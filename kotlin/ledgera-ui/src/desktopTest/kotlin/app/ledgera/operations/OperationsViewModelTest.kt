@@ -326,6 +326,28 @@ class OperationsViewModelTest {
     }
 
     @Test
+    fun currencyTransferCanonicalizesLocalizedAmountsBeforeEngineCall() {
+        val adapter = FakeEngineAdapter(records = mutableListOf())
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.createCurrencyTransfer(
+            CurrencyTransferRequest(
+                fromWalletId = 1,
+                toWalletId = 2,
+                date = "01.01.2026",
+                amount = "10,50",
+                amountCurrency = "KZT",
+                commissionAmount = "0,25",
+                commissionCurrency = "KZT",
+                note = "Move",
+            )
+        )
+
+        assertEquals("10.50", adapter.lastCreateCurrencyTransferRequest?.amount)
+        assertEquals("0.25", adapter.lastCreateCurrencyTransferRequest?.commissionAmount)
+    }
+
+    @Test
     fun importExportNullPathsDoNotCallEngine() {
         val adapter = FakeEngineAdapter()
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
@@ -1119,6 +1141,7 @@ private class FakeEngineAdapter(
     var lastDeletedTransferIds: List<Long> = emptyList()
     var lastCreateRequest: CreateOperationRequest? = null
     var lastCreateTransferRequest: CreateTransferRequest? = null
+    var lastCreateCurrencyTransferRequest: CurrencyTransferRequest? = null
 
     override suspend fun status() = EngineStatus(true, "test.db", "ready")
 
@@ -1222,6 +1245,7 @@ private class FakeEngineAdapter(
 
     override suspend fun createCurrencyTransfer(request: CurrencyTransferRequest): CurrencyTransferResult {
         createCurrencyTransferCalls += 1
+        lastCreateCurrencyTransferRequest = request
         return CurrencyTransferResult(
             id = 42L,
             fromWalletId = request.fromWalletId,
