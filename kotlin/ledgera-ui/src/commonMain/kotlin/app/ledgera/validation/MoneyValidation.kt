@@ -8,7 +8,7 @@ object MoneyValidation {
         if (isNonNegativeMoneyAmount(value)) null else "Amount must be zero or a positive number"
 
     fun isPositiveMoneyAmount(value: String): Boolean {
-        val normalized = value.trim()
+        val normalized = normalizeDecimalText(value)
         if (!isUnsignedMoneyText(normalized)) {
             return false
         }
@@ -17,7 +17,7 @@ object MoneyValidation {
     }
 
     fun isNonNegativeMoneyAmount(value: String): Boolean {
-        val normalized = value.trim()
+        val normalized = normalizeDecimalText(value)
         if (!isUnsignedMoneyText(normalized)) {
             return false
         }
@@ -26,6 +26,10 @@ object MoneyValidation {
 
     private fun isUnsignedMoneyText(value: String): Boolean =
         Regex("\\+?(\\d+(\\.\\d*)?|\\.\\d+)").matches(value)
+
+    /** Accept the decimal separator users get from the current locale, but keep Rust input canonical. */
+    fun normalizeDecimalText(value: String): String =
+        value.trim().replace(',', '.')
 
     private fun roundedCents(unsigned: String): Long? {
         val integerPart = unsigned.substringBefore(".")

@@ -167,10 +167,10 @@ class MandatoryViewModel(
                     engine.createMandatoryTemplate(
                         CreateMandatoryTemplateRequest(
                             walletId = draft.walletId,
-                            amountOriginal = draft.amountOriginal.trim(),
+                            amountOriginal = MoneyValidation.normalizeDecimalText(draft.amountOriginal),
                             currency = draft.currency.trim().uppercase(),
-                            rateAtOperation = draft.rateAtOperation.trim().ifBlank { "1" },
-                            amountBase = draft.amountBase.trim(),
+                            rateAtOperation = MoneyValidation.normalizeDecimalText(draft.rateAtOperation).ifBlank { "1" },
+                            amountBase = MoneyValidation.normalizeDecimalText(draft.amountBase),
                             category = draft.category.trim(),
                             note = draft.note.trim(),
                             period = draft.period.trim().lowercase(),
@@ -182,7 +182,7 @@ class MandatoryViewModel(
                         draft.id,
                         UpdateMandatoryTemplateRequest(
                             walletId = draft.walletId,
-                            amountBase = draft.amountBase.trim(),
+                            amountBase = MoneyValidation.normalizeDecimalText(draft.amountBase),
                             period = draft.period.trim().lowercase(),
                             date = draft.date.toStorageDate(),
                         )
@@ -587,7 +587,8 @@ class MandatoryViewModel(
         rates: List<CurrencyRate>,
     ): MandatoryTemplateDraft {
         if (draft.id != null) return draft
-        val amount = draft.amountOriginal.trim().toDoubleOrNull()
+        val normalizedAmount = MoneyValidation.normalizeDecimalText(draft.amountOriginal)
+        val amount = normalizedAmount.toDoubleOrNull()
         if (MoneyValidation.validatePositiveAmount(draft.amountOriginal) != null || amount == null) {
             return draft.copy(amountBase = "", rateAtOperation = "")
         }
@@ -608,8 +609,8 @@ class MandatoryViewModel(
             return draft.copy(amountBase = "", rateAtOperation = "")
         }
         return draft.copy(
-            amountBase = "%.2f".format(amount * rate),
-            rateAtOperation = "%.10f".format(rate),
+            amountBase = "%.2f".format(amount * rate).replace(',', '.'),
+            rateAtOperation = "%.10f".format(rate).replace(',', '.'),
         )
     }
 

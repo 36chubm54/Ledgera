@@ -1800,6 +1800,7 @@ version = "0.7.0"
 name = "ledgera_engine_kotlin_ffi"
 version = "0.7.0"
 dependencies = [
+ "ledgera_engine_core",
  "ledgera_engine_storage",
  "rusqlite",
  "uniffi",

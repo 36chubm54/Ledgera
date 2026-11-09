@@ -68,6 +68,27 @@ class MandatoryViewModelTest {
     }
 
     @Test
+    fun createAcceptsLocalizedDecimalAmountAndSendsCanonicalValue() {
+        val engine = FakeMandatoryEngine(templates = mutableListOf())
+        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.openCreateDialog()
+        viewModel.updateDraft(
+            viewModel.state.value.editDraft!!.copy(
+                amountOriginal = "25,50",
+                note = "Internet",
+            )
+        )
+        viewModel.saveTemplate()
+
+        assertEquals(1, engine.createCalls)
+        assertEquals("25.50", engine.lastCreateRequest?.amountOriginal)
+        assertEquals("25.50", engine.lastCreateRequest?.amountBase)
+        assertNull(viewModel.state.value.error)
+    }
+
+    @Test
     fun createAllowsFutureAutoPayAnchorDate() {
         val engine = FakeMandatoryEngine(templates = mutableListOf())
         val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))

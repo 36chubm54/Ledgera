@@ -1,3 +1,4 @@
+use ledgera_engine_core::{minor_to_money_value, to_minor_units};
 use ledgera_engine_storage::{
     AnalyticsBreakdownRow, AnalyticsFilters, AnalyticsSnapshot, AssetPayload,
     AssetSnapshotUpdatePayload, AuditFindingRow, BudgetCreatePayload, BudgetPayload,
@@ -1966,11 +1967,7 @@ impl LedgeraEngine {
         &self,
         request: CreateBudgetRequest,
     ) -> Result<BudgetDto, LedgeraEngineError> {
-        let limit_value = request
-            .limit_base
-            .parse::<f64>()
-            .map_err(|error| validation_error(&error.to_string()))?;
-        let limit_base_minor = (limit_value * 100.0).round() as i64;
+        let (limit_value, limit_base_minor) = budget_limit_values(&request.limit_base)?;
         budget_create(
             &self.db_path,
             BudgetCreatePayload {
@@ -1993,10 +1990,7 @@ impl LedgeraEngine {
         budget_id: i64,
         limit_base: String,
     ) -> Result<BudgetDto, LedgeraEngineError> {
-        let limit_value = limit_base
-            .parse::<f64>()
-            .map_err(|error| validation_error(&error.to_string()))?;
-        let limit_base_minor = (limit_value * 100.0).round() as i64;
+        let (limit_value, limit_base_minor) = budget_limit_values(&limit_base)?;
         budget_update_limit(&self.db_path, budget_id, limit_value, limit_base_minor)
             .map(budget_to_dto)
             .map_err(storage_error)
@@ -3494,6 +3488,11 @@ fn debt_payment_request_payload(request: RegisterDebtPaymentRequest) -> DebtPaym
     }
 }
 
+fn budget_limit_values(text: &str) -> Result<(f64, i64), LedgeraEngineError> {
+    let minor = to_minor_units(text).map_err(|error| validation_error(&error))?;
+    Ok((minor_to_money_value(minor), minor))
+}
+
 fn format_money(value: f64) -> String {
     format!("{value:.2}")
 }
@@ -3896,6 +3895,10 @@ mod tests {
             .update_budget_limit(created.id, "100".to_owned())
             .unwrap();
         assert_eq!(updated.limit_base, "100.00");
+        let precise = engine
+            .update_budget_limit(created.id, "100000000000000.01".to_owned())
+            .unwrap();
+        assert_eq!(precise.limit_base_minor, 10_000_000_000_000_001_i64);
         assert!(engine.delete_budget(created.id).unwrap());
         assert!(engine.list_budgets().unwrap().is_empty());
         std::fs::remove_file(backup_path).ok();

@@ -28,6 +28,10 @@ struct TransferAuditRow {
     currency: String,
     rate_at_operation: f64,
     amount_base: f64,
+    source_amount_original: Option<f64>,
+    source_currency: Option<String>,
+    target_amount_original: Option<f64>,
+    target_currency: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -406,22 +410,43 @@ fn check_transfer_amount_alignment(
         let (Some(expense), Some(income)) = (expense, income) else {
             continue;
         };
+        let is_cross_currency_transfer = transfer.source_amount_original.is_some()
+            && transfer.source_currency.is_some()
+            && transfer.target_amount_original.is_some()
+            && transfer.target_currency.is_some()
+            && transfer.source_currency != transfer.target_currency;
+        let expected_source_amount = transfer
+            .source_amount_original
+            .unwrap_or(transfer.amount_original);
+        let expected_source_currency = transfer
+            .source_currency
+            .as_deref()
+            .unwrap_or(&transfer.currency);
+        let expected_target_amount = transfer
+            .target_amount_original
+            .unwrap_or(transfer.amount_original);
+        let expected_target_currency = transfer
+            .target_currency
+            .as_deref()
+            .unwrap_or(&transfer.currency);
         let mut mismatches = Vec::new();
-        if money_diff(transfer.amount_original, expense.amount_original).abs() > 0.0
-            || money_diff(transfer.amount_original, income.amount_original).abs() > 0.0
+        if money_diff(expected_source_amount, expense.amount_original).abs() > 0.0
+            || money_diff(expected_target_amount, income.amount_original).abs() > 0.0
         {
             mismatches.push("amount_original mismatch");
         }
-        if transfer.currency != expense.currency || transfer.currency != income.currency {
+        if expected_source_currency != expense.currency || expected_target_currency != income.currency {
             mismatches.push("currency mismatch");
         }
         if rate_diff(transfer.rate_at_operation, expense.rate_at_operation).abs() > 0.0
-            || rate_diff(transfer.rate_at_operation, income.rate_at_operation).abs() > 0.0
+            || (!is_cross_currency_transfer
+                && rate_diff(transfer.rate_at_operation, income.rate_at_operation).abs() > 0.0)
         {
             mismatches.push("rate_at_operation mismatch");
         }
         if money_diff(transfer.amount_base, expense.amount_base).abs() > 0.0
-            || money_diff(transfer.amount_base, income.amount_base).abs() > 0.0
+            || (!is_cross_currency_transfer
+                && money_diff(transfer.amount_base, income.amount_base).abs() > 0.0)
         {
             mismatches.push("amount_base mismatch");
         }
@@ -1248,13 +1273,29 @@ fn wallet_rows(conn: &Connection) -> StorageResult<Vec<WalletAuditRow>> {
 }
 
 fn transfer_rows(conn: &Connection) -> StorageResult<Vec<TransferAuditRow>> {
+    let columns = super::table_columns_for_connection(conn, "transfers")?;
+    let optional_column = |name: &str| -> String {
+        if columns.iter().any(|column| column == name) {
+            name.to_owned()
+        } else {
+            "NULL".to_owned()
+        }
+    };
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT id, from_wallet_id, to_wallet_id, date, amount_original, currency,
-                    rate_at_operation, amount_base
+                    rate_at_operation, amount_base,
+                    {source_amount} AS source_amount_original,
+                    {source_currency} AS source_currency,
+                    {target_amount} AS target_amount_original,
+                    {target_currency} AS target_currency
              FROM transfers
              ORDER BY id",
-        )
+            source_amount = optional_column("source_amount_original"),
+            source_currency = optional_column("source_currency"),
+            target_amount = optional_column("target_amount_original"),
+            target_currency = optional_column("target_currency"),
+        ))
         .map_err(sqlite_err)?;
     stmt.query_map([], |row| {
         Ok(TransferAuditRow {
@@ -1266,6 +1307,10 @@ fn transfer_rows(conn: &Connection) -> StorageResult<Vec<TransferAuditRow>> {
             currency: row.get(5)?,
             rate_at_operation: row.get(6)?,
             amount_base: row.get(7)?,
+            source_amount_original: row.get(8)?,
+            source_currency: row.get(9)?,
+            target_amount_original: row.get(10)?,
+            target_currency: row.get(11)?,
         })
     })
     .map_err(sqlite_err)?
@@ -1597,6 +1642,76 @@ mod tests {
         assert!(findings.iter().any(
             |finding| finding.check == "transfer_pair_integrity" && finding.severity == "error"
         ));
+        fs::remove_file(db_path).ok();
+    }
+
+    #[test]
+    fn currency_transfer_alignment_uses_source_and_target_legs() {
+        let db_path = test_db_path("currency_transfer_alignment");
+        init_clean_db(&db_path);
+        let conn = Connection::open(&db_path).expect("open");
+        conn.execute_batch(
+            "
+            ALTER TABLE transfers ADD COLUMN source_amount_original REAL;
+            ALTER TABLE transfers ADD COLUMN source_currency TEXT;
+            ALTER TABLE transfers ADD COLUMN target_amount_original REAL;
+            ALTER TABLE transfers ADD COLUMN target_currency TEXT;
+            UPDATE transfers
+            SET amount_original = 100.0,
+                currency = 'USD',
+                rate_at_operation = 450.0,
+                amount_base = 45000.0,
+                source_amount_original = 100.0,
+                source_currency = 'USD',
+                target_amount_original = 0.2,
+                target_currency = 'EUR';
+            UPDATE records
+            SET amount_original = 100.0, currency = 'USD', rate_at_operation = 450.0,
+                amount_base = 45000.0
+            WHERE id = 3;
+            UPDATE records
+            SET amount_original = 0.2, currency = 'EUR', rate_at_operation = 2250.0,
+                amount_base = 450.0
+            WHERE id = 4;
+            ",
+        )
+        .expect("currency transfer fixture");
+
+        let findings = audit_run_for_date(&db_path, "2026-03-05").expect("audit");
+        assert!(findings.iter().any(|finding| {
+            finding.check == "transfer_amount_alignment" && finding.severity == "ok"
+        }));
+        assert!(!findings.iter().any(|finding| {
+            finding.check == "transfer_amount_alignment" && finding.severity == "error"
+        }));
+        fs::remove_file(db_path).ok();
+    }
+
+    #[test]
+    fn same_currency_transfer_still_checks_both_record_rates() {
+        let db_path = test_db_path("same_currency_transfer_alignment");
+        init_clean_db(&db_path);
+        let conn = Connection::open(&db_path).expect("open");
+        conn.execute_batch(
+            "
+            ALTER TABLE transfers ADD COLUMN source_amount_original REAL;
+            ALTER TABLE transfers ADD COLUMN source_currency TEXT;
+            ALTER TABLE transfers ADD COLUMN target_amount_original REAL;
+            ALTER TABLE transfers ADD COLUMN target_currency TEXT;
+            UPDATE transfers
+            SET source_amount_original = 100.0,
+                source_currency = 'KZT',
+                target_amount_original = 100.0,
+                target_currency = 'KZT';
+            UPDATE records SET rate_at_operation = 2.0 WHERE id = 4;
+            ",
+        )
+        .expect("same currency transfer fixture");
+
+        let findings = audit_run_for_date(&db_path, "2026-03-05").expect("audit");
+        assert!(findings.iter().any(|finding| {
+            finding.check == "transfer_amount_alignment" && finding.severity == "error"
+        }));
         fs::remove_file(db_path).ok();
     }
 }

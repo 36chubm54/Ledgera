@@ -503,7 +503,7 @@ pub fn upsert_currency_provider_setting(
     if !["missing", "configured", "environment", "invalid"].contains(&credential_status.as_str()) {
         return Err("Unsupported provider credential status".to_owned());
     }
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
     ensure_currency_refresh_schema(&conn)?;
     let is_builtin = SUPPORTED_CURRENCY_PROVIDER_NAMES.contains(&provider_id.as_str());
     let settings_table = if is_builtin {
@@ -511,7 +511,8 @@ pub fn upsert_currency_provider_setting(
     } else {
         "currency_provider_settings"
     };
-    conn.execute(
+    let tx = conn.transaction().map_err(sqlite_err)?;
+    tx.execute(
         &format!(
             "INSERT INTO {settings_table} (provider_id) VALUES (?1)
              ON CONFLICT(provider_id) DO NOTHING"
@@ -524,7 +525,7 @@ pub fn upsert_currency_provider_setting(
             "currency_provider_settings",
             "currency_builtin_provider_settings",
         ] {
-            conn.execute(
+            tx.execute(
                 &format!(
                     "UPDATE {table}
                      SET mode = CASE WHEN mode = 'primary' THEN 'manual-only' ELSE mode END,
@@ -540,7 +541,7 @@ pub fn upsert_currency_provider_setting(
             "currency_provider_settings",
             "currency_builtin_provider_settings",
         ] {
-            conn.execute(
+            tx.execute(
                 &format!(
                     "UPDATE {table}
                      SET mode = CASE WHEN mode = 'fallback' THEN 'manual-only' ELSE mode END,
@@ -552,7 +553,7 @@ pub fn upsert_currency_provider_setting(
             .map_err(sqlite_err)?;
         }
     }
-    let changed = conn
+    let changed = tx
         .execute(
             &format!(
                 "UPDATE {settings_table}
@@ -571,6 +572,7 @@ pub fn upsert_currency_provider_setting(
     if changed == 0 {
         return Err("Currency provider definition was not found".to_owned());
     }
+    tx.commit().map_err(sqlite_err)?;
     currency_provider_setting_rows(db_path)?
         .into_iter()
         .find(|row| row.provider_id == provider_id)
@@ -586,9 +588,10 @@ pub fn upsert_currency_provider_definition(
     let timeout = payload.timeout_seconds.clamp(1, 120);
     let retry_count = payload.retry_count.clamp(0, 3);
     let redirect_limit = payload.redirect_limit.clamp(0, 5);
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
     ensure_currency_refresh_schema(&conn)?;
-    conn.execute(
+    let tx = conn.transaction().map_err(sqlite_err)?;
+    tx.execute(
         "INSERT INTO currency_provider_definitions
             (provider_id, display_name, endpoint, http_method, response_format,
              currency_path, rate_path, effective_date_path, aliases_json,
@@ -615,12 +618,13 @@ pub fn upsert_currency_provider_definition(
             payload.auth_mode.trim().to_lowercase(), payload.credential_ref.trim(), payload.request_body,
             timeout, retry_count, redirect_limit, now],
     ).map_err(sqlite_err)?;
-    conn.execute(
+    tx.execute(
         "INSERT INTO currency_provider_settings (provider_id) VALUES (?1)
          ON CONFLICT(provider_id) DO NOTHING",
         [provider_id.as_str()],
     )
     .map_err(sqlite_err)?;
+    tx.commit().map_err(sqlite_err)?;
     currency_provider_definition_rows(db_path)?
         .into_iter()
         .find(|row| row.provider_id == provider_id)
@@ -635,14 +639,21 @@ pub fn delete_currency_provider_definition(
     if !is_custom_provider_id(&normalized) {
         return Err("Only custom providers can be deleted".to_owned());
     }
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
     ensure_currency_refresh_schema(&conn)?;
-    let changed = conn
+    let tx = conn.transaction().map_err(sqlite_err)?;
+    let changed = tx
         .execute(
             "DELETE FROM currency_provider_definitions WHERE provider_id = ?1",
             [normalized.as_str()],
         )
         .map_err(sqlite_err)?;
+    tx.execute(
+        "DELETE FROM currency_provider_settings WHERE provider_id = ?1",
+        [normalized.as_str()],
+    )
+    .map_err(sqlite_err)?;
+    tx.commit().map_err(sqlite_err)?;
     Ok(changed > 0)
 }
 
@@ -2286,6 +2297,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(refresh.selected_provider, "custom:fixture");
+        assert!(delete_currency_provider_definition(&path_text, "custom:fixture").unwrap());
+        assert!(currency_provider_definition_rows(&path_text)
+            .unwrap()
+            .iter()
+            .all(|row| row.provider_id != "custom:fixture"));
+        assert!(currency_provider_setting_rows(&path_text)
+            .unwrap()
+            .iter()
+            .all(|row| row.provider_id != "custom:fixture"));
         let _ = std::fs::remove_file(path);
     }
 }

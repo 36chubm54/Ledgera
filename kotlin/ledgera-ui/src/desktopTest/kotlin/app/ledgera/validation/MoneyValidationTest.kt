@@ -18,6 +18,7 @@ class MoneyValidationTest {
         assertEquals(null, MoneyValidation.validatePositiveAmount("+.005"))
         assertEquals(null, MoneyValidation.validatePositiveAmount("1."))
         assertEquals(null, MoneyValidation.validatePositiveAmount("10.005"))
+        assertEquals(null, MoneyValidation.validatePositiveAmount("10,005"))
     }
 
     @Test
@@ -43,5 +44,10 @@ class MoneyValidationTest {
             "Amount must be zero or a positive number",
             MoneyValidation.validateNonNegativeAmount("92233720368547758.08"),
         )
+    }
+
+    @Test
+    fun normalizeDecimalTextProducesRustCompatibleInput() {
+        assertEquals("10.50", MoneyValidation.normalizeDecimalText(" 10,50 "))
     }
 }
