@@ -280,6 +280,30 @@ class OperationsViewModelTest {
     }
 
     @Test
+    fun createCanonicalizesLocalizedDecimalAmountsBeforeEngineCall() {
+        val adapter = FakeEngineAdapter(records = mutableListOf())
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.create(
+            CreateOperationRequest(
+                type = "income",
+                date = "01.01.2026",
+                walletId = 1,
+                amountOriginal = "10,50",
+                currency = "KZT",
+                rateAtOperation = "1,00",
+                amountBase = "10,50",
+                category = "Salary",
+                note = "",
+            )
+        )
+
+        assertEquals("10.50", adapter.lastCreateRequest?.amountOriginal)
+        assertEquals("1.00", adapter.lastCreateRequest?.rateAtOperation)
+        assertEquals("10.50", adapter.lastCreateRequest?.amountBase)
+    }
+
+    @Test
     fun successfulCurrencyTransferInvokesCloseCallback() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
@@ -663,6 +687,17 @@ class OperationsViewModelTest {
             viewModel.state.value.records.map { "${it.type}:${it.transferId}" },
         )
         assertEquals(2, adapter.refreshCalls)
+    }
+
+    @Test
+    fun createTransferCanonicalizesLocalizedAmountBeforeEngineCall() {
+        val adapter = FakeEngineAdapter(records = mutableListOf())
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.createTransfer(validTransferRequest(amount = "10,50", commissionAmount = "0,25"))
+
+        assertEquals("10.50", adapter.lastCreateTransferRequest?.amount)
+        assertEquals("0.25", adapter.lastCreateTransferRequest?.commissionAmount)
     }
 
     @Test

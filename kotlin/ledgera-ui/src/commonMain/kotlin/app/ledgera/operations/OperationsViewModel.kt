@@ -485,7 +485,12 @@ class OperationsViewModel(
             mutableState.value = mutableState.value.copy(error = validationError, notice = null)
             return
         }
-        val normalizedRequest = request.copy(date = request.date.toStorageDate())
+        val normalizedRequest = request.copy(
+            date = request.date.toStorageDate(),
+            amountOriginal = MoneyValidation.normalizeDecimalText(request.amountOriginal),
+            rateAtOperation = MoneyValidation.normalizeDecimalText(request.rateAtOperation),
+            amountBase = MoneyValidation.normalizeDecimalText(request.amountBase),
+        )
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
@@ -507,7 +512,11 @@ class OperationsViewModel(
             mutableState.value = mutableState.value.copy(error = validationError, notice = null)
             return
         }
-        val normalizedRequest = request.copy(date = request.date.toStorageDate())
+        val normalizedRequest = request.copy(
+            date = request.date.toStorageDate(),
+            amount = MoneyValidation.normalizeDecimalText(request.amount),
+            commissionAmount = MoneyValidation.normalizeDecimalText(request.commissionAmount),
+        )
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
@@ -541,9 +550,14 @@ class OperationsViewModel(
             return
         }
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null, currencyTransferQuote = null)
+        val normalizedRequest = request.copy(
+            date = request.date.toStorageDate(),
+            amount = MoneyValidation.normalizeDecimalText(request.amount),
+            commissionAmount = MoneyValidation.normalizeDecimalText(request.commissionAmount),
+        )
         launchSafely {
             runCatching {
-                val result = engine.createCurrencyTransfer(request.copy(date = request.date.toStorageDate()))
+                val result = engine.createCurrencyTransfer(normalizedRequest)
                 onSuccess()
                 refresh(notice = "Currency transfer created (id=${result.id})")
             }.onFailure { failure ->
@@ -567,7 +581,15 @@ class OperationsViewModel(
         val generation = ++quoteGeneration
         mutableState.value = mutableState.value.copy(error = null, currencyTransferQuote = null)
         quoteJob = scope.launch {
-            runCatching { engine.quoteCurrencyTransfer(request.copy(date = request.date.toStorageDate())) }
+            runCatching {
+                engine.quoteCurrencyTransfer(
+                    request.copy(
+                        date = request.date.toStorageDate(),
+                        amount = MoneyValidation.normalizeDecimalText(request.amount),
+                        commissionAmount = MoneyValidation.normalizeDecimalText(request.commissionAmount),
+                    )
+                )
+            }
                 .onSuccess { quote ->
                     if (generation == quoteGeneration) {
                         mutableState.value = mutableState.value.copy(currencyTransferQuote = quote)
@@ -871,10 +893,10 @@ class OperationsViewModel(
             type = type,
             date = date.toStorageDate(),
             walletId = walletId,
-            amountOriginal = amountOriginal,
+            amountOriginal = MoneyValidation.normalizeDecimalText(amountOriginal),
             currency = currency,
-            rateAtOperation = "1",
-            amountBase = amountOriginal,
+            rateAtOperation = MoneyValidation.normalizeDecimalText(rateAtOperation),
+            amountBase = MoneyValidation.normalizeDecimalText(amountBase),
             category = category,
             note = note,
             tags = OperationValidation.parseTags(tagsText),
@@ -886,7 +908,7 @@ class OperationsViewModel(
             fromWalletId = fromWalletId,
             toWalletId = toWalletId,
             date = date.toStorageDate(),
-            amount = amount,
+            amount = MoneyValidation.normalizeDecimalText(amount),
             currency = currency,
             note = note,
         )

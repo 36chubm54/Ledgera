@@ -4,6 +4,7 @@ import app.ledgera.bridge.DashboardEngine
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.DashboardAssetSnapshotUpdate
+import app.ledgera.validation.MoneyValidation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,20 +71,25 @@ class DashboardViewModel(
     fun selectGoal(goalId: Long) = mutableState.update { it.copy(selectedGoalId = goalId) }
 
     fun createAsset(name: String, category: String, currency: String, value: String, date: String, note: String) = mutate {
-        engine.createDashboardAsset(name, category, currency, value, date, note)
+        engine.createDashboardAsset(name, category, currency, MoneyValidation.normalizeDecimalText(value), date, note)
     }
     fun updateAsset(assetId: Long, name: String, category: String, currency: String, value: String, snapshotDate: String, note: String) = mutate {
-        engine.updateDashboardAsset(assetId, name, category, currency, value, snapshotDate, note)
+        engine.updateDashboardAsset(assetId, name, category, currency, MoneyValidation.normalizeDecimalText(value), snapshotDate, note)
     }
     fun addAssetSnapshot(assetId: Long, value: String, date: String, note: String) = mutate {
-        engine.addDashboardAssetSnapshot(assetId, value, date, note)
+        engine.addDashboardAssetSnapshot(assetId, MoneyValidation.normalizeDecimalText(value), date, note)
     }
     fun saveAssetSnapshots(updates: List<DashboardAssetSnapshotUpdate>, date: String) = mutate {
-        engine.addDashboardAssetSnapshots(updates.filter { it.value.isNotBlank() }, date)
+        engine.addDashboardAssetSnapshots(
+            updates
+                .map { it.copy(value = MoneyValidation.normalizeDecimalText(it.value)) }
+                .filter { it.value.isNotBlank() },
+            date,
+        )
     }
     fun setAssetActive(assetId: Long, active: Boolean) = mutate { engine.setDashboardAssetActive(assetId, active) }
     fun createGoal(title: String, target: String, currency: String, date: String?, note: String) = mutate {
-        engine.createDashboardGoal(title, target, currency, date, note)
+        engine.createDashboardGoal(title, MoneyValidation.normalizeDecimalText(target), currency, date, note)
     }
     fun setGoalCompleted(goalId: Long, completed: Boolean) = mutate { engine.setDashboardGoalCompleted(goalId, completed) }
     fun deleteGoal(goalId: Long) = mutate { engine.deleteDashboardGoal(goalId) }
