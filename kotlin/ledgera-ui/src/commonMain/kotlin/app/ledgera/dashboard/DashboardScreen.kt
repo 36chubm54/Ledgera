@@ -597,7 +597,7 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
                     }
                 }
                 if (!validDate) {
-                    Text(dateError ?: "Date is invalid", color = MaterialTheme.colorScheme.error)
+                    Text(dateError.ifBlank { "Date is invalid" }, color = MaterialTheme.colorScheme.error)
                 }
                 if (hasInvalidValue) {
                     Text("Every new value must be zero or greater", color = MaterialTheme.colorScheme.error)

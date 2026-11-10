@@ -200,7 +200,7 @@ private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
 
 @Composable
 private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
-    Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Card(Modifier.fillMaxWidth().height(400.dp)) { Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Monthly report", style = MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             Text("Month", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -209,24 +209,29 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
             Text("Cashflow", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
             Text("Savings %", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
         }
-        rows.forEach { row ->
-            val rowColor = when {
-                row.cashflowBase > 0.0 -> MaterialTheme.colorScheme.primary
-                row.cashflowBase < 0.0 -> MaterialTheme.colorScheme.error
-                else -> Color.Transparent
-            }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(rowColor.copy(alpha = if (rowColor == Color.Transparent) 0f else 0.3f))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-            ) {
-                Text(row.month, Modifier.weight(1f))
-                Text("%.2f".format(row.incomeBase), Modifier.weight(1f))
-                Text("%.2f".format(row.expensesBase), Modifier.weight(1f))
-                Text("%.2f".format(row.cashflowBase), Modifier.weight(1f))
-                Text("%.1f%%".format(row.savingsRate), Modifier.weight(1f))
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            rows.forEach { row ->
+                val rowColor = when {
+                    row.cashflowBase > 0.0 -> MaterialTheme.colorScheme.primary
+                    row.cashflowBase < 0.0 -> MaterialTheme.colorScheme.error
+                    else -> Color.Transparent
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(rowColor.copy(alpha = if (rowColor == Color.Transparent) 0f else 0.3f))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                ) {
+                    Text(row.month, Modifier.weight(1f))
+                    Text("%.2f".format(row.incomeBase), Modifier.weight(1f))
+                    Text("%.2f".format(row.expensesBase), Modifier.weight(1f))
+                    Text("%.2f".format(row.cashflowBase), Modifier.weight(1f))
+                    Text("%.1f%%".format(row.savingsRate), Modifier.weight(1f))
+                }
             }
         }
     } }
