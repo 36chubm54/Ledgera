@@ -46,6 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import app.ledgera.model.DistributionItem
 import app.ledgera.model.DistributionColumn
 import app.ledgera.model.DistributionMonthlyResult
+import app.ledgera.validation.MoneyValidation
 
 @Composable
 fun DistributionScreen(
@@ -298,7 +299,7 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
     var name by remember(dialog) { mutableStateOf((dialog as? DistributionDialog.EditNode)?.initialName ?: "") }
     var group by remember(dialog) { mutableStateOf("") }
     var pct by remember(dialog) { mutableStateOf((dialog as? DistributionDialog.EditNode)?.initialPct ?: "0") }
-    val parsedPct = pct.replace(',', '.').toDoubleOrNull()
+    val parsedPct = MoneyValidation.parseFiniteDecimal(pct)
     val percentageOverLimit = parsedPct != null && parsedPct > 100.0
     val percentageInvalid = parsedPct == null || parsedPct < 0.0
     val title = when (dialog) { DistributionDialog.NewItem -> "New item"; is DistributionDialog.NewSubitem -> "New subitem"; is DistributionDialog.EditNode -> "Edit distribution item" }

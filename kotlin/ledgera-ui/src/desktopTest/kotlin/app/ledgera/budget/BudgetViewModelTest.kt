@@ -40,6 +40,25 @@ class BudgetViewModelTest {
     }
 
     @Test
+    fun localizedLimitIsCanonicalizedBeforeCreate() {
+        val engine = FakeBudgetEngine()
+        val viewModel = BudgetViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.openCreateDialog()
+        viewModel.updateDraft(
+            BudgetDraft(
+                scopeValue = "Travel",
+                startDate = "31.12.2026",
+                endDate = "31.12.2026",
+                limitBase = "1000,50",
+            )
+        )
+        viewModel.createBudget()
+
+        assertEquals("1000.50", engine.created?.limitBase)
+    }
+
+    @Test
     fun invalidLimitDoesNotCallEngine() {
         val engine = FakeBudgetEngine()
         val viewModel = BudgetViewModel(engine, CoroutineScope(Dispatchers.Unconfined))

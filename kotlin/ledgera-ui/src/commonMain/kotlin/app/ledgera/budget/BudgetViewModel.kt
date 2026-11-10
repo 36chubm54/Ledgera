@@ -143,7 +143,7 @@ class BudgetViewModel(
                         scopeValue = draft.scopeValue.trim(),
                         startDate = DateValidation.formatDmyToYmd(draft.startDate)!!,
                         endDate = DateValidation.formatDmyToYmd(draft.endDate)!!,
-                        limitBase = draft.limitBase.trim(),
+                        limitBase = MoneyValidation.normalizeDecimalText(draft.limitBase),
                         includeMandatory = draft.includeMandatory,
                     )
                 )
@@ -168,7 +168,7 @@ class BudgetViewModel(
         if (MoneyValidation.validatePositiveAmount(state.editLimit) != null) return fail("Budget limit must be positive")
         mutableState.value = state.copy(loading = true, error = null)
         scope.launch {
-            runCatching { engine.updateBudgetLimit(id, state.editLimit.trim()) }
+            runCatching { engine.updateBudgetLimit(id, MoneyValidation.normalizeDecimalText(state.editLimit)) }
                 .onSuccess { mutableState.value = mutableState.value.copy(editLimitBudgetId = null, loading = false, notice = "Budget limit updated"); refresh() }
                 .onFailure { error -> mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to update budget") }
         }

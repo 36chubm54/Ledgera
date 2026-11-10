@@ -79,6 +79,25 @@ class DebtsViewModelTest {
     }
 
     @Test
+    fun localizedDebtAmountIsCanonicalizedBeforeCreate() {
+        val engine = FakeDebtsEngine(debts = emptyList())
+        val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.openCreateDialog("loan")
+        viewModel.updateDraft(
+            viewModel.state.value.createDraft!!.copy(
+                contactName = "Bob",
+                amount = "25,50",
+                createdAt = "01.03.2026",
+            )
+        )
+        viewModel.createDebt()
+
+        assertEquals("25.50", engine.lastCreateRequest?.amount)
+    }
+
+    @Test
     fun createDebtEngineErrorKeepsDialogOpen() {
         val engine = FakeDebtsEngine(createError = IllegalStateException("storage failed"))
         val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
@@ -130,6 +149,21 @@ class DebtsViewModelTest {
         assertNull(viewModel.state.value.actionDraft)
         assertEquals("Payment registered (id=1)", viewModel.state.value.notice)
         assertEquals(listOf(1L), viewModel.state.value.selectedHistory.map { it.id })
+    }
+
+    @Test
+    fun localizedPaymentAmountIsCanonicalizedBeforeWrite() {
+        val engine = FakeDebtsEngine(historyByDebt = mapOf(1L to emptyList()))
+        val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.openDebtAction("payment")
+        viewModel.updateActionDraft(
+            viewModel.state.value.actionDraft!!.copy(amount = "10,50", paymentDate = "05.03.2026")
+        )
+        viewModel.submitDebtAction()
+
+        assertEquals("10.50", engine.lastPaymentRequest?.amount)
     }
 
     @Test

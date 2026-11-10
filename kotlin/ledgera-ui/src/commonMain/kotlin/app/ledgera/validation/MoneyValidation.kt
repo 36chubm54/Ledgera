@@ -31,6 +31,9 @@ object MoneyValidation {
     fun normalizeDecimalText(value: String): String =
         value.trim().replace(',', '.')
 
+    fun parseFiniteDecimal(value: String): Double? =
+        normalizeDecimalText(value).toDoubleOrNull()?.takeIf { it.isFinite() }
+
     private fun roundedCents(unsigned: String): Long? {
         val integerPart = unsigned.substringBefore(".")
         var minorUnits = 0L

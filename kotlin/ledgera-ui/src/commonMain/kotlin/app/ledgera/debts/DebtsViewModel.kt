@@ -9,6 +9,7 @@ import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.RegisterDebtPaymentRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.validation.DateValidation
+import app.ledgera.validation.MoneyValidation
 import app.ledgera.validation.currentLedgerDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -157,7 +158,7 @@ class DebtsViewModel(
                         kind = draft.kind.trim().lowercase(),
                         contactName = draft.contactName.trim(),
                         walletId = draft.walletId,
-                        amount = draft.amount.trim(),
+                        amount = MoneyValidation.normalizeDecimalText(draft.amount),
                         currency = draft.currency.trim().uppercase(),
                         createdAt = draft.createdAt.toStorageDate(),
                         note = draft.note.trim(),
@@ -230,7 +231,7 @@ class DebtsViewModel(
                 val request = RegisterDebtPaymentRequest(
                     debtId = draft.debtId,
                     walletId = if (requiresWallet) draft.walletId else null,
-                    amount = draft.amount.trim(),
+                    amount = MoneyValidation.normalizeDecimalText(draft.amount),
                     paymentDate = draft.paymentDate.toStorageDate(),
                     note = draft.note.trim(),
                 )
