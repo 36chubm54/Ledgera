@@ -50,4 +50,11 @@ class MoneyValidationTest {
     fun normalizeDecimalTextProducesRustCompatibleInput() {
         assertEquals("10.50", MoneyValidation.normalizeDecimalText(" 10,50 "))
     }
+
+    @Test
+    fun parseFiniteDecimalAcceptsLocalizedValuesAndRejectsNonFiniteValues() {
+        assertEquals(12.5, MoneyValidation.parseFiniteDecimal("12,5"))
+        assertEquals(null, MoneyValidation.parseFiniteDecimal("NaN"))
+        assertEquals(null, MoneyValidation.parseFiniteDecimal("Infinity"))
+    }
 }
