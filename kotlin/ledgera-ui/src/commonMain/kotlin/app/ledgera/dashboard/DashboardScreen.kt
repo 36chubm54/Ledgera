@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,7 @@ import app.ledgera.model.DashboardCapitalPoint
 import app.ledgera.model.DashboardGoal
 import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.ui.LedgerDateField
+import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.MoneyValidation
@@ -90,6 +92,11 @@ fun DashboardScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var dialog by remember { mutableStateOf<DashboardDialog?>(null) }
+    val shortcutController = app.ledgera.shortcuts.LocalShortcutController.current
+    DisposableEffect(dialog != null) {
+        if (dialog != null) shortcutController.openModal()
+        onDispose { if (dialog != null) shortcutController.closeModal() }
+    }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val isWideLayout = maxWidth >= 900.dp
         Column(
@@ -441,7 +448,10 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
         onDismissRequest = close,
         title = { Text(if (asset == null) "Create asset" else "Edit asset") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(
+                modifier = Modifier.formKeyboardNavigation(close),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("bank", "crypto", "cash", "other").forEach { FilterChip(category == it, { category = it }, label = { Text(it) }) } }
                 OutlinedTextField(currency, { currency = it.uppercase() }, label = { Text("Currency") }, singleLine = true)
@@ -632,7 +642,7 @@ private fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
     val validTarget = MoneyValidation.isPositiveMoneyAmount(target)
     val validDate = date.isBlank() || DateValidation.formatGuiDateToYmd(date) != null
     val invalid = title.isBlank() || !validTarget || !CurrencyValidation.isValidCurrencyCode(currency) || !validDate
-    AlertDialog(onDismissRequest = close, title = { Text("Create goal") }, text = { Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    AlertDialog(onDismissRequest = close, title = { Text("Create goal") }, text = { Column(Modifier.formKeyboardNavigation(close), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
         OutlinedTextField(target, { target = it }, label = { Text("Target amount") }, singleLine = true)
         OutlinedTextField(currency, { currency = it.uppercase() }, label = { Text("Currency") }, singleLine = true)

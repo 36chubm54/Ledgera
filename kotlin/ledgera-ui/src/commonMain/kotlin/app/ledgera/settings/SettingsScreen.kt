@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -59,6 +60,7 @@ import app.ledgera.model.CurrencyProviderTestRequest
 import app.ledgera.model.WalletSettingsItem
 import app.ledgera.model.UpdateWalletProfileRequest
 import app.ledgera.theme.ThemeMode
+import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.WalletIconKeys
@@ -99,6 +101,14 @@ fun SettingsScreen(
     var editingProvider by remember { mutableStateOf<CurrencyProviderDefinition?>(null) }
     var showExchangeRateCredentialDialog by remember { mutableStateOf(false) }
     var credentialProvider by remember { mutableStateOf<CurrencyProviderDefinition?>(null) }
+    val shortcutController = app.ledgera.shortcuts.LocalShortcutController.current
+    val dialogOpen = showCreateWalletDialog || showCurrencyRateDialog || showCurrencyRateHistory || editingCurrencyRate != null ||
+        walletPendingDelete != null || walletPendingEdit != null || showAuditReport || showProviderDialog || editingProvider != null ||
+        showExchangeRateCredentialDialog || credentialProvider != null || state.backupPreview != null
+    DisposableEffect(dialogOpen) {
+        if (dialogOpen) shortcutController.openModal()
+        onDispose { if (dialogOpen) shortcutController.closeModal() }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
@@ -668,7 +678,13 @@ private fun CustomProviderDialog(
         onDismissRequest = { if (!loading) onCancel() },
         title = { Text(if (existingProvider == null) "Add custom provider" else "Edit custom provider") },
         text = {
-            Column(Modifier.width(DialogContentWidth).heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.width(DialogContentWidth)
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onCancel),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text("Setup mode", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -792,7 +808,10 @@ private fun AdvancedProviderParametersDialog(
         title = { Text("Advanced provider parameters") },
         text = {
             Column(
-                Modifier.width(DialogContentWidth).heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                Modifier.width(DialogContentWidth)
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onClose),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("These settings are kept in the provider draft until you save it.", style = MaterialTheme.typography.bodySmall)
@@ -826,7 +845,7 @@ private fun CurrencyRateHistoryDialog(
         onDismissRequest = onClose,
         title = { Text("Currency rate history") },
         text = {
-            Column(Modifier.width(DialogContentWidth), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onClose), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (history.isEmpty()) {
                     Text("No saved currency rates.")
                 } else {
@@ -900,7 +919,7 @@ private fun CurrencyRateDialog(
         onDismissRequest = onCancel,
         title = { Text(if (existingRate == null) "Add currency rate" else "Update currency rate") },
         text = {
-        Column(Modifier.width(DialogContentWidth), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onCancel), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { Text("Currency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(rate, { rate = it }, label = { Text("Rate to $baseCurrency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 LedgerDateField(
@@ -1176,7 +1195,9 @@ private fun CreateWalletDialog(
         title = { Text("Add wallet") },
         text = {
             Column(
-                modifier = Modifier.width(DialogContentWidth).heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.width(DialogContentWidth).heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onCancel),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
@@ -1270,7 +1291,9 @@ private fun WalletProfileDialog(
         title = { Text("Edit wallet") },
         text = {
             Column(
-                Modifier.width(DialogContentWidth).heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                Modifier.width(DialogContentWidth).heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onCancel),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 WalletBadge(name.ifBlank { wallet.name }, selectedColor, selectedIcon, 48.dp)

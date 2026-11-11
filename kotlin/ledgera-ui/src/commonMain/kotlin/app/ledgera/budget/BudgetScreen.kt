@@ -27,6 +27,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -34,10 +36,28 @@ import androidx.compose.ui.unit.dp
 import app.ledgera.model.BudgetResultItem
 import app.ledgera.ui.AutocompleteTextField
 import app.ledgera.ui.LedgerDateField
+import app.ledgera.shortcuts.LocalShortcutController
+import app.ledgera.shortcuts.ShortcutCommand
+import app.ledgera.shortcuts.formKeyboardNavigation
 
 @Composable
 fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsState()
+    val shortcutController = LocalShortcutController.current
+    val pendingShortcut by shortcutController.pendingCommand
+    val dialogOpen = state.createDraft != null || state.editLimitBudgetId != null || state.deleteBudgetId != null
+    DisposableEffect(dialogOpen) {
+        if (dialogOpen) shortcutController.openModal()
+        onDispose { if (dialogOpen) shortcutController.closeModal() }
+    }
+    LaunchedEffect(pendingShortcut) {
+        when (pendingShortcut) {
+            ShortcutCommand.BudgetCreate -> { shortcutController.consume(ShortcutCommand.BudgetCreate); viewModel.openCreateDialog() }
+            ShortcutCommand.BudgetEdit -> { shortcutController.consume(ShortcutCommand.BudgetEdit); viewModel.openEditLimit() }
+            ShortcutCommand.BudgetDelete -> { shortcutController.consume(ShortcutCommand.BudgetDelete); viewModel.requestDelete() }
+            else -> Unit
+        }
+    }
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Budget", style = MaterialTheme.typography.headlineLarge)
@@ -62,7 +82,10 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
             onDismissRequest = viewModel::closeEditLimit,
             title = { Text("Edit budget limit") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.formKeyboardNavigation(viewModel::closeEditLimit, viewModel::saveEditLimit),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedTextField(state.editLimit, viewModel::updateEditLimit, label = { Text("Limit") }, singleLine = true)
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
@@ -145,7 +168,10 @@ private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMod
         onDismissRequest = viewModel::closeCreateDialog,
         title = { Text("New budget") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.formKeyboardNavigation(viewModel::closeCreateDialog, viewModel::createBudget),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(draft.scopeType == "category", { viewModel.updateDraft(draft.copy(scopeType = "category", scopeValue = "")) }, label = { Text("Category") })
                     FilterChip(draft.scopeType == "tag", { viewModel.updateDraft(draft.copy(scopeType = "tag", scopeValue = "")) }, label = { Text("Tag") })

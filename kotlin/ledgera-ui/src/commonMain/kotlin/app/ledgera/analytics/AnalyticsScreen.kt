@@ -373,6 +373,7 @@ private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
         }
     }
     if (showOtherDialog && selected?.isOther == true) {
+        app.ledgera.shortcuts.DialogShortcutMarker()
         AlertDialog(
             onDismissRequest = { showOtherDialog = false },
             title = { Text("Other categories") },

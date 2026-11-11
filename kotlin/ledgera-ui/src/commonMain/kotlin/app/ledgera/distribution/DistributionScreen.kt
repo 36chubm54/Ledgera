@@ -32,6 +32,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +49,9 @@ import app.ledgera.model.DistributionItem
 import app.ledgera.model.DistributionColumn
 import app.ledgera.model.DistributionMonthlyResult
 import app.ledgera.validation.MoneyValidation
+import app.ledgera.shortcuts.LocalShortcutController
+import app.ledgera.shortcuts.ShortcutCommand
+import app.ledgera.shortcuts.formKeyboardNavigation
 
 @Composable
 fun DistributionScreen(
@@ -56,6 +61,34 @@ fun DistributionScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var dialog by remember { mutableStateOf<DistributionDialog?>(null) }
+    val shortcutController = LocalShortcutController.current
+    val pendingShortcut by shortcutController.pendingCommand
+    DisposableEffect(dialog != null) {
+        if (dialog != null) shortcutController.openModal()
+        onDispose { if (dialog != null) shortcutController.closeModal() }
+    }
+    LaunchedEffect(pendingShortcut, state.selectedItemId, state.selectedSubitemId) {
+        when (pendingShortcut) {
+            ShortcutCommand.DistributionCreate -> {
+                shortcutController.consume(ShortcutCommand.DistributionCreate)
+                dialog = DistributionDialog.NewItem
+            }
+            ShortcutCommand.DistributionEdit -> {
+                shortcutController.consume(ShortcutCommand.DistributionEdit)
+                val item = state.items.firstOrNull { it.id == state.selectedItemId }
+                val subitem = item?.subitems?.firstOrNull { it.id == state.selectedSubitemId }
+                dialog = subitem?.let { DistributionDialog.EditNode(it.id, true, it.name, it.pct.toString()) }
+                    ?: item?.let { DistributionDialog.EditNode(it.id, false, it.name, it.pct.toString()) }
+            }
+            ShortcutCommand.DistributionDelete -> {
+                shortcutController.consume(ShortcutCommand.DistributionDelete)
+                val item = state.items.firstOrNull { it.id == state.selectedItemId }
+                val subitem = item?.subitems?.firstOrNull { it.id == state.selectedSubitemId }
+                if (subitem != null) viewModel.deleteSubitem(subitem.id) else item?.let { viewModel.deleteItem(it.id) }
+            }
+            else -> Unit
+        }
+    }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val narrow = maxWidth < 860.dp
         val contentModifier = if (narrow) {
@@ -304,7 +337,21 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
     val percentageInvalid = parsedPct == null || parsedPct < 0.0
     val title = when (dialog) { DistributionDialog.NewItem -> "New item"; is DistributionDialog.NewSubitem -> "New subitem"; is DistributionDialog.EditNode -> "Edit distribution item" }
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier.formKeyboardNavigation(close) {
+                when (dialog) {
+                    DistributionDialog.NewItem -> viewModel.addItem(name, group, parsedPct ?: 0.0)
+                    is DistributionDialog.NewSubitem -> viewModel.addSubitem(dialog.parentItemId, name, parsedPct ?: 0.0)
+                    is DistributionDialog.EditNode -> if (dialog.subitem) {
+                        viewModel.updateSubitem(dialog.id, name, parsedPct ?: 0.0)
+                    } else {
+                        viewModel.updateItem(dialog.id, name, parsedPct ?: 0.0)
+                    }
+                }
+                close()
+            },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
             if (dialog is DistributionDialog.NewItem) OutlinedTextField(group, { group = it }, label = { Text("Group") }, singleLine = true)
             if (dialog is DistributionDialog.NewItem || dialog is DistributionDialog.NewSubitem || dialog is DistributionDialog.EditNode) {

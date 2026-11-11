@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,6 +44,9 @@ import app.ledgera.model.MandatoryTemplateItem
 import app.ledgera.model.WalletOption
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.AutocompleteTextField
+import app.ledgera.shortcuts.LocalShortcutController
+import app.ledgera.shortcuts.ShortcutCommand
+import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.ui.WalletBadge
 import app.ledgera.validation.DateValidation
 
@@ -63,6 +67,22 @@ fun MandatoryScreen(
     fileActions: MandatoryFileActions = NoMandatoryFileActions,
 ) {
     val state by viewModel.state.collectAsState()
+    val shortcutController = LocalShortcutController.current
+    val pendingShortcut by shortcutController.pendingCommand
+    val dialogOpen = state.editDraft != null || state.addToRecordsDraft != null || state.deleteTemplateId != null || state.confirmDeleteAll || state.importPreview != null
+    DisposableEffect(dialogOpen) {
+        if (dialogOpen) shortcutController.openModal()
+        onDispose { if (dialogOpen) shortcutController.closeModal() }
+    }
+    LaunchedEffect(pendingShortcut) {
+        when (pendingShortcut) {
+            ShortcutCommand.MandatoryCreate -> { shortcutController.consume(ShortcutCommand.MandatoryCreate); viewModel.openCreateDialog() }
+            ShortcutCommand.MandatoryEdit -> { shortcutController.consume(ShortcutCommand.MandatoryEdit); state.selectedTemplateId?.let(viewModel::selectTemplate) }
+            ShortcutCommand.MandatoryDelete -> { shortcutController.consume(ShortcutCommand.MandatoryDelete); viewModel.requestDeleteSelectedTemplate() }
+            ShortcutCommand.MandatoryAddToRecords -> { shortcutController.consume(ShortcutCommand.MandatoryAddToRecords); viewModel.openAddToRecordsDialog() }
+            else -> Unit
+        }
+    }
     var confirmExport by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         viewModel.refresh()
@@ -310,7 +330,9 @@ private fun MandatoryTemplateDialog(
         title = { Text(if (draft.id == null) "Add mandatory template" else "Edit mandatory template") },
         text = {
             Column(
-                Modifier.widthIn(min = 420.dp, max = 560.dp).verticalScroll(rememberScrollState()),
+                Modifier.widthIn(min = 420.dp, max = 560.dp)
+                    .verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onCancel, onSubmit),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 WalletChips(
@@ -413,7 +435,9 @@ private fun AddMandatoryToRecordsDialog(
         title = { Text("Add mandatory template to records") },
         text = {
             Column(
-                Modifier.widthIn(min = 420.dp, max = 560.dp).verticalScroll(rememberScrollState()),
+                Modifier.widthIn(min = 420.dp, max = 560.dp)
+                    .verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onCancel, onSubmit),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 WalletChips(

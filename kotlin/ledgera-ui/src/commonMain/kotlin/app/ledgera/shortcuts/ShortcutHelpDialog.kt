@@ -1,0 +1,76 @@
+package app.ledgera.shortcuts
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.ledgera.shell.DesktopSection
+
+@Composable
+fun ShortcutHelpDialog(
+    registry: ShortcutRegistry,
+    selectedSection: DesktopSection,
+    onDismiss: () -> Unit,
+) {
+    DialogShortcutMarker()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Keyboard shortcuts") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Global", style = MaterialTheme.typography.titleMedium)
+                ShortcutRows(registry.helpRows().filter { it.scope == ShortcutScope.GLOBAL })
+                Text(selectedSection.label, style = MaterialTheme.typography.titleMedium)
+                ShortcutRows(registry.helpRows().filter { it.section == selectedSection })
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun ShortcutRows(rows: List<ShortcutBinding>) {
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(rows, key = { "${it.id}-${it.stroke}" }) { binding ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(binding.stroke.display(), modifier = Modifier.weight(0.35f))
+                Text(binding.label, modifier = Modifier.weight(0.65f))
+            }
+        }
+    }
+}
+
+private fun ShortcutStroke.display(): String {
+    val modifiers = buildList {
+        if (ctrl) add("Ctrl")
+        if (alt) add("Alt")
+        if (shift) add("Shift")
+    }
+    val keyName = when (key) {
+        ShortcutKey.QUESTION -> "?"
+        ShortcutKey.DIGIT1 -> "1"
+        ShortcutKey.DIGIT2 -> "2"
+        ShortcutKey.DIGIT3 -> "3"
+        ShortcutKey.DIGIT4 -> "4"
+        ShortcutKey.DIGIT5 -> "5"
+        ShortcutKey.DIGIT6 -> "6"
+        ShortcutKey.DIGIT7 -> "7"
+        ShortcutKey.DIGIT8 -> "8"
+        ShortcutKey.DIGIT9 -> "9"
+        else -> key.name
+    }
+    return (modifiers + keyName).joinToString("+")
+}

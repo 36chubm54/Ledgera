@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,6 +61,9 @@ import app.ledgera.ui.toComposeTagColor
 import app.ledgera.validation.currentLedgerDate
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
+import app.ledgera.shortcuts.LocalShortcutController
+import app.ledgera.shortcuts.ShortcutCommand
+import app.ledgera.shortcuts.formKeyboardNavigation
 
 interface OperationsFileActions {
     fun openImportPath(): String?
@@ -78,16 +82,58 @@ fun OperationsScreen(
     fileActions: OperationsFileActions = NoOperationsFileActions,
 ) {
     val state by viewModel.state.collectAsState()
+    val shortcutController = LocalShortcutController.current
+    val pendingShortcut by shortcutController.pendingCommand
     val journalListState = rememberLazyListState()
     var showCreateDialog by remember { mutableStateOf(false) }
+    var createOperationType by remember { mutableStateOf("income") }
     var showTransferDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmTransferDelete by remember { mutableStateOf(false) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
     var confirmSelectiveDelete by remember { mutableStateOf(false) }
     var confirmExport by remember { mutableStateOf(false) }
+    val dialogOpen = showCreateDialog || showTransferDialog || confirmDelete || confirmTransferDelete ||
+        confirmDeleteAll || confirmSelectiveDelete || confirmExport || state.editDraft != null ||
+        state.transferDraft != null || state.importPreview != null
+    DisposableEffect(dialogOpen) {
+        if (dialogOpen) shortcutController.openModal()
+        onDispose { if (dialogOpen) shortcutController.closeModal() }
+    }
     LaunchedEffect(Unit) {
         viewModel.refresh()
+    }
+    LaunchedEffect(pendingShortcut) {
+        when (pendingShortcut) {
+            ShortcutCommand.OperationIncome -> {
+                shortcutController.consume(ShortcutCommand.OperationIncome)
+                viewModel.clearFeedback()
+                createOperationType = "income"
+                showCreateDialog = true
+            }
+            ShortcutCommand.OperationExpense -> {
+                shortcutController.consume(ShortcutCommand.OperationExpense)
+                viewModel.clearFeedback()
+                createOperationType = "expense"
+                showCreateDialog = true
+            }
+            ShortcutCommand.OperationEdit -> {
+                shortcutController.consume(ShortcutCommand.OperationEdit)
+                state.selectedRecordId?.let(viewModel::select)
+            }
+            ShortcutCommand.OperationDelete -> {
+                shortcutController.consume(ShortcutCommand.OperationDelete)
+                when {
+                    state.selectedRecordId != null -> confirmDelete = true
+                    state.transferDraft != null -> confirmTransferDelete = true
+                }
+            }
+            ShortcutCommand.OperationDeleteAll -> {
+                shortcutController.consume(ShortcutCommand.OperationDeleteAll)
+                confirmDeleteAll = true
+            }
+            else -> Unit
+        }
     }
     LaunchedEffect(showCreateDialog, state.notice) {
         if (showCreateDialog && state.notice == "Operation added") {
@@ -199,6 +245,7 @@ fun OperationsScreen(
     if (showCreateDialog) {
         CreateOperationDialog(
             wallets = state.wallets,
+            initialType = createOperationType,
             baseCurrency = state.baseCurrency,
             incomeCategorySuggestions = state.incomeCategories,
             expenseCategorySuggestions = state.expenseCategories,
@@ -586,7 +633,7 @@ private fun CreateTransferDialog(
         title = { Text("Add transfer") },
         text = {
             Column(
-                modifier = dialogFormModifier(),
+                modifier = dialogFormModifier().formKeyboardNavigation(onCancel),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (wallets.size < 2) {
@@ -736,6 +783,7 @@ private fun WalletChips(
 @Composable
 private fun CreateOperationDialog(
     wallets: List<WalletOption>,
+    initialType: String,
     baseCurrency: String,
     incomeCategorySuggestions: List<String>,
     expenseCategorySuggestions: List<String>,
@@ -749,7 +797,7 @@ private fun CreateOperationDialog(
     onSubmit: (CreateOperationRequest) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var type by remember { mutableStateOf("income") }
+    var type by remember(initialType) { mutableStateOf(initialType) }
     var date by remember { mutableStateOf(todayText()) }
     var amount by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("") }
@@ -820,6 +868,7 @@ private fun CreateOperationDialog(
                     }
                 },
                 onCurrencyChanged = { currency = OperationValidation.normalizeCurrency(it) },
+                onCancel = onCancel,
             )
         },
         confirmButton = {
@@ -884,9 +933,10 @@ private fun CreateOperationForm(
     onTagColorChanged: (String, String) -> Unit,
     onWalletChanged: (WalletOption) -> Unit,
     onCurrencyChanged: (String) -> Unit,
+    onCancel: () -> Unit,
 ) {
     Column(
-        modifier = dialogFormModifier(),
+        modifier = dialogFormModifier().formKeyboardNavigation(onCancel),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (wallets.isEmpty()) {
@@ -1007,7 +1057,7 @@ private fun EditOperationDialog(
         title = { Text("Edit operation") },
         text = {
             Column(
-                modifier = dialogFormModifier(),
+                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, onSave),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 EditOperationFields(
@@ -1164,7 +1214,7 @@ private fun EditTransferDialog(
         title = { Text("Edit transfer #${draft.id}") },
         text = {
             Column(
-                modifier = dialogFormModifier(),
+                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, onSave),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("From wallet", style = MaterialTheme.typography.labelLarge)

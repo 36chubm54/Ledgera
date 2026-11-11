@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,16 +44,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.ledgera.shortcuts.LocalShortcutController
+import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.model.DebtActionDraft
 import app.ledgera.model.DebtDraft
 import app.ledgera.model.DebtItem
 import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.WalletOption
 import app.ledgera.ui.LedgerDateField
+import app.ledgera.shortcuts.formKeyboardNavigation
 
 @Composable
 fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsState()
+    val shortcutController = LocalShortcutController.current
+    val pendingShortcut by shortcutController.pendingCommand
+    val dialogOpen = state.createDraft != null || state.actionDraft != null || state.deleteDebtId != null || state.deletePayment != null
+    DisposableEffect(dialogOpen) {
+        if (dialogOpen) shortcutController.openModal()
+        onDispose { if (dialogOpen) shortcutController.closeModal() }
+    }
+    LaunchedEffect(pendingShortcut) {
+        when (pendingShortcut) {
+            ShortcutCommand.DebtCreate -> { shortcutController.consume(ShortcutCommand.DebtCreate); viewModel.openCreateDialog("debt") }
+            ShortcutCommand.DebtPay -> { shortcutController.consume(ShortcutCommand.DebtPay); viewModel.openDebtAction("payment") }
+            ShortcutCommand.DebtWriteOff -> { shortcutController.consume(ShortcutCommand.DebtWriteOff); viewModel.openDebtAction("write_off") }
+            ShortcutCommand.DebtDelete -> { shortcutController.consume(ShortcutCommand.DebtDelete); viewModel.requestDeleteSelectedDebt() }
+            else -> Unit
+        }
+    }
     LaunchedEffect(Unit) {
         viewModel.refresh()
     }
@@ -425,7 +445,8 @@ private fun CreateDebtDialog(
             Column(
                 Modifier.widthIn(min = 420.dp, max = 520.dp)
                     .heightIn(max = 640.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onCancel, onSubmit),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Wallet", fontWeight = FontWeight.SemiBold)
@@ -526,7 +547,8 @@ private fun DebtActionDialog(
             Column(
                 Modifier.widthIn(min = 420.dp, max = 520.dp)
                     .heightIn(max = 560.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onCancel, onSubmit),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 selectedDebt?.let {

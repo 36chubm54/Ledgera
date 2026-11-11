@@ -206,6 +206,14 @@ class OperationsViewModel(
         )
     }
 
+    fun selectFirst() {
+        mutableState.value.records.firstOrNull()?.let { select(it.id) }
+    }
+
+    fun selectLast() {
+        mutableState.value.records.lastOrNull()?.let { select(it.id) }
+    }
+
     fun clearFeedback() {
         mutableState.value = mutableState.value.copy(error = null, notice = null)
     }
