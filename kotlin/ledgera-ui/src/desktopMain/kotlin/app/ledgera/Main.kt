@@ -44,6 +44,7 @@ import app.ledgera.shell.AppShell
 import app.ledgera.shell.AppShellViewModel
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
+import app.ledgera.runtime.DesktopShortcutTrace
 import java.awt.Window as AwtWindow
 import java.awt.FileDialog
 import java.awt.Frame
@@ -159,6 +160,7 @@ private fun runApplication(args: Array<String>) = application {
                             mandatoryFileActions = DesktopMandatoryFileActions(window),
                             reportsFileActions = DesktopReportsFileActions(window),
                             settingsFileActions = DesktopSettingsFileActions(window),
+                            shortcutTrace = DesktopShortcutTrace.sink(),
                             )
                             if (showInitialBalanceDialog) {
                                 InitialBalanceDialog(engine) {

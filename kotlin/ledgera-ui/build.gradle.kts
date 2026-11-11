@@ -131,6 +131,22 @@ tasks.named<Test>("desktopTest") {
     include("**/*Test.class")
 }
 
+tasks.register<JavaExec>("traceHotkeys") {
+    group = "verification"
+    description = "Validate the shortcut registry and write a hotkey trace report."
+    dependsOn("compileTestKotlinDesktop")
+    val testCompilation = kotlin.targets["desktop"].compilations["test"]
+    val reportFile = layout.buildDirectory.file("reports/hotkeys/registry-trace.txt")
+    mainClass.set("app.ledgera.shortcuts.ShortcutTraceMainKt")
+    systemProperty("ledgera.hotkeys.trace.report", reportFile.get().asFile.absolutePath)
+    classpath = files(
+        layout.buildDirectory.dir("classes/kotlin/desktop/test"),
+        layout.buildDirectory.dir("classes/kotlin/desktop/main"),
+        layout.buildDirectory.dir("processedResources/desktop/test"),
+        layout.buildDirectory.dir("processedResources/desktop/main"),
+    ) + (testCompilation.runtimeDependencyFiles ?: files())
+}
+
 tasks.named("desktopProcessResources", Copy::class) {
     dependsOn(buildRustKotlinFfi)
     from(rustLibraryDir) {
@@ -141,9 +157,6 @@ tasks.named("desktopProcessResources", Copy::class) {
 
 tasks.withType<JavaExec>().configureEach {
     jvmArgs("-Dskiko.data.path=${skikoDataDir.asFile.absolutePath}")
-    if (name == "desktopRun") {
-        mainClass.set("app.ledgera.MainKt")
-    }
 }
 
 compose.resources {
@@ -157,6 +170,21 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Ledgera"
             packageVersion = "3.0.0"
+        }
+    }
+}
+
+// Kotlin Multiplatform creates desktopRun as a KotlinJvmRun task after the
+// Compose application block. Configure it through its stable JavaExec base
+// type so `desktopRun` can launch the same entry point as the packaged app.
+tasks.withType<JavaExec>().configureEach {
+    if (name == "desktopRun") {
+        mainClass.set("app.ledgera.MainKt")
+        jvmArgs("-Dskiko.data.path=${skikoDataDir.asFile.absolutePath}")
+        doFirst {
+            // KotlinJvmRun may apply its own convention after task registration.
+            // Set the entry point immediately before JavaExec validates it.
+            mainClass.set("app.ledgera.MainKt")
         }
     }
 }
