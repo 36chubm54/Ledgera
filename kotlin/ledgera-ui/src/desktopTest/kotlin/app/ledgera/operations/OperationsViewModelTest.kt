@@ -180,7 +180,7 @@ class OperationsViewModelTest {
     }
 
     @Test
-    fun createRejectsUnsupportedCurrencyBeforeEngineCall() {
+    fun createAllowsAnyAlphabeticCurrencyCode() {
         val adapter = FakeEngineAdapter()
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
 
@@ -198,12 +198,13 @@ class OperationsViewModelTest {
             )
         )
 
-        assertEquals("Unsupported currency", viewModel.state.value.error)
-        assertEquals(0, adapter.createCalls)
+        assertEquals(null, viewModel.state.value.error)
+        assertEquals(1, adapter.createCalls)
+        assertEquals("AAA", adapter.lastCreateRequest?.currency)
     }
 
     @Test
-    fun createRejectsNonBaseCurrencyBeforeEngineCall() {
+    fun createAllowsNonBaseCurrency() {
         val adapter = FakeEngineAdapter()
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
 
@@ -221,11 +222,9 @@ class OperationsViewModelTest {
             )
         )
 
-        assertEquals(
-            "Standalone Operations currently supports base-currency records only (KZT)",
-            viewModel.state.value.error,
-        )
-        assertEquals(0, adapter.createCalls)
+        assertEquals(null, viewModel.state.value.error)
+        assertEquals(1, adapter.createCalls)
+        assertEquals("USD", adapter.lastCreateRequest?.currency)
     }
 
     @Test
@@ -985,7 +984,7 @@ class OperationsViewModelTest {
     }
 
     @Test
-    fun updateSelectedRejectsUnsupportedCurrencyBeforeEngineCall() {
+    fun updateSelectedAllowsAnyAlphabeticCurrencyCode() {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
@@ -996,12 +995,13 @@ class OperationsViewModelTest {
         viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(currency = "AAA"))
         viewModel.updateSelected()
 
-        assertEquals("Unsupported currency", viewModel.state.value.error)
-        assertEquals(0, adapter.updateCalls)
+        assertEquals(null, viewModel.state.value.error)
+        assertEquals(1, adapter.updateCalls)
+        assertEquals("AAA", viewModel.state.value.records.single().currency)
     }
 
     @Test
-    fun updateSelectedRejectsNonBaseCurrencyBeforeEngineCall() {
+    fun updateSelectedAllowsNonBaseCurrency() {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
@@ -1012,11 +1012,9 @@ class OperationsViewModelTest {
         viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(currency = "USD"))
         viewModel.updateSelected()
 
-        assertEquals(
-            "Standalone Operations currently supports base-currency records only (KZT)",
-            viewModel.state.value.error,
-        )
-        assertEquals(0, adapter.updateCalls)
+        assertEquals(null, viewModel.state.value.error)
+        assertEquals(1, adapter.updateCalls)
+        assertEquals("USD", viewModel.state.value.records.single().currency)
     }
 
     @Test
@@ -1074,7 +1072,7 @@ class OperationsViewModelTest {
         viewModel.refresh()
 
         assertEquals(listOf("home"), viewModel.state.value.tags)
-        assertEquals(listOf("Food"), viewModel.state.value.categories)
+        assertEquals(listOf("Salary", "Food"), viewModel.state.value.categories)
         assertEquals(listOf("Lunch", "Salary"), viewModel.state.value.noteSuggestions)
     }
 

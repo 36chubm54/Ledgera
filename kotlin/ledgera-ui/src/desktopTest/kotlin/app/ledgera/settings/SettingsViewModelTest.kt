@@ -47,17 +47,15 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun createWalletRejectsNonBaseCurrencyBeforeEngineCall() {
-        val engine = FakeSettingsEngine()
+    fun createWalletAllowsNonBaseCurrency() {
+        val engine = FakeSettingsEngine(wallets = mutableListOf())
         val viewModel = SettingsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
 
         viewModel.createWallet(validWalletRequest(currency = "USD"))
 
-        assertEquals(
-            "Kotlin Settings currently supports base-currency wallets only (KZT)",
-            viewModel.state.value.error,
-        )
-        assertEquals(0, engine.createCalls)
+        assertEquals(null, viewModel.state.value.error)
+        assertEquals(1, engine.createCalls)
+        assertEquals(listOf("Savings"), viewModel.state.value.wallets.map { it.name })
     }
 
     @Test
