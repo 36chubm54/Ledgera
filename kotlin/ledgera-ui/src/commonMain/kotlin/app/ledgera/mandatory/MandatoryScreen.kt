@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.ledgera.model.MandatoryImportResult
@@ -47,6 +48,7 @@ import app.ledgera.ui.AutocompleteTextField
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.formKeyboardNavigation
+import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.ui.WalletBadge
 import app.ledgera.validation.DateValidation
 
@@ -320,6 +322,7 @@ private fun MandatoryTemplateDialog(
     onDelete: (() -> Unit)?,
     onCancel: () -> Unit,
 ) {
+    val initialFocus = rememberInitialFocusRequester()
     val validationError = if (draft.id == null) {
         MandatoryValidation.validateCreateDraft(draft, baseCurrency)
     } else {
@@ -346,6 +349,7 @@ private fun MandatoryTemplateDialog(
                         value = draft.amountOriginal,
                         onValueChange = { onDraftChange(draft.copy(amountOriginal = it)) },
                         label = "Amount",
+                        modifier = Modifier.focusRequester(initialFocus),
                     )
                     SingleLineField(
                         value = draft.currency,
@@ -358,6 +362,7 @@ private fun MandatoryTemplateDialog(
                     onValueChange = { if (draft.id != null) onDraftChange(draft.copy(amountBase = it)) },
                     label = "Amount in base currency",
                     enabled = draft.id != null,
+                    modifier = if (draft.id != null) Modifier.focusRequester(initialFocus) else Modifier,
                 )
                 AutocompleteTextField(
                     value = draft.category,
@@ -483,7 +488,7 @@ private fun DeleteMandatoryTemplateDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         title = { Text("Delete mandatory template?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Delete selected mandatory template (id=$templateId)? Existing operation rows are kept.")
                 engineError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -504,7 +509,7 @@ private fun DeleteAllMandatoryTemplatesDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         title = { Text("Delete all mandatory templates?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Delete all mandatory templates? Existing operation rows are kept.")
                 engineError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -520,9 +525,9 @@ private fun ExportMandatoryConfirmDialog(onConfirm: () -> Unit, onCancel: () -> 
         onDismissRequest = onCancel,
         title = { Text("Export mandatory templates") },
         text = {
-            Text(
-                "Export creates a readable file with financial data. Save it only to a trusted location."
-            )
+            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) {
+                Text("Export creates a readable file with financial data. Save it only to a trusted location.")
+            }
         },
         confirmButton = {
             Button(onClick = onConfirm) { Text("Export") }
@@ -547,7 +552,8 @@ private fun ImportMandatoryPreviewDialog(
         title = { Text("Import preview") },
         text = {
             Column(
-                Modifier.widthIn(min = 420.dp, max = 560.dp).verticalScroll(rememberScrollState()),
+                Modifier.widthIn(min = 420.dp, max = 560.dp).verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onCancel, onConfirm),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(path, style = MaterialTheme.typography.bodySmall)
@@ -647,6 +653,7 @@ private fun SingleLineField(
     onValueChange: (String) -> Unit,
     label: String,
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     OutlinedTextField(
         value = value,
@@ -654,6 +661,6 @@ private fun SingleLineField(
         label = { Text(label) },
         singleLine = true,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     )
 }

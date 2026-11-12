@@ -27,7 +27,7 @@ fun ShortcutHelpDialog(
         onDismissRequest = onDismiss,
         title = { Text("Keyboard shortcuts") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.formKeyboardNavigation(onDismiss, onDismiss), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Global", style = MaterialTheme.typography.titleMedium)
                 ShortcutRows(registry.helpRows().filter { it.scope == ShortcutScope.GLOBAL })
                 Text(selectedSection.label, style = MaterialTheme.typography.titleMedium)

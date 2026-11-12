@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +78,7 @@ import app.ledgera.shortcuts.ShortcutTraceSink
 import app.ledgera.shortcuts.toShortcutStroke
 import app.ledgera.shortcuts.rememberShortcutController
 import app.ledgera.shortcuts.ShortcutHelpDialog
+import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.ui.ToastHost
 import app.ledgera.resources.Res
 import app.ledgera.resources.ic_analytics
@@ -141,6 +143,9 @@ fun AppShell(
     LaunchedEffect(Unit) {
         viewModel.refreshStatus()
         mandatoryViewModel.applyAutoPaymentsOnStartup()
+    }
+    LaunchedEffect(state.selectedSection) {
+        shortcutController.clearPending()
     }
     LaunchedEffect(settingsState.restoreVersion) {
         if (settingsState.restoreVersion > 0) {
@@ -265,6 +270,33 @@ fun AppShell(
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val stroke = event.toShortcutStroke() ?: return@onPreviewKeyEvent false
+                    val context = ShortcutContext(
+                        section = state.selectedSection,
+                        modalOpen = shortcutController.isModalOpen || showShortcutHelp || mandatoryState.autoPayPopup != null,
+                    )
+                    val binding = registry.resolve(stroke, context)
+                    val safeForPreview = binding?.scope == app.ledgera.shortcuts.ShortcutScope.GLOBAL ||
+                        (binding?.scope == app.ledgera.shortcuts.ShortcutScope.TAB &&
+                            (stroke.key !in setOf(
+                                app.ledgera.shortcuts.ShortcutKey.ENTER,
+                                app.ledgera.shortcuts.ShortcutKey.DELETE,
+                                app.ledgera.shortcuts.ShortcutKey.HOME,
+                                app.ledgera.shortcuts.ShortcutKey.END,
+                            ) || binding.id in setOf(
+                                ShortcutId.BUDGET_CREATE,
+                                ShortcutId.MANDATORY_CREATE,
+                                ShortcutId.DEBT_CREATE,
+                                ShortcutId.DISTRIBUTION_CREATE,
+                            )))
+                    if (safeForPreview) {
+                        dispatchShortcut(stroke, event.key.toString())
+                    } else {
+                        false
+                    }
+                }
                 .onKeyEvent { event ->
                     if (event.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onKeyEvent false
                     val stroke = event.toShortcutStroke()
@@ -356,7 +388,13 @@ fun AppShell(
             AlertDialog(
                 onDismissRequest = mandatoryViewModel::closeAutoPayPopup,
                 title = { Text(popup.title) },
-                text = { Text(popup.message) },
+                text = {
+                    androidx.compose.foundation.layout.Column(
+                        Modifier.formKeyboardNavigation(mandatoryViewModel::closeAutoPayPopup, mandatoryViewModel::closeAutoPayPopup),
+                    ) {
+                        Text(popup.message)
+                    }
+                },
                 confirmButton = {
                     Button(onClick = mandatoryViewModel::closeAutoPayPopup) {
                         Text("OK")

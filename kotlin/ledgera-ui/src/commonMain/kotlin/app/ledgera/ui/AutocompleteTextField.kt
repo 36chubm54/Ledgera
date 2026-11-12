@@ -47,6 +47,7 @@ fun AutocompleteTextField(
     label: String,
     suggestions: List<String>,
     modifier: Modifier = Modifier,
+    textFieldModifier: Modifier = Modifier,
     menuWidth: Dp? = null,
     maxSuggestions: Int = 6,
     showSuggestionsOnBlank: Boolean = true,
@@ -54,16 +55,21 @@ fun AutocompleteTextField(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
+    var selectedIndex by remember { mutableStateOf(-1) }
     val filteredSuggestions = remember(value, suggestions, maxSuggestions, showSuggestionsOnBlank) {
         autocompleteSuggestions(value, suggestions, maxSuggestions, showSuggestionsOnBlank)
     }
     LaunchedEffect(suggestions, maxSuggestions, showSuggestionsOnBlank, focused) {
         expanded = focused && filteredSuggestions.isNotEmpty()
     }
+    LaunchedEffect(value, filteredSuggestions) {
+        selectedIndex = -1
+    }
     Box(modifier = modifier) {
         OutlinedTextField(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(textFieldModifier)
                 .onFocusChanged { state ->
                     focused = state.isFocused
                 }
@@ -73,9 +79,23 @@ fun AutocompleteTextField(
                     } else {
                         when (event.key) {
                             Key.Escape -> {
+                                if (!expanded) return@onPreviewKeyEvent false
                                 expanded = false
                                 true
                             }
+                            Key.DirectionDown -> if (expanded && filteredSuggestions.isNotEmpty()) {
+                                selectedIndex = (selectedIndex + 1).coerceAtMost(filteredSuggestions.lastIndex)
+                                true
+                            } else false
+                            Key.DirectionUp -> if (expanded && filteredSuggestions.isNotEmpty()) {
+                                selectedIndex = if (selectedIndex <= 0) -1 else selectedIndex - 1
+                                true
+                            } else false
+                            Key.Enter -> if (expanded && selectedIndex in filteredSuggestions.indices) {
+                                onValueChange(filteredSuggestions[selectedIndex])
+                                expanded = false
+                                true
+                            } else false
                             else -> false
                         }
                     }
@@ -96,8 +116,10 @@ fun AutocompleteTextField(
             onDismiss = { expanded = false },
             onSuggestionSelected = { suggestion ->
                 onValueChange(suggestion)
+                selectedIndex = -1
                 expanded = false
             },
+            selectedIndex = selectedIndex,
         )
     }
 }
@@ -115,6 +137,7 @@ fun TagAutocompleteField(
     onTagColorChanged: (String, String) -> Unit = { _, _ -> },
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var selectedIndex by remember { mutableStateOf(-1) }
     val token = currentTagToken(value)
     val filteredSuggestions = remember(token, suggestions) {
         autocompleteSuggestions(token, suggestions, maxSuggestions, showSuggestionsOnBlank = true)
@@ -124,6 +147,9 @@ fun TagAutocompleteField(
     val currentColor = tagColors[currentTag]
         ?: palette.firstOrNull { color -> color !in tagColors.values && color.isNotEmpty() }
         ?: ""
+    LaunchedEffect(token, filteredSuggestions) {
+        selectedIndex = -1
+    }
     Box(modifier = modifier) {
         OutlinedTextField(
             modifier = Modifier
@@ -137,9 +163,23 @@ fun TagAutocompleteField(
                     } else {
                         when (event.key) {
                             Key.Escape -> {
+                                if (!expanded) return@onPreviewKeyEvent false
                                 expanded = false
                                 true
                             }
+                            Key.DirectionDown -> if (expanded && filteredSuggestions.isNotEmpty()) {
+                                selectedIndex = (selectedIndex + 1).coerceAtMost(filteredSuggestions.lastIndex)
+                                true
+                            } else false
+                            Key.DirectionUp -> if (expanded && filteredSuggestions.isNotEmpty()) {
+                                selectedIndex = if (selectedIndex <= 0) -1 else selectedIndex - 1
+                                true
+                            } else false
+                            Key.Enter -> if (expanded && selectedIndex in filteredSuggestions.indices) {
+                                onValueChange(replaceCurrentTagTokenForAutocomplete(value, filteredSuggestions[selectedIndex]))
+                                expanded = false
+                                true
+                            } else false
                             else -> false
                         }
                     }
@@ -177,8 +217,10 @@ fun TagAutocompleteField(
             onDismiss = { expanded = false },
             onSuggestionSelected = { suggestion ->
                 onValueChange(replaceCurrentTagTokenForAutocomplete(value, suggestion))
+                selectedIndex = -1
                 expanded = false
             },
+            selectedIndex = selectedIndex,
         )
     }
     if (showColorPicker) {
@@ -253,6 +295,7 @@ private fun SuggestionMenu(
     menuWidth: Dp?,
     onDismiss: () -> Unit,
     onSuggestionSelected: (String) -> Unit,
+    selectedIndex: Int,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -261,9 +304,14 @@ private fun SuggestionMenu(
             // Keep keyboard focus in the text field while the suggestions are open.
             properties = PopupProperties(focusable = false),
     ) {
-        suggestions.forEach { suggestion ->
+        suggestions.forEachIndexed { index, suggestion ->
             DropdownMenuItem(
-                text = { Text(suggestion) },
+                text = {
+                    Text(
+                        suggestion,
+                        color = if (index == selectedIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                },
                 onClick = { onSuggestionSelected(suggestion) },
             )
         }

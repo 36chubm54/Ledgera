@@ -170,6 +170,10 @@ class ShortcutController {
         return true
     }
 
+    fun clearPending() {
+        command.value = null
+    }
+
     fun openModal() { modalDepth.value += 1 }
     fun closeModal() { modalDepth.value = (modalDepth.value - 1).coerceAtLeast(0) }
 }

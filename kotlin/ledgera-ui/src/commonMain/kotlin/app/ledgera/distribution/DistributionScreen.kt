@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -52,6 +53,7 @@ import app.ledgera.validation.MoneyValidation
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.formKeyboardNavigation
+import app.ledgera.shortcuts.rememberInitialFocusRequester
 
 @Composable
 fun DistributionScreen(
@@ -329,6 +331,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
 
 @Composable
 private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: DistributionViewModel, close: () -> Unit) {
+    val initialFocus = rememberInitialFocusRequester()
     var name by remember(dialog) { mutableStateOf((dialog as? DistributionDialog.EditNode)?.initialName ?: "") }
     var group by remember(dialog) { mutableStateOf("") }
     var pct by remember(dialog) { mutableStateOf((dialog as? DistributionDialog.EditNode)?.initialPct ?: "0") }
@@ -352,7 +355,7 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
             },
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+            OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.focusRequester(initialFocus))
             if (dialog is DistributionDialog.NewItem) OutlinedTextField(group, { group = it }, label = { Text("Group") }, singleLine = true)
             if (dialog is DistributionDialog.NewItem || dialog is DistributionDialog.NewSubitem || dialog is DistributionDialog.EditNode) {
                 OutlinedTextField(

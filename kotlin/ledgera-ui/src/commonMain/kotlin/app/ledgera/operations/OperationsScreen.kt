@@ -40,6 +40,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +66,7 @@ import app.ledgera.validation.MoneyValidation
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.formKeyboardNavigation
+import app.ledgera.shortcuts.rememberInitialFocusRequester
 
 interface OperationsFileActions {
     fun openImportPath(): String?
@@ -555,6 +558,7 @@ private fun CreateTransferDialog(
     quote: CurrencyTransferQuote?,
     onCancel: () -> Unit,
 ) {
+    val initialFocus = rememberInitialFocusRequester()
     var fromWalletId by remember { mutableStateOf(wallets.firstOrNull()?.id ?: 0L) }
     var toWalletId by remember { mutableStateOf(wallets.drop(1).firstOrNull()?.id ?: 0L) }
     var date by remember { mutableStateOf(todayText()) }
@@ -628,12 +632,27 @@ private fun CreateTransferDialog(
         }
     }
 
+    fun submitTransfer() {
+        onCurrencySubmit(
+            CurrencyTransferRequest(
+                fromWalletId = fromWalletId,
+                toWalletId = toWalletId,
+                date = date,
+                amount = amount,
+                amountCurrency = normalizedCurrency,
+                note = note,
+                commissionAmount = commissionAmount.ifBlank { "0" },
+                commissionCurrency = commissionCurrency.ifBlank { sourceWallet?.currency ?: baseCurrency },
+            ),
+        )
+    }
+
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Add transfer") },
         text = {
             Column(
-                modifier = dialogFormModifier().formKeyboardNavigation(onCancel),
+                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, ::submitTransfer),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (wallets.size < 2) {
@@ -658,7 +677,7 @@ private fun CreateTransferDialog(
                     }
                 }
                 LedgerDateField(
-                    modifier = dialogFieldModifier(),
+                    modifier = dialogFieldModifier().focusRequester(initialFocus),
                     value = date,
                     onValueChange = { date = it },
                     label = "Date",
@@ -730,20 +749,7 @@ private fun CreateTransferDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    onCurrencySubmit(
-                        CurrencyTransferRequest(
-                            fromWalletId = fromWalletId,
-                            toWalletId = toWalletId,
-                            date = date,
-                            amount = amount,
-                            amountCurrency = currency,
-                            note = note,
-                            commissionAmount = commissionAmount.ifBlank { "0" },
-                            commissionCurrency = commissionCurrency.ifBlank { sourceWallet?.currency ?: baseCurrency },
-                        )
-                    )
-                },
+                onClick = ::submitTransfer,
                 enabled = validationError == null && !submitting,
             ) {
                 Text(if (submitting) "Creating..." else "Create")
@@ -827,6 +833,24 @@ private fun CreateOperationDialog(
         baseCurrency = baseCurrency,
     )
 
+    fun submitOperation() {
+        onSubmit(
+            CreateOperationRequest(
+                type = type,
+                date = date,
+                walletId = walletId,
+                amountOriginal = amount,
+                currency = currency,
+                rateAtOperation = "1",
+                amountBase = amount,
+                category = category,
+                note = note,
+                tags = OperationValidation.parseTags(tags),
+                tagColors = selectedTagColors,
+            ),
+        )
+    }
+
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Add operation") },
@@ -869,27 +893,12 @@ private fun CreateOperationDialog(
                 },
                 onCurrencyChanged = { currency = OperationValidation.normalizeCurrency(it) },
                 onCancel = onCancel,
+                onSubmit = ::submitOperation,
             )
         },
         confirmButton = {
             Button(
-                onClick = {
-                    onSubmit(
-                        CreateOperationRequest(
-                            type = type,
-                            date = date,
-                            walletId = walletId,
-                            amountOriginal = amount,
-                            currency = currency,
-                            rateAtOperation = "1",
-                            amountBase = amount,
-                            category = category,
-                            note = note,
-                            tags = OperationValidation.parseTags(tags),
-                            tagColors = selectedTagColors,
-                        )
-                    )
-                },
+                onClick = ::submitOperation,
                 enabled = validationError == null && !submitting,
             ) {
                 Text(if (submitting) "Adding..." else "Add")
@@ -934,9 +943,11 @@ private fun CreateOperationForm(
     onWalletChanged: (WalletOption) -> Unit,
     onCurrencyChanged: (String) -> Unit,
     onCancel: () -> Unit,
+    onSubmit: () -> Unit,
 ) {
+    val initialFocus = rememberInitialFocusRequester()
     Column(
-        modifier = dialogFormModifier().formKeyboardNavigation(onCancel),
+        modifier = dialogFormModifier().formKeyboardNavigation(onCancel, onSubmit),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (wallets.isEmpty()) {
@@ -969,7 +980,7 @@ private fun CreateOperationForm(
             }
         }
         LedgerDateField(
-            modifier = dialogFieldModifier(),
+            modifier = dialogFieldModifier().focusRequester(initialFocus),
             value = date,
             onValueChange = onDateChanged,
             label = "Date",
@@ -1041,6 +1052,7 @@ private fun EditOperationDialog(
     onCancel: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val initialFocus = rememberInitialFocusRequester()
     val validationError = OperationValidation.validateFields(
         type = draft.type,
         date = draft.date,
@@ -1057,7 +1069,7 @@ private fun EditOperationDialog(
         title = { Text("Edit operation") },
         text = {
             Column(
-                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, onSave),
+                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, onSave, onDelete),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 EditOperationFields(
@@ -1076,6 +1088,7 @@ private fun EditOperationDialog(
                     tagSuggestions = tagSuggestions,
                     tagColors = draft.tagColors.ifEmpty { tagColors },
                     tagPalette = tagPalette,
+                    initialFocus = initialFocus,
                     onDraftChanged = onDraftChanged,
                 )
                 validationError?.let {
@@ -1104,6 +1117,7 @@ private fun EditOperationFields(
     tagSuggestions: List<String>,
     tagColors: Map<String, String>,
     tagPalette: List<String>,
+    initialFocus: FocusRequester,
     onDraftChanged: (OperationDraft) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1131,7 +1145,7 @@ private fun EditOperationFields(
             }
         }
         LedgerDateField(
-            modifier = dialogFieldModifier(),
+            modifier = dialogFieldModifier().focusRequester(initialFocus),
             value = draft.date,
             onValueChange = { onDraftChanged(draft.copy(date = it)) },
             label = "Date",
@@ -1198,6 +1212,7 @@ private fun EditTransferDialog(
     onCancel: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val initialFocus = rememberInitialFocusRequester()
     val validationError = OperationValidation.validateTransferFields(
         fromWalletId = draft.fromWalletId,
         toWalletId = draft.toWalletId,
@@ -1214,7 +1229,7 @@ private fun EditTransferDialog(
         title = { Text("Edit transfer #${draft.id}") },
         text = {
             Column(
-                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, onSave),
+                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, onSave, onDelete),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("From wallet", style = MaterialTheme.typography.labelLarge)
@@ -1231,7 +1246,7 @@ private fun EditTransferDialog(
                     onDraftChanged(draft.copy(toWalletId = wallet.id))
                 }
                 LedgerDateField(
-                    modifier = dialogFieldModifier(),
+                    modifier = dialogFieldModifier().focusRequester(initialFocus),
                     value = draft.date,
                     onValueChange = { onDraftChanged(draft.copy(date = it)) },
                     label = "Date",
@@ -1304,7 +1319,7 @@ private fun DeleteConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Delete operation") },
-        text = { Text("Delete selected standalone operation?") },
+        text = { Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) { Text("Delete selected standalone operation?") } },
         confirmButton = {
             Button(onClick = onConfirm) { Text("Delete") }
         },
@@ -1319,7 +1334,7 @@ private fun DeleteTransferConfirmDialog(onConfirm: () -> Unit, onCancel: () -> U
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Delete transfer") },
-        text = { Text("Delete selected transfer and linked operation rows?") },
+        text = { Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) { Text("Delete selected transfer and linked operation rows?") } },
         confirmButton = {
             Button(onClick = onConfirm) { Text("Delete") }
         },
@@ -1335,9 +1350,11 @@ private fun DeleteAllConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) 
         onDismissRequest = onCancel,
         title = { Text("Delete all operations") },
         text = {
-            Text(
+            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) {
+                Text(
                 "Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept."
-            )
+                )
+            }
         },
         confirmButton = {
             Button(onClick = onConfirm) { Text("Delete all") }
@@ -1357,7 +1374,7 @@ private fun DeleteSelectedOperationsConfirmDialog(
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Delete selected operations") },
-        text = { Text("Delete $selectedCount selected operations and transfers?") },
+        text = { Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) { Text("Delete $selectedCount selected operations and transfers?") } },
         confirmButton = {
             Button(onClick = onConfirm, enabled = selectedCount > 0) { Text("Delete selected") }
         },
@@ -1373,9 +1390,11 @@ private fun ExportOperationsConfirmDialog(onConfirm: () -> Unit, onCancel: () ->
         onDismissRequest = onCancel,
         title = { Text("Export operations") },
         text = {
-            Text(
+            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) {
+                Text(
                 "Export creates a readable file with financial data. Save it only to a trusted location."
-            )
+                )
+            }
         },
         confirmButton = {
             Button(onClick = onConfirm) { Text("Export") }
@@ -1400,7 +1419,8 @@ private fun ImportPreviewDialog(
         title = { Text("Import preview") },
         text = {
             Column(
-                Modifier.width(DialogContentWidth).heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                Modifier.width(DialogContentWidth).heightIn(max = 420.dp).verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onCancel, onConfirm),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(path, style = MaterialTheme.typography.bodySmall)

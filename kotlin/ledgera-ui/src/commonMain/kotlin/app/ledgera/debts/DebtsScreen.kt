@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.ledgera.shortcuts.LocalShortcutController
@@ -53,6 +54,7 @@ import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.WalletOption
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.shortcuts.formKeyboardNavigation
+import app.ledgera.shortcuts.rememberInitialFocusRequester
 
 @Composable
 fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
@@ -362,7 +364,7 @@ private fun DeleteDebtConfirmDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         title = { Text(if (debt.kind == "loan") "Delete loan" else "Delete debt") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.")
                 Text("${debt.contactName} · ${debt.remainingAmount} / ${debt.totalAmount} ${debt.currency}")
                 engineError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -395,7 +397,7 @@ private fun DeletePaymentConfirmDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         title = { Text("Delete payment") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Delete selected payment? The debt or loan remaining amount will be recalculated.")
                 Text("${payment.paymentDate} · ${payment.principalPaid}")
                 if (payment.recordId != null) {
@@ -437,6 +439,7 @@ private fun CreateDebtDialog(
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val initialFocus = rememberInitialFocusRequester()
     val validationError = DebtsValidation.validateCreateDraft(draft, baseCurrency)
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
@@ -473,7 +476,7 @@ private fun CreateDebtDialog(
                     onValueChange = { onDraftChange(draft.copy(contactName = it.lineSafe())) },
                     label = { Text("Contact") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
                 )
                 LedgerDateField(
                     value = draft.createdAt,

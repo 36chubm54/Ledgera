@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -18,6 +19,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import app.ledgera.resources.Res
 import app.ledgera.resources.ic_calendar
 import app.ledgera.validation.DateValidation
@@ -115,10 +121,37 @@ fun LedgerDateField(
                 }
             },
         ) {
-            DatePicker(state = pickerState)
+            Box(
+                Modifier.onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.key == Key.Escape) {
+                        pickerOpen = false
+                        return@onPreviewKeyEvent true
+                    }
+                    val stepDays = when (event.key) {
+                        Key.DirectionLeft -> -1L
+                        Key.DirectionRight -> 1L
+                        Key.DirectionUp -> -7L
+                        Key.DirectionDown -> 7L
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    val currentMillis = pickerState.selectedDateMillis
+                        ?: DateValidation.toEpochMillisUtc(selectedDate)
+                    val nextMillis = currentMillis + stepDays * MILLIS_PER_DAY
+                    val nextDate = DateValidation.fromEpochMillisUtc(nextMillis)
+                    if (allowFuture || nextDate <= today) {
+                        pickerState.selectedDateMillis = nextMillis
+                    }
+                    true
+                },
+            ) {
+                DatePicker(state = pickerState)
+            }
         }
     }
 }
+
+private const val MILLIS_PER_DAY = 86_400_000L
 
 private fun displayDate(value: String): String {
     val normalized = value.trim()

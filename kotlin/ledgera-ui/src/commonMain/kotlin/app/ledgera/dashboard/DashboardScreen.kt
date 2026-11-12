@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -60,6 +61,7 @@ import app.ledgera.model.DashboardGoal
 import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.shortcuts.formKeyboardNavigation
+import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.MoneyValidation
@@ -427,6 +429,7 @@ private fun DashboardDialogHost(
 
 @Composable
 private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, close: () -> Unit) {
+    val initialFocus = rememberInitialFocusRequester()
     var name by remember(asset) { mutableStateOf(asset?.name ?: "") }
     var category by remember(asset) { mutableStateOf(asset?.category ?: "bank") }
     var currency by remember(asset) { mutableStateOf(asset?.currency ?: "KZT") }
@@ -444,15 +447,22 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
         if (!validValue) add("Value must be zero or greater")
         if (dateError != null) add(dateError)
     }
+    fun submitAsset() {
+        DateValidation.formatGuiDateToYmd(date)?.let { snapshotDate ->
+            if (asset == null) viewModel.createAsset(name, category, currency, value, snapshotDate, note)
+            else viewModel.updateAsset(asset.id, name, category, currency, value, snapshotDate, note)
+            close()
+        }
+    }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(if (asset == null) "Create asset" else "Edit asset") },
         text = {
             Column(
-                modifier = Modifier.formKeyboardNavigation(close),
+                modifier = Modifier.formKeyboardNavigation(close, { if (!invalid) submitAsset() }),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.focusRequester(initialFocus))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("bank", "crypto", "cash", "other").forEach { FilterChip(category == it, { category = it }, label = { Text(it) }) } }
                 OutlinedTextField(currency, { currency = it.uppercase() }, label = { Text("Currency") }, singleLine = true)
                 OutlinedTextField(value, { value = it }, label = { Text("Value") }, singleLine = true)
@@ -475,13 +485,7 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
         },
         confirmButton = {
             Button(
-                onClick = {
-                    DateValidation.formatGuiDateToYmd(date)?.let { snapshotDate ->
-                        if (asset == null) viewModel.createAsset(name, category, currency, value, snapshotDate, note)
-                        else viewModel.updateAsset(asset.id, name, category, currency, value, snapshotDate, note)
-                        close()
-                    }
-                },
+                onClick = ::submitAsset,
                 enabled = !invalid,
             ) { Text("Save") }
         },
@@ -638,12 +642,17 @@ private fun <T> List<T>.updated(index: Int, value: T): List<T> =
 
 @Composable
 private fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
+    val initialFocus = rememberInitialFocusRequester()
     var title by remember { mutableStateOf("") }; var target by remember { mutableStateOf("") }; var currency by remember { mutableStateOf("KZT") }; var date by remember { mutableStateOf("") }
     val validTarget = MoneyValidation.isPositiveMoneyAmount(target)
     val validDate = date.isBlank() || DateValidation.formatGuiDateToYmd(date) != null
     val invalid = title.isBlank() || !validTarget || !CurrencyValidation.isValidCurrencyCode(currency) || !validDate
-    AlertDialog(onDismissRequest = close, title = { Text("Create goal") }, text = { Column(Modifier.formKeyboardNavigation(close), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
+    fun submitGoal() {
+        viewModel.createGoal(title, target, currency, DateValidation.formatGuiDateToYmd(date), "")
+        close()
+    }
+    AlertDialog(onDismissRequest = close, title = { Text("Create goal") }, text = { Column(Modifier.formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.focusRequester(initialFocus))
         OutlinedTextField(target, { target = it }, label = { Text("Target amount") }, singleLine = true)
         OutlinedTextField(currency, { currency = it.uppercase() }, label = { Text("Currency") }, singleLine = true)
         LedgerDateField(
@@ -661,7 +670,7 @@ private fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
         if (!validTarget) Text("Target amount must be greater than zero", color = MaterialTheme.colorScheme.error)
         if (currency.length != 3) Text("Currency must contain 3 letters", color = MaterialTheme.colorScheme.error)
         if (!validDate) Text("Date must be a valid DD.MM.YYYY value", color = MaterialTheme.colorScheme.error)
-    } }, confirmButton = { Button(onClick = { viewModel.createGoal(title, target, currency, DateValidation.formatGuiDateToYmd(date), ""); close() }, enabled = !invalid) { Text("Save") } }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+    } }, confirmButton = { Button(onClick = ::submitGoal, enabled = !invalid) { Text("Save") } }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
 }
 
 private fun parseColor(value: String, fallback: Color): Color =

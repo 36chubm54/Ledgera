@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import app.ledgera.model.BudgetResultItem
 import app.ledgera.ui.AutocompleteTextField
@@ -39,6 +40,7 @@ import app.ledgera.ui.LedgerDateField
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.formKeyboardNavigation
+import app.ledgera.shortcuts.rememberInitialFocusRequester
 
 @Composable
 fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
@@ -78,6 +80,7 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
         BudgetCreateDialog(state, draft, viewModel)
     }
     state.editLimitBudgetId?.let {
+        val initialFocus = rememberInitialFocusRequester()
         AlertDialog(
             onDismissRequest = viewModel::closeEditLimit,
             title = { Text("Edit budget limit") },
@@ -86,7 +89,13 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
                     modifier = Modifier.formKeyboardNavigation(viewModel::closeEditLimit, viewModel::saveEditLimit),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(state.editLimit, viewModel::updateEditLimit, label = { Text("Limit") }, singleLine = true)
+                    OutlinedTextField(
+                        state.editLimit,
+                        viewModel::updateEditLimit,
+                        label = { Text("Limit") },
+                        singleLine = true,
+                        modifier = Modifier.focusRequester(initialFocus),
+                    )
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
@@ -98,7 +107,7 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
         AlertDialog(
             onDismissRequest = viewModel::closeDelete,
             title = { Text("Delete budget?") },
-            text = { Text("The selected budget and its tracking result will be removed.") },
+            text = { Column(Modifier.formKeyboardNavigation(viewModel::closeDelete, viewModel::deleteBudget)) { Text("The selected budget and its tracking result will be removed.") } },
             confirmButton = { Button(onClick = viewModel::deleteBudget) { Text("Delete") } },
             dismissButton = { TextButton(onClick = viewModel::closeDelete) { Text("Cancel") } },
         )
@@ -164,6 +173,7 @@ private fun Double.formatOne(): String = "%.1f".format(this)
 
 @Composable
 private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewModel: BudgetViewModel) {
+    val initialFocus = rememberInitialFocusRequester()
     AlertDialog(
         onDismissRequest = viewModel::closeCreateDialog,
         title = { Text("New budget") },
@@ -176,7 +186,15 @@ private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMod
                     FilterChip(draft.scopeType == "category", { viewModel.updateDraft(draft.copy(scopeType = "category", scopeValue = "")) }, label = { Text("Category") })
                     FilterChip(draft.scopeType == "tag", { viewModel.updateDraft(draft.copy(scopeType = "tag", scopeValue = "")) }, label = { Text("Tag") })
                 }
-                AutocompleteTextField(draft.scopeValue, { viewModel.updateDraft(draft.copy(scopeValue = it)) }, if (draft.scopeType == "tag") "Tag" else "Category", state.suggestions, Modifier.fillMaxWidth(), showSuggestionsOnBlank = false)
+                AutocompleteTextField(
+                    draft.scopeValue,
+                    { viewModel.updateDraft(draft.copy(scopeValue = it)) },
+                    if (draft.scopeType == "tag") "Tag" else "Category",
+                    state.suggestions,
+                    Modifier.fillMaxWidth(),
+                    textFieldModifier = Modifier.focusRequester(initialFocus),
+                    showSuggestionsOnBlank = false,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LedgerDateField(draft.startDate, { viewModel.updateDraft(draft.copy(startDate = it)) }, "From", Modifier.weight(1f), required = true, allowFuture = true, showErrorOutline = false, showErrorText = false)
                     LedgerDateField(draft.endDate, { viewModel.updateDraft(draft.copy(endDate = it)) }, "To", Modifier.weight(1f), required = true, allowFuture = true, showErrorOutline = false, showErrorText = false)

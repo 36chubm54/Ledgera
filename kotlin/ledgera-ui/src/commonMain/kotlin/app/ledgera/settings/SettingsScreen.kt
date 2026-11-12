@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.ledgera.model.AuditFinding
@@ -61,6 +62,7 @@ import app.ledgera.model.WalletSettingsItem
 import app.ledgera.model.UpdateWalletProfileRequest
 import app.ledgera.theme.ThemeMode
 import app.ledgera.shortcuts.formKeyboardNavigation
+import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.WalletIconKeys
@@ -614,11 +616,13 @@ private fun ExchangeRateCredentialDialog(
     onCancel: () -> Unit,
 ) {
     var secret by remember { mutableStateOf("") }
+    val initialFocus = rememberInitialFocusRequester()
+    fun submit() { onSave(secret) }
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.formKeyboardNavigation(onCancel, ::submit), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Status: $status", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = secret,
@@ -626,7 +630,7 @@ private fun ExchangeRateCredentialDialog(
                     label = { Text("API key") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
                 )
                 Text("The key is stored in Windows Credential Manager and is not included in backups.", style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -648,6 +652,7 @@ private fun CustomProviderDialog(
     onSave: (CurrencyProviderDefinitionRequest) -> Unit,
     onCancel: () -> Unit,
 ) {
+    val initialFocus = rememberInitialFocusRequester()
     var slug by remember(existingProvider) { mutableStateOf(existingProvider?.providerId?.removePrefix("custom:") ?: "") }
     var displayName by remember(existingProvider) { mutableStateOf(existingProvider?.displayName ?: "") }
     var endpoint by remember(existingProvider) { mutableStateOf(existingProvider?.endpoint ?: "") }
@@ -674,6 +679,28 @@ private fun CustomProviderDialog(
         timeoutSeconds.toLongOrNull()?.let { it in 1..120 } == true &&
         retryCount.toLongOrNull()?.let { it in 0..3 } == true &&
         redirectLimit.toLongOrNull()?.let { it in 0..5 } == true
+    fun submit() {
+        onSave(
+            CurrencyProviderDefinitionRequest(
+                providerId = "custom:$effectiveSlug",
+                displayName = displayName,
+                endpoint = endpoint,
+                responseFormat = responseFormat,
+                currencyPath = currencyPath,
+                ratePath = ratePath,
+                effectiveDatePath = effectiveDatePath,
+                aliasesJson = aliasesJson,
+                responseBaseCurrency = responseBase,
+                rateSemantics = semantics,
+                authMode = authMode,
+                credentialRef = credentialRef,
+                requestBody = requestBody,
+                timeoutSeconds = timeoutSeconds.toLong(),
+                retryCount = retryCount.toLong(),
+                redirectLimit = redirectLimit.toLong(),
+            ),
+        )
+    }
     AlertDialog(
         onDismissRequest = { if (!loading) onCancel() },
         title = { Text(if (existingProvider == null) "Add custom provider" else "Edit custom provider") },
@@ -682,7 +709,7 @@ private fun CustomProviderDialog(
                 Modifier.width(DialogContentWidth)
                     .heightIn(max = 520.dp)
                     .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(onCancel),
+                    .formKeyboardNavigation(onCancel, ::submit),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("Setup mode", style = MaterialTheme.typography.labelLarge)
@@ -709,7 +736,7 @@ private fun CustomProviderDialog(
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(initialFocus))
                 OutlinedTextField(endpoint, { endpoint = it }, label = { Text("HTTPS endpoint") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (advancedMode) {
                     OutlinedTextField(slug, { slug = it.lowercase() }, label = { Text("Provider slug") }, placeholder = { Text("my-provider") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = existingProvider == null)
@@ -730,28 +757,7 @@ private fun CustomProviderDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    onSave(
-                        CurrencyProviderDefinitionRequest(
-                            providerId = "custom:$effectiveSlug",
-                            displayName = displayName,
-                            endpoint = endpoint,
-                            responseFormat = responseFormat,
-                            currencyPath = currencyPath,
-                            ratePath = ratePath,
-                            effectiveDatePath = effectiveDatePath,
-                            aliasesJson = aliasesJson,
-                            responseBaseCurrency = responseBase,
-                            rateSemantics = semantics,
-                            authMode = authMode,
-                            credentialRef = credentialRef,
-                            requestBody = requestBody,
-                            timeoutSeconds = timeoutSeconds.toLong(),
-                            retryCount = retryCount.toLong(),
-                            redirectLimit = redirectLimit.toLong(),
-                        )
-                    )
-                },
+                    onClick = ::submit,
                 enabled = valid && !loading,
             ) { Text("Save") }
         },
@@ -915,12 +921,14 @@ private fun CurrencyRateDialog(
             it.effectiveDate == (DateValidation.formatGuiDateToYmd(date) ?: date.trim())
     }
     val valid = currencyError == null && !currency.equals(baseCurrency, ignoreCase = true) && dateError == null && rateError == null && sourceError == null
+    val initialFocus = rememberInitialFocusRequester()
+    fun submit() { onSave(baseCurrency, currency, rate, DateValidation.formatGuiDateToYmd(date).orEmpty(), source) }
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(if (existingRate == null) "Add currency rate" else "Update currency rate") },
         text = {
-        Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onCancel), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { Text("Currency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onCancel, ::submit), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { Text("Currency") }, modifier = Modifier.fillMaxWidth().focusRequester(initialFocus), singleLine = true)
                 OutlinedTextField(rate, { rate = it }, label = { Text("Rate to $baseCurrency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 LedgerDateField(
                     value = date,
@@ -947,7 +955,7 @@ private fun CurrencyRateDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(baseCurrency, currency, rate, DateValidation.formatGuiDateToYmd(date).orEmpty(), source) },
+                onClick = ::submit,
                 enabled = valid && !submitting,
             ) { Text(if (existingRate == null) "Save" else "Update") }
         },
@@ -1144,7 +1152,7 @@ private fun DeleteWalletConfirmDialog(
         onDismissRequest = onCancel,
         title = { Text("Delete wallet") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(wallet.name, fontWeight = FontWeight.SemiBold)
                 Text(
                     "Delete wallet? Empty wallets without history are removed permanently. " +
@@ -1189,6 +1197,19 @@ private fun CreateWalletDialog(
         initialBalance = initialBalance,
         baseCurrency = baseCurrency,
     )
+    val initialFocus = rememberInitialFocusRequester()
+    fun submit() {
+        onSubmit(
+            CreateWalletRequest(
+                name = name,
+                currency = currency,
+                initialBalance = initialBalance.ifBlank { "0" },
+                allowNegative = allowNegative,
+                color = color,
+                iconKey = iconKey,
+            ),
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onCancel,
@@ -1197,11 +1218,11 @@ private fun CreateWalletDialog(
             Column(
                 modifier = Modifier.width(DialogContentWidth).heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(onCancel),
+                    .formKeyboardNavigation(onCancel, ::submit),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Name") },
@@ -1243,18 +1264,7 @@ private fun CreateWalletDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    onSubmit(
-                        CreateWalletRequest(
-                            name = name,
-                            currency = currency,
-                            initialBalance = initialBalance.ifBlank { "0" },
-                            allowNegative = allowNegative,
-                            color = color,
-                            iconKey = iconKey,
-                        )
-                    )
-                },
+                onClick = ::submit,
                 enabled = validationError == null && !submitting,
             ) {
                 Text(if (submitting) "Creating..." else "Create")
@@ -1286,6 +1296,8 @@ private fun WalletProfileDialog(
     }
     val selectedColor = color.takeIf { it in colorPalette } ?: colorPalette.firstOrNull().orEmpty()
     val selectedIcon = iconKey.takeIf { it in iconCatalog } ?: "wallet"
+    val initialFocus = rememberInitialFocusRequester()
+    fun submit() { onSave(UpdateWalletProfileRequest(wallet.id, name.trim(), selectedColor, selectedIcon)) }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         title = { Text("Edit wallet") },
@@ -1293,7 +1305,7 @@ private fun WalletProfileDialog(
             Column(
                 Modifier.width(DialogContentWidth).heightIn(max = 520.dp)
                     .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(onCancel),
+                    .formKeyboardNavigation(onCancel, ::submit),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 WalletBadge(name.ifBlank { wallet.name }, selectedColor, selectedIcon, 48.dp)
@@ -1301,7 +1313,7 @@ private fun WalletProfileDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Name") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
                     singleLine = true,
                     isError = nameError != null,
                 )
@@ -1321,9 +1333,7 @@ private fun WalletProfileDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    onSave(UpdateWalletProfileRequest(wallet.id, name.trim(), selectedColor, selectedIcon))
-                },
+                onClick = ::submit,
                 enabled = nameError == null && selectedColor.isNotBlank() && !submitting,
             ) { Text(if (submitting) "Saving..." else "Save") }
         },
