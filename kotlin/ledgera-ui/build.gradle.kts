@@ -157,6 +157,13 @@ tasks.named("desktopProcessResources", Copy::class) {
 
 tasks.withType<JavaExec>().configureEach {
     jvmArgs("-Dskiko.data.path=${skikoDataDir.asFile.absolutePath}")
+    // GRADLE_OPTS -D values belong to the Gradle JVM, not to forked JavaExec
+    // processes, so forward the trace settings explicitly as project properties.
+    listOf("ledgera.trace.hotkeys", "ledgera.trace.hotkeys.file").forEach { key ->
+        providers.gradleProperty(key).orNull?.takeIf { it.isNotBlank() }?.let { value ->
+            systemProperty(key, value)
+        }
+    }
 }
 
 compose.resources {

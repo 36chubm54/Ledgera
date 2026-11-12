@@ -20,9 +20,13 @@ object DesktopShortcutTrace {
             System.getenv(ENABLED_ENV).toBoolean()
         if (!enabled) return {}
 
+        val defaultTraceFile = Path.of(
+            System.getProperty("java.io.tmpdir"),
+            "ledgera-hotkeys-trace.log",
+        )
         val traceFile = Path.of(
             System.getProperty(FILE_PROPERTY).orEmpty().ifBlank {
-                System.getenv(FILE_ENV).orEmpty().ifBlank { "build/reports/hotkeys/interactive-trace.log" }
+                System.getenv(FILE_ENV).orEmpty().ifBlank { defaultTraceFile.toString() }
             },
         ).toAbsolutePath()
         runCatching {
