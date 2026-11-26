@@ -49,6 +49,7 @@ import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
+import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.ui.WalletBadge
 import app.ledgera.validation.DateValidation
 
@@ -335,7 +336,7 @@ private fun MandatoryTemplateDialog(
             Column(
                 Modifier.widthIn(min = 420.dp, max = 560.dp)
                     .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(onCancel, onSubmit),
+                    .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 WalletChips(
@@ -434,6 +435,7 @@ private fun AddMandatoryToRecordsDialog(
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val initialFocus = rememberInitialFocusRequester()
     val validationError = MandatoryValidation.validateAddToRecordsDraft(draft)
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
@@ -442,7 +444,7 @@ private fun AddMandatoryToRecordsDialog(
             Column(
                 Modifier.widthIn(min = 420.dp, max = 560.dp)
                     .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(onCancel, onSubmit),
+                    .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 WalletChips(
@@ -452,6 +454,7 @@ private fun AddMandatoryToRecordsDialog(
                     onSelected = { onDraftChange(draft.copy(walletId = it)) },
                 )
                 LedgerDateField(
+                    modifier = Modifier.focusRequester(initialFocus),
                     value = draft.date,
                     onValueChange = { onDraftChange(draft.copy(date = it)) },
                     label = "Date",
@@ -661,6 +664,6 @@ private fun SingleLineField(
         label = { Text(label) },
         singleLine = true,
         enabled = enabled,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().shortcutTextInput(),
     )
 }

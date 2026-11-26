@@ -3,6 +3,7 @@ package app.ledgera.distribution
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
@@ -38,22 +40,34 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import app.ledgera.model.DistributionItem
+import app.ledgera.model.DistributionSubitem
 import app.ledgera.model.DistributionColumn
 import app.ledgera.model.DistributionMonthlyResult
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.shortcuts.LocalShortcutController
+import app.ledgera.shortcuts.LocalShortcutFocusTracker
 import app.ledgera.shortcuts.ShortcutCommand
+import app.ledgera.shortcuts.ShortcutInputKind
+import app.ledgera.shortcuts.ShortcutKey
 import app.ledgera.shortcuts.formKeyboardNavigation
-import app.ledgera.shortcuts.rememberInitialFocusRequester
+import app.ledgera.shortcuts.shortcutTextInput
+import kotlinx.coroutines.delay
 
 @Composable
 fun DistributionScreen(
@@ -65,9 +79,10 @@ fun DistributionScreen(
     var dialog by remember { mutableStateOf<DistributionDialog?>(null) }
     val shortcutController = LocalShortcutController.current
     val pendingShortcut by shortcutController.pendingCommand
-    DisposableEffect(dialog != null) {
-        if (dialog != null) shortcutController.openModal()
-        onDispose { if (dialog != null) shortcutController.closeModal() }
+    val dialogOpen = dialog != null
+    DisposableEffect(dialogOpen) {
+        if (dialogOpen) shortcutController.openModal()
+        onDispose { if (dialogOpen) shortcutController.closeModal() }
     }
     LaunchedEffect(pendingShortcut, state.selectedItemId, state.selectedSubitemId) {
         when (pendingShortcut) {
@@ -79,14 +94,19 @@ fun DistributionScreen(
                 shortcutController.consume(ShortcutCommand.DistributionEdit)
                 val item = state.items.firstOrNull { it.id == state.selectedItemId }
                 val subitem = item?.subitems?.firstOrNull { it.id == state.selectedSubitemId }
-                dialog = subitem?.let { DistributionDialog.EditNode(it.id, true, it.name, it.pct.toString()) }
+                val editDialog = subitem?.let { DistributionDialog.EditNode(it.id, true, it.name, it.pct.toString()) }
                     ?: item?.let { DistributionDialog.EditNode(it.id, false, it.name, it.pct.toString()) }
+                if (editDialog != null) dialog = editDialog else viewModel.reportSelectionRequired()
             }
             ShortcutCommand.DistributionDelete -> {
                 shortcutController.consume(ShortcutCommand.DistributionDelete)
                 val item = state.items.firstOrNull { it.id == state.selectedItemId }
                 val subitem = item?.subitems?.firstOrNull { it.id == state.selectedSubitemId }
-                if (subitem != null) viewModel.deleteSubitem(subitem.id) else item?.let { viewModel.deleteItem(it.id) }
+                when {
+                    subitem != null -> viewModel.deleteSubitem(subitem.id)
+                    item != null -> viewModel.deleteItem(item.id)
+                    else -> viewModel.reportSelectionRequired()
+                }
             }
             else -> Unit
         }
@@ -102,8 +122,8 @@ fun DistributionScreen(
             Text("Distribution", style = MaterialTheme.typography.headlineLarge)
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(state.startMonth, viewModel::updateStartMonth, label = { Text("From") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(state.endMonth, viewModel::updateEndMonth, label = { Text("To") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(state.startMonth, viewModel::updateStartMonth, label = { Text("From") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
+                    OutlinedTextField(state.endMonth, viewModel::updateEndMonth, label = { Text("To") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
                     Button(onClick = viewModel::refresh) { Text("Refresh") }
                 }
             }
@@ -133,6 +153,7 @@ private sealed class DistributionDialog {
 private sealed class DistributionTreeRow {
     data class Group(val name: String) : DistributionTreeRow()
     data class Item(val value: DistributionItem) : DistributionTreeRow()
+    data class Subitem(val itemId: Long, val value: DistributionSubitem) : DistributionTreeRow()
 }
 
 @Composable
@@ -149,15 +170,36 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
                 groupedItems.forEach { (group, groupItems) ->
                     add(DistributionTreeRow.Group(group))
                     if (group !in state.collapsedGroups) {
-                        groupItems.forEach { add(DistributionTreeRow.Item(it)) }
+                        groupItems.forEach { item ->
+                            add(DistributionTreeRow.Item(item))
+                            if ("item-${item.id}" in state.expandedIds) {
+                                item.subitems.forEach { add(DistributionTreeRow.Subitem(item.id, it)) }
+                            }
+                        }
                     }
                 }
             }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val listState = rememberLazyListState()
+            val selectedRowIndex = treeRows.indexOfFirst { row ->
+                when (row) {
+                    is DistributionTreeRow.Item -> row.value.id == state.selectedItemId && state.selectedSubitemId == null
+                    is DistributionTreeRow.Subitem -> row.itemId == state.selectedItemId && row.value.id == state.selectedSubitemId
+                    is DistributionTreeRow.Group -> false
+                }
+            }
+            LaunchedEffect(selectedRowIndex) {
+                if (selectedRowIndex >= 0) listState.animateScrollToItem(selectedRowIndex)
+            }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 items(treeRows, key = {
                     when (it) {
                         is DistributionTreeRow.Group -> "group-${it.name}"
                         is DistributionTreeRow.Item -> "item-${it.value.id}"
+                        is DistributionTreeRow.Subitem -> "sub-${it.value.id}"
                     }
                 }) { row ->
                     when (row) {
@@ -166,7 +208,18 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
                                 Text(if (row.name in state.collapsedGroups) "▸ ${row.name}" else "▾ ${row.name}")
                             }
                         }
-                        is DistributionTreeRow.Item -> DistributionItemRow(row.value, state, viewModel, openDialog)
+                        is DistributionTreeRow.Item -> DistributionItemRow(
+                            item = row.value,
+                            selected = row.value.id == state.selectedItemId && state.selectedSubitemId == null,
+                            expanded = "item-${row.value.id}" in state.expandedIds,
+                            viewModel = viewModel,
+                        )
+                        is DistributionTreeRow.Subitem -> DistributionSubitemRow(
+                            itemId = row.itemId,
+                            subitem = row.value,
+                            selected = row.itemId == state.selectedItemId && row.value.id == state.selectedSubitemId,
+                            viewModel = viewModel,
+                        )
                     }
                 }
             }
@@ -205,45 +258,52 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
 }
 
 @Composable
-private fun DistributionItemRow(item: DistributionItem, state: DistributionUiState, viewModel: DistributionViewModel, openDialog: (DistributionDialog) -> Unit) {
+private fun DistributionItemRow(
+    item: DistributionItem,
+    selected: Boolean,
+    expanded: Boolean,
+    viewModel: DistributionViewModel,
+) {
     val id = "item-${item.id}"
-    val expanded = id in state.expandedIds
-    Column {
-        val itemSelected = state.selectedItemId == item.id && state.selectedSubitemId == null
-        Row(
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (itemSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                .then(if (itemSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
-                .clickable { viewModel.selectItem(item.id) }
-                .padding(horizontal = 6.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (item.subitems.isNotEmpty()) {
-                Box(
-                    Modifier.width(34.dp).clickable { viewModel.toggleExpanded(id) },
-                    contentAlignment = Alignment.Center,
-                ) { Text(if (expanded) "▾" else "▸") }
-            } else {
-                Spacer(Modifier.width(34.dp))
-            }
-            Text(item.name, Modifier.weight(1f))
-            Text("${"%.2f".format(item.pct)}%")
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
+            .clickable { viewModel.selectItem(item.id) }
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (item.subitems.isNotEmpty()) {
+            Box(
+                Modifier.width(34.dp).clickable { viewModel.toggleExpanded(id) },
+                contentAlignment = Alignment.Center,
+            ) { Text(if (expanded) "?" else "?") }
+        } else {
+            Spacer(Modifier.width(34.dp))
         }
-        if (expanded) item.subitems.forEach { subitem ->
-            val subitemSelected = state.selectedSubitemId == subitem.id
-            Row(
-                Modifier.fillMaxWidth().padding(start = 34.dp).clip(RoundedCornerShape(8.dp))
-                    .background(if (subitemSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
-                    .then(if (subitemSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
-                    .clickable { viewModel.selectSubitem(item.id, subitem.id) }
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(subitem.name, Modifier.weight(1f))
-                Text("${"%.2f".format(subitem.pct)}%")
-            }
-        }
+        Text(item.name, Modifier.weight(1f))
+        Text("${"%.2f".format(item.pct)}%")
+    }
+}
+
+@Composable
+private fun DistributionSubitemRow(
+    itemId: Long,
+    subitem: DistributionSubitem,
+    selected: Boolean,
+    viewModel: DistributionViewModel,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 34.dp).clip(RoundedCornerShape(8.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
+            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
+            .clickable { viewModel.selectSubitem(itemId, subitem.id) }
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(subitem.name, Modifier.weight(1f))
+        Text("${"%.2f".format(subitem.pct)}%")
     }
 }
 
@@ -331,7 +391,9 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
 
 @Composable
 private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: DistributionViewModel, close: () -> Unit) {
-    val initialFocus = rememberInitialFocusRequester()
+    val shortcutController = LocalShortcutController.current
+    val initialFocus = remember(dialog) { FocusRequester() }
+    val dialogFocus = remember(dialog) { FocusRequester() }
     var name by remember(dialog) { mutableStateOf((dialog as? DistributionDialog.EditNode)?.initialName ?: "") }
     var group by remember(dialog) { mutableStateOf("") }
     var pct by remember(dialog) { mutableStateOf((dialog as? DistributionDialog.EditNode)?.initialPct ?: "0") }
@@ -339,30 +401,93 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
     val percentageOverLimit = parsedPct != null && parsedPct > 100.0
     val percentageInvalid = parsedPct == null || parsedPct < 0.0
     val title = when (dialog) { DistributionDialog.NewItem -> "New item"; is DistributionDialog.NewSubitem -> "New subitem"; is DistributionDialog.EditNode -> "Edit distribution item" }
+
+    fun submit() {
+        val safePct = parsedPct ?: return
+        if (name.isBlank() || percentageInvalid || percentageOverLimit) return
+        when (dialog) {
+            DistributionDialog.NewItem -> viewModel.addItem(name, group, safePct)
+            is DistributionDialog.NewSubitem -> viewModel.addSubitem(dialog.parentItemId, name, safePct)
+            is DistributionDialog.EditNode -> if (dialog.subitem) {
+                viewModel.updateSubitem(dialog.id, name, safePct)
+            } else {
+                viewModel.updateItem(dialog.id, name, safePct)
+            }
+        }
+        close()
+    }
+    val latestSubmit by rememberUpdatedState(::submit)
+    DisposableEffect(shortcutController, dialog) {
+        shortcutController.setModalKeyHandler { stroke ->
+            when (stroke.key) {
+                ShortcutKey.ESCAPE -> {
+                    close()
+                    true
+                }
+                ShortcutKey.ENTER -> {
+                    latestSubmit()
+                    true
+                }
+                else -> false
+            }
+        }
+        onDispose { shortcutController.setModalKeyHandler(null) }
+    }
+
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
+        val focusTracker = LocalShortcutFocusTracker.current
+        LaunchedEffect(dialog, initialFocus, dialogFocus, focusTracker) {
+            repeat(40) {
+                if (focusTracker.inputKind == ShortcutInputKind.TEXT) return@LaunchedEffect
+                runCatching { initialFocus.requestFocus() }
+                delay(50)
+            }
+            runCatching { dialogFocus.requestFocus() }
+        }
         Column(
-            modifier = Modifier.formKeyboardNavigation(close) {
-                when (dialog) {
-                    DistributionDialog.NewItem -> viewModel.addItem(name, group, parsedPct ?: 0.0)
-                    is DistributionDialog.NewSubitem -> viewModel.addSubitem(dialog.parentItemId, name, parsedPct ?: 0.0)
-                    is DistributionDialog.EditNode -> if (dialog.subitem) {
-                        viewModel.updateSubitem(dialog.id, name, parsedPct ?: 0.0)
-                    } else {
-                        viewModel.updateItem(dialog.id, name, parsedPct ?: 0.0)
+            modifier = Modifier
+                .focusRequester(dialogFocus)
+                .focusable()
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape -> {
+                            close()
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter -> {
+                            submit()
+                            true
+                        }
+                        else -> false
                     }
                 }
-                close()
-            },
+                .formKeyboardNavigation(close, ::submit),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.focusRequester(initialFocus))
-            if (dialog is DistributionDialog.NewItem) OutlinedTextField(group, { group = it }, label = { Text("Group") }, singleLine = true)
+            OutlinedTextField(
+                name,
+                { name = it },
+                label = { Text("Name") },
+                singleLine = true,
+                modifier = Modifier.focusRequester(initialFocus).shortcutTextInput(),
+            )
+            if (dialog is DistributionDialog.NewItem) {
+                OutlinedTextField(
+                    group,
+                    { group = it },
+                    label = { Text("Group") },
+                    singleLine = true,
+                    modifier = Modifier.shortcutTextInput(),
+                )
+            }
             if (dialog is DistributionDialog.NewItem || dialog is DistributionDialog.NewSubitem || dialog is DistributionDialog.EditNode) {
                 OutlinedTextField(
                     value = pct,
                     onValueChange = { pct = it },
                     label = { Text("Percent") },
                     singleLine = true,
+                    modifier = Modifier.shortcutTextInput(),
                 )
             }
             if (name.isBlank()) {
@@ -373,17 +498,10 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
                 percentageInvalid -> Text("Enter a number from 0 to 100", color = MaterialTheme.colorScheme.error)
             }
         }
-    }, confirmButton = { Button(onClick = {
-        when (dialog) {
-            DistributionDialog.NewItem -> viewModel.addItem(name, group, parsedPct ?: 0.0)
-            is DistributionDialog.NewSubitem -> viewModel.addSubitem(dialog.parentItemId, name, parsedPct ?: 0.0)
-            is DistributionDialog.EditNode -> {
-                if (dialog.subitem) {
-                    viewModel.updateSubitem(dialog.id, name, parsedPct ?: 0.0)
-                } else {
-                    viewModel.updateItem(dialog.id, name, parsedPct ?: 0.0)
-                }
-            }
-        }; close()
-    }, enabled = !percentageInvalid && !percentageOverLimit && name.isNotBlank()) { Text("Save") } }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+    }, confirmButton = {
+        Button(
+            onClick = ::submit,
+            enabled = !percentageInvalid && !percentageOverLimit && name.isNotBlank(),
+        ) { Text("Save") }
+    }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
 }

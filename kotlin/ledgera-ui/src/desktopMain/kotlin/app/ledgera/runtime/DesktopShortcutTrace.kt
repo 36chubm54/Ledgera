@@ -46,9 +46,11 @@ object DesktopShortcutTrace {
             "stroke=$stroke",
             "section=${context.section.name}",
             "modal=${context.modalOpen}",
-            "textInput=${context.textInputFocused}",
+            "scope=${context.activeScope.name}",
+            "input=${context.inputKind.name}",
             "binding=$binding",
             "handled=${entry.handled}",
+            "failure=${entry.failure ?: "-"}",
         ).joinToString("\t")
     }
 

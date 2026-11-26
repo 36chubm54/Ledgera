@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -26,6 +28,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import app.ledgera.resources.Res
 import app.ledgera.resources.ic_calendar
+import app.ledgera.shortcuts.DialogShortcutMarker
+import app.ledgera.shortcuts.shortcutDateInput
+import app.ledgera.shortcuts.shortcutOverlay
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.LedgerDate
 import app.ledgera.validation.currentLedgerDate
@@ -47,8 +52,17 @@ fun LedgerDateField(
 ) {
     var text by remember { mutableStateOf(displayDate(value)) }
     var pickerOpen by remember { mutableStateOf(false) }
+    var pickerWasOpened by remember { mutableStateOf(false) }
+    val fieldFocusRequester = remember { FocusRequester() }
     val today = currentLedgerDate()
     val error = externalError ?: validateDisplayDate(text, required, allowFuture, today)
+
+    LaunchedEffect(pickerOpen) {
+        if (!pickerOpen && pickerWasOpened) {
+            pickerWasOpened = false
+            fieldFocusRequester.requestFocus()
+        }
+    }
 
     LaunchedEffect(value) {
         val nextText = displayDate(value)
@@ -65,7 +79,7 @@ fun LedgerDateField(
     }
 
     OutlinedTextField(
-        modifier = modifier,
+        modifier = modifier.focusRequester(fieldFocusRequester).shortcutDateInput(),
         value = text,
         onValueChange = { raw ->
             val nextText = DateValidation.sanitizeDmyInput(raw)
@@ -80,7 +94,13 @@ fun LedgerDateField(
             { Text(error) }
         } else null,
         trailingIcon = {
-            IconButton(onClick = { pickerOpen = true }, enabled = enabled) {
+            IconButton(
+                onClick = {
+                    pickerWasOpened = true
+                    pickerOpen = true
+                },
+                enabled = enabled,
+            ) {
                 Icon(
                     painter = painterResource(Res.drawable.ic_calendar),
                     contentDescription = "Select date",
@@ -90,6 +110,7 @@ fun LedgerDateField(
     )
 
     if (pickerOpen) {
+        DialogShortcutMarker()
         val selectedDate = DateValidation.parseGuiDate(text) ?: today
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = DateValidation.toEpochMillisUtc(selectedDate),
@@ -99,19 +120,19 @@ fun LedgerDateField(
                 }
             },
         )
+        fun confirmPicked() {
+            val picked = pickerState.selectedDateMillis
+                ?.let(DateValidation::fromEpochMillisUtc)
+                ?: selectedDate
+            val display = DateValidation.formatDmy(picked)
+            text = display
+            onValueChange(display)
+            pickerOpen = false
+        }
         DatePickerDialog(
             onDismissRequest = { pickerOpen = false },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        val picked = pickerState.selectedDateMillis
-                            ?.let(DateValidation::fromEpochMillisUtc)
-                            ?: selectedDate
-                        text = DateValidation.formatDmy(picked)
-                        onValueChange(DateValidation.formatDmy(picked))
-                        pickerOpen = false
-                    },
-                ) {
+                TextButton(onClick = ::confirmPicked) {
                     Text("OK")
                 }
             },
@@ -122,27 +143,35 @@ fun LedgerDateField(
             },
         ) {
             Box(
-                Modifier.onPreviewKeyEvent { event ->
+                Modifier.shortcutOverlay(pickerOpen).onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    if (event.key == Key.Escape) {
-                        pickerOpen = false
-                        return@onPreviewKeyEvent true
+                    when (event.key) {
+                        Key.Escape -> {
+                            pickerOpen = false
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter -> {
+                            confirmPicked()
+                            true
+                        }
+                        else -> {
+                            val stepDays = when (event.key) {
+                                Key.DirectionLeft -> -1L
+                                Key.DirectionRight -> 1L
+                                Key.DirectionUp -> -7L
+                                Key.DirectionDown -> 7L
+                                else -> return@onPreviewKeyEvent false
+                            }
+                            val currentMillis = pickerState.selectedDateMillis
+                                ?: DateValidation.toEpochMillisUtc(selectedDate)
+                            val nextMillis = currentMillis + stepDays * MILLIS_PER_DAY
+                            val nextDate = DateValidation.fromEpochMillisUtc(nextMillis)
+                            if (allowFuture || nextDate <= today) {
+                                pickerState.selectedDateMillis = nextMillis
+                            }
+                            true
+                        }
                     }
-                    val stepDays = when (event.key) {
-                        Key.DirectionLeft -> -1L
-                        Key.DirectionRight -> 1L
-                        Key.DirectionUp -> -7L
-                        Key.DirectionDown -> 7L
-                        else -> return@onPreviewKeyEvent false
-                    }
-                    val currentMillis = pickerState.selectedDateMillis
-                        ?: DateValidation.toEpochMillisUtc(selectedDate)
-                    val nextMillis = currentMillis + stepDays * MILLIS_PER_DAY
-                    val nextDate = DateValidation.fromEpochMillisUtc(nextMillis)
-                    if (allowFuture || nextDate <= today) {
-                        pickerState.selectedDateMillis = nextMillis
-                    }
-                    true
                 },
             ) {
                 DatePicker(state = pickerState)

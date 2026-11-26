@@ -3,6 +3,7 @@ package app.ledgera.shell
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,18 +26,25 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -70,8 +78,9 @@ import app.ledgera.theme.ThemeMode
 import app.ledgera.shortcuts.ProvideShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.ShortcutContext
+import app.ledgera.shortcuts.ShortcutDispatcher
 import app.ledgera.shortcuts.ShortcutId
-import app.ledgera.shortcuts.ShortcutRegistry
+import app.ledgera.shortcuts.ShortcutRuntime
 import app.ledgera.shortcuts.ShortcutStroke
 import app.ledgera.shortcuts.ShortcutTraceEntry
 import app.ledgera.shortcuts.ShortcutTraceSink
@@ -122,10 +131,14 @@ fun AppShell(
     reportsFileActions: ReportsFileActions = NoReportsFileActions,
     settingsFileActions: SettingsFileActions = NoSettingsFileActions,
     shortcutTrace: ShortcutTraceSink = {},
+    shortcutRuntime: ShortcutRuntime? = null,
 ) {
     val state by viewModel.state.collectAsState()
-    val registry = remember { ShortcutRegistry() }
+    val shortcutDispatcher = remember { ShortcutDispatcher() }
+    val registry = shortcutDispatcher.registry
     val shortcutController = rememberShortcutController()
+    val shortcutFeedback by shortcutController.shortcutFeedback
+    val shellFocusRequester = remember { FocusRequester() }
     var showShortcutHelp by remember { mutableStateOf(false) }
     val settingsScrollState = rememberScrollState()
     val analyticsScrollState = rememberScrollState()
@@ -140,12 +153,41 @@ fun AppShell(
     val reportsState by reportsViewModel.state.collectAsState()
     val budgetState by budgetViewModel.state.collectAsState()
     val analyticsState by analyticsViewModel.state.collectAsState()
+    val distributionState by distributionViewModel.state.collectAsState()
+    val shellModalOpen = shortcutController.isModalOpen || showShortcutHelp || mandatoryState.autoPayPopup != null
     LaunchedEffect(Unit) {
         viewModel.refreshStatus()
         mandatoryViewModel.applyAutoPaymentsOnStartup()
     }
     LaunchedEffect(state.selectedSection) {
         shortcutController.clearPending()
+        shortcutController.focusTracker.clearAll()
+        if (!shellModalOpen) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { shellFocusRequester.requestFocus() }
+        }
+    }
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(windowInfo.isWindowFocused) {
+        if (!windowInfo.isWindowFocused) {
+            shortcutController.clearPending()
+            shortcutController.focusTracker.clearAll()
+        } else if (!shellModalOpen) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { shellFocusRequester.requestFocus() }
+        }
+    }
+    LaunchedEffect(shortcutFeedback) {
+        if (shortcutFeedback != null && !shortcutController.isModalOpen && !showShortcutHelp) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { shellFocusRequester.requestFocus() }
+        }
+    }
+    LaunchedEffect(shortcutController.isModalOpen, showShortcutHelp, mandatoryState.autoPayPopup != null) {
+        if (!shortcutController.isModalOpen && !showShortcutHelp && mandatoryState.autoPayPopup == null) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { shellFocusRequester.requestFocus() }
+        }
     }
     LaunchedEffect(settingsState.restoreVersion) {
         if (settingsState.restoreVersion > 0) {
@@ -171,98 +213,270 @@ fun AppShell(
         dashboardViewModel.refresh()
     }
 
-    fun dispatchShortcut(stroke: ShortcutStroke, rawKey: String? = null): Boolean {
-        val context = ShortcutContext(
-            section = state.selectedSection,
-            modalOpen = shortcutController.isModalOpen || showShortcutHelp || mandatoryState.autoPayPopup != null,
-        )
-        val binding = registry.resolve(stroke, context)
-        if (binding == null) {
-            shortcutTrace(ShortcutTraceEntry(rawKey, stroke, context, null, handled = false))
-            return false
-        }
-        shortcutTrace(ShortcutTraceEntry(rawKey, stroke, context, binding, handled = true))
-        when (binding.id) {
-            ShortcutId.HELP -> {
-                if (!showShortcutHelp) showShortcutHelp = true
-            }
-            ShortcutId.REFRESH_ALL -> refreshAll()
-            ShortcutId.CYCLE_THEME -> {
-                val modes = ThemeMode.entries
-                val next = modes[(modes.indexOf(themeMode) + 1) % modes.size]
-                onThemeModeChange(next)
-            }
-            ShortcutId.SWITCH_TAB -> {
-                val section = when (stroke.key) {
-                    app.ledgera.shortcuts.ShortcutKey.DIGIT1 -> DesktopSection.Operations
-                    app.ledgera.shortcuts.ShortcutKey.DIGIT2 -> DesktopSection.Reports
-                    app.ledgera.shortcuts.ShortcutKey.DIGIT3 -> DesktopSection.Analytics
-                    app.ledgera.shortcuts.ShortcutKey.DIGIT4 -> DesktopSection.Dashboard
-                    app.ledgera.shortcuts.ShortcutKey.DIGIT5 -> DesktopSection.Budget
-                    app.ledgera.shortcuts.ShortcutKey.DIGIT6 -> DesktopSection.Debts
-                    app.ledgera.shortcuts.ShortcutKey.DIGIT7 -> DesktopSection.Distribution
-                    app.ledgera.shortcuts.ShortcutKey.DIGIT8 -> DesktopSection.Mandatory
-                    app.ledgera.shortcuts.ShortcutKey.DIGIT9 -> DesktopSection.Settings
-                    else -> null
+    fun shortcutContext(): ShortcutContext = ShortcutContext(
+        section = state.selectedSection,
+        modalOpen = shortcutController.isModalOpen || showShortcutHelp || mandatoryState.autoPayPopup != null,
+        inputKind = shortcutController.focusTracker.inputKind,
+        activeScope = if (shortcutController.isModalOpen || showShortcutHelp || mandatoryState.autoPayPopup != null) {
+            app.ledgera.shortcuts.ShortcutScope.DIALOG
+        } else {
+            app.ledgera.shortcuts.ShortcutScope.TAB
+        },
+    )
+
+    fun dispatchShortcut(stroke: ShortcutStroke, rawKey: String? = null): Boolean =
+        shortcutDispatcher.dispatch(
+            stroke = stroke,
+            context = shortcutContext(),
+            rawKey = rawKey,
+            trace = shortcutTrace,
+            onFailure = shortcutController::recoverFromFailure,
+        ) { binding, resolvedStroke ->
+            when (binding.id) {
+                ShortcutId.HELP -> {
+                    if (!showShortcutHelp) showShortcutHelp = true
+                    true
                 }
-                section?.let(viewModel::select)
+                ShortcutId.REFRESH_ALL -> {
+                    refreshAll()
+                    true
+                }
+                ShortcutId.CYCLE_THEME -> {
+                    val modes = ThemeMode.entries
+                    val next = modes[(modes.indexOf(themeMode) + 1) % modes.size]
+                    onThemeModeChange(next)
+                    true
+                }
+                ShortcutId.SWITCH_TAB -> {
+                    val section = when (resolvedStroke.key) {
+                        app.ledgera.shortcuts.ShortcutKey.DIGIT1 -> DesktopSection.Operations
+                        app.ledgera.shortcuts.ShortcutKey.DIGIT2 -> DesktopSection.Reports
+                        app.ledgera.shortcuts.ShortcutKey.DIGIT3 -> DesktopSection.Analytics
+                        app.ledgera.shortcuts.ShortcutKey.DIGIT4 -> DesktopSection.Dashboard
+                        app.ledgera.shortcuts.ShortcutKey.DIGIT5 -> DesktopSection.Budget
+                        app.ledgera.shortcuts.ShortcutKey.DIGIT6 -> DesktopSection.Debts
+                        app.ledgera.shortcuts.ShortcutKey.DIGIT7 -> DesktopSection.Distribution
+                        app.ledgera.shortcuts.ShortcutKey.DIGIT8 -> DesktopSection.Mandatory
+                        app.ledgera.shortcuts.ShortcutKey.DIGIT9 -> DesktopSection.Settings
+                        else -> null
+                    }
+                    section?.let(viewModel::select)
+                    section != null
+                }
+                ShortcutId.OPERATION_INCOME -> {
+                    shortcutController.request(ShortcutCommand.OperationIncome)
+                    true
+                }
+                ShortcutId.OPERATION_EXPENSE -> {
+                    shortcutController.request(ShortcutCommand.OperationExpense)
+                    true
+                }
+                ShortcutId.OPERATION_TRANSFER -> {
+                    shortcutController.request(ShortcutCommand.OperationTransfer)
+                    true
+                }
+                ShortcutId.OPERATION_FIRST -> {
+                    operationsViewModel.selectFirst()
+                    true
+                }
+                ShortcutId.OPERATION_LAST -> {
+                    operationsViewModel.selectLast()
+                    true
+                }
+                ShortcutId.OPERATION_DELETE -> {
+                    shortcutController.request(ShortcutCommand.OperationDelete)
+                    true
+                }
+                ShortcutId.OPERATION_DELETE_ALL -> {
+                    shortcutController.request(ShortcutCommand.OperationDeleteAll)
+                    true
+                }
+                ShortcutId.OPERATION_EDIT -> {
+                    shortcutController.request(ShortcutCommand.OperationEdit)
+                    true
+                }
+                ShortcutId.OPERATION_SAVE -> when {
+                    operationsState.editDraft != null -> {
+                        operationsViewModel.updateSelected()
+                        true
+                    }
+                    operationsState.transferDraft != null -> {
+                        operationsViewModel.updateSelectedTransfer()
+                        true
+                    }
+                    else -> false
+                }
+                ShortcutId.REPORT_GENERATE -> {
+                    reportsViewModel.generate()
+                    true
+                }
+                ShortcutId.REPORT_EXPORT_CSV -> {
+                    reportsViewModel.export("csv", reportsFileActions)
+                    true
+                }
+                ShortcutId.REPORT_EXPORT_XLSX -> {
+                    reportsViewModel.export("xlsx", reportsFileActions)
+                    true
+                }
+                ShortcutId.REPORT_EXPORT_PDF -> {
+                    reportsViewModel.export("pdf", reportsFileActions)
+                    true
+                }
+                ShortcutId.ANALYTICS_REFRESH -> {
+                    analyticsViewModel.generate()
+                    true
+                }
+                ShortcutId.ANALYTICS_TAG_MODE -> {
+                    analyticsViewModel.updateTagMode(if (analyticsState.tagMode == "or") "and" else "or")
+                    analyticsViewModel.generate()
+                    true
+                }
+                ShortcutId.DASHBOARD_CREATE -> {
+                    shortcutController.request(ShortcutCommand.DashboardCreate)
+                    true
+                }
+                ShortcutId.DASHBOARD_EDIT -> {
+                    shortcutController.request(ShortcutCommand.DashboardEdit)
+                    true
+                }
+                ShortcutId.DASHBOARD_DELETE -> {
+                    shortcutController.request(ShortcutCommand.DashboardDelete)
+                    true
+                }
+                ShortcutId.BUDGET_CREATE -> {
+                    shortcutController.request(ShortcutCommand.BudgetCreate)
+                    true
+                }
+                ShortcutId.BUDGET_EDIT -> {
+                    shortcutController.request(ShortcutCommand.BudgetEdit)
+                    true
+                }
+                ShortcutId.BUDGET_DELETE -> {
+                    shortcutController.request(ShortcutCommand.BudgetDelete)
+                    true
+                }
+                ShortcutId.BUDGET_PREVIOUS -> {
+                    budgetViewModel.selectPrevious()
+                    true
+                }
+                ShortcutId.BUDGET_NEXT -> {
+                    budgetViewModel.selectNext()
+                    true
+                }
+                ShortcutId.MANDATORY_CREATE -> {
+                    shortcutController.request(ShortcutCommand.MandatoryCreate)
+                    true
+                }
+                ShortcutId.MANDATORY_EDIT -> {
+                    shortcutController.request(ShortcutCommand.MandatoryEdit)
+                    true
+                }
+                ShortcutId.MANDATORY_DELETE -> {
+                    shortcutController.request(ShortcutCommand.MandatoryDelete)
+                    true
+                }
+                ShortcutId.MANDATORY_ADD_TO_RECORDS -> {
+                    shortcutController.request(ShortcutCommand.MandatoryAddToRecords)
+                    true
+                }
+                ShortcutId.DEBT_CREATE -> {
+                    shortcutController.request(ShortcutCommand.DebtCreate)
+                    true
+                }
+                ShortcutId.DEBT_PAY -> {
+                    shortcutController.request(ShortcutCommand.DebtPay)
+                    true
+                }
+                ShortcutId.DEBT_WRITE_OFF -> {
+                    shortcutController.request(ShortcutCommand.DebtWriteOff)
+                    true
+                }
+                ShortcutId.DEBT_DELETE -> {
+                    shortcutController.request(ShortcutCommand.DebtDelete)
+                    true
+                }
+                ShortcutId.DISTRIBUTION_CREATE -> {
+                    shortcutController.request(ShortcutCommand.DistributionCreate)
+                    true
+                }
+                ShortcutId.DISTRIBUTION_EDIT -> {
+                    shortcutController.request(ShortcutCommand.DistributionEdit)
+                    true
+                }
+                ShortcutId.DISTRIBUTION_DELETE -> {
+                    shortcutController.request(ShortcutCommand.DistributionDelete)
+                    true
+                }
+                ShortcutId.DISTRIBUTION_PREVIOUS -> distributionViewModel.selectPrevious()
+                ShortcutId.DISTRIBUTION_NEXT -> distributionViewModel.selectNext()
             }
-            ShortcutId.OPERATION_INCOME -> shortcutController.request(ShortcutCommand.OperationIncome)
-            ShortcutId.OPERATION_EXPENSE -> shortcutController.request(ShortcutCommand.OperationExpense)
-            ShortcutId.OPERATION_FIRST -> operationsViewModel.selectFirst()
-            ShortcutId.OPERATION_LAST -> operationsViewModel.selectLast()
-            ShortcutId.OPERATION_DELETE -> shortcutController.request(ShortcutCommand.OperationDelete)
-            ShortcutId.OPERATION_DELETE_ALL -> shortcutController.request(ShortcutCommand.OperationDeleteAll)
-            ShortcutId.OPERATION_EDIT -> shortcutController.request(ShortcutCommand.OperationEdit)
-            ShortcutId.OPERATION_SAVE -> when {
-                operationsState.editDraft != null -> operationsViewModel.updateSelected()
-                operationsState.transferDraft != null -> operationsViewModel.updateSelectedTransfer()
-            }
-            ShortcutId.REPORT_GENERATE -> reportsViewModel.generate()
-            ShortcutId.REPORT_EXPORT_CSV -> reportsViewModel.export("csv", reportsFileActions)
-            ShortcutId.REPORT_EXPORT_XLSX -> reportsViewModel.export("xlsx", reportsFileActions)
-            ShortcutId.REPORT_EXPORT_PDF -> reportsViewModel.export("pdf", reportsFileActions)
-            ShortcutId.ANALYTICS_REFRESH -> analyticsViewModel.generate()
-            ShortcutId.ANALYTICS_TAG_MODE -> analyticsViewModel.updateTagMode(if (analyticsState.tagMode == "or") "and" else "or")
-            ShortcutId.BUDGET_CREATE -> shortcutController.request(ShortcutCommand.BudgetCreate)
-            ShortcutId.BUDGET_EDIT -> shortcutController.request(ShortcutCommand.BudgetEdit)
-            ShortcutId.BUDGET_DELETE -> shortcutController.request(ShortcutCommand.BudgetDelete)
-            ShortcutId.MANDATORY_CREATE -> shortcutController.request(ShortcutCommand.MandatoryCreate)
-            ShortcutId.MANDATORY_EDIT -> shortcutController.request(ShortcutCommand.MandatoryEdit)
-            ShortcutId.MANDATORY_DELETE -> shortcutController.request(ShortcutCommand.MandatoryDelete)
-            ShortcutId.MANDATORY_ADD_TO_RECORDS -> shortcutController.request(ShortcutCommand.MandatoryAddToRecords)
-            ShortcutId.DEBT_CREATE -> shortcutController.request(ShortcutCommand.DebtCreate)
-            ShortcutId.DEBT_PAY -> shortcutController.request(ShortcutCommand.DebtPay)
-            ShortcutId.DEBT_WRITE_OFF -> shortcutController.request(ShortcutCommand.DebtWriteOff)
-            ShortcutId.DEBT_DELETE -> shortcutController.request(ShortcutCommand.DebtDelete)
-            ShortcutId.DISTRIBUTION_CREATE -> shortcutController.request(ShortcutCommand.DistributionCreate)
-            ShortcutId.DISTRIBUTION_EDIT -> shortcutController.request(ShortcutCommand.DistributionEdit)
-            ShortcutId.DISTRIBUTION_DELETE -> shortcutController.request(ShortcutCommand.DistributionDelete)
         }
-        return true
+
+    val currentPreviewKeyHandler by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
+        if (event.type != KeyEventType.KeyDown) {
+            false
+        } else {
+            val context = shortcutContext()
+            val stroke = event.toShortcutStroke()
+            when {
+                stroke == null -> {
+                    shortcutDispatcher.traceUnmapped(event.key.toString(), context, shortcutTrace)
+                    false
+                }
+                context.modalOpen && shortcutController.handleModalKey(
+                    stroke = stroke,
+                    inputKind = context.inputKind,
+                    hasOpenOverlay = shortcutController.focusTracker.hasOpenOverlay,
+                ) -> {
+                    shortcutTrace(
+                        ShortcutTraceEntry(
+                            rawKey = event.key.toString(),
+                            stroke = stroke,
+                            context = context,
+                            binding = null,
+                            handled = true,
+                        ),
+                    )
+                    true
+                }
+                else -> dispatchShortcut(stroke, event.key.toString())
+            }
+        }
+    }
+    SideEffect {
+        shortcutRuntime?.previewKeyHandler = { event -> currentPreviewKeyHandler(event) }
+    }
+    DisposableEffect(shortcutRuntime) {
+        onDispose { shortcutRuntime?.previewKeyHandler = null }
     }
 
     ProvideShortcutController(shortcutController) {
         ToastHost(
-        message = when (state.selectedSection) {
+        message = shortcutFeedback ?: when (state.selectedSection) {
             DesktopSection.Operations -> operationsState.notice ?: operationsState.error
             DesktopSection.Debts -> debtsState.notice ?: debtsState.error
             DesktopSection.Mandatory -> mandatoryState.notice ?: mandatoryState.error
             DesktopSection.Settings -> settingsState.notice ?: settingsState.error
             DesktopSection.Reports -> reportsState.notice ?: reportsState.error
             DesktopSection.Budget -> budgetState.notice ?: budgetState.error
+            DesktopSection.Distribution -> distributionState.notice ?: distributionState.error
             else -> null
         },
         modifier = modifier.fillMaxSize(),
         onDismiss = {
-            when (state.selectedSection) {
-                DesktopSection.Operations -> operationsViewModel.clearFeedback()
-                DesktopSection.Debts -> debtsViewModel.clearFeedback()
-                DesktopSection.Mandatory -> mandatoryViewModel.clearFeedback()
-                DesktopSection.Settings -> settingsViewModel.clearFeedback()
-                DesktopSection.Reports -> reportsViewModel.clearFeedback()
-                DesktopSection.Budget -> budgetViewModel.clearFeedback()
-                else -> Unit
+            if (shortcutFeedback != null) {
+                shortcutController.clearShortcutFeedback()
+            } else {
+                when (state.selectedSection) {
+                    DesktopSection.Operations -> operationsViewModel.clearFeedback()
+                    DesktopSection.Debts -> debtsViewModel.clearFeedback()
+                    DesktopSection.Mandatory -> mandatoryViewModel.clearFeedback()
+                    DesktopSection.Settings -> settingsViewModel.clearFeedback()
+                    DesktopSection.Reports -> reportsViewModel.clearFeedback()
+                    DesktopSection.Budget -> budgetViewModel.clearFeedback()
+                    DesktopSection.Distribution -> distributionViewModel.clearFeedback()
+                    else -> Unit
+                }
             }
         },
         ) {
@@ -270,54 +484,15 @@ fun AppShell(
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .onPreviewKeyEvent { event ->
-                    if (event.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val stroke = event.toShortcutStroke() ?: return@onPreviewKeyEvent false
-                    val context = ShortcutContext(
-                        section = state.selectedSection,
-                        modalOpen = shortcutController.isModalOpen || showShortcutHelp || mandatoryState.autoPayPopup != null,
-                    )
-                    val binding = registry.resolve(stroke, context)
-                    val safeForPreview = binding?.scope == app.ledgera.shortcuts.ShortcutScope.GLOBAL ||
-                        (binding?.scope == app.ledgera.shortcuts.ShortcutScope.TAB &&
-                            (stroke.key !in setOf(
-                                app.ledgera.shortcuts.ShortcutKey.ENTER,
-                                app.ledgera.shortcuts.ShortcutKey.DELETE,
-                                app.ledgera.shortcuts.ShortcutKey.HOME,
-                                app.ledgera.shortcuts.ShortcutKey.END,
-                            ) || binding.id in setOf(
-                                ShortcutId.BUDGET_CREATE,
-                                ShortcutId.MANDATORY_CREATE,
-                                ShortcutId.DEBT_CREATE,
-                                ShortcutId.DISTRIBUTION_CREATE,
-                            )))
-                    if (safeForPreview) {
-                        dispatchShortcut(stroke, event.key.toString())
+                .focusRequester(shellFocusRequester)
+                .then(if (shellModalOpen) Modifier else Modifier.focusable())
+                .then(
+                    if (shortcutRuntime == null) {
+                        Modifier.onPreviewKeyEvent { event -> currentPreviewKeyHandler(event) }
                     } else {
-                        false
-                    }
-                }
-                .onKeyEvent { event ->
-                    if (event.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onKeyEvent false
-                    val stroke = event.toShortcutStroke()
-                    if (stroke == null) {
-                        shortcutTrace(
-                            ShortcutTraceEntry(
-                                rawKey = event.key.toString(),
-                                stroke = null,
-                                context = ShortcutContext(
-                                    section = state.selectedSection,
-                                    modalOpen = shortcutController.isModalOpen || showShortcutHelp || mandatoryState.autoPayPopup != null,
-                                ),
-                                binding = null,
-                                handled = false,
-                            ),
-                        )
-                        false
-                    } else {
-                        dispatchShortcut(stroke, event.key.toString())
-                    }
-                },
+                        Modifier
+                    },
+                ),
         ) {
             NavigationRail(
                 modifier = Modifier.fillMaxHeight().width(110.dp),
@@ -405,7 +580,10 @@ fun AppShell(
         if (showShortcutHelp) {
             ShortcutHelpDialog(
                 registry = registry,
-                selectedSection = state.selectedSection,
+                context = shortcutContext().copy(
+                    modalOpen = false,
+                    activeScope = app.ledgera.shortcuts.ShortcutScope.TAB,
+                ),
                 onDismiss = { showShortcutHelp = false },
             )
         }

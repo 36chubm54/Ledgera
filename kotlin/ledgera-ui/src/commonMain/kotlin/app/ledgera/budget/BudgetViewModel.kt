@@ -82,6 +82,22 @@ class BudgetViewModel(
 
     fun clearFeedback() { mutableState.value = mutableState.value.copy(error = null, notice = null) }
     fun selectBudget(id: Long) { mutableState.value = mutableState.value.copy(selectedBudgetId = id, error = null) }
+    fun selectPrevious() = selectRelative(-1)
+    fun selectNext() = selectRelative(1)
+
+    private fun selectRelative(delta: Int) {
+        val state = mutableState.value
+        val results = state.results
+        if (results.isEmpty()) return
+        val currentIndex = results.indexOfFirst { it.budget.id == state.selectedBudgetId }
+        val nextIndex = if (currentIndex < 0) {
+            0
+        } else {
+            (currentIndex + delta).coerceIn(0, results.lastIndex)
+        }
+        mutableState.value = state.copy(selectedBudgetId = results[nextIndex].budget.id, error = null)
+    }
+
     fun openCreateDialog() {
         val shouldLoadSuggestions = mutableState.value.suggestions.isEmpty()
         mutableState.value = mutableState.value.copy(createDraft = BudgetDraft(), error = null, notice = null)

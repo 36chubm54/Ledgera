@@ -8,20 +8,18 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import app.ledgera.shell.DesktopSection
 
 enum class ShortcutKey {
     F1, F2, F5, QUESTION, DIGIT1, DIGIT2, DIGIT3, DIGIT4, DIGIT5, DIGIT6, DIGIT7, DIGIT8, DIGIT9,
-    ENTER, DELETE, HOME, END, I, E, G, R, T, P, W, C, X, D, L,
+    ENTER, ESCAPE, DELETE, HOME, END, UP, DOWN, LEFT, RIGHT, I, E, G, R, T, P, W, C, X, D, L,
 }
 
 data class ShortcutStroke(
@@ -33,16 +31,19 @@ data class ShortcutStroke(
 
 enum class ShortcutScope { GLOBAL, TAB, DIALOG, FORM }
 
+enum class ShortcutInputKind { NONE, TEXT, DATE }
+
 enum class ShortcutId {
     HELP, REFRESH_ALL, SWITCH_TAB, CYCLE_THEME,
-    OPERATION_INCOME, OPERATION_EXPENSE, OPERATION_FIRST, OPERATION_LAST,
+    OPERATION_INCOME, OPERATION_EXPENSE, OPERATION_TRANSFER, OPERATION_FIRST, OPERATION_LAST,
     OPERATION_DELETE, OPERATION_DELETE_ALL, OPERATION_EDIT, OPERATION_SAVE,
     REPORT_GENERATE, REPORT_EXPORT_CSV, REPORT_EXPORT_XLSX, REPORT_EXPORT_PDF,
     ANALYTICS_REFRESH, ANALYTICS_TAG_MODE,
-    BUDGET_CREATE, BUDGET_EDIT, BUDGET_DELETE,
+    DASHBOARD_CREATE, DASHBOARD_EDIT, DASHBOARD_DELETE,
+    BUDGET_CREATE, BUDGET_EDIT, BUDGET_DELETE, BUDGET_PREVIOUS, BUDGET_NEXT,
     MANDATORY_CREATE, MANDATORY_EDIT, MANDATORY_DELETE, MANDATORY_ADD_TO_RECORDS,
     DEBT_CREATE, DEBT_PAY, DEBT_WRITE_OFF, DEBT_DELETE,
-    DISTRIBUTION_CREATE, DISTRIBUTION_EDIT, DISTRIBUTION_DELETE,
+    DISTRIBUTION_CREATE, DISTRIBUTION_EDIT, DISTRIBUTION_DELETE, DISTRIBUTION_PREVIOUS, DISTRIBUTION_NEXT,
 }
 
 data class ShortcutBinding(
@@ -51,13 +52,15 @@ data class ShortcutBinding(
     val stroke: ShortcutStroke,
     val scope: ShortcutScope,
     val section: DesktopSection? = null,
-    val allowInTextInput: Boolean = false,
+    val allowedInputKinds: Set<ShortcutInputKind> = setOf(ShortcutInputKind.NONE),
+    val allowInModal: Boolean = false,
 )
 
 data class ShortcutContext(
     val section: DesktopSection,
     val modalOpen: Boolean = false,
-    val textInputFocused: Boolean = false,
+    val inputKind: ShortcutInputKind = ShortcutInputKind.NONE,
+    val activeScope: ShortcutScope = ShortcutScope.TAB,
 )
 
 data class ShortcutTraceEntry(
@@ -66,6 +69,7 @@ data class ShortcutTraceEntry(
     val context: ShortcutContext,
     val binding: ShortcutBinding?,
     val handled: Boolean,
+    val failure: String? = null,
 )
 
 typealias ShortcutTraceSink = (ShortcutTraceEntry) -> Unit
@@ -76,16 +80,30 @@ class ShortcutRegistry(
     init {
         val conflicts = bindings.groupBy { it.stroke to it.section }.filterValues { it.size > 1 }
         check(conflicts.isEmpty()) { "Conflicting shortcut bindings: ${conflicts.keys}" }
+        check(bindings.all { it.allowedInputKinds.isNotEmpty() }) {
+            "Shortcut bindings must allow at least one input kind"
+        }
     }
 
-    fun resolve(stroke: ShortcutStroke, context: ShortcutContext): ShortcutBinding? = bindings.firstOrNull { binding ->
-        binding.stroke == stroke &&
-            (binding.section == null || binding.section == context.section) &&
-            (!context.modalOpen || binding.scope == ShortcutScope.DIALOG) &&
-            (!context.textInputFocused || binding.allowInTextInput)
+    fun resolve(stroke: ShortcutStroke, context: ShortcutContext): ShortcutBinding? {
+        val candidates = bindings.filter { binding ->
+            binding.stroke == stroke &&
+                (binding.section == null || binding.section == context.section) &&
+                (context.inputKind in binding.allowedInputKinds) &&
+                (!context.modalOpen || binding.allowInModal) &&
+                binding.scopeMatches(context)
+        }
+        return candidates.firstOrNull { it.section == context.section } ?: candidates.firstOrNull()
     }
 
     fun helpRows(): List<ShortcutBinding> = bindings
+
+    fun activeHelpRows(context: ShortcutContext): List<ShortcutBinding> = bindings.filter { binding ->
+        (binding.scope == ShortcutScope.GLOBAL || binding.section == context.section) &&
+            context.inputKind in binding.allowedInputKinds &&
+            (!context.modalOpen || binding.allowInModal) &&
+            binding.scopeMatches(context)
+    }
 
     fun selfCheck(): List<ShortcutCheckResult> = buildList {
         val duplicateBindings = bindings.groupBy { it.stroke to it.section }.filterValues { it.size > 1 }
@@ -106,31 +124,112 @@ class ShortcutRegistry(
         )
         bindings.forEach { binding ->
             val section = binding.section ?: DesktopSection.Operations
-            val resolved = resolve(binding.stroke, ShortcutContext(section = section))
+            val inputKind = binding.allowedInputKinds.first()
+            val resolved = resolve(
+                binding.stroke,
+                ShortcutContext(
+                    section = section,
+                    inputKind = inputKind,
+                    modalOpen = binding.allowInModal && binding.scope == ShortcutScope.TAB,
+                    activeScope = binding.scope,
+                ),
+            )
             add(
                 ShortcutCheckResult(
                     name = "binding:${binding.id}:${binding.stroke}",
                     passed = resolved?.id == binding.id,
-                    details = resolved?.label ?: "not resolved in ${section.label}",
+                    details = resolved?.label ?: "not resolved in ${section.label} with ${inputKind.name}",
                 ),
             )
         }
         val modalBlocked = resolve(
             ShortcutStroke(ShortcutKey.F5),
-            ShortcutContext(DesktopSection.Operations, modalOpen = true),
+            ShortcutContext(DesktopSection.Operations, modalOpen = true, activeScope = ShortcutScope.DIALOG),
         ) == null && resolve(
-            ShortcutStroke(ShortcutKey.DELETE),
-            ShortcutContext(DesktopSection.Operations, modalOpen = true),
+            ShortcutStroke(ShortcutKey.ENTER),
+            ShortcutContext(DesktopSection.Operations, modalOpen = true, activeScope = ShortcutScope.DIALOG),
         ) == null
-        add(ShortcutCheckResult("modal-blocks-global-and-tab", modalBlocked, "modal context"))
-        val textInputGuard = resolve(
+        add(ShortcutCheckResult("modal-blocks-global-and-tab", modalBlocked, "only explicitly allowed commands run in modals"))
+        val operationCommandsInModal = resolve(
+            ShortcutStroke(ShortcutKey.I, ctrl = true),
+            ShortcutContext(DesktopSection.Operations, modalOpen = true, activeScope = ShortcutScope.DIALOG),
+        )?.id == ShortcutId.OPERATION_INCOME && resolve(
+            ShortcutStroke(ShortcutKey.E, ctrl = true),
+            ShortcutContext(DesktopSection.Operations, modalOpen = true, activeScope = ShortcutScope.DIALOG),
+        )?.id == ShortcutId.OPERATION_EXPENSE
+        add(ShortcutCheckResult("modal-allows-operation-create", operationCommandsInModal, "Ctrl+I/Ctrl+E remain available"))
+        val activeHelp = activeHelpRows(ShortcutContext(DesktopSection.Operations))
+        add(
+            ShortcutCheckResult(
+                name = "help-context-filter",
+                passed = activeHelp.any { it.id == ShortcutId.HELP } &&
+                    activeHelp.any { it.id == ShortcutId.OPERATION_INCOME } &&
+                    activeHelp.none { it.id == ShortcutId.OPERATION_SAVE } &&
+                    activeHelp.none { it.section == DesktopSection.Analytics },
+                details = "help lists global and active-tab commands only",
+            ),
+        )
+        val blockedInText = listOf(
             ShortcutStroke(ShortcutKey.DELETE),
-            ShortcutContext(DesktopSection.Operations, textInputFocused = true),
-        ) == null && resolve(
+            ShortcutStroke(ShortcutKey.ENTER),
+            ShortcutStroke(ShortcutKey.HOME),
+            ShortcutStroke(ShortcutKey.END),
+            ShortcutStroke(ShortcutKey.F2),
+            ShortcutStroke(ShortcutKey.P, ctrl = true),
+            ShortcutStroke(ShortcutKey.W, ctrl = true),
+            ShortcutStroke(ShortcutKey.C, ctrl = true, shift = true),
+            ShortcutStroke(ShortcutKey.X, ctrl = true, shift = true),
+            ShortcutStroke(ShortcutKey.P, ctrl = true, shift = true),
+        ).all { stroke ->
+            resolve(stroke, ShortcutContext(DesktopSection.Operations, inputKind = ShortcutInputKind.TEXT)) == null &&
+                resolve(stroke, ShortcutContext(DesktopSection.Debts, inputKind = ShortcutInputKind.TEXT)) == null &&
+                resolve(stroke, ShortcutContext(DesktopSection.Reports, inputKind = ShortcutInputKind.TEXT)) == null
+        }
+        val allowedInText = listOf(
             ShortcutStroke(ShortcutKey.F1),
-            ShortcutContext(DesktopSection.Operations, textInputFocused = true),
-        )?.id == ShortcutId.HELP
-        add(ShortcutCheckResult("text-input-guard", textInputGuard, "destructive commands blocked, help allowed"))
+            ShortcutStroke(ShortcutKey.QUESTION, shift = true),
+            ShortcutStroke(ShortcutKey.I, ctrl = true),
+            ShortcutStroke(ShortcutKey.E, ctrl = true),
+            ShortcutStroke(ShortcutKey.R, ctrl = true),
+            ShortcutStroke(ShortcutKey.T, ctrl = true),
+            ShortcutStroke(ShortcutKey.F5),
+        ).all { stroke ->
+            val section = when (stroke.key) {
+                ShortcutKey.R, ShortcutKey.T -> DesktopSection.Analytics
+                else -> DesktopSection.Operations
+            }
+            resolve(stroke, ShortcutContext(section, inputKind = ShortcutInputKind.TEXT)) != null
+        }
+        add(
+            ShortcutCheckResult(
+                name = "text-input-guard",
+                passed = blockedInText && allowedInText,
+                details = "destructive and printable shortcuts blocked; navigation and operation creation allowed",
+            ),
+        )
+        val reportGenerate = ShortcutInputKind.entries.all { inputKind ->
+            resolve(
+                ShortcutStroke(ShortcutKey.G, ctrl = true),
+                ShortcutContext(DesktopSection.Reports, inputKind = inputKind),
+            )?.id == ShortcutId.REPORT_GENERATE
+        }
+        add(ShortcutCheckResult("report-generate-all-inputs", reportGenerate, "Ctrl+G works with any focused input"))
+        val analyticsInTextAndDate = listOf(
+            ShortcutStroke(ShortcutKey.R, ctrl = true),
+            ShortcutStroke(ShortcutKey.T, ctrl = true),
+        ).all { stroke ->
+            listOf(ShortcutInputKind.TEXT, ShortcutInputKind.DATE).all { inputKind ->
+                resolve(stroke, ShortcutContext(DesktopSection.Analytics, inputKind = inputKind)) != null
+            }
+        }
+        add(ShortcutCheckResult("analytics-text-and-date", analyticsInTextAndDate, "Ctrl+R/Ctrl+T work in text and date fields"))
+        val distributionNavigationGuard = listOf(ShortcutStroke(ShortcutKey.UP), ShortcutStroke(ShortcutKey.DOWN)).all { stroke ->
+            resolve(stroke, ShortcutContext(DesktopSection.Distribution)) != null &&
+                resolve(stroke, ShortcutContext(DesktopSection.Distribution, inputKind = ShortcutInputKind.TEXT)) == null &&
+                resolve(stroke, ShortcutContext(DesktopSection.Distribution, inputKind = ShortcutInputKind.DATE)) == null &&
+                resolve(stroke, ShortcutContext(DesktopSection.Distribution, modalOpen = true)) == null
+        }
+        add(ShortcutCheckResult("distribution-navigation-guard", distributionNavigationGuard, "Distribution arrows work only outside inputs and modals"))
         val reservedLanguageChord = bindings.none {
             it.stroke == ShortcutStroke(ShortcutKey.L, ctrl = true, shift = true)
         }
@@ -145,8 +244,9 @@ data class ShortcutCheckResult(
 )
 
 enum class ShortcutCommand {
-    OperationIncome, OperationExpense,
+    OperationIncome, OperationExpense, OperationTransfer,
     OperationEdit, OperationDelete, OperationDeleteAll,
+    DashboardCreate, DashboardEdit, DashboardDelete,
     BudgetCreate, BudgetEdit, BudgetDelete,
     MandatoryCreate, MandatoryEdit, MandatoryDelete, MandatoryAddToRecords,
     DebtCreate, DebtPay, DebtWriteOff, DebtDelete,
@@ -156,22 +256,55 @@ enum class ShortcutCommand {
 class ShortcutController {
     private val modalDepth = mutableStateOf(0)
     private val command = mutableStateOf<ShortcutCommand?>(null)
+    private val feedback = mutableStateOf<String?>(null)
+    private val modalKeyHandler = mutableStateOf<((ShortcutStroke) -> Boolean)?>(null)
+    private val queuedCommands = ArrayDeque<ShortcutCommand>()
 
+    val focusTracker = ShortcutFocusTracker()
     val isModalOpen: Boolean get() = modalDepth.value > 0
     val pendingCommand: State<ShortcutCommand?> get() = command
+    val shortcutFeedback: State<String?> get() = feedback
+    val queued: List<ShortcutCommand> get() = queuedCommands.toList()
 
     fun request(command: ShortcutCommand) {
-        this.command.value = command
+        if (queuedCommands.lastOrNull() == command) return
+        queuedCommands.addLast(command)
+        this.command.value = queuedCommands.first()
     }
 
     fun consume(command: ShortcutCommand): Boolean {
-        if (this.command.value != command) return false
-        this.command.value = null
+        if (queuedCommands.firstOrNull() != command) return false
+        queuedCommands.removeFirst()
+        this.command.value = queuedCommands.firstOrNull()
         return true
     }
 
     fun clearPending() {
+        queuedCommands.clear()
         command.value = null
+    }
+
+    fun recoverFromFailure(message: String) {
+        clearPending()
+        focusTracker.clearAll()
+        feedback.value = "Keyboard shortcut recovered: $message"
+    }
+
+    fun clearShortcutFeedback() {
+        feedback.value = null
+    }
+
+    fun setModalKeyHandler(handler: ((ShortcutStroke) -> Boolean)?) {
+        modalKeyHandler.value = handler
+    }
+
+    fun handleModalKey(
+        stroke: ShortcutStroke,
+        inputKind: ShortcutInputKind = ShortcutInputKind.NONE,
+        hasOpenOverlay: Boolean = false,
+    ): Boolean {
+        if (inputKind != ShortcutInputKind.NONE || hasOpenOverlay) return false
+        return modalKeyHandler.value?.invoke(stroke) == true
     }
 
     fun openModal() { modalDepth.value += 1 }
@@ -185,7 +318,11 @@ fun rememberShortcutController(): ShortcutController = remember { ShortcutContro
 
 @Composable
 fun ProvideShortcutController(controller: ShortcutController, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalShortcutController provides controller, content = content)
+    CompositionLocalProvider(
+        LocalShortcutController provides controller,
+        LocalShortcutFocusTracker provides controller.focusTracker,
+        content = content,
+    )
 }
 
 @Composable
@@ -202,46 +339,24 @@ fun Modifier.shortcutKeyHandler(onKey: (ShortcutStroke) -> Boolean): Modifier = 
     event.toShortcutStroke()?.let(onKey) ?: false
 }
 
+internal expect fun KeyEvent.toShortcutKey(): ShortcutKey?
+
 fun KeyEvent.toShortcutStroke(): ShortcutStroke? {
-    val shortcutKey = when {
-        key == Key.F1 -> ShortcutKey.F1
-        key == Key.F2 -> ShortcutKey.F2
-        key == Key.F5 -> ShortcutKey.F5
-        key == Key.Slash && isShiftPressed -> ShortcutKey.QUESTION
-        key == Key.One -> ShortcutKey.DIGIT1
-        key == Key.Two -> ShortcutKey.DIGIT2
-        key == Key.Three -> ShortcutKey.DIGIT3
-        key == Key.Four -> ShortcutKey.DIGIT4
-        key == Key.Five -> ShortcutKey.DIGIT5
-        key == Key.Six -> ShortcutKey.DIGIT6
-        key == Key.Seven -> ShortcutKey.DIGIT7
-        key == Key.Eight -> ShortcutKey.DIGIT8
-        key == Key.Nine -> ShortcutKey.DIGIT9
-        key == Key.Enter -> ShortcutKey.ENTER
-        key == Key.Delete -> ShortcutKey.DELETE
-        key == Key.MoveHome -> ShortcutKey.HOME
-        key == Key.MoveEnd -> ShortcutKey.END
-        key == Key.I -> ShortcutKey.I
-        key == Key.E -> ShortcutKey.E
-        key == Key.G -> ShortcutKey.G
-        key == Key.R -> ShortcutKey.R
-        key == Key.T -> ShortcutKey.T
-        key == Key.P -> ShortcutKey.P
-        key == Key.W -> ShortcutKey.W
-        key == Key.C -> ShortcutKey.C
-        key == Key.X -> ShortcutKey.X
-        key == Key.D -> ShortcutKey.D
-        key == Key.L -> ShortcutKey.L
-        else -> return null
-    }
+    val shortcutKey = toShortcutKey() ?: return null
     return ShortcutStroke(shortcutKey, ctrl = isCtrlPressed, alt = isAltPressed, shift = isShiftPressed)
 }
 
+private val AllInputKinds = setOf(
+    ShortcutInputKind.NONE,
+    ShortcutInputKind.TEXT,
+    ShortcutInputKind.DATE,
+)
+
 private fun defaultShortcutBindings(): List<ShortcutBinding> = buildList {
-    add(ShortcutBinding(ShortcutId.HELP, "Show keyboard shortcuts", ShortcutStroke(ShortcutKey.F1), ShortcutScope.GLOBAL, allowInTextInput = true))
-    add(ShortcutBinding(ShortcutId.HELP, "Show keyboard shortcuts", ShortcutStroke(ShortcutKey.QUESTION, shift = true), ShortcutScope.GLOBAL, allowInTextInput = true))
-    add(ShortcutBinding(ShortcutId.REFRESH_ALL, "Refresh all data", ShortcutStroke(ShortcutKey.F5), ShortcutScope.GLOBAL, allowInTextInput = true))
-    add(ShortcutBinding(ShortcutId.CYCLE_THEME, "Cycle theme mode", ShortcutStroke(ShortcutKey.D, ctrl = true, shift = true), ShortcutScope.GLOBAL, allowInTextInput = true))
+    add(ShortcutBinding(ShortcutId.HELP, "Show keyboard shortcuts", ShortcutStroke(ShortcutKey.F1), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
+    add(ShortcutBinding(ShortcutId.HELP, "Show keyboard shortcuts", ShortcutStroke(ShortcutKey.QUESTION, shift = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
+    add(ShortcutBinding(ShortcutId.REFRESH_ALL, "Refresh all data", ShortcutStroke(ShortcutKey.F5), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
+    add(ShortcutBinding(ShortcutId.CYCLE_THEME, "Cycle theme mode", ShortcutStroke(ShortcutKey.D, ctrl = true, shift = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
     listOf(
         ShortcutKey.DIGIT1 to DesktopSection.Operations,
         ShortcutKey.DIGIT2 to DesktopSection.Reports,
@@ -253,25 +368,81 @@ private fun defaultShortcutBindings(): List<ShortcutBinding> = buildList {
         ShortcutKey.DIGIT8 to DesktopSection.Mandatory,
         ShortcutKey.DIGIT9 to DesktopSection.Settings,
     ).forEach { (key, section) ->
-        add(ShortcutBinding(ShortcutId.SWITCH_TAB, "Switch to ${section.label}", ShortcutStroke(key, alt = true), ShortcutScope.GLOBAL, allowInTextInput = true))
+        add(ShortcutBinding(ShortcutId.SWITCH_TAB, "Switch to ${section.label}", ShortcutStroke(key, alt = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
     }
-    tab(DesktopSection.Operations, ShortcutId.OPERATION_INCOME, "Create income", ShortcutStroke(ShortcutKey.I, ctrl = true))
-    tab(DesktopSection.Operations, ShortcutId.OPERATION_EXPENSE, "Create expense", ShortcutStroke(ShortcutKey.E, ctrl = true))
+    tab(
+        DesktopSection.Operations,
+        ShortcutId.OPERATION_INCOME,
+        "Create income",
+        ShortcutStroke(ShortcutKey.I, ctrl = true),
+        allowedInputKinds = AllInputKinds,
+        allowInModal = true,
+    )
+    tab(
+        DesktopSection.Operations,
+        ShortcutId.OPERATION_EXPENSE,
+        "Create expense",
+        ShortcutStroke(ShortcutKey.E, ctrl = true),
+        allowedInputKinds = AllInputKinds,
+        allowInModal = true,
+    )
+    tab(
+        DesktopSection.Operations,
+        ShortcutId.OPERATION_TRANSFER,
+        "Create transfer",
+        ShortcutStroke(ShortcutKey.T, ctrl = true),
+        allowedInputKinds = AllInputKinds,
+    )
     tab(DesktopSection.Operations, ShortcutId.OPERATION_FIRST, "Select first operation", ShortcutStroke(ShortcutKey.HOME))
     tab(DesktopSection.Operations, ShortcutId.OPERATION_LAST, "Select last operation", ShortcutStroke(ShortcutKey.END))
     tab(DesktopSection.Operations, ShortcutId.OPERATION_DELETE, "Delete selected operation", ShortcutStroke(ShortcutKey.DELETE))
     tab(DesktopSection.Operations, ShortcutId.OPERATION_DELETE_ALL, "Delete all operations", ShortcutStroke(ShortcutKey.DELETE, ctrl = true))
     tab(DesktopSection.Operations, ShortcutId.OPERATION_EDIT, "Edit selected operation", ShortcutStroke(ShortcutKey.F2))
-    tab(DesktopSection.Operations, ShortcutId.OPERATION_SAVE, "Save operation", ShortcutStroke(ShortcutKey.ENTER))
-    tab(DesktopSection.Reports, ShortcutId.REPORT_GENERATE, "Generate report", ShortcutStroke(ShortcutKey.G, ctrl = true))
+    add(
+        ShortcutBinding(
+            id = ShortcutId.OPERATION_SAVE,
+            label = "Save operation",
+            stroke = ShortcutStroke(ShortcutKey.ENTER),
+            scope = ShortcutScope.FORM,
+            section = DesktopSection.Operations,
+            allowedInputKinds = AllInputKinds,
+            allowInModal = true,
+        ),
+    )
+    tab(
+        DesktopSection.Reports,
+        ShortcutId.REPORT_GENERATE,
+        "Generate report",
+        ShortcutStroke(ShortcutKey.G, ctrl = true),
+        allowedInputKinds = AllInputKinds,
+    )
     tab(DesktopSection.Reports, ShortcutId.REPORT_EXPORT_CSV, "Export CSV", ShortcutStroke(ShortcutKey.C, ctrl = true, shift = true))
     tab(DesktopSection.Reports, ShortcutId.REPORT_EXPORT_XLSX, "Export XLSX", ShortcutStroke(ShortcutKey.X, ctrl = true, shift = true))
     tab(DesktopSection.Reports, ShortcutId.REPORT_EXPORT_PDF, "Export PDF", ShortcutStroke(ShortcutKey.P, ctrl = true, shift = true))
-    tab(DesktopSection.Analytics, ShortcutId.ANALYTICS_REFRESH, "Refresh analytics", ShortcutStroke(ShortcutKey.R, ctrl = true))
-    tab(DesktopSection.Analytics, ShortcutId.ANALYTICS_TAG_MODE, "Toggle tag mode", ShortcutStroke(ShortcutKey.T, ctrl = true))
+    tab(
+        DesktopSection.Analytics,
+        ShortcutId.ANALYTICS_REFRESH,
+        "Refresh analytics",
+        ShortcutStroke(ShortcutKey.R, ctrl = true),
+        allowedInputKinds = AllInputKinds,
+    )
+    tab(
+        DesktopSection.Analytics,
+        ShortcutId.ANALYTICS_TAG_MODE,
+        "Toggle tag mode",
+        ShortcutStroke(ShortcutKey.T, ctrl = true),
+        allowedInputKinds = AllInputKinds,
+    )
+    tab(DesktopSection.Dashboard, ShortcutId.DASHBOARD_CREATE, "Create goal", ShortcutStroke(ShortcutKey.ENTER))
+    tab(DesktopSection.Dashboard, ShortcutId.DASHBOARD_EDIT, "Edit selected asset", ShortcutStroke(ShortcutKey.F2))
+    tab(DesktopSection.Dashboard, ShortcutId.DASHBOARD_DELETE, "Delete selected goal", ShortcutStroke(ShortcutKey.DELETE))
     tab(DesktopSection.Budget, ShortcutId.BUDGET_CREATE, "Create budget", ShortcutStroke(ShortcutKey.ENTER))
     tab(DesktopSection.Budget, ShortcutId.BUDGET_EDIT, "Edit budget", ShortcutStroke(ShortcutKey.F2))
     tab(DesktopSection.Budget, ShortcutId.BUDGET_DELETE, "Delete budget", ShortcutStroke(ShortcutKey.DELETE))
+    tab(DesktopSection.Budget, ShortcutId.BUDGET_PREVIOUS, "Select previous budget", ShortcutStroke(ShortcutKey.UP))
+    tab(DesktopSection.Budget, ShortcutId.BUDGET_PREVIOUS, "Select previous budget", ShortcutStroke(ShortcutKey.LEFT))
+    tab(DesktopSection.Budget, ShortcutId.BUDGET_NEXT, "Select next budget", ShortcutStroke(ShortcutKey.DOWN))
+    tab(DesktopSection.Budget, ShortcutId.BUDGET_NEXT, "Select next budget", ShortcutStroke(ShortcutKey.RIGHT))
     tab(DesktopSection.Mandatory, ShortcutId.MANDATORY_CREATE, "Create mandatory template", ShortcutStroke(ShortcutKey.ENTER))
     tab(DesktopSection.Mandatory, ShortcutId.MANDATORY_EDIT, "Edit mandatory template", ShortcutStroke(ShortcutKey.F2))
     tab(DesktopSection.Mandatory, ShortcutId.MANDATORY_DELETE, "Delete mandatory template", ShortcutStroke(ShortcutKey.DELETE))
@@ -283,8 +454,34 @@ private fun defaultShortcutBindings(): List<ShortcutBinding> = buildList {
     tab(DesktopSection.Distribution, ShortcutId.DISTRIBUTION_CREATE, "Create distribution item", ShortcutStroke(ShortcutKey.ENTER))
     tab(DesktopSection.Distribution, ShortcutId.DISTRIBUTION_EDIT, "Edit selected distribution node", ShortcutStroke(ShortcutKey.F2))
     tab(DesktopSection.Distribution, ShortcutId.DISTRIBUTION_DELETE, "Delete selected distribution node", ShortcutStroke(ShortcutKey.DELETE))
+    tab(DesktopSection.Distribution, ShortcutId.DISTRIBUTION_PREVIOUS, "Select previous distribution node", ShortcutStroke(ShortcutKey.UP))
+    tab(DesktopSection.Distribution, ShortcutId.DISTRIBUTION_NEXT, "Select next distribution node", ShortcutStroke(ShortcutKey.DOWN))
 }
 
-private fun MutableList<ShortcutBinding>.tab(section: DesktopSection, id: ShortcutId, label: String, stroke: ShortcutStroke) {
-    add(ShortcutBinding(id, label, stroke, ShortcutScope.TAB, section))
+private fun MutableList<ShortcutBinding>.tab(
+    section: DesktopSection,
+    id: ShortcutId,
+    label: String,
+    stroke: ShortcutStroke,
+    allowedInputKinds: Set<ShortcutInputKind> = setOf(ShortcutInputKind.NONE),
+    allowInModal: Boolean = false,
+) {
+    add(
+        ShortcutBinding(
+            id = id,
+            label = label,
+            stroke = stroke,
+            scope = ShortcutScope.TAB,
+            section = section,
+            allowedInputKinds = allowedInputKinds,
+            allowInModal = allowInModal,
+        ),
+    )
+}
+
+private fun ShortcutBinding.scopeMatches(context: ShortcutContext): Boolean = when {
+    scope == ShortcutScope.GLOBAL -> true
+    scope == context.activeScope -> true
+    context.modalOpen && allowInModal && scope == ShortcutScope.TAB -> true
+    else -> false
 }

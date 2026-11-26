@@ -63,6 +63,7 @@ import app.ledgera.model.UpdateWalletProfileRequest
 import app.ledgera.theme.ThemeMode
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
+import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.WalletIconKeys
@@ -442,7 +443,7 @@ private fun CurrencySection(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Currencies", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(requestedBase, { requestedBase = it.uppercase().take(3) }, label = { Text("Base currency") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(requestedBase, { requestedBase = it.uppercase().take(3) }, label = { Text("Base currency") }, modifier = Modifier.weight(1f).shortcutTextInput(), singleLine = true)
                 Button(onClick = { onSetBase(requestedBase) }, enabled = !loading && requestedBase.length == 3) { Text("Set") }
                 Button(onClick = onAddRate, enabled = !loading) { Text("Add rate") }
             }
@@ -622,7 +623,7 @@ private fun ExchangeRateCredentialDialog(
         onDismissRequest = onCancel,
         title = { Text(title) },
         text = {
-            Column(Modifier.formKeyboardNavigation(onCancel, ::submit), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.formKeyboardNavigation(onCancel, { if (secret.isNotBlank() && !loading) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Status: $status", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = secret,
@@ -709,7 +710,7 @@ private fun CustomProviderDialog(
                 Modifier.width(DialogContentWidth)
                     .heightIn(max = 520.dp)
                     .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(onCancel, ::submit),
+                    .formKeyboardNavigation(onCancel, { if (valid && !loading) submit() }),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("Setup mode", style = MaterialTheme.typography.labelLarge)
@@ -927,7 +928,7 @@ private fun CurrencyRateDialog(
         onDismissRequest = onCancel,
         title = { Text(if (existingRate == null) "Add currency rate" else "Update currency rate") },
         text = {
-        Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onCancel, ::submit), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onCancel, { if (valid && !submitting) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { Text("Currency") }, modifier = Modifier.fillMaxWidth().focusRequester(initialFocus), singleLine = true)
                 OutlinedTextField(rate, { rate = it }, label = { Text("Rate to $baseCurrency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 LedgerDateField(
@@ -1218,7 +1219,7 @@ private fun CreateWalletDialog(
             Column(
                 modifier = Modifier.width(DialogContentWidth).heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(onCancel, ::submit),
+                    .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) submit() }),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
@@ -1305,7 +1306,7 @@ private fun WalletProfileDialog(
             Column(
                 Modifier.width(DialogContentWidth).heightIn(max = 520.dp)
                     .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(onCancel, ::submit),
+                    .formKeyboardNavigation(onCancel, { if (nameError == null && !submitting) submit() }),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 WalletBadge(name.ifBlank { wallet.name }, selectedColor, selectedIcon, 48.dp)

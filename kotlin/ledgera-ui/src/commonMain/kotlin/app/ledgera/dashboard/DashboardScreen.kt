@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,8 @@ import app.ledgera.model.DashboardCapitalPoint
 import app.ledgera.model.DashboardGoal
 import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.ui.LedgerDateField
+import app.ledgera.shortcuts.LocalShortcutController
+import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.validation.DateValidation
@@ -94,10 +97,31 @@ fun DashboardScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var dialog by remember { mutableStateOf<DashboardDialog?>(null) }
-    val shortcutController = app.ledgera.shortcuts.LocalShortcutController.current
-    DisposableEffect(dialog != null) {
-        if (dialog != null) shortcutController.openModal()
-        onDispose { if (dialog != null) shortcutController.closeModal() }
+    val shortcutController = LocalShortcutController.current
+    val pendingShortcut by shortcutController.pendingCommand
+    val dialogOpen = dialog != null
+    DisposableEffect(dialogOpen) {
+        if (dialogOpen) shortcutController.openModal()
+        onDispose { if (dialogOpen) shortcutController.closeModal() }
+    }
+    LaunchedEffect(pendingShortcut, state.selectedAssetId, state.selectedGoalId, state.snapshot) {
+        when (pendingShortcut) {
+            ShortcutCommand.DashboardCreate -> {
+                shortcutController.consume(ShortcutCommand.DashboardCreate)
+                dialog = DashboardDialog.CreateGoal
+            }
+            ShortcutCommand.DashboardEdit -> {
+                shortcutController.consume(ShortcutCommand.DashboardEdit)
+                state.snapshot?.assets?.firstOrNull { it.id == state.selectedAssetId }?.let {
+                    dialog = DashboardDialog.EditAsset(it)
+                }
+            }
+            ShortcutCommand.DashboardDelete -> {
+                shortcutController.consume(ShortcutCommand.DashboardDelete)
+                state.selectedGoalId?.let(viewModel::deleteGoal)
+            }
+            else -> Unit
+        }
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val isWideLayout = maxWidth >= 900.dp

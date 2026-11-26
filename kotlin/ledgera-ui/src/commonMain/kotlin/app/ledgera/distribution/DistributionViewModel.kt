@@ -55,15 +55,84 @@ class DistributionViewModel(
         refreshJob = null
     }
     fun selectMonth(month: String) = mutableState.update { it.copy(selectedMonth = month) }
-    fun selectItem(itemId: Long) = mutableState.update { it.copy(selectedItemId = itemId, selectedSubitemId = null) }
-    fun selectSubitem(itemId: Long, subitemId: Long) = mutableState.update { it.copy(selectedItemId = itemId, selectedSubitemId = subitemId) }
-    fun toggleExpanded(id: String) = mutableState.update {
-        it.copy(
-            expandedIds = if (id in it.expandedIds) it.expandedIds - id else it.expandedIds + id,
+    fun clearFeedback() = mutableState.update { it.copy(error = null, notice = null) }
+    fun selectItem(itemId: Long) = mutableState.update { it.copy(selectedItemId = itemId, selectedSubitemId = null, error = null) }
+    fun selectSubitem(itemId: Long, subitemId: Long) = mutableState.update { it.copy(selectedItemId = itemId, selectedSubitemId = subitemId, error = null) }
+    fun selectPrevious(): Boolean = selectRelative(-1)
+    fun selectNext(): Boolean = selectRelative(1)
+
+    fun reportSelectionRequired() = mutableState.update {
+        it.copy(error = "Select a distribution item first", notice = null)
+    }
+
+    private fun selectRelative(delta: Int): Boolean {
+        val current = mutableState.value
+        val nodes = visibleNodes(current)
+        if (nodes.isEmpty()) return false
+        val currentIndex = nodes.indexOfFirst {
+            it.itemId == current.selectedItemId && it.subitemId == current.selectedSubitemId
+        }
+        val nextIndex = when {
+            currentIndex >= 0 -> (currentIndex + delta).coerceIn(0, nodes.lastIndex)
+            delta < 0 -> nodes.lastIndex
+            else -> 0
+        }
+        val target = nodes[nextIndex]
+        if (current.selectedItemId != target.itemId || current.selectedSubitemId != target.subitemId) {
+            mutableState.value = current.copy(
+                selectedItemId = target.itemId,
+                selectedSubitemId = target.subitemId,
+                error = null,
+            )
+        }
+        return true
+    }
+
+    private fun visibleNodes(state: DistributionUiState): List<VisibleDistributionNode> = buildList {
+        state.items
+            .groupBy { it.groupName.ifBlank { "Ungrouped" } }
+            .toSortedMap()
+            .forEach { (group, items) ->
+                if (group in state.collapsedGroups) return@forEach
+                items.forEach { item ->
+                    add(VisibleDistributionNode(item.id, null))
+                    if (expandedKey(item.id) in state.expandedIds) {
+                        item.subitems.forEach { subitem ->
+                            add(VisibleDistributionNode(item.id, subitem.id))
+                        }
+                    }
+                }
+            }
+    }
+
+    private data class VisibleDistributionNode(
+        val itemId: Long,
+        val subitemId: Long?,
+    )
+
+    fun toggleExpanded(id: String) = mutableState.update { state ->
+        val collapsing = id in state.expandedIds
+        val hidesSelectedSubitem = collapsing &&
+            state.selectedItemId != null &&
+            id == expandedKey(state.selectedItemId) &&
+            state.selectedSubitemId != null
+        state.copy(
+            expandedIds = if (collapsing) state.expandedIds - id else state.expandedIds + id,
+            selectedSubitemId = if (hidesSelectedSubitem) null else state.selectedSubitemId,
+            error = null,
         )
     }
-    fun toggleGroup(group: String) = mutableState.update {
-        it.copy(collapsedGroups = if (group in it.collapsedGroups) it.collapsedGroups - group else it.collapsedGroups + group)
+
+    fun toggleGroup(group: String) = mutableState.update { state ->
+        val collapsing = group !in state.collapsedGroups
+        val selectedItem = state.items.firstOrNull { it.id == state.selectedItemId }
+        val hidesSelection = collapsing && selectedItem?.groupKey() == group
+        state.copy(
+            collapsedGroups = if (collapsing) state.collapsedGroups + group else state.collapsedGroups - group,
+            selectedItemId = if (hidesSelection) null else state.selectedItemId,
+            selectedSubitemId = if (hidesSelection) null else state.selectedSubitemId,
+            error = null,
+        )
     }
 
     fun refresh() {
@@ -90,17 +159,35 @@ class DistributionViewModel(
                     engine.validateDistribution(),
                 )
             }.onSuccess { payload ->
-                if (requestGeneration == generation) mutableState.value = mutableState.value.copy(
-                    items = payload.items,
-                    history = payload.history,
-                    frozenRows = payload.frozenRows,
-                    validation = payload.validation,
-                    loading = false,
-                    error = null,
-                    selectedMonth = mutableState.value.selectedMonth?.takeIf { month ->
-                        payload.history.any { it.month == month } || payload.frozenRows.any { it.month == month }
-                    },
-                )
+                if (requestGeneration == generation) {
+                    val latest = mutableState.value
+                    val itemsById = payload.items.associateBy { it.id }
+                    val validExpandedIds = latest.expandedIds.filterTo(mutableSetOf()) { key ->
+                        key.removePrefix("item-").toLongOrNull()?.let(itemsById::containsKey) == true
+                    }
+                    val selectedItem = itemsById[latest.selectedItemId]
+                        ?.takeIf { it.groupKey() !in latest.collapsedGroups }
+                    val selectedSubitem = selectedItem
+                        ?.subitems
+                        ?.firstOrNull { it.id == latest.selectedSubitemId }
+                        ?.takeIf { expandedKey(selectedItem.id) in validExpandedIds }
+                    val existingGroups = payload.items.mapTo(mutableSetOf()) { it.groupKey() }
+                    mutableState.value = latest.copy(
+                        items = payload.items,
+                        history = payload.history,
+                        frozenRows = payload.frozenRows,
+                        validation = payload.validation,
+                        loading = false,
+                        error = null,
+                        expandedIds = validExpandedIds,
+                        collapsedGroups = latest.collapsedGroups.intersect(existingGroups),
+                        selectedItemId = selectedItem?.id,
+                        selectedSubitemId = selectedSubitem?.id,
+                        selectedMonth = latest.selectedMonth?.takeIf { month ->
+                            payload.history.any { it.month == month } || payload.frozenRows.any { it.month == month }
+                        },
+                    )
+                }
             }.onFailure { error ->
                 if (requestGeneration == generation && error !is CancellationException) {
                     mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to load Distribution")
@@ -121,8 +208,12 @@ class DistributionViewModel(
     fun updateSubitem(id: Long, name: String, pct: Double) = mutate { engine.updateDistributionSubitem(id, name.trim(), pct) }
     fun renameItem(id: Long, name: String) = mutate { engine.renameDistributionItem(id, name.trim()) }
     fun renameSubitem(id: Long, name: String) = mutate { engine.renameDistributionSubitem(id, name.trim()) }
-    fun deleteItem(id: Long) = mutate { engine.deleteDistributionItem(id) }
-    fun deleteSubitem(id: Long) = mutate { engine.deleteDistributionSubitem(id) }
+    fun deleteItem(id: Long) = mutate {
+        if (!engine.deleteDistributionItem(id)) error("Distribution item was not found")
+    }
+    fun deleteSubitem(id: Long) = mutate {
+        if (!engine.deleteDistributionSubitem(id)) error("Distribution subitem was not found")
+    }
 
     fun toggleFixed(month: String) {
         scope.launch {
@@ -153,3 +244,7 @@ class DistributionViewModel(
 
     private fun validMonth(value: String): Boolean = value.matches(Regex("\\d{4}-(0[1-9]|1[0-2])"))
 }
+
+private fun expandedKey(itemId: Long): String = "item-$itemId"
+
+private fun DistributionItem.groupKey(): String = groupName.ifBlank { "Ungrouped" }

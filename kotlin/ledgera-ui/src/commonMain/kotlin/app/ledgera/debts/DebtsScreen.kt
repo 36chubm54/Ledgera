@@ -449,7 +449,7 @@ private fun CreateDebtDialog(
                 Modifier.widthIn(min = 420.dp, max = 520.dp)
                     .heightIn(max = 640.dp)
                     .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(onCancel, onSubmit),
+                    .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Wallet", fontWeight = FontWeight.SemiBold)
@@ -538,6 +538,7 @@ private fun DebtActionDialog(
 ) {
     val requiresWallet = draft.action != "write_off"
     val validationError = DebtsValidation.validateActionDraft(draft, requiresWallet)
+    val initialFocus = rememberInitialFocusRequester()
     val title = when (draft.action) {
         "write_off" -> "Write off debt"
         "close" -> "Close debt"
@@ -551,7 +552,7 @@ private fun DebtActionDialog(
                 Modifier.widthIn(min = 420.dp, max = 520.dp)
                     .heightIn(max = 560.dp)
                     .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(onCancel, onSubmit),
+                    .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 selectedDebt?.let {

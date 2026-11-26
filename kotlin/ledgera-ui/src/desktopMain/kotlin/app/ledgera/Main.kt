@@ -42,6 +42,7 @@ import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
 import app.ledgera.shell.AppShell
 import app.ledgera.shell.AppShellViewModel
+import app.ledgera.shortcuts.ShortcutRuntime
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
 import app.ledgera.runtime.DesktopShortcutTrace
@@ -72,8 +73,14 @@ private fun runApplication(args: Array<String>) = application {
         .firstOrNull { it.first() == "--db-path" }
         ?.last()
     val windowState = rememberWindowState(placement = WindowPlacement.Maximized)
+    val shortcutRuntime = remember { ShortcutRuntime() }
 
-    Window(onCloseRequest = ::exitApplication, state = windowState, title = "Ledgera Beta.1") {
+    Window(
+        onCloseRequest = ::exitApplication,
+        state = windowState,
+        title = "Ledgera Beta.1",
+        onPreviewKeyEvent = shortcutRuntime::previewKeyEvent,
+    ) {
         RefreshDpiAfterStartup(window)
         var themeMode by remember { mutableStateOf(DesktopThemePreferences.load()) }
         LedgeraTheme(mode = themeMode) {
@@ -161,6 +168,7 @@ private fun runApplication(args: Array<String>) = application {
                             reportsFileActions = DesktopReportsFileActions(window),
                             settingsFileActions = DesktopSettingsFileActions(window),
                             shortcutTrace = DesktopShortcutTrace.sink(),
+                            shortcutRuntime = shortcutRuntime,
                             )
                             if (showInitialBalanceDialog) {
                                 InitialBalanceDialog(engine) {

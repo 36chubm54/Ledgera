@@ -123,11 +123,11 @@ tasks.withType<Test>().configureEach {
 
 tasks.named<Test>("desktopTest") {
     val testCompilation = kotlin.targets["desktop"].compilations["test"]
-    val desktopTestClasses = layout.buildDirectory.dir("classes/kotlin/desktop/test")
+    val desktopMainClasses = layout.buildDirectory.dir("classes/kotlin/desktop/main").get().asFile
     val testOutputs = testCompilation.output.allOutputs
-    testClassesDirs = files(desktopTestClasses)
-    classpath = files(desktopTestClasses) + testOutputs + (testCompilation.runtimeDependencyFiles ?: files())
-    setScanForTestClasses(false)
+    val desktopTestClasses = testCompilation.output.classesDirs
+    testClassesDirs = desktopTestClasses
+    classpath = files(desktopMainClasses) + testOutputs + (testCompilation.runtimeDependencyFiles ?: files())
     include("**/*Test.class")
 }
 
@@ -139,6 +139,26 @@ tasks.register<JavaExec>("traceHotkeys") {
     val reportFile = layout.buildDirectory.file("reports/hotkeys/registry-trace.txt")
     mainClass.set("app.ledgera.shortcuts.ShortcutTraceMainKt")
     systemProperty("ledgera.hotkeys.trace.report", reportFile.get().asFile.absolutePath)
+    classpath = files(
+        layout.buildDirectory.dir("classes/kotlin/desktop/test"),
+        layout.buildDirectory.dir("classes/kotlin/desktop/main"),
+        layout.buildDirectory.dir("processedResources/desktop/test"),
+        layout.buildDirectory.dir("processedResources/desktop/main"),
+    ) + (testCompilation.runtimeDependencyFiles ?: files())
+}
+
+tasks.register<JavaExec>("soakHotkeys") {
+    group = "verification"
+    description = "Run a long-lived shortcut dispatcher stability soak."
+    dependsOn("compileTestKotlinDesktop")
+    val testCompilation = kotlin.targets["desktop"].compilations["test"]
+    val reportFile = layout.buildDirectory.file("reports/hotkeys/soak.txt")
+    mainClass.set("app.ledgera.shortcuts.ShortcutSoakMainKt")
+    systemProperty(
+        "ledgera.hotkeys.soak.seconds",
+        providers.gradleProperty("ledgera.hotkeys.soak.seconds").orElse("3600").get(),
+    )
+    systemProperty("ledgera.hotkeys.soak.report", reportFile.get().asFile.absolutePath)
     classpath = files(
         layout.buildDirectory.dir("classes/kotlin/desktop/test"),
         layout.buildDirectory.dir("classes/kotlin/desktop/main"),

@@ -1,0 +1,82 @@
+# Desktop keyboard architecture
+
+The Kotlin Desktop UI resolves shortcuts in one place and treats focused inputs as part of the shortcut context.
+
+## Resolution order
+
+1. Active modal key handler registered by the dialog owner (`Escape`, `Enter`).
+2. Dialog-local form navigation (`Escape`, `Enter`, `Ctrl+Enter`, `Delete`).
+3. Input policy for the focused field: `NONE`, `TEXT`, or `DATE`.
+4. Active tab bindings.
+5. Global bindings.
+
+The preview handler is installed on `Window` so global shortcuts do not depend on a focused root node. It must return `false` for keys that are not resolved so focused text fields and dialogs can handle them normally. The modal key handler is a fallback for Compose dialogs that have not yet received focus inside their scene layer; it runs before shortcut resolution, only when `inputKind == NONE` and no autocomplete overlay is open, and consumes only keys the owner explicitly handles. The root shell is focusable only outside modals, which prevents it from competing with the dialog scene layer.
+
+## Context
+
+```kotlin
+data class ShortcutContext(
+    val section: DesktopSection,
+    val modalOpen: Boolean = false,
+    val inputKind: ShortcutInputKind = ShortcutInputKind.NONE,
+    val activeScope: ShortcutScope = ShortcutScope.TAB,
+)
+```
+
+`ShortcutInputKind.DATE` wins when a date field and another text field both report focus. `ShortcutFocusTracker` removes disposed owners so focus cannot become stale after a dialog or screen change. `AppShell` also clears tracked focus and pending commands when the window loses focus, so a long-running session cannot keep a stale `TEXT`/`DATE` owner.
+
+## Binding policy
+
+`ShortcutBinding` declares the input kinds and modal state where it is allowed:
+
+```kotlin
+ShortcutBinding(
+    id = ShortcutId.REPORT_GENERATE,
+    stroke = ShortcutStroke(ShortcutKey.G, ctrl = true),
+    allowedInputKinds = setOf(
+        ShortcutInputKind.NONE,
+        ShortcutInputKind.TEXT,
+        ShortcutInputKind.DATE,
+    ),
+    allowInModal = false,
+)
+```
+
+Policy matrix:
+
+- `Ctrl+I` / `Ctrl+E`: Operations screen, text fields, date fields, and the Operations modal.
+- `Ctrl+T`: Operations transfer dialog, in text and date fields.
+- `Ctrl+G`: Reports, including while a text or date field is focused.
+- `Ctrl+R` / `Ctrl+T`: Analytics, in text and date fields, but not in modals.
+- `Ctrl+P` / `Ctrl+W`, `Ctrl+Shift+C/X/P`, `Delete`, `Enter`, `Ctrl+Enter`, `Home`, `End`, `F2`: only with no input focused and no modal open.
+- `Up` / `Down` / `Left` / `Right`: Budget and Distribution list navigation when no input is focused.
+- `F1`, `?`, `F5`, `Ctrl+Shift+D`, and `Alt+1..9`: available in text and date fields.
+- Any command that does not opt in with `allowInModal` is blocked while a dialog is open.
+
+## Dispatcher and commands
+
+`ShortcutDispatcher` resolves the binding, emits one trace entry, and invokes the action only when the binding resolves. A handler that returns `false` is recorded as an unavailable command and goes through the same recovery path as an exception. `AppShell` registers the single preview handler with `ShortcutRuntime`, and `Main.kt` installs it on `Window.onPreviewKeyEvent`; do not add a second root `onKeyEvent` handler. When `AppShell` is embedded without a runtime, it keeps the root preview handler as a test/preview fallback.
+
+`ShortcutController` exposes a FIFO command queue through `pendingCommand`. Consecutive duplicate requests are coalesced so a command is not lost when the UI has not consumed the previous copy yet.
+
+Distribution navigation uses the same visible-node order in the view model and the rendered tree. Collapsing a group clears a hidden selection, collapsing an item returns selection to its parent, and refresh drops stale item, subitem, expansion, and collapsed-group ids. `Escape` and `Enter` are handled in preview inside the Distribution dialog so focused text fields cannot swallow confirm or cancel. The dialog owner also registers a `ShortcutController` modal key handler, so confirm and cancel still work while Compose has not moved focus into the dialog scene layer; that fallback is disabled as soon as a text/date field or autocomplete overlay owns input.
+
+`ShortcutController.recoverFromFailure` clears queued commands and tracked focus, exposes a recoverable toast, and causes `AppShell` to restore focus to its root after the current frame. This prevents a failed or stale command from poisoning later keyboard input.
+
+`ShortcutRegistry.activeHelpRows(context)` is the source for the help dialog. It applies the same section, input-kind, modal, and active-scope rules as dispatch, so the dialog only lists commands that are active in the current context. Form-local commands remain inside their dialog scope and are not shown as tab-level commands.
+
+## Modal and focus markers
+
+- Each screen owns one `DisposableEffect(dialogOpen)` that calls `openModal()` / `closeModal()`.
+- `DialogShortcutMarker()` is reserved for nested dialogs that are not represented by the parent screen state, such as `TagColorPickerDialog`, `DatePickerDialog`, `ShortcutHelpDialog`, and the Analytics "Other categories" dialog.
+- `Modifier.formKeyboardNavigation(...)` only handles local form keys; it must not mark the dialog as modal because the screen already does that. Arrow navigation stays inside the form: if traversal would leave the form subtree, focus is moved back to the last focused field instead of landing on a dialog button.
+- Text fields use `Modifier.shortcutTextInput()`.
+- Date fields use `Modifier.shortcutDateInput()`.
+
+## Layout normalization
+
+`KeyEvent.toShortcutKey()` is an `expect`/`actual` mapper. The desktop implementation reads the produced character first (`KeyEvent.utf16CodePoint`, because Compose 1.11 wraps an internal key event rather than exposing the AWT event directly), then the native AWT virtual-key code when available, then Compose `Key` values. Character mapping turns `?` into `QUESTION` on a Russian layout (`Shift+7`) and Cyrillic letters such as `ш` into their Latin shortcut equivalents, so `Ctrl+Ш` resolves to `Ctrl+I`.
+
+## Tracing
+
+`tools/trace-hotkeys.bat` runs the registry self-check and the interactive trace. Each trace line includes `input=NONE|TEXT|DATE`, `modal=...`, the active scope, the resolved binding, `handled=...`, and an optional failure reason. The registry report is written to `kotlin/ledgera-ui/build/reports/hotkeys/registry-trace.txt`.

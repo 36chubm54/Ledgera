@@ -65,6 +65,7 @@ import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
+import app.ledgera.shortcuts.confirmationKeyboardNavigation
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
 
@@ -119,6 +120,11 @@ fun OperationsScreen(
                 viewModel.clearFeedback()
                 createOperationType = "expense"
                 showCreateDialog = true
+            }
+            ShortcutCommand.OperationTransfer -> {
+                shortcutController.consume(ShortcutCommand.OperationTransfer)
+                viewModel.clearFeedback()
+                showTransferDialog = true
             }
             ShortcutCommand.OperationEdit -> {
                 shortcutController.consume(ShortcutCommand.OperationEdit)
@@ -606,7 +612,6 @@ private fun CreateTransferDialog(
         quote == null -> "Calculating transfer"
         else -> null
     }
-
     LaunchedEffect(fromWalletId, toWalletId, date, amount, currency, commissionAmount, commissionCurrency, crossCurrency) {
         if (MoneyValidation.validatePositiveAmount(amount) == null &&
             DateValidation.validateDmyNotFuture(date) == null &&
@@ -652,7 +657,9 @@ private fun CreateTransferDialog(
         title = { Text("Add transfer") },
         text = {
             Column(
-                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, ::submitTransfer),
+                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
+                    if (validationError == null && !submitting) submitTransfer()
+                }),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (wallets.size < 2) {
@@ -947,7 +954,9 @@ private fun CreateOperationForm(
 ) {
     val initialFocus = rememberInitialFocusRequester()
     Column(
-        modifier = dialogFormModifier().formKeyboardNavigation(onCancel, onSubmit),
+        modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
+            if (validationError == null) onSubmit()
+        }),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (wallets.isEmpty()) {
@@ -1069,7 +1078,9 @@ private fun EditOperationDialog(
         title = { Text("Edit operation") },
         text = {
             Column(
-                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, onSave, onDelete),
+                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
+                    if (validationError == null) onSave()
+                }, onDelete),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 EditOperationFields(
@@ -1229,7 +1240,9 @@ private fun EditTransferDialog(
         title = { Text("Edit transfer #${draft.id}") },
         text = {
             Column(
-                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, onSave, onDelete),
+                modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
+                    if (validationError == null && !submitting) onSave()
+                }, onDelete),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("From wallet", style = MaterialTheme.typography.labelLarge)
@@ -1319,7 +1332,7 @@ private fun DeleteConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Delete operation") },
-        text = { Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) { Text("Delete selected standalone operation?") } },
+        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { Text("Delete selected standalone operation?") } },
         confirmButton = {
             Button(onClick = onConfirm) { Text("Delete") }
         },
@@ -1334,7 +1347,7 @@ private fun DeleteTransferConfirmDialog(onConfirm: () -> Unit, onCancel: () -> U
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Delete transfer") },
-        text = { Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) { Text("Delete selected transfer and linked operation rows?") } },
+        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { Text("Delete selected transfer and linked operation rows?") } },
         confirmButton = {
             Button(onClick = onConfirm) { Text("Delete") }
         },
@@ -1350,7 +1363,7 @@ private fun DeleteAllConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) 
         onDismissRequest = onCancel,
         title = { Text("Delete all operations") },
         text = {
-            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) {
+            Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) {
                 Text(
                 "Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept."
                 )
@@ -1374,7 +1387,7 @@ private fun DeleteSelectedOperationsConfirmDialog(
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Delete selected operations") },
-        text = { Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) { Text("Delete $selectedCount selected operations and transfers?") } },
+        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { Text("Delete $selectedCount selected operations and transfers?") } },
         confirmButton = {
             Button(onClick = onConfirm, enabled = selectedCount > 0) { Text("Delete selected") }
         },

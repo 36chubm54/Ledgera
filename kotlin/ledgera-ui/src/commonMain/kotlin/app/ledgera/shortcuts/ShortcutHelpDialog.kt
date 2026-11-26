@@ -13,28 +13,30 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
-import app.ledgera.shell.DesktopSection
 
 @Composable
 fun ShortcutHelpDialog(
     registry: ShortcutRegistry,
-    selectedSection: DesktopSection,
+    context: ShortcutContext,
     onDismiss: () -> Unit,
 ) {
     DialogShortcutMarker()
+    val initialFocus = rememberInitialFocusRequester()
+    val rows = registry.activeHelpRows(context)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Keyboard shortcuts") },
         text = {
             Column(Modifier.formKeyboardNavigation(onDismiss, onDismiss), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Global", style = MaterialTheme.typography.titleMedium)
-                ShortcutRows(registry.helpRows().filter { it.scope == ShortcutScope.GLOBAL })
-                Text(selectedSection.label, style = MaterialTheme.typography.titleMedium)
-                ShortcutRows(registry.helpRows().filter { it.section == selectedSection })
+                ShortcutRows(rows.filter { it.scope == ShortcutScope.GLOBAL })
+                Text(context.section.label, style = MaterialTheme.typography.titleMedium)
+                ShortcutRows(rows.filter { it.section == context.section })
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.focusRequester(initialFocus)) { Text("Close") } },
     )
 }
 

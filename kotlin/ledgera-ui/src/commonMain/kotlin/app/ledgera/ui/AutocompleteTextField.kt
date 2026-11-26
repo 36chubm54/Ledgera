@@ -39,6 +39,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import app.ledgera.shortcuts.DialogShortcutMarker
+import app.ledgera.shortcuts.shortcutOverlay
+import app.ledgera.shortcuts.shortcutTextInput
 
 @Composable
 fun AutocompleteTextField(
@@ -65,11 +68,12 @@ fun AutocompleteTextField(
     LaunchedEffect(value, filteredSuggestions) {
         selectedIndex = -1
     }
-    Box(modifier = modifier) {
+    Box(modifier = modifier.shortcutOverlay(expanded && filteredSuggestions.isNotEmpty())) {
         OutlinedTextField(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(textFieldModifier)
+                .shortcutTextInput()
                 .onFocusChanged { state ->
                     focused = state.isFocused
                 }
@@ -91,8 +95,9 @@ fun AutocompleteTextField(
                                 selectedIndex = if (selectedIndex <= 0) -1 else selectedIndex - 1
                                 true
                             } else false
-                            Key.Enter -> if (expanded && selectedIndex in filteredSuggestions.indices) {
-                                onValueChange(filteredSuggestions[selectedIndex])
+                            Key.Enter -> if (expanded && filteredSuggestions.isNotEmpty()) {
+                                val index = selectedIndex.takeIf { it in filteredSuggestions.indices } ?: 0
+                                onValueChange(filteredSuggestions[index])
                                 expanded = false
                                 true
                             } else false
@@ -150,10 +155,11 @@ fun TagAutocompleteField(
     LaunchedEffect(token, filteredSuggestions) {
         selectedIndex = -1
     }
-    Box(modifier = modifier) {
+    Box(modifier = modifier.shortcutOverlay(expanded && filteredSuggestions.isNotEmpty())) {
         OutlinedTextField(
             modifier = Modifier
                 .fillMaxWidth()
+                .shortcutTextInput()
                 .onFocusChanged { state ->
                     expanded = state.isFocused && filteredSuggestions.isNotEmpty()
                 }
@@ -175,8 +181,9 @@ fun TagAutocompleteField(
                                 selectedIndex = if (selectedIndex <= 0) -1 else selectedIndex - 1
                                 true
                             } else false
-                            Key.Enter -> if (expanded && selectedIndex in filteredSuggestions.indices) {
-                                onValueChange(replaceCurrentTagTokenForAutocomplete(value, filteredSuggestions[selectedIndex]))
+                            Key.Enter -> if (expanded && filteredSuggestions.isNotEmpty()) {
+                                val index = selectedIndex.takeIf { it in filteredSuggestions.indices } ?: 0
+                                onValueChange(replaceCurrentTagTokenForAutocomplete(value, filteredSuggestions[index]))
                                 expanded = false
                                 true
                             } else false
@@ -249,6 +256,7 @@ private fun TagColorPickerDialog(
     onColorSelected: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    DialogShortcutMarker()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Tag color") },
