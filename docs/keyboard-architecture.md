@@ -69,7 +69,7 @@ Distribution navigation uses the same visible-node order in the view model and t
 
 - Each screen owns one `DisposableEffect(dialogOpen)` that calls `openModal()` / `closeModal()`.
 - `DialogShortcutMarker()` is reserved for nested dialogs that are not represented by the parent screen state, such as `TagColorPickerDialog`, `DatePickerDialog`, `ShortcutHelpDialog`, and the Analytics "Other categories" dialog.
-- `Modifier.formKeyboardNavigation(...)` only handles local form keys; it must not mark the dialog as modal because the screen already does that. Arrow navigation stays inside the form: if traversal would leave the form subtree, focus is moved back to the last focused field instead of landing on a dialog button.
+- `Modifier.formKeyboardNavigation(...)` only handles local form keys; it must not mark the dialog as modal because the screen already does that. Up/Down always navigate the form, including from a focused text/date field, and stay inside it: if traversal would leave the form subtree, focus is moved back to the last focused field instead of landing on a dialog button. Left/Right are left to a focused text/date field so they move the cursor (and reach autocomplete); only unconsumed Left/Right falls through to form navigation.
 - Text fields use `Modifier.shortcutTextInput()`.
 - Date fields use `Modifier.shortcutDateInput()`.
 
