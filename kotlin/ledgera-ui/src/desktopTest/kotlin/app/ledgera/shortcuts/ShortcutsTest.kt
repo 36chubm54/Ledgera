@@ -387,8 +387,34 @@ class ShortcutsTest {
     }
 
     @Test
-    fun `modal fallback is disabled while typing or an overlay is open`() {
+    fun `owned modal key handlers are stacked and popped by owner`() {
         val controller = ShortcutController()
+        val first = Any()
+        val second = Any()
+        val handled = mutableListOf<String>()
+
+        controller.pushModalKeyHandler(first) { stroke ->
+            handled += "first:${stroke.key}"
+            stroke.key == ShortcutKey.ESCAPE
+        }
+        controller.pushModalKeyHandler(second) { stroke ->
+            handled += "second:${stroke.key}"
+            stroke.key == ShortcutKey.ENTER
+        }
+
+        assertTrue(controller.handleModalKey(ShortcutStroke(ShortcutKey.ENTER)))
+        assertEquals(listOf("second:ENTER"), handled)
+
+        controller.popModalKeyHandler(second)
+        assertTrue(controller.handleModalKey(ShortcutStroke(ShortcutKey.ESCAPE)))
+        assertEquals(listOf("second:ENTER", "first:ESCAPE"), handled)
+
+        controller.popModalKeyHandler(first)
+        assertFalse(controller.handleModalKey(ShortcutStroke(ShortcutKey.ESCAPE)))
+    }
+
+    @Test
+    fun `modal fallback is disabled while typing or an overlay is open`() {        val controller = ShortcutController()
         var invocations = 0
         controller.setModalKeyHandler {
             invocations += 1

@@ -54,6 +54,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.animateFloatAsState
 import app.ledgera.model.AnalyticsBreakdownRow
 import app.ledgera.model.AnalyticsMonthlyRow
+import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.ui.LedgerDateField
 import kotlin.math.max
 
@@ -379,7 +380,10 @@ private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
             title = { Text("Other categories") },
             text = {
                 Column(
-                    Modifier.height(220.dp).verticalScroll(rememberScrollState()),
+                    Modifier
+                        .height(220.dp)
+                        .verticalScroll(rememberScrollState())
+                        .formKeyboardNavigation({ showOtherDialog = false }),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     selected?.details?.forEach { detail ->

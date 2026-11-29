@@ -914,9 +914,46 @@ class OperationsViewModelTest {
 
         assertEquals(1, adapter.updateCalls)
         assertEquals("Updated", viewModel.state.value.records.single().category)
-        assertEquals(null, viewModel.state.value.selectedRecordId)
+        assertEquals(1, viewModel.state.value.selectedRecordId)
         assertEquals(null, viewModel.state.value.editDraft)
         assertEquals("Operation updated", viewModel.state.value.notice)
+    }
+
+    @Test
+    fun closeEditDialogKeepsSelectionForDeleteShortcut() {
+        val adapter = FakeEngineAdapter(
+            records = mutableListOf(operationRecord(id = 1, category = "Food"))
+        )
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.select(1)
+        viewModel.closeEditDialog()
+
+        assertEquals(1, viewModel.state.value.selectedRecordId)
+        assertEquals(null, viewModel.state.value.editDraft)
+
+        viewModel.deleteSelected()
+
+        assertEquals(1, adapter.deleteCalls)
+        assertEquals(emptyList<Long>(), viewModel.state.value.records.map { it.id })
+    }
+
+    @Test
+    fun deleteSelectedWorksAfterUpdate() {
+        val adapter = FakeEngineAdapter(
+            records = mutableListOf(operationRecord(id = 1, category = "Food"))
+        )
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.select(1)
+        viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(category = "Updated"))
+        viewModel.updateSelected()
+        viewModel.deleteSelected()
+
+        assertEquals(1, adapter.deleteCalls)
+        assertEquals(emptyList<Long>(), viewModel.state.value.records.map { it.id })
     }
 
     @Test

@@ -362,7 +362,13 @@ fun SettingsScreen(
             onDismissRequest = viewModel::cancelBackupPreview,
             title = { Text("Restore backup?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.formKeyboardNavigation(
+                        viewModel::cancelBackupPreview,
+                        { if (!state.loading) viewModel.restoreBackup() },
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text("Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.")
                     Text("Rows: ${preview.importedRows} · Assets: ${preview.assetRows} · Snapshots: ${preview.assetSnapshotRows} · Goals: ${preview.goalRows} · Distribution: ${preview.distributionRows} · Rates: ${preview.currencyRateRows}")
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -1086,7 +1092,10 @@ private fun AuditReportDialog(findings: List<AuditFinding>, onClose: () -> Unit)
         title = { Text("Audit report") },
         text = {
             LazyColumn(
-                modifier = Modifier.width(DialogContentWidth).heightIn(max = 520.dp),
+                modifier = Modifier
+                    .width(DialogContentWidth)
+                    .heightIn(max = 520.dp)
+                    .formKeyboardNavigation(onClose),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 auditGroup("Errors", findings, "error")?.let { group ->

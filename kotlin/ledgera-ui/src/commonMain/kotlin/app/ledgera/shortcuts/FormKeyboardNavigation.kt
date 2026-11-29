@@ -1,10 +1,12 @@
 package app.ledgera.shortcuts
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -15,7 +17,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
@@ -30,7 +31,26 @@ fun Modifier.formKeyboardNavigation(
 ): Modifier {
     val focusManager = LocalFocusManager.current
     val focusTracker = LocalShortcutFocusTracker.current
+    val controller = LocalShortcutController.current
     var formHasFocus by remember { mutableStateOf(false) }
+    val latestOnCancel by rememberUpdatedState(onCancel)
+    val latestOnConfirm by rememberUpdatedState(onConfirm)
+    val handlerOwner = remember { Any() }
+
+    DisposableEffect(controller, handlerOwner) {
+        controller.pushModalKeyHandler(handlerOwner) { stroke ->
+            if (stroke.key == ShortcutKey.ESCAPE) {
+                latestOnCancel()
+                true
+            } else if (stroke.key == ShortcutKey.ENTER) {
+                (latestOnConfirm ?: latestOnCancel)()
+                true
+            } else {
+                false
+            }
+        }
+        onDispose { controller.popModalKeyHandler(handlerOwner) }
+    }
 
     fun moveFocusInsideForm(direction: FocusDirection): Boolean {
         val hadFocus = formHasFocus
@@ -46,12 +66,8 @@ fun Modifier.formKeyboardNavigation(
             if (focusTracker.hasOpenOverlay) return@onPreviewKeyEvent false
             val inputIdle = focusTracker.inputKind == ShortcutInputKind.NONE
             when {
-                event.key == Key.Enter && event.isCtrlPressed && onConfirm != null -> {
-                    onConfirm()
-                    true
-                }
-                event.key == Key.Enter && onConfirm != null -> {
-                    onConfirm()
+                event.key == Key.Enter -> {
+                    (onConfirm ?: onCancel)()
                     true
                 }
                 inputIdle && event.key == Key.Delete && onDelete != null -> {
@@ -77,8 +93,8 @@ fun Modifier.formKeyboardNavigation(
                     onCancel()
                     true
                 }
-                event.key == Key.Enter && onConfirm != null -> {
-                    onConfirm()
+                event.key == Key.Enter -> {
+                    (onConfirm ?: onCancel)()
                     true
                 }
                 inputIdle && event.key == Key.Delete && onDelete != null -> {

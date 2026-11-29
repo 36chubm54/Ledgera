@@ -302,7 +302,7 @@ fun OperationsScreen(
             onSave = viewModel::updateSelected,
             onCancel = {
                 confirmDelete = false
-                viewModel.clearSelection()
+                viewModel.closeEditDialog()
             },
             onDelete = { confirmDelete = true },
         )

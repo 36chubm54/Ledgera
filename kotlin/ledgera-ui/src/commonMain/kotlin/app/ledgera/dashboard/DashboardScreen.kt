@@ -528,7 +528,7 @@ private fun AssetManagementDialog(viewModel: DashboardViewModel, close: () -> Un
         onDismissRequest = close,
         title = { Text("Manage assets") },
         text = {
-            Column(Modifier.height(390.dp)) {
+            Column(Modifier.height(390.dp).formKeyboardNavigation(close)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
                     Text("Name", Modifier.weight(1.2f), color = MaterialTheme.colorScheme.primary)
                     Text("Category", Modifier.weight(.8f), color = MaterialTheme.colorScheme.primary)
@@ -589,12 +589,24 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
         row.value.isNotBlank() && !MoneyValidation.isNonNegativeMoneyAmount(row.value)
     }
     val canSave = validDate && !hasInvalidValue
+    fun saveSnapshots() {
+        DateValidation.formatGuiDateToYmd(date)?.let { snapshotDate ->
+            viewModel.saveAssetSnapshots(
+                rows.map { row -> DashboardAssetSnapshotUpdate(row.asset.id, row.value, row.note) },
+                snapshotDate,
+            )
+            close()
+        }
+    }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Refresh assets") },
         text = {
             Column(
-                Modifier.height(480.dp).verticalScroll(rememberScrollState()),
+                Modifier
+                    .height(480.dp)
+                    .verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(close, { if (canSave) saveSnapshots() }),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("Fill only assets that need updating. Empty rows will be skipped.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -645,15 +657,7 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
         },
         confirmButton = {
             Button(
-                onClick = {
-                    DateValidation.formatGuiDateToYmd(date)?.let { snapshotDate ->
-                        viewModel.saveAssetSnapshots(
-                            rows.map { row -> DashboardAssetSnapshotUpdate(row.asset.id, row.value, row.note) },
-                            snapshotDate,
-                        )
-                        close()
-                    }
-                },
+                onClick = ::saveSnapshots,
                 enabled = canSave,
             ) { Text("Save snapshots") }
         },

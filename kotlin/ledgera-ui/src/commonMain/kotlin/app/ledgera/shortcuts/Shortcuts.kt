@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -257,7 +258,13 @@ class ShortcutController {
     private val modalDepth = mutableStateOf(0)
     private val command = mutableStateOf<ShortcutCommand?>(null)
     private val feedback = mutableStateOf<String?>(null)
+    private data class OwnedModalKeyHandler(
+        val owner: Any,
+        val handler: (ShortcutStroke) -> Boolean,
+    )
+
     private val modalKeyHandler = mutableStateOf<((ShortcutStroke) -> Boolean)?>(null)
+    private val modalKeyHandlers = mutableStateListOf<OwnedModalKeyHandler>()
     private val queuedCommands = ArrayDeque<ShortcutCommand>()
 
     val focusTracker = ShortcutFocusTracker()
@@ -298,12 +305,25 @@ class ShortcutController {
         modalKeyHandler.value = handler
     }
 
+    fun pushModalKeyHandler(owner: Any, handler: (ShortcutStroke) -> Boolean) {
+        modalKeyHandlers.removeAll { it.owner == owner }
+        modalKeyHandlers.add(OwnedModalKeyHandler(owner, handler))
+    }
+
+    fun popModalKeyHandler(owner: Any) {
+        modalKeyHandlers.removeAll { it.owner == owner }
+    }
+
     fun handleModalKey(
         stroke: ShortcutStroke,
         inputKind: ShortcutInputKind = ShortcutInputKind.NONE,
         hasOpenOverlay: Boolean = false,
     ): Boolean {
         if (inputKind != ShortcutInputKind.NONE || hasOpenOverlay) return false
+        val handlers = modalKeyHandlers.toList().asReversed()
+        handlers.forEach { owned ->
+            if (owned.handler(stroke)) return true
+        }
         return modalKeyHandler.value?.invoke(stroke) == true
     }
 

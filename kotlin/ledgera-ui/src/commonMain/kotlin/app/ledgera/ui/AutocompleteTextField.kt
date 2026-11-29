@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import app.ledgera.shortcuts.DialogShortcutMarker
+import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.shortcutOverlay
 import app.ledgera.shortcuts.shortcutTextInput
 
@@ -263,7 +264,10 @@ private fun TagColorPickerDialog(
         text = {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
-                modifier = Modifier.heightIn(max = 360.dp).fillMaxWidth(),
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .fillMaxWidth()
+                    .formKeyboardNavigation(onDismiss),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {

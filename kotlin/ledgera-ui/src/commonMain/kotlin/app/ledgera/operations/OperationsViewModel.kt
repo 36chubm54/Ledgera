@@ -206,6 +206,15 @@ class OperationsViewModel(
         )
     }
 
+    fun closeEditDialog() {
+        mutableState.value = mutableState.value.copy(
+            editDraft = null,
+            transferDraft = null,
+            error = null,
+            notice = null,
+        )
+    }
+
     fun selectFirst() {
         mutableState.value.records.firstOrNull()?.let { select(it.id) }
     }
@@ -627,7 +636,7 @@ class OperationsViewModel(
         launchSafely {
             runCatching {
                 engine.updateRecordWithTagColors(draft.id, request)
-                mutableState.value = mutableState.value.copy(selectedRecordId = null, editDraft = null)
+                mutableState.value = mutableState.value.copy(selectedRecordId = draft.id, editDraft = null)
                 refresh(notice = "Operation updated")
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(

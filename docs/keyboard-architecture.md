@@ -4,13 +4,13 @@ The Kotlin Desktop UI resolves shortcuts in one place and treats focused inputs 
 
 ## Resolution order
 
-1. Active modal key handler registered by the dialog owner (`Escape`, `Enter`).
+1. Active dialog/form key handler stack (`Escape`, `Enter`), most recently pushed handler first.
 2. Dialog-local form navigation (`Escape`, `Enter`, `Ctrl+Enter`, `Delete`).
 3. Input policy for the focused field: `NONE`, `TEXT`, or `DATE`.
 4. Active tab bindings.
 5. Global bindings.
 
-The preview handler is installed on `Window` so global shortcuts do not depend on a focused root node. It must return `false` for keys that are not resolved so focused text fields and dialogs can handle them normally. The modal key handler is a fallback for Compose dialogs that have not yet received focus inside their scene layer; it runs before shortcut resolution, only when `inputKind == NONE` and no autocomplete overlay is open, and consumes only keys the owner explicitly handles. The root shell is focusable only outside modals, which prevents it from competing with the dialog scene layer.
+The preview handler is installed on `Window` so global shortcuts do not depend on a focused root node. It must return `false` for keys that are not resolved so focused text fields and dialogs can handle them normally. `ShortcutController` keeps a stack of modal key handlers; `Modifier.formKeyboardNavigation(...)` pushes one for each dialog form and pops it on dispose, while the legacy `setModalKeyHandler(...)` remains the lowest-priority fallback. The stack runs before shortcut resolution, only when `inputKind == NONE` and no autocomplete overlay is open, so `Enter` confirms (or cancels when there is no confirm action) even when focus is on a chip or button. The root shell is focusable only outside modals, which prevents it from competing with the dialog scene layer.
 
 ## Context
 
@@ -59,7 +59,7 @@ Policy matrix:
 
 `ShortcutController` exposes a FIFO command queue through `pendingCommand`. Consecutive duplicate requests are coalesced so a command is not lost when the UI has not consumed the previous copy yet.
 
-Distribution navigation uses the same visible-node order in the view model and the rendered tree. Collapsing a group clears a hidden selection, collapsing an item returns selection to its parent, and refresh drops stale item, subitem, expansion, and collapsed-group ids. `Escape` and `Enter` are handled in preview inside the Distribution dialog so focused text fields cannot swallow confirm or cancel. The dialog owner also registers a `ShortcutController` modal key handler, so confirm and cancel still work while Compose has not moved focus into the dialog scene layer; that fallback is disabled as soon as a text/date field or autocomplete overlay owns input.
+Distribution navigation uses the same visible-node order in the view model and the rendered tree. Collapsing a group clears a hidden selection, collapsing an item returns selection to its parent, and refresh drops stale item, subitem, expansion, and collapsed-group ids. `Escape` and `Enter` are handled in preview inside the Distribution dialog so focused text fields cannot swallow confirm or cancel. The dialog owner also registers a legacy `ShortcutController` modal key handler; the form handler is pushed above it, and both are disabled as soon as a text/date field or autocomplete overlay owns input.
 
 `ShortcutController.recoverFromFailure` clears queued commands and tracked focus, exposes a recoverable toast, and causes `AppShell` to restore focus to its root after the current frame. This prevents a failed or stale command from poisoning later keyboard input.
 
@@ -69,7 +69,7 @@ Distribution navigation uses the same visible-node order in the view model and t
 
 - Each screen owns one `DisposableEffect(dialogOpen)` that calls `openModal()` / `closeModal()`.
 - `DialogShortcutMarker()` is reserved for nested dialogs that are not represented by the parent screen state, such as `TagColorPickerDialog`, `DatePickerDialog`, `ShortcutHelpDialog`, and the Analytics "Other categories" dialog.
-- `Modifier.formKeyboardNavigation(...)` only handles local form keys; it must not mark the dialog as modal because the screen already does that. Up/Down always navigate the form, including from a focused text/date field, and stay inside it: if traversal would leave the form subtree, focus is moved back to the last focused field instead of landing on a dialog button. Left/Right are left to a focused text/date field so they move the cursor (and reach autocomplete); only unconsumed Left/Right falls through to form navigation.
+- `Modifier.formKeyboardNavigation(...)` only handles local form keys; it must not mark the dialog as modal because the screen already does that. It also registers a controller-level `Enter`/`Escape` handler so confirmation works while focus sits on a chip or button; `Enter` falls back to the cancel action when the dialog has no confirm action. Up/Down always navigate the form, including from a focused text/date field, and stay inside it: if traversal would leave the form subtree, focus is moved back to the last focused field instead of landing on a dialog button. Left/Right are left to a focused text/date field so they move the cursor (and reach autocomplete); only unconsumed Left/Right falls through to form navigation.
 - Text fields use `Modifier.shortcutTextInput()`.
 - Date fields use `Modifier.shortcutDateInput()`.
 
