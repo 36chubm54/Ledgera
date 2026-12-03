@@ -64,14 +64,9 @@ fun Modifier.formKeyboardNavigation(
         .onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             if (focusTracker.hasOpenOverlay) return@onPreviewKeyEvent false
-            val inputIdle = focusTracker.inputKind == ShortcutInputKind.NONE
             when {
                 event.key == Key.Enter -> {
                     (onConfirm ?: onCancel)()
-                    true
-                }
-                inputIdle && event.key == Key.Delete && onDelete != null -> {
-                    onDelete()
                     true
                 }
                 event.key == Key.Escape -> {
@@ -80,8 +75,6 @@ fun Modifier.formKeyboardNavigation(
                 }
                 event.key == Key.DirectionUp -> moveFocusInsideForm(FocusDirection.Up)
                 event.key == Key.DirectionDown -> moveFocusInsideForm(FocusDirection.Down)
-                inputIdle && event.key == Key.DirectionLeft -> moveFocusInsideForm(FocusDirection.Left)
-                inputIdle && event.key == Key.DirectionRight -> moveFocusInsideForm(FocusDirection.Right)
                 else -> false
             }
         }.onKeyEvent { event ->
@@ -103,8 +96,8 @@ fun Modifier.formKeyboardNavigation(
                 }
                 event.key == Key.DirectionUp -> moveFocusInsideForm(FocusDirection.Up)
                 event.key == Key.DirectionDown -> moveFocusInsideForm(FocusDirection.Down)
-                event.key == Key.DirectionLeft -> moveFocusInsideForm(FocusDirection.Left)
-                event.key == Key.DirectionRight -> moveFocusInsideForm(FocusDirection.Right)
+                inputIdle && event.key == Key.DirectionLeft -> moveFocusInsideForm(FocusDirection.Left)
+                inputIdle && event.key == Key.DirectionRight -> moveFocusInsideForm(FocusDirection.Right)
                 else -> false
             }
         }
