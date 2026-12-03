@@ -84,6 +84,7 @@ private fun KeyEvent.toComposeShortcutKey(): ShortcutKey? = when (key) {
     Key.Eight -> ShortcutKey.DIGIT8
     Key.Nine -> ShortcutKey.DIGIT9
     Key.Enter -> ShortcutKey.ENTER
+    Key.NumPadEnter -> ShortcutKey.ENTER
     Key.Escape -> ShortcutKey.ESCAPE
     Key.Delete -> ShortcutKey.DELETE
     Key.MoveHome -> ShortcutKey.HOME

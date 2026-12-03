@@ -30,14 +30,14 @@ data class ShortcutStroke(
     val shift: Boolean = false,
 )
 
-enum class ShortcutScope { GLOBAL, TAB, DIALOG, FORM }
+enum class ShortcutScope { GLOBAL, TAB, DIALOG }
 
 enum class ShortcutInputKind { NONE, TEXT, DATE }
 
 enum class ShortcutId {
     HELP, REFRESH_ALL, SWITCH_TAB, CYCLE_THEME,
     OPERATION_INCOME, OPERATION_EXPENSE, OPERATION_TRANSFER, OPERATION_FIRST, OPERATION_LAST,
-    OPERATION_DELETE, OPERATION_DELETE_ALL, OPERATION_EDIT, OPERATION_SAVE,
+    OPERATION_DELETE, OPERATION_DELETE_ALL, OPERATION_EDIT,
     REPORT_GENERATE, REPORT_EXPORT_CSV, REPORT_EXPORT_XLSX, REPORT_EXPORT_PDF,
     ANALYTICS_REFRESH, ANALYTICS_TAG_MODE,
     DASHBOARD_CREATE, DASHBOARD_EDIT, DASHBOARD_DELETE,
@@ -71,7 +71,31 @@ data class ShortcutTraceEntry(
     val binding: ShortcutBinding?,
     val handled: Boolean,
     val failure: String? = null,
+    val handledBy: String? = null,
 )
+
+/**
+ * Help must describe the commands available on the active tab, not the commands that happen to
+ * survive the input state at the moment F1 was pressed. Opened from a text field, the focused
+ * input would otherwise hide every `NONE`-only command from the list.
+ */
+fun helpShortcutContext(section: DesktopSection): ShortcutContext = ShortcutContext(
+    section = section,
+    modalOpen = false,
+    inputKind = ShortcutInputKind.NONE,
+    activeScope = ShortcutScope.TAB,
+)
+
+/**
+ * The shell only takes focus back when nothing else owns it. Pulling focus to the shell while a
+ * field or an open dialog still owns the keyboard makes the next keystroke look idle and steals
+ * the caret from the user.
+ */
+fun shouldRestoreShellFocus(
+    isWindowFocused: Boolean,
+    modalOpen: Boolean,
+    inputKind: ShortcutInputKind,
+): Boolean = isWindowFocused && !modalOpen && inputKind == ShortcutInputKind.NONE
 
 typealias ShortcutTraceSink = (ShortcutTraceEntry) -> Unit
 
@@ -165,7 +189,6 @@ class ShortcutRegistry(
                 name = "help-context-filter",
                 passed = activeHelp.any { it.id == ShortcutId.HELP } &&
                     activeHelp.any { it.id == ShortcutId.OPERATION_INCOME } &&
-                    activeHelp.none { it.id == ShortcutId.OPERATION_SAVE } &&
                     activeHelp.none { it.section == DesktopSection.Analytics },
                 details = "help lists global and active-tab commands only",
             ),
@@ -418,17 +441,6 @@ private fun defaultShortcutBindings(): List<ShortcutBinding> = buildList {
     tab(DesktopSection.Operations, ShortcutId.OPERATION_DELETE, "Delete selected operation", ShortcutStroke(ShortcutKey.DELETE))
     tab(DesktopSection.Operations, ShortcutId.OPERATION_DELETE_ALL, "Delete all operations", ShortcutStroke(ShortcutKey.DELETE, ctrl = true))
     tab(DesktopSection.Operations, ShortcutId.OPERATION_EDIT, "Edit selected operation", ShortcutStroke(ShortcutKey.F2))
-    add(
-        ShortcutBinding(
-            id = ShortcutId.OPERATION_SAVE,
-            label = "Save operation",
-            stroke = ShortcutStroke(ShortcutKey.ENTER),
-            scope = ShortcutScope.FORM,
-            section = DesktopSection.Operations,
-            allowedInputKinds = AllInputKinds,
-            allowInModal = true,
-        ),
-    )
     tab(
         DesktopSection.Reports,
         ShortcutId.REPORT_GENERATE,

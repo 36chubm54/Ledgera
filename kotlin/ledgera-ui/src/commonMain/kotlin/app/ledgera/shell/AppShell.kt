@@ -84,6 +84,8 @@ import app.ledgera.shortcuts.ShortcutRuntime
 import app.ledgera.shortcuts.ShortcutStroke
 import app.ledgera.shortcuts.ShortcutTraceEntry
 import app.ledgera.shortcuts.ShortcutTraceSink
+import app.ledgera.shortcuts.helpShortcutContext
+import app.ledgera.shortcuts.shouldRestoreShellFocus
 import app.ledgera.shortcuts.toShortcutStroke
 import app.ledgera.shortcuts.rememberShortcutController
 import app.ledgera.shortcuts.ShortcutHelpDialog
@@ -171,8 +173,15 @@ fun AppShell(
     LaunchedEffect(windowInfo.isWindowFocused) {
         if (!windowInfo.isWindowFocused) {
             shortcutController.clearPending()
-            shortcutController.focusTracker.clearAll()
-        } else if (!shellModalOpen) {
+            // Do not clear focus owners here. The OS deactivation does not move Compose focus, so
+            // clearing them would make the next keypress look idle and leak destructive shortcuts
+            // into a still-focused text/date field. Owners are cleared when their composable leaves.
+        } else if (shouldRestoreShellFocus(
+                isWindowFocused = true,
+                modalOpen = shellModalOpen,
+                inputKind = shortcutController.focusTracker.inputKind,
+            )
+        ) {
             androidx.compose.runtime.withFrameNanos { }
             runCatching { shellFocusRequester.requestFocus() }
         }
@@ -295,17 +304,6 @@ fun AppShell(
                     shortcutController.request(ShortcutCommand.OperationEdit)
                     true
                 }
-                ShortcutId.OPERATION_SAVE -> when {
-                    operationsState.editDraft != null -> {
-                        operationsViewModel.updateSelected()
-                        true
-                    }
-                    operationsState.transferDraft != null -> {
-                        operationsViewModel.updateSelectedTransfer()
-                        true
-                    }
-                    else -> false
-                }
                 ShortcutId.REPORT_GENERATE -> {
                     reportsViewModel.generate()
                     true
@@ -418,28 +416,55 @@ fun AppShell(
         } else {
             val context = shortcutContext()
             val stroke = event.toShortcutStroke()
-            when {
-                stroke == null -> {
-                    shortcutDispatcher.traceUnmapped(event.key.toString(), context, shortcutTrace)
-                    false
-                }
-                context.modalOpen && shortcutController.handleModalKey(
-                    stroke = stroke,
-                    inputKind = context.inputKind,
-                    hasOpenOverlay = shortcutController.focusTracker.hasOpenOverlay,
-                ) -> {
-                    shortcutTrace(
-                        ShortcutTraceEntry(
-                            rawKey = event.key.toString(),
+            if (stroke == null) {
+                shortcutDispatcher.traceUnmapped(event.key.toString(), context, shortcutTrace)
+                false
+            } else {
+                var modalHandled = false
+                var modalFailure: String? = null
+                if (context.modalOpen) {
+                    try {
+                        modalHandled = shortcutController.handleModalKey(
                             stroke = stroke,
-                            context = context,
-                            binding = null,
-                            handled = true,
-                        ),
-                    )
-                    true
+                            inputKind = context.inputKind,
+                            hasOpenOverlay = shortcutController.focusTracker.hasOpenOverlay,
+                        )
+                    } catch (error: Throwable) {
+                        val failure = "${error::class.simpleName ?: "Unknown"} while handling ${stroke.key} in a dialog"
+                        modalFailure = failure
+                        shortcutController.recoverFromFailure(failure)
+                    }
                 }
-                else -> dispatchShortcut(stroke, event.key.toString())
+                when {
+                    modalFailure != null -> {
+                        shortcutTrace(
+                            ShortcutTraceEntry(
+                                rawKey = event.key.toString(),
+                                stroke = stroke,
+                                context = context,
+                                binding = null,
+                                handled = false,
+                                failure = modalFailure,
+                                handledBy = "modal-stack",
+                            ),
+                        )
+                        true
+                    }
+                    modalHandled -> {
+                        shortcutTrace(
+                            ShortcutTraceEntry(
+                                rawKey = event.key.toString(),
+                                stroke = stroke,
+                                context = context,
+                                binding = null,
+                                handled = true,
+                                handledBy = "modal-stack",
+                            ),
+                        )
+                        true
+                    }
+                    else -> dispatchShortcut(stroke, event.key.toString())
+                }
             }
         }
     }
@@ -580,10 +605,7 @@ fun AppShell(
         if (showShortcutHelp) {
             ShortcutHelpDialog(
                 registry = registry,
-                context = shortcutContext().copy(
-                    modalOpen = false,
-                    activeScope = app.ledgera.shortcuts.ShortcutScope.TAB,
-                ),
+                context = helpShortcutContext(state.selectedSection),
                 onDismiss = { showShortcutHelp = false },
             )
         }

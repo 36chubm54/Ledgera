@@ -17,6 +17,9 @@ import androidx.compose.foundation.focusable
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
@@ -39,14 +42,17 @@ fun Modifier.formKeyboardNavigation(
 
     DisposableEffect(controller, handlerOwner) {
         controller.pushModalKeyHandler(handlerOwner) { stroke ->
-            if (stroke.key == ShortcutKey.ESCAPE) {
-                latestOnCancel()
-                true
-            } else if (stroke.key == ShortcutKey.ENTER) {
-                (latestOnConfirm ?: latestOnCancel)()
-                true
-            } else {
-                false
+            when {
+                stroke.ctrl || stroke.alt -> false
+                stroke.key == ShortcutKey.ESCAPE -> {
+                    latestOnCancel()
+                    true
+                }
+                stroke.key == ShortcutKey.ENTER -> {
+                    (latestOnConfirm ?: latestOnCancel)()
+                    true
+                }
+                else -> false
             }
         }
         onDispose { controller.popModalKeyHandler(handlerOwner) }
@@ -64,12 +70,13 @@ fun Modifier.formKeyboardNavigation(
         .onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             if (focusTracker.hasOpenOverlay) return@onPreviewKeyEvent false
+            val plain = event.isPlainKey()
             when {
-                event.key == Key.Enter -> {
+                plain && (event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
                     (onConfirm ?: onCancel)()
                     true
                 }
-                event.key == Key.Escape -> {
+                plain && event.key == Key.Escape -> {
                     onCancel()
                     true
                 }
@@ -80,17 +87,18 @@ fun Modifier.formKeyboardNavigation(
         }.onKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
             if (focusTracker.hasOpenOverlay) return@onKeyEvent false
+            val plain = event.isPlainKey()
             val inputIdle = focusTracker.inputKind == ShortcutInputKind.NONE
             when {
-                event.key == Key.Escape -> {
+                plain && event.key == Key.Escape -> {
                     onCancel()
                     true
                 }
-                event.key == Key.Enter -> {
+                plain && (event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
                     (onConfirm ?: onCancel)()
                     true
                 }
-                inputIdle && event.key == Key.Delete && onDelete != null -> {
+                plain && inputIdle && event.key == Key.Delete && onDelete != null -> {
                     onDelete()
                     true
                 }
@@ -102,6 +110,14 @@ fun Modifier.formKeyboardNavigation(
             }
         }
 }
+
+/**
+ * `Ctrl+Enter` and `Alt+Enter` belong to shortcut bindings, not to dialog confirmation. Treating
+ * every Enter as a confirm makes a modified chord submit or cancel the dialog before a field or the
+ * shortcut resolver sees it.
+ */
+private fun androidx.compose.ui.input.key.KeyEvent.isPlainKey(): Boolean =
+    !isCtrlPressed && !isAltPressed && !isMetaPressed
 
 private fun FocusDirection.opposite(): FocusDirection = when (this) {
     FocusDirection.Up -> FocusDirection.Down

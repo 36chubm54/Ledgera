@@ -50,6 +50,7 @@ object DesktopShortcutTrace {
             "input=${context.inputKind.name}",
             "binding=$binding",
             "handled=${entry.handled}",
+            "handledBy=${entry.handledBy ?: "-"}",
             "failure=${entry.failure ?: "-"}",
         ).joinToString("\t")
     }

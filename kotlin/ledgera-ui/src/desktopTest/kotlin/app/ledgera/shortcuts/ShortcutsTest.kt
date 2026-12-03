@@ -35,8 +35,25 @@ class ShortcutsTest {
 
         assertTrue(rows.any { it.id == ShortcutId.HELP })
         assertTrue(rows.any { it.id == ShortcutId.OPERATION_INCOME })
-        assertFalse(rows.any { it.id == ShortcutId.OPERATION_SAVE })
         assertFalse(rows.any { it.section == DesktopSection.Analytics })
+    }
+
+    @Test
+    fun `help opened from a text field still lists idle commands`() {
+        val rows = registry.activeHelpRows(helpShortcutContext(DesktopSection.Operations))
+
+        assertTrue(rows.any { it.id == ShortcutId.OPERATION_DELETE })
+        assertTrue(rows.any { it.id == ShortcutId.OPERATION_EDIT })
+        assertFalse(rows.any { it.section == DesktopSection.Analytics })
+    }
+
+    @Test
+    fun `shell focus is restored only when no field owns the keyboard`() {
+        assertTrue(shouldRestoreShellFocus(isWindowFocused = true, modalOpen = false, inputKind = ShortcutInputKind.NONE))
+        assertFalse(shouldRestoreShellFocus(isWindowFocused = false, modalOpen = false, inputKind = ShortcutInputKind.NONE))
+        assertFalse(shouldRestoreShellFocus(isWindowFocused = true, modalOpen = true, inputKind = ShortcutInputKind.NONE))
+        assertFalse(shouldRestoreShellFocus(isWindowFocused = true, modalOpen = false, inputKind = ShortcutInputKind.TEXT))
+        assertFalse(shouldRestoreShellFocus(isWindowFocused = true, modalOpen = false, inputKind = ShortcutInputKind.DATE))
     }
 
     @Test
@@ -308,40 +325,29 @@ class ShortcutsTest {
         val traces = mutableListOf<ShortcutTraceEntry>()
 
         val handled = dispatcher.dispatch(
-            stroke = ShortcutStroke(ShortcutKey.ENTER),
-            context = ShortcutContext(
-                DesktopSection.Operations,
-                modalOpen = true,
-                activeScope = ShortcutScope.FORM,
-            ),
-            rawKey = "Enter",
+            stroke = ShortcutStroke(ShortcutKey.F1),
+            context = ShortcutContext(DesktopSection.Operations),
+            rawKey = "F1",
             trace = traces::add,
         ) { _, _ -> false }
 
         assertFalse(handled)
-        assertEquals(ShortcutId.OPERATION_SAVE, traces.single().binding?.id)
+        assertEquals(ShortcutId.HELP, traces.single().binding?.id)
         assertFalse(traces.single().handled)
         assertNotNull(traces.single().failure)
     }
 
     @Test
-    fun `form save is not dispatched by the tab shell`() {
+    fun `dialog Enter is handled by the form layer, not a registry binding`() {
         assertNull(
-            registry.resolve(
-                ShortcutStroke(ShortcutKey.ENTER),
-                ShortcutContext(DesktopSection.Operations, activeScope = ShortcutScope.TAB),
-            ),
-        )
-        assertEquals(
-            ShortcutId.OPERATION_SAVE,
             registry.resolve(
                 ShortcutStroke(ShortcutKey.ENTER),
                 ShortcutContext(
                     DesktopSection.Operations,
                     modalOpen = true,
-                    activeScope = ShortcutScope.FORM,
+                    activeScope = ShortcutScope.DIALOG,
                 ),
-            )?.id,
+            ),
         )
     }
 
@@ -414,7 +420,8 @@ class ShortcutsTest {
     }
 
     @Test
-    fun `modal fallback is disabled while typing or an overlay is open`() {        val controller = ShortcutController()
+    fun `modal fallback is disabled while typing or an overlay is open`() {
+        val controller = ShortcutController()
         var invocations = 0
         controller.setModalKeyHandler {
             invocations += 1

@@ -74,7 +74,5 @@ private fun runCycle(dispatcher: ShortcutDispatcher) {
     check(dispatcher.registry.resolve(ShortcutStroke(ShortcutKey.F5), modal) == null)
     dispatch(ShortcutStroke(ShortcutKey.I, ctrl = true), modal, ShortcutId.OPERATION_INCOME)
 
-    val form = modal.copy(activeScope = ShortcutScope.FORM)
-    dispatch(ShortcutStroke(ShortcutKey.ENTER), form, ShortcutId.OPERATION_SAVE)
     check(trace.none { it.failure != null }) { "Unexpected failure in soak cycle: $trace" }
 }

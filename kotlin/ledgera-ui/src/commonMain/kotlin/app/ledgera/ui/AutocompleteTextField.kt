@@ -206,7 +206,11 @@ fun TagAutocompleteField(
                 .align(androidx.compose.ui.Alignment.CenterEnd)
                 .padding(end = 8.dp)
                 .size(32.dp),
-            onClick = { showColorPicker = true },
+            onClick = {
+                expanded = false
+                selectedIndex = -1
+                showColorPicker = true
+            },
             enabled = currentTag.isNotEmpty() && palette.isNotEmpty(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
             shape = CircleShape,

@@ -40,7 +40,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,11 +47,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import app.ledgera.model.DistributionItem
@@ -64,7 +58,6 @@ import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.LocalShortcutFocusTracker
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.ShortcutInputKind
-import app.ledgera.shortcuts.ShortcutKey
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.shortcutTextInput
 import kotlinx.coroutines.delay
@@ -391,7 +384,6 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
 
 @Composable
 private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: DistributionViewModel, close: () -> Unit) {
-    val shortcutController = LocalShortcutController.current
     val initialFocus = remember(dialog) { FocusRequester() }
     val dialogFocus = remember(dialog) { FocusRequester() }
     var name by remember(dialog) { mutableStateOf((dialog as? DistributionDialog.EditNode)?.initialName ?: "") }
@@ -416,23 +408,6 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
         }
         close()
     }
-    val latestSubmit by rememberUpdatedState(::submit)
-    DisposableEffect(shortcutController, dialog) {
-        shortcutController.setModalKeyHandler { stroke ->
-            when (stroke.key) {
-                ShortcutKey.ESCAPE -> {
-                    close()
-                    true
-                }
-                ShortcutKey.ENTER -> {
-                    latestSubmit()
-                    true
-                }
-                else -> false
-            }
-        }
-        onDispose { shortcutController.setModalKeyHandler(null) }
-    }
 
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
         val focusTracker = LocalShortcutFocusTracker.current
@@ -448,20 +423,6 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
             modifier = Modifier
                 .focusRequester(dialogFocus)
                 .focusable()
-                .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (event.key) {
-                        Key.Escape -> {
-                            close()
-                            true
-                        }
-                        Key.Enter, Key.NumPadEnter -> {
-                            submit()
-                            true
-                        }
-                        else -> false
-                    }
-                }
                 .formKeyboardNavigation(close, ::submit),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
