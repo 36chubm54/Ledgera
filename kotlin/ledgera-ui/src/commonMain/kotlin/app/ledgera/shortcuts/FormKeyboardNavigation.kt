@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
@@ -43,7 +44,7 @@ fun Modifier.formKeyboardNavigation(
     DisposableEffect(controller, handlerOwner) {
         controller.pushModalKeyHandler(handlerOwner) { stroke ->
             when {
-                stroke.ctrl || stroke.alt -> false
+                stroke.ctrl || stroke.alt || stroke.shift || stroke.meta -> false
                 stroke.key == ShortcutKey.ESCAPE -> {
                     latestOnCancel()
                     true
@@ -117,7 +118,7 @@ fun Modifier.formKeyboardNavigation(
  * shortcut resolver sees it.
  */
 private fun androidx.compose.ui.input.key.KeyEvent.isPlainKey(): Boolean =
-    !isCtrlPressed && !isAltPressed && !isMetaPressed
+    !isCtrlPressed && !isAltPressed && !isShiftPressed && !isMetaPressed
 
 private fun FocusDirection.opposite(): FocusDirection = when (this) {
     FocusDirection.Up -> FocusDirection.Down

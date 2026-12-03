@@ -60,6 +60,7 @@ private fun ShortcutStroke.display(): String {
         if (ctrl) add("Ctrl")
         if (alt) add("Alt")
         if (shift) add("Shift")
+        if (meta) add("Meta")
     }
     val keyName = when (key) {
         ShortcutKey.QUESTION -> "?"

@@ -13,6 +13,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
@@ -28,6 +29,7 @@ data class ShortcutStroke(
     val ctrl: Boolean = false,
     val alt: Boolean = false,
     val shift: Boolean = false,
+    val meta: Boolean = false,
 )
 
 enum class ShortcutScope { GLOBAL, TAB, DIALOG }
@@ -386,7 +388,13 @@ internal expect fun KeyEvent.toShortcutKey(): ShortcutKey?
 
 fun KeyEvent.toShortcutStroke(): ShortcutStroke? {
     val shortcutKey = toShortcutKey() ?: return null
-    return ShortcutStroke(shortcutKey, ctrl = isCtrlPressed, alt = isAltPressed, shift = isShiftPressed)
+    return ShortcutStroke(
+        shortcutKey,
+        ctrl = isCtrlPressed,
+        alt = isAltPressed,
+        shift = isShiftPressed,
+        meta = isMetaPressed,
+    )
 }
 
 private val AllInputKinds = setOf(
