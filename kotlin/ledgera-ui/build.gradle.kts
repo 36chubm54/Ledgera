@@ -17,11 +17,11 @@ kotlin {
     sourceSets {
         val commonMain by getting {
             dependencies {
-                implementation(compose.runtime)
-                implementation(compose.foundation)
-                implementation(compose.animation)
-                implementation(compose.material3)
-                implementation(compose.components.resources)
+                implementation(libs.compose.runtime)
+                implementation(libs.compose.foundation)
+                implementation(libs.compose.animation)
+                implementation(libs.compose.material3)
+                implementation(libs.compose.components.resources)
                 implementation(libs.kotlinx.coroutines.core)
             }
         }
@@ -201,17 +201,13 @@ compose.desktop {
     }
 }
 
-// Kotlin Multiplatform creates desktopRun as a KotlinJvmRun task after the
-// Compose application block. Configure it through its stable JavaExec base
-// type so `desktopRun` can launch the same entry point as the packaged app.
-tasks.withType<JavaExec>().configureEach {
-    if (name == "desktopRun") {
+// Kotlin Multiplatform registers desktopRun from its JVM target after the
+// project has been evaluated, and its registration action overwrites an entry
+// point set inside configureEach. Set it once the task exists, during the
+// configuration phase; mutating task properties from doFirst is deprecated and
+// fails with Gradle 10.
+gradle.projectsEvaluated {
+    tasks.named<JavaExec>("desktopRun") {
         mainClass.set("app.ledgera.MainKt")
-        jvmArgs("-Dskiko.data.path=${skikoDataDir.asFile.absolutePath}")
-        doFirst {
-            // KotlinJvmRun may apply its own convention after task registration.
-            // Set the entry point immediately before JavaExec validates it.
-            mainClass.set("app.ledgera.MainKt")
-        }
     }
 }
