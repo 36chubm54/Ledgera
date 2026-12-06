@@ -349,12 +349,10 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     override suspend fun setBaseCurrency(currency: String): String = withContext(Dispatchers.IO) { engine.setBaseCurrency(currency) }
     override suspend fun supportedCurrencies(): List<String> = withContext(Dispatchers.IO) { engine.supportedCurrencies() }
     override suspend fun currencyRates(): List<CurrencyRate> = withContext(Dispatchers.IO) {
-        engine.currencyRates().map { CurrencyRate(it.id, it.baseCurrency, it.currency, it.rate, it.effectiveDate, it.source, it.createdAt) }
+        engine.currencyRates().map { it.toModel() }
     }
     override suspend fun upsertCurrencyRate(baseCurrency: String, currency: String, rate: String, effectiveDate: String, source: String): CurrencyRate = withContext(Dispatchers.IO) {
-        engine.upsertCurrencyRate(app.ledgera.engine.CurrencyRateRequest(baseCurrency, currency, rate, effectiveDate, source)).let {
-            CurrencyRate(it.id, it.baseCurrency, it.currency, it.rate, it.effectiveDate, it.source, it.createdAt)
-        }
+        engine.upsertCurrencyRate(app.ledgera.engine.CurrencyRateRequest(baseCurrency, currency, rate, effectiveDate, source)).toModel()
     }
     override suspend fun deleteCurrencyRate(rateId: Long): Boolean = withContext(Dispatchers.IO) { engine.deleteCurrencyRate(rateId) }
 
@@ -400,13 +398,13 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
 
     override suspend fun currencyProviderDefinitions(): List<CurrencyProviderDefinition> = withContext(Dispatchers.IO) {
         engine.currencyProviderDefinitions().map {
-            CurrencyProviderDefinition(it.providerId, it.displayName, it.endpoint, it.httpMethod, it.responseFormat, it.currencyPath, it.ratePath, it.effectiveDatePath, it.aliasesJson, it.responseBaseCurrency, it.rateSemantics, it.authMode, it.credentialRef, it.requestBody, it.timeoutSeconds, it.retryCount, it.redirectLimit, it.schemaVersion, it.active, it.testedAt, it.createdAt, it.updatedAt)
+            it.toModel()
         }
     }
 
     override suspend fun currencyProviderSettings(): List<CurrencyProviderSetting> = withContext(Dispatchers.IO) {
         engine.currencyProviderSettings().map {
-            CurrencyProviderSetting(it.providerId, it.mode, it.primaryEnabled, it.fallbackEnabled, it.credentialStatus, it.lastStatus, it.lastDiagnostic, it.lastCheckedAt)
+            it.toModel()
         }
     }
 
@@ -420,7 +418,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 credentialStatus = request.credentialStatus,
             )
         ).let {
-            CurrencyProviderSetting(it.providerId, it.mode, it.primaryEnabled, it.fallbackEnabled, it.credentialStatus, it.lastStatus, it.lastDiagnostic, it.lastCheckedAt)
+            it.toModel()
         }
     }
 
@@ -446,7 +444,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 redirectLimit = request.redirectLimit,
             )
         ).let {
-            CurrencyProviderDefinition(it.providerId, it.displayName, it.endpoint, it.httpMethod, it.responseFormat, it.currencyPath, it.ratePath, it.effectiveDatePath, it.aliasesJson, it.responseBaseCurrency, it.rateSemantics, it.authMode, it.credentialRef, it.requestBody, it.timeoutSeconds, it.retryCount, it.redirectLimit, it.schemaVersion, it.active, it.testedAt, it.createdAt, it.updatedAt)
+            it.toModel()
         }
     }
 
@@ -486,39 +484,15 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     override suspend fun createRecord(request: CreateOperationRequest): OperationRecord =
         withContext(Dispatchers.IO) {
             engine.createRecord(
-                NativeCreateRecordRequest(
-                    recordType = request.type,
-                    date = request.date,
-                    walletId = request.walletId,
-                    amountOriginal = request.amountOriginal,
-                    currency = request.currency,
-                    rateAtOperation = request.rateAtOperation,
-                    amountBase = request.amountBase,
-                    category = request.category,
-                    note = request.note,
-                    tags = request.tags,
-                )
+                request.toNative(),
             ).let(::toOperationRecord)
         }
 
     override suspend fun createRecordWithTagColors(request: CreateOperationRequest): OperationRecord =
         withContext(Dispatchers.IO) {
             engine.createRecordWithTagColors(
-                NativeCreateRecordRequest(
-                    recordType = request.type,
-                    date = request.date,
-                    walletId = request.walletId,
-                    amountOriginal = request.amountOriginal,
-                    currency = request.currency,
-                    rateAtOperation = request.rateAtOperation,
-                    amountBase = request.amountBase,
-                    category = request.category,
-                    note = request.note,
-                    tags = request.tags,
-                ),
-                request.tagColors.map { (name, color) ->
-                    NativeTagColorAssignment(name = name, color = color)
-                },
+                request.toNative(),
+                request.tagColors.toNativeTagColors(),
             ).let(::toOperationRecord)
         }
 
@@ -526,18 +500,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         withContext(Dispatchers.IO) {
             engine.updateRecord(
                 recordId,
-                NativeUpdateRecordRequest(
-                    recordType = request.type,
-                    date = request.date,
-                    walletId = request.walletId,
-                    amountOriginal = request.amountOriginal,
-                    currency = request.currency,
-                    rateAtOperation = request.rateAtOperation,
-                    amountBase = request.amountBase,
-                    category = request.category,
-                    note = request.note,
-                    tags = request.tags,
-                )
+                request.toNative(),
             ).let(::toOperationRecord)
         }
 
@@ -547,21 +510,8 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     ): OperationRecord = withContext(Dispatchers.IO) {
         engine.updateRecordWithTagColors(
             recordId,
-            NativeUpdateRecordRequest(
-                recordType = request.type,
-                date = request.date,
-                walletId = request.walletId,
-                amountOriginal = request.amountOriginal,
-                currency = request.currency,
-                rateAtOperation = request.rateAtOperation,
-                amountBase = request.amountBase,
-                category = request.category,
-                note = request.note,
-                tags = request.tags,
-            ),
-            request.tagColors.map { (name, color) ->
-                NativeTagColorAssignment(name = name, color = color)
-            },
+            request.toNative(),
+            request.tagColors.toNativeTagColors(),
         ).let(::toOperationRecord)
     }
 
@@ -587,16 +537,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
 
     override suspend fun createCurrencyTransfer(request: CurrencyTransferRequest): CurrencyTransferResult = withContext(Dispatchers.IO) {
         engine.createCurrencyTransfer(
-            app.ledgera.engine.CurrencyTransferRequest(
-                fromWalletId = request.fromWalletId,
-                toWalletId = request.toWalletId,
-                date = request.date,
-                amount = request.amount,
-                amountCurrency = request.amountCurrency,
-                note = request.note,
-                commissionAmount = request.commissionAmount,
-                commissionCurrency = request.commissionCurrency,
-            )
+            request.toNative()
         ).let {
             CurrencyTransferResult(it.id, it.fromWalletId, it.toWalletId, it.date, it.sourceAmount, it.sourceCurrency, it.targetAmount, it.targetCurrency, it.conversionRate, it.note)
         }
@@ -604,16 +545,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
 
     override suspend fun quoteCurrencyTransfer(request: CurrencyTransferRequest): CurrencyTransferQuote = withContext(Dispatchers.IO) {
         engine.quoteCurrencyTransfer(
-            app.ledgera.engine.CurrencyTransferRequest(
-                fromWalletId = request.fromWalletId,
-                toWalletId = request.toWalletId,
-                date = request.date,
-                amount = request.amount,
-                amountCurrency = request.amountCurrency,
-                note = request.note,
-                commissionAmount = request.commissionAmount,
-                commissionCurrency = request.commissionCurrency,
-            )
+            request.toNative()
         ).let { CurrencyTransferQuote(it.sourceAmount, it.sourceCurrency, it.targetAmount, it.targetCurrency, it.conversionRate, it.sourceRate, it.targetRate) }
     }
 
@@ -643,28 +575,14 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun deleteAllOperations(): OperationDeleteResult = withContext(Dispatchers.IO) {
-        engine.deleteAllOperations().let {
-            OperationDeleteResult(
-                deletedRecords = it.deletedRecords,
-                deletedTransfers = it.deletedTransfers,
-                deletedDebtLinkedRecords = it.deletedDebtLinkedRecords,
-                skippedRecords = it.skippedRecords,
-            )
-        }
+        engine.deleteAllOperations().toModel()
     }
 
     override suspend fun deleteOperationsSelection(
         recordIds: List<Long>,
         transferIds: List<Long>,
     ): OperationDeleteResult = withContext(Dispatchers.IO) {
-        engine.deleteOperationsSelection(recordIds, transferIds).let {
-            OperationDeleteResult(
-                deletedRecords = it.deletedRecords,
-                deletedTransfers = it.deletedTransfers,
-                deletedDebtLinkedRecords = it.deletedDebtLinkedRecords,
-                skippedRecords = it.skippedRecords,
-            )
-        }
+        engine.deleteOperationsSelection(recordIds, transferIds).toModel()
     }
 
     override suspend fun previewImportRecordsCsv(path: String): OperationImportResult =
@@ -765,10 +683,12 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun listWalletsForSettings(): List<WalletSettingsItem> = withContext(Dispatchers.IO) {
+        // The wallet list stays usable when balances cannot be computed (for example a missing
+        // rate), but a missing balance is reported as unavailable, never as the initial balance.
         val balancesById = runCatching { engine.walletCurrentBalances().associateBy { it.walletId } }
-            .getOrDefault(emptyMap())
+            .getOrNull()
         engine.listWallets().map { wallet ->
-            val currentBalance = balancesById[wallet.id]
+            val currentBalance = balancesById?.get(wallet.id)
             WalletSettingsItem(
                 id = wallet.id,
                 name = wallet.name,
@@ -781,6 +701,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 balanceCurrency = currentBalance?.currency ?: wallet.currency,
                 color = wallet.color,
                 iconKey = wallet.icon,
+                balanceAvailable = balancesById != null,
             )
         }
     }
@@ -797,18 +718,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                     icon = request.iconKey,
                 )
             )
-            WalletSettingsItem(
-                id = created.id,
-                name = created.name,
-                currency = created.currency,
-                initialBalance = created.initialBalance,
-                balance = created.initialBalance,
-                system = created.system,
-                allowNegative = created.allowNegative,
-                active = created.isActive,
-                color = created.color,
-                iconKey = created.icon,
-            )
+            created.toSettingsItemWithoutBalance()
         }
 
     override suspend fun updateWalletProfile(request: UpdateWalletProfileRequest): WalletSettingsItem =
@@ -821,18 +731,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                     icon = request.iconKey,
                 )
             )
-            WalletSettingsItem(
-                id = updated.id,
-                name = updated.name,
-                currency = updated.currency,
-                initialBalance = updated.initialBalance,
-                balance = updated.initialBalance,
-                system = updated.system,
-                allowNegative = updated.allowNegative,
-                active = updated.isActive,
-                color = updated.color,
-                iconKey = updated.icon,
-            )
+            updated.toSettingsItemWithoutBalance()
         }
 
     override suspend fun walletColorPalette(): List<String> = withContext(Dispatchers.IO) {
@@ -845,38 +744,12 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
 
     override suspend fun setSystemWalletInitialBalance(initialBalance: String): WalletSettingsItem =
         withContext(Dispatchers.IO) {
-            engine.setSystemWalletInitialBalance(initialBalance).let { wallet ->
-                WalletSettingsItem(
-                    id = wallet.id,
-                    name = wallet.name,
-                    currency = wallet.currency,
-                    initialBalance = wallet.initialBalance,
-                    balance = wallet.initialBalance,
-                    system = wallet.system,
-                    allowNegative = wallet.allowNegative,
-                    active = wallet.isActive,
-                    color = wallet.color,
-                    iconKey = wallet.icon,
-                )
-            }
+            engine.setSystemWalletInitialBalance(initialBalance).toSettingsItemWithoutBalance()
         }
 
     override suspend fun setSystemWalletDetails(name: String, initialBalance: String): WalletSettingsItem =
         withContext(Dispatchers.IO) {
-            engine.setSystemWalletDetails(name, initialBalance).let { wallet ->
-                WalletSettingsItem(
-                    id = wallet.id,
-                    name = wallet.name,
-                    currency = wallet.currency,
-                    initialBalance = wallet.initialBalance,
-                    balance = wallet.initialBalance,
-                    system = wallet.system,
-                    allowNegative = wallet.allowNegative,
-                    active = wallet.isActive,
-                    color = wallet.color,
-                    iconKey = wallet.icon,
-                )
-            }
+            engine.setSystemWalletDetails(name, initialBalance).toSettingsItemWithoutBalance()
         }
 
     override suspend fun deleteWallet(walletId: Long): WalletDeleteResult = withContext(Dispatchers.IO) {
@@ -1178,6 +1051,85 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     override suspend fun exportFullBackup(path: String): FullBackupResult = withContext(Dispatchers.IO) {
         engine.exportFullBackupJson(path).toModel()
     }
+
+    private fun CreateOperationRequest.toNative() = NativeCreateRecordRequest(
+        recordType = type,
+        date = date,
+        walletId = walletId,
+        amountOriginal = amountOriginal,
+        currency = currency,
+        rateAtOperation = rateAtOperation,
+        amountBase = amountBase,
+        category = category,
+        note = note,
+        tags = tags,
+    )
+
+    private fun UpdateOperationRequest.toNative() = NativeUpdateRecordRequest(
+        recordType = type,
+        date = date,
+        walletId = walletId,
+        amountOriginal = amountOriginal,
+        currency = currency,
+        rateAtOperation = rateAtOperation,
+        amountBase = amountBase,
+        category = category,
+        note = note,
+        tags = tags,
+    )
+
+    private fun Map<String, String>.toNativeTagColors(): List<NativeTagColorAssignment> =
+        map { (name, color) -> NativeTagColorAssignment(name = name, color = color) }
+
+    private fun CurrencyTransferRequest.toNative() = NativeCurrencyTransferRequest(
+        fromWalletId = fromWalletId,
+        toWalletId = toWalletId,
+        date = date,
+        amount = amount,
+        amountCurrency = amountCurrency,
+        note = note,
+        commissionAmount = commissionAmount,
+        commissionCurrency = commissionCurrency,
+    )
+
+    private fun app.ledgera.engine.CurrencyRateDto.toModel() =
+        CurrencyRate(id, baseCurrency, currency, rate, effectiveDate, source, createdAt)
+
+    private fun app.ledgera.engine.CurrencyProviderDefinitionDto.toModel() = CurrencyProviderDefinition(
+        providerId, displayName, endpoint, httpMethod, responseFormat, currencyPath, ratePath,
+        effectiveDatePath, aliasesJson, responseBaseCurrency, rateSemantics, authMode, credentialRef,
+        requestBody, timeoutSeconds, retryCount, redirectLimit, schemaVersion, active, testedAt,
+        createdAt, updatedAt,
+    )
+
+    private fun app.ledgera.engine.CurrencyProviderSettingDto.toModel() = CurrencyProviderSetting(
+        providerId, mode, primaryEnabled, fallbackEnabled, credentialStatus, lastStatus, lastDiagnostic, lastCheckedAt,
+    )
+
+    private fun app.ledgera.engine.OperationDeleteResultDto.toModel() = OperationDeleteResult(
+        deletedRecords = deletedRecords,
+        deletedTransfers = deletedTransfers,
+        deletedDebtLinkedRecords = deletedDebtLinkedRecords,
+        skippedRecords = skippedRecords,
+    )
+
+    /**
+     * Wallet mutations return the stored wallet, not its computed balance, so the item says so with
+     * `balanceAvailable = false`. Callers refresh the list to show the real balance.
+     */
+    private fun app.ledgera.engine.WalletDto.toSettingsItemWithoutBalance() = WalletSettingsItem(
+        id = id,
+        name = name,
+        currency = currency,
+        initialBalance = initialBalance,
+        balance = initialBalance,
+        system = system,
+        allowNegative = allowNegative,
+        active = isActive,
+        color = color,
+        iconKey = icon,
+        balanceAvailable = false,
+    )
 
     private fun toOperationRecord(record: app.ledgera.engine.RecordDto): OperationRecord =
         OperationRecord(

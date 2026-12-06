@@ -18,6 +18,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -68,8 +69,10 @@ import java.io.File
 import java.io.FilenameFilter
 import java.util.Locale
 import javax.swing.SwingUtilities
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 fun main(args: Array<String>) {
     val singleInstance = SingleInstanceSupport.acquire()
@@ -136,9 +139,19 @@ private fun runApplication(args: Array<String>) = application {
                 if (dbPath.isNullOrBlank()) {
                     LText("Start with --db-path <ledger.db>.")
                 } else {
-                    File(dbPath).parentFile?.mkdirs()
-                    val newDatabase = !File(dbPath).exists()
-                    val engine = remember(dbPath) { RustEngineAdapter(dbPath) }
+                    val opening = rememberEngineOpening(dbPath)
+                    if (opening !is EngineOpening.Ready) {
+                        LText(
+                            if (opening is EngineOpening.Failed) {
+                                "The ledger database could not be opened"
+                            } else {
+                                "Opening the ledger…"
+                            },
+                        )
+                        return@Surface
+                    }
+                    val engine = opening.engine
+                    val newDatabase = opening.newDatabase
                     val operationsViewModel = remember(engine) {
                         OperationsViewModel(
                             engine,
@@ -259,6 +272,35 @@ private fun runApplication(args: Array<String>) = application {
         }
     }
 }
+
+private sealed interface EngineOpening {
+    data object Pending : EngineOpening
+    data object Failed : EngineOpening
+    class Ready(val engine: RustEngineAdapter, val newDatabase: Boolean) : EngineOpening
+}
+
+/**
+ * Opens the engine off the UI thread. The constructor loads the native library and normalizes tag
+ * colours in the database: run inside composition it blocked the first frame, and a failure
+ * crashed the whole window instead of showing an error.
+ */
+@Composable
+private fun rememberEngineOpening(dbPath: String): EngineOpening =
+    produceState<EngineOpening>(EngineOpening.Pending, dbPath) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val file = File(dbPath)
+                file.parentFile?.mkdirs()
+                // Checked before the engine creates the file.
+                val newDatabase = !file.exists()
+                EngineOpening.Ready(RustEngineAdapter(dbPath), newDatabase)
+            }.getOrElse { failure ->
+                // Seam log: the exception type only, never the message (it may carry the DB path).
+                System.err.println("Ledgera: engine failed to open: ${failure::class.simpleName}")
+                EngineOpening.Failed
+            }
+        }
+    }.value
 
 @Composable
 private fun InitialBalanceDialog(engine: SettingsEngine, onCompleted: () -> Unit) {

@@ -221,6 +221,8 @@ data class WalletSettingsItem(
     val balanceCurrency: String = currency,
     val color: String = "#2acbb9",
     val iconKey: String = "wallet",
+    /** `false` when the engine could not compute the current balance; [balance] must not be shown. */
+    val balanceAvailable: Boolean = true,
 )
 
 data class CurrencyRate(

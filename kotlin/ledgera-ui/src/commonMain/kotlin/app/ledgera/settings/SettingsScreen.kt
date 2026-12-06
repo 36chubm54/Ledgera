@@ -1166,7 +1166,11 @@ private fun WalletRow(
                     WalletBadge(wallet)
                     Text(wallet.name, fontWeight = FontWeight.SemiBold)
                 }
-                Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}")
+                if (wallet.balanceAvailable) {
+                    Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}")
+                } else {
+                    LText("Balance unavailable", color = MaterialTheme.colorScheme.error)
+                }
             }
             LText("Initial ${wallet.initialBalance} ${wallet.currency}")
             LText(

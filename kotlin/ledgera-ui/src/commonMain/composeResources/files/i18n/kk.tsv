@@ -67,6 +67,7 @@ Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Dis
 Backup file is required	Сақтық көшірме файлын таңдаңыз
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме қалпына келтірілді: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
 Balance	Қалдық
+Balance unavailable	Баланс қолжетімсіз
 Bank	Банк
 Base amount	Базалық сома
 Base currency	Базалық валюта
@@ -436,6 +437,7 @@ Online providers	Онлайн провайдерлер
 Only income and expense are supported	Тек кіріс пен шығысқа қолдау көрсетіледі
 Open	Ашық
 Open and closed debts	Ашық және жабық қарыздар
+Opening the ledger…	Деректер қоры ашылуда…
 Operation added	Операция қосылды
 Operation deleted	Операция жойылды
 Operation updated	Операция жаңартылды
@@ -582,6 +584,7 @@ Target wallet is required	Алушы әмиянды таңдаңыз
 Templates to import: {count}	Импортталатын үлгілер: {count}
 Test	Тексеру
 The key is stored in Windows Credential Manager and is not included in backups.	Кілт Windows Credential Manager ішінде сақталады және сақтық көшірмеге кірмейді.
+The ledger database could not be opened	Деректер қорын ашу мүмкін болмады
 The selected budget and its tracking result will be removed.	Таңдалған бюджет пен оның бақылау нәтижесі жойылады.
 These settings are kept in the provider draft until you save it.	Бұл параметрлер сақтағанша провайдер нобайында қалады.
 This payment has no linked operation row.	Бұл төлемге байланыстырылған операция жоқ.

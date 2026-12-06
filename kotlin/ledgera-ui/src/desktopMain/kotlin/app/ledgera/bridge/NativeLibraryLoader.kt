@@ -30,7 +30,6 @@ object NativeLibraryLoader {
                 .filter { it.isNotBlank() }
                 .joinToString(System.getProperty("path.separator")),
         )
-        Files.deleteIfExists(targetDir.resolve(".probe"))
         loaded = true
     }
 }

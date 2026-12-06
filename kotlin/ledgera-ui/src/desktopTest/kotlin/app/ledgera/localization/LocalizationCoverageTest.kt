@@ -202,6 +202,7 @@ class LocalizationCoverageTest {
             "Invalid localization row {x}: expected a tab separator", "Invalid localization row {x}: empty source text",
             "Duplicate localization source in row {x}",
             "Ledgera: localization catalogs failed to load, falling back to English: {x}",
+            "Ledgera: engine failed to open: {x}",
             "{x} while handling {x} in a dialog", "{x} is not available in the current state", "{x} while handling {x}",
             "ShortcutFocusTracker is not provided", "ShortcutController is not provided",
             "Conflicting shortcut bindings: {x}", "Shortcut bindings must allow at least one input kind",
