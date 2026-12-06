@@ -46,6 +46,15 @@ class BudgetViewModel(
 ) {
     private val mutableState = MutableStateFlow(BudgetUiState(loading = true))
     val state: StateFlow<BudgetUiState> = mutableState.asStateFlow()
+
+    /** Keeps typed dates meaning the same calendar day after the format region changes. */
+    fun onRegionChanged(previousRegion: String) {
+        fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
+        val current = mutableState.value
+        mutableState.value = current.copy(
+            createDraft = current.createDraft?.let { it.copy(startDate = it.startDate.reformat(), endDate = it.endDate.reformat()) },
+        )
+    }
     private var suggestionsJob: Job? = null
     private var suggestionsGeneration = 0L
 

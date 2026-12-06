@@ -18,4 +18,10 @@ class RateValidationTest {
         assertEquals("Rate must be greater than zero", RateValidation.validatePositiveRate("0.0000004"))
         assertEquals("Rate must be a positive number", RateValidation.validatePositiveRate("1" + "0".repeat(400)))
     }
+
+    @Test
+    fun acceptsDecimalCommaAndNormalizesForTheEngine() {
+        assertEquals(null, RateValidation.validatePositiveRate("495,5"))
+        assertEquals("495.5", RateValidation.normalizeRateText(" 495,5 "))
+    }
 }

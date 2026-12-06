@@ -57,4 +57,13 @@ class MoneyValidationTest {
         assertEquals(null, MoneyValidation.parseFiniteDecimal("NaN"))
         assertEquals(null, MoneyValidation.parseFiniteDecimal("Infinity"))
     }
+
+    @Test
+    fun normalizeDecimalTextTreatsCommaGroupingByRegion() {
+        assertEquals("1000", MoneyValidation.normalizeDecimalText("1,000", region = "US"))
+        assertEquals("1234567", MoneyValidation.normalizeDecimalText("1,234,567", region = "GB"))
+        assertEquals("1.5", MoneyValidation.normalizeDecimalText("1,5", region = "US"))
+        assertEquals("1.000", MoneyValidation.normalizeDecimalText("1,000", region = "KZ"))
+        assertEquals("1234.5", MoneyValidation.normalizeDecimalText("1,234.5", region = "KZ"))
+    }
 }

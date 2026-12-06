@@ -1,5 +1,6 @@
 package app.ledgera.validation
 
+import app.ledgera.localization.RegionFormatRuntime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -85,5 +86,19 @@ class DateValidationTest {
             "Date must use the selected regional date format",
             DateValidation.validateOptionalDmy("2026-06-06"),
         )
+    }
+
+    @Test
+    fun reformatDisplayDateKeepsTheSameDayAcrossRegionSwitch() {
+        val original = RegionFormatRuntime.regionCode
+        try {
+            RegionFormatRuntime.regionCode = "US"
+            assertEquals("12/06/2026", DateValidation.reformatDisplayDate("06/12/2026", fromRegion = "GB"))
+            assertEquals("12/06/2026", DateValidation.reformatDisplayDate("06.12.2026", fromRegion = "KZ"))
+            assertEquals("", DateValidation.reformatDisplayDate("", fromRegion = "GB"))
+            assertEquals("garbage", DateValidation.reformatDisplayDate("garbage", fromRegion = "GB"))
+        } finally {
+            RegionFormatRuntime.regionCode = original
+        }
     }
 }

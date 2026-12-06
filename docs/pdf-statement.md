@@ -49,9 +49,12 @@ perform a second calculation.
 
 PDF labels currently follow the stable export contract used by Rust Desktop.
 Amounts are formatted for presentation only: grouped thousands use U+202F,
-positive values use `+`, negative values use U+2212, and zero has no sign. Date
-values use `DD.MM.YYYY` where a localized date formatter is available; ISO dates
-remain accepted at the API boundary. The rate mode is shown explicitly as a
+positive values use `+`, negative values use U+2212, and zero has no sign; a
+no-break space (U+00A0) separates the amount from the currency. Dates and months
+follow the report's format region, mirroring the Kotlin `RegionFormatRuntime`:
+`MM/DD/YYYY` and `MM/YYYY` for US/PH, `DD/MM/YYYY` for AU/GB/IE/IN/NZ/ZA,
+`YYYY-MM-DD` for CN/JP/KR/TW, and `DD.MM.YYYY` otherwise (months `YYYY-MM`
+outside US/PH). ISO dates remain accepted at the API boundary. The rate mode is shown explicitly as a
 `Fixed` or `Current` chip/note.
 
 The bundled font must contain Cyrillic, U+20B8 (tenge sign), U+2212, middle dot,

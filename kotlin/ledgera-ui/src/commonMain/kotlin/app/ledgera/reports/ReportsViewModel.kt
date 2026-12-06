@@ -41,6 +41,13 @@ class ReportsViewModel(
     private val mutableState = MutableStateFlow(ReportsUiState(loading = true))
     val state: StateFlow<ReportsUiState> = mutableState.asStateFlow()
 
+    /** Keeps typed dates meaning the same calendar day after the format region changes. */
+    fun onRegionChanged(previousRegion: String) {
+        fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
+        val current = mutableState.value
+        mutableState.value = current.copy(periodStart = current.periodStart.reformat(), periodEnd = current.periodEnd.reformat())
+    }
+
     init { refreshLookups() }
 
     fun clearFeedback() { mutableState.value = mutableState.value.copy(error = null, notice = null) }

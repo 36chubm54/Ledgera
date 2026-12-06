@@ -1076,7 +1076,7 @@ private fun CurrencyRateDialog(
     }
     val valid = currencyError == null && !currency.equals(baseCurrency, ignoreCase = true) && dateError == null && rateError == null && sourceError == null
     val initialFocus = rememberInitialFocusRequester()
-    fun submit() { onSave(baseCurrency, currency, rate, DateValidation.formatGuiDateToYmd(date).orEmpty(), source) }
+    fun submit() { onSave(baseCurrency, currency, RateValidation.normalizeRateText(rate), DateValidation.formatGuiDateToYmd(date).orEmpty(), source) }
     AlertDialog(
         onDismissRequest = onCancel,
         title = { LText(if (existingRate == null) "Add currency rate" else "Update currency rate") },

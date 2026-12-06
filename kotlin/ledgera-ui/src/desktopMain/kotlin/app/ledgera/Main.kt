@@ -220,10 +220,19 @@ private fun runApplication(args: Array<String>) = application {
                                 DesktopLocalizationPreferences.saveLanguage(language)
                             },
                             onRegionChange = { region ->
+                                val previousRegion = localizationPreferences.region
                                 val updated = localizationPreferences.copy(region = region)
                                 applyLocaleSettings(updated)
                                 localizationPreferences = updated
                                 DesktopLocalizationPreferences.saveRegion(region)
+                                if (!previousRegion.equals(region, ignoreCase = true)) {
+                                    operationsViewModel.onRegionChanged(previousRegion)
+                                    debtsViewModel.onRegionChanged(previousRegion)
+                                    mandatoryViewModel.onRegionChanged(previousRegion)
+                                    reportsViewModel.onRegionChanged(previousRegion)
+                                    budgetViewModel.onRegionChanged(previousRegion)
+                                    analyticsViewModel.onRegionChanged(previousRegion)
+                                }
                             },
                             onThemeModeChange = { mode ->
                                 themeMode = mode

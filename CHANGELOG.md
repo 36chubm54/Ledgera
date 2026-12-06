@@ -46,6 +46,11 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Fixed date filters and open drafts silently changing meaning after switching the format region in Kotlin Desktop (for example GB `06/12/2026` re-read as 12 June under US); kept dates are now re-rendered in the new region's format.
+- Fixed comma-grouped amounts such as `1,000` being stored as `1.00` in period-decimal regions; a lone comma stays a decimal comma in comma-decimal regions.
+- Fixed manual currency rates rejecting the region's decimal comma while rates were displayed with it; the engine still receives canonical `495.5`.
+- Fixed PDF statement dates for AU/GB/IE/IN/NZ/ZA disagreeing with the UI date format, the capital chart month labels contradicting the axis caption, and the untranslated `Opening` chart point.
+- Fixed Rust PDF money tests that expected a plain space before the currency instead of the no-break space the formatter emits.
 - Preserved distinct standalone records that have identical stable fields during local sync by treating canonical fingerprints as counts instead of dropping repeated fingerprints within the same inbound batch; repeated pushes remain idempotent against records already present on the receiver.
 - Restored the `utils.backup_utils.json` compatibility seam so backup-export tests that patch `backup_utils.json.dump` still exercise the atomic write path after the backup helper split.
 - Made Kotlin Operations transfer creation visibly reflected in the UI by showing wallet balances, a detailed transfer success notice, and an aggregated transfer journal row with source/target wallet direction.

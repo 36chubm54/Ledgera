@@ -2,6 +2,8 @@ package app.ledgera.localization
 
 /** Region-dependent formats shared by Compose input validation and Desktop display formatting. */
 object RegionFormatRuntime {
+    // Written on the UI thread, read by ViewModel coroutines on other dispatchers.
+    @kotlin.concurrent.Volatile
     var regionCode: String = "KZ"
 
     fun datePattern(region: String = regionCode): String = when (region.uppercase()) {

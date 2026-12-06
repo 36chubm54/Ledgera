@@ -44,6 +44,16 @@ class DebtsViewModel(
     private val mutableState = MutableStateFlow(DebtsUiState(loading = true))
     val state: StateFlow<DebtsUiState> = mutableState.asStateFlow()
 
+    /** Keeps typed dates meaning the same calendar day after the format region changes. */
+    fun onRegionChanged(previousRegion: String) {
+        fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
+        val current = mutableState.value
+        mutableState.value = current.copy(
+            createDraft = current.createDraft?.let { it.copy(createdAt = it.createdAt.reformat()) },
+            actionDraft = current.actionDraft?.let { it.copy(paymentDate = it.paymentDate.reformat()) },
+        )
+    }
+
     fun refresh() {
         refresh(notice = null)
     }

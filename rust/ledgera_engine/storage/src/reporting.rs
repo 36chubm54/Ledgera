@@ -91,6 +91,7 @@ fn report_label(language: &str, source: &str) -> String {
         "Loan" => ("Займ", "Қарыз"),
         "Open" => ("Открыт", "Ашық"),
         "Closed" => ("Закрыт", "Жабық"),
+        "Opening" => ("Начало", "Басы"),
         _ => return source.to_owned(),
     };
     match language.split('-').next().unwrap_or(language).to_ascii_lowercase().as_str() {
@@ -2123,9 +2124,13 @@ fn pdf_date(value: &str, region: &str) -> String {
             .iter()
             .all(|part| part.chars().all(|c| c.is_ascii_digit()))
     {
+        // Keep in step with RegionFormatRuntime.datePattern in the Kotlin UI.
         match region.to_ascii_uppercase().as_str() {
             "US" | "PH" => format!("{}/{}/{}", parts[1], parts[2], parts[0]),
             "JP" | "CN" | "KR" | "TW" => format!("{}-{}-{}", parts[0], parts[1], parts[2]),
+            "AU" | "GB" | "IE" | "IN" | "NZ" | "ZA" => {
+                format!("{}/{}/{}", parts[2], parts[1], parts[0])
+            }
             _ => format!("{}.{}.{}", parts[2], parts[1], parts[0]),
         }
     } else {
@@ -2133,14 +2138,23 @@ fn pdf_date(value: &str, region: &str) -> String {
     }
 }
 
-fn pdf_month(value: &str) -> String {
+fn is_month_first_region(region: &str) -> bool {
+    matches!(region.to_ascii_uppercase().as_str(), "US" | "PH")
+}
+
+/// `YYYY-MM` month in the region's order, matching `DateValidation.formatYearMonthForDisplay`.
+fn pdf_month(value: &str, region: &str) -> String {
     let parts = value.split('-').collect::<Vec<_>>();
     if parts.len() == 2
         && parts
             .iter()
             .all(|part| part.chars().all(|c| c.is_ascii_digit()))
     {
-        format!("{}-{}", parts[1], parts[0])
+        if is_month_first_region(region) {
+            format!("{}/{}", parts[1], parts[0])
+        } else {
+            format!("{}-{}", parts[0], parts[1])
+        }
     } else {
         value.to_owned()
     }
@@ -2254,7 +2268,7 @@ fn build_pdf_presentation_data(
     let balance_delta = final_balance - opening_balance;
     let mut capital_dynamics = Vec::with_capacity(report.monthly.len() + 1);
     capital_dynamics.push(PdfPresentationCapitalPoint {
-        month: "Opening".to_owned(),
+        month: report_label(language, "Opening"),
         value: opening_balance,
         x: 0.0,
         position: 0.0,
@@ -2266,7 +2280,7 @@ fn build_pdf_presentation_data(
         let expenses = amount(month.expenses, month.expenses_current);
         capital += income - expenses;
         capital_dynamics.push(PdfPresentationCapitalPoint {
-            month: pdf_month(&month.month),
+            month: pdf_month(&month.month, &report.filters.region),
             value: capital,
             x: 0.0,
             position: 0.0,
@@ -2377,8 +2391,8 @@ fn build_pdf_presentation_data(
         .collect::<HashMap<_, _>>();
     labels.insert(
         "month_axis".to_owned(),
-        if matches!(report.filters.region.to_ascii_uppercase().as_str(), "US" | "PH") {
-            "MM-YYYY".to_owned()
+        if is_month_first_region(&report.filters.region) {
+            "MM/YYYY".to_owned()
         } else {
             "YYYY-MM".to_owned()
         },
@@ -2516,7 +2530,7 @@ fn build_pdf_presentation_data(
                 let income = amount(month.income, month.income_current);
                 let expenses = amount(month.expenses, month.expenses_current);
                 PdfPresentationMonthly {
-                    month: month.month.clone(),
+                    month: pdf_month(&month.month, &report.filters.region),
                     income: pdf_money(income, &report.base_currency, true),
                     expenses: pdf_money(-expenses, &report.base_currency, true),
                     net: pdf_money(income - expenses, &report.base_currency, true),
@@ -4056,23 +4070,35 @@ mod tests {
         assert_eq!(report.summary.records_total_fixed, 0.0);
         assert_eq!(report.summary.transfer_net_fixed, 0.0);
         assert!(presentation_json.contains("\"mode\":\"Fixed\""));
-        assert!(presentation_json.contains("\"source_amount\":\"1\u{202f}000.00 KZT\""));
-        assert!(presentation_json.contains("\"target_amount\":\"2.00 USD\""));
+        assert!(presentation_json.contains("\"source_amount\":\"1\u{202f}000.00\u{a0}KZT\""));
+        assert!(presentation_json.contains("\"target_amount\":\"2.00\u{a0}USD\""));
 
         std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn pdf_dates_and_months_follow_the_ui_region_formats() {
+        assert_eq!(pdf_date("2026-12-06", "KZ"), "06.12.2026");
+        assert_eq!(pdf_date("2026-12-06", "us"), "12/06/2026");
+        assert_eq!(pdf_date("2026-12-06", "GB"), "06/12/2026");
+        assert_eq!(pdf_date("2026-12-06", "JP"), "2026-12-06");
+        assert_eq!(pdf_date("not a date", "KZ"), "not a date");
+        assert_eq!(pdf_month("2026-12", "KZ"), "2026-12");
+        assert_eq!(pdf_month("2026-12", "US"), "12/2026");
+        assert_eq!(report_label("ru", "Opening"), "Начало");
     }
 
     #[test]
     fn pdf_money_uses_grouping_and_explicit_signs() {
         assert_eq!(
             pdf_money(1234567.8, "KZT", true),
-            "+1\u{202f}234\u{202f}567.80 KZT"
+            "+1\u{202f}234\u{202f}567.80\u{a0}KZT"
         );
         assert_eq!(
             pdf_money(-1234.5, "KZT", true),
-            "\u{2212}1\u{202f}234.50 KZT"
+            "\u{2212}1\u{202f}234.50\u{a0}KZT"
         );
-        assert_eq!(pdf_money(0.0, "KZT", true), "0.00 KZT");
+        assert_eq!(pdf_money(0.0, "KZT", true), "0.00\u{a0}KZT");
     }
 
     #[test]

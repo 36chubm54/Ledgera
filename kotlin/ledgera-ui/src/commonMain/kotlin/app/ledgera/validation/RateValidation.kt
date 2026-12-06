@@ -1,10 +1,13 @@
 package app.ledgera.validation
 
 object RateValidation {
+    /** Accepts the region's decimal comma like money fields do; the engine always gets `495.5`. */
+    fun normalizeRateText(value: String): String = MoneyValidation.normalizeDecimalText(value)
+
     private val positiveRateText = Regex("\\+?(\\d+(\\.\\d*)?|\\.\\d+)")
 
     fun validatePositiveRate(value: String): String? {
-        val normalized = value.trim()
+        val normalized = normalizeRateText(value)
         if (!positiveRateText.matches(normalized)) {
             return "Rate must be a positive number"
         }

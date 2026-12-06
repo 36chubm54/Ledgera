@@ -66,8 +66,8 @@ object DateValidation {
         return LedgerDate(year = year, month = month, day = day)
     }
 
-    fun parseDmyStrict(value: String): LedgerDate? {
-        val (year, month, day) = when (RegionFormatRuntime.datePattern()) {
+    fun parseDmyStrict(value: String, region: String = RegionFormatRuntime.regionCode): LedgerDate? {
+        val (year, month, day) = when (RegionFormatRuntime.datePattern(region)) {
             "MM/dd/yyyy" -> {
                 if (!Regex("\\d{2}/\\d{2}/\\d{4}").matches(value)) return null
                 Triple(value.substring(6, 10).toInt(), value.substring(0, 2).toInt(), value.substring(3, 5).toInt())
@@ -99,6 +99,16 @@ object DateValidation {
 
     fun parseGuiDate(value: String): LedgerDate? =
         parseDmyStrict(value.trim()) ?: parseYmd(value.trim())
+
+    /**
+     * Re-renders a display date typed under [fromRegion] in the current region's format.
+     * Without this, a kept value such as `06/12/2026` (6 December in GB) would be re-read
+     * as 12 June after switching to US. Values that do not parse are returned unchanged.
+     */
+    fun reformatDisplayDate(value: String, fromRegion: String): String {
+        val parsed = parseDmyStrict(value.trim(), fromRegion) ?: return value
+        return formatDmy(parsed)
+    }
 
     fun formatYmdToDmy(value: String): String =
         parseYmd(value.trim())?.let(::formatDmy).orEmpty()

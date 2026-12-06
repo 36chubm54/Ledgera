@@ -52,6 +52,16 @@ class MandatoryViewModel(
     private val mutableState = MutableStateFlow(MandatoryUiState(loading = true))
     val state: StateFlow<MandatoryUiState> = mutableState.asStateFlow()
 
+    /** Keeps typed dates meaning the same calendar day after the format region changes. */
+    fun onRegionChanged(previousRegion: String) {
+        fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
+        val current = mutableState.value
+        mutableState.value = current.copy(
+            editDraft = current.editDraft?.let { it.copy(date = it.date.reformat()) },
+            addToRecordsDraft = current.addToRecordsDraft?.let { it.copy(date = it.date.reformat()) },
+        )
+    }
+
     fun refresh() {
         refresh(null)
     }

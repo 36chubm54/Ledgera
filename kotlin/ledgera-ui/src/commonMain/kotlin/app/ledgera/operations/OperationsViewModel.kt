@@ -76,6 +76,20 @@ class OperationsViewModel(
     private var quoteGeneration = 0L
     val state: StateFlow<OperationsUiState> = mutableState.asStateFlow()
 
+    /** Keeps typed dates meaning the same calendar day after the format region changes. */
+    fun onRegionChanged(previousRegion: String) {
+        fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
+        val current = mutableState.value
+        mutableState.value = current.copy(
+            filter = current.filter.copy(
+                startDate = current.filter.startDate?.reformat(),
+                endDate = current.filter.endDate?.reformat(),
+            ),
+            editDraft = current.editDraft?.let { it.copy(date = it.date.reformat()) },
+            transferDraft = current.transferDraft?.let { it.copy(date = it.date.reformat()) },
+        )
+    }
+
     fun refresh(filter: OperationFilter = mutableState.value.filter) {
         refresh(filter = filter, notice = null)
     }
