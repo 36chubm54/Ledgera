@@ -37,7 +37,7 @@ enum class ShortcutScope { GLOBAL, TAB, DIALOG }
 enum class ShortcutInputKind { NONE, TEXT, DATE }
 
 enum class ShortcutId {
-    HELP, REFRESH_ALL, SWITCH_TAB, CYCLE_THEME,
+    HELP, REFRESH_ALL, SWITCH_TAB, CYCLE_THEME, CYCLE_LANGUAGE,
     OPERATION_INCOME, OPERATION_EXPENSE, OPERATION_TRANSFER, OPERATION_FIRST, OPERATION_LAST,
     OPERATION_DELETE, OPERATION_DELETE_ALL, OPERATION_EDIT,
     REPORT_GENERATE, REPORT_EXPORT_CSV, REPORT_EXPORT_XLSX, REPORT_EXPORT_PDF,
@@ -256,10 +256,16 @@ class ShortcutRegistry(
                 resolve(stroke, ShortcutContext(DesktopSection.Distribution, modalOpen = true)) == null
         }
         add(ShortcutCheckResult("distribution-navigation-guard", distributionNavigationGuard, "Distribution arrows work only outside inputs and modals"))
-        val reservedLanguageChord = bindings.none {
-            it.stroke == ShortcutStroke(ShortcutKey.L, ctrl = true, shift = true)
-        }
-        add(ShortcutCheckResult("reserved-language-chord", reservedLanguageChord, "Ctrl+Shift+L is inactive"))
+        val languageChord = ShortcutStroke(ShortcutKey.L, ctrl = true, shift = true)
+        val languageChordEverywhere = DesktopSection.entries.all { section ->
+            ShortcutInputKind.entries.all { inputKind ->
+                resolve(languageChord, ShortcutContext(section, inputKind = inputKind))?.id == ShortcutId.CYCLE_LANGUAGE
+            }
+        } && resolve(
+            languageChord,
+            ShortcutContext(DesktopSection.Operations, modalOpen = true, activeScope = ShortcutScope.DIALOG),
+        ) == null
+        add(ShortcutCheckResult("language-chord", languageChordEverywhere, "Ctrl+Shift+L cycles the language outside dialogs"))
     }
 }
 
@@ -408,6 +414,7 @@ private fun defaultShortcutBindings(): List<ShortcutBinding> = buildList {
     add(ShortcutBinding(ShortcutId.HELP, "Show keyboard shortcuts", ShortcutStroke(ShortcutKey.QUESTION, shift = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
     add(ShortcutBinding(ShortcutId.REFRESH_ALL, "Refresh all data", ShortcutStroke(ShortcutKey.F5), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
     add(ShortcutBinding(ShortcutId.CYCLE_THEME, "Cycle theme mode", ShortcutStroke(ShortcutKey.D, ctrl = true, shift = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
+    add(ShortcutBinding(ShortcutId.CYCLE_LANGUAGE, "Cycle interface language", ShortcutStroke(ShortcutKey.L, ctrl = true, shift = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
     listOf(
         ShortcutKey.DIGIT1 to DesktopSection.Operations,
         ShortcutKey.DIGIT2 to DesktopSection.Reports,

@@ -50,7 +50,8 @@ Policy matrix:
 - `Ctrl+R` / `Ctrl+T`: Analytics, in text and date fields, but not in modals.
 - `Ctrl+P` / `Ctrl+W`, `Ctrl+Shift+C/X/P`, `Delete`, `Enter`, `Ctrl+Enter`, `Home`, `End`, `F2`: only with no input focused and no modal open.
 - `Up` / `Down` / `Left` / `Right`: Budget and Distribution list navigation when no input is focused.
-- `F1`, `?`, `F5`, `Ctrl+Shift+D`, and `Alt+1..9`: available in text and date fields.
+- `F1`, `?`, `F5`, `Ctrl+Shift+D`, `Ctrl+Shift+L`, and `Alt+1..9`: available in text and date fields.
+- `Ctrl+Shift+L` cycles the interface language (`AppLanguage.next()`: ru → en → kk → ru) through the same `onLanguageChange` callback as the Settings selector, so the choice is applied and persisted identically. On a Cyrillic layout `Ctrl+Shift+Д` resolves to it.
 - Any command that does not opt in with `allowInModal` is blocked while a dialog is open.
 
 ## Dispatcher and commands

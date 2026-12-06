@@ -160,6 +160,7 @@ Current capital based on wallets and tracked assets	Әмияндар мен ба
 Current mandatory templates will be replaced. Generated operation rows are kept.	Ағымдағы міндетті үлгілер ауыстырылады. Жасалған операция жолдары сақталады.
 Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Ағымдағы жеке операциялар мен аударымдар ауыстырылады. Тексерілген қарызға байланысқан жолдар бастапқы операцияларды алмастырады; қолдау көрсетілмейтін байланыстар сақталады.
 Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Ағымдағы әмияндар, операциялар, қарыздар, міндетті үлгілер, тегтер, бюджеттер және үлестіру деректері ауыстырылады.
+Cycle interface language	Интерфейс тілін ауыстыру
 Cycle theme mode	Тақырыпты ауыстыру
 daily	Күн сайын
 Daily cashflow	Күндік ақша ағыны

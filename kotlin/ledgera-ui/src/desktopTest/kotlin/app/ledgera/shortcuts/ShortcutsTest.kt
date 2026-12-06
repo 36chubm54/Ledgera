@@ -1,5 +1,6 @@
 package app.ledgera.shortcuts
 
+import app.ledgera.localization.AppLanguage
 import app.ledgera.shell.DesktopSection
 import java.awt.event.KeyEvent as AwtKeyEvent
 import kotlin.test.Test
@@ -75,7 +76,33 @@ class ShortcutsTest {
         assertNull(registry.resolve(ShortcutStroke(ShortcutKey.F2), context))
         assertNotNull(registry.resolve(ShortcutStroke(ShortcutKey.F1), context))
         assertNotNull(registry.resolve(ShortcutStroke(ShortcutKey.QUESTION, shift = true), context))
-        assertFalse(registry.helpRows().any { it.stroke == ShortcutStroke(ShortcutKey.L, ctrl = true, shift = true) })
+    }
+
+    @Test
+    fun `language chord is global in every input but blocked in dialogs`() {
+        val stroke = ShortcutStroke(ShortcutKey.L, ctrl = true, shift = true)
+        DesktopSection.entries.forEach { section ->
+            ShortcutInputKind.entries.forEach { inputKind ->
+                assertEquals(
+                    ShortcutId.CYCLE_LANGUAGE,
+                    registry.resolve(stroke, ShortcutContext(section, inputKind = inputKind))?.id,
+                )
+            }
+        }
+        assertNull(
+            registry.resolve(
+                stroke,
+                ShortcutContext(DesktopSection.Operations, modalOpen = true, activeScope = ShortcutScope.DIALOG),
+            ),
+        )
+        assertTrue(registry.activeHelpRows(helpShortcutContext(DesktopSection.Budget)).any { it.id == ShortcutId.CYCLE_LANGUAGE })
+    }
+
+    @Test
+    fun `language shortcut cycles through every interface language`() {
+        assertEquals(AppLanguage.ENGLISH, AppLanguage.RUSSIAN.next())
+        assertEquals(AppLanguage.KAZAKH, AppLanguage.ENGLISH.next())
+        assertEquals(AppLanguage.RUSSIAN, AppLanguage.KAZAKH.next())
     }
 
     @Test
@@ -147,6 +174,7 @@ class ShortcutsTest {
         assertEquals(ShortcutKey.E, characterShortcutKey('У'))
         assertEquals(ShortcutKey.G, characterShortcutKey('п'))
         assertEquals(ShortcutKey.P, characterShortcutKey('З'))
+        assertEquals(ShortcutKey.L, characterShortcutKey('Д'))
         assertEquals(ShortcutKey.QUESTION, characterShortcutKey('?'))
         assertNull(characterShortcutKey('ф'))
     }

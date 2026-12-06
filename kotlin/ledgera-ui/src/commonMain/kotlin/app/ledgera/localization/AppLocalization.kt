@@ -20,6 +20,9 @@ enum class AppLanguage(val code: String, val nativeName: String) {
     ENGLISH("en", "English"),
     KAZAKH("kk", "Қазақша");
 
+    /** The language the global language shortcut switches to; wraps around after the last entry. */
+    fun next(): AppLanguage = entries[(ordinal + 1) % entries.size]
+
     companion object {
         fun fromCode(code: String?): AppLanguage = entries.firstOrNull {
             it.code.equals(code?.substringBefore('-'), ignoreCase = true)

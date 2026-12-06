@@ -145,7 +145,8 @@ fun AppShell(
     shortcutRuntime: ShortcutRuntime? = null,
 ) {
     val state by viewModel.state.collectAsState()
-    val reportLanguage = LocalAppLocalization.current.language.code
+    val currentLanguage = LocalAppLocalization.current.language
+    val reportLanguage = currentLanguage.code
     val reportRegion = LocalAppLocalization.current.region
     val shortcutDispatcher = remember { ShortcutDispatcher() }
     val registry = shortcutDispatcher.registry
@@ -265,6 +266,10 @@ fun AppShell(
                     val modes = ThemeMode.entries
                     val next = modes[(modes.indexOf(themeMode) + 1) % modes.size]
                     onThemeModeChange(next)
+                    true
+                }
+                ShortcutId.CYCLE_LANGUAGE -> {
+                    onLanguageChange(currentLanguage.next())
                     true
                 }
                 ShortcutId.SWITCH_TAB -> {

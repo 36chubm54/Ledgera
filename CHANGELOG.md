@@ -11,6 +11,7 @@ This project adheres to Semantic Versioning.
 
 ### Added
 
+- Added the global `Ctrl+Shift+L` shortcut in the Kotlin Desktop UI that cycles the interface language (Русский → English → Қазақша) and persists the choice like the Settings language selector; it works in text and date fields and is blocked while a dialog is open.
 - Added a Rust-owned landscape A4 PDF statement with an Overview, dedicated Operations and Transfers sections, fixed/current mode labeling, Unicode-safe money formatting, repeated headers, and selectable report metadata.
 - Added the first beta.1 Kotlin Desktop shell with navigation entries for the 9 roadmap sections: Operations, Reports, Analytics, Dashboard, Budget, Debts, Distribution, Mandatory, and Settings.
 - Added shared Kotlin shell state for section selection and Rust engine status/error reporting while preserving the existing Operations workflow.

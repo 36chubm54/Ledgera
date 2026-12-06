@@ -210,7 +210,7 @@ class LocalizationCoverageTest {
             "Ctrl+I/Ctrl+E remain available", "help lists global and active-tab commands only",
             "destructive and printable shortcuts blocked; navigation and operation creation allowed",
             "Ctrl+G works with any focused input", "Ctrl+R/Ctrl+T work in text and date fields",
-            "Distribution arrows work only outside inputs and modals", "Ctrl+Shift+L is inactive",
+            "Distribution arrows work only outside inputs and modals", "Ctrl+Shift+L cycles the language outside dialogs",
             "Native Rust library not found in resources: {x}", "Unsupported provider credential: {x}",
             "# Ledgera hotkey trace started {x}", "key={x}", "stroke={x}", "section={x}", "modal={x}",
             "scope={x}", "input={x}", "binding={x}", "handled={x}", "handledBy={x}", "failure={x}",
