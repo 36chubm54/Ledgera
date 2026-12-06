@@ -33,6 +33,8 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Changed Kotlin amount input to one region-independent standard (ADR 0008): a comma is always the decimal separator, only spaces and apostrophes group digits, and mixed separators such as `1,234.5` are rejected instead of guessed per region.
+- Tags now keep `Ё/ё` and the Kazakh letters `Ә Ғ Қ Ң Ө Ұ Ү Һ І` in Rust storage, Kotlin, and Python alike (ADR 0008).
 - Completed the package-local decomposition wave across `app`, `gui`, `services`, `infrastructure`, and `utils` so internal code now imports direct package paths instead of flat compatibility facades.
 - Removed legacy `app/*` compatibility shims and `gui/tabs/*_tab.py` wrappers in favor of direct package entrypoints and `core/` + `support/` ownership.
 - Reorganized analytics, planning, import, shell, settings, report, operations, backup, export, spreadsheet, finance, and records helpers into clearer package clusters with narrower ownership boundaries.
@@ -47,9 +49,12 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Fixed transfer validation assuming `KZT` when the base currency is not loaded yet.
 - Fixed the Kotlin `?` help shortcut firing while typing in text and date fields; `F1` still opens help everywhere.
 - Fixed keyboard-shortcut recovery forgetting the focused field and open autocomplete, which could let idle-only keys such as `Delete` or `Enter` act on the screen or dialog after a failed shortcut.
 - Fixed Distribution arrow navigation over an empty tree raising a "Keyboard shortcut recovered" toast.
+- Fixed Kotlin decimal parsing (Distribution percentages) accepting JVM-only syntax such as `1e2`, `5f` or `5d`.
+- Fixed Budget date validation rejecting dates with surrounding spaces that the save path already accepted.
 - Fixed date filters and open drafts silently changing meaning after switching the format region in Kotlin Desktop (for example GB `06/12/2026` re-read as 12 June under US); kept dates are now re-rendered in the new region's format.
 - Fixed comma-grouped amounts such as `1,000` being stored as `1.00` in period-decimal regions; a lone comma stays a decimal comma in comma-decimal regions.
 - Fixed manual currency rates rejecting the region's decimal comma while rates were displayed with it; the engine still receives canonical `495.5`.

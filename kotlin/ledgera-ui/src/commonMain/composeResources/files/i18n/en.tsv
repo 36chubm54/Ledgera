@@ -70,6 +70,7 @@ Balance	Balance
 Bank	Bank
 Base amount	Base amount
 Base currency	Base currency
+Base currency is not loaded yet	Base currency is not loaded yet
 Base currency: {currency}. Provider stays inactive until Test succeeds.	Base currency: {currency}. Provider stays inactive until Test succeeds.
 Beta.1	Beta.1
 Beta.1 surface pending Rust UniFFI capability wiring.	Beta.1 surface pending Rust UniFFI capability wiring.

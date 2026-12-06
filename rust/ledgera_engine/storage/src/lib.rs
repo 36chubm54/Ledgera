@@ -7382,13 +7382,22 @@ fn normalize_tag_names(values: &[String]) -> Vec<String> {
     normalized
 }
 
+/// Ё and the Kazakh letters outside `А..=я`. Keep in sync with the Kotlin `TagValidation`
+/// and Python `utils/records/tags.py` tag contracts.
+const EXTRA_CYRILLIC_TAG_LETTERS: &str = "ЁёӘәҒғҚқҢңӨөҰұҮүҺһІі";
+
+fn is_tag_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric()
+        || ('А'..='Я').contains(&ch)
+        || ('а'..='я').contains(&ch)
+        || EXTRA_CYRILLIC_TAG_LETTERS.contains(ch)
+}
+
 pub(crate) fn normalize_tag_name(value: &str) -> String {
     let stripped = value.trim().replace('#', "");
     let cleaned: String = stripped
         .chars()
-        .filter(|ch| {
-            ch.is_ascii_alphanumeric() || ('А'..='Я').contains(ch) || ('а'..='я').contains(ch)
-        })
+        .filter(|ch| is_tag_char(*ch))
         .flat_map(char::to_lowercase)
         .collect();
     if cleaned.is_empty() || cleaned.chars().all(|ch| ch.is_ascii_digit()) {
@@ -7404,9 +7413,7 @@ fn numeric_only_tag_names(values: &[String]) -> Vec<String> {
         let stripped = value.trim().replace('#', "");
         let cleaned: String = stripped
             .chars()
-            .filter(|ch| {
-                ch.is_ascii_alphanumeric() || ('А'..='Я').contains(ch) || ('а'..='я').contains(ch)
-            })
+            .filter(|ch| is_tag_char(*ch))
             .collect();
         if !cleaned.is_empty()
             && cleaned.chars().all(|ch| ch.is_ascii_digit())
@@ -7421,6 +7428,15 @@ fn numeric_only_tag_names(values: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tag_names_keep_kazakh_letters_and_yo() {
+        assert_eq!(normalize_tag_name("#Қаржы"), "қаржы");
+        assert_eq!(normalize_tag_name("ӘжеҒҢӨҰҮҺІ"), "әжеғңөұүһі");
+        assert_eq!(normalize_tag_name("Ёлка"), "ёлка");
+        assert_eq!(normalize_tag_name("12-34"), "");
+        assert!(numeric_only_tag_names(&["#қ1".to_string()]).is_empty());
+    }
     use rusqlite::Connection;
     use std::fs;
     use std::io::Read;

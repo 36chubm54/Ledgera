@@ -70,6 +70,7 @@ Balance	Баланс
 Bank	Банк
 Base amount	Базовая сумма
 Base currency	Базовая валюта
+Base currency is not loaded yet	Базовая валюта ещё не загружена
 Base currency: {currency}. Provider stays inactive until Test succeeds.	Базовая валюта: {currency}. Источник останется неактивным, пока проверка не пройдёт.
 Beta.1	Бета 1
 Beta.1 surface pending Rust UniFFI capability wiring.	Поверхность Beta.1 ожидает подключения возможностей Rust UniFFI.

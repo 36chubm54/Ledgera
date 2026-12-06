@@ -19,8 +19,6 @@ internal object SettingsValidation {
         val balance = initialBalance.ifBlank { "0" }
         val currencyError = CurrencyValidation.validateSupportedCurrency(currency)
         val balanceError = MoneyValidation.validateNonNegativeAmount(balance)
-        val normalizedBase = baseCurrency.trim().uppercase().ifEmpty { "KZT" }
-        val normalizedCurrency = currency.trim().uppercase()
         val nameError = validateWalletName(name)
         return when {
             nameError != null -> nameError

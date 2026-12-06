@@ -48,7 +48,7 @@ object DateValidation {
     }
 
     fun parseYmd(value: String): LedgerDate? {
-        if (!Regex("\\d{4}-\\d{2}-\\d{2}").matches(value)) {
+        if (!YMD.matches(value)) {
             return null
         }
         val year = value.substring(0, 4).toInt()
@@ -69,19 +69,19 @@ object DateValidation {
     fun parseDmyStrict(value: String, region: String = RegionFormatRuntime.regionCode): LedgerDate? {
         val (year, month, day) = when (RegionFormatRuntime.datePattern(region)) {
             "MM/dd/yyyy" -> {
-                if (!Regex("\\d{2}/\\d{2}/\\d{4}").matches(value)) return null
+                if (!SLASHED.matches(value)) return null
                 Triple(value.substring(6, 10).toInt(), value.substring(0, 2).toInt(), value.substring(3, 5).toInt())
             }
             "dd/MM/yyyy" -> {
-                if (!Regex("\\d{2}/\\d{2}/\\d{4}").matches(value)) return null
+                if (!SLASHED.matches(value)) return null
                 Triple(value.substring(6, 10).toInt(), value.substring(3, 5).toInt(), value.substring(0, 2).toInt())
             }
             "yyyy-MM-dd" -> {
-                if (!Regex("\\d{4}-\\d{2}-\\d{2}").matches(value)) return null
+                if (!YMD.matches(value)) return null
                 Triple(value.substring(0, 4).toInt(), value.substring(5, 7).toInt(), value.substring(8, 10).toInt())
             }
             else -> {
-                if (!Regex("\\d{2}\\.\\d{2}\\.\\d{4}").matches(value)) return null
+                if (!DOTTED.matches(value)) return null
                 Triple(value.substring(6, 10).toInt(), value.substring(3, 5).toInt(), value.substring(0, 2).toInt())
             }
         }
@@ -117,7 +117,7 @@ object DateValidation {
         formatYmdToDmy(value.trim()).ifBlank { value }
 
     fun formatYearMonthForDisplay(value: String): String {
-        val match = Regex("^(\\d{4})-(\\d{2})$").matchEntire(value.trim()) ?: return value
+        val match = YEAR_MONTH.matchEntire(value.trim()) ?: return value
         val year = match.groupValues[1]
         val month = match.groupValues[2]
         return if (RegionFormatRuntime.datePattern() == "MM/dd/yyyy") "$month/$year" else "$year-$month"
@@ -200,6 +200,12 @@ object DateValidation {
         }
         return result
     }
+
+    // Compiled once: these run on every keystroke in date fields.
+    private val YMD = Regex("\\d{4}-\\d{2}-\\d{2}")
+    private val SLASHED = Regex("\\d{2}/\\d{2}/\\d{4}")
+    private val DOTTED = Regex("\\d{2}\\.\\d{2}\\.\\d{4}")
+    private val YEAR_MONTH = Regex("(\\d{4})-(\\d{2})")
 
     private const val MillisPerDay = 86_400_000L
     private const val DaysToUnixEpoch = 719_468L

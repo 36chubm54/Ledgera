@@ -1,7 +1,5 @@
 package app.ledgera.validation
 
-import app.ledgera.localization.RegionFormatRuntime
-
 object MoneyValidation {
     fun validatePositiveAmount(value: String): String? =
         if (isPositiveMoneyAmount(value)) null else "Amount must be a positive number"
@@ -26,32 +24,32 @@ object MoneyValidation {
         return roundedCents(normalized.removePrefix("+")) != null
     }
 
-    private fun isUnsignedMoneyText(value: String): Boolean =
-        Regex("\\+?(\\d+(\\.\\d*)?|\\.\\d+)").matches(value)
+    private fun isUnsignedMoneyText(value: String): Boolean = UNSIGNED_DECIMAL.matches(value)
+
+    /** Plain unsigned decimal: no exponent, no `f`/`d` suffix, no hex — only what users type. */
+    internal val UNSIGNED_DECIMAL = Regex("\\+?(\\d+(\\.\\d*)?|\\.\\d+)")
+    private val SIGNED_DECIMAL = Regex("[+-]?(\\d+(\\.\\d*)?|\\.\\d+)")
 
     /**
-     * Accept the decimal separator users get from the selected region, but keep Rust input canonical.
-     * A lone comma is a decimal comma, except in period-decimal regions where `1,000` or
-     * `1,234,567` is thousands grouping: reading it as 1.000 would silently store 1.00.
+     * The single amount-input standard, the same in every region (ADR 0008): spaces and apostrophes
+     * are grouping noise, and a comma is always a decimal separator rewritten to the engine's `.`.
+     * Nothing else groups thousands, so `1,000` is 1.00 and `1,234.5` becomes `1.234.5`, which the
+     * validators reject. A region-dependent guess would store a 1000x different amount silently.
      */
-    fun normalizeDecimalText(value: String, region: String = RegionFormatRuntime.regionCode): String {
-        val compact = value.trim().filterNot { it == ' ' || it == '\u00A0' || it == '\u202F' || it == '\'' }
-        val comma = compact.lastIndexOf(',')
-        val period = compact.lastIndexOf('.')
-        return when {
-            comma >= 0 && period >= 0 && comma > period -> compact.replace(".", "").replace(',', '.')
-            comma >= 0 && period >= 0 -> compact.replace(",", "")
-            comma >= 0 && RegionFormatRuntime.decimalSeparator(region) == '.' &&
-                COMMA_GROUPED_INTEGER.matches(compact) -> compact.replace(",", "")
-            comma >= 0 -> compact.replace(',', '.')
-            else -> compact
-        }
-    }
+    fun normalizeDecimalText(value: String): String =
+        value.trim()
+            .filterNot { it == ' ' || it == '\u00A0' || it == '\u202F' || it == '\'' }
+            .replace(',', '.')
 
-    private val COMMA_GROUPED_INTEGER = Regex("[+-]?\\d{1,3}(,\\d{3})+")
-
+    /**
+     * `toDoubleOrNull` alone follows the JVM grammar and accepts `1e2`, `5f` or `5d`; those are not
+     * numbers a user means in a percentage or amount field, so the text is screened first.
+     */
     fun parseFiniteDecimal(value: String): Double? =
-        normalizeDecimalText(value).toDoubleOrNull()?.takeIf { it.isFinite() }
+        normalizeDecimalText(value)
+            .takeIf(SIGNED_DECIMAL::matches)
+            ?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() }
 
     private fun roundedCents(unsigned: String): Long? {
         val integerPart = unsigned.substringBefore(".")

@@ -13,7 +13,9 @@ object CurrencyValidation {
         value.trim().uppercase()
 
     fun isValidCurrencyCode(value: String): Boolean =
-        Regex("[A-Za-z]{3}").matches(value.trim())
+        CURRENCY_CODE.matches(value.trim())
+
+    private val CURRENCY_CODE = Regex("[A-Za-z]{3}")
 
     fun isSupportedCurrency(value: String, supportedCurrencies: Collection<String>? = null): Boolean =
         validateSupportedCurrency(value, supportedCurrencies) == null

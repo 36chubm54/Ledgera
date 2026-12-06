@@ -70,6 +70,7 @@ Balance	Қалдық
 Bank	Банк
 Base amount	Базалық сома
 Base currency	Базалық валюта
+Base currency is not loaded yet	Негізгі валюта әлі жүктелмеді
 Base currency: {currency}. Provider stays inactive until Test succeeds.	Негізгі валюта: {currency}. Тексеру сәтті өтпейінше провайдер белсенді болмайды.
 Beta.1	Beta.1
 Beta.1 surface pending Rust UniFFI capability wiring.	Beta.1 интерфейсі Rust UniFFI мүмкіндіктерінің қосылуын күтуде.
