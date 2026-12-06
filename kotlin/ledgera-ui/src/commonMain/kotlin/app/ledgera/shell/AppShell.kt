@@ -421,8 +421,15 @@ fun AppShell(
                     shortcutController.request(ShortcutCommand.DistributionDelete)
                     true
                 }
-                ShortcutId.DISTRIBUTION_PREVIOUS -> distributionViewModel.selectPrevious()
-                ShortcutId.DISTRIBUTION_NEXT -> distributionViewModel.selectNext()
+                // An empty tree is a no-op, not a failure: reporting it would raise a recovery toast.
+                ShortcutId.DISTRIBUTION_PREVIOUS -> {
+                    distributionViewModel.selectPrevious()
+                    true
+                }
+                ShortcutId.DISTRIBUTION_NEXT -> {
+                    distributionViewModel.selectNext()
+                    true
+                }
             }
         }
 

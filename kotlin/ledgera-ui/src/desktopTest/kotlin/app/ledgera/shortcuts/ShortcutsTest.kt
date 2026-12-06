@@ -69,13 +69,19 @@ class ShortcutsTest {
     @Test
     fun `text input blocks destructive tab shortcuts but keeps help`() {
         val context = ShortcutContext(DesktopSection.Operations, inputKind = ShortcutInputKind.TEXT)
+        val date = ShortcutContext(DesktopSection.Operations, inputKind = ShortcutInputKind.DATE)
         assertNull(registry.resolve(ShortcutStroke(ShortcutKey.DELETE), context))
         assertNull(registry.resolve(ShortcutStroke(ShortcutKey.ENTER), context))
         assertNull(registry.resolve(ShortcutStroke(ShortcutKey.HOME), context))
         assertNull(registry.resolve(ShortcutStroke(ShortcutKey.END), context))
         assertNull(registry.resolve(ShortcutStroke(ShortcutKey.F2), context))
         assertNotNull(registry.resolve(ShortcutStroke(ShortcutKey.F1), context))
-        assertNotNull(registry.resolve(ShortcutStroke(ShortcutKey.QUESTION, shift = true), context))
+        assertNull(registry.resolve(ShortcutStroke(ShortcutKey.QUESTION, shift = true), context))
+        assertNull(registry.resolve(ShortcutStroke(ShortcutKey.QUESTION, shift = true), date))
+        assertEquals(
+            ShortcutId.HELP,
+            registry.resolve(ShortcutStroke(ShortcutKey.QUESTION, shift = true), ShortcutContext(DesktopSection.Operations))?.id,
+        )
     }
 
     @Test
@@ -492,5 +498,20 @@ class ShortcutsTest {
         assertTrue(controller.shortcutFeedback.value.orEmpty().contains("Keyboard shortcut recovered"))
         controller.clearShortcutFeedback()
         assertNull(controller.shortcutFeedback.value)
+    }
+
+    @Test
+    fun `controller recovery keeps the focused field and open overlay`() {
+        val controller = ShortcutController()
+        val field = Any()
+        val overlay = Any()
+        controller.focusTracker.update(field, ShortcutInputKind.TEXT, focused = true)
+        controller.focusTracker.updateOverlay(overlay, open = true)
+
+        controller.recoverFromFailure("IllegalStateException while handling OPERATION_EDIT")
+
+        assertEquals(ShortcutInputKind.TEXT, controller.focusTracker.inputKind)
+        assertTrue(controller.focusTracker.hasOpenOverlay)
+        assertNull(registry.resolve(ShortcutStroke(ShortcutKey.DELETE), ShortcutContext(DesktopSection.Operations, inputKind = controller.focusTracker.inputKind)))
     }
 }

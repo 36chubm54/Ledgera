@@ -47,6 +47,9 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Fixed the Kotlin `?` help shortcut firing while typing in text and date fields; `F1` still opens help everywhere.
+- Fixed keyboard-shortcut recovery forgetting the focused field and open autocomplete, which could let idle-only keys such as `Delete` or `Enter` act on the screen or dialog after a failed shortcut.
+- Fixed Distribution arrow navigation over an empty tree raising a "Keyboard shortcut recovered" toast.
 - Fixed date filters and open drafts silently changing meaning after switching the format region in Kotlin Desktop (for example GB `06/12/2026` re-read as 12 June under US); kept dates are now re-rendered in the new region's format.
 - Fixed comma-grouped amounts such as `1,000` being stored as `1.00` in period-decimal regions; a lone comma stays a decimal comma in comma-decimal regions.
 - Fixed manual currency rates rejecting the region's decimal comma while rates were displayed with it; the engine still receives canonical `495.5`.
