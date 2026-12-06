@@ -58,6 +58,7 @@ Rust-путь в Python включается env `LEDGERA_ENABLE_RUST_CORE=1`; `
 - Секреты (API key курсов) — только secure storage / env `LEDGERA_EXCHANGE_RATE_API_KEY`, никогда в `currency_config.json`.
 - `build/`, `dist/`, `installer_dist/`, `rust/ledgera_engine/target*`, `.codex-cargo-target/` — артефакты, не трогать и не читать без нужды.
 - Путь проекта содержит кириллицу и пробелы — всегда кавычки; файлы читать/писать в UTF-8.
+- Локально `:ledgera-ui:desktopTest` падает с `ClassNotFoundException` на всех тест-классах: JVM читает Gradle `@argfile` в Cp1251 и портит кириллический путь. Запускай через ASCII-диск: `subst L: "<путь к project>"`, `cd L:\`, `.\gradlew.bat ...`, затем `subst L: /D`. В CI проблемы нет.
 - Python-сборка заморожена: новую функциональность делать в Rust/Kotlin. Но изменения в Rust `ffi` / `core` не должны ломать Python-тесты и сборку в GitHub Actions — проверяй `maturin build` + targeted pytest.
 
 ## Процесс
