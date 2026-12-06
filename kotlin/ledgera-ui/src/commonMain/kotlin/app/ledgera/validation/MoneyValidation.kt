@@ -28,8 +28,17 @@ object MoneyValidation {
         Regex("\\+?(\\d+(\\.\\d*)?|\\.\\d+)").matches(value)
 
     /** Accept the decimal separator users get from the current locale, but keep Rust input canonical. */
-    fun normalizeDecimalText(value: String): String =
-        value.trim().replace(',', '.')
+    fun normalizeDecimalText(value: String): String {
+        val compact = value.trim().filterNot { it == ' ' || it == '\u00A0' || it == '\u202F' || it == '\'' }
+        val comma = compact.lastIndexOf(',')
+        val period = compact.lastIndexOf('.')
+        return when {
+            comma >= 0 && period >= 0 && comma > period -> compact.replace(".", "").replace(',', '.')
+            comma >= 0 && period >= 0 -> compact.replace(",", "")
+            comma >= 0 -> compact.replace(',', '.')
+            else -> compact
+        }
+    }
 
     fun parseFiniteDecimal(value: String): Double? =
         normalizeDecimalText(value).toDoubleOrNull()?.takeIf { it.isFinite() }

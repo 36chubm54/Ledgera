@@ -131,6 +131,55 @@ tasks.named<Test>("desktopTest") {
     include("**/*Test.class")
 }
 
+val localizationDirectory = layout.projectDirectory.dir("src/commonMain/composeResources/files/i18n")
+val localizationFiles = listOf("en.tsv", "ru.tsv", "kk.tsv").map { localizationDirectory.file(it).asFile }
+val verifyLocalizationCatalogs by tasks.registering {
+    group = "verification"
+    description = "Verify that English, Russian, and Kazakh UI catalogs contain the same keys."
+    inputs.files(localizationFiles)
+    doLast {
+        fun readCatalog(file: java.io.File): Map<String, String> {
+            val values = linkedMapOf<String, String>()
+            file.readLines(Charsets.UTF_8).forEachIndexed { index, line ->
+                if (line.isBlank() || line.startsWith("#")) return@forEachIndexed
+                val separator = line.indexOf('\t')
+                if (separator <= 0) {
+                    throw GradleException("${file.name}:${index + 1}: expected source and translation separated by a tab")
+                }
+                val key = line.substring(0, separator)
+                if (values.putIfAbsent(key, line.substring(separator + 1)) != null) {
+                    throw GradleException("${file.name}:${index + 1}: duplicate localization key '$key'")
+                }
+            }
+            return values
+        }
+
+        val english = readCatalog(localizationFiles[0])
+        val russian = readCatalog(localizationFiles[1])
+        val kazakh = readCatalog(localizationFiles[2])
+        val missingRussian = english.keys - russian.keys
+        val unknownRussian = russian.keys - english.keys
+        val missingKazakh = english.keys - kazakh.keys
+        val unknownKazakh = kazakh.keys - english.keys
+        if (missingRussian.isNotEmpty() || unknownRussian.isNotEmpty() ||
+            missingKazakh.isNotEmpty() || unknownKazakh.isNotEmpty()
+        ) {
+            throw GradleException(
+                "Localization catalogs differ: missing RU=${missingRussian.size}, unknown RU=${unknownRussian.size}, " +
+                    "missing KK=${missingKazakh.size}, unknown KK=${unknownKazakh.size}",
+            )
+        }
+    }
+}
+
+tasks.named("check") {
+    dependsOn(verifyLocalizationCatalogs)
+}
+
+tasks.matching { it.name in setOf("desktopJar", "packageMsi", "packageDeb", "packageDmg") }.configureEach {
+    dependsOn(verifyLocalizationCatalogs)
+}
+
 tasks.register<JavaExec>("traceHotkeys") {
     group = "verification"
     description = "Validate the shortcut registry and write a hotkey trace report."

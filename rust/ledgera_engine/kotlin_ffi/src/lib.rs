@@ -520,6 +520,8 @@ pub struct ReportFiltersDto {
     pub tag_mode: String,
     pub totals_mode: String,
     pub group_by_category: bool,
+    pub language: String,
+    pub region: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1061,6 +1063,8 @@ impl LedgeraEngine {
                 tag_mode: filters.tag_mode,
                 totals_mode: filters.totals_mode,
                 group_by_category: filters.group_by_category,
+                language: filters.language,
+                region: filters.region,
             },
         )
         .map(report_to_dto)
@@ -2702,6 +2706,8 @@ fn report_to_dto(result: ReportResult) -> ReportResultDto {
             tag_mode: result.filters.tag_mode.clone(),
             totals_mode: result.filters.totals_mode.clone(),
             group_by_category: result.filters.group_by_category,
+            language: result.filters.language.clone(),
+            region: result.filters.region.clone(),
         },
         summary: ReportSummaryDto {
             net_worth_fixed: result.summary.net_worth_fixed,
@@ -2859,6 +2865,8 @@ fn report_filters_from_dto(filters: ReportFiltersDto) -> ReportFilters {
         tag_mode: filters.tag_mode,
         totals_mode: filters.totals_mode,
         group_by_category: filters.group_by_category,
+        language: filters.language,
+        region: filters.region,
     }
 }
 

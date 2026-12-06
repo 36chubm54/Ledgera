@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import app.ledgera.localization.LText
 import kotlinx.coroutines.delay
 
 @Composable
@@ -75,7 +76,7 @@ private fun ToastNotification(message: String, modifier: Modifier = Modifier) {
         tonalElevation = 6.dp,
         shadowElevation = 6.dp,
     ) {
-        Text(
+        LText(
             text = message,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
             style = MaterialTheme.typography.bodyMedium,

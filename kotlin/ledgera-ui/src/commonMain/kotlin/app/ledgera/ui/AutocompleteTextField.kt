@@ -1,5 +1,7 @@
 package app.ledgera.ui
 
+import app.ledgera.localization.LText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -111,7 +113,7 @@ fun AutocompleteTextField(
                 onValueChange(it.lineSafe())
                 expanded = true
             },
-            label = { Text(label) },
+            label = { LText(label) },
             singleLine = true,
             enabled = enabled,
         )
@@ -197,7 +199,7 @@ fun TagAutocompleteField(
                 onValueChange(it.lineSafe())
                 expanded = true
             },
-            label = { Text("Tags, comma-separated") },
+            label = { LText("Tags, comma-separated") },
             singleLine = true,
             trailingIcon = { Box(Modifier.size(40.dp)) },
         )
@@ -264,7 +266,7 @@ private fun TagColorPickerDialog(
     DialogShortcutMarker()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Tag color") },
+        title = { LText("Tag color") },
         text = {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
@@ -294,13 +296,13 @@ private fun TagColorPickerDialog(
                         contentAlignment = androidx.compose.ui.Alignment.Center,
                     ) {
                         if (color.isEmpty()) {
-                            Text("×", style = MaterialTheme.typography.headlineMedium)
+                            LText("×", style = MaterialTheme.typography.headlineMedium)
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDismiss) { LText("Cancel") } },
     )
 }
 

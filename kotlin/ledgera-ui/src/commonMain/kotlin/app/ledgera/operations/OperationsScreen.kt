@@ -1,5 +1,11 @@
 package app.ledgera.operations
 
+import app.ledgera.localization.regionNumber
+
+import app.ledgera.localization.LText
+import app.ledgera.localization.LErrorText
+import app.ledgera.localization.LocalAppLocalization
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -60,7 +66,6 @@ import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.TagAutocompleteField
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.toComposeTagColor
-import app.ledgera.validation.currentLedgerDate
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.shortcuts.LocalShortcutController
@@ -153,7 +158,7 @@ fun OperationsScreen(
         modifier = modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Operations", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        LText("Operations", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         OperationFilters(
             filter = state.filter,
             wallets = state.wallets,
@@ -201,7 +206,7 @@ fun OperationsScreen(
                     if (state.loading) {
                         CircularProgressIndicator()
                     } else {
-                        Text("No operations for the selected filter.")
+                        LText("No operations for the selected filter.")
                     }
                 } else {
                     val journalItems = operationJournalItems(
@@ -405,8 +410,8 @@ private fun AddOperationLauncher(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Operations", style = MaterialTheme.typography.titleMedium)
-            Text("$walletCount active wallet${if (walletCount == 1) "" else "s"} available.")
+            LText("Operations", style = MaterialTheme.typography.titleMedium)
+            LText("Available wallets: $walletCount")
             if (wallets.isNotEmpty()) {
                 Column(
                     modifier = Modifier
@@ -421,7 +426,7 @@ private fun AddOperationLauncher(
                                 WalletBadge(wallet, 28.dp)
                                 Text(wallet.name)
                             }
-                            Text("${wallet.balance} ${wallet.balanceCurrency}")
+                            Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}")
                         }
                     }
                 }
@@ -430,34 +435,34 @@ private fun AddOperationLauncher(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onAddOperation, enabled = walletCount > 0) {
-                    Text("Add operation")
+                    LText("Add operation")
                 }
                 Button(onClick = onAddTransfer, enabled = walletCount >= 2) {
-                    Text("Add transfer")
+                    LText("Add transfer")
                 }
             }
-            Text("Journal actions", style = MaterialTheme.typography.titleSmall)
+            LText("Journal actions", style = MaterialTheme.typography.titleSmall)
             if (selectiveDeleteMode) {
-                Text("$selectedCount selected")
+                LText("$selectedCount selected")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = onDeleteSelected,
                         enabled = selectedCount > 0,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("Delete selected")
+                        LText("Delete selected")
                     }
                     TextButton(onClick = onCancelSelectiveDelete, modifier = Modifier.weight(1f)) {
-                        Text("Cancel")
+                        LText("Cancel")
                     }
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onImport, modifier = Modifier.weight(1f)) {
-                        Text("Import")
+                        LText("Import")
                     }
                     TextButton(onClick = onExport, modifier = Modifier.weight(1f)) {
-                        Text("Export")
+                        LText("Export")
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -466,14 +471,14 @@ private fun AddOperationLauncher(
                         enabled = hasBulkDeleteCandidates,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("Delete all")
+                        LText("Delete all")
                     }
                     TextButton(
                         onClick = onSelectiveDelete,
                         enabled = hasBulkDeleteCandidates,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("Selective delete")
+                        LText("Selective delete")
                     }
                 }
             }
@@ -493,17 +498,17 @@ private fun OperationFilters(
             FilterChip(
                 selected = filter.recordType == null,
                 onClick = { onFilterChanged(filter.copy(recordType = null)) },
-                label = { Text("All") },
+                label = { LText("All") },
             )
             FilterChip(
                 selected = filter.recordType == "income",
                 onClick = { onFilterChanged(filter.copy(recordType = "income")) },
-                label = { Text("Income") },
+                label = { LText("Income") },
             )
             FilterChip(
                 selected = filter.recordType == "expense",
                 onClick = { onFilterChanged(filter.copy(recordType = "expense")) },
-                label = { Text("Expense") },
+                label = { LText("Expense") },
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -531,7 +536,7 @@ private fun OperationFilters(
             FilterChip(
                 selected = filter.walletId == null,
                 onClick = { onFilterChanged(filter.copy(walletId = null)) },
-                label = { Text("All wallets") },
+                label = { LText("All wallets") },
             )
             wallets.forEach { wallet ->
                 FilterChip(
@@ -547,7 +552,7 @@ private fun OperationFilters(
             }
         }
         if (categories.isNotEmpty()) {
-            Text("Categories: ${categories.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
+            LText("Categories: ${categories.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -606,7 +611,7 @@ private fun CreateTransferDialog(
         fromWalletId == toWalletId -> "Select different source and target wallets"
         DateValidation.validateDmyNotFuture(date) != null -> DateValidation.validateDmyNotFuture(date)
         MoneyValidation.validatePositiveAmount(amount) != null -> "Transfer amount must be positive"
-        normalizedCurrency !in amountCurrencies -> "Amount currency must match one of the selected wallets"
+        normalizedCurrency !in amountCurrencies -> "Amount currency must match the source or target wallet"
         commissionError != null -> "Commission must be zero or a positive number"
         !commissionCurrencyMatchesSource -> "Commission currency must match the source wallet"
         quote == null -> "Calculating transfer"
@@ -654,7 +659,7 @@ private fun CreateTransferDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Add transfer") },
+        title = { LText("Add transfer") },
         text = {
             Column(
                 modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
@@ -663,12 +668,12 @@ private fun CreateTransferDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (wallets.size < 2) {
-                    Text(
+                    LErrorText(
                         "At least two active wallets are required to create a transfer.",
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else {
-                    Text("From wallet", style = MaterialTheme.typography.labelLarge)
+                    LText("From wallet", style = MaterialTheme.typography.labelLarge)
                     WalletChips(wallets, fromWalletId) { wallet ->
                         fromWalletId = wallet.id
                         currency = wallet.currency
@@ -677,7 +682,7 @@ private fun CreateTransferDialog(
                             toWalletId = wallets.firstOrNull { it.id != wallet.id }?.id ?: 0L
                         }
                     }
-                    Text("To wallet", style = MaterialTheme.typography.labelLarge)
+                    LText("To wallet", style = MaterialTheme.typography.labelLarge)
                     WalletChips(wallets, toWalletId) { wallet ->
                         toWalletId = wallet.id
                         if (wallet.currency == sourceWallet?.currency) currency = wallet.currency
@@ -696,11 +701,11 @@ private fun CreateTransferDialog(
                     modifier = dialogFieldModifier(),
                     value = amount,
                     onValueChange = { amount = it },
-                    label = { Text("Amount") },
+                    label = { LText("Amount") },
                     singleLine = true,
                 )
                 if (crossCurrency) {
-                    Text("Amount currency", style = MaterialTheme.typography.labelLarge)
+                    LText("Amount currency", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         amountCurrencies.forEach { candidate ->
                             FilterChip(
@@ -711,14 +716,14 @@ private fun CreateTransferDialog(
                         }
                     }
                     quote?.let {
-                        Text("Will debit ${it.sourceAmount} ${it.sourceCurrency} and credit ${it.targetAmount} ${it.targetCurrency} (rate ${it.conversionRate})")
+                        LText("Will debit ${it.sourceAmount} ${it.sourceCurrency} and credit ${it.targetAmount} ${it.targetCurrency} (rate ${it.conversionRate})")
                     }
                 } else {
                     OutlinedTextField(
                         modifier = dialogFieldModifier(),
                         value = currency,
                         onValueChange = {},
-                        label = { Text("Currency") },
+                        label = { LText("Currency") },
                         enabled = false,
                         readOnly = true,
                         singleLine = true,
@@ -728,14 +733,14 @@ private fun CreateTransferDialog(
                     modifier = dialogFieldModifier(),
                     value = commissionAmount,
                     onValueChange = { commissionAmount = it },
-                    label = { Text("Commission") },
+                    label = { LText("Commission") },
                     singleLine = true,
                 )
                 OutlinedTextField(
                     modifier = dialogFieldModifier(),
                     value = commissionCurrency,
                     onValueChange = {},
-                    label = { Text("Commission currency") },
+                    label = { LText("Commission currency") },
                     enabled = false,
                     readOnly = true,
                     singleLine = true,
@@ -750,7 +755,7 @@ private fun CreateTransferDialog(
                     showSuggestionsOnBlank = false,
                 )
                 (engineError ?: validationError)?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error)
+                    LErrorText(it, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
@@ -759,11 +764,11 @@ private fun CreateTransferDialog(
                 onClick = ::submitTransfer,
                 enabled = validationError == null && !submitting,
             ) {
-                Text(if (submitting) "Creating..." else "Create")
+                LText(if (submitting) "Creating..." else "Create")
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
 }
@@ -860,7 +865,7 @@ private fun CreateOperationDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Add operation") },
+        title = { LText("Add operation") },
         text = {
             CreateOperationForm(
                 wallets = wallets,
@@ -908,19 +913,16 @@ private fun CreateOperationDialog(
                 onClick = ::submitOperation,
                 enabled = validationError == null && !submitting,
             ) {
-                Text(if (submitting) "Adding..." else "Add")
+                LText(if (submitting) "Adding..." else "Add")
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
 }
 
-private fun todayText(): String {
-    val today = currentLedgerDate()
-    return "${today.day.toString().padStart(2, '0')}.${today.month.toString().padStart(2, '0')}.${today.year.toString().padStart(4, '0')}"
-}
+private fun todayText(): String = DateValidation.todayForDisplay()
 
 @Composable
 private fun CreateOperationForm(
@@ -960,16 +962,16 @@ private fun CreateOperationForm(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (wallets.isEmpty()) {
-            Text(
+            LErrorText(
                 "No active wallets found in the selected database. Create or copy a ledger DB with at least one wallet.",
                 color = MaterialTheme.colorScheme.error,
             )
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(type == "income", { onTypeChanged("income") }, label = { Text("Income") })
-                FilterChip(type == "expense", { onTypeChanged("expense") }, label = { Text("Expense") })
+                FilterChip(type == "income", { onTypeChanged("income") }, label = { LText("Income") })
+                FilterChip(type == "expense", { onTypeChanged("expense") }, label = { LText("Expense") })
             }
-            Text("Wallet", style = MaterialTheme.typography.labelLarge)
+            LText("Wallet", style = MaterialTheme.typography.labelLarge)
             Row(
                 modifier = Modifier.width(DialogContentWidth).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1001,14 +1003,14 @@ private fun CreateOperationForm(
             modifier = dialogFieldModifier(),
             value = amount,
             onValueChange = onAmountChanged,
-            label = { Text("Amount") },
+            label = { LText("Amount") },
             singleLine = true,
         )
         OutlinedTextField(
             modifier = dialogFieldModifier(),
             value = currency,
             onValueChange = onCurrencyChanged,
-            label = { Text("Currency") },
+            label = { LText("Currency") },
             singleLine = true,
         )
         AutocompleteTextField(
@@ -1039,7 +1041,7 @@ private fun CreateOperationForm(
             onTagColorChanged = onTagColorChanged,
         )
         (validationError ?: engineError)?.let {
-            Text(it, color = MaterialTheme.colorScheme.error)
+            LErrorText(it, color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -1075,7 +1077,7 @@ private fun EditOperationDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Edit operation") },
+        title = { LText("Edit operation") },
         text = {
             Column(
                 modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
@@ -1103,18 +1105,18 @@ private fun EditOperationDialog(
                     onDraftChanged = onDraftChanged,
                 )
                 validationError?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error)
+                    LErrorText(it, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onDelete) { Text("Delete") }
-                Button(onClick = onSave, enabled = validationError == null) { Text("Save") }
+                TextButton(onClick = onDelete) { LText("Delete") }
+                Button(onClick = onSave, enabled = validationError == null) { LText("Save") }
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
 }
@@ -1133,8 +1135,8 @@ private fun EditOperationFields(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(draft.type == "income", { onDraftChanged(draft.copy(type = "income")) }, label = { Text("Income") })
-            FilterChip(draft.type == "expense", { onDraftChanged(draft.copy(type = "expense")) }, label = { Text("Expense") })
+            FilterChip(draft.type == "income", { onDraftChanged(draft.copy(type = "income")) }, label = { LText("Income") })
+            FilterChip(draft.type == "expense", { onDraftChanged(draft.copy(type = "expense")) }, label = { LText("Expense") })
         }
         Row(
             modifier = Modifier.width(DialogContentWidth).horizontalScroll(rememberScrollState()),
@@ -1168,14 +1170,14 @@ private fun EditOperationFields(
             modifier = dialogFieldModifier(),
             value = draft.amountOriginal,
             onValueChange = { onDraftChanged(draft.copy(amountOriginal = it)) },
-            label = { Text("Amount") },
+            label = { LText("Amount") },
             singleLine = true,
         )
         OutlinedTextField(
             modifier = dialogFieldModifier(),
             value = draft.currency,
             onValueChange = { onDraftChanged(draft.copy(currency = OperationValidation.normalizeCurrency(it))) },
-            label = { Text("Currency") },
+            label = { LText("Currency") },
             singleLine = true,
         )
         AutocompleteTextField(
@@ -1237,7 +1239,7 @@ private fun EditTransferDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Edit transfer #${draft.id}") },
+        title = { LText("Edit transfer #${draft.id}") },
         text = {
             Column(
                 modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
@@ -1245,7 +1247,7 @@ private fun EditTransferDialog(
                 }, onDelete),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("From wallet", style = MaterialTheme.typography.labelLarge)
+                LText("From wallet", style = MaterialTheme.typography.labelLarge)
                 WalletChips(wallets, draft.fromWalletId) { wallet ->
                     val nextToWallet = if (draft.toWalletId == wallet.id) {
                         wallets.firstOrNull { it.id != wallet.id }?.id ?: 0L
@@ -1254,7 +1256,7 @@ private fun EditTransferDialog(
                     }
                     onDraftChanged(draft.copy(fromWalletId = wallet.id, toWalletId = nextToWallet))
                 }
-                Text("To wallet", style = MaterialTheme.typography.labelLarge)
+                LText("To wallet", style = MaterialTheme.typography.labelLarge)
                 WalletChips(wallets, draft.toWalletId) { wallet ->
                     onDraftChanged(draft.copy(toWalletId = wallet.id))
                 }
@@ -1271,7 +1273,7 @@ private fun EditTransferDialog(
                     modifier = dialogFieldModifier(),
                     value = draft.amount,
                     onValueChange = { onDraftChanged(draft.copy(amount = it)) },
-                    label = { Text("Amount") },
+                    label = { LText("Amount") },
                     singleLine = true,
                 )
                 OutlinedTextField(
@@ -1280,7 +1282,7 @@ private fun EditTransferDialog(
                     onValueChange = {
                         onDraftChanged(draft.copy(currency = OperationValidation.normalizeCurrency(it)))
                     },
-                    label = { Text("Currency") },
+                    label = { LText("Currency") },
                     singleLine = true,
                 )
                 AutocompleteTextField(
@@ -1292,26 +1294,26 @@ private fun EditTransferDialog(
                     menuWidth = DialogContentWidth,
                     showSuggestionsOnBlank = false,
                 )
-                Text(
+                LText(
                     "Transfer commission is edited as a standalone operation and deleted with the transfer.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 (validationError ?: engineError)?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error)
+                    LErrorText(it, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onDelete, enabled = !submitting) { Text("Delete") }
+                TextButton(onClick = onDelete, enabled = !submitting) { LText("Delete") }
                 Button(onClick = onSave, enabled = validationError == null && !submitting) {
-                    Text(if (submitting) "Saving..." else "Save")
+                    LText(if (submitting) "Saving..." else "Save")
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
 }
@@ -1331,13 +1333,13 @@ private fun dialogFormModifier(): Modifier =
 private fun DeleteConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Delete operation") },
-        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { Text("Delete selected standalone operation?") } },
+        title = { LText("Delete operation") },
+        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { LText("Delete selected standalone operation?") } },
         confirmButton = {
-            Button(onClick = onConfirm) { Text("Delete") }
+            Button(onClick = onConfirm) { LText("Delete") }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
 }
@@ -1346,13 +1348,13 @@ private fun DeleteConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
 private fun DeleteTransferConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Delete transfer") },
-        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { Text("Delete selected transfer and linked operation rows?") } },
+        title = { LText("Delete transfer") },
+        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { LText("Delete selected transfer and linked operation rows?") } },
         confirmButton = {
-            Button(onClick = onConfirm) { Text("Delete") }
+            Button(onClick = onConfirm) { LText("Delete") }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
 }
@@ -1361,19 +1363,19 @@ private fun DeleteTransferConfirmDialog(onConfirm: () -> Unit, onCancel: () -> U
 private fun DeleteAllConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Delete all operations") },
+        title = { LText("Delete all operations") },
         text = {
             Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) {
-                Text(
+                LText(
                 "Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept."
                 )
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm) { Text("Delete all") }
+            Button(onClick = onConfirm) { LText("Delete all") }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
 }
@@ -1386,13 +1388,13 @@ private fun DeleteSelectedOperationsConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Delete selected operations") },
-        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { Text("Delete $selectedCount selected operations and transfers?") } },
+        title = { LText("Delete selected operations") },
+        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { LText("Delete $selectedCount selected operations and transfers?") } },
         confirmButton = {
-            Button(onClick = onConfirm, enabled = selectedCount > 0) { Text("Delete selected") }
+            Button(onClick = onConfirm, enabled = selectedCount > 0) { LText("Delete selected") }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
 }
@@ -1401,19 +1403,19 @@ private fun DeleteSelectedOperationsConfirmDialog(
 private fun ExportOperationsConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Export operations") },
+        title = { LText("Export operations") },
         text = {
             Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) {
-                Text(
+                LText(
                 "Export creates a readable file with financial data. Save it only to a trusted location."
                 )
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm) { Text("Export") }
+            Button(onClick = onConfirm) { LText("Export") }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
 }
@@ -1429,7 +1431,7 @@ private fun ImportPreviewDialog(
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Import preview") },
+        title = { LText("Import preview") },
         text = {
             Column(
                 Modifier.width(DialogContentWidth).heightIn(max = 420.dp).verticalScroll(rememberScrollState())
@@ -1437,22 +1439,22 @@ private fun ImportPreviewDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(path, style = MaterialTheme.typography.bodySmall)
-                Text("Rows to import: ${preview.imported}")
-                Text("Rows skipped: ${preview.skipped}")
+                LText("Rows to import: ${preview.imported}")
+                LText("Rows skipped: ${preview.skipped}")
                 if (preview.errors.isNotEmpty()) {
-                    Text("First errors", fontWeight = FontWeight.SemiBold)
+                    LText("First errors", fontWeight = FontWeight.SemiBold)
                     preview.errors.take(5).forEach { error ->
-                        Text("- $error", color = MaterialTheme.colorScheme.error)
+                        LErrorText(error, color = MaterialTheme.colorScheme.error)
                     }
                 }
                 if (preview.blockingErrors) {
-                    Text(
+                    LErrorText(
                         "This preview has blocking validation errors. Fix the file and run preview again.",
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                engineError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Text(
+                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                LText(
                     "Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1461,11 +1463,11 @@ private fun ImportPreviewDialog(
         },
         confirmButton = {
             Button(onClick = onConfirm, enabled = !submitting && preview.imported > 0 && !preview.blockingErrors) {
-                Text("Import")
+                LText("Import")
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel, enabled = !submitting) { Text("Cancel") }
+            TextButton(onClick = onCancel, enabled = !submitting) { LText("Cancel") }
         },
     )
 }
@@ -1476,6 +1478,7 @@ private fun OperationRow(
     selectiveDeleteMode: Boolean,
     onClick: () -> Unit,
 ) {
+    val localization = LocalAppLocalization.current
     Card(
         Modifier
             .fillMaxWidth()
@@ -1493,7 +1496,11 @@ private fun OperationRow(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         item.wallet?.let { WalletBadge(it, 26.dp) }
-                        Text(item.title, fontWeight = FontWeight.SemiBold)
+                        if (item.transferId != null) {
+                            LText(item.title, fontWeight = FontWeight.SemiBold)
+                        } else {
+                            Text(item.title, fontWeight = FontWeight.SemiBold)
+                        }
                         item.targetWallet?.let { WalletBadge(it, 26.dp) }
                     }
                     Text(
@@ -1508,16 +1515,16 @@ private fun OperationRow(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(item.meta)
+                LText("${DateValidation.formatForDisplay(item.metaDate)} · ${localization.text(item.metaType)} · ${item.metaWallet}")
                 if (item.linkedLabel != null) {
-                    Text(
+                    LText(
                         item.linkedLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 if (selectiveDeleteMode && !item.bulkSelectable) {
-                    Text(
+                    LText(
                         "Linked record is kept",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

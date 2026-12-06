@@ -1,5 +1,8 @@
 package app.ledgera.ui
 
+import app.ledgera.localization.LText
+import app.ledgera.localization.LocalAppLocalization
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.DatePicker
@@ -53,6 +56,7 @@ fun LedgerDateField(
     showErrorOutline: Boolean = true,
     showErrorText: Boolean = true,
 ) {
+    val localization = LocalAppLocalization.current
     var text by remember { mutableStateOf(displayDate(value)) }
     var pickerOpen by remember { mutableStateOf(false) }
     var pickerWasOpened by remember { mutableStateOf(false) }
@@ -91,12 +95,12 @@ fun LedgerDateField(
             text = nextText
             onValueChange(nextText)
         },
-        label = { Text(label) },
+        label = { LText(label) },
         singleLine = true,
         enabled = enabled,
         isError = showErrorOutline && error != null,
         supportingText = if (showErrorText && error != null) {
-            { Text(error) }
+            { LText(error) }
         } else null,
         trailingIcon = {
             IconButton(
@@ -108,7 +112,7 @@ fun LedgerDateField(
             ) {
                 Icon(
                     painter = painterResource(Res.drawable.ic_calendar),
-                    contentDescription = "Select date",
+                    contentDescription = localization.text("Select date"),
                 )
             }
         },
@@ -156,12 +160,12 @@ fun LedgerDateField(
             onDismissRequest = { pickerOpen = false },
             confirmButton = {
                 TextButton(onClick = ::confirmPicked) {
-                    Text("OK")
+                    LText("OK")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pickerOpen = false }) {
-                    Text("Cancel")
+                    LText("Cancel")
                 }
             },
         ) {
@@ -221,6 +225,6 @@ private fun validateDisplayDate(
         return if (required) "Date is required" else null
     }
     val parsed = DateValidation.parseDmyStrict(normalized)
-        ?: return "Date must use a valid DD.MM.YYYY value"
+        ?: return "Date must use the selected regional date format"
     return if (!allowFuture && parsed > today) "Date cannot be in the future" else null
 }

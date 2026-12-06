@@ -1,5 +1,11 @@
 package app.ledgera.dashboard
 
+import app.ledgera.localization.regionNumber
+
+import app.ledgera.localization.LText
+import app.ledgera.localization.LErrorText
+import app.ledgera.localization.LocalAppLocalization
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -130,11 +136,11 @@ fun DashboardScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Dashboard", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
+                LText("Dashboard", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
                 if (state.loading) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
             }
-            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            state.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+            state.notice?.let { LText(it, color = MaterialTheme.colorScheme.primary) }
             state.snapshot?.let { snapshot ->
                 SummaryCard(snapshot)
                 if (!isWideLayout) {
@@ -173,13 +179,13 @@ fun DashboardScreen(
 private fun SummaryCard(snapshot: app.ledgera.model.DashboardSnapshot) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Overview", style = MaterialTheme.typography.titleLarge)
+            LText("Overview", style = MaterialTheme.typography.titleLarge)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Metric("Net worth", "${snapshot.netWorth} ${snapshot.baseCurrency}", Modifier.weight(1f))
                 Metric("Total assets", "${snapshot.totalAssets} ${snapshot.baseCurrency}", Modifier.weight(1f))
                 Metric("Goals", "${snapshot.completedGoalCount} / ${snapshot.totalGoalCount} completed", Modifier.weight(1f))
             }
-            Text("Assets: ${snapshot.activeAssetCount} active / ${snapshot.totalAssetCount} total", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LText("Assets: ${snapshot.activeAssetCount} active / ${snapshot.totalAssetCount} total", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -187,8 +193,8 @@ private fun SummaryCard(snapshot: app.ledgera.model.DashboardSnapshot) {
 @Composable
 private fun Metric(label: String, value: String, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleMedium)
+        LText(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LText(value, style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -197,15 +203,15 @@ private fun CapitalCard(points: List<DashboardCapitalPoint>) {
     var hoveredIndex by remember(points) { mutableStateOf<Int?>(null) }
     Card(Modifier.fillMaxWidth().height(300.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Capital dynamics", style = MaterialTheme.typography.titleLarge)
-            Text("Current capital based on wallets and tracked assets", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (points.isEmpty()) Text("No capital data", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LText("Capital dynamics", style = MaterialTheme.typography.titleLarge)
+            LText("Current capital based on wallets and tracked assets", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (points.isEmpty()) LText("No capital data", color = MaterialTheme.colorScheme.onSurfaceVariant)
             else {
                 CapitalChart(points, { hoveredIndex = it }, Modifier.fillMaxWidth().weight(1f))
                 Box(Modifier.fillMaxWidth().height(28.dp)) {
                     hoveredIndex?.let { index -> points.getOrNull(index)?.let { point ->
                         Surface(color = Color.Transparent) {
-                            Text("${point.month}: ${point.balanceBase}", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Text("${DateValidation.formatYearMonthForDisplay(point.month)}: ${point.balanceBase.regionNumber()}", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                         }
                     } }
                 }
@@ -257,7 +263,7 @@ private fun CapitalChart(points: List<DashboardCapitalPoint>, onHover: (Int?) ->
                     coords.forEach { drawCircle(lineColor, 4f, it) }
                 }
                 DashboardChartLabels(
-                    labels = points.map { it.month },
+                    labels = points.map { DateValidation.formatYearMonthForDisplay(it.month) },
                     show = { true },
                     horizontalInset = 28.dp,
                     modifier = Modifier.align(Alignment.BottomStart),
@@ -280,7 +286,7 @@ private fun DashboardChartLabels(
     Layout(
         content = {
             visibleLabels.forEach { (_, label) ->
-                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LText(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         modifier = modifier.height(20.dp).fillMaxWidth(),
@@ -309,15 +315,15 @@ private fun DashboardChartLabels(
 private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: String?, onSelected: (String?) -> Unit) {
     Card(Modifier.fillMaxWidth().height(300.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Asset structure", style = MaterialTheme.typography.titleLarge)
-            Text("Active assets by category", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LText("Asset structure", style = MaterialTheme.typography.titleLarge)
+            LText("Active assets by category", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 AssetDonut(rows, selected, onSelected, Modifier.size(190.dp))
                 Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     rows.forEach { row ->
                         Row(Modifier.clickable { onSelected(if (selected == row.label) null else row.label) }, verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(11.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), RoundedCornerShape(3.dp)))
-                            Text("  ${row.label.replaceFirstChar { it.uppercase() }}  ${row.amountBase}")
+                            Text("  ${LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() }}  ${row.amountBase.regionNumber()}")
                         }
                     }
                 }
@@ -372,8 +378,8 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
 private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: DashboardViewModel, onCreate: () -> Unit, modifier: Modifier) {
     Card(modifier) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Goals", style = MaterialTheme.typography.titleLarge)
-            if (goals.isEmpty()) Text("Goals have not been added", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LText("Goals", style = MaterialTheme.typography.titleLarge)
+            if (goals.isEmpty()) LText("Goals have not been added", color = MaterialTheme.colorScheme.onSurfaceVariant)
             goals.forEach { goal ->
                 val target = goal.targetAmountMinor.toDouble().coerceAtLeast(1.0)
                 val progress = (goal.currentAmountMinor / target).toFloat().coerceIn(0f, 1f)
@@ -381,15 +387,15 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
                     Column(Modifier.weight(1f)) {
                         Text(goal.title)
                         LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                        Text("${goal.currentAmount} / ${goal.targetAmount} ${goal.currency} (${(progress * 100).toInt()}%)", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${goal.currentAmount.regionNumber()} / ${goal.targetAmount.regionNumber()} ${goal.currency} (${(progress * 100).toInt()}%)", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(if (goal.isCompleted) "Completed" else goal.targetDate ?: "No date")
-                    if (!goal.isCompleted) TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }) { Text("Complete") }
-                    TextButton(onClick = { viewModel.deleteGoal(goal.id) }) { Text("Delete") }
+                    LText(if (goal.isCompleted) "Completed" else goal.targetDate?.let(DateValidation::formatForDisplay) ?: "No date")
+                    if (!goal.isCompleted) TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }) { LText("Complete") }
+                    TextButton(onClick = { viewModel.deleteGoal(goal.id) }) { LText("Delete") }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Button(onClick = onCreate) { Text("Create goal") }
+                Button(onClick = onCreate) { LText("Create goal") }
             }
         }
     }
@@ -405,31 +411,32 @@ private fun AssetsCard(
     onEdit: (DashboardAsset) -> Unit,
     onRefresh: () -> Unit,
 ) {
+    val localization = LocalAppLocalization.current
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("Assets", style = MaterialTheme.typography.titleLarge)
-            Text("Review current values, status, and snapshot details for tracked assets.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LText("Assets", style = MaterialTheme.typography.titleLarge)
+            LText("Review current values, status, and snapshot details for tracked assets.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             val visibleAssets = assets.filter { category == null || it.category == category }
             visibleAssets.forEach { asset ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectAsset(asset) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(asset.name, Modifier.weight(1f)); Text("${asset.currentValue} ${asset.currency}"); Text(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = 12.dp))
+                    Text(asset.name, Modifier.weight(1f)); Text("${asset.currentValue} ${asset.currency}"); LText(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = 12.dp))
                 }
                 if (selectedId == asset.id) {
                     Column(Modifier.padding(start = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(asset.note.ifBlank { "No note" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Latest snapshot: ${asset.currentSnapshotDate ?: "No snapshot"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(asset.note.ifBlank { localization.text("No note") }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        LText("Latest snapshot: ${asset.currentSnapshotDate?.let(DateValidation::formatForDisplay) ?: localization.text("No snapshot")}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             val selected = assets.firstOrNull { it.id == selectedId }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onCreate) { Text("Create") }
-                OutlinedButton(onClick = { selected?.let(onEdit) }, enabled = selected != null) { Text("Edit") }
+                Button(onClick = onCreate) { LText("Create") }
+                OutlinedButton(onClick = { selected?.let(onEdit) }, enabled = selected != null) { LText("Edit") }
                 OutlinedButton(onClick = { selected?.let { viewModel.setAssetActive(it.id, !it.isActive) } }, enabled = selected != null) {
-                    Text(if (selected?.isActive == true) "Deactivate" else "Activate")
+                    LText(if (selected?.isActive == true) "Deactivate" else "Activate")
                 }
                 Spacer(Modifier.weight(1f))
-                OutlinedButton(onClick = onRefresh) { Text("Refresh assets") }
+                OutlinedButton(onClick = onRefresh) { LText("Refresh assets") }
             }
         }
     }
@@ -480,16 +487,23 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(if (asset == null) "Create asset" else "Edit asset") },
+        title = { LText(if (asset == null) "Create asset" else "Edit asset") },
         text = {
             Column(
                 modifier = Modifier.formKeyboardNavigation(close, { if (!invalid) submitAsset() }),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.focusRequester(initialFocus))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("bank", "crypto", "cash", "other").forEach { FilterChip(category == it, { category = it }, label = { Text(it) }) } }
-                OutlinedTextField(currency, { currency = it.uppercase() }, label = { Text("Currency") }, singleLine = true)
-                OutlinedTextField(value, { value = it }, label = { Text("Value") }, singleLine = true)
+                OutlinedTextField(name, { name = it }, label = { LText("Name") }, singleLine = true, modifier = Modifier.focusRequester(initialFocus))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf("bank", "crypto", "cash", "other").forEach { option ->
+                        FilterChip(category == option, { category = option }, label = { LText(option) })
+                    }
+                }
+                OutlinedTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true)
+                OutlinedTextField(value, { value = it }, label = { LText("Value") }, singleLine = true)
                 LedgerDateField(
                     value = date,
                     onValueChange = { date = it },
@@ -501,9 +515,9 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                OutlinedTextField(note, { note = it }, label = { Text("Note") }, singleLine = true)
+                OutlinedTextField(note, { note = it }, label = { LText("Note") }, singleLine = true)
                 validationMessages.forEach { message ->
-                    Text(message, color = MaterialTheme.colorScheme.error)
+                    LErrorText(message, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
@@ -511,9 +525,9 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
             Button(
                 onClick = ::submitAsset,
                 enabled = !invalid,
-            ) { Text("Save") }
+            ) { LText("Save") }
         },
-        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = close) { LText("Cancel") } },
     )
 }
 
@@ -526,15 +540,15 @@ private fun AssetManagementDialog(viewModel: DashboardViewModel, close: () -> Un
     val selected = assets.firstOrNull { it.id == selectedId }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Manage assets") },
+        title = { LText("Manage assets") },
         text = {
             Column(Modifier.height(390.dp).formKeyboardNavigation(close)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-                    Text("Name", Modifier.weight(1.2f), color = MaterialTheme.colorScheme.primary)
-                    Text("Category", Modifier.weight(.8f), color = MaterialTheme.colorScheme.primary)
-                    Text("Currency", Modifier.weight(.7f), color = MaterialTheme.colorScheme.primary)
-                    Text("Created", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
-                    Text("Status", Modifier.weight(.8f), color = MaterialTheme.colorScheme.primary)
+                    LText("Name", Modifier.weight(1.2f), color = MaterialTheme.colorScheme.primary)
+                    LText("Category", Modifier.weight(.8f), color = MaterialTheme.colorScheme.primary)
+                    LText("Currency", Modifier.weight(.7f), color = MaterialTheme.colorScheme.primary)
+                    LText("Created", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                    LText("Status", Modifier.weight(.8f), color = MaterialTheme.colorScheme.primary)
                 }
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
                     assets.forEach { asset ->
@@ -549,10 +563,10 @@ private fun AssetManagementDialog(viewModel: DashboardViewModel, close: () -> Un
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(asset.name, Modifier.weight(1.2f))
-                            Text(asset.category, Modifier.weight(.8f))
+                            LText(asset.category, Modifier.weight(.8f))
                             Text(asset.currency, Modifier.weight(.7f))
-                            Text(asset.createdAt, Modifier.weight(1f))
-                            Text(if (asset.isActive) "Active" else "Inactive", Modifier.weight(.8f))
+                            Text(DateValidation.formatForDisplay(asset.createdAt), Modifier.weight(1f))
+                            LText(if (asset.isActive) "Active" else "Inactive", Modifier.weight(.8f))
                         }
                     }
                 }
@@ -560,14 +574,14 @@ private fun AssetManagementDialog(viewModel: DashboardViewModel, close: () -> Un
         },
         confirmButton = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = createAsset) { Text("Create") }
-                OutlinedButton(onClick = { selected?.let { editing = it } }, enabled = selected != null) { Text("Edit") }
+                Button(onClick = createAsset) { LText("Create") }
+                OutlinedButton(onClick = { selected?.let { editing = it } }, enabled = selected != null) { LText("Edit") }
                 OutlinedButton(
                     onClick = { selected?.let { viewModel.setAssetActive(it.id, !it.isActive) } },
                     enabled = selected != null,
-                ) { Text(if (selected?.isActive == true) "Deactivate" else "Activate") }
+                ) { LText(if (selected?.isActive == true) "Deactivate" else "Activate") }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = close) { Text("Close") }
+                TextButton(onClick = close) { LText("Close") }
             }
         },
         dismissButton = {},
@@ -600,7 +614,7 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Refresh assets") },
+        title = { LText("Refresh assets") },
         text = {
             Column(
                 Modifier
@@ -609,7 +623,7 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
                     .formKeyboardNavigation(close, { if (canSave) saveSnapshots() }),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Fill only assets that need updating. Empty rows will be skipped.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LText("Fill only assets that need updating. Empty rows will be skipped.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LedgerDateField(
                     value = date,
                     onValueChange = { date = it },
@@ -621,16 +635,16 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
                     showErrorText = false,
                 )
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Asset", Modifier.weight(1.1f), color = MaterialTheme.colorScheme.primary)
-                    Text("Current", Modifier.weight(.9f), color = MaterialTheme.colorScheme.primary)
-                    Text("Currency", Modifier.weight(.55f), color = MaterialTheme.colorScheme.primary)
-                    Text("New value", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
-                    Text("Note", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                    LText("Asset", Modifier.weight(1.1f), color = MaterialTheme.colorScheme.primary)
+                    LText("Current", Modifier.weight(.9f), color = MaterialTheme.colorScheme.primary)
+                    LText("Currency", Modifier.weight(.55f), color = MaterialTheme.colorScheme.primary)
+                    LText("New value", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                    LText("Note", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
                 }
                 rows.forEachIndexed { index, row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(row.asset.name, Modifier.weight(1.1f))
-                        Text(row.asset.currentValue, Modifier.weight(.9f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(row.asset.currentValue.regionNumber(), Modifier.weight(.9f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(row.asset.currency, Modifier.weight(.55f))
                         OutlinedTextField(
                             value = row.value,
@@ -647,21 +661,21 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
                     }
                 }
                 if (!validDate) {
-                    Text(dateError.ifBlank { "Date is invalid" }, color = MaterialTheme.colorScheme.error)
+                    LErrorText(dateError.ifBlank { "Date is invalid" }, color = MaterialTheme.colorScheme.error)
                 }
                 if (hasInvalidValue) {
-                    Text("Every new value must be zero or greater", color = MaterialTheme.colorScheme.error)
+                    LText("Every new value must be zero or greater", color = MaterialTheme.colorScheme.error)
                 }
-                Text("Invalid values block saving. Empty values are ignored.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LText("Invalid values block saving. Empty values are ignored.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {
             Button(
                 onClick = ::saveSnapshots,
                 enabled = canSave,
-            ) { Text("Save snapshots") }
+            ) { LText("Save snapshots") }
         },
-        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = close) { LText("Cancel") } },
     )
 }
 
@@ -679,10 +693,10 @@ private fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
         viewModel.createGoal(title, target, currency, DateValidation.formatGuiDateToYmd(date), "")
         close()
     }
-    AlertDialog(onDismissRequest = close, title = { Text("Create goal") }, text = { Column(Modifier.formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.focusRequester(initialFocus))
-        OutlinedTextField(target, { target = it }, label = { Text("Target amount") }, singleLine = true)
-        OutlinedTextField(currency, { currency = it.uppercase() }, label = { Text("Currency") }, singleLine = true)
+    AlertDialog(onDismissRequest = close, title = { LText("Create goal") }, text = { Column(Modifier.formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        OutlinedTextField(title, { title = it }, label = { LText("Title") }, singleLine = true, modifier = Modifier.focusRequester(initialFocus))
+        OutlinedTextField(target, { target = it }, label = { LText("Target amount") }, singleLine = true)
+        OutlinedTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true)
         LedgerDateField(
             value = date,
             onValueChange = { date = it },
@@ -690,15 +704,15 @@ private fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
             modifier = Modifier.fillMaxWidth(.55f),
             required = false,
             allowFuture = true,
-            externalError = if (!validDate) "Date must be a valid DD.MM.YYYY value" else null,
+            externalError = if (!validDate) "Date must use the selected regional date format" else null,
             showErrorOutline = false,
             showErrorText = false,
         )
-        if (title.isBlank()) Text("Title is required", color = MaterialTheme.colorScheme.error)
-        if (!validTarget) Text("Target amount must be greater than zero", color = MaterialTheme.colorScheme.error)
-        if (currency.length != 3) Text("Currency must contain 3 letters", color = MaterialTheme.colorScheme.error)
-        if (!validDate) Text("Date must be a valid DD.MM.YYYY value", color = MaterialTheme.colorScheme.error)
-    } }, confirmButton = { Button(onClick = ::submitGoal, enabled = !invalid) { Text("Save") } }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+        if (title.isBlank()) LText("Title is required", color = MaterialTheme.colorScheme.error)
+        if (!validTarget) LText("Target amount must be greater than zero", color = MaterialTheme.colorScheme.error)
+        if (currency.length != 3) LText("Currency must contain 3 letters", color = MaterialTheme.colorScheme.error)
+        if (!validDate) LText("Date must use the selected regional date format", color = MaterialTheme.colorScheme.error)
+    } }, confirmButton = { Button(onClick = ::submitGoal, enabled = !invalid) { LText("Save") } }, dismissButton = { TextButton(onClick = close) { LText("Cancel") } })
 }
 
 private fun parseColor(value: String, fallback: Color): Color =

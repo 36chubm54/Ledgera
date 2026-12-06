@@ -1,0 +1,673 @@
++	+
++ Item	+ Элемент
++ Subitem	+ Подэлемент
+A rate for this date already exists. Saving will replace it.	Курс на эту дату уже существует. Сохранение заменит его.
+Actions	Действия
+Activate	Активировать
+Active	Активен
+Active assets by category	Активы по категориям
+Add	Добавить
+Add currency rate	Добавить курс валюты
+Add custom	Добавить свой вариант
+Add custom provider	Добавить пользовательского провайдера
+Add debt	Добавить долг
+Add loan	Добавить заем
+Add mandatory template	Добавить обязательный шаблон
+Add mandatory template to records	Добавить обязательный шаблон в операции
+Add operation	Добавить операцию
+Add rate	Добавить курс
+Add to records	Добавить в записи
+Add transfer	Добавить перевод
+Add wallet	Добавить кошелек
+Adding...	Добавление...
+Advanced	Дополнительно
+Advanced network settings	Дополнительные сетевые настройки
+Advanced provider parameters	Дополнительные параметры провайдера
+All	Все
+All mandatory templates deleted ({count})	Все шаблоны обязательных расходов удалены ({count})
+All time	За все время
+All wallets	Все кошельки
+Allow negative	Разрешён отрицательный остаток
+Allow negative balance	Разрешить отрицательный баланс
+Amount	Сумма
+Amount currency	Валюта суммы
+Amount currency must match the source or target wallet	Валюта суммы должна совпадать с валютой одного из кошельков перевода
+Amount in base currency	Сумма в базовой валюте
+Amount is required	Укажите сумму
+Amount must be a positive number	Сумма должна быть положительным числом
+Amount must be zero or a positive number	Сумма должна быть нулём или положительным числом
+Analytics	Аналитика
+Analytics generation is unavailable	Расчёт аналитики недоступен
+API key	Ключ API
+API key is required	Укажите ключ API
+Appearance	Внешний вид
+Apply auto-pay	Применить автоплатежи
+Asset	Актив
+Asset structure	Структура активов
+Assets	Активы
+Assets: {active} active / {total} total	Активы: {active} активны / всего {total}
+At least two active wallets are required to create a transfer.	Для перевода нужны как минимум два активных кошелька.
+Audit	Аудит
+Audit completed: {errors} errors, {warnings} warnings	Проверка завершена: ошибок — {errors}, предупреждений — {warnings}
+Audit report	Отчет аудита
+Authentication mode	Способ авторизации
+Auto-fixed	Исправлено автоматически
+Auto-pay anchor	Дата автоплатежа
+Auto-pay anchor {date}	Автоплатёж от {date}
+Auto-pay applied	Автоплатёж выполнен
+Auto-pay disabled	Автоплатёж отключён
+Auto-pay enabled from {date}	Автоплатёж включён с {date}
+Auto-pay failed	Не удалось выполнить автоплатёж
+Automatic refresh: {status} · {provider} · {date}	Автоматическое обновление: {status} · {provider} · {date}
+Available providers: {providers}	Доступные источники: {providers}
+Available wallets: {count}	Доступно кошельков: {count}
+Average monthly expenses: {amount}	Средние расходы за месяц: {amount}
+Average monthly income: {amount}	Средний доход за месяц: {amount}
+Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия экспортирована: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
+Backup file is required	Выберите файл резервной копии
+Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия восстановлена: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
+Balance	Баланс
+Bank	Банк
+Base amount	Базовая сумма
+Base currency	Базовая валюта
+Base currency: {currency}. Provider stays inactive until Test succeeds.	Базовая валюта: {currency}. Источник останется неактивным, пока проверка не пройдёт.
+Beta.1	Бета 1
+Beta.1 surface pending Rust UniFFI capability wiring.	Поверхность Beta.1 ожидает подключения возможностей Rust UniFFI.
+Budget	Бюджет
+Budget created	Бюджет создан
+Budget deleted	Бюджет удалён
+Budget limit must be positive	Лимит бюджета должен быть больше нуля
+Budget limit updated	Лимит бюджета обновлён
+Budgets	Бюджеты
+Budgets are unavailable	Бюджеты недоступны
+Built-in: {items}	Встроенные: {items}
+Burn rate: {amount}	Скорость расходования: {amount}
+Calculating transfer	Расчёт перевода…
+Cancel	Отмена
+Capital dynamics	Динамика капитала
+Cash	Наличные
+Cashflow	Денежный поток
+Categories	Категории
+Categories: {categories}	Категории: {categories}
+Category	Категория
+Category breakdown	Разбивка по категориям
+Category is required	Укажите категорию
+Category or tag is required	Укажите категорию или тег
+Checking engine	Проверка движка…
+Choose how Ledgera should display its colors.	Выберите оформление цветов Ledgera.
+Choose interface language and number/date formats separately.	Язык интерфейса и форматы чисел и дат настраиваются отдельно.
+Close	Закрыть
+Close debt	Закрыть долг
+Closed	Закрыт
+closed {date}	закрыт {date}
+Color	Цвет
+Commission	Комиссия
+Commission currency	Валюта комиссии
+Commission currency must match the source wallet	Валюта комиссии должна совпадать с валютой кошелька-источника
+Commission must be zero or a positive number	Комиссия должна быть нулём или положительным числом
+Complete	Завершить
+Completed	Завершено
+Configure key	Настроить ключ
+Configure response mapping, authentication, and network policies.	Настройте соответствие ответа, аутентификацию и сетевые политики.
+Configured	Настроен
+Contact	Контакт
+Contact name is required	Укажите имя контакта
+Continue	Продолжить
+Count: {count}	Количество: {count}
+Create	Создать
+Create asset	Создать актив
+Create budget	Создать бюджет
+Create debt	Создать долг
+Create distribution item	Создать элемент распределения
+Create expense	Создать расход
+Create goal	Создать цель
+Create income	Создать доход
+Create mandatory template	Создать обязательный шаблон
+Create transfer	Создать перевод
+Created	Создан
+Created 1 mandatory operation record.	Создана 1 запись обязательной операции.
+Created {count} mandatory operation records.	Создано записей обязательных операций: {count}.
+Creating...	Создание...
+Credential cannot be blank	Учётные данные не могут быть пустыми
+Credential reference	Ссылка на учетные данные
+Credential saved	Учётные данные сохранены
+Credential storage is unavailable	Хранилище учётных данных недоступно
+Credential: {status}	Учётные данные: {status}
+Crypto	Криптовалюта
+CSV	CSV
+Currencies	Валюты
+Currency	Валюта
+Currency aliases JSON	Псевдонимы валют в формате JSON
+Currency code must contain 3 letters	Код валюты должен состоять из 3 букв
+Currency code path	Путь к коду валюты
+Currency must contain 3 letters	Код валюты должен состоять из 3 букв
+Currency provider settings are unavailable	Настройки провайдеров курсов недоступны
+Currency provider test is unavailable	Проверка провайдера курсов недоступна
+Currency rate deleted	Курс валюты удалён
+Currency rate history	История курсов валют
+Currency rate is unavailable for the selected currency and date	Нет курса для выбранной валюты и даты
+Currency rate saved	Курс валюты сохранён
+Currency refresh completed: {count} rates	Обновление валют завершено: курсов — {count}
+Currency refresh is unavailable	Обновление курсов недоступно
+Currency refresh status is unavailable	Статус обновления курсов недоступен
+Currency settings are unavailable	Настройки валют недоступны
+Currency transfer created (id={id})	Валютный перевод создан (id={id})
+Currency transfer quotes are unavailable	Расчёт валютного перевода недоступен
+Currency transfers are unavailable	Валютные переводы недоступны
+Current	Текущий
+Current amounts using export-time rates	Текущие суммы по курсам на момент экспорта
+Current capital based on wallets and tracked assets	Текущий капитал по кошелькам и отслеживаемым активам
+Current mandatory templates will be replaced. Generated operation rows are kept.	Текущие обязательные шаблоны будут заменены. Созданные строки операций сохранятся.
+Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Текущие отдельные операции и переводы будут заменены. Проверенные строки, связанные с долгами, заменят исходные операции; неподдерживаемые связи сохранятся.
+Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Текущие кошельки, операции, долги, обязательные шаблоны, теги, бюджеты и распределение будут заменены.
+Cycle theme mode	Переключить тему
+daily	Ежедневно
+Daily cashflow	Денежный поток по дням
+Dark	Тёмная
+Dashboard	Дашборд
+Dashboard is unavailable	Дашборд недоступен
+Dashboard loading failed	Не удалось загрузить панель
+Dashboard update failed	Не удалось обновить панель
+Dashboard updated	Панель обновлена
+Date	Дата
+Date cannot be in the future	Дата не может быть в будущем
+Date is invalid	Дата указана неверно
+Date is required	Укажите дату
+Date must be a valid DD.MM.YYYY value	Введите корректную дату в формате ДД.ММ.ГГГГ
+Date must use a valid date	Введите корректную дату
+Date must use a valid YYYY-MM-DD value	Введите корректную дату в формате ГГГГ-ММ-ДД
+Date must use the selected regional date format	Дата должна соответствовать выбранному региональному формату
+Dates must use the selected regional date format	Даты должны соответствовать выбранному региональному формату
+Day cost: {amount}	Расходы за день: {amount}
+Deactivate	Деактивировать
+Debt	Долг
+Debt action must be payment, write_off, or close	Действие с долгом должно быть оплатой, списанием или закрытием
+Debt closed (id={id})	Долг закрыт (id={id})
+Debt created (id={id})	Долг создан (id={id})
+Debt deleted (id={id})	Долг удалён (id={id})
+Debt is already closed	Долг уже закрыт
+Debt is required	Выберите долг
+Debt kind must be debt or loan	Тип должен быть «долг» или «заем»
+Debt not found	Долг не найден
+Debt-linked	Связано с долгом
+Debt-linked rows are read-only. Use Selective delete to remove them from Operations and debt history.	Связанные с долгом строки доступны только для чтения. Используйте выборочное удаление, чтобы удалить их из операций и истории долга.
+Debts	Долги
+Delete	Удалить
+Delete all	Удалить все
+Delete all mandatory templates?	Удалить все обязательные шаблоны?
+Delete all mandatory templates? Existing operation rows are kept.	Удалить все обязательные шаблоны? Существующие операции останутся.
+Delete all operations	Удалить все операции
+Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Удалить отдельные операции, созданные обязательные строки, переводы и связанные с долгами операции? Соответствующие записи об оплате долга тоже будут удалены. Неподдерживаемые строки сохранятся.
+Delete budget	Удалить бюджет
+Delete budget?	Удалить бюджет?
+Delete debt	Удалить долг
+Delete linked operation row too	Также удалить связанную операцию
+Delete loan	Удалить заем
+Delete mandatory template	Удалить обязательный шаблон
+Delete mandatory template?	Удалить обязательный шаблон?
+Delete operation	Удалить операцию
+Delete payment	Удалить платеж
+Delete selected	Удалить выбранное
+Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Удалить выбранный долг или заем? Связанные операции останутся самостоятельными записями. История платежей будет удалена.
+Delete selected distribution node	Удалить выбранный элемент распределения
+Delete selected goal	Удалить выбранную цель
+Delete selected mandatory template (id={id})? Existing operation rows are kept.	Удалить выбранный обязательный шаблон (id={id})? Существующие операции останутся.
+Delete selected operation	Удалить выбранную операцию
+Delete selected operations	Удалить выбранные операции
+Delete selected payment? The debt or loan remaining amount will be recalculated.	Удалить выбранный платеж? Остаток долга или займа будет пересчитан.
+Delete selected standalone operation?	Удалить выбранную отдельную операцию?
+Delete selected transfer and linked operation rows?	Удалить выбранный перевод и связанные операции?
+Delete transfer	Удалить перевод
+Delete wallet	Удалить кошелек
+Delete wallet? Empty wallets without history are removed permanently. Wallets with zero balance and history are deactivated.	Удалить кошелёк? Пустые кошельки без истории удаляются безвозвратно. Кошельки с нулевым балансом и историей деактивируются.
+Delete {count} selected operations and transfers?	Удалить выбранные операции и переводы ({count})?
+Deleted {records} records, {transfers} transfers, and {linked} debt-linked records	Удалено записей: {records}, переводов: {transfers}, записей по долгам: {linked}
+Deleted {records} records, {transfers} transfers, and {linked} debt-linked records. Skipped {skipped} unsupported linked records	Удалено записей: {records}, переводов: {transfers}, записей по долгам: {linked}. Пропущено неподдерживаемых связанных записей: {skipped}
+Deleting...	Удаление...
+Display name	Отображаемое имя
+Distribution	Распределение
+Distribution is unavailable	Распределение недоступно
+Distribution item was not found	Элемент распределения не найден
+Distribution row updated	Строка распределения обновлена
+Distribution structure	Структура распределения
+Distribution subitem was not found	Подэлемент распределения не найден
+Distribution table	Таблица распределения
+Distribution update failed	Не удалось обновить распределение
+Distribution updated	Распределение обновлено
+Done	Готово
+Edit	Редактировать
+Edit asset	Изменить актив
+Edit budget	Изменить бюджет
+Edit budget limit	Изменить лимит бюджета
+Edit custom provider	Изменить пользовательского провайдера
+Edit distribution item	Изменить элемент распределения
+Edit limit	Изменить лимит
+Edit mandatory template	Изменить обязательный шаблон
+Edit operation	Изменить операцию
+Edit selected asset	Изменить выбранный актив
+Edit selected distribution node	Изменить выбранный элемент распределения
+Edit selected operation	Изменить выбранную операцию
+Edit transfer #{id}	Изменить перевод №{id}
+Edit wallet	Изменить кошелек
+Effective date	Дата действия
+Effective date path	Путь к дате действия
+End date must use DD.MM.YYYY	Дата окончания должна соответствовать региональному формату
+Engine unavailable	Движок недоступен
+Enter a number from 0 to 100	Введите число от 0 до 100
+Enter a valid non-negative number	Введите корректное неотрицательное число
+Enter a wallet name	Введите название кошелька
+Enter the starting balance for the system wallet.	Введите начальный остаток системного кошелька.
+Environment override	Задан переменной окружения
+Error: {message}	Ошибка: {message}
+Errors	Ошибки
+Errors {errors} · Warnings {warnings} · Passed {passed} · Total {total}	Ошибки: {errors} · Предупреждения: {warnings} · Успешно: {passed} · Всего: {total}
+Every new value must be zero or greater	Каждое новое значение должно быть не меньше нуля
+Example: USD	Например: USD
+Exchange rate credential: {status}	Учётные данные курса валют: {status}
+ExchangeRate API key	Ключ API ExchangeRate
+Expense	Расход
+Expenses	Расходы
+Expenses by category	Расходы по категориям
+Expired	Истёк
+Export	Экспорт
+Export creates a readable file with financial data. Save it only to a trusted location.	Экспорт создаёт файл с финансовыми данными. Сохраняйте его только в надёжном месте.
+Export CSV	Экспорт CSV
+Export full backup	Экспорт полной резервной копии
+Export JSON	Экспорт JSON
+Export mandatory templates	Экспорт обязательных шаблонов
+Export operations	Экспорт операций
+Export or restore the complete JSON database snapshot, including budgets.	Экспорт или восстановление полного снимка базы данных JSON.
+Export PDF	Экспорт PDF
+Export report	Экспорт отчёта
+Export XLSX	Экспорт XLSX
+Exported {count} rows to {path}	Экспортировано строк: {count}; файл: {path}
+Failed	Ошибка
+Failed to create budget	Не удалось создать бюджет
+Failed to delete budget	Не удалось удалить бюджет
+Failed to export report	Не удалось экспортировать отчёт
+Failed to generate Analytics	Не удалось сформировать аналитику
+Failed to generate report	Не удалось сформировать отчёт
+Failed to load budget suggestions	Не удалось загрузить предложения бюджета
+Failed to load budgets	Не удалось загрузить бюджеты
+Failed to load Distribution	Не удалось загрузить распределение
+Failed to load Reports	Не удалось загрузить отчёты
+Failed to update budget	Не удалось обновить бюджет
+Failed to update row	Не удалось обновить строку
+Fallback	Резервный
+Fallback provider	Резервный провайдер
+Fill only assets that need updating. Empty rows will be skipped.	Заполняйте только те активы, которые нужно обновить. Пустые строки будут пропущены.
+Final: {amount} {currency}	Итоговый баланс: {amount} {currency}
+First errors	Сначала ошибки
+Fix row	Зафиксировать строку
+Fixed	Фиксация
+Fixed amounts using operation-time rates	Фиксированные суммы по курсам на момент операции
+For a standard JSON API with rates in $.rates. Technical mapping stays hidden.	Для стандартного JSON API с курсами в $.rates. Технические настройки скрыты.
+Forecast remaining: {amount}	Прогнозируемый остаток: {amount}
+Forecast: overspend	Прогноз: превышение лимита
+Forecast: overspend in {days} days	Прогноз: превышение лимита через {days} дн.
+From	С
+From wallet	Из кошелька
+From: {error}	С: {error}
+Full backup	Полная резервная копия
+Full backup export is unavailable	Экспорт резервной копии недоступен
+Full backup preview is unavailable	Предпросмотр резервной копии недоступен
+Full backup restore is unavailable	Восстановление резервной копии недоступно
+Future	Будущий
+FX difference: {amount}	Разница курсов: {amount}
+Generate	Сформировать
+Generate a report before exporting	Сначала сформируйте отчёт, затем экспортируйте его
+Generate report	Сформировать отчёт
+Global	Глобально
+Goals	Цели
+Goals have not been added	Цели еще не добавлены
+Group	Группа
+Group by category	Группировать по категориям
+Grouped category breakdown	Разбивка по группам категорий
+History	История
+Hour cost: {amount}	Расходы за час: {amount}
+HTTPS endpoint	Конечная точка HTTPS
+Icon	Значок
+Import	Импорт
+Import file changed after preview. Run preview again.	Файл импорта изменился после предварительного просмотра. Запустите просмотр ещё раз.
+Import file is required	Укажите файл для импорта
+Import mandatory templates	Импорт обязательных шаблонов
+Import operations	Импорт операций
+Import preview	Предпросмотр импорта
+Import preview has blocking errors. Fix the file and run preview again.	В предварительном просмотре импорта есть блокирующие ошибки. Исправьте файл и повторите просмотр.
+Imported {count} rows	Импортировано строк: {count}
+Imported {count} rows. Skipped {skipped} rows	Импортировано строк: {count}. Пропущено строк: {skipped}
+Imported {count} rows. Skipped {skipped} rows. First error: {error}	Импортировано строк: {count}. Пропущено строк: {skipped}. Первая ошибка: {error}
+Inactive	Неактивен
+Include mandatory	Включая обязательные
+Income	Доход
+Infographics	Инфографика
+Initial balance	Начальный баланс
+Initial system wallet balance	Начальный остаток системного кошелька
+Initial {amount} {currency}	Начальный остаток: {amount} {currency}
+Initial: {amount} {currency}	Начальный баланс: {amount} {currency}
+Interface language	Язык интерфейса
+Invalid mandatory period	Недопустимый период обязательного платежа
+Invalid tag: tags must not contain numbers only ({tag})	Недопустимый тег: тег не может состоять только из цифр ({tag})
+Invalid values block saving. Empty values are ignored.	Некорректные значения мешают сохранению. Пустые значения игнорируются.
+Journal actions	Действия журнала
+Keyboard shortcut recovered: {message}	Сочетание клавиш восстановлено: {message}
+Keyboard shortcuts	Сочетания клавиш
+Language and region	Язык и регион
+Latest snapshot: {date}	Последний снимок: {date}
+Ledgera	Ledgera
+Light	Светлая
+Limit	Лимит
+Linked record is kept	Связанная запись сохранена
+Live	Текущий
+Loan	Заем
+Loan closed (id={id})	Займ закрыт (id={id})
+Loan created (id={id})	Заем создан (id={id})
+Loan deleted (id={id})	Заем удалён (id={id})
+Main Wallet	Основной кошелёк
+Manage assets	Управление активами
+Mandatory	Обязательные
+Mandatory record added (id={id})	Запись обязательного расхода добавлена (id={id})
+Mandatory template created (id={id})	Обязательный шаблон создан (id={id})
+Mandatory template deleted (id={id})	Шаблон обязательного расхода удалён (id={id})
+Mandatory template is required	Выберите обязательный шаблон
+Mandatory template not found	Шаблон обязательного расхода не найден
+Mandatory template updated (id={id})	Обязательный шаблон обновлён (id={id})
+Mandatory templates	Обязательные шаблоны
+Mandatory templates exported: {count}	Экспортировано шаблонов обязательных расходов: {count}
+Mandatory templates imported: {count}	Импортировано шаблонов обязательных расходов: {count}
+Manual	Вручную
+Manual source label	Название источника вручную
+Manual source label contains unsupported characters	Название источника содержит недопустимые символы
+Manual source label is required	Укажите название источника
+Manual source label must be 64 characters or fewer	Название источника должно быть не длиннее 64 символов
+Manual template	Ручной шаблон
+Manual-only	Только вручную
+Minute cost: {amount}	Расходы за минуту: {amount}
+Missing	Не задан
+Month	Месяц
+Month {month} is auto-fixed and cannot be unfixed	Месяц {month} зафиксирован автоматически, снять фиксацию нельзя
+Monthly	По месяцам
+monthly	Ежемесячно
+Monthly cashflow	Денежный поток по месяцам
+Monthly report	Помесячный отчет
+More...	Еще...
+my-provider	my-provider
+Name	Название
+Name is required	Укажите название
+No matching regions	Подходящие регионы не найдены
+Net income	Чистый доход
+Net worth	Чистый капитал
+Net worth: {amount}	Капитал: {amount}
+New budget	Новый бюджет
+New item	Новый элемент
+New subitem	Новый подэлемент
+New value	Новое значение
+New wallet	Новый кошелёк
+No active wallets found in the selected database. Create or copy a ledger DB with at least one wallet.	В выбранной базе нет активных кошельков. Создайте или скопируйте базу учёта хотя бы с одним кошельком.
+No analytics data for the selected period	Нет данных аналитики за выбранный период
+No breakdown data	Нет данных для разбивки
+No budgets found.	Бюджеты не найдены.
+No capital data	Нет данных о капитале
+No cashflow data	Нет данных о движении средств
+No category data	Нет данных по категориям
+No custom providers configured.	Пользовательские провайдеры не настроены.
+No data	Нет данных
+No date	Без даты
+No debts or loans found in the selected database.	В выбранной базе данных долги и займы не найдены.
+No distribution data for the selected period	За выбранный период нет данных о распределении
+No mandatory templates found in the selected database.	В выбранной базе данных обязательные шаблоны не найдены.
+No negative	Отрицательный остаток запрещён
+No note	Нет примечания
+No operations for the selected filter.	По выбранному фильтру операций нет.
+No operations, transfers, mandatory, or debt-linked rows to delete	Нет операций, переводов, обязательных или связанных с долгами строк для удаления
+No payments registered for {contact}.	Для контакта «{contact}» платежей нет.
+No payments registered for {name}.	Для «{name}» платежей пока нет.
+No saved currency rates.	Сохраненные курсы валют отсутствуют.
+No snapshot	Нет снимка
+No wallets found in the selected database.	В выбранной базе данных кошельки не найдены.
+none, api_key_header, api_key_query, or bearer	none, api_key_header, api_key_query или bearer
+Note	Примечание
+Note is required	Укажите примечание
+OK	ОК
+On track	В пределах плана
+Online providers	Онлайн-провайдеры
+Only income and expense are supported	Поддерживаются только доходы и расходы
+Open	Открыт
+Open and closed debts	Открытые и закрытые долги
+Operation added	Операция добавлена
+Operation deleted	Операция удалена
+Operation updated	Операция обновлена
+Operations	Операции
+Operations: {amount} {currency}	Операции: {amount} {currency}
+Other	Другое
+Other categories	Другие категории
+Over pace	Выше темпа расходов
+Overspent	Лимит превышен
+Overview	Обзор
+Passed	Успешно
+Pay	Погасить
+Payment	Платёж
+Payment deleted (id={id})	Платёж удалён (id={id})
+Payment registered (id={id})	Платёж зарегистрирован (id={id})
+PDF	PDF
+Pending	Ожидает
+Percent	Процент
+Percent cannot be greater than 100	Процент не может быть больше 100
+Period	Период
+Period dates must use the selected regional date format	Даты периода должны соответствовать выбранному региональному формату
+Period must use YYYY-MM and start must not be after end	Период должен быть в формате ГГГГ-ММ, начало не может быть позже окончания
+POST request body	Тело POST-запроса
+Primary	Основной
+Primary provider	Основной провайдер
+Provider base currency	Базовая валюта провайдера
+Provider deleted	Провайдер удалён
+Provider mode updated	Режим провайдера обновлён
+Provider saved; test connection to activate it	Провайдер сохранён; проверьте соединение, чтобы активировать его
+Provider slug	Идентификатор провайдера
+Provider test failed	Проверка провайдера не выполнена
+Provider test succeeded	Проверка провайдера выполнена успешно
+Rate	Курс
+Rate history	История курсов
+Rate must be a positive number	Курс должен быть положительным числом
+Rate must be greater than zero	Курс должен быть больше нуля
+Rate semantics	Смысл значения курса
+Rate to {currency}	Курс к {currency}
+Rate value path	Путь к значению курса
+Record is required	Требуется запись
+Record not found	Запись не найдена
+Redirects (0-5)	Перенаправления (0–5)
+Refresh	Обновить
+Refresh all data	Обновить все данные
+Refresh analytics	Обновить аналитику
+Refresh assets	Обновить активы
+Refresh now	Обновить сейчас
+Regional format	Региональный формат
+Register debt payment	Зарегистрировать платёж по долгу
+Register payment	Зарегистрировать платёж
+Remaining	Остаток
+Remaining amount	Остаток
+Report exported: {count}	Экспортировано строк отчёта: {count}
+Report generated	Отчёт сформирован
+Reports	Отчеты
+Reports export is unavailable	Экспорт отчётов недоступен
+Reports generation is unavailable	Формирование отчётов недоступно
+Response base currency	Базовая валюта ответа
+Response format: json or xml	Формат ответа: JSON или XML
+Restore	Восстановить
+Restore backup?	Восстановить резервную копию?
+Restore full backup	Восстановление полной резервной копии
+Restore JSON	Восстановить JSON
+Retries (0-3)	Повторные попытки (0–3)
+Review current values, status, and snapshot details for tracked assets.	Просматривайте текущие значения, состояние и сведения о снимках отслеживаемых активов.
+Rows skipped: {count}	Пропущено строк: {count}
+Rows to import: {count}	Строк для импорта: {count}
+Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Записи: {rows} · Активы: {assets} · Снимки: {snapshots} · Цели: {goals} · Распределение: {distribution} · Курсы: {rates}
+Run a read-only Rust AuditEngine v2 report for the selected database.	Запустить отчёт Rust AuditEngine v2 в режиме чтения для выбранной базы данных.
+Run audit	Запустить аудит
+Running...	Выполняется...
+Save	Сохранить
+Save snapshots	Сохранить снимки
+Saving...	Сохранение...
+Savings %	Сбережения %
+Savings rate: {amount}%	Норма сбережений: {amount}%
+Secure storage error: {error}	Ошибка защищённого хранилища: {error}
+Secure storage unavailable	Защищённое хранилище недоступно
+Search by code or country	Поиск по коду или стране
+Select a budget first	Сначала выберите бюджет
+Select a debt or loan first	Сначала выберите долг или займ
+Select a debt or loan to view history.	Выберите долг или заем, чтобы посмотреть историю.
+Select a distribution item first	Сначала выберите элемент распределения
+Select a mandatory template first	Сначала выберите шаблон обязательного расхода
+Select a mandatory template to add it.	Выберите обязательный шаблон для добавления.
+Select a month	Выберите месяц
+Select a record first	Сначала выберите запись
+Select a transfer first	Сначала выберите перевод
+Select a valid amount currency	Выберите корректную валюту суммы
+Select at least one operation or transfer	Выберите хотя бы одну операцию или перевод
+Select date	Выбрать дату
+Select different source and target wallets	Выберите разные кошельки для списания и зачисления
+Select first operation	Выбрать первую операцию
+Select last operation	Выбрать последнюю операцию
+Select next budget	Выбрать следующий бюджет
+Select next distribution node	Выбрать следующий элемент распределения
+Select previous budget	Выбрать предыдущий бюджет
+Select previous distribution node	Выбрать предыдущий элемент распределения
+Selected month: {month}	Выбран месяц: {month}
+Selected provider: {provider}	Выбранный источник: {provider}
+Selected: {note}	Выбрано: {note}
+Selective delete	Выборочное удаление
+Set	Установить
+Settings	Настройки
+Setup mode	Режим настройки
+Show keyboard shortcuts	Показать сочетания клавиш
+Simple	Простой
+Snapshot date	Дата среза
+Source wallet is required	Выберите кошелёк-источник
+Spent {spent} · Remaining {remaining}	Потрачено {spent} · Осталось {remaining}
+Start date is required when an end date is set	Укажите дату начала, если задана дата окончания
+Start date must be before end date	Дата начала должна быть раньше даты окончания
+Start date must not be after end date	Дата начала не может быть позже даты окончания
+Start date must use DD.MM.YYYY	Дата начала должна соответствовать региональному формату
+Start with --db-path <ledger.db>.	Запустите с параметром --db-path <ledger.db>.
+Status	Статус
+Status: {status}	Статус: {status}
+Structure is valid	Структура корректна
+Success	Успешно
+Summary	Сводка
+Supported: {currencies}	Поддерживаются: {currencies}
+Switch to Analytics	Перейти к аналитике
+Switch to Budget	Перейти к бюджету
+Switch to Dashboard	Перейти к дашборду
+Switch to Debts	Перейти к долгам
+Switch to Distribution	Перейти к распределению
+Switch to Mandatory	Перейти к обязательным платежам
+Switch to Operations	Перейти к операциям
+Switch to Reports	Перейти к отчётам
+Switch to Settings	Перейти к настройкам
+Switch to {section}	Перейти: {section}
+System	Системный
+Tag	Тег
+Tag breakdown	Разбивка по тегам
+Tag color	Цвет тега
+Tags	Теги
+Tags AND	Теги И
+Tags OR	Теги ИЛИ
+Tags, comma-separated	Теги через запятую
+Target amount	Целевая сумма
+Target amount must be greater than zero	Целевая сумма должна быть больше нуля
+Target date	Целевая дата
+Target wallet is required	Выберите кошелёк-получатель
+Templates to import: {count}	Шаблонов для импорта: {count}
+Test	Проверить
+The key is stored in Windows Credential Manager and is not included in backups.	Ключ хранится в Диспетчере учетных данных Windows и не включается в резервные копии.
+The selected budget and its tracking result will be removed.	Выбранный бюджет и результаты его отслеживания будут удалены.
+These settings are kept in the provider draft until you save it.	Эти параметры останутся в черновике провайдера, пока вы его не сохраните.
+This payment has no linked operation row.	У этого платежа нет связанной операции.
+This preview has blocking validation errors. Fix the file and run preview again.	В предварительной проверке есть блокирующие ошибки. Исправьте файл и запустите проверку повторно.
+This record cannot be selected for bulk delete	Эту запись нельзя включить в массовое удаление
+Timeout seconds (1-120)	Тайм-аут в секундах (1–120)
+Title	Название
+Title is required	Укажите заголовок
+To	По
+To wallet	В кошелек
+To: {error}	По: {error}
+Toggle tag mode	Переключить режим тегов
+Total	Итого
+Total assets	Всего активов
+Transaction statement	Выписка по операциям
+Transaction statement ({period})	Выписка по операциям ({period})
+Transfer	Перевод
+Transfer amount must be positive	Сумма перевода должна быть больше нуля
+Transfer commission is edited as a standalone operation and deleted with the transfer.	Комиссия за перевод редактируется как отдельная операция и удаляется вместе с переводом.
+Transfer created (id={id}): {from} -> {to}, {amount} {currency}	Перевод создан (id={id}): {from} → {to}, {amount} {currency}
+Transfer deleted (id={id})	Перевод удалён (id={id})
+Transfer flow currently supports base-currency transfers only ({currency})	Сейчас поддерживаются только переводы в базовой валюте ({currency})
+Transfer is required	Требуется перевод
+Transfer net: {amount} {currency}	Сальдо переводов: {amount} {currency}
+Transfer not found	Перевод не найден
+Transfer not found: {id}	Перевод не найден: {id}
+Transfer updated (id={id})	Перевод обновлён (id={id})
+Transfer wallets must be different	Кошельки перевода должны различаться
+Transfer · transfer #{id}	Перевод · перевод №{id}
+Transfer-linked	Связано с переводом
+Transfer-linked rows are read-only in this beta.1 slice	Строки переводов доступны только для чтения в этой версии beta.1
+Transfers	Переводы
+Transfers: {count}	Переводов: {count}
+Type	Тип
+Unable to calculate transfer	Не удалось рассчитать перевод
+Unable to complete the request	Не удалось выполнить запрос.
+Unable to save balance	Не удалось сохранить баланс
+Unfix row	Снять фиксацию строки
+Ungrouped	Без группы
+Unknown error	Неизвестная ошибка
+Unknown wallet	Неизвестный кошелёк
+Unsupported currency	Валюта не поддерживается
+Unsupported mandatory file format. Use .csv or .xlsx	Формат файла не поддерживается. Используйте .csv или .xlsx
+Unsupported operations file format. Use .csv or .xlsx	Формат файла не поддерживается. Используйте .csv или .xlsx
+Unsupported report format	Формат отчёта не поддерживается
+Update	Обновить
+Update currency rate	Обновить курс валюты
+Use a short label such as manual or bank	Укажите короткую метку, например manual или bank
+Value	Значение
+Value must be zero or greater	Значение должно быть не меньше нуля
+View report	Посмотреть отчет
+Wallet	Кошелек
+wallet #{id}	кошелёк №{id}
+Wallet created (id={id})	Кошелёк создан (id={id})
+Wallet deactivated (id={id})	Кошелёк отключён (id={id})
+Wallet deleted (id={id})	Кошелёк удалён (id={id})
+Wallet is required	Требуется кошелёк
+Wallet name	Название кошелька
+Wallet name is required	Укажите название кошелька
+Wallet name must be 100 characters or fewer	Название кошелька должно быть не длиннее 100 символов
+Wallet profile editing is unavailable	Редактирование кошелька недоступно
+Wallet profile saved (id={id})	Профиль кошелька сохранён (id={id})
+Wallet updated (id={id})	Кошелёк обновлён (id={id})
+Wallets	Кошельки
+Warnings	Предупреждения
+weekly	Еженедельно
+Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})	Будет списано {sourceAmount} {sourceCurrency} и зачислено {targetAmount} {targetCurrency} (курс {rate})
+Windows secure credential storage is unavailable	Защищённое хранилище учётных данных Windows недоступно
+Write off	Списать
+Write off debt	Списать долг
+Write-off registered (id={id})	Списание зарегистрировано (id={id})
+XLSX	XLSX
+Year	Год
+Year expenses: {amount}	Расходы за год: {amount}
+Year income: {amount}	Доход за год: {amount}
+yearly	Ежегодно
+{completed} / {total} completed	Выполнено: {completed} из {total}
+{count} selected	Выбрано: {count}
+{date} · Write-off	Списание · {date}
+{date} · {type} · {wallet}	{date} · {type} · {wallet}
+{kind} · {status} · created {date}	{kind} · {status} · создано {date}
+{label}: {amount} ({count})	{label}: {amount} ({count})
+{month}: income {income}, expenses {expenses}	{month}: доходы {income}, расходы {expenses}
+{name} · {remaining} / {total} {currency}	{name} · осталось {remaining} из {total} {currency}
+{name} · {remaining} {currency} remaining	{name} · осталось {remaining} {currency}
+{percent}% used · {status}	Использовано {percent}% · {status}
+{provider} API key	Ключ API: {provider}
+{provider} · {authMode} · {state}	{provider} · {authMode} · {state}
+{scope}: {value}	{scope}: {value}
+{start} -> {end} · {status}	{start} → {end} · {status}
+×	×

@@ -1,5 +1,14 @@
 package app.ledgera.budget
 
+import app.ledgera.localization.regionNumber
+
+import app.ledgera.localization.regionDecimal
+
+import app.ledgera.localization.LText
+import app.ledgera.localization.LErrorText
+import app.ledgera.localization.LocalAppLocalization
+
+import app.ledgera.validation.DateValidation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -62,19 +71,19 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
     }
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Budget", style = MaterialTheme.typography.headlineLarge)
-            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            LText("Budget", style = MaterialTheme.typography.headlineLarge)
+            state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             BudgetList(state, viewModel)
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(onClick = viewModel::openEditLimit, enabled = state.selectedBudgetId != null) { Text("Edit limit") }
-                OutlinedButton(onClick = viewModel::requestDelete, enabled = state.selectedBudgetId != null) { Text("Delete") }
-                TextButton(onClick = viewModel::refresh) { Text("Refresh") }
+                Button(onClick = viewModel::openEditLimit, enabled = state.selectedBudgetId != null) { LText("Edit limit") }
+                OutlinedButton(onClick = viewModel::requestDelete, enabled = state.selectedBudgetId != null) { LText("Delete") }
+                TextButton(onClick = viewModel::refresh) { LText("Refresh") }
             }
         }
-        FloatingActionButton(onClick = viewModel::openCreateDialog, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(28.dp)) { Text("+") }
+        FloatingActionButton(onClick = viewModel::openCreateDialog, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(28.dp)) { LText("+") }
     }
     state.createDraft?.let { draft ->
         BudgetCreateDialog(state, draft, viewModel)
@@ -83,7 +92,7 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
         val initialFocus = rememberInitialFocusRequester()
         AlertDialog(
             onDismissRequest = viewModel::closeEditLimit,
-            title = { Text("Edit budget limit") },
+            title = { LText("Edit budget limit") },
             text = {
                 Column(
                     modifier = Modifier.formKeyboardNavigation(viewModel::closeEditLimit, viewModel::saveEditLimit),
@@ -92,24 +101,24 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
                     OutlinedTextField(
                         state.editLimit,
                         viewModel::updateEditLimit,
-                        label = { Text("Limit") },
+                        label = { LText("Limit") },
                         singleLine = true,
                         modifier = Modifier.focusRequester(initialFocus),
                     )
-                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
-            confirmButton = { Button(onClick = viewModel::saveEditLimit) { Text("Save") } },
-            dismissButton = { TextButton(onClick = viewModel::closeEditLimit) { Text("Cancel") } },
+            confirmButton = { Button(onClick = viewModel::saveEditLimit) { LText("Save") } },
+            dismissButton = { TextButton(onClick = viewModel::closeEditLimit) { LText("Cancel") } },
         )
     }
     state.deleteBudgetId?.let { id ->
         AlertDialog(
             onDismissRequest = viewModel::closeDelete,
-            title = { Text("Delete budget?") },
-            text = { Column(Modifier.formKeyboardNavigation(viewModel::closeDelete, viewModel::deleteBudget)) { Text("The selected budget and its tracking result will be removed.") } },
-            confirmButton = { Button(onClick = viewModel::deleteBudget) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = viewModel::closeDelete) { Text("Cancel") } },
+            title = { LText("Delete budget?") },
+            text = { Column(Modifier.formKeyboardNavigation(viewModel::closeDelete, viewModel::deleteBudget)) { LText("The selected budget and its tracking result will be removed.") } },
+            confirmButton = { Button(onClick = viewModel::deleteBudget) { LText("Delete") } },
+            dismissButton = { TextButton(onClick = viewModel::closeDelete) { LText("Cancel") } },
         )
     }
 }
@@ -118,9 +127,9 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
 private fun BudgetList(state: BudgetUiState, viewModel: BudgetViewModel) {
     Card(Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 560.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Budgets", style = MaterialTheme.typography.titleMedium)
+            LText("Budgets", style = MaterialTheme.typography.titleMedium)
             if (state.loading && state.results.isEmpty()) CircularProgressIndicator()
-            else if (state.results.isEmpty()) Text("No budgets found.")
+            else if (state.results.isEmpty()) LText("No budgets found.")
             else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.results, key = { it.budget.id }) { result ->
                     BudgetRow(result, state.selectedBudgetId == result.budget.id) { viewModel.selectBudget(result.budget.id) }
@@ -132,6 +141,7 @@ private fun BudgetList(state: BudgetUiState, viewModel: BudgetViewModel) {
 
 @Composable
 private fun BudgetRow(result: BudgetResultItem, selected: Boolean, onClick: () -> Unit) {
+    val localization = LocalAppLocalization.current
     val visualState = budgetVisualState(result.status, result.paceStatus)
     val tone = when (visualState) {
         "overspent" -> MaterialTheme.colorScheme.error
@@ -145,14 +155,14 @@ private fun BudgetRow(result: BudgetResultItem, selected: Boolean, onClick: () -
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${result.budget.scopeType}: ${result.budget.scopeValue}", style = MaterialTheme.typography.titleMedium)
-                Text("${result.budget.limitBase}", style = MaterialTheme.typography.titleMedium)
+                LText("${localization.text(result.budget.scopeType)}: ${result.budget.scopeValue}", style = MaterialTheme.typography.titleMedium)
+                Text(result.budget.limitBase.regionNumber(), style = MaterialTheme.typography.titleMedium)
             }
-            Text("${result.budget.startDate} -> ${result.budget.endDate} · ${result.status}")
-            Text("Spent ${result.spentBase} · Remaining ${result.remainingBase}")
+            LText("${DateValidation.formatForDisplay(result.budget.startDate)} -> ${DateValidation.formatForDisplay(result.budget.endDate)} · ${localization.text(result.status)}")
+            LText("Spent ${result.spentBase} · Remaining ${result.remainingBase}")
             LinearProgressIndicator({ (result.usagePct / 100.0).coerceIn(0.0, 1.0).toFloat() }, Modifier.fillMaxWidth(), color = tone)
-            Text("${result.usagePct.formatOne()}% used · $visualState", color = tone)
-            result.forecastStatusKey?.let { key -> Text(forecastText(key, result), style = MaterialTheme.typography.bodySmall) }
+            LText("${result.usagePct.formatOne()}% used · ${localization.text(visualState)}", color = tone)
+            result.forecastStatusKey?.let { key -> LText(forecastText(key, result), style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
@@ -169,22 +179,22 @@ private fun forecastText(key: String, result: BudgetResultItem): String = when (
     else -> "Forecast remaining: ${result.forecastRemainingBase ?: "-"}"
 }
 
-private fun Double.formatOne(): String = "%.1f".format(this)
+private fun Double.formatOne(): String = this.regionDecimal(1)
 
 @Composable
 private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewModel: BudgetViewModel) {
     val initialFocus = rememberInitialFocusRequester()
     AlertDialog(
         onDismissRequest = viewModel::closeCreateDialog,
-        title = { Text("New budget") },
+        title = { LText("New budget") },
         text = {
             Column(
                 modifier = Modifier.formKeyboardNavigation(viewModel::closeCreateDialog, viewModel::createBudget),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(draft.scopeType == "category", { viewModel.updateDraft(draft.copy(scopeType = "category", scopeValue = "")) }, label = { Text("Category") })
-                    FilterChip(draft.scopeType == "tag", { viewModel.updateDraft(draft.copy(scopeType = "tag", scopeValue = "")) }, label = { Text("Tag") })
+                    FilterChip(draft.scopeType == "category", { viewModel.updateDraft(draft.copy(scopeType = "category", scopeValue = "")) }, label = { LText("Category") })
+                    FilterChip(draft.scopeType == "tag", { viewModel.updateDraft(draft.copy(scopeType = "tag", scopeValue = "")) }, label = { LText("Tag") })
                 }
                 AutocompleteTextField(
                     draft.scopeValue,
@@ -199,14 +209,14 @@ private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMod
                     LedgerDateField(draft.startDate, { viewModel.updateDraft(draft.copy(startDate = it)) }, "From", Modifier.weight(1f), required = true, allowFuture = true, showErrorOutline = false, showErrorText = false)
                     LedgerDateField(draft.endDate, { viewModel.updateDraft(draft.copy(endDate = it)) }, "To", Modifier.weight(1f), required = true, allowFuture = true, showErrorOutline = false, showErrorText = false)
                 }
-                OutlinedTextField(draft.limitBase, { viewModel.updateDraft(draft.copy(limitBase = it)) }, label = { Text("Limit") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(draft.limitBase, { viewModel.updateDraft(draft.copy(limitBase = it)) }, label = { LText("Limit") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(draft.includeMandatory, { viewModel.updateDraft(draft.copy(includeMandatory = !draft.includeMandatory)) }, label = { Text("Include mandatory") })
+                    FilterChip(draft.includeMandatory, { viewModel.updateDraft(draft.copy(includeMandatory = !draft.includeMandatory)) }, label = { LText("Include mandatory") })
                 }
-                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { Button(onClick = viewModel::createBudget) { Text("Create") } },
-        dismissButton = { TextButton(onClick = viewModel::closeCreateDialog) { Text("Cancel") } },
+        confirmButton = { Button(onClick = viewModel::createBudget) { LText("Create") } },
+        dismissButton = { TextButton(onClick = viewModel::closeCreateDialog) { LText("Cancel") } },
     )
 }

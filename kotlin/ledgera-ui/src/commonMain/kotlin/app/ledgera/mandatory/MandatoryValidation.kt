@@ -50,7 +50,7 @@ object MandatoryValidation {
         val normalized = value.trim()
         if (normalized.isEmpty()) return null
         return if (DateValidation.validateOptionalDmy(normalized) != null) {
-            "Date must use a valid DD.MM.YYYY value"
+            "Date must use the selected regional date format"
         } else {
             null
         }

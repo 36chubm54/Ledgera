@@ -74,15 +74,15 @@ class DateValidationTest {
         val today = LedgerDate(year = 2026, month = 6, day = 6)
 
         assertEquals(
-            "Date must use a valid DD.MM.YYYY value",
+            "Date must use the selected regional date format",
             DateValidation.validateDmyNotFuture("06/06/2026", today),
         )
         assertEquals(
-            "Date must use a valid DD.MM.YYYY value",
+            "Date must use the selected regional date format",
             DateValidation.validateDmyNotFuture("2026-06-06", today),
         )
         assertEquals(
-            "Date must use a valid DD.MM.YYYY value",
+            "Date must use the selected regional date format",
             DateValidation.validateOptionalDmy("2026-06-06"),
         )
     }

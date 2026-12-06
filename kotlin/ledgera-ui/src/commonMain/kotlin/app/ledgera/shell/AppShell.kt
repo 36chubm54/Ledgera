@@ -1,5 +1,9 @@
 package app.ledgera.shell
 
+import app.ledgera.localization.LText
+import app.ledgera.localization.LErrorText
+import app.ledgera.localization.LocalAppLocalization
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -74,6 +78,8 @@ import app.ledgera.settings.SettingsScreen
 import app.ledgera.settings.SettingsFileActions
 import app.ledgera.settings.NoSettingsFileActions
 import app.ledgera.settings.SettingsViewModel
+import app.ledgera.localization.AppLanguage
+import app.ledgera.localization.RegionOption
 import app.ledgera.theme.ThemeMode
 import app.ledgera.shortcuts.ProvideShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
@@ -127,6 +133,9 @@ fun AppShell(
     dashboardViewModel: DashboardViewModel,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
+    regionOptions: List<RegionOption> = emptyList(),
+    onLanguageChange: (AppLanguage) -> Unit = {},
+    onRegionChange: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     operationsFileActions: OperationsFileActions = NoOperationsFileActions,
     mandatoryFileActions: MandatoryFileActions = NoMandatoryFileActions,
@@ -136,6 +145,8 @@ fun AppShell(
     shortcutRuntime: ShortcutRuntime? = null,
 ) {
     val state by viewModel.state.collectAsState()
+    val reportLanguage = LocalAppLocalization.current.language.code
+    val reportRegion = LocalAppLocalization.current.region
     val shortcutDispatcher = remember { ShortcutDispatcher() }
     val registry = shortcutDispatcher.registry
     val shortcutController = rememberShortcutController()
@@ -309,15 +320,15 @@ fun AppShell(
                     true
                 }
                 ShortcutId.REPORT_EXPORT_CSV -> {
-                    reportsViewModel.export("csv", reportsFileActions)
+                    reportsViewModel.export("csv", reportsFileActions, reportLanguage, reportRegion)
                     true
                 }
                 ShortcutId.REPORT_EXPORT_XLSX -> {
-                    reportsViewModel.export("xlsx", reportsFileActions)
+                    reportsViewModel.export("xlsx", reportsFileActions, reportLanguage, reportRegion)
                     true
                 }
                 ShortcutId.REPORT_EXPORT_PDF -> {
-                    reportsViewModel.export("pdf", reportsFileActions)
+                    reportsViewModel.export("pdf", reportsFileActions, reportLanguage, reportRegion)
                     true
                 }
                 ShortcutId.ANALYTICS_REFRESH -> {
@@ -523,8 +534,8 @@ fun AppShell(
                 modifier = Modifier.fillMaxHeight().width(110.dp),
                 header = {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Ledgera", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("Beta.1", style = MaterialTheme.typography.labelMedium)
+                        LText("Ledgera", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        LText("Beta.1", style = MaterialTheme.typography.labelMedium)
                     }
                 },
             ) {
@@ -546,7 +557,7 @@ fun AppShell(
                                     selected = selected,
                                 )
                             },
-                            label = { Text(section.label) },
+                            label = { LText(section.label) },
                             alwaysShowLabel = true,
                         )
                     }
@@ -578,6 +589,9 @@ fun AppShell(
                             scrollState = settingsScrollState,
                             themeMode = themeMode,
                             onThemeModeChange = onThemeModeChange,
+                            regionOptions = regionOptions,
+                            onLanguageChange = onLanguageChange,
+                            onRegionChange = onRegionChange,
                             fileActions = settingsFileActions,
                         )
                     }
@@ -587,17 +601,17 @@ fun AppShell(
         mandatoryState.autoPayPopup?.let { popup ->
             AlertDialog(
                 onDismissRequest = mandatoryViewModel::closeAutoPayPopup,
-                title = { Text(popup.title) },
+                title = { LText(popup.title) },
                 text = {
                     androidx.compose.foundation.layout.Column(
                         Modifier.formKeyboardNavigation(mandatoryViewModel::closeAutoPayPopup, mandatoryViewModel::closeAutoPayPopup),
                     ) {
-                        Text(popup.message)
+                        LErrorText(popup.message)
                     }
                 },
                 confirmButton = {
                     Button(onClick = mandatoryViewModel::closeAutoPayPopup) {
-                        Text("OK")
+                        LText("OK")
                     }
                 },
             )
@@ -672,8 +686,8 @@ private fun StatusBanner(message: String, error: String?) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(message, color = textColor, style = MaterialTheme.typography.bodyMedium)
-        error?.let { Text(it, color = textColor, style = MaterialTheme.typography.bodyMedium) }
+        LText(message, color = textColor, style = MaterialTheme.typography.bodyMedium)
+        error?.let { LErrorText(it, color = textColor, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
@@ -684,8 +698,8 @@ private fun PendingSection(section: DesktopSection) {
             Modifier.fillMaxWidth().heightIn(min = 160.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(section.label, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            Text(
+            LText(section.label, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            LText(
                 "Beta.1 surface pending Rust UniFFI capability wiring.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

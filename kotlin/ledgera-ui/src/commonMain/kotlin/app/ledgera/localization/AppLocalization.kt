@@ -1,0 +1,307 @@
+package app.ledgera.localization
+
+import androidx.compose.material3.Text as MaterialText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+
+enum class AppLanguage(val code: String, val nativeName: String) {
+    RUSSIAN("ru", "Русский"),
+    ENGLISH("en", "English"),
+    KAZAKH("kk", "Қазақша");
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage = entries.firstOrNull {
+            it.code.equals(code?.substringBefore('-'), ignoreCase = true)
+        } ?: RUSSIAN
+    }
+}
+
+data class LocalizationCatalogs(
+    val byLanguage: Map<AppLanguage, Map<String, String>> = emptyMap(),
+) {
+    fun translate(source: String, language: AppLanguage): String {
+        val selected = byLanguage[language].orEmpty()
+        selected[source]?.let { return it }
+        val russian = byLanguage[AppLanguage.RUSSIAN].orEmpty()
+        russian[source]?.let { return it }
+
+        for (template in templatesBySpecificity) {
+            val values = matchTemplate(template, source) ?: continue
+            val translated = selected[template] ?: russian[template] ?: continue
+            // A captured value that is itself a catalog entry (a nested validation message,
+            // a section name, an action label) is translated too; anything else stays verbatim.
+            val localizedValues = values.mapValues { (_, value) -> selected[value] ?: russian[value] ?: value }
+            return renderTemplate(translated, localizedValues)
+        }
+        return source
+    }
+
+    /** English templates, most fixed wording first, so `From: {error}` wins over `{scope}: {value}`. */
+    private val templatesBySpecificity: List<String> by lazy {
+        byLanguage[AppLanguage.ENGLISH].orEmpty().keys
+            .filter { TEMPLATE_TOKEN.containsMatchIn(it) }
+            .sortedByDescending { TEMPLATE_TOKEN.replace(it, "").count(Char::isLetter) }
+    }
+
+    /**
+     * True when [source] is a catalog entry or fills a *specific* catalog template.
+     *
+     * Generic templates whose fixed text has fewer than [MIN_TEMPLATE_LETTERS] letters
+     * (for example `{scope}: {value}` or `{start} -> {end} · {status}`) match almost any
+     * string, so they never vouch for a message: otherwise raw engine diagnostics such as
+     * `Transfer not found: 5` would pass through [AppLocalization.errorText].
+     */
+    fun contains(source: String): Boolean = contains(source, depth = 0)
+
+    private fun contains(source: String, depth: Int): Boolean {
+        if (byLanguage.values.any { source in it.keys }) return true
+        if (depth > 1) return false
+        return templatesBySpecificity.any { template ->
+            if (!isSpecificTemplate(template)) return@any false
+            val values = matchTemplate(template, source) ?: return@any false
+            // A filled-in value must be a known message or a plain value (id, amount, date, name);
+            // `Error: SqliteError: ...` must not pass just because `Error: {message}` exists.
+            values.values.all { isPlainTemplateValue(it) || contains(it, depth + 1) }
+        }
+    }
+
+    companion object {
+        val Empty = LocalizationCatalogs()
+        const val MIN_TEMPLATE_LETTERS = 2
+        private const val MAX_PLAIN_VALUE_LENGTH = 64
+
+        private fun isPlainTemplateValue(value: String): Boolean =
+            value.length <= MAX_PLAIN_VALUE_LENGTH && ':' !in value && '\n' !in value
+    }
+}
+
+/** True when [template] has placeholders and enough fixed wording to identify one message. */
+fun isSpecificTemplate(template: String): Boolean {
+    if (!TEMPLATE_TOKEN.containsMatchIn(template)) return false
+    val fixed = TEMPLATE_TOKEN.replace(template.replace("%%", "%"), "")
+    return fixed.count(Char::isLetter) >= LocalizationCatalogs.MIN_TEMPLATE_LETTERS
+}
+
+/** True when [source] equals a catalog key or fills one of its templates (generic ones included). */
+fun LocalizationCatalogs.covers(source: String): Boolean {
+    val english = byLanguage[AppLanguage.ENGLISH].orEmpty()
+    return source in english || english.keys.any { matchTemplate(it, source) != null }
+}
+
+private val TEMPLATE_TOKEN = Regex("\\{([A-Za-z_][A-Za-z0-9_]*)}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]")
+
+private fun matchTemplate(template: String, value: String): Map<String, String>? {
+    if (!TEMPLATE_TOKEN.containsMatchIn(template)) return null
+    val normalized = template.replace("%%", "%")
+    val tokens = TEMPLATE_TOKEN.findAll(normalized).toList()
+    val captures = linkedMapOf<String, String>()
+    var templateOffset = 0
+    var valueOffset = 0
+    tokens.forEachIndexed { index, token ->
+        val fixedPrefix = normalized.substring(templateOffset, token.range.first)
+        if (!value.startsWith(fixedPrefix, valueOffset)) return null
+        valueOffset += fixedPrefix.length
+
+        val nextOffset = token.range.last + 1
+        val nextToken = tokens.getOrNull(index + 1)
+        val fixedSuffix = normalized.substring(nextOffset, nextToken?.range?.first ?: normalized.length)
+        val captureEnd = if (fixedSuffix.isEmpty()) value.length else value.indexOf(fixedSuffix, valueOffset)
+        if (captureEnd < valueOffset) return null
+        val tokenName = token.groupValues[1].ifEmpty { "_${captures.size}" }
+        captures[tokenName] = value.substring(valueOffset, captureEnd)
+        valueOffset = captureEnd
+        templateOffset = nextOffset
+    }
+    val trailing = normalized.substring(templateOffset)
+    if (!value.startsWith(trailing, valueOffset) || valueOffset + trailing.length != value.length) return null
+    return captures
+}
+
+private fun renderTemplate(template: String, values: Map<String, String>): String {
+    var positionalIndex = 0
+    return TEMPLATE_TOKEN.replace(template) { token ->
+        val name = token.groupValues[1].ifEmpty { "_${positionalIndex++}" }
+        values[name] ?: token.value
+    }
+}
+
+data class AppLocalization(
+    val language: AppLanguage,
+    val region: String,
+    val catalogs: LocalizationCatalogs = LocalizationCatalogs.Empty,
+) {
+    fun text(source: String): String {
+        val builtIn = BUILT_IN_LABELS[source.trim().lowercase()]
+        return catalogs.translate(builtIn ?: source, language)
+    }
+
+    fun errorText(source: String): String =
+        if (catalogs.contains(source)) catalogs.translate(source, language)
+        else catalogs.translate("Unable to complete the request", language)
+
+    private companion object {
+        val BUILT_IN_LABELS = mapOf(
+            "income" to "Income",
+            "expense" to "Expense",
+            "category" to "Category",
+            "tag" to "Tag",
+            "mandatory_expense" to "Mandatory",
+            "mandatory expense" to "Mandatory",
+            "transfer" to "Transfer",
+            "debt" to "Debt",
+            "loan" to "Loan",
+            "open" to "Open",
+            "closed" to "Closed",
+            "payment" to "Payment",
+            "writeoff" to "Write off",
+            "write-off" to "Write off",
+            "active" to "Active",
+            "inactive" to "Inactive",
+            "pending" to "Pending",
+            "success" to "Success",
+            "failed" to "Failed",
+            "on_track" to "On track",
+            "overpace" to "Over pace",
+            "overspent" to "Overspent",
+            "future" to "Future",
+            "expired" to "Expired",
+            "bank" to "Bank",
+            "crypto" to "Crypto",
+            "cash" to "Cash",
+            "other" to "Other",
+        )
+    }
+}
+
+data class RegionOption(val code: String, val displayName: String)
+
+val LocalAppLocalization = staticCompositionLocalOf {
+    AppLocalization(AppLanguage.ENGLISH, "KZ")
+}
+
+/** Loads a tab-separated literal-string catalog and rejects malformed or duplicate entries. */
+fun parseLocalizationCatalog(bytes: ByteArray): Map<String, String> {
+    val result = linkedMapOf<String, String>()
+    bytes.decodeToString().lineSequence().forEachIndexed { index, raw ->
+        val line = raw.trimEnd('\r')
+        if (line.isBlank() || line.startsWith('#')) return@forEachIndexed
+        val separator = line.indexOf('\t')
+        require(separator > 0) { "Invalid localization row ${index + 1}: expected a tab separator" }
+        val source = unescapeLocalization(line.substring(0, separator))
+        val translated = unescapeLocalization(line.substring(separator + 1))
+        require(source.isNotEmpty()) { "Invalid localization row ${index + 1}: empty source text" }
+        require(source !in result) { "Duplicate localization source in row ${index + 1}" }
+        result[source] = translated
+    }
+    return result
+}
+
+fun buildLocalizationCatalogs(
+    english: Map<String, String>,
+    russian: Map<String, String>,
+    kazakh: Map<String, String>,
+): LocalizationCatalogs = LocalizationCatalogs(
+    mapOf(
+        AppLanguage.ENGLISH to english,
+        AppLanguage.RUSSIAN to russian,
+        AppLanguage.KAZAKH to kazakh,
+    ),
+)
+
+fun missingLocalizationEntries(
+    english: Map<String, String>,
+    translation: Map<String, String>,
+): Set<String> = english.keys - translation.keys
+
+private fun unescapeLocalization(value: String): String = buildString(value.length) {
+    var index = 0
+    while (index < value.length) {
+        if (value[index] == '\\' && index + 1 < value.length) {
+            when (value[index + 1]) {
+                'n' -> append('\n')
+                't' -> append('\t')
+                'r' -> append('\r')
+                '\\' -> append('\\')
+                else -> {
+                    append(value[index])
+                    append(value[index + 1])
+                }
+            }
+            index += 2
+        } else {
+            append(value[index])
+            index += 1
+        }
+    }
+}
+
+/** Localized counterpart to Material 3 Text for app-owned, static labels. */
+@Composable
+fun LText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    fontStyle: FontStyle? = null,
+    fontWeight: FontWeight? = null,
+    fontFamily: FontFamily? = null,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    textDecoration: TextDecoration? = null,
+    textAlign: TextAlign? = null,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    overflow: TextOverflow = TextOverflow.Clip,
+    softWrap: Boolean = true,
+    maxLines: Int = Int.MAX_VALUE,
+    minLines: Int = 1,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
+    style: TextStyle = androidx.compose.material3.LocalTextStyle.current,
+) {
+    val localization = LocalAppLocalization.current
+    MaterialText(
+        text = localization.text(text),
+        modifier = modifier,
+        color = color,
+        fontSize = fontSize,
+        fontStyle = fontStyle,
+        fontWeight = fontWeight,
+        fontFamily = fontFamily,
+        letterSpacing = letterSpacing,
+        textDecoration = textDecoration,
+        textAlign = textAlign,
+        lineHeight = lineHeight,
+        overflow = overflow,
+        softWrap = softWrap,
+        maxLines = maxLines,
+        minLines = minLines,
+        onTextLayout = onTextLayout,
+        style = style,
+    )
+}
+
+/** Displays a recognized localized error, hiding unknown engine diagnostics from user-facing UI. */
+@Composable
+fun LErrorText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    style: TextStyle = androidx.compose.material3.LocalTextStyle.current,
+) {
+    val localization = LocalAppLocalization.current
+    MaterialText(
+        text = localization.errorText(text),
+        modifier = modifier,
+        color = color,
+        style = style,
+    )
+}

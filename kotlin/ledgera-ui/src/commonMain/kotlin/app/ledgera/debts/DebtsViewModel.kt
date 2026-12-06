@@ -10,7 +10,6 @@ import app.ledgera.model.RegisterDebtPaymentRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
-import app.ledgera.validation.currentLedgerDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -383,10 +382,7 @@ class DebtsViewModel(
         scope.launch { block() }
     }
 
-    private fun todayDisplayText(): String {
-        val today = currentLedgerDate()
-        return "${today.day.toString().padStart(2, '0')}.${today.month.toString().padStart(2, '0')}.${today.year.toString().padStart(4, '0')}"
-    }
+    private fun todayDisplayText(): String = DateValidation.todayForDisplay()
 
     private fun String.toStorageDate(): String =
         DateValidation.formatGuiDateToYmd(this) ?: trim()

@@ -668,6 +668,8 @@ data class ReportFilters(
     val tagMode: String = "or",
     val totalsMode: String = "fixed",
     val groupByCategory: Boolean = false,
+    val language: String = "en",
+    val region: String = "KZ",
 )
 
 data class ReportSummary(

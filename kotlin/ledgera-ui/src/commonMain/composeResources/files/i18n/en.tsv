@@ -1,0 +1,673 @@
++	+
++ Item	+ Item
++ Subitem	+ Subitem
+A rate for this date already exists. Saving will replace it.	A rate for this date already exists. Saving will replace it.
+Actions	Actions
+Activate	Activate
+Active	Active
+Active assets by category	Active assets by category
+Add	Add
+Add currency rate	Add currency rate
+Add custom	Add custom
+Add custom provider	Add custom provider
+Add debt	Add debt
+Add loan	Add loan
+Add mandatory template	Add mandatory template
+Add mandatory template to records	Add mandatory template to records
+Add operation	Add operation
+Add rate	Add rate
+Add to records	Add to records
+Add transfer	Add transfer
+Add wallet	Add wallet
+Adding...	Adding...
+Advanced	Advanced
+Advanced network settings	Advanced network settings
+Advanced provider parameters	Advanced provider parameters
+All	All
+All mandatory templates deleted ({count})	All mandatory templates deleted ({count})
+All time	All time
+All wallets	All wallets
+Allow negative	Allow negative
+Allow negative balance	Allow negative balance
+Amount	Amount
+Amount currency	Amount currency
+Amount currency must match the source or target wallet	Amount currency must match the source or target wallet
+Amount in base currency	Amount in base currency
+Amount is required	Amount is required
+Amount must be a positive number	Amount must be a positive number
+Amount must be zero or a positive number	Amount must be zero or a positive number
+Analytics	Analytics
+Analytics generation is unavailable	Analytics generation is unavailable
+API key	API key
+API key is required	API key is required
+Appearance	Appearance
+Apply auto-pay	Apply auto-pay
+Asset	Asset
+Asset structure	Asset structure
+Assets	Assets
+Assets: {active} active / {total} total	Assets: {active} active / {total} total
+At least two active wallets are required to create a transfer.	At least two active wallets are required to create a transfer.
+Audit	Audit
+Audit completed: {errors} errors, {warnings} warnings	Audit completed: {errors} errors, {warnings} warnings
+Audit report	Audit report
+Authentication mode	Authentication mode
+Auto-fixed	Auto-fixed
+Auto-pay anchor	Auto-pay anchor
+Auto-pay anchor {date}	Auto-pay anchor {date}
+Auto-pay applied	Auto-pay applied
+Auto-pay disabled	Auto-pay disabled
+Auto-pay enabled from {date}	Auto-pay enabled from {date}
+Auto-pay failed	Auto-pay failed
+Automatic refresh: {status} · {provider} · {date}	Automatic refresh: {status} · {provider} · {date}
+Available providers: {providers}	Available providers: {providers}
+Available wallets: {count}	Available wallets: {count}
+Average monthly expenses: {amount}	Average monthly expenses: {amount}
+Average monthly income: {amount}	Average monthly income: {amount}
+Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries
+Backup file is required	Backup file is required
+Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries
+Balance	Balance
+Bank	Bank
+Base amount	Base amount
+Base currency	Base currency
+Base currency: {currency}. Provider stays inactive until Test succeeds.	Base currency: {currency}. Provider stays inactive until Test succeeds.
+Beta.1	Beta.1
+Beta.1 surface pending Rust UniFFI capability wiring.	Beta.1 surface pending Rust UniFFI capability wiring.
+Budget	Budget
+Budget created	Budget created
+Budget deleted	Budget deleted
+Budget limit must be positive	Budget limit must be positive
+Budget limit updated	Budget limit updated
+Budgets	Budgets
+Budgets are unavailable	Budgets are unavailable
+Built-in: {items}	Built-in: {items}
+Burn rate: {amount}	Burn rate: {amount}
+Calculating transfer	Calculating transfer
+Cancel	Cancel
+Capital dynamics	Capital dynamics
+Cash	Cash
+Cashflow	Cashflow
+Categories	Categories
+Categories: {categories}	Categories: {categories}
+Category	Category
+Category breakdown	Category breakdown
+Category is required	Category is required
+Category or tag is required	Category or tag is required
+Checking engine	Checking engine
+Choose how Ledgera should display its colors.	Choose how Ledgera should display its colors.
+Choose interface language and number/date formats separately.	Choose interface language and number/date formats separately.
+Close	Close
+Close debt	Close debt
+Closed	Closed
+closed {date}	closed {date}
+Color	Color
+Commission	Commission
+Commission currency	Commission currency
+Commission currency must match the source wallet	Commission currency must match the source wallet
+Commission must be zero or a positive number	Commission must be zero or a positive number
+Complete	Complete
+Completed	Completed
+Configure key	Configure key
+Configure response mapping, authentication, and network policies.	Configure response mapping, authentication, and network policies.
+Configured	Configured
+Contact	Contact
+Contact name is required	Contact name is required
+Continue	Continue
+Count: {count}	Count: {count}
+Create	Create
+Create asset	Create asset
+Create budget	Create budget
+Create debt	Create debt
+Create distribution item	Create distribution item
+Create expense	Create expense
+Create goal	Create goal
+Create income	Create income
+Create mandatory template	Create mandatory template
+Create transfer	Create transfer
+Created	Created
+Created 1 mandatory operation record.	Created 1 mandatory operation record.
+Created {count} mandatory operation records.	Created {count} mandatory operation records.
+Creating...	Creating...
+Credential cannot be blank	Credential cannot be blank
+Credential reference	Credential reference
+Credential saved	Credential saved
+Credential storage is unavailable	Credential storage is unavailable
+Credential: {status}	Credential: {status}
+Crypto	Crypto
+CSV	CSV
+Currencies	Currencies
+Currency	Currency
+Currency aliases JSON	Currency aliases JSON
+Currency code must contain 3 letters	Currency code must contain 3 letters
+Currency code path	Currency code path
+Currency must contain 3 letters	Currency must contain 3 letters
+Currency provider settings are unavailable	Currency provider settings are unavailable
+Currency provider test is unavailable	Currency provider test is unavailable
+Currency rate deleted	Currency rate deleted
+Currency rate history	Currency rate history
+Currency rate is unavailable for the selected currency and date	Currency rate is unavailable for the selected currency and date
+Currency rate saved	Currency rate saved
+Currency refresh completed: {count} rates	Currency refresh completed: {count} rates
+Currency refresh is unavailable	Currency refresh is unavailable
+Currency refresh status is unavailable	Currency refresh status is unavailable
+Currency settings are unavailable	Currency settings are unavailable
+Currency transfer created (id={id})	Currency transfer created (id={id})
+Currency transfer quotes are unavailable	Currency transfer quotes are unavailable
+Currency transfers are unavailable	Currency transfers are unavailable
+Current	Current
+Current amounts using export-time rates	Current amounts using export-time rates
+Current capital based on wallets and tracked assets	Current capital based on wallets and tracked assets
+Current mandatory templates will be replaced. Generated operation rows are kept.	Current mandatory templates will be replaced. Generated operation rows are kept.
+Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.
+Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.
+Cycle theme mode	Cycle theme mode
+daily	daily
+Daily cashflow	Daily cashflow
+Dark	Dark
+Dashboard	Dashboard
+Dashboard is unavailable	Dashboard is unavailable
+Dashboard loading failed	Dashboard loading failed
+Dashboard update failed	Dashboard update failed
+Dashboard updated	Dashboard updated
+Date	Date
+Date cannot be in the future	Date cannot be in the future
+Date is invalid	Date is invalid
+Date is required	Date is required
+Date must be a valid DD.MM.YYYY value	Date must be a valid DD.MM.YYYY value
+Date must use a valid date	Date must use a valid date
+Date must use a valid YYYY-MM-DD value	Date must use a valid YYYY-MM-DD value
+Date must use the selected regional date format	Date must use the selected regional date format
+Dates must use the selected regional date format	Dates must use the selected regional date format
+Day cost: {amount}	Day cost: {amount}
+Deactivate	Deactivate
+Debt	Debt
+Debt action must be payment, write_off, or close	Debt action must be payment, write_off, or close
+Debt closed (id={id})	Debt closed (id={id})
+Debt created (id={id})	Debt created (id={id})
+Debt deleted (id={id})	Debt deleted (id={id})
+Debt is already closed	Debt is already closed
+Debt is required	Debt is required
+Debt kind must be debt or loan	Debt kind must be debt or loan
+Debt not found	Debt not found
+Debt-linked	Debt-linked
+Debt-linked rows are read-only. Use Selective delete to remove them from Operations and debt history.	Debt-linked rows are read-only. Use Selective delete to remove them from Operations and debt history.
+Debts	Debts
+Delete	Delete
+Delete all	Delete all
+Delete all mandatory templates?	Delete all mandatory templates?
+Delete all mandatory templates? Existing operation rows are kept.	Delete all mandatory templates? Existing operation rows are kept.
+Delete all operations	Delete all operations
+Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.
+Delete budget	Delete budget
+Delete budget?	Delete budget?
+Delete debt	Delete debt
+Delete linked operation row too	Delete linked operation row too
+Delete loan	Delete loan
+Delete mandatory template	Delete mandatory template
+Delete mandatory template?	Delete mandatory template?
+Delete operation	Delete operation
+Delete payment	Delete payment
+Delete selected	Delete selected
+Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.
+Delete selected distribution node	Delete selected distribution node
+Delete selected goal	Delete selected goal
+Delete selected mandatory template (id={id})? Existing operation rows are kept.	Delete selected mandatory template (id={id})? Existing operation rows are kept.
+Delete selected operation	Delete selected operation
+Delete selected operations	Delete selected operations
+Delete selected payment? The debt or loan remaining amount will be recalculated.	Delete selected payment? The debt or loan remaining amount will be recalculated.
+Delete selected standalone operation?	Delete selected standalone operation?
+Delete selected transfer and linked operation rows?	Delete selected transfer and linked operation rows?
+Delete transfer	Delete transfer
+Delete wallet	Delete wallet
+Delete wallet? Empty wallets without history are removed permanently. Wallets with zero balance and history are deactivated.	Delete wallet? Empty wallets without history are removed permanently. Wallets with zero balance and history are deactivated.
+Delete {count} selected operations and transfers?	Delete {count} selected operations and transfers?
+Deleted {records} records, {transfers} transfers, and {linked} debt-linked records	Deleted {records} records, {transfers} transfers, and {linked} debt-linked records
+Deleted {records} records, {transfers} transfers, and {linked} debt-linked records. Skipped {skipped} unsupported linked records	Deleted {records} records, {transfers} transfers, and {linked} debt-linked records. Skipped {skipped} unsupported linked records
+Deleting...	Deleting...
+Display name	Display name
+Distribution	Distribution
+Distribution is unavailable	Distribution is unavailable
+Distribution item was not found	Distribution item was not found
+Distribution row updated	Distribution row updated
+Distribution structure	Distribution structure
+Distribution subitem was not found	Distribution subitem was not found
+Distribution table	Distribution table
+Distribution update failed	Distribution update failed
+Distribution updated	Distribution updated
+Done	Done
+Edit	Edit
+Edit asset	Edit asset
+Edit budget	Edit budget
+Edit budget limit	Edit budget limit
+Edit custom provider	Edit custom provider
+Edit distribution item	Edit distribution item
+Edit limit	Edit limit
+Edit mandatory template	Edit mandatory template
+Edit operation	Edit operation
+Edit selected asset	Edit selected asset
+Edit selected distribution node	Edit selected distribution node
+Edit selected operation	Edit selected operation
+Edit transfer #{id}	Edit transfer #{id}
+Edit wallet	Edit wallet
+Effective date	Effective date
+Effective date path	Effective date path
+End date must use DD.MM.YYYY	End date must use DD.MM.YYYY
+Engine unavailable	Engine unavailable
+Enter a number from 0 to 100	Enter a number from 0 to 100
+Enter a valid non-negative number	Enter a valid non-negative number
+Enter a wallet name	Enter a wallet name
+Enter the starting balance for the system wallet.	Enter the starting balance for the system wallet.
+Environment override	Environment override
+Error: {message}	Error: {message}
+Errors	Errors
+Errors {errors} · Warnings {warnings} · Passed {passed} · Total {total}	Errors {errors} · Warnings {warnings} · Passed {passed} · Total {total}
+Every new value must be zero or greater	Every new value must be zero or greater
+Example: USD	Example: USD
+Exchange rate credential: {status}	Exchange rate credential: {status}
+ExchangeRate API key	ExchangeRate API key
+Expense	Expense
+Expenses	Expenses
+Expenses by category	Expenses by category
+Expired	Expired
+Export	Export
+Export creates a readable file with financial data. Save it only to a trusted location.	Export creates a readable file with financial data. Save it only to a trusted location.
+Export CSV	Export CSV
+Export full backup	Export full backup
+Export JSON	Export JSON
+Export mandatory templates	Export mandatory templates
+Export operations	Export operations
+Export or restore the complete JSON database snapshot, including budgets.	Export or restore the complete JSON database snapshot.
+Export PDF	Export PDF
+Export report	Export report
+Export XLSX	Export XLSX
+Exported {count} rows to {path}	Exported {count} rows to {path}
+Failed	Failed
+Failed to create budget	Failed to create budget
+Failed to delete budget	Failed to delete budget
+Failed to export report	Failed to export report
+Failed to generate Analytics	Failed to generate Analytics
+Failed to generate report	Failed to generate report
+Failed to load budget suggestions	Failed to load budget suggestions
+Failed to load budgets	Failed to load budgets
+Failed to load Distribution	Failed to load Distribution
+Failed to load Reports	Failed to load Reports
+Failed to update budget	Failed to update budget
+Failed to update row	Failed to update row
+Fallback	Fallback
+Fallback provider	Fallback provider
+Fill only assets that need updating. Empty rows will be skipped.	Fill only assets that need updating. Empty rows will be skipped.
+Final: {amount} {currency}	Final: {amount} {currency}
+First errors	First errors
+Fix row	Fix row
+Fixed	Fixed
+Fixed amounts using operation-time rates	Fixed amounts using operation-time rates
+For a standard JSON API with rates in $.rates. Technical mapping stays hidden.	For a standard JSON API with rates in $.rates. Technical mapping stays hidden.
+Forecast remaining: {amount}	Forecast remaining: {amount}
+Forecast: overspend	Forecast: overspend
+Forecast: overspend in {days} days	Forecast: overspend in {days} days
+From	From
+From wallet	From wallet
+From: {error}	From: {error}
+Full backup	Full backup
+Full backup export is unavailable	Full backup export is unavailable
+Full backup preview is unavailable	Full backup preview is unavailable
+Full backup restore is unavailable	Full backup restore is unavailable
+Future	Future
+FX difference: {amount}	FX difference: {amount}
+Generate	Generate
+Generate a report before exporting	Generate a report before exporting
+Generate report	Generate report
+Global	Global
+Goals	Goals
+Goals have not been added	Goals have not been added
+Group	Group
+Group by category	Group by category
+Grouped category breakdown	Grouped category breakdown
+History	History
+Hour cost: {amount}	Hour cost: {amount}
+HTTPS endpoint	HTTPS endpoint
+Icon	Icon
+Import	Import
+Import file changed after preview. Run preview again.	Import file changed after preview. Run preview again.
+Import file is required	Import file is required
+Import mandatory templates	Import mandatory templates
+Import operations	Import operations
+Import preview	Import preview
+Import preview has blocking errors. Fix the file and run preview again.	Import preview has blocking errors. Fix the file and run preview again.
+Imported {count} rows	Imported {count} rows
+Imported {count} rows. Skipped {skipped} rows	Imported {count} rows. Skipped {skipped} rows
+Imported {count} rows. Skipped {skipped} rows. First error: {error}	Imported {count} rows. Skipped {skipped} rows. First error: {error}
+Inactive	Inactive
+Include mandatory	Include mandatory
+Income	Income
+Infographics	Infographics
+Initial balance	Initial balance
+Initial system wallet balance	Initial system wallet balance
+Initial {amount} {currency}	Initial {amount} {currency}
+Initial: {amount} {currency}	Initial: {amount} {currency}
+Interface language	Interface language
+Invalid mandatory period	Invalid mandatory period
+Invalid tag: tags must not contain numbers only ({tag})	Invalid tag: tags must not contain numbers only ({tag})
+Invalid values block saving. Empty values are ignored.	Invalid values block saving. Empty values are ignored.
+Journal actions	Journal actions
+Keyboard shortcut recovered: {message}	Keyboard shortcut recovered: {message}
+Keyboard shortcuts	Keyboard shortcuts
+Language and region	Language and region
+Latest snapshot: {date}	Latest snapshot: {date}
+Ledgera	Ledgera
+Light	Light
+Limit	Limit
+Linked record is kept	Linked record is kept
+Live	Live
+Loan	Loan
+Loan closed (id={id})	Loan closed (id={id})
+Loan created (id={id})	Loan created (id={id})
+Loan deleted (id={id})	Loan deleted (id={id})
+Main Wallet	Main Wallet
+Manage assets	Manage assets
+Mandatory	Mandatory
+Mandatory record added (id={id})	Mandatory record added (id={id})
+Mandatory template created (id={id})	Mandatory template created (id={id})
+Mandatory template deleted (id={id})	Mandatory template deleted (id={id})
+Mandatory template is required	Mandatory template is required
+Mandatory template not found	Mandatory template not found
+Mandatory template updated (id={id})	Mandatory template updated (id={id})
+Mandatory templates	Mandatory templates
+Mandatory templates exported: {count}	Mandatory templates exported: {count}
+Mandatory templates imported: {count}	Mandatory templates imported: {count}
+Manual	Manual
+Manual source label	Manual source label
+Manual source label contains unsupported characters	Manual source label contains unsupported characters
+Manual source label is required	Manual source label is required
+Manual source label must be 64 characters or fewer	Manual source label must be 64 characters or fewer
+Manual template	Manual template
+Manual-only	Manual-only
+Minute cost: {amount}	Minute cost: {amount}
+Missing	Missing
+Month	Month
+Month {month} is auto-fixed and cannot be unfixed	Month {month} is auto-fixed and cannot be unfixed
+Monthly	Monthly
+monthly	monthly
+Monthly cashflow	Monthly cashflow
+Monthly report	Monthly report
+More...	More...
+my-provider	my-provider
+Name	Name
+Name is required	Name is required
+No matching regions	No matching regions
+Net income	Net income
+Net worth	Net worth
+Net worth: {amount}	Net worth: {amount}
+New budget	New budget
+New item	New item
+New subitem	New subitem
+New value	New value
+New wallet	New wallet
+No active wallets found in the selected database. Create or copy a ledger DB with at least one wallet.	No active wallets found in the selected database. Create or copy a ledger DB with at least one wallet.
+No analytics data for the selected period	No analytics data for the selected period
+No breakdown data	No breakdown data
+No budgets found.	No budgets found.
+No capital data	No capital data
+No cashflow data	No cashflow data
+No category data	No category data
+No custom providers configured.	No custom providers configured.
+No data	No data
+No date	No date
+No debts or loans found in the selected database.	No debts or loans found in the selected database.
+No distribution data for the selected period	No distribution data for the selected period
+No mandatory templates found in the selected database.	No mandatory templates found in the selected database.
+No negative	No negative
+No note	No note
+No operations for the selected filter.	No operations for the selected filter.
+No operations, transfers, mandatory, or debt-linked rows to delete	No operations, transfers, mandatory, or debt-linked rows to delete
+No payments registered for {contact}.	No payments registered for {contact}.
+No payments registered for {name}.	No payments registered for {name}.
+No saved currency rates.	No saved currency rates.
+No snapshot	No snapshot
+No wallets found in the selected database.	No wallets found in the selected database.
+none, api_key_header, api_key_query, or bearer	none, api_key_header, api_key_query, or bearer
+Note	Note
+Note is required	Note is required
+OK	OK
+On track	On track
+Online providers	Online providers
+Only income and expense are supported	Only income and expense are supported
+Open	Open
+Open and closed debts	Open and closed debts
+Operation added	Operation added
+Operation deleted	Operation deleted
+Operation updated	Operation updated
+Operations	Operations
+Operations: {amount} {currency}	Operations: {amount} {currency}
+Other	Other
+Other categories	Other categories
+Over pace	Over pace
+Overspent	Overspent
+Overview	Overview
+Passed	Passed
+Pay	Pay
+Payment	Payment
+Payment deleted (id={id})	Payment deleted (id={id})
+Payment registered (id={id})	Payment registered (id={id})
+PDF	PDF
+Pending	Pending
+Percent	Percent
+Percent cannot be greater than 100	Percent cannot be greater than 100
+Period	Period
+Period dates must use the selected regional date format	Period dates must use the selected regional date format
+Period must use YYYY-MM and start must not be after end	Period must use YYYY-MM and start must not be after end
+POST request body	POST request body
+Primary	Primary
+Primary provider	Primary provider
+Provider base currency	Provider base currency
+Provider deleted	Provider deleted
+Provider mode updated	Provider mode updated
+Provider saved; test connection to activate it	Provider saved; test connection to activate it
+Provider slug	Provider slug
+Provider test failed	Provider test failed
+Provider test succeeded	Provider test succeeded
+Rate	Rate
+Rate history	Rate history
+Rate must be a positive number	Rate must be a positive number
+Rate must be greater than zero	Rate must be greater than zero
+Rate semantics	Rate semantics
+Rate to {currency}	Rate to {currency}
+Rate value path	Rate value path
+Record is required	Record is required
+Record not found	Record not found
+Redirects (0-5)	Redirects (0-5)
+Refresh	Refresh
+Refresh all data	Refresh all data
+Refresh analytics	Refresh analytics
+Refresh assets	Refresh assets
+Refresh now	Refresh now
+Regional format	Regional format
+Register debt payment	Register debt payment
+Register payment	Register payment
+Remaining	Remaining
+Remaining amount	Remaining amount
+Report exported: {count}	Report exported: {count}
+Report generated	Report generated
+Reports	Reports
+Reports export is unavailable	Reports export is unavailable
+Reports generation is unavailable	Reports generation is unavailable
+Response base currency	Response base currency
+Response format: json or xml	Response format: json or xml
+Restore	Restore
+Restore backup?	Restore backup?
+Restore full backup	Restore full backup
+Restore JSON	Restore JSON
+Retries (0-3)	Retries (0-3)
+Review current values, status, and snapshot details for tracked assets.	Review current values, status, and snapshot details for tracked assets.
+Rows skipped: {count}	Rows skipped: {count}
+Rows to import: {count}	Rows to import: {count}
+Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}
+Run a read-only Rust AuditEngine v2 report for the selected database.	Run a read-only Rust AuditEngine v2 report for the selected database.
+Run audit	Run audit
+Running...	Running...
+Save	Save
+Save snapshots	Save snapshots
+Saving...	Saving...
+Savings %	Savings %
+Savings rate: {amount}%	Savings rate: {amount}%
+Secure storage error: {error}	Secure storage error: {error}
+Secure storage unavailable	Secure storage unavailable
+Search by code or country	Search by code or country
+Select a budget first	Select a budget first
+Select a debt or loan first	Select a debt or loan first
+Select a debt or loan to view history.	Select a debt or loan to view history.
+Select a distribution item first	Select a distribution item first
+Select a mandatory template first	Select a mandatory template first
+Select a mandatory template to add it.	Select a mandatory template to add it.
+Select a month	Select a month
+Select a record first	Select a record first
+Select a transfer first	Select a transfer first
+Select a valid amount currency	Select a valid amount currency
+Select at least one operation or transfer	Select at least one operation or transfer
+Select date	Select date
+Select different source and target wallets	Select different source and target wallets
+Select first operation	Select first operation
+Select last operation	Select last operation
+Select next budget	Select next budget
+Select next distribution node	Select next distribution node
+Select previous budget	Select previous budget
+Select previous distribution node	Select previous distribution node
+Selected month: {month}	Selected month: {month}
+Selected provider: {provider}	Selected provider: {provider}
+Selected: {note}	Selected: {note}
+Selective delete	Selective delete
+Set	Set
+Settings	Settings
+Setup mode	Setup mode
+Show keyboard shortcuts	Show keyboard shortcuts
+Simple	Simple
+Snapshot date	Snapshot date
+Source wallet is required	Source wallet is required
+Spent {spent} · Remaining {remaining}	Spent {spent} · Remaining {remaining}
+Start date is required when an end date is set	Start date is required when an end date is set
+Start date must be before end date	Start date must be before end date
+Start date must not be after end date	Start date must not be after end date
+Start date must use DD.MM.YYYY	Start date must use DD.MM.YYYY
+Start with --db-path <ledger.db>.	Start with --db-path <ledger.db>.
+Status	Status
+Status: {status}	Status: {status}
+Structure is valid	Structure is valid
+Success	Success
+Summary	Summary
+Supported: {currencies}	Supported: {currencies}
+Switch to Analytics	Switch to Analytics
+Switch to Budget	Switch to Budget
+Switch to Dashboard	Switch to Dashboard
+Switch to Debts	Switch to Debts
+Switch to Distribution	Switch to Distribution
+Switch to Mandatory	Switch to Mandatory
+Switch to Operations	Switch to Operations
+Switch to Reports	Switch to Reports
+Switch to Settings	Switch to Settings
+Switch to {section}	Switch to {section}
+System	System
+Tag	Tag
+Tag breakdown	Tag breakdown
+Tag color	Tag color
+Tags	Tags
+Tags AND	Tags AND
+Tags OR	Tags OR
+Tags, comma-separated	Tags, comma-separated
+Target amount	Target amount
+Target amount must be greater than zero	Target amount must be greater than zero
+Target date	Target date
+Target wallet is required	Target wallet is required
+Templates to import: {count}	Templates to import: {count}
+Test	Test
+The key is stored in Windows Credential Manager and is not included in backups.	The key is stored in Windows Credential Manager and is not included in backups.
+The selected budget and its tracking result will be removed.	The selected budget and its tracking result will be removed.
+These settings are kept in the provider draft until you save it.	These settings are kept in the provider draft until you save it.
+This payment has no linked operation row.	This payment has no linked operation row.
+This preview has blocking validation errors. Fix the file and run preview again.	This preview has blocking validation errors. Fix the file and run preview again.
+This record cannot be selected for bulk delete	This record cannot be selected for bulk delete
+Timeout seconds (1-120)	Timeout seconds (1-120)
+Title	Title
+Title is required	Title is required
+To	To
+To wallet	To wallet
+To: {error}	To: {error}
+Toggle tag mode	Toggle tag mode
+Total	Total
+Total assets	Total assets
+Transaction statement	Transaction statement
+Transaction statement ({period})	Transaction statement ({period})
+Transfer	Transfer
+Transfer amount must be positive	Transfer amount must be positive
+Transfer commission is edited as a standalone operation and deleted with the transfer.	Transfer commission is edited as a standalone operation and deleted with the transfer.
+Transfer created (id={id}): {from} -> {to}, {amount} {currency}	Transfer created (id={id}): {from} -> {to}, {amount} {currency}
+Transfer deleted (id={id})	Transfer deleted (id={id})
+Transfer flow currently supports base-currency transfers only ({currency})	Transfer flow currently supports base-currency transfers only ({currency})
+Transfer is required	Transfer is required
+Transfer net: {amount} {currency}	Transfer net: {amount} {currency}
+Transfer not found	Transfer not found
+Transfer not found: {id}	Transfer not found: {id}
+Transfer updated (id={id})	Transfer updated (id={id})
+Transfer wallets must be different	Transfer wallets must be different
+Transfer · transfer #{id}	Transfer · transfer #{id}
+Transfer-linked	Transfer-linked
+Transfer-linked rows are read-only in this beta.1 slice	Transfer-linked rows are read-only in this beta.1 slice
+Transfers	Transfers
+Transfers: {count}	Transfers: {count}
+Type	Type
+Unable to calculate transfer	Unable to calculate transfer
+Unable to complete the request	Unable to complete the request
+Unable to save balance	Unable to save balance
+Unfix row	Unfix row
+Ungrouped	Ungrouped
+Unknown error	Unknown error
+Unknown wallet	Unknown wallet
+Unsupported currency	Unsupported currency
+Unsupported mandatory file format. Use .csv or .xlsx	Unsupported mandatory file format. Use .csv or .xlsx
+Unsupported operations file format. Use .csv or .xlsx	Unsupported operations file format. Use .csv or .xlsx
+Unsupported report format	Unsupported report format
+Update	Update
+Update currency rate	Update currency rate
+Use a short label such as manual or bank	Use a short label such as manual or bank
+Value	Value
+Value must be zero or greater	Value must be zero or greater
+View report	View report
+Wallet	Wallet
+wallet #{id}	wallet #{id}
+Wallet created (id={id})	Wallet created (id={id})
+Wallet deactivated (id={id})	Wallet deactivated (id={id})
+Wallet deleted (id={id})	Wallet deleted (id={id})
+Wallet is required	Wallet is required
+Wallet name	Wallet name
+Wallet name is required	Wallet name is required
+Wallet name must be 100 characters or fewer	Wallet name must be 100 characters or fewer
+Wallet profile editing is unavailable	Wallet profile editing is unavailable
+Wallet profile saved (id={id})	Wallet profile saved (id={id})
+Wallet updated (id={id})	Wallet updated (id={id})
+Wallets	Wallets
+Warnings	Warnings
+weekly	weekly
+Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})	Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})
+Windows secure credential storage is unavailable	Windows secure credential storage is unavailable
+Write off	Write off
+Write off debt	Write off debt
+Write-off registered (id={id})	Write-off registered (id={id})
+XLSX	XLSX
+Year	Year
+Year expenses: {amount}	Year expenses: {amount}
+Year income: {amount}	Year income: {amount}
+yearly	yearly
+{completed} / {total} completed	{completed} / {total} completed
+{count} selected	{count} selected
+{date} · Write-off	{date} · Write-off
+{date} · {type} · {wallet}	{date} · {type} · {wallet}
+{kind} · {status} · created {date}	{kind} · {status} · created {date}
+{label}: {amount} ({count})	{label}: {amount} ({count})
+{month}: income {income}, expenses {expenses}	{month}: income {income}, expenses {expenses}
+{name} · {remaining} / {total} {currency}	{name} · {remaining} / {total} {currency}
+{name} · {remaining} {currency} remaining	{name} · {remaining} {currency} remaining
+{percent}% used · {status}	{percent}% used · {status}
+{provider} API key	{provider} API key
+{provider} · {authMode} · {state}	{provider} · {authMode} · {state}
+{scope}: {value}	{scope}: {value}
+{start} -> {end} · {status}	{start} -> {end} · {status}
+×	×

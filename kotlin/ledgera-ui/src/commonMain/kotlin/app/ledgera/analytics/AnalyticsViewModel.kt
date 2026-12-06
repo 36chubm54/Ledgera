@@ -81,7 +81,7 @@ class AnalyticsViewModel(
         val start = DateValidation.formatGuiDateToYmd(current.periodStart)
         val end = DateValidation.formatGuiDateToYmd(current.periodEnd)
         if (start == null || end == null) {
-            mutableState.value = current.copy(error = "Period dates must use DD.MM.YYYY")
+            mutableState.value = current.copy(error = "Period dates must use the selected regional date format")
             return
         }
         if (DateValidation.parseYmd(start)!! > DateValidation.parseYmd(end)!!) {

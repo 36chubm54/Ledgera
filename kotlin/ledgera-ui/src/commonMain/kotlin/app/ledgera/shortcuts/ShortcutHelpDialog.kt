@@ -1,5 +1,7 @@
 package app.ledgera.shortcuts
 
+import app.ledgera.localization.LText
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,16 +29,16 @@ fun ShortcutHelpDialog(
     val rows = registry.activeHelpRows(context)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Keyboard shortcuts") },
+        title = { LText("Keyboard shortcuts") },
         text = {
             Column(Modifier.formKeyboardNavigation(onDismiss, onDismiss), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Global", style = MaterialTheme.typography.titleMedium)
+                LText("Global", style = MaterialTheme.typography.titleMedium)
                 ShortcutRows(rows.filter { it.scope == ShortcutScope.GLOBAL })
-                Text(context.section.label, style = MaterialTheme.typography.titleMedium)
+                LText(context.section.label, style = MaterialTheme.typography.titleMedium)
                 ShortcutRows(rows.filter { it.section == context.section })
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.focusRequester(initialFocus)) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.focusRequester(initialFocus)) { LText("Close") } },
     )
 }
 
@@ -49,7 +51,7 @@ private fun ShortcutRows(rows: List<ShortcutBinding>) {
         items(rows, key = { "${it.id}-${it.stroke}" }) { binding ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(binding.stroke.display(), modifier = Modifier.weight(0.35f))
-                Text(binding.label, modifier = Modifier.weight(0.65f))
+                LText(binding.label, modifier = Modifier.weight(0.65f))
             }
         }
     }

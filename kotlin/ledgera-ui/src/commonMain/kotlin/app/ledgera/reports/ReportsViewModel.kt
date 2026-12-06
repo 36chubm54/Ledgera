@@ -82,8 +82,8 @@ class ReportsViewModel(
         if (endDateError != null) return setPeriodError(end = endDateError)
         val startYmd = if (start.isBlank()) null else DateValidation.parseDmyStrict(start)?.let(DateValidation::formatYmd)
         val endYmd = if (end.isBlank()) null else DateValidation.parseDmyStrict(end)?.let(DateValidation::formatYmd)
-        if (start.isNotBlank() && startYmd == null) return setPeriodError(start = "Start date must use DD.MM.YYYY")
-        if (end.isNotBlank() && endYmd == null) return setPeriodError(end = "End date must use DD.MM.YYYY")
+        if (start.isNotBlank() && startYmd == null) return setPeriodError(start = "Period dates must use the selected regional date format")
+        if (end.isNotBlank() && endYmd == null) return setPeriodError(end = "Period dates must use the selected regional date format")
         if (startYmd == null && endYmd != null) return setPeriodError(start = "Start date is required when an end date is set")
         mutableState.value = current.copy(loading = true, periodStartError = null, periodEndError = null, error = null, notice = null)
         scope.launch {
@@ -97,14 +97,14 @@ class ReportsViewModel(
         }
     }
 
-    fun export(format: String, fileActions: ReportsFileActions) {
+    fun export(format: String, fileActions: ReportsFileActions, language: String = "en", region: String = "KZ") {
         val current = mutableState.value
         if (current.result == null) return fail("Generate a report before exporting")
         val path = fileActions.saveReportPath(format) ?: return
         mutableState.value = current.copy(loading = true, error = null, notice = null)
         scope.launch {
             runCatching {
-                val filters = current.result.filters
+                val filters = current.result.filters.copy(language = language, region = region)
                 when (format.lowercase()) {
                     "csv" -> engine.exportReportCsv(filters, path)
                     "xlsx" -> engine.exportReportXlsx(filters, path)

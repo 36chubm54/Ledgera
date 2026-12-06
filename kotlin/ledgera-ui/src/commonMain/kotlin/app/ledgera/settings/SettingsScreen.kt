@@ -1,5 +1,11 @@
 package app.ledgera.settings
 
+import app.ledgera.localization.regionNumber
+
+import app.ledgera.localization.LText
+import app.ledgera.localization.LErrorText
+import app.ledgera.localization.LocalAppLocalization
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +35,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,6 +70,10 @@ import app.ledgera.model.CurrencyProviderTestRequest
 import app.ledgera.model.WalletSettingsItem
 import app.ledgera.model.UpdateWalletProfileRequest
 import app.ledgera.theme.ThemeMode
+import app.ledgera.theme.localizedLabel
+import app.ledgera.localization.AppLanguage
+import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.localization.RegionOption
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.shortcutTextInput
@@ -89,10 +102,14 @@ fun SettingsScreen(
     scrollState: androidx.compose.foundation.ScrollState,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
+    regionOptions: List<RegionOption> = emptyList(),
+    onLanguageChange: (AppLanguage) -> Unit = {},
+    onRegionChange: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     fileActions: SettingsFileActions = NoSettingsFileActions,
 ) {
     val state by viewModel.state.collectAsState()
+    val localization = LocalAppLocalization.current
     var showCreateWalletDialog by remember { mutableStateOf(false) }
     var showCurrencyRateDialog by remember { mutableStateOf(false) }
     var showCurrencyRateHistory by remember { mutableStateOf(false) }
@@ -156,7 +173,15 @@ fun SettingsScreen(
         modifier = modifier.fillMaxSize().verticalScroll(scrollState).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        LText("Settings", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+
+        LocalizationSection(
+            language = localization.language,
+            region = localization.region,
+            regionOptions = regionOptions,
+            onLanguageChange = onLanguageChange,
+            onRegionChange = onRegionChange,
+        )
 
         AppearanceSection(themeMode = themeMode, onThemeModeChange = onThemeModeChange)
 
@@ -360,7 +385,7 @@ fun SettingsScreen(
     state.backupPreview?.let { preview ->
         AlertDialog(
             onDismissRequest = viewModel::cancelBackupPreview,
-            title = { Text("Restore backup?") },
+            title = { LText("Restore backup?") },
             text = {
                 Column(
                     Modifier.formKeyboardNavigation(
@@ -369,24 +394,41 @@ fun SettingsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.")
-                    Text("Rows: ${preview.importedRows} · Assets: ${preview.assetRows} · Snapshots: ${preview.assetSnapshotRows} · Goals: ${preview.goalRows} · Distribution: ${preview.distributionRows} · Rates: ${preview.currencyRateRows}")
-                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    LText("Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.")
+                    LText("Rows: ${preview.importedRows} · Assets: ${preview.assetRows} · Snapshots: ${preview.assetSnapshotRows} · Goals: ${preview.goalRows} · Distribution: ${preview.distributionRows} · Rates: ${preview.currencyRateRows}")
+                    state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
-                Button(onClick = viewModel::restoreBackup, enabled = !state.loading) { Text("Restore") }
+                Button(onClick = viewModel::restoreBackup, enabled = !state.loading) { LText("Restore") }
             },
-            dismissButton = { TextButton(onClick = viewModel::cancelBackupPreview) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = viewModel::cancelBackupPreview) { LText("Cancel") } },
         )
     }
 }
 
 @Composable
-private fun AppearanceSection(
-    themeMode: ThemeMode,
-    onThemeModeChange: (ThemeMode) -> Unit,
+private fun LocalizationSection(
+    language: AppLanguage,
+    region: String,
+    regionOptions: List<RegionOption>,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onRegionChange: (String) -> Unit,
 ) {
+    var languageMenuExpanded by remember { mutableStateOf(false) }
+    var regionMenuExpanded by remember { mutableStateOf(false) }
+    var regionSearchQuery by remember { mutableStateOf("") }
+    val regionSearchFocusRequester = remember { FocusRequester() }
+    val regionName = regionOptions.firstOrNull { it.code == region }?.displayName ?: region
+
+    LaunchedEffect(regionMenuExpanded) {
+        if (regionMenuExpanded) {
+            regionSearchFocusRequester.requestFocus()
+        } else {
+            regionSearchQuery = ""
+        }
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -395,8 +437,105 @@ private fun AppearanceSection(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Appearance", style = MaterialTheme.typography.titleMedium)
-            Text(
+            LText("Language and region", style = MaterialTheme.typography.titleMedium)
+            LText(
+                "Choose interface language and number/date formats separately.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    LText("Interface language", style = MaterialTheme.typography.labelMedium)
+                    Box {
+                        Button(onClick = { languageMenuExpanded = true }) {
+                            Text(language.nativeName)
+                        }
+                        DropdownMenu(
+                            expanded = languageMenuExpanded,
+                            onDismissRequest = { languageMenuExpanded = false },
+                        ) {
+                            AppLanguage.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.nativeName) },
+                                    onClick = {
+                                        languageMenuExpanded = false
+                                        onLanguageChange(option)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    LText("Regional format", style = MaterialTheme.typography.labelMedium)
+                    Box {
+                        Button(onClick = {
+                            regionSearchQuery = ""
+                            regionMenuExpanded = true
+                        }) {
+                            Text("$region · $regionName")
+                        }
+                        DropdownMenu(
+                            expanded = regionMenuExpanded,
+                            onDismissRequest = { regionMenuExpanded = false },
+                            modifier = Modifier.heightIn(max = 360.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = regionSearchQuery,
+                                onValueChange = { regionSearchQuery = it },
+                                label = { LText("Search by code or country") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .width(320.dp)
+                                    .padding(horizontal = 8.dp)
+                                    .focusRequester(regionSearchFocusRequester)
+                                    .shortcutTextInput(),
+                            )
+                            val filteredRegions = regionOptions.filter { option ->
+                                regionSearchQuery.isBlank() ||
+                                    option.code.contains(regionSearchQuery.trim(), ignoreCase = true) ||
+                                    option.displayName.contains(regionSearchQuery.trim(), ignoreCase = true)
+                            }
+                            if (filteredRegions.isEmpty()) {
+                                DropdownMenuItem(
+                                    text = { LText("No matching regions") },
+                                    onClick = {},
+                                    enabled = false,
+                                )
+                            }
+                            filteredRegions.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text("${option.code} · ${option.displayName}") },
+                                    onClick = {
+                                        regionMenuExpanded = false
+                                        onRegionChange(option.code)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSection(
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
+) {
+    val localization = LocalAppLocalization.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LText("Appearance", style = MaterialTheme.typography.titleMedium)
+            LText(
                 "Choose how Ledgera should display its colors.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -406,7 +545,7 @@ private fun AppearanceSection(
                     FilterChip(
                         selected = themeMode == option,
                         onClick = { onThemeModeChange(option) },
-                        label = { Text(option.label) },
+                        label = { Text(option.localizedLabel(localization)) },
                     )
                 }
             }
@@ -418,11 +557,11 @@ private fun AppearanceSection(
 private fun BackupSection(loading: Boolean, onRestore: () -> Unit, onExport: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Full backup", style = MaterialTheme.typography.titleMedium)
-            Text("Export or restore the complete JSON database snapshot, including budgets.")
+            LText("Full backup", style = MaterialTheme.typography.titleMedium)
+            LText("Export or restore the complete JSON database snapshot, including budgets.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onExport, enabled = !loading) { Text("Export JSON") }
-                TextButton(onClick = onRestore, enabled = !loading) { Text("Restore JSON") }
+                Button(onClick = onExport, enabled = !loading) { LText("Export JSON") }
+                TextButton(onClick = onRestore, enabled = !loading) { LText("Restore JSON") }
             }
         }
     }
@@ -444,39 +583,40 @@ private fun CurrencySection(
     onRefresh: () -> Unit,
     onShowHistory: () -> Unit,
 ) {
+    val localization = LocalAppLocalization.current
     var requestedBase by remember(baseCurrency) { mutableStateOf(baseCurrency) }
     Card(Modifier.fillMaxWidth().height(360.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Currencies", style = MaterialTheme.typography.titleMedium)
+            LText("Currencies", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(requestedBase, { requestedBase = it.uppercase().take(3) }, label = { Text("Base currency") }, modifier = Modifier.weight(1f).shortcutTextInput(), singleLine = true)
-                Button(onClick = { onSetBase(requestedBase) }, enabled = !loading && requestedBase.length == 3) { Text("Set") }
-                Button(onClick = onAddRate, enabled = !loading) { Text("Add rate") }
+                OutlinedTextField(requestedBase, { requestedBase = it.uppercase().take(3) }, label = { LText("Base currency") }, modifier = Modifier.weight(1f).shortcutTextInput(), singleLine = true)
+                Button(onClick = { onSetBase(requestedBase) }, enabled = !loading && requestedBase.length == 3) { LText("Set") }
+                Button(onClick = onAddRate, enabled = !loading) { LText("Add rate") }
             }
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Supported: ${currencies.joinToString()}", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onShowHistory, enabled = !loading && rates.size > 1) { Text("Rate history") }
-                TextButton(onClick = onRefresh, enabled = !loading) { Text("Refresh now") }
+                LText("Supported: ${currencies.joinToString()}", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onShowHistory, enabled = !loading && rates.size > 1) { LText("Rate history") }
+                TextButton(onClick = onRefresh, enabled = !loading) { LText("Refresh now") }
             }
             refreshStatus?.let { status ->
-                Text(
-                    "Automatic refresh: ${status.status} · ${status.selectedProvider.ifBlank { "none" }} · ${status.effectiveDate}",
+                LText(
+                    "Automatic refresh: ${localization.text(status.status)} · ${status.selectedProvider.ifBlank { localization.text("none") }} · ${DateValidation.formatForDisplay(status.effectiveDate)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (status.status == "success") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 )
             }
             if (providerStatuses.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
+                    LText(
                         "Available providers: ${providerStatuses.joinToString { it.name }}",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Text(
-                        "Selected provider: ${providerStatuses.filter { it.selected }.joinToString { it.name }.ifBlank { "not selected" }}",
+                    LText(
+                        "Selected provider: ${providerStatuses.filter { it.selected }.joinToString { it.name }.ifBlank { localization.text("not selected") }}",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -492,14 +632,14 @@ private fun CurrencySection(
                     .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.currency })
                 items(visibleRates, key = { it.id }) { rate ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${rate.currency}/${rate.baseCurrency} = ${rate.rate} · ${rate.effectiveDate}")
+                        Text("${rate.currency}/${rate.baseCurrency} = ${rate.rate.regionNumber()} · ${DateValidation.formatForDisplay(rate.effectiveDate)}")
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            TextButton(onClick = { onUpdateRate(rate) }, enabled = !loading) { Text("Update") }
-                            TextButton(onClick = { onDeleteRate(rate.id) }, enabled = !loading) { Text("Delete") }
+                            TextButton(onClick = { onUpdateRate(rate) }, enabled = !loading) { LText("Update") }
+                            TextButton(onClick = { onDeleteRate(rate.id) }, enabled = !loading) { LText("Delete") }
                         }
                     }
                 }
-                error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+                error?.let { message -> item { LErrorText(message, color = MaterialTheme.colorScheme.error) } }
             }
         }
     }
@@ -529,13 +669,14 @@ private fun OnlineProvidersSection(
     onSetBuiltinMode: (String, String) -> Unit,
     onTest: (CurrencyProviderDefinition) -> Unit,
 ) {
+    val localization = LocalAppLocalization.current
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Online providers", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = onAdd, enabled = !loading) { Text("Add custom") }
+                LText("Online providers", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = onAdd, enabled = !loading) { LText("Add custom") }
             }
-            Text("Built-in: ${statuses.filter { !it.name.startsWith("custom:") }.joinToString { it.name }}", style = MaterialTheme.typography.bodySmall)
+            LText("Built-in: ${statuses.filter { !it.name.startsWith("custom:") }.joinToString { localization.text(it.name) }}", style = MaterialTheme.typography.bodySmall)
             statuses.filter { !it.name.startsWith("custom:") }.forEach { provider ->
                 val setting = settings.firstOrNull { it.providerId == provider.name }
                 val enabled = setting?.mode?.let { it != "manual-only" }
@@ -547,14 +688,14 @@ private fun OnlineProvidersSection(
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(provider.name, fontWeight = FontWeight.Medium)
-                        Text(
+                        LText(
                             if (setting?.mode == "fallback") "Fallback provider"
                             else if (enabled) "Primary provider"
                             else "Manual-only",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         if (provider.lastStatus != "never") {
-                            Text("Status: ${provider.lastStatus}", style = MaterialTheme.typography.bodySmall)
+                            LText("Status: ${localization.text(provider.lastStatus)}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     Switch(
@@ -567,11 +708,11 @@ private fun OnlineProvidersSection(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("exchange_rate credential: $exchangeRateCredentialStatus", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onConfigureExchangeRate, enabled = !loading) { Text("Configure key") }
+                LText("Exchange rate credential: ${localization.text(exchangeRateCredentialStatus)}", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onConfigureExchangeRate, enabled = !loading) { LText("Configure key") }
             }
             if (definitions.isEmpty()) {
-                Text("No custom providers configured.", style = MaterialTheme.typography.bodySmall)
+                LText("No custom providers configured.", style = MaterialTheme.typography.bodySmall)
             } else {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
@@ -583,27 +724,32 @@ private fun OnlineProvidersSection(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(provider.displayName, fontWeight = FontWeight.Medium)
-                                Text("${provider.providerId} · ${provider.authMode} · ${if (provider.active) "active" else "test required"}", style = MaterialTheme.typography.bodySmall)
+                                LText("${provider.providerId} · ${localization.text(provider.authMode)} · ${localization.text(if (provider.active) "active" else "test required")}", style = MaterialTheme.typography.bodySmall)
                                 if (provider.authMode != "none") {
-                                    Text("Credential: ${credentialStatuses[provider.providerId] ?: "Missing"}", style = MaterialTheme.typography.bodySmall)
+                                    LText("Credential: ${localization.text(credentialStatuses[provider.providerId] ?: "Missing")}", style = MaterialTheme.typography.bodySmall)
                                 }
-                                status?.let { Text("Status: ${it.lastStatus}${it.diagnostic.takeIf(String::isNotBlank)?.let { detail -> " · $detail" } ?: ""}", style = MaterialTheme.typography.bodySmall) }
+                                status?.let { providerStatus ->
+                                    LText("Status: ${localization.text(providerStatus.lastStatus)}", style = MaterialTheme.typography.bodySmall)
+                                    if (providerStatus.diagnostic.isNotBlank()) {
+                                        Text(providerStatus.diagnostic, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (provider.authMode != "none") {
-                                    TextButton(onClick = { onConfigureCredential(provider) }, enabled = !loading) { Text("Configure key") }
+                                    TextButton(onClick = { onConfigureCredential(provider) }, enabled = !loading) { LText("Configure key") }
                                 }
                                 TextButton(
                                     onClick = { onSetMode(provider, if (setting?.mode == "primary") "fallback" else "primary") },
                                     enabled = !loading && provider.active,
-                                ) { Text(if (setting?.mode == "primary") "Fallback" else "Primary") }
+                                ) { LText(if (setting?.mode == "primary") "Fallback" else "Primary") }
                                 TextButton(
                                     onClick = { onSetMode(provider, if (setting?.mode == "fallback") "manual-only" else "fallback") },
                                     enabled = !loading && provider.active,
-                                ) { Text(if (setting?.mode == "fallback") "Manual" else "Fallback") }
-                                TextButton(onClick = { onTest(provider) }, enabled = !loading) { Text("Test") }
-                                TextButton(onClick = { onEdit(provider) }, enabled = !loading) { Text("Edit") }
-                                TextButton(onClick = { onDelete(provider.providerId) }, enabled = !loading) { Text("Delete") }
+                                ) { LText(if (setting?.mode == "fallback") "Manual" else "Fallback") }
+                                TextButton(onClick = { onTest(provider) }, enabled = !loading) { LText("Test") }
+                                TextButton(onClick = { onEdit(provider) }, enabled = !loading) { LText("Edit") }
+                                TextButton(onClick = { onDelete(provider.providerId) }, enabled = !loading) { LText("Delete") }
                             }
                         }
                     }
@@ -622,31 +768,32 @@ private fun ExchangeRateCredentialDialog(
     onSave: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
+    val localization = LocalAppLocalization.current
     var secret by remember { mutableStateOf("") }
     val initialFocus = rememberInitialFocusRequester()
     fun submit() { onSave(secret) }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(title) },
+        title = { LText(title) },
         text = {
             Column(Modifier.formKeyboardNavigation(onCancel, { if (secret.isNotBlank() && !loading) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Status: $status", style = MaterialTheme.typography.bodySmall)
+                LText("Status: ${localization.text(status)}", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = secret,
                     onValueChange = { secret = it },
-                    label = { Text("API key") },
+                    label = { LText("API key") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
                 )
-                Text("The key is stored in Windows Credential Manager and is not included in backups.", style = MaterialTheme.typography.bodySmall)
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                LText("The key is stored in Windows Credential Manager and is not included in backups.", style = MaterialTheme.typography.bodySmall)
+                error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(secret) }, enabled = secret.isNotBlank() && !loading) { Text("Save") }
+            Button(onClick = { onSave(secret) }, enabled = secret.isNotBlank() && !loading) { LText("Save") }
         },
-        dismissButton = { TextButton(onClick = onCancel, enabled = !loading) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onCancel, enabled = !loading) { LText("Cancel") } },
     )
 }
 
@@ -710,7 +857,7 @@ private fun CustomProviderDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!loading) onCancel() },
-        title = { Text(if (existingProvider == null) "Add custom provider" else "Edit custom provider") },
+        title = { LText(if (existingProvider == null) "Add custom provider" else "Edit custom provider") },
         text = {
             Column(
                 Modifier.width(DialogContentWidth)
@@ -719,12 +866,12 @@ private fun CustomProviderDialog(
                     .formKeyboardNavigation(onCancel, { if (valid && !loading) submit() }),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Setup mode", style = MaterialTheme.typography.labelLarge)
+                LText("Setup mode", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = !advancedMode,
                         onClick = { advancedMode = false },
-                        label = { Text("Simple") },
+                        label = { LText("Simple") },
                     )
                     FilterChip(
                         selected = advancedMode,
@@ -732,10 +879,10 @@ private fun CustomProviderDialog(
                             if (slug.isBlank()) slug = slugifyProviderName(displayName)
                             advancedMode = true
                         },
-                        label = { Text("Advanced") },
+                        label = { LText("Advanced") },
                     )
                 }
-                Text(
+                LText(
                     if (advancedMode) {
                         "Configure response mapping, authentication, and network policies."
                     } else {
@@ -743,32 +890,32 @@ private fun CustomProviderDialog(
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(initialFocus))
-                OutlinedTextField(endpoint, { endpoint = it }, label = { Text("HTTPS endpoint") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(displayName, { displayName = it }, label = { LText("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(initialFocus))
+                OutlinedTextField(endpoint, { endpoint = it }, label = { LText("HTTPS endpoint") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (advancedMode) {
-                    OutlinedTextField(slug, { slug = it.lowercase() }, label = { Text("Provider slug") }, placeholder = { Text("my-provider") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = existingProvider == null)
-                    OutlinedTextField(responseFormat, { responseFormat = it.lowercase() }, label = { Text("Response format: json or xml") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(currencyPath, { currencyPath = it }, label = { Text("Currency code path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(ratePath, { ratePath = it }, label = { Text("Rate value path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { Text("Response base currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(semantics, { semantics = it.lowercase() }, label = { Text("Rate semantics") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(authMode, { authMode = it.lowercase() }, label = { Text("Authentication mode") }, supportingText = { Text("none, api_key_header, api_key_query, or bearer") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    if (authMode != "none") OutlinedTextField(credentialRef, { credentialRef = it }, label = { Text("Credential reference") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { showAdvancedDialog = true }, enabled = !loading) { Text("Advanced network settings") }
+                    OutlinedTextField(slug, { slug = it.lowercase() }, label = { LText("Provider slug") }, placeholder = { LText("my-provider") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = existingProvider == null)
+                    OutlinedTextField(responseFormat, { responseFormat = it.lowercase() }, label = { LText("Response format: json or xml") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(currencyPath, { currencyPath = it }, label = { LText("Currency code path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(ratePath, { ratePath = it }, label = { LText("Rate value path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Response base currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(semantics, { semantics = it.lowercase() }, label = { LText("Rate semantics") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(authMode, { authMode = it.lowercase() }, label = { LText("Authentication mode") }, supportingText = { LText("none, api_key_header, api_key_query, or bearer") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (authMode != "none") OutlinedTextField(credentialRef, { credentialRef = it }, label = { LText("Credential reference") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = { showAdvancedDialog = true }, enabled = !loading) { LText("Advanced network settings") }
                 } else {
-                    OutlinedTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { Text("Provider base currency") }, supportingText = { Text("Example: USD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Provider base currency") }, supportingText = { LText("Example: USD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
-                Text("Base currency: $baseCurrency. Provider stays inactive until Test succeeds.", style = MaterialTheme.typography.bodySmall)
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                LText("Base currency: $baseCurrency. Provider stays inactive until Test succeeds.", style = MaterialTheme.typography.bodySmall)
+                error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(
                     onClick = ::submit,
                 enabled = valid && !loading,
-            ) { Text("Save") }
+            ) { LText("Save") }
         },
-        dismissButton = { TextButton(onClick = onCancel, enabled = !loading) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onCancel, enabled = !loading) { LText("Cancel") } },
     )
     if (showAdvancedDialog) {
         AdvancedProviderParametersDialog(
@@ -818,7 +965,7 @@ private fun AdvancedProviderParametersDialog(
 ) {
     AlertDialog(
         onDismissRequest = { if (!loading) onClose() },
-        title = { Text("Advanced provider parameters") },
+        title = { LText("Advanced provider parameters") },
         text = {
             Column(
                 Modifier.width(DialogContentWidth)
@@ -827,16 +974,16 @@ private fun AdvancedProviderParametersDialog(
                     .formKeyboardNavigation(onClose),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("These settings are kept in the provider draft until you save it.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(effectiveDatePath, onEffectiveDatePathChange, label = { Text("Effective date path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(aliasesJson, onAliasesJsonChange, label = { Text("Currency aliases JSON") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(requestBody, onRequestBodyChange, label = { Text("POST request body") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(timeoutSeconds, onTimeoutSecondsChange, label = { Text("Timeout seconds (1-120)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(retryCount, onRetryCountChange, label = { Text("Retries (0-3)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(redirectLimit, onRedirectLimitChange, label = { Text("Redirects (0-5)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LText("These settings are kept in the provider draft until you save it.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(effectiveDatePath, onEffectiveDatePathChange, label = { LText("Effective date path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(aliasesJson, onAliasesJsonChange, label = { LText("Currency aliases JSON") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(requestBody, onRequestBodyChange, label = { LText("POST request body") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(timeoutSeconds, onTimeoutSecondsChange, label = { LText("Timeout seconds (1-120)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(retryCount, onRetryCountChange, label = { LText("Retries (0-3)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(redirectLimit, onRedirectLimitChange, label = { LText("Redirects (0-5)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
-        confirmButton = { TextButton(onClick = onClose, enabled = !loading) { Text("Done") } },
+        confirmButton = { TextButton(onClick = onClose, enabled = !loading) { LText("Done") } },
     )
 }
 
@@ -856,11 +1003,11 @@ private fun CurrencyRateHistoryDialog(
     )
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Currency rate history") },
+        title = { LText("Currency rate history") },
         text = {
             Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onClose), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (history.isEmpty()) {
-                    Text("No saved currency rates.")
+                    LText("No saved currency rates.")
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
@@ -874,15 +1021,15 @@ private fun CurrencyRateHistoryDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(Modifier.weight(1f)) {
-                                        Text("${rate.currency}/${rate.baseCurrency} = ${rate.rate}")
+                                        Text("${rate.currency}/${rate.baseCurrency} = ${rate.rate.regionNumber()}")
                                         Text(
-                                            "${rate.effectiveDate} · ${rate.source}",
+                                            "${DateValidation.formatForDisplay(rate.effectiveDate)} · ${rate.source}",
                                             style = MaterialTheme.typography.bodySmall,
                                         )
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        TextButton(onClick = { onUpdate(rate) }, enabled = !loading) { Text("Update") }
-                                        TextButton(onClick = { onDelete(rate.id) }, enabled = !loading) { Text("Delete") }
+                                        TextButton(onClick = { onUpdate(rate) }, enabled = !loading) { LText("Update") }
+                                        TextButton(onClick = { onDelete(rate.id) }, enabled = !loading) { LText("Delete") }
                                     }
                                 }
                                 HorizontalDivider()
@@ -890,10 +1037,10 @@ private fun CurrencyRateHistoryDialog(
                         }
                     }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onClose) { LText("Close") } },
     )
 }
 
@@ -932,11 +1079,11 @@ private fun CurrencyRateDialog(
     fun submit() { onSave(baseCurrency, currency, rate, DateValidation.formatGuiDateToYmd(date).orEmpty(), source) }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(if (existingRate == null) "Add currency rate" else "Update currency rate") },
+        title = { LText(if (existingRate == null) "Add currency rate" else "Update currency rate") },
         text = {
         Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onCancel, { if (valid && !submitting) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { Text("Currency") }, modifier = Modifier.fillMaxWidth().focusRequester(initialFocus), singleLine = true)
-                OutlinedTextField(rate, { rate = it }, label = { Text("Rate to $baseCurrency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { LText("Currency") }, modifier = Modifier.fillMaxWidth().focusRequester(initialFocus), singleLine = true)
+                OutlinedTextField(rate, { rate = it }, label = { LText("Rate to $baseCurrency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 LedgerDateField(
                     value = date,
                     onValueChange = { date = it },
@@ -948,25 +1095,25 @@ private fun CurrencyRateDialog(
                 OutlinedTextField(
                     source,
                     { source = it },
-                    label = { Text("Manual source label") },
-                    supportingText = { Text("Use a short label such as manual or bank") },
+                    label = { LText("Manual source label") },
+                    supportingText = { LText("Use a short label such as manual or bank") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                 )
                 if (replacesExisting) {
-                    Text("A rate for this date already exists. Saving will replace it.", color = MaterialTheme.colorScheme.error)
+                    LText("A rate for this date already exists. Saving will replace it.", color = MaterialTheme.colorScheme.error)
                 }
-                listOfNotNull(currencyError, rateError, dateError, sourceError).firstOrNull()?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                listOfNotNull(currencyError, rateError, dateError, sourceError).firstOrNull()?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(
                 onClick = ::submit,
                 enabled = valid && !submitting,
-            ) { Text(if (existingRate == null) "Save" else "Update") }
+            ) { LText(if (existingRate == null) "Save" else "Update") }
         },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onCancel) { LText("Cancel") } },
     )
 }
 
@@ -981,13 +1128,13 @@ private fun WalletsSection(
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Wallets", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = onAddWallet) { Text("Add wallet") }
+                LText("Wallets", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = onAddWallet) { LText("Add wallet") }
             }
             if (loading) {
                 CircularProgressIndicator()
             } else if (wallets.isEmpty()) {
-                Text("No wallets found in the selected database.")
+                LText("No wallets found in the selected database.")
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 450.dp),
@@ -1008,6 +1155,7 @@ private fun WalletRow(
     onDeleteWallet: (WalletSettingsItem) -> Unit,
     onEditWallet: (WalletSettingsItem) -> Unit,
 ) {
+    val localization = LocalAppLocalization.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1018,25 +1166,25 @@ private fun WalletRow(
                     WalletBadge(wallet)
                     Text(wallet.name, fontWeight = FontWeight.SemiBold)
                 }
-                Text("${wallet.balance} ${wallet.balanceCurrency}")
+                Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}")
             }
-            Text("Initial ${wallet.initialBalance} ${wallet.currency}")
-            Text(
+            LText("Initial ${wallet.initialBalance} ${wallet.currency}")
+            LText(
                 listOfNotNull(
-                    if (wallet.system) "system" else null,
-                    if (wallet.allowNegative) "allow negative" else "no negative",
-                    if (wallet.active) "active" else "inactive",
+                    if (wallet.system) localization.text("System") else null,
+                    if (wallet.allowNegative) localization.text("Allow negative") else localization.text("No negative"),
+                    localization.text(if (wallet.active) "Active" else "Inactive"),
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { onEditWallet(wallet) }) {
-                    Text("Edit")
+                    LText("Edit")
                 }
                 if (wallet.active && !wallet.system) {
                     TextButton(onClick = { onDeleteWallet(wallet) }) {
-                        Text("Delete")
+                        LText("Delete")
                     }
                 }
             }
@@ -1059,26 +1207,26 @@ private fun AuditSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Audit", style = MaterialTheme.typography.titleMedium)
+                LText("Audit", style = MaterialTheme.typography.titleMedium)
                 Button(onClick = onRunAudit, enabled = !running) {
-                    Text(if (running) "Running..." else "Run audit")
+                    LText(if (running) "Running..." else "Run audit")
                 }
             }
             if (running) {
                 CircularProgressIndicator()
             }
             summary?.let {
-                Text(
+                LText(
                     "Errors ${it.errors} · Warnings ${it.warnings} · Passed ${it.ok} · Total ${it.total}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } ?: Text(
+            } ?: LText(
                 "Run a read-only Rust AuditEngine v2 report for the selected database.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (hasFindings) {
                 TextButton(onClick = onViewReport) {
-                    Text("View report")
+                    LText("View report")
                 }
             }
         }
@@ -1089,7 +1237,7 @@ private fun AuditSection(
 private fun AuditReportDialog(findings: List<AuditFinding>, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Audit report") },
+        title = { LText("Audit report") },
         text = {
             LazyColumn(
                 modifier = Modifier
@@ -1110,7 +1258,7 @@ private fun AuditReportDialog(findings: List<AuditFinding>, onClose: () -> Unit)
             }
         },
         confirmButton = {
-            TextButton(onClick = onClose) { Text("Close") }
+            TextButton(onClick = onClose) { LText("Close") }
         },
     )
 }
@@ -1118,7 +1266,7 @@ private fun AuditReportDialog(findings: List<AuditFinding>, onClose: () -> Unit)
 @Composable
 private fun AuditFindingGroup(title: String, findings: List<AuditFinding>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        LText(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         findings.forEach { finding ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(finding.check, fontWeight = FontWeight.Medium)
@@ -1160,24 +1308,23 @@ private fun DeleteWalletConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Delete wallet") },
+        title = { LText("Delete wallet") },
         text = {
             Column(Modifier.formKeyboardNavigation(onCancel, onConfirm), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(wallet.name, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Delete wallet? Empty wallets without history are removed permanently. " +
-                        "Wallets with zero balance and history are deactivated."
+                LText(
+                    "Delete wallet? Empty wallets without history are removed permanently. Wallets with zero balance and history are deactivated."
                 )
-                engineError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(onClick = onConfirm, enabled = !submitting) {
-                Text(if (submitting) "Deleting..." else "Delete")
+                LText(if (submitting) "Deleting..." else "Delete")
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
 }
@@ -1223,7 +1370,7 @@ private fun CreateWalletDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Add wallet") },
+        title = { LText("Add wallet") },
         text = {
             Column(
                 modifier = Modifier.width(DialogContentWidth).heightIn(max = 420.dp)
@@ -1235,27 +1382,27 @@ private fun CreateWalletDialog(
                     modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Name") },
+                    label = { LText("Name") },
                     singleLine = true,
                 )
                 OutlinedTextField(
                     modifier = Modifier.fillMaxWidth(),
                     value = currency,
                     onValueChange = { currency = it.uppercase().filter(Char::isLetter).take(3) },
-                    label = { Text("Currency") },
+                    label = { LText("Currency") },
                     singleLine = true,
-                    supportingText = { Text("Supported: ${supportedCurrencies.joinToString()}") },
+                    supportingText = { LText("Supported: ${supportedCurrencies.joinToString()}") },
                 )
                 OutlinedTextField(
                     modifier = Modifier.fillMaxWidth(),
                     value = initialBalance,
                     onValueChange = { initialBalance = it },
-                    label = { Text("Initial balance") },
+                    label = { LText("Initial balance") },
                     singleLine = true,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = allowNegative, onCheckedChange = { allowNegative = it })
-                    Text("Allow negative balance")
+                    LText("Allow negative balance")
                 }
                 WalletAppearanceControls(
                     previewName = name.ifBlank { "New wallet" },
@@ -1268,7 +1415,7 @@ private fun CreateWalletDialog(
                 )
                 Spacer(Modifier.height(2.dp))
                 (validationError ?: engineError)?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error)
+                    LErrorText(it, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
@@ -1277,11 +1424,11 @@ private fun CreateWalletDialog(
                 onClick = ::submit,
                 enabled = validationError == null && !submitting,
             ) {
-                Text(if (submitting) "Creating..." else "Create")
+                LText(if (submitting) "Creating..." else "Create")
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
 }
@@ -1299,18 +1446,14 @@ private fun WalletProfileDialog(
     var name by remember(wallet.id) { mutableStateOf(wallet.name) }
     var color by remember(wallet.id) { mutableStateOf(wallet.color) }
     var iconKey by remember(wallet.id) { mutableStateOf(wallet.iconKey) }
-    val nameError = when {
-        name.trim().isEmpty() -> "Wallet name is required"
-        name.trim().length > 100 -> "Wallet name must be 100 characters or fewer"
-        else -> null
-    }
+    val nameError = SettingsValidation.validateWalletName(name)
     val selectedColor = color.takeIf { it in colorPalette } ?: colorPalette.firstOrNull().orEmpty()
     val selectedIcon = iconKey.takeIf { it in iconCatalog } ?: "wallet"
     val initialFocus = rememberInitialFocusRequester()
     fun submit() { onSave(UpdateWalletProfileRequest(wallet.id, name.trim(), selectedColor, selectedIcon)) }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
-        title = { Text("Edit wallet") },
+        title = { LText("Edit wallet") },
         text = {
             Column(
                 Modifier.width(DialogContentWidth).heightIn(max = 520.dp)
@@ -1322,7 +1465,7 @@ private fun WalletProfileDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Name") },
+                    label = { LText("Name") },
                     modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
                     singleLine = true,
                     isError = nameError != null,
@@ -1337,17 +1480,17 @@ private fun WalletProfileDialog(
                     onIconSelected = { iconKey = it },
                     showPreview = false,
                 )
-                nameError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                engineError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                nameError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(
                 onClick = ::submit,
                 enabled = nameError == null && selectedColor.isNotBlank() && !submitting,
-            ) { Text(if (submitting) "Saving..." else "Save") }
+            ) { LText(if (submitting) "Saving..." else "Save") }
         },
-        dismissButton = { TextButton(onClick = onCancel, enabled = !submitting) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onCancel, enabled = !submitting) { LText("Cancel") } },
     )
 }
 
@@ -1369,7 +1512,7 @@ private fun WalletAppearanceControls(
                 Text(previewName, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        Text("Color", style = MaterialTheme.typography.labelLarge)
+        LText("Color", style = MaterialTheme.typography.labelLarge)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1388,7 +1531,7 @@ private fun WalletAppearanceControls(
                 )
             }
         }
-        Text("Icon", style = MaterialTheme.typography.labelLarge)
+        LText("Icon", style = MaterialTheme.typography.labelLarge)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

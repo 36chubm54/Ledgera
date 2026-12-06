@@ -619,6 +619,8 @@ dictionary ReportFiltersDto {
     string tag_mode;
     string totals_mode;
     boolean group_by_category;
+    string language;
+    string region;
 };
 
 dictionary ReportSummaryDto {

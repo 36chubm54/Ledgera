@@ -1,5 +1,8 @@
 package app.ledgera
 
+import app.ledgera.localization.LText
+import app.ledgera.localization.LErrorText
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,7 +41,16 @@ import app.ledgera.operations.OperationsFileActions
 import app.ledgera.settings.SettingsViewModel
 import app.ledgera.settings.SettingsFileActions
 import app.ledgera.bridge.SettingsEngine
+import app.ledgera.localization.AppLocalization
+import app.ledgera.localization.AppLanguage
+import app.ledgera.localization.DesktopLocalizationPreferences
+import app.ledgera.localization.DesktopLocalizationPreferencesValue
+import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.localization.RegionFormatRuntime
+import app.ledgera.localization.buildLocalizationCatalogs
+import app.ledgera.localization.parseLocalizationCatalog
 import app.ledgera.ui.ToastHost
+import app.ledgera.validation.MoneyValidation
 import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
 import app.ledgera.shell.AppShell
@@ -45,6 +58,7 @@ import app.ledgera.shell.AppShellViewModel
 import app.ledgera.shortcuts.ShortcutRuntime
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
+import app.ledgera.resources.Res
 import app.ledgera.runtime.DesktopShortcutTrace
 import java.awt.Window as AwtWindow
 import java.awt.FileDialog
@@ -52,6 +66,7 @@ import java.awt.Frame
 import java.awt.event.ComponentEvent
 import java.io.File
 import java.io.FilenameFilter
+import java.util.Locale
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,6 +81,11 @@ fun main(args: Array<String>) {
     singleInstance.use {
         runApplication(args)
     }
+}
+
+private fun applyLocaleSettings(preferences: DesktopLocalizationPreferencesValue) {
+    RegionFormatRuntime.regionCode = preferences.region
+    Locale.setDefault(Locale.forLanguageTag("${preferences.language.code}-${preferences.region}"))
 }
 
 private fun runApplication(args: Array<String>) = application {
@@ -83,10 +103,38 @@ private fun runApplication(args: Array<String>) = application {
     ) {
         RefreshDpiAfterStartup(window)
         var themeMode by remember { mutableStateOf(DesktopThemePreferences.load()) }
+        var localizationPreferences by remember {
+            mutableStateOf(
+                DesktopLocalizationPreferences.load().also(::applyLocaleSettings),
+            )
+        }
+        var catalogs by remember { mutableStateOf(app.ledgera.localization.LocalizationCatalogs.Empty) }
+        LaunchedEffect(Unit) {
+            catalogs = runCatching {
+                buildLocalizationCatalogs(
+                    english = parseLocalizationCatalog(Res.readBytes("files/i18n/en.tsv")),
+                    russian = parseLocalizationCatalog(Res.readBytes("files/i18n/ru.tsv")),
+                    kazakh = parseLocalizationCatalog(Res.readBytes("files/i18n/kk.tsv")),
+                )
+            }.getOrElse { failure ->
+                // A single malformed row disables every translation; make that visible in the console.
+                System.err.println("Ledgera: localization catalogs failed to load, falling back to English: ${failure.message}")
+                app.ledgera.localization.LocalizationCatalogs.Empty
+            }
+        }
+        LaunchedEffect(localizationPreferences.language, localizationPreferences.region) {
+            applyLocaleSettings(localizationPreferences)
+        }
+        val appLocalization = AppLocalization(
+            language = localizationPreferences.language,
+            region = localizationPreferences.region,
+            catalogs = catalogs,
+        )
         LedgeraTheme(mode = themeMode) {
-            Surface {
+            CompositionLocalProvider(LocalAppLocalization provides appLocalization) {
+                Surface {
                 if (dbPath.isNullOrBlank()) {
-                    Text("Start with --db-path <ledger.db>.")
+                    LText("Start with --db-path <ledger.db>.")
                 } else {
                     File(dbPath).parentFile?.mkdirs()
                     val newDatabase = !File(dbPath).exists()
@@ -159,14 +207,32 @@ private fun runApplication(args: Array<String>) = application {
                             distributionViewModel = distributionViewModel,
                             dashboardViewModel = dashboardViewModel,
                             themeMode = themeMode,
+                            regionOptions = remember(localizationPreferences.language, localizationPreferences.region) {
+                                DesktopLocalizationPreferences.regionOptions(
+                                    localizationPreferences.language,
+                                    localizationPreferences.region,
+                                )
+                            },
+                            onLanguageChange = { language ->
+                                val updated = localizationPreferences.copy(language = language)
+                                applyLocaleSettings(updated)
+                                localizationPreferences = updated
+                                DesktopLocalizationPreferences.saveLanguage(language)
+                            },
+                            onRegionChange = { region ->
+                                val updated = localizationPreferences.copy(region = region)
+                                applyLocaleSettings(updated)
+                                localizationPreferences = updated
+                                DesktopLocalizationPreferences.saveRegion(region)
+                            },
                             onThemeModeChange = { mode ->
                                 themeMode = mode
                                 DesktopThemePreferences.save(mode)
                             },
-                            operationsFileActions = DesktopOperationsFileActions(window),
-                            mandatoryFileActions = DesktopMandatoryFileActions(window),
-                            reportsFileActions = DesktopReportsFileActions(window),
-                            settingsFileActions = DesktopSettingsFileActions(window),
+                            operationsFileActions = DesktopOperationsFileActions(window, appLocalization),
+                            mandatoryFileActions = DesktopMandatoryFileActions(window, appLocalization),
+                            reportsFileActions = DesktopReportsFileActions(window, appLocalization),
+                            settingsFileActions = DesktopSettingsFileActions(window, appLocalization),
                             shortcutTrace = DesktopShortcutTrace.sink(),
                             shortcutRuntime = shortcutRuntime,
                             )
@@ -180,37 +246,39 @@ private fun runApplication(args: Array<String>) = application {
                     }
                 }
             }
+            }
         }
     }
 }
 
 @Composable
 private fun InitialBalanceDialog(engine: SettingsEngine, onCompleted: () -> Unit) {
-    var name by remember { mutableStateOf("Main Wallet") }
+    val localization = LocalAppLocalization.current
+    var name by remember { mutableStateOf(localization.text("Main Wallet")) }
     var value by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("Initial system wallet balance") },
+        title = { LText("Initial system wallet balance") },
         text = {
             Column {
-                Text("Enter the starting balance for the system wallet.")
+                LText("Enter the starting balance for the system wallet.")
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it; error = null },
-                    label = { Text("Wallet name") },
+                    label = { LText("Wallet name") },
                     singleLine = true,
                     isError = error != null && name.trim().isEmpty(),
                 )
                 OutlinedTextField(
                     value = value,
                     onValueChange = { value = it; error = null },
-                    label = { Text("Balance") },
+                    label = { LText("Balance") },
                     singleLine = true,
                     isError = error != null,
-                    supportingText = { error?.let { Text(it) } },
+                    supportingText = { error?.let { LErrorText(it) } },
                 )
             }
         },
@@ -222,14 +290,14 @@ private fun InitialBalanceDialog(engine: SettingsEngine, onCompleted: () -> Unit
                         error = "Enter a wallet name"
                         return@Button
                     }
-                    val number = value.trim().toBigDecimalOrNull()
-                    if (number == null || number < java.math.BigDecimal.ZERO) {
+                    if (!MoneyValidation.isNonNegativeMoneyAmount(value)) {
                         error = "Enter a valid non-negative number"
                         return@Button
                     }
+                    val canonicalValue = MoneyValidation.normalizeDecimalText(value).removePrefix("+")
                     submitting = true
                     scope.launch {
-                        runCatching { engine.setSystemWalletDetails(name.trim(), value.trim()) }
+                        runCatching { engine.setSystemWalletDetails(name.trim(), canonicalValue) }
                             .onSuccess { onCompleted() }
                             .onFailure { failure ->
                                 submitting = false
@@ -237,14 +305,17 @@ private fun InitialBalanceDialog(engine: SettingsEngine, onCompleted: () -> Unit
                             }
                     }
                 },
-            ) { Text("Continue") }
+            ) { LText("Continue") }
         },
     )
 }
 
-private class DesktopOperationsFileActions(private val owner: AwtWindow) : OperationsFileActions {
+private class DesktopOperationsFileActions(
+    private val owner: AwtWindow,
+    private val localization: AppLocalization,
+) : OperationsFileActions {
     override fun openImportPath(): String? =
-        FileDialog(ownerFrame(), "Import operations", FileDialog.LOAD)
+        FileDialog(ownerFrame(), localization.text("Import operations"), FileDialog.LOAD)
             .apply {
                 file = "*.csv;*.xlsx"
                 filenameFilter = operationsFileFilter
@@ -253,7 +324,7 @@ private class DesktopOperationsFileActions(private val owner: AwtWindow) : Opera
             .selectedPath(defaultExtension = "xlsx")
 
     override fun saveExportPath(): String? =
-        FileDialog(ownerFrame(), "Export operations", FileDialog.SAVE)
+        FileDialog(ownerFrame(), localization.text("Export operations"), FileDialog.SAVE)
             .apply {
                 file = "operations.xlsx"
                 filenameFilter = operationsFileFilter
@@ -281,9 +352,12 @@ private class DesktopOperationsFileActions(private val owner: AwtWindow) : Opera
     }
 }
 
-private class DesktopMandatoryFileActions(private val owner: AwtWindow) : MandatoryFileActions {
+private class DesktopMandatoryFileActions(
+    private val owner: AwtWindow,
+    private val localization: AppLocalization,
+) : MandatoryFileActions {
     override fun openImportPath(): String? =
-        FileDialog(ownerFrame(), "Import mandatory templates", FileDialog.LOAD)
+        FileDialog(ownerFrame(), localization.text("Import mandatory templates"), FileDialog.LOAD)
             .apply {
                 file = "*.csv;*.xlsx"
                 filenameFilter = tabularFileFilter
@@ -292,7 +366,7 @@ private class DesktopMandatoryFileActions(private val owner: AwtWindow) : Mandat
             .selectedPath(defaultExtension = "xlsx")
 
     override fun saveExportPath(): String? =
-        FileDialog(ownerFrame(), "Export mandatory templates", FileDialog.SAVE)
+        FileDialog(ownerFrame(), localization.text("Export mandatory templates"), FileDialog.SAVE)
             .apply {
                 file = "mandatory.xlsx"
                 filenameFilter = tabularFileFilter
@@ -303,9 +377,12 @@ private class DesktopMandatoryFileActions(private val owner: AwtWindow) : Mandat
     private fun ownerFrame(): Frame? = owner as? Frame
 }
 
-private class DesktopReportsFileActions(private val owner: AwtWindow) : ReportsFileActions {
+private class DesktopReportsFileActions(
+    private val owner: AwtWindow,
+    private val localization: AppLocalization,
+) : ReportsFileActions {
     override fun saveReportPath(extension: String): String? =
-        FileDialog(owner as? Frame, "Export report", FileDialog.SAVE)
+        FileDialog(owner as? Frame, localization.text("Export report"), FileDialog.SAVE)
             .apply {
                 file = "report.$extension"
                 filenameFilter = FilenameFilter { _, name -> name.endsWith(".$extension", ignoreCase = true) }
@@ -314,9 +391,12 @@ private class DesktopReportsFileActions(private val owner: AwtWindow) : ReportsF
             .selectedPath(defaultExtension = extension)
 }
 
-private class DesktopSettingsFileActions(private val owner: AwtWindow) : SettingsFileActions {
+private class DesktopSettingsFileActions(
+    private val owner: AwtWindow,
+    private val localization: AppLocalization,
+) : SettingsFileActions {
     override fun openBackupPath(): String? =
-        FileDialog(owner as? Frame, "Restore full backup", FileDialog.LOAD)
+        FileDialog(owner as? Frame, localization.text("Restore full backup"), FileDialog.LOAD)
             .apply {
                 file = "*.json"
                 filenameFilter = FilenameFilter { _, name -> name.endsWith(".json", ignoreCase = true) }
@@ -325,7 +405,7 @@ private class DesktopSettingsFileActions(private val owner: AwtWindow) : Setting
             .selectedPath(defaultExtension = "json")
 
     override fun saveBackupPath(): String? =
-        FileDialog(owner as? Frame, "Export full backup", FileDialog.SAVE)
+        FileDialog(owner as? Frame, localization.text("Export full backup"), FileDialog.SAVE)
             .apply {
                 file = "ledgera-backup.json"
                 filenameFilter = FilenameFilter { _, name -> name.endsWith(".json", ignoreCase = true) }

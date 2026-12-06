@@ -1,5 +1,11 @@
 package app.ledgera.analytics
 
+import app.ledgera.localization.regionDecimal
+
+import app.ledgera.localization.LText
+import app.ledgera.localization.LErrorText
+import app.ledgera.validation.DateValidation
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -69,17 +75,17 @@ fun AnalyticsScreen(
         modifier.fillMaxSize().verticalScroll(scrollState).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Analytics", style = MaterialTheme.typography.headlineLarge)
+        LText("Analytics", style = MaterialTheme.typography.headlineLarge)
         Card {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LedgerDateField(state.periodStart, { value -> viewModel.updatePeriodStart(value); viewModel.generate() }, "From", Modifier.weight(1f), required = true)
                     LedgerDateField(state.periodEnd, { value -> viewModel.updatePeriodEnd(value); viewModel.generate() }, "To", Modifier.weight(1f), required = true)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(state.breakdownMode == "category", { viewModel.updateBreakdownMode("category"); viewModel.generate() }, label = { Text("Category") })
-                    FilterChip(state.breakdownMode == "tag", { viewModel.updateBreakdownMode("tag"); viewModel.generate() }, label = { Text("Tag") })
+                    FilterChip(state.breakdownMode == "category", { viewModel.updateBreakdownMode("category"); viewModel.generate() }, label = { LText("Category") })
+                    FilterChip(state.breakdownMode == "tag", { viewModel.updateBreakdownMode("tag"); viewModel.generate() }, label = { LText("Tag") })
                 }
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -90,7 +96,7 @@ fun AnalyticsScreen(
             ChartCard("Capital dynamics") {
                 Column(Modifier.fillMaxSize()) {
                     LineChart(
-                        points = snapshot.capital.map { it.month to it.balanceBase },
+                        points = snapshot.capital.map { DateValidation.formatYearMonthForDisplay(it.month) to it.balanceBase },
                         onHover = { hoveredCapitalIndex = it },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
@@ -99,7 +105,7 @@ fun AnalyticsScreen(
                             snapshot.capital.getOrNull(index)?.let { point ->
                                 Surface(color = Color.Transparent) {
                                     Text(
-                                        "${point.month}: %.2f".format(point.balanceBase),
+                                        "${point.month}: ${point.balanceBase.regionDecimal()}",
                                         Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     )
                                 }
@@ -122,7 +128,7 @@ fun AnalyticsScreen(
             InfographicsSection(
                 breakdown = snapshot.infographicCategories,
                 daily = snapshot.infographicDaily.map { it.day to (it.incomeBase to it.expensesBase) },
-                monthly = snapshot.infographicMonthly.map { it.month to (it.incomeBase to it.expensesBase) },
+                monthly = snapshot.infographicMonthly.map { DateValidation.formatYearMonthForDisplay(it.month) to (it.incomeBase to it.expensesBase) },
                 piePeriod = state.piePeriod,
                 dailyMonth = state.dailyMonth,
                 monthlyYear = state.monthlyYear,
@@ -135,7 +141,7 @@ fun AnalyticsScreen(
             )
             if (snapshot.capital.isEmpty() && snapshot.categories.isEmpty() && snapshot.monthly.isEmpty()) {
                 Card(Modifier.fillMaxWidth()) {
-                    Text(
+                    LText(
                         "No analytics data for the selected period",
                         Modifier.padding(16.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -150,9 +156,9 @@ fun AnalyticsScreen(
 private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow>) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            LText(title, style = MaterialTheme.typography.titleLarge)
             if (rows.isEmpty()) {
-                Text("No breakdown data", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LText("No breakdown data", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 rows.chunked(4).forEach { rowGroup ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -160,7 +166,7 @@ private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(row.label, maxLines = 1)
                                 Text(
-                                    "${"%.2f".format(row.amountBase)} (${row.recordCount})",
+                                    "${row.amountBase.regionDecimal()} (${row.recordCount})",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -178,21 +184,21 @@ private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow
 private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Summary", style = MaterialTheme.typography.titleLarge)
+            LText("Summary", style = MaterialTheme.typography.titleLarge)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Net worth: %.2f".format(summary.netWorthBase))
-                    Text("Savings rate: %.2f%%".format(summary.savingsRate))
-                    Text("Burn rate: %.2f".format(summary.burnRate))
-                    Text("Average monthly income: %.2f".format(summary.averageMonthlyIncome))
-                    Text("Average monthly expenses: %.2f".format(summary.averageMonthlyExpenses))
-                    Text("Year income: %.2f".format(summary.yearIncome))
-                    Text("Year expenses: %.2f".format(summary.yearExpense))
+                    LText("Net worth: ${summary.netWorthBase.regionDecimal()}")
+                    LText("Savings rate: ${summary.savingsRate.regionDecimal()}%")
+                    LText("Burn rate: ${summary.burnRate.regionDecimal()}")
+                    LText("Average monthly income: ${summary.averageMonthlyIncome.regionDecimal()}")
+                    LText("Average monthly expenses: ${summary.averageMonthlyExpenses.regionDecimal()}")
+                    LText("Year income: ${summary.yearIncome.regionDecimal()}")
+                    LText("Year expenses: ${summary.yearExpense.regionDecimal()}")
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Day cost: %.2f".format(summary.burnRate))
-                    Text("Hour cost: %.2f".format(summary.burnRate / 24.0))
-                    Text("Minute cost: %.2f".format(summary.burnRate / 1440.0))
+                    LText("Day cost: ${summary.burnRate.regionDecimal()}")
+                    LText("Hour cost: ${(summary.burnRate / 24.0).regionDecimal()}")
+                    LText("Minute cost: ${(summary.burnRate / 1440.0).regionDecimal()}")
                 }
             }
         }
@@ -202,13 +208,13 @@ private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
 @Composable
 private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
     Card(Modifier.fillMaxWidth().height(400.dp)) { Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Monthly report", style = MaterialTheme.typography.titleLarge)
+        LText("Monthly report", style = MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            Text("Month", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            Text("Income", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            Text("Expenses", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            Text("Cashflow", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            Text("Savings %", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            LText("Month", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            LText("Income", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            LText("Expenses", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            LText("Cashflow", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            LText("Savings %", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -227,11 +233,11 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
                         .background(rowColor.copy(alpha = if (rowColor == Color.Transparent) 0f else 0.3f))
                         .padding(horizontal = 8.dp, vertical = 5.dp),
                 ) {
-                    Text(row.month, Modifier.weight(1f))
-                    Text("%.2f".format(row.incomeBase), Modifier.weight(1f))
-                    Text("%.2f".format(row.expensesBase), Modifier.weight(1f))
-                    Text("%.2f".format(row.cashflowBase), Modifier.weight(1f))
-                    Text("%.1f%%".format(row.savingsRate), Modifier.weight(1f))
+                    Text(DateValidation.formatYearMonthForDisplay(row.month), Modifier.weight(1f))
+                    Text(row.incomeBase.regionDecimal(), Modifier.weight(1f))
+                    Text(row.expensesBase.regionDecimal(), Modifier.weight(1f))
+                    Text(row.cashflowBase.regionDecimal(), Modifier.weight(1f))
+                    Text("${row.savingsRate.regionDecimal(1)}%", Modifier.weight(1f))
                 }
             }
         }
@@ -241,7 +247,7 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
 @Composable
 private fun ChartCard(title: String, content: @Composable () -> Unit) {
     Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge)
+        LText(title, style = MaterialTheme.typography.titleLarge)
         Box(Modifier.fillMaxWidth().height(340.dp)) { content() }
     } }
 }
@@ -262,7 +268,7 @@ private fun InfographicsSection(
     onRefresh: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Infographics", style = MaterialTheme.typography.headlineSmall)
+        LText("Infographics", style = MaterialTheme.typography.headlineSmall)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth < 760.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -308,15 +314,15 @@ private fun SelectorRow(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
+        LText(label, style = MaterialTheme.typography.labelLarge)
         Box {
             OutlinedButton(onClick = { expanded = true }, enabled = options.isNotEmpty()) {
-                Text(selected.ifEmpty { "No data" })
+                LText(if (selected.isEmpty()) "No data" else selected)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEach { option ->
                     DropdownMenuItem(
-                        text = { Text(if (option == "all_time") "All time" else option) },
+                        text = { LText(if (option == "all_time") "All time" else option) },
                         onClick = {
                             expanded = false
                             onChange(option)
@@ -340,7 +346,7 @@ private fun InfographicCard(
             Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            LText(title, style = MaterialTheme.typography.titleLarge)
             content()
         }
     }
@@ -350,7 +356,7 @@ private fun InfographicCard(
 private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
     val total = rows.sumOf { it.amountBase }
     if (rows.isEmpty() || total <= 0.0) {
-        Text("No category data", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LText("No category data", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     var selected by remember(rows) { mutableStateOf<AnalyticsBreakdownRow?>(null) }
@@ -364,10 +370,10 @@ private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
                     horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
                 ) {
                     Text(row.label, style = MaterialTheme.typography.labelLarge, maxLines = 2)
-                    Text("%.2f".format(row.amountBase))
-                    Text("%.1f%%".format(row.amountBase / total * 100.0), style = MaterialTheme.typography.bodySmall)
+                    Text(row.amountBase.regionDecimal())
+                    Text("${(row.amountBase / total * 100.0).regionDecimal(1)}%", style = MaterialTheme.typography.bodySmall)
                     if (row.isOther && row.details.isNotEmpty()) {
-                        Button(onClick = { showOtherDialog = true }) { Text("More...") }
+                        Button(onClick = { showOtherDialog = true }) { LText("More...") }
                     }
                 }
             }
@@ -377,7 +383,7 @@ private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
         app.ledgera.shortcuts.DialogShortcutMarker()
         AlertDialog(
             onDismissRequest = { showOtherDialog = false },
-            title = { Text("Other categories") },
+            title = { LText("Other categories") },
             text = {
                 Column(
                     Modifier
@@ -387,11 +393,11 @@ private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     selected?.details?.forEach { detail ->
-                        Text("${detail.label}: %.2f (%d)".format(detail.amountBase, detail.recordCount))
+                        LText("${detail.label}: ${detail.amountBase.regionDecimal()} (${detail.recordCount})")
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showOtherDialog = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showOtherDialog = false }) { LText("Close") } },
         )
     }
 }
@@ -403,7 +409,7 @@ private fun LineChart(
     modifier: Modifier = Modifier,
 ) {
     if (points.isEmpty()) {
-        Text("No data")
+        LText("No data")
         return
     }
     val lineColor = MaterialTheme.colorScheme.primary
@@ -562,7 +568,7 @@ private fun CashflowChart(
     chartHeight: Dp = 190.dp,
 ) {
     if (rows.isEmpty()) {
-        Text("No cashflow data", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LText("No cashflow data", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     val maxValue = rows.maxOf {
@@ -635,8 +641,8 @@ private fun CashflowChart(
             }
             selectedIndex?.let { index ->
                 rows.getOrNull(index)?.let { row ->
-                    Text(
-                        "${row.first}: income %.2f, expenses %.2f".format(row.second.first, row.second.second),
+                    LText(
+                        "${row.first}: income ${row.second.first.regionDecimal()}, expenses ${row.second.second.regionDecimal()}",
                         Modifier.fillMaxWidth().padding(top = 6.dp),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -719,6 +725,6 @@ private fun LegendDot(color: Color, label: String) {
         Box(Modifier.size(10.dp)) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawCircle(color) }
         }
-        Text(label, style = MaterialTheme.typography.bodySmall)
+        LText(label, style = MaterialTheme.typography.bodySmall)
     }
 }

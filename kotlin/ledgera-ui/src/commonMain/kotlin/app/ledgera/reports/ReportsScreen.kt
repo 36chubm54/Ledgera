@@ -1,5 +1,14 @@
 package app.ledgera.reports
 
+import app.ledgera.localization.regionNumber
+
+import app.ledgera.localization.regionDecimal
+
+import app.ledgera.localization.LText
+import app.ledgera.localization.LErrorText
+import app.ledgera.localization.LocalAppLocalization
+
+import app.ledgera.validation.DateValidation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -45,12 +54,14 @@ fun ReportsScreen(
     fileActions: ReportsFileActions = NoReportsFileActions,
 ) {
     val state by viewModel.state.collectAsState()
+    val reportLanguage = LocalAppLocalization.current.language.code
+    val reportRegion = LocalAppLocalization.current.region
     Column(
         Modifier.fillMaxSize().verticalScroll(scrollState).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Reports", style = MaterialTheme.typography.headlineLarge)
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        LText("Reports", style = MaterialTheme.typography.headlineLarge)
+        state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
         Surface(Modifier.fillMaxWidth(), tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -63,7 +74,7 @@ fun ReportsScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(state.walletId == null, { viewModel.updateWallet(null) }, label = { Text("All wallets") })
+                    FilterChip(state.walletId == null, { viewModel.updateWallet(null) }, label = { LText("All wallets") })
                     state.wallets.forEach { wallet ->
                         FilterChip(state.walletId == wallet.id, { viewModel.updateWallet(wallet.id) }, label = { Text(wallet.name) })
                     }
@@ -85,22 +96,22 @@ fun ReportsScreen(
                     showSuggestionsOnBlank = false,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(state.tagMode == "or", { viewModel.updateTagMode("or") }, label = { Text("Tags OR") })
-                    FilterChip(state.tagMode == "and", { viewModel.updateTagMode("and") }, label = { Text("Tags AND") })
-                    FilterChip(state.totalsMode == "fixed", { viewModel.updateTotalsMode("fixed") }, label = { Text("Fixed") })
-                    FilterChip(state.totalsMode == "current", { viewModel.updateTotalsMode("current") }, label = { Text("Current") })
-                    FilterChip(state.groupByCategory, { viewModel.updateGrouping(!state.groupByCategory) }, label = { Text("Group by category") })
+                    FilterChip(state.tagMode == "or", { viewModel.updateTagMode("or") }, label = { LText("Tags OR") })
+                    FilterChip(state.tagMode == "and", { viewModel.updateTagMode("and") }, label = { LText("Tags AND") })
+                    FilterChip(state.totalsMode == "fixed", { viewModel.updateTotalsMode("fixed") }, label = { LText("Fixed") })
+                    FilterChip(state.totalsMode == "current", { viewModel.updateTotalsMode("current") }, label = { LText("Current") })
+                    FilterChip(state.groupByCategory, { viewModel.updateGrouping(!state.groupByCategory) }, label = { LText("Group by category") })
                 }
-                Text(
+                LText(
                     if (state.totalsMode == "current") "Current amounts using export-time rates"
                     else "Fixed amounts using operation-time rates",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = viewModel::generate, enabled = !state.loading) { Text("Generate") }
-                    Button(onClick = { viewModel.export("csv", fileActions) }, enabled = state.result != null && !state.loading) { Text("CSV") }
-                    Button(onClick = { viewModel.export("xlsx", fileActions) }, enabled = state.result != null && !state.loading) { Text("XLSX") }
-                    Button(onClick = { viewModel.export("pdf", fileActions) }, enabled = state.result != null && !state.loading) { Text("PDF") }
+                    Button(onClick = viewModel::generate, enabled = !state.loading) { LText("Generate") }
+                    Button(onClick = { viewModel.export("csv", fileActions, reportLanguage, reportRegion) }, enabled = state.result != null && !state.loading) { LText("CSV") }
+                    Button(onClick = { viewModel.export("xlsx", fileActions, reportLanguage, reportRegion) }, enabled = state.result != null && !state.loading) { LText("XLSX") }
+                    Button(onClick = { viewModel.export("pdf", fileActions, reportLanguage, reportRegion) }, enabled = state.result != null && !state.loading) { LText("PDF") }
                 }
             }
         }
@@ -215,8 +226,8 @@ fun ReportsScreen(
                             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                                 ReportTableCell(row.contactName, widths[0])
                                 ReportTableCell(row.kind, widths[1])
-                                ReportTableCell("%.2f".format(row.remainingAmount), widths[2], alignEnd = true)
-                                ReportTableCell("%.2f".format(row.totalAmount), widths[3], alignEnd = true)
+                                ReportTableCell(row.remainingAmount.regionDecimal(), widths[2], alignEnd = true)
+                                ReportTableCell(row.totalAmount.regionDecimal(), widths[3], alignEnd = true)
                                 ReportTableCell(row.currency, widths[4])
                             }
                             HorizontalDivider(Modifier.fillMaxWidth())
@@ -235,19 +246,19 @@ private fun ReportSummaryCard(result: app.ledgera.model.ReportResult) {
     val finalBalance = if (currentMode) result.summary.finalBalanceCurrent else result.summary.finalBalanceFixed
     Surface(Modifier.fillMaxWidth(), tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(result.title, style = MaterialTheme.typography.titleLarge)
-            Text("Initial: ${"%.2f".format(result.summary.initialBalance)} ${result.displayCurrency}")
-            Text("Operations: ${"%.2f".format(operationsTotal)} ${result.baseCurrency}")
-            Text("Final: ${"%.2f".format(finalBalance)} ${result.baseCurrency}")
-            Text("Count: ${result.summary.recordsCount}")
+            LText(result.title, style = MaterialTheme.typography.titleLarge)
+            LText("Initial: ${result.summary.initialBalance.regionDecimal()} ${result.displayCurrency}")
+            LText("Operations: ${operationsTotal.regionDecimal()} ${result.baseCurrency}")
+            LText("Final: ${finalBalance.regionDecimal()} ${result.baseCurrency}")
+            LText("Count: ${result.summary.recordsCount}")
             if (result.summary.transfersCount > 0) {
-                Text("Transfers: ${result.summary.transfersCount}")
+                LText("Transfers: ${result.summary.transfersCount}")
                 val transferNet = if (currentMode) result.summary.transferNetCurrent else result.summary.transferNetFixed
                 if (transferNet != 0.0) {
-                    Text("Transfer net: ${"%.2f".format(transferNet)} ${result.baseCurrency}")
+                    LText("Transfer net: ${transferNet.regionDecimal()} ${result.baseCurrency}")
                 }
             }
-            if (result.summary.fxDifference != 0.0) Text("FX difference: ${"%.2f".format(result.summary.fxDifference)}")
+            if (result.summary.fxDifference != 0.0) LText("FX difference: ${result.summary.fxDifference.regionDecimal()}")
         }
     }
 }
@@ -256,7 +267,7 @@ private fun ReportSummaryCard(result: app.ledgera.model.ReportResult) {
 private fun ReportSection(title: String, content: @Composable () -> Unit) {
     Surface(Modifier.fillMaxWidth(), tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            LText(title, style = MaterialTheme.typography.titleMedium)
             content()
         }
     }
@@ -309,7 +320,7 @@ private fun ReportOperationsTable(result: app.ledgera.model.ReportResult, tagCol
     val currentMode = result.filters.totalsMode.equals("current", ignoreCase = true)
     Surface(Modifier.fillMaxWidth(), tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Operations", style = MaterialTheme.typography.titleMedium)
+            LText("Operations", style = MaterialTheme.typography.titleMedium)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val tableWidth = maxOf(maxWidth, 1060.dp)
                 val extraWidth = (tableWidth - 1060.dp).coerceAtLeast(0.dp)
@@ -341,7 +352,7 @@ private fun ReportOperationsTable(result: app.ledgera.model.ReportResult, tagCol
                                     Modifier.fillMaxWidth().padding(vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    ReportTableCell(row.date, dateWidth)
+                                    ReportTableCell(DateValidation.formatForDisplay(row.date), dateWidth)
                                     ReportTableCell(row.typeLabel, typeWidth)
                                     ReportTableCell(row.category, categoryWidth)
                                     ReportTableCell(row.note.ifBlank { "-" }, noteWidth)
@@ -368,7 +379,7 @@ private fun ReportTransfersTable(result: app.ledgera.model.ReportResult) {
     val currentMode = result.filters.totalsMode.equals("current", ignoreCase = true)
     Surface(Modifier.fillMaxWidth(), tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Transfers", style = MaterialTheme.typography.titleMedium)
+            LText("Transfers", style = MaterialTheme.typography.titleMedium)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val widths = listOf(
                     110.dp, 90.dp, 210.dp, 320.dp, 210.dp,
@@ -398,28 +409,23 @@ private fun ReportTransfersTable(result: app.ledgera.model.ReportResult) {
                                     Modifier.fillMaxWidth().padding(vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    ReportTableCell(row.date, widths[0])
+                                    ReportTableCell(DateValidation.formatForDisplay(row.date), widths[0])
                                     ReportTableCell("#${row.transferId}", widths[1])
                                     ReportTableCell("${row.fromWalletName}", widths[2])
                                     ReportTableCell(
-                                        "%.2f %s -> %.2f %s".format(
-                                            row.sourceAmount,
-                                            row.sourceCurrency,
-                                            row.targetAmount,
-                                            row.targetCurrency,
-                                        ),
+                                        "${row.sourceAmount.regionDecimal()} ${row.sourceCurrency} -> ${row.targetAmount.regionDecimal()} ${row.targetCurrency}",
                                         widths[3],
                                         textColor = MaterialTheme.colorScheme.secondary,
                                     )
                                     ReportTableCell("${row.toWalletName}", widths[4])
-                                    ReportTableCell(row.historicalRate, widths[5])
+                                    ReportTableCell(row.historicalRate.regionNumber(), widths[5])
                                     ReportTableCell(
-                                        if (row.commissionAmount > 0.0) "-%.2f %s".format(row.commissionAmount, row.commissionCurrency) else "-",
+                                        if (row.commissionAmount > 0.0) "-${row.commissionAmount.regionDecimal()} ${row.commissionCurrency}" else "-",
                                         widths[6],
                                         textColor = if (row.commissionAmount > 0.0) MaterialTheme.colorScheme.error else null,
                                     )
                                     ReportTableCell(
-                                        "%.2f ${result.baseCurrency}".format(sourceBase, targetBase),
+                                        "${sourceBase.regionDecimal()} ${result.baseCurrency}",
                                         widths[7],
                                         textColor = MaterialTheme.colorScheme.secondary,
                                     )
@@ -454,11 +460,15 @@ private fun ReportTableCell(
         Modifier.width(width).padding(horizontal = 8.dp),
         contentAlignment = if (alignEnd) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Text(
-            value,
-            fontWeight = if (isHeader) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
-            color = textColor ?: if (isHeader) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-        )
+        if (isHeader) {
+            LText(
+                value,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = textColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(value, color = textColor ?: MaterialTheme.colorScheme.onSurface)
+        }
     }
 }
 
@@ -468,9 +478,9 @@ private fun reportSignedAmount(value: Double): String = when {
     else -> "0.00"
 }
 
-private fun reportPositiveAmount(value: Double): String = "+%.2f".format(kotlin.math.abs(value))
+private fun reportPositiveAmount(value: Double): String = "+${kotlin.math.abs(value).regionDecimal()}"
 
-private fun reportNegativeAmount(value: Double): String = "-%.2f".format(kotlin.math.abs(value))
+private fun reportNegativeAmount(value: Double): String = "-${kotlin.math.abs(value).regionDecimal()}"
 
 @Composable
 private fun reportAmountColor(value: Double): Color = when {

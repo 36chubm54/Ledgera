@@ -1,5 +1,13 @@
 package app.ledgera.debts
 
+import app.ledgera.localization.regionNumber
+
+import app.ledgera.localization.LText
+import app.ledgera.localization.LErrorText
+import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.localization.LocalAppLocalization
+
+import app.ledgera.validation.DateValidation
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -84,7 +92,7 @@ fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Debts", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        LText("Debts", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
 
         Column(
             Modifier.fillMaxSize(),
@@ -197,7 +205,7 @@ private fun DebtCreateFab(
                     containerColor = MaterialTheme.colorScheme.tertiary,
                     contentColor = MaterialTheme.colorScheme.onTertiary,
                 ) {
-                    Text("Loan", fontWeight = FontWeight.Bold)
+                    LText("Loan", fontWeight = FontWeight.Bold)
                 }
                 FloatingActionButton(
                     onClick = {
@@ -207,7 +215,7 @@ private fun DebtCreateFab(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 ) {
-                    Text("Debt", fontWeight = FontWeight.Bold)
+                    LText("Debt", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -216,7 +224,7 @@ private fun DebtCreateFab(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
         ) {
-            Text(if (expanded) "×" else "+", style = MaterialTheme.typography.headlineMedium)
+            LText(if (expanded) "×" else "+", style = MaterialTheme.typography.headlineMedium)
         }
     }
 }
@@ -231,11 +239,11 @@ private fun DebtsListCard(
 ) {
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Open and closed debts", style = MaterialTheme.typography.titleMedium)
+            LText("Open and closed debts", style = MaterialTheme.typography.titleMedium)
             if (loading && debts.isEmpty()) {
                 CircularProgressIndicator()
             } else if (debts.isEmpty()) {
-                Text("No debts or loans found in the selected database.")
+                LText("No debts or loans found in the selected database.")
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -256,6 +264,7 @@ private fun DebtsListCard(
 
 @Composable
 private fun DebtRow(debt: DebtItem, selected: Boolean, onClick: () -> Unit) {
+    val localization = LocalAppLocalization.current
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
@@ -269,11 +278,11 @@ private fun DebtRow(debt: DebtItem, selected: Boolean, onClick: () -> Unit) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(debt.contactName, fontWeight = FontWeight.SemiBold)
-                Text("${debt.remainingAmount} / ${debt.totalAmount} ${debt.currency}")
+                LText("${debt.remainingAmount} / ${debt.totalAmount} ${debt.currency}")
             }
-            Text("${debt.kindLabel()} · ${debt.status} · created ${debt.createdAt}")
+            LText("${localization.text(debt.kindLabel())} · ${localization.text(debt.status)} · created ${DateValidation.formatForDisplay(debt.createdAt)}")
             debt.closedAt?.let {
-                Text("closed $it", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LText("closed ${DateValidation.formatForDisplay(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -297,19 +306,19 @@ private fun DebtHistoryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("History", style = MaterialTheme.typography.titleMedium)
+                LText("History", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val actionsEnabled = selectedDebt != null && selectedDebt.status != "closed"
-                    OutlinedButton(onClick = onPay, enabled = actionsEnabled) { Text("Pay") }
-                    OutlinedButton(onClick = onWriteOff, enabled = actionsEnabled) { Text("Write off") }
-                    Button(onClick = onClose, enabled = actionsEnabled) { Text("Close") }
-                    OutlinedButton(onClick = onDeleteDebt, enabled = selectedDebt != null) { Text("Delete debt") }
+                    OutlinedButton(onClick = onPay, enabled = actionsEnabled) { LText("Pay") }
+                    OutlinedButton(onClick = onWriteOff, enabled = actionsEnabled) { LText("Write off") }
+                    Button(onClick = onClose, enabled = actionsEnabled) { LText("Close") }
+                    OutlinedButton(onClick = onDeleteDebt, enabled = selectedDebt != null) { LText("Delete debt") }
                 }
             }
             if (selectedDebt == null) {
-                Text("Select a debt or loan to view history.")
+                LText("Select a debt or loan to view history.")
             } else if (history.isEmpty()) {
-                Text("No payments registered for ${selectedDebt.contactName}.")
+                LText("No payments registered for ${selectedDebt.contactName}.")
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -326,6 +335,7 @@ private fun DebtHistoryCard(
 
 @Composable
 private fun PaymentRow(payment: DebtPaymentItem, onDelete: () -> Unit) {
+    val localization = LocalAppLocalization.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -336,16 +346,20 @@ private fun PaymentRow(payment: DebtPaymentItem, onDelete: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(payment.operationType)
+                LText(payment.operationType)
                 Text(
-                    payment.paymentDate + if (payment.isWriteOff) " · write-off" else "",
+                    if (payment.isWriteOff) {
+                        "${DateValidation.formatForDisplay(payment.paymentDate)} · ${localization.text("Write-off")}"
+                    } else {
+                        DateValidation.formatForDisplay(payment.paymentDate)
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(payment.principalPaid)
+                Text(payment.principalPaid.regionNumber())
                 TextButton(onClick = onDelete) {
-                    Text("Delete")
+                    LText("Delete")
                 }
             }
         }
@@ -362,22 +376,22 @@ private fun DeleteDebtConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
-        title = { Text(if (debt.kind == "loan") "Delete loan" else "Delete debt") },
+        title = { LText(if (debt.kind == "loan") "Delete loan" else "Delete debt") },
         text = {
             Column(Modifier.formKeyboardNavigation(onCancel, onConfirm), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.")
-                Text("${debt.contactName} · ${debt.remainingAmount} / ${debt.totalAmount} ${debt.currency}")
-                engineError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                LText("Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.")
+                Text("${debt.contactName} · ${debt.remainingAmount.regionNumber()} / ${debt.totalAmount.regionNumber()} ${debt.currency}")
+                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(onClick = onConfirm, enabled = !submitting) {
-                Text(if (submitting) "Deleting..." else "Delete")
+                LText(if (submitting) "Deleting..." else "Delete")
             }
         },
         dismissButton = {
             TextButton(onClick = onCancel, enabled = !submitting) {
-                Text("Cancel")
+                LText("Cancel")
             }
         },
     )
@@ -395,11 +409,11 @@ private fun DeletePaymentConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
-        title = { Text("Delete payment") },
+        title = { LText("Delete payment") },
         text = {
             Column(Modifier.formKeyboardNavigation(onCancel, onConfirm), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Delete selected payment? The debt or loan remaining amount will be recalculated.")
-                Text("${payment.paymentDate} · ${payment.principalPaid}")
+                LText("Delete selected payment? The debt or loan remaining amount will be recalculated.")
+                Text("${DateValidation.formatForDisplay(payment.paymentDate)} · ${payment.principalPaid.regionNumber()}")
                 if (payment.recordId != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
@@ -407,22 +421,22 @@ private fun DeletePaymentConfirmDialog(
                             onCheckedChange = onDeleteLinkedRecordChange,
                             enabled = !submitting,
                         )
-                        Text("Delete linked operation row too")
+                        LText("Delete linked operation row too")
                     }
                 } else {
-                    Text("This payment has no linked operation row.")
+                    LText("This payment has no linked operation row.")
                 }
-                engineError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(onClick = onConfirm, enabled = !submitting) {
-                Text(if (submitting) "Deleting..." else "Delete")
+                LText(if (submitting) "Deleting..." else "Delete")
             }
         },
         dismissButton = {
             TextButton(onClick = onCancel, enabled = !submitting) {
-                Text("Cancel")
+                LText("Cancel")
             }
         },
     )
@@ -443,7 +457,7 @@ private fun CreateDebtDialog(
     val validationError = DebtsValidation.validateCreateDraft(draft, baseCurrency)
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
-        title = { Text(if (draft.kind == "loan") "Add loan" else "Add debt") },
+        title = { LText(if (draft.kind == "loan") "Add loan" else "Add debt") },
         text = {
             Column(
                 Modifier.widthIn(min = 420.dp, max = 520.dp)
@@ -452,7 +466,7 @@ private fun CreateDebtDialog(
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Wallet", fontWeight = FontWeight.SemiBold)
+                LText("Wallet", fontWeight = FontWeight.SemiBold)
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -474,7 +488,7 @@ private fun CreateDebtDialog(
                 OutlinedTextField(
                     value = draft.contactName,
                     onValueChange = { onDraftChange(draft.copy(contactName = it.lineSafe())) },
-                    label = { Text("Contact") },
+                    label = { LText("Contact") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
                 )
@@ -490,36 +504,36 @@ private fun CreateDebtDialog(
                 OutlinedTextField(
                     value = draft.amount,
                     onValueChange = { onDraftChange(draft.copy(amount = it.lineSafe())) },
-                    label = { Text("Amount") },
+                    label = { LText("Amount") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = draft.currency,
                     onValueChange = { onDraftChange(draft.copy(currency = it.lineSafe().uppercase())) },
-                    label = { Text("Currency") },
+                    label = { LText("Currency") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = draft.note,
                     onValueChange = { onDraftChange(draft.copy(note = it.lineSafe())) },
-                    label = { Text("Note") },
+                    label = { LText("Note") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                validationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                engineError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                validationError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(onClick = onSubmit, enabled = !submitting && validationError == null) {
-                Text(if (submitting) "Saving..." else "Create")
+                LText(if (submitting) "Saving..." else "Create")
             }
         },
         dismissButton = {
             TextButton(onClick = onCancel, enabled = !submitting) {
-                Text("Cancel")
+                LText("Cancel")
             }
         },
     )
@@ -546,7 +560,7 @@ private fun DebtActionDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
-        title = { Text(title) },
+        title = { LText(title) },
         text = {
             Column(
                 Modifier.widthIn(min = 420.dp, max = 520.dp)
@@ -556,10 +570,10 @@ private fun DebtActionDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 selectedDebt?.let {
-                    Text("${it.contactName} · ${it.remainingAmount} ${it.currency} remaining")
+                    LText("${it.contactName} · ${it.remainingAmount} ${it.currency} remaining")
                 }
                 if (requiresWallet) {
-                    Text("Wallet", fontWeight = FontWeight.SemiBold)
+                    LText("Wallet", fontWeight = FontWeight.SemiBold)
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -594,7 +608,7 @@ private fun DebtActionDialog(
                             onDraftChange(draft.copy(amount = it.lineSafe()))
                         }
                     },
-                    label = { Text(if (draft.action == "close") "Remaining amount" else "Amount") },
+                    label = { LText(if (draft.action == "close") "Remaining amount" else "Amount") },
                     singleLine = true,
                     readOnly = draft.action == "close",
                     modifier = Modifier.fillMaxWidth(),
@@ -603,23 +617,23 @@ private fun DebtActionDialog(
                     OutlinedTextField(
                         value = draft.note,
                         onValueChange = { onDraftChange(draft.copy(note = it.lineSafe())) },
-                        label = { Text("Note") },
+                        label = { LText("Note") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                validationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                engineError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                validationError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(onClick = onSubmit, enabled = !submitting && validationError == null) {
-                Text(if (submitting) "Saving..." else "Save")
+                LText(if (submitting) "Saving..." else "Save")
             }
         },
         dismissButton = {
             TextButton(onClick = onCancel, enabled = !submitting) {
-                Text("Cancel")
+                LText("Cancel")
             }
         },
     )
@@ -629,14 +643,14 @@ private fun DebtActionDialog(
 private fun KindSelector(draft: DebtDraft, onDraftChange: (DebtDraft) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (draft.kind == "debt") {
-            Button(onClick = { onDraftChange(draft.copy(kind = "debt")) }) { Text("Debt") }
+            Button(onClick = { onDraftChange(draft.copy(kind = "debt")) }) { LText("Debt") }
         } else {
-            OutlinedButton(onClick = { onDraftChange(draft.copy(kind = "debt")) }) { Text("Debt") }
+            OutlinedButton(onClick = { onDraftChange(draft.copy(kind = "debt")) }) { LText("Debt") }
         }
         if (draft.kind == "loan") {
-            Button(onClick = { onDraftChange(draft.copy(kind = "loan")) }) { Text("Loan") }
+            Button(onClick = { onDraftChange(draft.copy(kind = "loan")) }) { LText("Loan") }
         } else {
-            OutlinedButton(onClick = { onDraftChange(draft.copy(kind = "loan")) }) { Text("Loan") }
+            OutlinedButton(onClick = { onDraftChange(draft.copy(kind = "loan")) }) { LText("Loan") }
         }
     }
 }

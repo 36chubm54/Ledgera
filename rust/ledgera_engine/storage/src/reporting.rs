@@ -13,6 +13,102 @@ use rusqlite::Connection;
 use rust_xlsxwriter::{Format, FormatAlign, FormatBorder, FormatPattern, Workbook, Worksheet};
 use serde::Serialize;
 
+fn report_label(language: &str, source: &str) -> String {
+    let (ru, kk) = match source {
+        "Transaction statement" => ("Выписка по операциям", "Операциялар көшірмесі"),
+        "Income" => ("Доход", "Кіріс"),
+        "Expense" => ("Расход", "Шығыс"),
+        "Mandatory Expense" => ("Обязательный расход", "Міндетті шығыс"),
+        "Opening balance" => ("Входящий остаток", "Бастапқы қалдық"),
+        "Initial balance" => ("Начальный остаток", "Бастапқы қалдық"),
+        "Current amounts using export-time rates" => ("Суммы по курсам на момент экспорта", "Экспорт кезіндегі бағамдар бойынша сомалар"),
+        "Fixed amounts using operation-time rates" => ("Суммы по курсам на момент операции", "Операция кезіндегі бағамдар бойынша сомалар"),
+        "Date" => ("Дата", "Күні"),
+        "Type" => ("Тип", "Түрі"),
+        "Category" => ("Категория", "Санат"),
+        "Amount" => ("Сумма", "Сома"),
+        "Tags" => ("Метки", "Тегтер"),
+        "Tag" => ("Метка", "Тег"),
+        "Net worth" => ("Капитал", "Таза капитал"),
+        "Categories" => ("Категории", "Санаттар"),
+        "From" => ("Откуда", "Қайдан"),
+        "To" => ("Куда", "Қайда"),
+        "Amounts" => ("Суммы", "Сомалар"),
+        "Rate" => ("Курс", "Бағам"),
+        "Progress %" => ("Прогресс %", "Орындалуы %"),
+        "Progress" => ("Прогресс", "Орындалуы"),
+        "Sum" => ("Сумма", "Сома"),
+        "No operations in the selected period" => ("За выбранный период операций нет", "Таңдалған кезеңде операциялар жоқ"),
+        "Monthly" => ("По месяцам", "Айлар бойынша"),
+        "No monthly data in the selected period" => ("За выбранный период данных по месяцам нет", "Таңдалған кезеңде айлық деректер жоқ"),
+        "Capital dynamics" => ("Динамика капитала", "Капитал динамикасы"),
+        "Monthly closing capital" => ("Капитал на конец месяца", "Ай соңындағы капитал"),
+        "all income" => ("весь доход", "барлық кіріс"),
+        "all expenses" => ("все расходы", "барлық шығыс"),
+        "By month" => ("По месяцам", "Ай бойынша"),
+        "Net" => ("Сальдо", "Таза сома"),
+        "Kind" => ("Вид", "Түрі"),
+        "Tags / note" => ("Метки / примечание", "Тегтер / ескертпе"),
+        "ID" => ("ID", "ID"),
+        "Sent" => ("Отправлено", "Жіберілді"),
+        "Received" => ("Получено", "Қабылданды"),
+        "Generated in Ledgera" => ("Сформировано в Ledgera", "Ledgera жүйесінде жасалды"),
+        "paid" => ("погашено", "өтелді"),
+        "Subtotal" => ("Промежуточный итог", "Аралық қорытынды"),
+        "Final balance" => ("Итоговый остаток", "Соңғы қалдық"),
+        "Total" => ("Итого", "Барлығы"),
+        "Transfers" => ("Переводы", "Аударымдар"),
+        "Transfer ID" => ("ID перевода", "Аударым ID"),
+        "From wallet" => ("Из кошелька", "Әмияннан"),
+        "Source amount" => ("Сумма списания", "Шығыс сомасы"),
+        "To wallet" => ("В кошелёк", "Әмиянға"),
+        "Target amount" => ("Сумма зачисления", "Кіріс сомасы"),
+        "Historical rate" => ("Исторический курс", "Тарихи бағам"),
+        "Commission" => ("Комиссия", "Комиссия"),
+        "Base source" => ("Списание в базовой валюте", "Базалық валютадағы шығыс"),
+        "Base target" => ("Зачисление в базовой валюте", "Базалық валютадағы кіріс"),
+        "Status" => ("Статус", "Күйі"),
+        "Note" => ("Примечание", "Ескертпе"),
+        "OK" => ("ОК", "Жарайды"),
+        "Operations" => ("Операции", "Операциялар"),
+        "Month" => ("Месяц", "Ай"),
+        "Expenses" => ("Расходы", "Шығыстар"),
+        "Report" => ("Отчёт", "Есеп"),
+        "Yearly Report" => ("Годовой отчёт", "Жылдық есеп"),
+        "By Category" => ("По категориям", "Санат бойынша"),
+        "By Tag" => ("По меткам", "Тег бойынша"),
+        "Debts" => ("Долги", "Берешектер"),
+        "Contact" => ("Контакт", "Байланыс"),
+        "Created" => ("Создан", "Жасалды"),
+        "Currency" => ("Валюта", "Валюта"),
+        "Remaining" => ("Остаток", "Қалдығы"),
+        "Settled" => ("Погашено", "Өтелді"),
+        "All dates" => ("Все даты", "Барлық күн"),
+        "Current" => ("Текущий", "Ағымдағы"),
+        "Fixed" => ("Фиксированный", "Бекітілген"),
+        "Transfer" => ("Перевод", "Аударым"),
+        "Debt" => ("Долг", "Берешек"),
+        "Loan" => ("Займ", "Қарыз"),
+        "Open" => ("Открыт", "Ашық"),
+        "Closed" => ("Закрыт", "Жабық"),
+        _ => return source.to_owned(),
+    };
+    match language.split('-').next().unwrap_or(language).to_ascii_lowercase().as_str() {
+        "ru" => ru.to_owned(),
+        "kk" => kk.to_owned(),
+        _ => source.to_owned(),
+    }
+}
+
+fn localized_report_title(title: &str, language: &str) -> String {
+    let source = "Transaction statement";
+    if let Some(period) = title.strip_prefix(&format!("{source} (")) {
+        format!("{} ({period}", report_label(language, source))
+    } else {
+        report_label(language, title)
+    }
+}
+
 #[cfg(feature = "typst-pdf")]
 #[path = "typst_renderer.rs"]
 mod typst_renderer;
@@ -33,6 +129,8 @@ pub struct ReportFilters {
     pub tag_mode: String,
     pub totals_mode: String,
     pub group_by_category: bool,
+    pub language: String,
+    pub region: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -127,6 +225,7 @@ pub struct ReportExportResult {
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct PdfPresentationData {
+    pub labels: HashMap<String, String>,
     pub title: String,
     pub period: String,
     pub period_start: Option<String>,
@@ -1038,22 +1137,23 @@ fn csv_transfer_section(
     if report.transfers.is_empty() {
         return Ok(());
     }
-    write_report_csv_row(writer, &["", "Transfers"], 13)?;
+    let language = report.filters.language.as_str();
+    write_report_csv_row(writer, &["", &report_label(language, "Transfers")], 13)?;
     writer
         .write_record([
-            "Date",
-            "Transfer ID",
-            "From wallet",
-            "Source amount",
-            "To wallet",
-            "Target amount",
-            "Historical rate",
-            "Commission",
-            "Base source",
-            "Base target",
-            "Status",
-            "Note",
-            "Tags",
+            report_label(language, "Date"),
+            report_label(language, "Transfer ID"),
+            report_label(language, "From wallet"),
+            report_label(language, "Source amount"),
+            report_label(language, "To wallet"),
+            report_label(language, "Target amount"),
+            report_label(language, "Historical rate"),
+            report_label(language, "Commission"),
+            report_label(language, "Base source"),
+            report_label(language, "Base target"),
+            report_label(language, "Status"),
+            report_label(language, "Note"),
+            report_label(language, "Tags"),
         ])
         .map_err(|err| err.to_string())?;
     for row in &report.transfers {
@@ -1072,9 +1172,15 @@ fn csv_transfer_section(
         } else {
             "-".to_owned()
         };
+        let status = if row.integrity_status == "ok" {
+            report_label(language, "OK")
+        } else {
+            row.integrity_status.clone()
+        };
+        let date = pdf_date(&row.date, &report.filters.region);
         writer
             .write_record([
-                row.date.as_str(),
+                date.as_str(),
                 &row.transfer_id.to_string(),
                 &format!("{} (#{})", row.from_wallet_name, row.from_wallet_id),
                 &format!("{:.2} {}", row.source_amount, row.source_currency),
@@ -1084,11 +1190,7 @@ fn csv_transfer_section(
                 commission.as_str(),
                 &format!("{source_base:.2}"),
                 &format!("{target_base:.2}"),
-                if row.integrity_status == "ok" {
-                    "OK"
-                } else {
-                    row.integrity_status.as_str()
-                },
+                status.as_str(),
                 row.note.as_str(),
                 row.tags_text.as_str(),
             ])
@@ -1113,23 +1215,25 @@ pub fn report_export_csv(
     path: &str,
 ) -> StorageResult<ReportExportResult> {
     let report = report_generate(db_path, filters)?;
+    let language = report.filters.language.as_str();
+    let title = localized_report_title(&report.title, language);
     let use_current = report.filters.totals_mode.eq_ignore_ascii_case("current");
     if report.filters.group_by_category {
         let mut writer = csv::Writer::from_writer(Vec::new());
         let csv_width = if report.transfers.is_empty() { 3 } else { 13 };
-        write_report_csv_row(&mut writer, &[report.title.as_str(), "", ""], csv_width)?;
+        write_report_csv_row(&mut writer, &[title.as_str(), "", ""], csv_width)?;
         write_report_csv_row(
             &mut writer,
             &[
-                "Category",
-                "Operations",
-                &format!("Amount ({})", report.base_currency),
+                &report_label(language, "Category"),
+                &report_label(language, "Operations"),
+                &format!("{} ({})", report_label(language, "Amount"), report.base_currency),
             ],
             csv_width,
         )?;
         write_report_csv_row(
             &mut writer,
-            &["", "", &report_amounts_note(&report.filters.totals_mode)],
+            &["", "", &report_amounts_note(&report.filters.totals_mode, language)],
             csv_width,
         )?;
         let mut total = 0.0;
@@ -1152,7 +1256,7 @@ pub fn report_export_csv(
         }
         write_report_csv_row(
             &mut writer,
-            &["Total", "", &format!("{total:.2}")],
+            &[&report_label(language, "Total"), "", &format!("{total:.2}")],
             csv_width,
         )?;
         csv_transfer_section(&mut writer, &report, use_current)?;
@@ -1167,17 +1271,17 @@ pub fn report_export_csv(
     let csv_width = if report.transfers.is_empty() { 5 } else { 13 };
     write_report_csv_row(
         &mut writer,
-        &[report.title.as_str(), "", "", "", ""],
+        &[title.as_str(), "", "", "", ""],
         csv_width,
     )?;
     write_report_csv_row(
         &mut writer,
         &[
-            "Date",
-            "Type",
-            "Category",
-            &format!("Amount ({})", report.base_currency),
-            "Tags",
+            &report_label(language, "Date"),
+            &report_label(language, "Type"),
+            &report_label(language, "Category"),
+            &format!("{} ({})", report_label(language, "Amount"), report.base_currency),
+            &report_label(language, "Tags"),
         ],
         csv_width,
     )?;
@@ -1187,7 +1291,7 @@ pub fn report_export_csv(
             "",
             "",
             "",
-            &report_amounts_note(&report.filters.totals_mode),
+            &report_amounts_note(&report.filters.totals_mode, language),
             "",
         ],
         csv_width,
@@ -1196,7 +1300,7 @@ pub fn report_export_csv(
         &mut writer,
         &[
             "",
-            report.summary.balance_label.as_str(),
+            &report_label(language, &report.summary.balance_label),
             "",
             &format!("{:.2}", report.summary.initial_balance),
             "",
@@ -1204,11 +1308,12 @@ pub fn report_export_csv(
         csv_width,
     )?;
     for row in &report.operations {
+        let date = pdf_date(&row.date, &report.filters.region);
         write_report_csv_row(
             &mut writer,
             &[
-                row.date.as_str(),
-                row.type_label.as_str(),
+                date.as_str(),
+                &report_label(language, &row.type_label),
                 row.category.as_str(),
                 &format!(
                     "{:.2}",
@@ -1227,7 +1332,7 @@ pub fn report_export_csv(
         &mut writer,
         &[
             "",
-            "Subtotal",
+            &report_label(language, "Subtotal"),
             "",
             &format!(
                 "{:.2}",
@@ -1245,7 +1350,7 @@ pub fn report_export_csv(
         &mut writer,
         &[
             "",
-            "Final balance",
+            &report_label(language, "Final balance"),
             "",
             &format!(
                 "{:.2}",
@@ -1274,6 +1379,8 @@ pub fn report_export_xlsx(
     path: &str,
 ) -> StorageResult<ReportExportResult> {
     let report = report_generate(db_path, filters)?;
+    let language = report.filters.language.as_str();
+    let title_text = localized_report_title(&report.title, language);
     let use_current = report.filters.totals_mode.eq_ignore_ascii_case("current");
     if report.filters.group_by_category {
         return report_export_grouped_xlsx(&report, path, use_current);
@@ -1288,28 +1395,28 @@ pub fn report_export_xlsx(
     let total_amount = report_final_amount_format();
     let worksheet = workbook
         .add_worksheet()
-        .set_name("Report")
+        .set_name(&report_label(language, "Report"))
         .map_err(|err| err.to_string())?;
     worksheet
-        .merge_range(0, 0, 0, 4, &report.title, &report_title_format())
+        .merge_range(0, 0, 0, 4, &title_text, &report_title_format())
         .map_err(|err| err.to_string())?;
     worksheet
         .set_row_height(0, 18.0)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 0, "Date", &header)
+        .write_string_with_format(1, 0, &report_label(language, "Date"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 1, "Type", &header)
+        .write_string_with_format(1, 1, &report_label(language, "Type"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 2, "Category", &header)
+        .write_string_with_format(1, 2, &report_label(language, "Category"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 3, &format!("Amount ({})", report.base_currency), &header)
+        .write_string_with_format(1, 3, &format!("{} ({})", report_label(language, "Amount"), report.base_currency), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 4, "Tags", &header)
+        .write_string_with_format(1, 4, &report_label(language, "Tags"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
         .set_row_height(1, 20.0)
@@ -1318,12 +1425,12 @@ pub fn report_export_xlsx(
         .write_string_with_format(
             2,
             3,
-            &report_amounts_note(&report.filters.totals_mode),
+            &report_amounts_note(&report.filters.totals_mode, &report.filters.language),
             &report_note_format(),
         )
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(3, 1, &report.summary.balance_label, &data)
+        .write_string_with_format(3, 1, &report_label(language, &report.summary.balance_label), &data)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_number_with_format(3, 3, report.summary.initial_balance, &amount)
@@ -1331,10 +1438,10 @@ pub fn report_export_xlsx(
     for (index, row) in report.operations.iter().enumerate() {
         let line = (index + 4) as u32;
         worksheet
-            .write_string_with_format(line, 0, &row.date, &data)
+            .write_string_with_format(line, 0, &pdf_date(&row.date, &report.filters.region), &data)
             .map_err(|err| err.to_string())?;
         worksheet
-            .write_string_with_format(line, 1, &row.type_label, &data)
+            .write_string_with_format(line, 1, &report_label(language, &row.type_label), &data)
             .map_err(|err| err.to_string())?;
         worksheet
             .write_string_with_format(line, 2, &row.category, &data)
@@ -1348,7 +1455,7 @@ pub fn report_export_xlsx(
     }
     let subtotal_row = (report.operations.len() + 4) as u32;
     worksheet
-        .write_string_with_format(subtotal_row, 1, "Subtotal", &subtotal)
+        .write_string_with_format(subtotal_row, 1, &report_label(language, "Subtotal"), &subtotal)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_number_with_format(
@@ -1373,7 +1480,7 @@ pub fn report_export_xlsx(
         .map_err(|err| err.to_string())?;
     let final_row = subtotal_row + 1;
     worksheet
-        .write_string_with_format(final_row, 1, "Final balance", &total)
+        .write_string_with_format(final_row, 1, &report_label(language, "Final balance"), &total)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_blank(final_row, 0, &total)
@@ -1458,11 +1565,11 @@ fn report_note_format() -> Format {
     report_data_format().set_italic().set_font_color("#666666")
 }
 
-fn report_amounts_note(totals_mode: &str) -> String {
+fn report_amounts_note(totals_mode: &str, language: &str) -> String {
     if totals_mode.eq_ignore_ascii_case("current") {
-        "Current amounts using export-time rates".to_owned()
+        report_label(language, "Current amounts using export-time rates")
     } else {
-        "Fixed amounts using operation-time rates".to_owned()
+        report_label(language, "Fixed amounts using operation-time rates")
     }
 }
 
@@ -1519,26 +1626,26 @@ fn write_report_transfer_sheet(
     }
     let worksheet = workbook
         .add_worksheet()
-        .set_name("Transfers")
+        .set_name(&report_label(&report.filters.language, "Transfers"))
         .map_err(|err| err.to_string())?;
     let columns = [
-        "Date",
-        "Transfer ID",
-        "From wallet",
-        "Source amount",
-        "To wallet",
-        "Target amount",
-        "Historical rate",
-        "Commission",
-        "Base source",
-        "Base target",
-        "Status",
-        "Note",
-        "Tags",
+        report_label(&report.filters.language, "Date"),
+        report_label(&report.filters.language, "Transfer ID"),
+        report_label(&report.filters.language, "From wallet"),
+        report_label(&report.filters.language, "Source amount"),
+        report_label(&report.filters.language, "To wallet"),
+        report_label(&report.filters.language, "Target amount"),
+        report_label(&report.filters.language, "Historical rate"),
+        report_label(&report.filters.language, "Commission"),
+        report_label(&report.filters.language, "Base source"),
+        report_label(&report.filters.language, "Base target"),
+        report_label(&report.filters.language, "Status"),
+        report_label(&report.filters.language, "Note"),
+        report_label(&report.filters.language, "Tags"),
     ];
-    for (column, title) in columns.into_iter().enumerate() {
+    for (column, title) in columns.iter().enumerate() {
         worksheet
-            .write_string_with_format(0, column as u16, title, header)
+            .write_string_with_format(0, column as u16, title.as_str(), header)
             .map_err(|err| err.to_string())?;
     }
     for (index, row) in report.transfers.iter().enumerate() {
@@ -1559,7 +1666,7 @@ fn write_report_transfer_sheet(
             "-".to_owned()
         };
         let values = [
-            row.date.clone(),
+            pdf_date(&row.date, &report.filters.region),
             row.transfer_id.to_string(),
             format!("{} (#{})", row.from_wallet_name, row.from_wallet_id),
             format!("{:.2} {}", row.source_amount, row.source_currency),
@@ -1570,7 +1677,7 @@ fn write_report_transfer_sheet(
             format!("{source_base:.2}"),
             format!("{target_base:.2}"),
             if row.integrity_status == "ok" {
-                "OK".to_owned()
+                report_label(&report.filters.language, "OK")
             } else {
                 format!("{}: {}", row.integrity_status, row.integrity_message)
             },
@@ -1613,9 +1720,11 @@ fn report_export_grouped_xlsx(
     use_current: bool,
 ) -> StorageResult<ReportExportResult> {
     let mut workbook = Workbook::new();
+    let language = report.filters.language.as_str();
+    let report_title = localized_report_title(&report.title, language);
     let worksheet = workbook
         .add_worksheet()
-        .set_name("Report")
+        .set_name(&report_label(language, "Report"))
         .map_err(|err| err.to_string())?;
     let title = report_title_format();
     let header = report_header_format();
@@ -1623,22 +1732,22 @@ fn report_export_grouped_xlsx(
     let amount = report_amount_format();
     let total = report_final_amount_format();
     worksheet
-        .merge_range(0, 0, 0, 2, &report.title, &title)
+        .merge_range(0, 0, 0, 2, &report_title, &title)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 0, "Category", &header)
+        .write_string_with_format(1, 0, &report_label(language, "Category"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 1, "Operations", &header)
+        .write_string_with_format(1, 1, &report_label(language, "Operations"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 2, &format!("Amount ({})", report.base_currency), &header)
+        .write_string_with_format(1, 2, &format!("{} ({})", report_label(language, "Amount"), report.base_currency), &header)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_string_with_format(
             2,
             2,
-            &report_amounts_note(&report.filters.totals_mode),
+            &report_amounts_note(&report.filters.totals_mode, &report.filters.language),
             &report_note_format(),
         )
         .map_err(|err| err.to_string())?;
@@ -1663,7 +1772,7 @@ fn report_export_grouped_xlsx(
     }
     let total_row = (report.categories.len() + 3) as u32;
     worksheet
-        .write_string_with_format(total_row, 0, "Total", &total)
+        .write_string_with_format(total_row, 0, &report_label(language, "Total"), &total)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_number_with_format(total_row, 2, total_value, &total)
@@ -1700,19 +1809,19 @@ fn write_report_summary_sheet(
     let use_current = report.filters.totals_mode.eq_ignore_ascii_case("current");
     let worksheet = workbook
         .add_worksheet()
-        .set_name("Yearly Report")
+        .set_name(&report_label(&report.filters.language, "Yearly Report"))
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(0, 0, "Month", header)
+        .write_string_with_format(0, 0, &report_label(&report.filters.language, "Month"), header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(0, 1, &format!("Income ({})", report.base_currency), header)
+        .write_string_with_format(0, 1, &format!("{} ({})", report_label(&report.filters.language, "Income"), report.base_currency), header)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_string_with_format(
             0,
             2,
-            &format!("Expenses ({})", report.base_currency),
+            &format!("{} ({})", report_label(&report.filters.language, "Expenses"), report.base_currency),
             header,
         )
         .map_err(|err| err.to_string())?;
@@ -1751,7 +1860,7 @@ fn write_report_summary_sheet(
     }
     let total_row = (report.monthly.len() + 1) as u32;
     worksheet
-        .write_string_with_format(total_row, 0, "Total", total)
+        .write_string_with_format(total_row, 0, &report_label(&report.filters.language, "Total"), total)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_number_with_format(
@@ -1813,11 +1922,11 @@ fn write_report_category_sheet(
     let use_current = report.filters.totals_mode.eq_ignore_ascii_case("current");
     let worksheet = workbook
         .add_worksheet()
-        .set_name("By Category")
+        .set_name(&report_label(&report.filters.language, "By Category"))
         .map_err(|err| err.to_string())?;
     for (column, value) in ["Category", "Operations", "Amount"].into_iter().enumerate() {
         worksheet
-            .write_string_with_format(0, column as u16, value, header)
+            .write_string_with_format(0, column as u16, &report_label(&report.filters.language, value), header)
             .map_err(|err| err.to_string())?;
     }
     for (index, row) in report.categories.iter().enumerate() {
@@ -1865,11 +1974,11 @@ fn write_report_tag_sheet(
     let use_current = report.filters.totals_mode.eq_ignore_ascii_case("current");
     let worksheet = workbook
         .add_worksheet()
-        .set_name("By Tag")
+        .set_name(&report_label(&report.filters.language, "By Tag"))
         .map_err(|err| err.to_string())?;
     for (column, value) in ["Tag", "Operations", "Amount"].into_iter().enumerate() {
         worksheet
-            .write_string_with_format(0, column as u16, value, header)
+            .write_string_with_format(0, column as u16, &report_label(&report.filters.language, value), header)
             .map_err(|err| err.to_string())?;
     }
     for (index, row) in report.tags.iter().enumerate() {
@@ -1916,7 +2025,7 @@ fn write_report_debt_sheet(
 ) -> StorageResult<()> {
     let worksheet = workbook
         .add_worksheet()
-        .set_name("Debts")
+        .set_name(&report_label(&report.filters.language, "Debts"))
         .map_err(|err| err.to_string())?;
     let headers = [
         "Contact",
@@ -1932,15 +2041,15 @@ fn write_report_debt_sheet(
     ];
     for (column, value) in headers.into_iter().enumerate() {
         worksheet
-            .write_string_with_format(0, column as u16, value, header)
+            .write_string_with_format(0, column as u16, &report_label(&report.filters.language, value), header)
             .map_err(|err| err.to_string())?;
     }
     for (index, row) in report.debts.iter().enumerate() {
         let line = (index + 1) as u32;
         let values = [
             &row.contact_name,
-            &row.kind,
-            &row.status,
+            &report_label(&report.filters.language, &row.kind),
+            &report_label(&report.filters.language, &row.status),
             &row.created_at,
             row.closed_at.as_deref().unwrap_or("-"),
             &row.currency,
@@ -2007,14 +2116,18 @@ fn pdf_layout_row(
     }
 }
 
-fn pdf_date(value: &str) -> String {
+fn pdf_date(value: &str, region: &str) -> String {
     let parts = value.split('-').collect::<Vec<_>>();
     if parts.len() == 3
         && parts
             .iter()
             .all(|part| part.chars().all(|c| c.is_ascii_digit()))
     {
-        format!("{}.{}.{}", parts[2], parts[1], parts[0])
+        match region.to_ascii_uppercase().as_str() {
+            "US" | "PH" => format!("{}/{}/{}", parts[1], parts[2], parts[0]),
+            "JP" | "CN" | "KR" | "TW" => format!("{}-{}-{}", parts[0], parts[1], parts[2]),
+            _ => format!("{}.{}.{}", parts[2], parts[1], parts[0]),
+        }
     } else {
         value.to_owned()
     }
@@ -2119,6 +2232,7 @@ fn build_pdf_presentation_data(
     use_current: bool,
     tag_colors: &HashMap<String, String>,
 ) -> PdfPresentationData {
+    let language = report.filters.language.as_str();
     let amount = |fixed: f64, current: f64| if use_current { current } else { fixed };
     let income = report
         .operations
@@ -2214,20 +2328,77 @@ fn build_pdf_presentation_data(
         }
     }
 
+    let mut labels = [
+            ("capital_dynamics", "Capital dynamics"),
+            ("monthly_closing_capital", "Monthly closing capital"),
+            ("opening_balance", "Opening balance"),
+            ("income", "Income"),
+            ("expenses", "Expenses"),
+            ("all_income", "all income"),
+            ("all_expenses", "all expenses"),
+            ("final_balance", "Final balance"),
+            ("by_month", "By month"),
+            ("month", "Month"),
+            ("net", "Net"),
+            ("tags", "Tags"),
+            ("tag", "Tag"),
+            ("operations", "Operations"),
+            ("amount", "Amount"),
+            ("debts", "Debts"),
+            ("contact", "Contact"),
+            ("kind", "Kind"),
+            ("status", "Status"),
+            ("currency", "Currency"),
+            ("total", "Total"),
+            ("remaining", "Remaining"),
+            ("progress", "Progress"),
+            ("categories", "Categories"),
+            ("category", "Category"),
+            ("no_operations", "No operations in the selected period"),
+            ("date", "Date"),
+            ("type", "Type"),
+            ("tags_note", "Tags / note"),
+            ("transfers", "Transfers"),
+            ("id", "ID"),
+            ("from", "From"),
+            ("sent", "Sent"),
+            ("to", "To"),
+            ("received", "Received"),
+            ("rate", "Rate"),
+            ("commission", "Commission"),
+            ("note", "Note"),
+            ("generated", "Generated in Ledgera"),
+            ("current", "Current"),
+            ("fixed", "Fixed"),
+            ("sum", "Sum"),
+        ]
+        .into_iter()
+        .map(|(key, source)| (key.to_owned(), report_label(language, source)))
+        .collect::<HashMap<_, _>>();
+    labels.insert(
+        "month_axis".to_owned(),
+        if matches!(report.filters.region.to_ascii_uppercase().as_str(), "US" | "PH") {
+            "MM-YYYY".to_owned()
+        } else {
+            "YYYY-MM".to_owned()
+        },
+    );
+
     PdfPresentationData {
-        title: report.title.clone(),
+        labels,
+        title: localized_report_title(&report.title, language),
         period: match (&report.filters.period_start, &report.filters.period_end) {
-            (Some(start), Some(end)) if start == end => pdf_date(start),
-            (Some(start), Some(end)) => format!("{} - {}", pdf_date(start), pdf_date(end)),
-            (Some(start), None) => pdf_date(start),
-            (None, Some(end)) => pdf_date(end),
-            (None, None) => "All dates".to_owned(),
+            (Some(start), Some(end)) if start == end => pdf_date(start, &report.filters.region),
+            (Some(start), Some(end)) => format!("{} - {}", pdf_date(start, &report.filters.region), pdf_date(end, &report.filters.region)),
+            (Some(start), None) => pdf_date(start, &report.filters.region),
+            (None, Some(end)) => pdf_date(end, &report.filters.region),
+            (None, None) => report_label(language, "All dates"),
         },
         period_start: report.filters.period_start.clone(),
         period_end: report.filters.period_end.clone(),
         generated_at: current_local_timestamp_text(),
         base_currency: report.base_currency.clone(),
-        mode: if use_current { "Current" } else { "Fixed" }.to_owned(),
+        mode: report_label(language, if use_current { "Current" } else { "Fixed" }),
         grouped: report.filters.group_by_category,
         kpis: PdfPresentationKpis {
             opening_balance: pdf_money(opening_balance, &report.base_currency, true),
@@ -2243,8 +2414,8 @@ fn build_pdf_presentation_data(
             .operations
             .iter()
             .map(|operation| PdfPresentationOperation {
-                date: pdf_date(&operation.date),
-                type_label: operation.type_label.clone(),
+                date: pdf_date(&operation.date, &report.filters.region),
+                type_label: report_label(language, &operation.type_label),
                 kind: operation.kind.clone(),
                 category: operation.category.clone(),
                 tags: operation
@@ -2280,7 +2451,7 @@ fn build_pdf_presentation_data(
                     transfer.target_amount_current,
                 );
                 let status = if transfer.integrity_status == "ok" {
-                    "OK".to_owned()
+                    report_label(language, "OK")
                 } else {
                     format!("{}: {}", transfer.integrity_status, transfer.integrity_message)
                 };
@@ -2290,7 +2461,7 @@ fn build_pdf_presentation_data(
                         .eq_ignore_ascii_case(&report.base_currency);
                 PdfPresentationTransfer {
                     transfer_id: transfer.transfer_id,
-                    date: pdf_date(&transfer.date),
+                    date: pdf_date(&transfer.date, &report.filters.region),
                     from_wallet: format!(
                         "{} (#{})",
                         transfer.from_wallet_name, transfer.from_wallet_id
@@ -2383,14 +2554,14 @@ fn build_pdf_presentation_data(
             .iter()
             .map(|debt| PdfPresentationDebt {
                 contact: debt.contact_name.clone(),
-                kind: debt.kind.clone(),
-                status: debt.status.clone(),
+                kind: report_label(language, &debt.kind),
+                status: report_label(language, &debt.status),
                 currency: debt.currency.clone(),
                 total: pdf_money(debt.total_amount, &debt.currency, false),
                 remaining: pdf_money(debt.remaining_amount, &debt.currency, false),
                 settled: pdf_money(debt.settled_amount, &debt.currency, false),
                 progress_percent: debt.progress_percent,
-                progress_label: format!("{:.0}% paid", debt.progress_percent),
+                progress_label: format!("{:.0}% {}", debt.progress_percent, report_label(language, "paid")),
             })
             .collect(),
     }
@@ -2416,6 +2587,7 @@ fn pdf_layout_section(rows: &mut Vec<PdfLayoutRow>, title: &str, widths: &[f32])
 
 fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec<PdfLayoutRow> {
     let presentation = build_pdf_presentation_data(report, use_current, &HashMap::new());
+    let language = report.filters.language.as_str();
     let overview_widths = [PDF_CONTENT_WIDTH_PT / 4.0; 4];
     let table_widths = [85.0, 92.0, 226.0, 190.0, 181.0];
     let transfer_widths = [52.0, 70.0, 130.0, 130.0, 145.0, 78.0, 78.0, 91.0];
@@ -2423,7 +2595,7 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
     let compact_widths = [360.0, 120.0, 294.0];
     let mut rows = Vec::new();
     rows.push(pdf_layout_row(
-        vec![report.title.clone()],
+        vec![presentation.title.clone()],
         &overview_widths,
         PdfRowStyle::Title,
         true,
@@ -2431,8 +2603,8 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
     rows.push(pdf_layout_row(
         vec![format!(
             "{} · {}",
-            if use_current { "Current" } else { "Fixed" },
-            report_amounts_note(&report.filters.totals_mode)
+            report_label(language, if use_current { "Current" } else { "Fixed" }),
+            report_amounts_note(&report.filters.totals_mode, &report.filters.language)
         )],
         &overview_widths,
         PdfRowStyle::Note,
@@ -2446,10 +2618,10 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
     };
     rows.push(pdf_layout_row(
         vec![
-            "Opening balance".to_owned(),
-            "Income".to_owned(),
-            "Expenses".to_owned(),
-            "Net worth".to_owned(),
+            report_label(language, "Opening balance"),
+            report_label(language, "Income"),
+            report_label(language, "Expenses"),
+            report_label(language, "Net worth"),
         ],
         &overview_widths,
         PdfRowStyle::Header,
@@ -2468,18 +2640,20 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
     ));
     rows.push(pdf_layout_row(
         vec![format!(
-            "Operations: {} · Transfers: {} · Currency: {}",
-            report.summary.records_count, report.summary.transfers_count, report.base_currency
+            "{}: {} · {}: {} · {}: {}",
+            report_label(language, "Operations"), report.summary.records_count,
+            report_label(language, "Transfers"), report.summary.transfers_count,
+            report_label(language, "Currency"), report.base_currency
         )],
         &overview_widths,
         PdfRowStyle::Note,
         true,
     ));
 
-    pdf_layout_section(&mut rows, "Operations", &table_widths);
+    pdf_layout_section(&mut rows, &report_label(language, "Operations"), &table_widths);
     rows.push(pdf_layout_row(
         ["Date", "Type", "Category", "Tags", "Amount"]
-            .map(str::to_owned)
+            .map(|label| report_label(language, label))
             .to_vec(),
         &table_widths,
         PdfRowStyle::Header,
@@ -2487,7 +2661,7 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
     ));
     if report.operations.is_empty() {
         rows.push(pdf_layout_row(
-            vec!["No operations in the selected period".to_owned()],
+            vec![report_label(language, "No operations in the selected period")],
             &table_widths,
             PdfRowStyle::Note,
             true,
@@ -2515,7 +2689,7 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
     }
     rows.push(pdf_layout_row(
         vec![
-            "Subtotal".to_owned(),
+            report_label(language, "Subtotal"),
             String::new(),
             String::new(),
             String::new(),
@@ -2535,7 +2709,7 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
     ));
     rows.push(pdf_layout_row(
         vec![
-            "Final balance".to_owned(),
+            report_label(language, "Final balance"),
             String::new(),
             String::new(),
             String::new(),
@@ -2547,7 +2721,7 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
     ));
 
     if !report.transfers.is_empty() {
-        pdf_layout_section(&mut rows, "Transfers", &transfer_widths);
+        pdf_layout_section(&mut rows, &report_label(language, "Transfers"), &transfer_widths);
         rows.push(pdf_layout_row(
             [
                 "#",
@@ -2559,7 +2733,7 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
                 "Commission",
                 "Status",
             ]
-            .map(str::to_owned)
+            .map(|label| report_label(language, label))
             .to_vec(),
             &transfer_widths,
             PdfRowStyle::Header,
@@ -2586,23 +2760,26 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
                 "—".to_owned()
             };
             let status = if transfer.integrity_status == "ok" {
-                "OK".to_owned()
+                report_label(language, "OK")
             } else {
                 format!("Error\n{}", transfer.integrity_message)
             };
             rows.push(pdf_layout_row(
                 vec![
                     format!("#{}", transfer.transfer_id),
-                    pdf_date(&transfer.date),
+                    pdf_date(&transfer.date, &report.filters.region),
                     format!(
                         "{} (#{})",
                         transfer.from_wallet_name, transfer.from_wallet_id
                     ),
                     format!("{} (#{})", transfer.to_wallet_name, transfer.to_wallet_id),
                     format!(
-                        "Source: {}\nTarget: {}\nBase: {} / {}",
+                        "{}: {}\n{}: {}\n{}: {} / {}",
+                        report_label(language, "Source amount"),
                         pdf_money(transfer.source_amount, &transfer.source_currency, false),
+                        report_label(language, "Target amount"),
                         pdf_money(transfer.target_amount, &transfer.target_currency, false),
+                        report_label(language, "Amount"),
                         pdf_money(source_base, &report.base_currency, false),
                         pdf_money(target_base, &report.base_currency, false),
                     ),
@@ -2633,10 +2810,10 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
         }
     }
 
-    pdf_layout_section(&mut rows, "Monthly", &monthly_widths);
+    pdf_layout_section(&mut rows, &report_label(language, "Monthly"), &monthly_widths);
     rows.push(pdf_layout_row(
         ["Month", "Income", "Expenses", "Net"]
-            .map(str::to_owned)
+            .map(|label| report_label(language, label))
             .to_vec(),
         &monthly_widths,
         PdfRowStyle::Header,
@@ -2644,7 +2821,7 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
     ));
     if report.monthly.is_empty() {
         rows.push(pdf_layout_row(
-            vec!["No monthly data in the selected period".to_owned()],
+            vec![report_label(language, "No monthly data in the selected period")],
             &monthly_widths,
             PdfRowStyle::Note,
             true,
@@ -2676,10 +2853,10 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
     }
 
     if !report.categories.is_empty() {
-        pdf_layout_section(&mut rows, "Categories", &compact_widths);
+        pdf_layout_section(&mut rows, &report_label(language, "Categories"), &compact_widths);
         rows.push(pdf_layout_row(
             ["Category", "Operations", "Amount"]
-                .map(str::to_owned)
+                .map(|label| report_label(language, label))
                 .to_vec(),
             &compact_widths,
             PdfRowStyle::Header,
@@ -2704,9 +2881,11 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
         }
     }
     if !report.tags.is_empty() {
-        pdf_layout_section(&mut rows, "Tags", &compact_widths);
+        pdf_layout_section(&mut rows, &report_label(language, "Tags"), &compact_widths);
         rows.push(pdf_layout_row(
-            ["Tag", "Operations", "Amount"].map(str::to_owned).to_vec(),
+            ["Tag", "Operations", "Amount"]
+                .map(|label| report_label(language, label))
+                .to_vec(),
             &compact_widths,
             PdfRowStyle::Header,
             false,
@@ -2730,10 +2909,10 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
         }
     }
     if !report.debts.is_empty() {
-        pdf_layout_section(&mut rows, "Debts", &monthly_widths);
+        pdf_layout_section(&mut rows, &report_label(language, "Debts"), &monthly_widths);
         rows.push(pdf_layout_row(
             ["Contact", "Status", "Total", "Remaining"]
-                .map(str::to_owned)
+                .map(|label| report_label(language, label))
                 .to_vec(),
             &monthly_widths,
             PdfRowStyle::Header,
@@ -2742,8 +2921,8 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
         for debt in &report.debts {
             rows.push(pdf_layout_row(
                 vec![
-                    format!("{} · {}", debt.contact_name, debt.kind),
-                    debt.status.clone(),
+                    format!("{} · {}", debt.contact_name, report_label(language, &debt.kind)),
+                    report_label(language, &debt.status),
                     pdf_money(debt.total_amount, &debt.currency, false),
                     pdf_money(debt.remaining_amount, &debt.currency, false),
                 ],
@@ -2758,22 +2937,23 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
 
 fn build_pdf_grouped_sections(report: &ReportResult, use_current: bool) -> Vec<PdfLayoutRow> {
     let widths = [460.0, 120.0, 194.0];
+    let language = report.filters.language.as_str();
     let mut rows = vec![pdf_layout_row(
-        vec![report.title.clone()],
+        vec![localized_report_title(&report.title, language)],
         &widths,
         PdfRowStyle::Title,
         true,
     )];
     rows.push(pdf_layout_row(
-        vec![report_amounts_note(&report.filters.totals_mode)],
+        vec![report_amounts_note(&report.filters.totals_mode, &report.filters.language)],
         &widths,
         PdfRowStyle::Note,
         true,
     ));
-    pdf_layout_section(&mut rows, "Categories", &widths);
+    pdf_layout_section(&mut rows, &report_label(language, "Categories"), &widths);
     rows.push(pdf_layout_row(
         ["Category", "Operations", "Amount"]
-            .map(str::to_owned)
+            .map(|label| report_label(language, label))
             .to_vec(),
         &widths,
         PdfRowStyle::Header,
@@ -2800,7 +2980,7 @@ fn build_pdf_grouped_sections(report: &ReportResult, use_current: bool) -> Vec<P
     }
     rows.push(pdf_layout_row(
         vec![
-            "Total".to_owned(),
+            report_label(language, "Total"),
             String::new(),
             pdf_money(total, &report.base_currency, true),
         ],
@@ -2811,7 +2991,7 @@ fn build_pdf_grouped_sections(report: &ReportResult, use_current: bool) -> Vec<P
     if !report.transfers.is_empty() {
         let statement = build_pdf_statement_sections(report, use_current);
         rows.extend(statement.into_iter().filter(|row| {
-            row.cells.first().is_some_and(|value| value == "Transfers")
+            row.cells.first().is_some_and(|value| value == &report_label(language, "Transfers"))
                 || row.widths == [52.0, 70.0, 130.0, 130.0, 145.0, 78.0, 78.0, 91.0]
         }));
     }
@@ -3125,7 +3305,7 @@ pub fn report_export_pdf(
             PdfRowStyle::Header,
         ),
         PdfReportRow::merged(
-            report_amounts_note(&report.filters.totals_mode),
+            report_amounts_note(&report.filters.totals_mode, &report.filters.language),
             PdfRowStyle::Note,
         ),
     ];
@@ -3412,7 +3592,7 @@ fn report_export_grouped_pdf(
             PdfRowStyle::Header,
         ),
         PdfReportRow::merged(
-            report_amounts_note(&report.filters.totals_mode),
+            report_amounts_note(&report.filters.totals_mode, &report.filters.language),
             PdfRowStyle::Note,
         ),
     ];

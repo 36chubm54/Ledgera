@@ -140,6 +140,8 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 tagMode = filters.tagMode,
                 totalsMode = filters.totalsMode,
                 groupByCategory = filters.groupByCategory,
+                language = filters.language,
+                region = filters.region,
             )
         ).let { dto ->
             ReportResult(
@@ -156,6 +158,8 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                         value.tagMode,
                         value.totalsMode,
                         value.groupByCategory,
+                        value.language,
+                        value.region,
                     )
                 },
                 summary = dto.summary.let { value ->
@@ -1324,6 +1328,8 @@ private fun ReportFilters.toNative() = NativeReportFiltersDto(
     tagMode = tagMode,
     totalsMode = totalsMode,
     groupByCategory = groupByCategory,
+    language = language,
+    region = region,
 )
 
 private fun ReportExportResultDto.toModel() = ReportExportResult(exportedRows, path)

@@ -614,8 +614,7 @@ class MandatoryViewModel(
         )
     }
 
-    private fun todayDisplayText(): String =
-        currentLedgerDate().let { "%02d.%02d.%04d".format(it.day, it.month, it.year) }
+    private fun todayDisplayText(): String = DateValidation.todayForDisplay()
 
     private fun todayStorageText(): String =
         currentLedgerDate().let { "%04d-%02d-%02d".format(it.year, it.month, it.day) }

@@ -111,13 +111,13 @@
     #grid(
       columns: (1fr, auto),
       align: (left, right),
-      text(size: 10pt, weight: "medium")[Capital dynamics],
-      text(size: 7.5pt, fill: on-variant)[Monthly closing capital],
+      text(size: 10pt, weight: "medium")[#data.labels.capital_dynamics],
+      text(size: 7.5pt, fill: on-variant)[#data.labels.monthly_closing_capital],
     )
     #v(4pt)
     #box(width: 100%, height: chart-height)[
       #place(top + left, dx: 24pt, dy: -2pt,
-        text(size: 7pt, fill: on-variant, "Sum (" + data.base_currency + ")"))
+        text(size: 7pt, fill: on-variant)[#data.labels.sum (#data.base_currency)])
       #place(top + left, dx: 24pt, dy: 6pt,
         line(end: (0pt, plot-height), stroke: 0.5pt + outline))
       #place(top + left, dx: 24pt, dy: plot-height + 6pt,
@@ -153,7 +153,7 @@
           ])
       ]
     ]
-    #align(right)[#text(size: 7pt, fill: on-variant)[MM-YYYY]]
+    #align(right)[#text(size: 7pt, fill: on-variant)[#data.labels.month_axis]]
   ])
 }
 
@@ -176,7 +176,7 @@
         #h(4pt)
         #pill([#data.mode], fill: white, foreground: on-primary-container)
         #linebreak()
-        #text(size: 6.5pt, fill: on-primary-container)[Ledgera · generated #data.generated_at]
+        #text(size: 6.5pt, fill: on-primary-container)[#data.labels.generated #data.generated_at]
       ]
     ],
   )
@@ -189,11 +189,11 @@
 #grid(
   columns: (1fr, 1fr, 1fr, 1fr),
   gutter: 8pt,
-  kpi([Opening balance], [#data.kpis.opening_balance]),
-  kpi([Income], [#money(data.kpis.income, color: income)], note: [all income]),
-  kpi([Expenses], [#money(data.kpis.expenses, color: error)], note: [all expenses]),
+  kpi([#data.labels.opening_balance], [#data.kpis.opening_balance]),
+  kpi([#data.labels.income], [#money(data.kpis.income, color: income)], note: [#data.labels.all_income]),
+  kpi([#data.labels.expenses], [#money(data.kpis.expenses, color: error)], note: [#data.labels.all_expenses]),
   kpi(
-    [Final balance],
+    [#data.labels.final_balance],
     [#money(data.kpis.final_balance, color: balance-color)],
     note: [
       #box(fill: balance-fill, radius: 4pt, inset: (x: 4pt, y: 2pt))[
@@ -212,27 +212,27 @@
   columns: (1.4fr, 1fr),
   gutter: 8pt,
   card([
-    #text(weight: "medium", size: 10pt)[By month]
+    #text(weight: "medium", size: 10pt)[#data.labels.by_month]
     #v(4pt)
     #let cells = data.monthly.map(row => (
       [#row.month], [#money(row.income, color: income)], [#money(row.expenses, color: error)], [#row.net],
     )).flatten()
     #styled-table(columns: (1.3fr, 1fr, 1fr, 1fr), align: (left, right, right, right),
-      table.header([Month], [Income], [Expenses], [Net]), ..cells)
+      table.header([#data.labels.month], [#data.labels.income], [#data.labels.expenses], [#data.labels.net]), ..cells)
   ]),
   card([
-    #text(weight: "medium", size: 10pt)[Tags]
+    #text(weight: "medium", size: 10pt)[#data.labels.tags]
     #v(4pt)
     #let cells = data.tags.map(row => (
       [#pill(row.tag, fill: transfer-container, foreground: transfer)], [#row.operations_count], [#row.amount],
     )).flatten()
     #styled-table(columns: (1fr, auto, auto), align: (left, right, right),
-      table.header([Tag], [Operations], [Amount]), ..cells)
+      table.header([#data.labels.tag], [#data.labels.operations], [#data.labels.amount]), ..cells)
   ]),
 )
 
 #v(8pt)
-#text(weight: "medium", size: 10pt)[Debts]
+#text(weight: "medium", size: 10pt)[#data.labels.debts]
 #v(4pt)
 #let debt-cells = data.debts.map(debt => (
   [#debt.contact], [#debt.kind], [#debt.status], [#debt.currency],
@@ -241,13 +241,13 @@
 #styled-table(
   columns: (2fr, 1fr, 1fr, 0.8fr, 1.2fr, 1.2fr, 1.5fr),
   align: (left, left, left, left, right, right, left),
-  table.header([Contact], [Kind], [Status], [Currency], [Total], [Remaining], [Progress]),
+  table.header([#data.labels.contact], [#data.labels.kind], [#data.labels.status], [#data.labels.currency], [#data.labels.total], [#data.labels.remaining], [#data.labels.progress]),
   ..debt-cells,
 )
 
 #pagebreak()
 #if data.grouped {
-  text(size: 11pt, weight: "medium")[Categories]
+  text(size: 11pt, weight: "medium")[#data.labels.categories]
   v(4pt)
   let category-cells = data.categories.map(row => (
     [#row.category], [#row.operations_count], [#money(row.amount, color: transfer)],
@@ -255,11 +255,11 @@
   styled-table(
     columns: (2fr, 1fr, 1.4fr),
     align: (left, right, right),
-    table.header([Category], [Operations], [Amount]),
+    table.header([#data.labels.category], [#data.labels.operations], [#data.labels.amount]),
     ..category-cells,
   )
 } else {
-  text(size: 11pt, weight: "medium")[Operations]
+  text(size: 11pt, weight: "medium")[#data.labels.operations]
   v(4pt)
   let operation-cells = data.operations.map(row => (
     [#row.date],
@@ -271,13 +271,13 @@
   styled-table(
     columns: (1.1fr, 1.1fr, 2fr, 2.2fr, 1.4fr),
     align: (left, left, left, left, right),
-    table.header([Date], [Type], [Category], [Tags / note], [Amount]),
+    table.header([#data.labels.date], [#data.labels.type], [#data.labels.category], [#data.labels.tags_note], [#data.labels.amount]),
     ..operation-cells,
   )
 }
 
 #v(8pt)
-#text(size: 11pt, weight: "medium")[Transfers]
+#text(size: 11pt, weight: "medium")[#data.labels.transfers]
 #v(4pt)
 #let transfer-cells = data.transfers.map(row => (
   [#row.transfer_id], [#row.date], [#row.from_wallet], [#money(row.source_amount, color: transfer)],
@@ -287,11 +287,11 @@
 #styled-table(
   columns: (0.6fr, 0.9fr, 2fr, 1.35fr, 2fr, 1.35fr, 0.9fr, 1.1fr, 0.9fr, 1.5fr),
   align: (left, left, left, right, left, right, right, left, left, left),
-  table.header([ID], [Date], [From], [Sent], [To], [Received], [Rate], [Commission], [Status], [Note]),
+  table.header([#data.labels.id], [#data.labels.date], [#data.labels.from], [#data.labels.sent], [#data.labels.to], [#data.labels.received], [#data.labels.rate], [#data.labels.commission], [#data.labels.status], [#data.labels.note]),
   ..transfer-cells,
 )
 
 #v(8pt)
 #line(length: 100%, stroke: 0.5pt + outline)
 #v(3pt)
-#grid(columns: (1fr, auto), [Generated in Ledgera], [#data.mode])
+#grid(columns: (1fr, auto), [#data.labels.generated], [#data.mode])

@@ -1,5 +1,10 @@
 package app.ledgera.distribution
 
+import app.ledgera.localization.regionDecimal
+
+import app.ledgera.localization.LText
+import app.ledgera.localization.LErrorText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -48,12 +54,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import app.ledgera.model.DistributionItem
 import app.ledgera.model.DistributionSubitem
 import app.ledgera.model.DistributionColumn
 import app.ledgera.model.DistributionMonthlyResult
 import app.ledgera.validation.MoneyValidation
+import app.ledgera.validation.DateValidation
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.LocalShortcutFocusTracker
 import app.ledgera.shortcuts.ShortcutCommand
@@ -112,16 +120,16 @@ fun DistributionScreen(
             Modifier.fillMaxSize().padding(16.dp)
         }
         Column(contentModifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Distribution", style = MaterialTheme.typography.headlineLarge)
+            LText("Distribution", style = MaterialTheme.typography.headlineLarge)
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(state.startMonth, viewModel::updateStartMonth, label = { Text("From") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
-                    OutlinedTextField(state.endMonth, viewModel::updateEndMonth, label = { Text("To") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
-                    Button(onClick = viewModel::refresh) { Text("Refresh") }
+                    OutlinedTextField(state.startMonth, viewModel::updateStartMonth, label = { LText("From") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
+                    OutlinedTextField(state.endMonth, viewModel::updateEndMonth, label = { LText("To") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
+                    Button(onClick = viewModel::refresh) { LText("Refresh") }
                 }
             }
-            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            state.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+            state.notice?.let { LText(it, color = MaterialTheme.colorScheme.primary) }
             if (state.loading && state.items.isEmpty() && state.history.isEmpty()) CircularProgressIndicator()
             if (narrow) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -129,8 +137,8 @@ fun DistributionScreen(
                     ResultsPane(state, viewModel, Modifier.fillMaxWidth().height(650.dp))
                 }
             } else Row(Modifier.fillMaxWidth().height(650.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StructurePane(state, viewModel, { dialog = it }, Modifier.weight(0.34f).fillMaxHeight())
-                ResultsPane(state, viewModel, Modifier.weight(0.66f).fillMaxHeight())
+                StructurePane(state, viewModel, { dialog = it }, Modifier.weight(0.4f).fillMaxHeight())
+                ResultsPane(state, viewModel, Modifier.weight(0.6f).fillMaxHeight())
             }
         }
     }
@@ -153,9 +161,9 @@ private sealed class DistributionTreeRow {
 private fun StructurePane(state: DistributionUiState, viewModel: DistributionViewModel, openDialog: (DistributionDialog) -> Unit, modifier: Modifier) {
     Card(modifier) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Distribution structure", style = MaterialTheme.typography.titleLarge)
+            LText("Distribution structure", style = MaterialTheme.typography.titleLarge)
             val validation = state.validation
-            Text(if (validation.isEmpty()) "Structure is valid" else validation.joinToString("\n") { it.message }, color = if (validation.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            LText(if (validation.isEmpty()) "Structure is valid" else validation.joinToString("\n") { it.message }, color = if (validation.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
             val groupedItems = state.items
                 .groupBy { it.groupName.ifBlank { "Ungrouped" } }
                 .toSortedMap()
@@ -184,7 +192,10 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
                 if (selectedRowIndex >= 0) listState.animateScrollToItem(selectedRowIndex)
             }
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .weight(1f, fill = false),
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -219,12 +230,14 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
             val selectedItem = state.items.firstOrNull { it.id == state.selectedItemId }
             val selectedSubitem = selectedItem?.subitems?.firstOrNull { it.id == state.selectedSubitemId }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { openDialog(DistributionDialog.NewItem) }, modifier = Modifier.weight(0.88f)) { Text("+ Item") }
+                Button(onClick = { openDialog(DistributionDialog.NewItem) }, modifier = Modifier.weight(0.88f)) {
+                    LText("+ Item", maxLines = 1, softWrap = false)
+                }
                 Button(
                     onClick = { state.selectedItemId?.let { openDialog(DistributionDialog.NewSubitem(it)) } },
                     enabled = state.selectedItemId != null,
                     modifier = Modifier.weight(1.35f),
-                ) { Text("+ Subitem") }
+                ) { LText("+ Subitem", maxLines = 1, softWrap = false) }
                 OutlinedButton(
                     onClick = {
                         selectedSubitem?.let { openDialog(DistributionDialog.EditNode(it.id, true, it.name, it.pct.toString())) }
@@ -232,7 +245,7 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
                     },
                     enabled = selectedItem != null,
                     modifier = Modifier.weight(0.88f),
-                ) { Text("Edit") }
+                ) { LText("Edit", maxLines = 1, softWrap = false) }
                 OutlinedButton(
                     onClick = {
                         if (selectedSubitem != null) {
@@ -244,7 +257,7 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
                     enabled = selectedItem != null,
                     modifier = Modifier.weight(0.88f),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Delete") }
+                ) { LText("Delete", maxLines = 1, softWrap = false) }
             }
         }
     }
@@ -271,12 +284,12 @@ private fun DistributionItemRow(
             Box(
                 Modifier.width(34.dp).clickable { viewModel.toggleExpanded(id) },
                 contentAlignment = Alignment.Center,
-            ) { Text(if (expanded) "?" else "?") }
+            ) { LText(if (expanded) "?" else "?") }
         } else {
             Spacer(Modifier.width(34.dp))
         }
         Text(item.name, Modifier.weight(1f))
-        Text("${"%.2f".format(item.pct)}%")
+        Text("${item.pct.regionDecimal()}%")
     }
 }
 
@@ -296,7 +309,7 @@ private fun DistributionSubitemRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(subitem.name, Modifier.weight(1f))
-        Text("${"%.2f".format(subitem.pct)}%")
+        Text("${subitem.pct.regionDecimal()}%")
     }
 }
 
@@ -307,8 +320,8 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
     val months = (frozen.keys + live.keys).sorted()
     Card(modifier) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Distribution table", style = MaterialTheme.typography.titleLarge)
-            if (months.isEmpty()) Text("No distribution data for the selected period", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LText("Distribution table", style = MaterialTheme.typography.titleLarge)
+            if (months.isEmpty()) LText("No distribution data for the selected period", color = MaterialTheme.colorScheme.onSurfaceVariant)
             else {
                 val columns = buildList {
                     val columnKeys = mutableSetOf<String>()
@@ -329,13 +342,23 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                 val tableScrollState = rememberScrollState()
                 Row(Modifier.fillMaxWidth().horizontalScroll(tableScrollState).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.width(tableWidth), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Month", Modifier.width(90.dp))
-                        Text("Status", Modifier.width(100.dp))
-                        columns.forEach { Text(it.label, Modifier.width(cellWidth)) }
+                        LText("Month", Modifier.width(90.dp))
+                        LText("Status", Modifier.width(200.dp), maxLines = 1, softWrap = false)
+                        columns.forEach { column ->
+                            if (column.key == "net_income") {
+                                LText(column.label, Modifier.width(cellWidth))
+                            } else {
+                                Text(column.label, Modifier.width(cellWidth))
+                            }
+                        }
                     }
                 }
                 LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth().horizontalScroll(tableScrollState),
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 500.dp)
+                        .weight(1f, fill = false)
+                        .horizontalScroll(tableScrollState),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     items(months, key = { it }) { month ->
@@ -358,11 +381,17 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                                 .background(rowColor)
                                 .then(if (month == state.selectedMonth) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, rowShape) else Modifier)
                                 .clickable { viewModel.selectMonth(month) }
-                                .padding(8.dp),
+                                .heightIn(min = 56.dp, max = 64.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(month, Modifier.width(90.dp))
-                            Text(if (isAuto) "Auto-fixed" else if (frozenRow != null) "Fixed" else "Live", Modifier.width(100.dp))
+                            Text(DateValidation.formatYearMonthForDisplay(month), Modifier.width(90.dp))
+                            LText(
+                                if (isAuto) "Auto-fixed" else if (frozenRow != null) "Fixed" else "Live",
+                                Modifier.width(200.dp),
+                                maxLines = 2,
+                                lineHeight = 18.sp,
+                            )
                             columns.forEach { column -> Text(frozenValues[column.key]?.value ?: liveValues[column.key] ?: "-", Modifier.width(cellWidth)) }
                         }
                     }
@@ -371,11 +400,11 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                 val selectedFrozen = selectedMonth?.let { frozen[it] }
                 val selectedAuto = selectedFrozen?.autoFixed == true
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    Text(selectedMonth?.let { "Selected month: $it" } ?: "Select a month", Modifier.weight(1f))
+                    LText(selectedMonth?.let { "Selected month: ${DateValidation.formatYearMonthForDisplay(it)}" } ?: "Select a month", Modifier.weight(1f))
                     Button(
                         onClick = { selectedMonth?.let(viewModel::toggleFixed) },
                         enabled = selectedMonth != null && !selectedAuto,
-                    ) { Text(if (selectedFrozen == null) "Fix row" else "Unfix row") }
+                    ) { LText(if (selectedFrozen == null) "Fix row" else "Unfix row") }
                 }
             }
         }
@@ -409,7 +438,7 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
         close()
     }
 
-    AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
+    AlertDialog(onDismissRequest = close, title = { LText(title) }, text = {
         val focusTracker = LocalShortcutFocusTracker.current
         LaunchedEffect(dialog, initialFocus, dialogFocus, focusTracker) {
             repeat(40) {
@@ -429,7 +458,7 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
             OutlinedTextField(
                 name,
                 { name = it },
-                label = { Text("Name") },
+                label = { LText("Name") },
                 singleLine = true,
                 modifier = Modifier.focusRequester(initialFocus).shortcutTextInput(),
             )
@@ -437,7 +466,7 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
                 OutlinedTextField(
                     group,
                     { group = it },
-                    label = { Text("Group") },
+                    label = { LText("Group") },
                     singleLine = true,
                     modifier = Modifier.shortcutTextInput(),
                 )
@@ -446,23 +475,23 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
                 OutlinedTextField(
                     value = pct,
                     onValueChange = { pct = it },
-                    label = { Text("Percent") },
+                    label = { LText("Percent") },
                     singleLine = true,
                     modifier = Modifier.shortcutTextInput(),
                 )
             }
             if (name.isBlank()) {
-                Text("Name is required", color = MaterialTheme.colorScheme.error)
+                LText("Name is required", color = MaterialTheme.colorScheme.error)
             }
             when {
-                percentageOverLimit -> Text("Percent cannot be greater than 100", color = MaterialTheme.colorScheme.error)
-                percentageInvalid -> Text("Enter a number from 0 to 100", color = MaterialTheme.colorScheme.error)
+                percentageOverLimit -> LText("Percent cannot be greater than 100", color = MaterialTheme.colorScheme.error)
+                percentageInvalid -> LText("Enter a number from 0 to 100", color = MaterialTheme.colorScheme.error)
             }
         }
     }, confirmButton = {
         Button(
             onClick = ::submit,
             enabled = !percentageInvalid && !percentageOverLimit && name.isNotBlank(),
-        ) { Text("Save") }
-    }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+        ) { LText("Save") }
+    }, dismissButton = { TextButton(onClick = close) { LText("Cancel") } })
 }

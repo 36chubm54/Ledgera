@@ -1,5 +1,7 @@
 package app.ledgera.validation
 
+import app.ledgera.localization.RegionFormatRuntime
+
 data class LedgerDate(
     val year: Int,
     val month: Int,
@@ -24,7 +26,7 @@ object DateValidation {
     }
 
     fun validateDmyNotFuture(value: String, today: LedgerDate = currentLedgerDate()): String? {
-        val parsed = parseDmyStrict(value.trim()) ?: return "Date must use a valid DD.MM.YYYY value"
+        val parsed = parseDmyStrict(value.trim()) ?: return "Date must use the selected regional date format"
         return if (parsed > today) "Date cannot be in the future" else null
     }
 
@@ -39,7 +41,7 @@ object DateValidation {
             return null
         }
         return if (parseDmyStrict(normalized) == null) {
-            "Date must use a valid DD.MM.YYYY value"
+            "Date must use the selected regional date format"
         } else {
             null
         }
@@ -65,12 +67,24 @@ object DateValidation {
     }
 
     fun parseDmyStrict(value: String): LedgerDate? {
-        if (!Regex("\\d{2}\\.\\d{2}\\.\\d{4}").matches(value)) {
-            return null
+        val (year, month, day) = when (RegionFormatRuntime.datePattern()) {
+            "MM/dd/yyyy" -> {
+                if (!Regex("\\d{2}/\\d{2}/\\d{4}").matches(value)) return null
+                Triple(value.substring(6, 10).toInt(), value.substring(0, 2).toInt(), value.substring(3, 5).toInt())
+            }
+            "dd/MM/yyyy" -> {
+                if (!Regex("\\d{2}/\\d{2}/\\d{4}").matches(value)) return null
+                Triple(value.substring(6, 10).toInt(), value.substring(3, 5).toInt(), value.substring(0, 2).toInt())
+            }
+            "yyyy-MM-dd" -> {
+                if (!Regex("\\d{4}-\\d{2}-\\d{2}").matches(value)) return null
+                Triple(value.substring(0, 4).toInt(), value.substring(5, 7).toInt(), value.substring(8, 10).toInt())
+            }
+            else -> {
+                if (!Regex("\\d{2}\\.\\d{2}\\.\\d{4}").matches(value)) return null
+                Triple(value.substring(6, 10).toInt(), value.substring(3, 5).toInt(), value.substring(0, 2).toInt())
+            }
         }
-        val day = value.substring(0, 2).toInt()
-        val month = value.substring(3, 5).toInt()
-        val year = value.substring(6, 10).toInt()
         if (month !in 1..12) {
             return null
         }
@@ -89,6 +103,16 @@ object DateValidation {
     fun formatYmdToDmy(value: String): String =
         parseYmd(value.trim())?.let(::formatDmy).orEmpty()
 
+    fun formatForDisplay(value: String): String =
+        formatYmdToDmy(value.trim()).ifBlank { value }
+
+    fun formatYearMonthForDisplay(value: String): String {
+        val match = Regex("^(\\d{4})-(\\d{2})$").matchEntire(value.trim()) ?: return value
+        val year = match.groupValues[1]
+        val month = match.groupValues[2]
+        return if (RegionFormatRuntime.datePattern() == "MM/dd/yyyy") "$month/$year" else "$year-$month"
+    }
+
     fun formatDmyToYmd(value: String): String? =
         parseDmyStrict(value.trim())?.let(::formatYmd)
 
@@ -98,14 +122,22 @@ object DateValidation {
     fun formatYmd(date: LedgerDate): String =
         "%04d-%02d-%02d".format(date.year, date.month, date.day)
 
+    /** Today's date in the selected region's display format, ready for a date input field. */
+    fun todayForDisplay(today: LedgerDate = currentLedgerDate()): String = formatDmy(today)
+
     fun formatDmy(date: LedgerDate): String =
-        "%02d.%02d.%04d".format(date.day, date.month, date.year)
+        when (RegionFormatRuntime.datePattern()) {
+            "MM/dd/yyyy" -> "%02d/%02d/%04d".format(date.month, date.day, date.year)
+            "dd/MM/yyyy" -> "%02d/%02d/%04d".format(date.day, date.month, date.year)
+            "yyyy-MM-dd" -> "%04d-%02d-%02d".format(date.year, date.month, date.day)
+            else -> "%02d.%02d.%04d".format(date.day, date.month, date.year)
+        }
 
     fun sanitizeDmyInput(value: String): String =
         value.lineSequence()
             .firstOrNull()
             .orEmpty()
-            .filter { it.isDigit() || it == '.' }
+            .filter { it.isDigit() || it == '.' || it == '/' || it == '-' }
             .take(10)
 
     fun toEpochMillisUtc(date: LedgerDate): Long =

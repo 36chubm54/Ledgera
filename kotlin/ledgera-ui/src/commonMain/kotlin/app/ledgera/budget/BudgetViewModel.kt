@@ -209,7 +209,7 @@ class BudgetViewModel(
         if (draft.scopeValue.trim().isEmpty()) return "Category or tag is required"
         val start = DateValidation.parseDmyStrict(draft.startDate)
         val end = DateValidation.parseDmyStrict(draft.endDate)
-        if (start == null || end == null) return "Dates must use valid DD.MM.YYYY values"
+        if (start == null || end == null) return "Dates must use the selected regional date format"
         if (start > end) return "Start date must be before end date"
         if (MoneyValidation.validatePositiveAmount(draft.limitBase) != null) return "Budget limit must be positive"
         return null
