@@ -187,6 +187,7 @@ pub fn asset_create(
     asset_from_conn(&conn, id)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn asset_update(
     db_path: &str,
     asset_id: i64,

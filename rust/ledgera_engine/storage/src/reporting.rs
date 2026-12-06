@@ -540,8 +540,8 @@ fn build_report_transfers(
                 .entry(transfer_id)
                 .or_default()
                 .push(record);
-        } else if record.category.eq_ignore_ascii_case("commission") {
-            if let Some(id) = record
+        } else if record.category.eq_ignore_ascii_case("commission")
+            && let Some(id) = record
                 .note
                 .strip_prefix("[transfer:")
                 .and_then(|value| value.strip_suffix(']'))
@@ -549,7 +549,6 @@ fn build_report_transfers(
             {
                 commissions_by_transfer.entry(id).or_default().push(record);
             }
-        }
     }
 
     let start = filters.period_start.as_deref();
@@ -917,22 +916,19 @@ pub fn report_generate(db_path: &str, filters: &ReportFilters) -> StorageResult<
         {
             continue;
         }
-        if let Some(start_date) = start {
-            if record.date.as_str() < start_date {
+        if let Some(start_date) = start
+            && record.date.as_str() < start_date {
                 opening_balance += signed_amount(record);
                 continue;
             }
-        }
-        if let Some(start_date) = start {
-            if record.date.as_str() < start_date {
+        if let Some(start_date) = start
+            && record.date.as_str() < start_date {
                 continue;
             }
-        }
-        if let Some(end_date) = end {
-            if record.date.as_str() > end_date {
+        if let Some(end_date) = end
+            && record.date.as_str() > end_date {
                 continue;
             }
-        }
         let tags = raw_tags.get(&record.id).cloned().unwrap_or_default();
         if !normalized.category.trim().is_empty()
             && !record
@@ -1396,7 +1392,7 @@ pub fn report_export_xlsx(
     let total_amount = report_final_amount_format();
     let worksheet = workbook
         .add_worksheet()
-        .set_name(&report_label(language, "Report"))
+        .set_name(report_label(language, "Report"))
         .map_err(|err| err.to_string())?;
     worksheet
         .merge_range(0, 0, 0, 4, &title_text, &report_title_format())
@@ -1405,19 +1401,19 @@ pub fn report_export_xlsx(
         .set_row_height(0, 18.0)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 0, &report_label(language, "Date"), &header)
+        .write_string_with_format(1, 0, report_label(language, "Date"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 1, &report_label(language, "Type"), &header)
+        .write_string_with_format(1, 1, report_label(language, "Type"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 2, &report_label(language, "Category"), &header)
+        .write_string_with_format(1, 2, report_label(language, "Category"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 3, &format!("{} ({})", report_label(language, "Amount"), report.base_currency), &header)
+        .write_string_with_format(1, 3, format!("{} ({})", report_label(language, "Amount"), report.base_currency), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 4, &report_label(language, "Tags"), &header)
+        .write_string_with_format(1, 4, report_label(language, "Tags"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
         .set_row_height(1, 20.0)
@@ -1426,12 +1422,12 @@ pub fn report_export_xlsx(
         .write_string_with_format(
             2,
             3,
-            &report_amounts_note(&report.filters.totals_mode, &report.filters.language),
+            report_amounts_note(&report.filters.totals_mode, &report.filters.language),
             &report_note_format(),
         )
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(3, 1, &report_label(language, &report.summary.balance_label), &data)
+        .write_string_with_format(3, 1, report_label(language, &report.summary.balance_label), &data)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_number_with_format(3, 3, report.summary.initial_balance, &amount)
@@ -1439,10 +1435,10 @@ pub fn report_export_xlsx(
     for (index, row) in report.operations.iter().enumerate() {
         let line = (index + 4) as u32;
         worksheet
-            .write_string_with_format(line, 0, &pdf_date(&row.date, &report.filters.region), &data)
+            .write_string_with_format(line, 0, pdf_date(&row.date, &report.filters.region), &data)
             .map_err(|err| err.to_string())?;
         worksheet
-            .write_string_with_format(line, 1, &report_label(language, &row.type_label), &data)
+            .write_string_with_format(line, 1, report_label(language, &row.type_label), &data)
             .map_err(|err| err.to_string())?;
         worksheet
             .write_string_with_format(line, 2, &row.category, &data)
@@ -1456,7 +1452,7 @@ pub fn report_export_xlsx(
     }
     let subtotal_row = (report.operations.len() + 4) as u32;
     worksheet
-        .write_string_with_format(subtotal_row, 1, &report_label(language, "Subtotal"), &subtotal)
+        .write_string_with_format(subtotal_row, 1, report_label(language, "Subtotal"), &subtotal)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_number_with_format(
@@ -1481,7 +1477,7 @@ pub fn report_export_xlsx(
         .map_err(|err| err.to_string())?;
     let final_row = subtotal_row + 1;
     worksheet
-        .write_string_with_format(final_row, 1, &report_label(language, "Final balance"), &total)
+        .write_string_with_format(final_row, 1, report_label(language, "Final balance"), &total)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_blank(final_row, 0, &total)
@@ -1627,7 +1623,7 @@ fn write_report_transfer_sheet(
     }
     let worksheet = workbook
         .add_worksheet()
-        .set_name(&report_label(&report.filters.language, "Transfers"))
+        .set_name(report_label(&report.filters.language, "Transfers"))
         .map_err(|err| err.to_string())?;
     let columns = [
         report_label(&report.filters.language, "Date"),
@@ -1725,7 +1721,7 @@ fn report_export_grouped_xlsx(
     let report_title = localized_report_title(&report.title, language);
     let worksheet = workbook
         .add_worksheet()
-        .set_name(&report_label(language, "Report"))
+        .set_name(report_label(language, "Report"))
         .map_err(|err| err.to_string())?;
     let title = report_title_format();
     let header = report_header_format();
@@ -1736,19 +1732,19 @@ fn report_export_grouped_xlsx(
         .merge_range(0, 0, 0, 2, &report_title, &title)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 0, &report_label(language, "Category"), &header)
+        .write_string_with_format(1, 0, report_label(language, "Category"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 1, &report_label(language, "Operations"), &header)
+        .write_string_with_format(1, 1, report_label(language, "Operations"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 2, &format!("{} ({})", report_label(language, "Amount"), report.base_currency), &header)
+        .write_string_with_format(1, 2, format!("{} ({})", report_label(language, "Amount"), report.base_currency), &header)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_string_with_format(
             2,
             2,
-            &report_amounts_note(&report.filters.totals_mode, &report.filters.language),
+            report_amounts_note(&report.filters.totals_mode, &report.filters.language),
             &report_note_format(),
         )
         .map_err(|err| err.to_string())?;
@@ -1773,7 +1769,7 @@ fn report_export_grouped_xlsx(
     }
     let total_row = (report.categories.len() + 3) as u32;
     worksheet
-        .write_string_with_format(total_row, 0, &report_label(language, "Total"), &total)
+        .write_string_with_format(total_row, 0, report_label(language, "Total"), &total)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_number_with_format(total_row, 2, total_value, &total)
@@ -1810,19 +1806,19 @@ fn write_report_summary_sheet(
     let use_current = report.filters.totals_mode.eq_ignore_ascii_case("current");
     let worksheet = workbook
         .add_worksheet()
-        .set_name(&report_label(&report.filters.language, "Yearly Report"))
+        .set_name(report_label(&report.filters.language, "Yearly Report"))
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(0, 0, &report_label(&report.filters.language, "Month"), header)
+        .write_string_with_format(0, 0, report_label(&report.filters.language, "Month"), header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(0, 1, &format!("{} ({})", report_label(&report.filters.language, "Income"), report.base_currency), header)
+        .write_string_with_format(0, 1, format!("{} ({})", report_label(&report.filters.language, "Income"), report.base_currency), header)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_string_with_format(
             0,
             2,
-            &format!("{} ({})", report_label(&report.filters.language, "Expenses"), report.base_currency),
+            format!("{} ({})", report_label(&report.filters.language, "Expenses"), report.base_currency),
             header,
         )
         .map_err(|err| err.to_string())?;
@@ -1861,7 +1857,7 @@ fn write_report_summary_sheet(
     }
     let total_row = (report.monthly.len() + 1) as u32;
     worksheet
-        .write_string_with_format(total_row, 0, &report_label(&report.filters.language, "Total"), total)
+        .write_string_with_format(total_row, 0, report_label(&report.filters.language, "Total"), total)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_number_with_format(
@@ -1923,11 +1919,11 @@ fn write_report_category_sheet(
     let use_current = report.filters.totals_mode.eq_ignore_ascii_case("current");
     let worksheet = workbook
         .add_worksheet()
-        .set_name(&report_label(&report.filters.language, "By Category"))
+        .set_name(report_label(&report.filters.language, "By Category"))
         .map_err(|err| err.to_string())?;
     for (column, value) in ["Category", "Operations", "Amount"].into_iter().enumerate() {
         worksheet
-            .write_string_with_format(0, column as u16, &report_label(&report.filters.language, value), header)
+            .write_string_with_format(0, column as u16, report_label(&report.filters.language, value), header)
             .map_err(|err| err.to_string())?;
     }
     for (index, row) in report.categories.iter().enumerate() {
@@ -1975,11 +1971,11 @@ fn write_report_tag_sheet(
     let use_current = report.filters.totals_mode.eq_ignore_ascii_case("current");
     let worksheet = workbook
         .add_worksheet()
-        .set_name(&report_label(&report.filters.language, "By Tag"))
+        .set_name(report_label(&report.filters.language, "By Tag"))
         .map_err(|err| err.to_string())?;
     for (column, value) in ["Tag", "Operations", "Amount"].into_iter().enumerate() {
         worksheet
-            .write_string_with_format(0, column as u16, &report_label(&report.filters.language, value), header)
+            .write_string_with_format(0, column as u16, report_label(&report.filters.language, value), header)
             .map_err(|err| err.to_string())?;
     }
     for (index, row) in report.tags.iter().enumerate() {
@@ -2026,7 +2022,7 @@ fn write_report_debt_sheet(
 ) -> StorageResult<()> {
     let worksheet = workbook
         .add_worksheet()
-        .set_name(&report_label(&report.filters.language, "Debts"))
+        .set_name(report_label(&report.filters.language, "Debts"))
         .map_err(|err| err.to_string())?;
     let headers = [
         "Contact",
@@ -2042,7 +2038,7 @@ fn write_report_debt_sheet(
     ];
     for (column, value) in headers.into_iter().enumerate() {
         worksheet
-            .write_string_with_format(0, column as u16, &report_label(&report.filters.language, value), header)
+            .write_string_with_format(0, column as u16, report_label(&report.filters.language, value), header)
             .map_err(|err| err.to_string())?;
     }
     for (index, row) in report.debts.iter().enumerate() {
@@ -3058,13 +3054,12 @@ fn paginate_pdf_layout_rows(rows: &[PdfLayoutRow]) -> Vec<Vec<&PdfLayoutRow>> {
             if !matches!(
                 row.style,
                 PdfRowStyle::Header | PdfRowStyle::Title | PdfRowStyle::Section
-            ) {
-                if let Some(header) = repeat_header {
+            )
+                && let Some(header) = repeat_header {
                     let header_height = pdf_layout_row_height(header);
                     current.push(header);
                     y -= header_height;
                 }
-            }
         }
         current.push(row);
         y -= height;
@@ -3715,12 +3710,11 @@ fn render_pdf_report_pages(rows: &[PdfReportRow], font_id: &printpdf::FontId) ->
             if !matches!(
                 row.style,
                 PdfRowStyle::Header | PdfRowStyle::Title | PdfRowStyle::Section
-            ) {
-                if let Some(header) = repeat_header {
+            )
+                && let Some(header) = repeat_header {
                     append_pdf_row(&mut current, header, LEFT, y, &WIDTHS, TOTAL_WIDTH, font_id);
                     y -= pdf_row_height(header, &WIDTHS);
                 }
-            }
         }
         append_pdf_row(&mut current, row, LEFT, y, &WIDTHS, TOTAL_WIDTH, font_id);
         y -= height;
@@ -3791,8 +3785,7 @@ fn append_pdf_row(
         widths.to_vec()
     };
     let mut x = left;
-    for cell_index in 0..cell_count {
-        let width = cell_widths[cell_index];
+    for (cell_index, &width) in cell_widths.iter().enumerate().take(cell_count) {
         ops.push(Op::SetFillColor {
             col: Color::Rgb(Rgb::new(
                 fill.0 / 255.0,

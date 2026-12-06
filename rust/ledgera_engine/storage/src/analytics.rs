@@ -218,7 +218,6 @@ fn load_current_rates(
     filters: &AnalyticsFilters,
 ) -> StorageResult<HashMap<String, f64>> {
     let rates = crate::current_currency_rates(db_path)?;
-    let rates = rates;
     let mut statement = conn
         .prepare("SELECT DISTINCT UPPER(currency) FROM records WHERE trim(currency) <> '' AND date <= ?1")
         .map_err(sqlite_err)?;

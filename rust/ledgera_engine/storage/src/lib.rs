@@ -2160,8 +2160,8 @@ pub fn export_records_csv(db_path: &str, path: &str) -> StorageResult<OperationE
 }
 
 fn operation_export_rows(conn: &Connection) -> StorageResult<Vec<Vec<String>>> {
-    let records = record_row_dicts(&conn, &format!("{RECORD_SELECT} ORDER BY id"), &[])?;
-    let transfers = transfer_list_rows_from_conn(&conn)?;
+    let records = record_row_dicts(conn, &format!("{RECORD_SELECT} ORDER BY id"), &[])?;
+    let transfers = transfer_list_rows_from_conn(conn)?;
     let transfer_map: HashMap<i64, TransferRow> = transfers
         .into_iter()
         .map(|transfer| (transfer.id, transfer))
@@ -2583,11 +2583,11 @@ fn parse_mandatory_tabular_import(
 }
 
 fn empty_mandatory_import_plan() -> MandatoryImportPlan {
-    let mut plan = MandatoryImportPlan::default();
-    plan.has_blocking_errors = true;
-    plan.errors
-        .push("Mandatory import contains no templates".to_owned());
-    plan
+    MandatoryImportPlan {
+        has_blocking_errors: true,
+        errors: vec!["Mandatory import contains no templates".to_owned()],
+        ..MandatoryImportPlan::default()
+    }
 }
 
 fn parse_mandatory_template_row(
@@ -2752,6 +2752,7 @@ struct DebtPaymentImportMatch {
     previous_record_id: Option<i64>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn parse_operation_csv_row(
     conn: &Connection,
     values: &HashMap<String, String>,
@@ -3098,11 +3099,14 @@ fn debt_payment_operation_type_for_kind(kind: &str) -> StorageResult<&'static st
     }
 }
 
+/// `debt_payments` row: id, operation type, principal paid (minor), write-off flag, payment date.
+type DebtPaymentRow = (i64, String, i64, i64, String);
+
 fn debt_payment_rows_for_source_record(
     conn: &Connection,
     debt_id: i64,
     source_record_id: i64,
-) -> StorageResult<Vec<(i64, String, i64, i64, String)>> {
+) -> StorageResult<Vec<DebtPaymentRow>> {
     let mut stmt = conn
         .prepare(
             "SELECT id, operation_type, principal_paid_minor, is_write_off, payment_date
@@ -5250,11 +5254,10 @@ pub fn distinct_record_notes(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_lowercase);
-    if let Some(record_type) = normalized_type.as_deref() {
-        if record_type != "income" && record_type != "expense" {
+    if let Some(record_type) = normalized_type.as_deref()
+        && record_type != "income" && record_type != "expense" {
             return Err("record_type must be income or expense".to_owned());
         }
-    }
 
     let sql = if normalized_type.is_some() {
         "SELECT DISTINCT TRIM(note) AS note
@@ -12437,8 +12440,8 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
     fn validators_reject_pre_epoch_dates_and_numeric_only_tags() {
         assert!(parse_ymd_parts("1969-12-31").is_err());
         assert_eq!(normalize_tag_name("#123"), "");
-        assert_eq!(numeric_only_tag_names(&vec!["#123".to_owned()]), vec!["123"]);
-        assert!(numeric_only_tag_names(&vec!["123abc".to_owned()]).is_empty());
+        assert_eq!(numeric_only_tag_names(&["#123".to_owned()]), vec!["123"]);
+        assert!(numeric_only_tag_names(&["123abc".to_owned()]).is_empty());
     }
 
     #[test]

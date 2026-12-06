@@ -473,17 +473,20 @@ fn budget_status(start_date: &str, end_date: &str, today: &str) -> StorageResult
     .to_owned())
 }
 
-fn budget_forecast(
-    budget: &BudgetPayload,
-    spent_minor: i64,
-    today: &str,
-) -> StorageResult<(
+/// Projected spend, projected remaining, days left, forecast message key and its JSON params.
+type BudgetForecast = (
     Option<f64>,
     Option<f64>,
     Option<i64>,
     Option<String>,
     Option<String>,
-)> {
+);
+
+fn budget_forecast(
+    budget: &BudgetPayload,
+    spent_minor: i64,
+    today: &str,
+) -> StorageResult<BudgetForecast> {
     let start = budget_date_parts(&budget.start_date)?;
     let end = budget_date_parts(&budget.end_date)?;
     let today = budget_date_parts(today)?;
@@ -511,10 +514,12 @@ fn budget_forecast(
         None
     };
     let remaining = minor_to_money_value(projected_remaining);
-    let (key, params) = if projected_remaining < 0 && days_left.is_some() {
+    let (key, params) = if projected_remaining < 0
+        && let Some(days) = days_left
+    {
         (
             "budget.forecast.overspend_in_days",
-            Some(format!("{{\"days\":{}}}", days_left.unwrap())),
+            Some(format!("{{\"days\":{days}}}")),
         )
     } else if projected_remaining < 0 {
         ("budget.forecast.overspend", None)
@@ -2594,11 +2599,11 @@ fn debt_register_payment_in_tx(
         debt_validate_payment_amount(debt.remaining_amount_minor, payment.principal_paid_minor)?;
     validate_debt_date(payment.payment_date.as_str())?;
     let record_id = if let Some(record) = payment_record {
-        Some(insert_debt_record_row(&tx, record, debt_id)?)
+        Some(insert_debt_record_row(tx, record, debt_id)?)
     } else {
         None
     };
-    let payment_id = insert_debt_payment_row(&tx, payment, debt_id, record_id, false)?;
+    let payment_id = insert_debt_payment_row(tx, payment, debt_id, record_id, false)?;
     let remaining_amount_minor = debt.remaining_amount_minor - payment_amount_minor;
     let is_closed = remaining_amount_minor == 0;
     tx.execute(
@@ -2629,8 +2634,8 @@ pub fn debt_delete_payment(
     let payment = debt_payment_from_conn(&conn, payment_id)?;
     let debt = debt_from_conn(&conn, payment.debt_id)?;
     let tx = conn.transaction().map_err(sqlite_err)?;
-    if delete_linked_record {
-        if let Some(record_id) = payment.record_id {
+    if delete_linked_record
+        && let Some(record_id) = payment.record_id {
             let linked_record = tx
                 .query_row(
                     "SELECT type, transfer_id, related_debt_id
@@ -2682,7 +2687,6 @@ pub fn debt_delete_payment(
             prune_orphan_tags_in_tx(&tx)?;
             normalize_record_ids_in_tx(&tx)?;
         }
-    }
     tx.execute("DELETE FROM debt_payments WHERE id = ?", [payment_id])
         .map_err(sqlite_err)?;
     let restored_remaining =

@@ -191,11 +191,10 @@ struct RefreshGuard {
 
 impl Drop for RefreshGuard {
     fn drop(&mut self) {
-        if let Some(active) = ACTIVE_REFRESHES.get() {
-            if let Ok(mut active) = active.lock() {
+        if let Some(active) = ACTIVE_REFRESHES.get()
+            && let Ok(mut active) = active.lock() {
                 active.remove(&self.refresh_id);
             }
-        }
     }
 }
 
@@ -769,14 +768,13 @@ pub fn parse_nbk_xml(xml: &str) -> StorageResult<Vec<ProviderRate>> {
             Ok(Event::End(event)) => {
                 let tag = String::from_utf8_lossy(event.name().as_ref()).to_lowercase();
                 if tag == "item" {
-                    if title.len() == 3 {
-                        if let Ok(rate_text) = normalize_rate_text(&note) {
+                    if title.len() == 3
+                        && let Ok(rate_text) = normalize_rate_text(&note) {
                             rates.push(ProviderRate {
                                 currency: title.to_uppercase(),
                                 rate_text,
                             });
                         }
-                    }
                     title.clear();
                     note.clear();
                 }
@@ -822,14 +820,13 @@ pub fn parse_cbr_xml(xml: &str) -> StorageResult<Vec<ProviderRate>> {
             Ok(Event::End(event)) => {
                 let tag = String::from_utf8_lossy(event.name().as_ref()).to_lowercase();
                 if tag == "valute" {
-                    if code.len() == 3 {
-                        if let Ok(rate) = divide_decimal_text(&value, &nominal) {
+                    if code.len() == 3
+                        && let Ok(rate) = divide_decimal_text(&value, &nominal) {
                             rates.push(ProviderRate {
                                 currency: code.to_uppercase(),
                                 rate_text: rate,
                             });
                         }
-                    }
                     code.clear();
                     nominal.clear();
                     value.clear();
@@ -1807,7 +1804,7 @@ pub fn refresh_currency_rates(
             {
                 if provider == "static" {
                     cached_provider_rates(db_path, &base, request.effective_date.trim())
-                        .or_else(|_| Ok(static_provider_rates_for_base(&base)?))
+                        .or_else(|_| static_provider_rates_for_base(&base))
                 } else {
                     cached_provider_rates(db_path, &base, request.effective_date.trim())
                 }

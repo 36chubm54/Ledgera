@@ -255,15 +255,13 @@ fn validate_scalar_type(
             column.name
         ));
     }
-    if column.name == "id" || (column.name.ends_with("_id") && column.declared_type.contains("INT"))
-    {
-        if value.as_i64().map(|id| id <= 0).unwrap_or(true) {
+    if (column.name == "id" || (column.name.ends_with("_id") && column.declared_type.contains("INT")))
+        && value.as_i64().map(|id| id <= 0).unwrap_or(true) {
             return Err(format!(
                 "{table} row {row_index} column '{}' must be a positive integer",
                 column.name
             ));
         }
-    }
     if [
         "system",
         "allow_negative",
@@ -515,14 +513,13 @@ fn validate_table_rows(conn: &Connection, table: &str, rows: &[JsonValue]) -> St
             }
         }
         for column in &schema {
-            if column.is_primary_key || (column.not_null && !column.has_default) {
-                if !object.contains_key(&column.name) {
+            if (column.is_primary_key || (column.not_null && !column.has_default))
+                && !object.contains_key(&column.name) {
                     return Err(format!(
                         "{table} row {row_index} is missing required column '{}'",
                         column.name
                     ));
                 }
-            }
             if let Some(value) = object.get(&column.name) {
                 validate_scalar_type(table, row_index, column, value)?;
             }
@@ -974,10 +971,10 @@ pub fn preview_full_backup_json(db_path: &str, path: &str) -> StorageResult<Full
         imported_rows,
         budget_rows: budgets.len() as i64,
         distribution_rows,
-        asset_rows: backup_section_count(&object, "assets"),
-        asset_snapshot_rows: backup_section_count(&object, "asset_snapshots"),
-        goal_rows: backup_section_count(&object, "goals"),
-        currency_rate_rows: backup_section_count(&object, "currency_rates"),
+        asset_rows: backup_section_count(object, "assets"),
+        asset_snapshot_rows: backup_section_count(object, "asset_snapshots"),
+        goal_rows: backup_section_count(object, "goals"),
+        currency_rate_rows: backup_section_count(object, "currency_rates"),
         checksum,
     })
 }
@@ -1106,10 +1103,10 @@ pub fn import_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullB
         imported_rows,
         budget_rows: budgets.len() as i64,
         distribution_rows,
-        asset_rows: backup_section_count(&object, "assets"),
-        asset_snapshot_rows: backup_section_count(&object, "asset_snapshots"),
-        goal_rows: backup_section_count(&object, "goals"),
-        currency_rate_rows: backup_section_count(&object, "currency_rates"),
+        asset_rows: backup_section_count(object, "assets"),
+        asset_snapshot_rows: backup_section_count(object, "asset_snapshots"),
+        goal_rows: backup_section_count(object, "goals"),
+        currency_rate_rows: backup_section_count(object, "currency_rates"),
         checksum,
     })
 }

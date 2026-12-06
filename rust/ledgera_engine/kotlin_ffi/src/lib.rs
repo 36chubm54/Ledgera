@@ -1130,6 +1130,8 @@ impl LedgeraEngine {
         .map_err(storage_error)
     }
 
+    // Signature mirrors the UniFFI UDL method, so it cannot take a request struct.
+    #[allow(clippy::too_many_arguments)]
     pub fn dashboard_update_asset(
         &self,
         asset_id: i64,
@@ -1401,7 +1403,7 @@ impl LedgeraEngine {
             .map_err(storage_error)?;
         let mut result: Vec<CurrencyProviderStatusDto> = SUPPORTED_CURRENCY_PROVIDER_NAMES
             .iter()
-            .map(|name| *name)
+            .copied()
             .map(|name| {
                 let configured_setting = provider_settings
                     .iter()
