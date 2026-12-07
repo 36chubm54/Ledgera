@@ -866,6 +866,69 @@ dictionary DashboardDto {
     sequence<GoalDto> goals;
 };
 
+dictionary SyncStartRequest {
+    string device_name;
+    i64 port;
+    boolean discovery;
+    string? group_key;
+};
+
+dictionary SyncStatusDto {
+    boolean running;
+    string device_id;
+    string device_name;
+    i64 port;
+    boolean paired;
+    boolean pairing_open;
+    i64 pairing_expires_in_s;
+    boolean discovery_active;
+    string? last_error;
+};
+
+dictionary SyncPairingDto {
+    string code;
+    i64 expires_in_s;
+    string group_key;
+};
+
+dictionary SyncJoinResultDto {
+    string group_key;
+    string peer_device_id;
+    string peer_name;
+    i64 received;
+};
+
+dictionary SyncNearbyDeviceDto {
+    string device_id;
+    string name;
+    string address;
+    boolean same_group;
+    boolean pairing_open;
+};
+
+dictionary SyncPeerDto {
+    string device_id;
+    string name;
+    string address;
+    string? last_sync_at;
+    boolean online;
+};
+
+dictionary SyncPeerResultDto {
+    string device_id;
+    string name;
+    i64 received;
+    string? error;
+};
+
+dictionary SyncConflictDto {
+    string table_name;
+    string uuid;
+    string lost_hlc;
+    string won_hlc;
+    string recorded_at;
+};
+
 interface LedgeraEngine {
     constructor(string db_path);
 
@@ -1129,4 +1192,24 @@ interface LedgeraEngine {
     sequence<WalletBalanceDto> wallet_current_balances();
     [Throws=LedgeraEngineError]
     WalletBalanceDto? wallet_balance(i64 wallet_id);
+    [Throws=LedgeraEngineError]
+    SyncStatusDto sync_start(SyncStartRequest request);
+    void sync_stop();
+    SyncStatusDto? sync_status();
+    [Throws=LedgeraEngineError]
+    SyncPairingDto sync_open_pairing();
+    [Throws=LedgeraEngineError]
+    void sync_close_pairing();
+    [Throws=LedgeraEngineError]
+    SyncJoinResultDto sync_join(string address, string code);
+    [Throws=LedgeraEngineError]
+    sequence<SyncPeerResultDto> sync_now();
+    [Throws=LedgeraEngineError]
+    sequence<SyncNearbyDeviceDto> sync_nearby_devices();
+    [Throws=LedgeraEngineError]
+    sequence<SyncPeerDto> sync_peers();
+    [Throws=LedgeraEngineError]
+    void sync_forget_peer(string device_id);
+    [Throws=LedgeraEngineError]
+    sequence<SyncConflictDto> sync_conflicts();
 };

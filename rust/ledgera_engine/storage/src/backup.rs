@@ -136,9 +136,15 @@ fn read_table(conn: &Connection, table: &str) -> StorageResult<Vec<JsonValue>> {
     if !table_exists(conn, table)? {
         return Ok(Vec::new());
     }
-    let columns = table_columns(conn, table)?;
+    // Sync metadata (uuid, HLC, ...) is device-local identity, not ledger
+    // content: backups keep the v2.6 format and restore into any database.
+    let columns: Vec<String> = table_columns(conn, table)?
+        .into_iter()
+        .filter(|column| !crate::sync_metadata::is_sync_column(column))
+        .collect();
+    let select = columns.join(", ");
     let mut stmt = conn
-        .prepare(&format!("SELECT * FROM {table}"))
+        .prepare(&format!("SELECT {select} FROM {table}"))
         .map_err(sqlite_err)?;
     let rows = stmt
         .query_map([], |row| {

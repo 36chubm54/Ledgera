@@ -8,3 +8,11 @@ ledgera_engine_storage.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+uuid = { version = "1", features = ["v5"] }
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+hmac = "0.12"
+sha2.workspace = true
+argon2 = "0.5"
+base64 = "0.22"
+socket2 = { version = "0.6", features = ["all"] }

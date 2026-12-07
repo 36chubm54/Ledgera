@@ -11,6 +11,7 @@ This project adheres to Semantic Versioning.
 
 ### Added
 
+- Added peer-to-peer local-network sync (protocol v1) to the Rust engine: opt-in sync metadata (migration 003: UUIDv7, HLC `updated_at`, trigger-driven change log and deletion journal by uuid), a per-row last-writer-wins journal with relaying through third devices, deterministic ids for natural keys and auto-payments, multicast discovery, one-time-code pairing (Argon2id) and end-to-end encrypted, signed exchange; exposed to Kotlin through `LedgeraEngine.sync_*` and the `LocalSyncEngine` adapter. See `docs/sync-p2p.md`.
 - Added the global `Ctrl+Shift+L` shortcut in the Kotlin Desktop UI that cycles the interface language (Русский → English → Қазақша) and persists the choice like the Settings language selector; it works in text and date fields and is blocked while a dialog is open.
 - Added a Rust-owned landscape A4 PDF statement with an Overview, dedicated Operations and Transfers sections, fixed/current mode labeling, Unicode-safe money formatting, repeated headers, and selectable report metadata.
 - Added the first beta.1 Kotlin Desktop shell with navigation entries for the 9 roadmap sections: Operations, Reports, Analytics, Dashboard, Budget, Debts, Distribution, Mandatory, and Settings.

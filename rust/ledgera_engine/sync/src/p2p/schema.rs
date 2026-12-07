@@ -1,0 +1,223 @@
+//! What is synced and how rows map to change payloads.
+
+use serde_json::Value;
+use uuid::Uuid;
+
+pub const PAYLOAD_VERSION: i64 = 1;
+
+/// Fixed namespace for deterministic (UUIDv5) identities of natural keys.
+pub const NAMESPACE: Uuid = Uuid::from_u128(0x6f1d3a52_6c1e_4f0e_9a51_1a3d0e5b7c21);
+
+/// Rows without identity of their own, shipped inside the parent payload.
+#[derive(Debug)]
+pub struct ChildSpec {
+    pub table: &'static str,
+    /// Column in the child that points at the parent.
+    pub parent_column: &'static str,
+    /// Parent column it points at (`id` or a natural key).
+    pub parent_key: &'static str,
+    /// Child column -> referenced table.
+    pub fks: &'static [(&'static str, &'static str)],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Expected {
+    Int(i64),
+    Text(&'static str),
+}
+
+impl Expected {
+    fn matches(self, value: Option<&Value>) -> bool {
+        match (self, value) {
+            (Expected::Int(expected), Some(Value::Number(number))) => {
+                number.as_i64() == Some(expected)
+            }
+            (Expected::Text(expected), Some(Value::String(text))) => text == expected,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct TableSpec {
+    pub name: &'static str,
+    /// Local primary key.
+    pub key: &'static str,
+    /// Column -> referenced table; travels as the referenced row's uuid.
+    pub fks: &'static [(&'static str, &'static str)],
+    pub children: &'static [ChildSpec],
+    /// Columns whose values identify the same logical row on every device.
+    pub natural_key: &'static [&'static str],
+    /// The natural key applies only to rows matching this filter.
+    pub natural_filter: &'static [(&'static str, Expected)],
+    /// A UNIQUE constraint makes two rows with the same natural key impossible:
+    /// a peer's row with another uuid is merged into the local one (smaller
+    /// uuid wins). Without it (records) rows are never merged by content, so
+    /// identical-looking records keep their multiplicity.
+    pub merge_duplicates: bool,
+}
+
+const fn table(name: &'static str) -> TableSpec {
+    TableSpec {
+        name,
+        key: "id",
+        fks: &[],
+        children: &[],
+        natural_key: &[],
+        natural_filter: &[],
+        merge_duplicates: false,
+    }
+}
+
+/// Parents first: upserts are applied in this order, deletes in reverse.
+pub static TABLES: &[TableSpec] = &[
+    TableSpec {
+        natural_key: &["system"],
+        natural_filter: &[("system", Expected::Int(1))],
+        ..table("wallets")
+    },
+    TableSpec {
+        natural_key: &["name"],
+        merge_duplicates: true,
+        ..table("tags")
+    },
+    table("debts"),
+    table("assets"),
+    table("goals"),
+    table("budgets"),
+    TableSpec {
+        natural_key: &["name"],
+        merge_duplicates: true,
+        ..table("distribution_items")
+    },
+    TableSpec {
+        fks: &[("item_id", "distribution_items")],
+        natural_key: &["item_id", "name"],
+        merge_duplicates: true,
+        ..table("distribution_subitems")
+    },
+    TableSpec {
+        key: "month",
+        natural_key: &["month"],
+        merge_duplicates: true,
+        children: &[ChildSpec {
+            table: "distribution_snapshot_values",
+            parent_column: "snapshot_month",
+            parent_key: "month",
+            fks: &[],
+        }],
+        ..table("distribution_snapshots")
+    },
+    TableSpec {
+        fks: &[("from_wallet_id", "wallets"), ("to_wallet_id", "wallets")],
+        ..table("transfers")
+    },
+    TableSpec {
+        fks: &[
+            ("wallet_id", "wallets"),
+            ("transfer_id", "transfers"),
+            ("related_debt_id", "debts"),
+        ],
+        children: &[ChildSpec {
+            table: "record_tags",
+            parent_column: "record_id",
+            parent_key: "id",
+            fks: &[("tag_id", "tags")],
+        }],
+        // Mandatory auto-payments are generated on every device: the same
+        // template and date must end up as one record (the key matches the
+        // storage's own "already generated" check).
+        natural_key: &["type", "wallet_id", "category", "note", "period", "date"],
+        natural_filter: &[("type", Expected::Text("mandatory_expense"))],
+        ..table("records")
+    },
+    TableSpec {
+        fks: &[("debt_id", "debts"), ("record_id", "records")],
+        ..table("debt_payments")
+    },
+    TableSpec {
+        fks: &[("wallet_id", "wallets")],
+        ..table("mandatory_expenses")
+    },
+    TableSpec {
+        fks: &[("asset_id", "assets")],
+        natural_key: &["asset_id", "snapshot_date"],
+        merge_duplicates: true,
+        ..table("asset_snapshots")
+    },
+];
+
+pub fn spec(name: &str) -> Option<&'static TableSpec> {
+    TABLES.iter().find(|spec| spec.name == name)
+}
+
+pub fn order(name: &str) -> usize {
+    TABLES
+        .iter()
+        .position(|spec| spec.name == name)
+        .unwrap_or(TABLES.len())
+}
+
+fn natural_part(column: &str, value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(text)) if column == "name" => text.trim().to_lowercase(),
+        Some(Value::String(text)) => text.clone(),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// Deterministic uuid for rows with a natural key, else `None`.
+/// `fields` holds payload values: foreign keys are already uuids.
+pub fn natural_uuid(spec: &TableSpec, fields: &serde_json::Map<String, Value>) -> Option<String> {
+    if spec.natural_key.is_empty() {
+        return None;
+    }
+    if !spec
+        .natural_filter
+        .iter()
+        .all(|(column, expected)| expected.matches(fields.get(*column)))
+    {
+        return None;
+    }
+    let mut parts = vec![spec.name.to_owned()];
+    parts.extend(
+        spec.natural_key
+            .iter()
+            .map(|column| natural_part(column, fields.get(*column))),
+    );
+    Some(Uuid::new_v5(&NAMESPACE, parts.join("\u{1f}").as_bytes()).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn natural_uuid_is_stable_and_filtered() {
+        let wallets = spec("wallets").unwrap();
+        let system = json!({"system": 1, "name": "Main"});
+        let other = json!({"system": 0, "name": "Main"});
+        let first = natural_uuid(wallets, system.as_object().unwrap()).unwrap();
+        assert_eq!(
+            Some(first),
+            natural_uuid(wallets, json!({"system": 1}).as_object().unwrap())
+        );
+        assert_eq!(natural_uuid(wallets, other.as_object().unwrap()), None);
+
+        let tags = spec("tags").unwrap();
+        assert_eq!(
+            natural_uuid(tags, json!({"name": " Food "}).as_object().unwrap()),
+            natural_uuid(tags, json!({"name": "food"}).as_object().unwrap())
+        );
+    }
+
+    #[test]
+    fn parents_come_before_children() {
+        assert!(order("wallets") < order("transfers"));
+        assert!(order("transfers") < order("records"));
+        assert!(order("records") < order("debt_payments"));
+        assert!(order("debts") < order("records"));
+    }
+}

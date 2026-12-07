@@ -1,0 +1,248 @@
+//! End-to-end tests over real sockets on 127.0.0.1: pairing, signed requests,
+//! encrypted payloads and both-way sync.
+
+use ledgera_engine_storage::{
+    StandaloneRecordCreatePayload, create_standalone_record, initialize_database,
+};
+use ledgera_engine_sync::p2p::discovery::Announcement;
+use ledgera_engine_sync::p2p::http;
+use ledgera_engine_sync::p2p::{P2pConfig, P2pService};
+use rusqlite::Connection;
+use std::time::Duration;
+
+fn ledger(name: &str) -> String {
+    let dir = std::env::temp_dir().join(format!(
+        "ledgera-p2p-net-{name}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("ledger.db").to_string_lossy().into_owned();
+    initialize_database(&path).unwrap();
+    path
+}
+
+fn service(path: &str, name: &str) -> P2pService {
+    P2pService::start(P2pConfig {
+        port: 0,
+        discovery: false,
+        fast_pairing_kdf: true,
+        ..P2pConfig::new(path, name)
+    })
+    .unwrap()
+}
+
+fn add_record(path: &str, category: &str) {
+    create_standalone_record(
+        path,
+        &StandaloneRecordCreatePayload {
+            record_type: "expense".to_owned(),
+            date: "2026-12-01".to_owned(),
+            wallet_id: 1,
+            amount_original: "1234".to_owned(),
+            currency: "KZT".to_owned(),
+            rate_at_operation: "1".to_owned(),
+            amount_base: "1234".to_owned(),
+            category: category.to_owned(),
+            note: String::new(),
+            tags: Vec::new(),
+        },
+    )
+    .unwrap();
+}
+
+fn categories(path: &str) -> Vec<String> {
+    let conn = Connection::open(path).unwrap();
+    let mut stmt = conn
+        .prepare("SELECT category FROM records ORDER BY category")
+        .unwrap();
+    stmt.query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+fn address(service: &P2pService) -> String {
+    format!("127.0.0.1:{}", service.port())
+}
+
+#[test]
+fn pair_and_sync_both_ways() {
+    let (path_a, path_b) = (ledger("a"), ledger("b"));
+    add_record(&path_a, "Groceries");
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    assert_eq!(pairing.code.len(), 10);
+    let joined = b.join(&address(&a), &pairing.code).unwrap();
+    assert_eq!(joined.group_key, pairing.group_key);
+    assert_eq!(joined.peer_device_id, a.device_id());
+    assert!(joined.received > 0);
+    assert_eq!(categories(&path_b), vec!["Groceries"]);
+
+    // B's change reaches A: the notify after B's pull makes A pull in the background.
+    add_record(&path_b, "Taxi");
+    let results = b.sync_all().unwrap();
+    assert!(
+        results.iter().all(|result| result.error.is_none()),
+        "{results:?}"
+    );
+    let mut waited = 0;
+    while categories(&path_a) != vec!["Groceries", "Taxi"] && waited < 100 {
+        std::thread::sleep(Duration::from_millis(100));
+        waited += 1;
+    }
+    assert_eq!(categories(&path_a), vec!["Groceries", "Taxi"]);
+    assert!(a.status().paired && b.status().paired);
+    assert_eq!(a.peers().unwrap().len(), 1);
+}
+
+#[test]
+fn wrong_pairing_code_is_rejected_and_window_closes() {
+    let a = service(&ledger("wrong-a"), "A");
+    let b = service(&ledger("wrong-b"), "B");
+    let pairing = a.open_pairing().unwrap();
+    let wrong = if pairing.code.starts_with('0') {
+        "1"
+    } else {
+        "0"
+    }
+    .repeat(10);
+    for _ in 0..5 {
+        let error = b.join(&address(&a), &wrong).unwrap_err();
+        assert!(
+            error.contains("wrong code") || error.contains("not open"),
+            "{error}"
+        );
+    }
+    // Five attempts used up: even the right code no longer works.
+    let error = b.join(&address(&a), &pairing.code).unwrap_err();
+    assert!(error.contains("not open"), "{error}");
+    assert!(!b.status().paired);
+}
+
+#[test]
+fn unsigned_and_foreign_requests_get_nothing() {
+    let path_a = ledger("unsigned");
+    add_record(&path_a, "Secret");
+    let a = service(&path_a, "A");
+    a.open_pairing().unwrap();
+    let response = http::send(
+        &address(&a),
+        "GET",
+        "/v1/changes?since=0",
+        &[],
+        b"",
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(response.status, 401);
+
+    // A device of another group signs with the wrong key.
+    let stranger = service(&ledger("stranger"), "S");
+    stranger.open_pairing().unwrap();
+    let result = stranger.sync_with(a.device_id(), &address(&a));
+    assert!(result.unwrap_err().contains("401"));
+}
+
+#[test]
+fn payloads_are_encrypted_on_the_wire() {
+    let (path_a, path_b) = (ledger("wire-a"), ledger("wire-b"));
+    add_record(&path_a, "VerySecretCategory");
+    let a = service(&path_a, "A");
+    let b = service(&path_b, "B");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    // Replay of a properly signed request is refused (nonce), and nothing in
+    // a response body is readable without the key.
+    let keys = ledgera_engine_sync::p2p::crypto::GroupKeys::from_group_key(
+        &ledgera_engine_sync::p2p::crypto::b64d(&pairing.group_key).unwrap(),
+    )
+    .unwrap();
+    let ts = ledgera_engine_sync::p2p::transport::now_s();
+    let target = "/v1/changes?since=0&limit=500";
+    let sig = keys.sign_request("GET", target, ts, "nonce-1", b"");
+    let headers = [
+        ("X-Ledgera-Device", "tester".to_owned()),
+        ("X-Ledgera-Ts", ts.to_string()),
+        ("X-Ledgera-Nonce", "nonce-1".to_owned()),
+        ("X-Ledgera-Sig", sig),
+    ];
+    let response = http::send(
+        &address(&a),
+        "GET",
+        target,
+        &headers,
+        b"",
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(response.status, 200);
+    let body = String::from_utf8_lossy(&response.body);
+    assert!(body.contains("\"blob\""));
+    assert!(!body.contains("VerySecretCategory"));
+    assert!(!body.contains("records"));
+    let replay = http::send(
+        &address(&a),
+        "GET",
+        target,
+        &headers,
+        b"",
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(replay.status, 401);
+}
+
+#[test]
+fn announcements_round_trip_and_ignore_other_apps() {
+    let me = Announcement::new("dev", "Laptop", 53319, "abcdefgh", true);
+    let raw = serde_json::to_vec(&me).unwrap();
+    assert_eq!(Announcement::decode(&raw), Some(me));
+    assert_eq!(Announcement::decode(br#"{"app":"other","v":1}"#), None);
+    assert_eq!(Announcement::decode(b"not json"), None);
+}
+
+/// Multicast needs a network interface that loops packets back; machines
+/// without one (some CI sandboxes) skip the check instead of failing.
+#[test]
+fn discovery_finds_a_device_of_the_same_group() {
+    let port = 40000 + (std::process::id() % 20000) as u16;
+    let start = |path: &str, name: &str| {
+        P2pService::start(P2pConfig {
+            port: 0,
+            discovery: true,
+            discovery_port: port,
+            fast_pairing_kdf: true,
+            ..P2pConfig::new(path, name)
+        })
+        .unwrap()
+    };
+    let a = start(&ledger("disc-a"), "A");
+    if !a.status().discovery_active {
+        eprintln!("multicast unavailable: {:?}", a.status().last_error);
+        return;
+    }
+    let pairing = a.open_pairing().unwrap();
+    let b = start(&ledger("disc-b"), "B");
+    let mut seen = Vec::new();
+    for _ in 0..50 {
+        seen = b.nearby();
+        if !seen.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if seen.is_empty() {
+        eprintln!("no multicast loopback on this machine; skipping");
+        return;
+    }
+    assert_eq!(seen[0].device_id, a.device_id());
+    assert!(seen[0].pairing_open && !seen[0].same_group);
+    // Join through the discovered address, as the UI would.
+    b.join(&seen[0].address, &pairing.code).unwrap();
+    assert!(b.nearby().iter().any(|device| device.same_group) || b.status().paired);
+}

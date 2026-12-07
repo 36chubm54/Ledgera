@@ -1,0 +1,1471 @@
+//! Local side of the sync protocol: change journal, serving and applying changes.
+//!
+//! Every device keeps `sync_entities`: one row per entity it knows, with the
+//! HLC of the version it holds, a tombstone flag and `lseq`, a local sequence
+//! number bumped whenever the entity changes on this device, by a local edit
+//! or by a change received from a peer. `lseq` is the cursor peers pull by, so
+//! a change that reached this device from a third device is passed on as well.
+//!
+//! Conflicts are resolved row by row: the version with the greater HLC wins,
+//! deletions included (last writer wins). See `docs/sync-p2p.md` for the
+//! exceptions.
+
+use rusqlite::types::{Value as SqlValue, ValueRef};
+use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+
+use ledgera_engine_storage::sync_metadata::{
+    column_names, derived_columns, ensure_sync_metadata, is_sync_column, sync_metadata_enabled,
+};
+
+use super::P2pResult;
+use super::hlc;
+use super::schema::{self, PAYLOAD_VERSION, TABLES, TableSpec};
+
+const ENGINE_DDL: &str = "
+CREATE TABLE IF NOT EXISTS sync_entities (
+    uuid TEXT PRIMARY KEY,
+    table_name TEXT NOT NULL,
+    hlc TEXT NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    lseq INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_entities_lseq ON sync_entities(lseq);
+
+CREATE TABLE IF NOT EXISTS sync_peers (
+    device_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    cursor INTEGER NOT NULL DEFAULT 0,
+    address TEXT NOT NULL DEFAULT '',
+    last_sync_at TEXT DEFAULT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sync_pending (
+    uuid TEXT PRIMARY KEY,
+    change TEXT NOT NULL,
+    reason TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sync_conflicts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    table_name TEXT NOT NULL,
+    uuid TEXT NOT NULL,
+    lost_hlc TEXT NOT NULL,
+    won_hlc TEXT NOT NULL,
+    lost_payload TEXT NOT NULL,
+    recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS sync_aliases (
+    alias TEXT PRIMARY KEY,
+    uuid TEXT NOT NULL
+);
+";
+
+const NOW_SQL: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+const TRANSFER_MARKER: &str = "[transfer:";
+const TRANSFER_UUID_MARKER: &str = "[transfer-uuid:";
+const CONFLICT_RETENTION: &str = "-30 days";
+
+/// One entity version as it travels between devices (before encryption).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Change {
+    pub table: String,
+    pub uuid: String,
+    pub hlc: String,
+    pub deleted: bool,
+    pub payload: Option<Value>,
+    #[serde(default, skip_serializing)]
+    pub lseq: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApplyReport {
+    pub applied: u32,
+    pub skipped: u32,
+    pub parked: u32,
+    pub merged: u32,
+    pub kept: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Status {
+    Applied,
+    Skipped,
+    Parked,
+    Merged,
+    Kept,
+}
+
+impl ApplyReport {
+    fn add(&mut self, status: Status) {
+        match status {
+            Status::Applied => self.applied += 1,
+            Status::Skipped => self.skipped += 1,
+            Status::Parked => self.parked += 1,
+            Status::Merged => self.merged += 1,
+            Status::Kept => self.kept += 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerRow {
+    pub device_id: String,
+    pub name: String,
+    pub cursor: i64,
+    pub address: String,
+    pub last_sync_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConflictRow {
+    pub table_name: String,
+    pub uuid: String,
+    pub lost_hlc: String,
+    pub won_hlc: String,
+    pub lost_payload: String,
+    pub recorded_at: String,
+}
+
+fn sql_err(error: rusqlite::Error) -> String {
+    error.to_string()
+}
+
+fn to_json(value: ValueRef<'_>) -> Value {
+    match value {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(value) => Value::from(value),
+        ValueRef::Real(value) => serde_json::Number::from_f64(value)
+            .map(Value::Number)
+            .unwrap_or(Value::Null),
+        ValueRef::Text(value) => Value::String(String::from_utf8_lossy(value).into_owned()),
+        ValueRef::Blob(value) => {
+            Value::String(value.iter().map(|byte| format!("{byte:02x}")).collect())
+        }
+    }
+}
+
+fn to_sql(value: &Value) -> SqlValue {
+    match value {
+        Value::Null => SqlValue::Null,
+        Value::Bool(flag) => SqlValue::Integer(i64::from(*flag)),
+        Value::Number(number) => match number.as_i64() {
+            Some(integer) => SqlValue::Integer(integer),
+            None => SqlValue::Real(number.as_f64().unwrap_or(0.0)),
+        },
+        Value::String(text) => SqlValue::Text(text.clone()),
+        other => SqlValue::Text(other.to_string()),
+    }
+}
+
+type Row = Map<String, Value>;
+
+pub struct SyncEngine {
+    conn: Connection,
+    device_id: String,
+    columns: HashMap<&'static str, Vec<String>>,
+    child_columns: HashMap<&'static str, Vec<String>>,
+}
+
+impl SyncEngine {
+    /// Open a ledger for sync, enabling (or refreshing) sync metadata — migration 003.
+    pub fn open(db_path: &str) -> P2pResult<Self> {
+        Self::connect(db_path, true)
+    }
+
+    /// Open a ledger whose sync metadata is already enabled (cheap: no DDL
+    /// on the ledger tables). Used per request by the sync server.
+    pub fn attach(db_path: &str) -> P2pResult<Self> {
+        Self::connect(db_path, false)
+    }
+
+    fn connect(db_path: &str, ensure: bool) -> P2pResult<Self> {
+        let mut conn = Connection::open(db_path).map_err(sql_err)?;
+        conn.busy_timeout(std::time::Duration::from_secs(10))
+            .map_err(sql_err)?;
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .map_err(sql_err)?;
+        if ensure || !sync_metadata_enabled(&conn)? {
+            ensure_sync_metadata(&mut conn)?;
+        }
+        conn.execute_batch(ENGINE_DDL).map_err(sql_err)?;
+        let device_id = hlc::device_id(&conn)?;
+        let mut columns = HashMap::new();
+        let mut child_columns = HashMap::new();
+        for spec in TABLES {
+            let derived = derived_columns(spec.name);
+            let names = column_names(&conn, spec.name)?
+                .into_iter()
+                .filter(|column| {
+                    (column != "id" || spec.key != "id")
+                        && !is_sync_column(column)
+                        && !derived.contains(&column.as_str())
+                })
+                .collect();
+            columns.insert(spec.name, names);
+            for child in spec.children {
+                let names = column_names(&conn, child.table)?
+                    .into_iter()
+                    .filter(|column| column != "id" && column != child.parent_column)
+                    .collect();
+                child_columns.insert(child.table, names);
+            }
+        }
+        Ok(Self {
+            conn,
+            device_id,
+            columns,
+            child_columns,
+        })
+    }
+
+    pub fn device_id(&self) -> &str {
+        &self.device_id
+    }
+
+    pub fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
+    // --- transactions ----------------------------------------------------------
+
+    fn in_tx<T>(&self, f: impl FnOnce(&Self) -> P2pResult<T>) -> P2pResult<T> {
+        self.conn
+            .execute_batch(
+                "BEGIN IMMEDIATE;
+                 INSERT OR REPLACE INTO sync_state (key, value) VALUES ('capture_changes', '0');
+                 PRAGMA defer_foreign_keys = ON;",
+            )
+            .map_err(sql_err)?;
+        match f(self) {
+            Ok(value) => {
+                let committed = self.conn.execute_batch(
+                    "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('capture_changes', '1');
+                     COMMIT;",
+                );
+                if let Err(error) = committed {
+                    let _ = self.conn.execute_batch("ROLLBACK");
+                    return Err(sql_err(error));
+                }
+                Ok(value)
+            }
+            Err(error) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(error)
+            }
+        }
+    }
+
+    // --- journal ---------------------------------------------------------------
+
+    fn state_int(&self, key: &str) -> P2pResult<i64> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = ?1",
+                [key],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(sql_err)?
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0))
+    }
+
+    pub fn last_lseq(&self) -> P2pResult<i64> {
+        self.state_int("lseq")
+    }
+
+    fn touch(&self, table: &str, uuid: &str, stamp: &str, deleted: bool) -> P2pResult<()> {
+        let lseq = self.state_int("lseq")? + 1;
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('lseq', ?1)",
+                [lseq.to_string()],
+            )
+            .map_err(sql_err)?;
+        self.conn
+            .execute(
+                "INSERT INTO sync_entities (uuid, table_name, hlc, deleted, lseq)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(uuid) DO UPDATE SET
+                    table_name = excluded.table_name, hlc = excluded.hlc,
+                    deleted = excluded.deleted, lseq = excluded.lseq",
+                (uuid, table, stamp, i64::from(deleted), lseq),
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+
+    /// Move local edits (`sync_outbox`) into the journal. Returns how many.
+    pub fn ingest(&self) -> P2pResult<usize> {
+        self.in_tx(|this| {
+            this.canonicalize_new_rows()?;
+            let mut count = this.enroll_unknown_rows()?;
+            let pending: Vec<(String, String, String, String)> = {
+                let mut stmt = this
+                    .conn
+                    .prepare(
+                        "SELECT table_name, uuid, op, hlc FROM sync_outbox
+                         WHERE synced_at IS NULL ORDER BY seq",
+                    )
+                    .map_err(sql_err)?;
+                stmt.query_map([], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })
+                .map_err(sql_err)?
+                .collect::<Result<_, _>>()
+                .map_err(sql_err)?
+            };
+            for (table, uuid, op, stamp) in pending {
+                let Some(spec) = schema::spec(&table) else {
+                    continue;
+                };
+                if op == "delete" {
+                    this.touch(spec.name, &uuid, &stamp, true)?;
+                } else {
+                    let current: Option<String> = this
+                        .conn
+                        .query_row(
+                            &format!("SELECT updated_at FROM {} WHERE uuid = ?1", spec.name),
+                            [&uuid],
+                            |row| row.get(0),
+                        )
+                        .optional()
+                        .map_err(sql_err)?;
+                    // Deleted later: the delete entry follows.
+                    let Some(current) = current else { continue };
+                    this.touch(spec.name, &uuid, &current, false)?;
+                }
+                count += 1;
+            }
+            this.conn
+                .execute(
+                    &format!(
+                        "UPDATE sync_outbox SET synced_at = {NOW_SQL} WHERE synced_at IS NULL"
+                    ),
+                    [],
+                )
+                .map_err(sql_err)?;
+            Ok(count)
+        })
+    }
+
+    /// Call once when this device joins devices that already sync.
+    ///
+    /// Rows that exist on every device by construction (the system wallet,
+    /// tags and distribution items by name, auto-payments, monthly snapshots)
+    /// get the lowest possible stamp, so the group's versions win over this
+    /// device's defaults instead of resetting, say, an initial balance.
+    pub fn join_existing_group(&self) -> P2pResult<usize> {
+        let floor = format!("{}-{}", hlc::ZERO_PREFIX, self.device_id);
+        self.in_tx(|this| {
+            this.canonicalize_new_rows()?;
+            let mut count = 0;
+            for spec in TABLES.iter().filter(|spec| !spec.natural_key.is_empty()) {
+                for (uuid, fields) in this.rows_with_fields(spec, None)? {
+                    if schema::natural_uuid(spec, &fields).as_deref() != Some(uuid.as_str()) {
+                        continue;
+                    }
+                    this.conn
+                        .execute(
+                            &format!("UPDATE {} SET updated_at = ?1 WHERE uuid = ?2", spec.name),
+                            (&floor, &uuid),
+                        )
+                        .map_err(sql_err)?;
+                    this.conn
+                        .execute(
+                            "UPDATE sync_outbox SET synced_at = 'join'
+                             WHERE uuid = ?1 AND synced_at IS NULL",
+                            [&uuid],
+                        )
+                        .map_err(sql_err)?;
+                    this.touch(spec.name, &uuid, &floor, false)?;
+                    count += 1;
+                }
+            }
+            Ok(count)
+        })
+    }
+
+    /// `(uuid, payload fields)` of every row, or of rows outside the journal.
+    fn rows_with_fields(
+        &self,
+        spec: &TableSpec,
+        only_unknown: Option<()>,
+    ) -> P2pResult<Vec<(String, Row)>> {
+        let filter = if only_unknown.is_some() {
+            " WHERE uuid NOT IN (SELECT uuid FROM sync_entities)"
+        } else {
+            ""
+        };
+        let rows = self.select_rows(spec, filter, &[])?;
+        rows.into_iter()
+            .map(|row| {
+                let uuid = row
+                    .get("uuid")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                Ok((uuid, self.fields(spec, &row)?))
+            })
+            .collect()
+    }
+
+    /// Give rows with a natural key their deterministic uuid before peers see them.
+    fn canonicalize_new_rows(&self) -> P2pResult<()> {
+        for spec in TABLES.iter().filter(|spec| !spec.natural_key.is_empty()) {
+            for (old, fields) in self.rows_with_fields(spec, Some(()))? {
+                let Some(canonical) = schema::natural_uuid(spec, &fields) else {
+                    continue;
+                };
+                if canonical == old {
+                    continue;
+                }
+                let taken = self
+                    .conn
+                    .query_row(
+                        &format!(
+                            "SELECT 1 FROM {name} WHERE uuid = ?1
+                             UNION SELECT 1 FROM sync_entities WHERE uuid = ?1",
+                            name = spec.name
+                        ),
+                        [&canonical],
+                        |_| Ok(()),
+                    )
+                    .optional()
+                    .map_err(sql_err)?
+                    .is_some();
+                // A local twin already holds it: identical-looking rows stay distinct.
+                if taken {
+                    continue;
+                }
+                self.conn
+                    .execute(
+                        &format!("UPDATE {} SET uuid = ?1 WHERE uuid = ?2", spec.name),
+                        (&canonical, &old),
+                    )
+                    .map_err(sql_err)?;
+                self.conn
+                    .execute(
+                        "UPDATE sync_outbox SET uuid = ?1 WHERE uuid = ?2",
+                        (&canonical, &old),
+                    )
+                    .map_err(sql_err)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Rows that existed before sync was enabled enter the journal once.
+    fn enroll_unknown_rows(&self) -> P2pResult<usize> {
+        let mut count = 0;
+        for spec in TABLES {
+            let rows: Vec<(String, String)> = {
+                let mut stmt = self
+                    .conn
+                    .prepare(&format!(
+                        "SELECT uuid, updated_at FROM {} \
+                         WHERE uuid NOT IN (SELECT uuid FROM sync_entities) \
+                         AND uuid NOT IN (SELECT uuid FROM sync_outbox WHERE synced_at IS NULL)",
+                        spec.name
+                    ))
+                    .map_err(sql_err)?;
+                stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .map_err(sql_err)?
+                    .collect::<Result<_, _>>()
+                    .map_err(sql_err)?
+            };
+            for (uuid, stamp) in rows {
+                self.touch(spec.name, &uuid, &stamp, false)?;
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    // --- reading rows ------------------------------------------------------------
+
+    fn select_rows(&self, spec: &TableSpec, filter: &str, params: &[&str]) -> P2pResult<Vec<Row>> {
+        let mut columns: Vec<String> = self.columns[spec.name].clone();
+        for extra in [spec.key, "uuid", "updated_at", "updated_by"] {
+            if !columns.iter().any(|column| column == extra) {
+                columns.push(extra.to_owned());
+            }
+        }
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT {} FROM {}{filter}",
+                columns.join(", "),
+                spec.name
+            ))
+            .map_err(sql_err)?;
+        let rows = stmt
+            .query_map(params_from_iter(params.iter()), |row| {
+                let mut object = Map::new();
+                for (index, column) in columns.iter().enumerate() {
+                    object.insert(column.clone(), to_json(row.get_ref(index)?));
+                }
+                Ok(object)
+            })
+            .map_err(sql_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sql_err)
+    }
+
+    fn row_by_uuid(&self, spec: &TableSpec, uuid: &str) -> P2pResult<Option<Row>> {
+        Ok(self
+            .select_rows(spec, " WHERE uuid = ?1", &[uuid])?
+            .into_iter()
+            .next())
+    }
+
+    fn uuid_of(&self, table: &str, local_id: &Value) -> P2pResult<Value> {
+        if local_id.is_null() {
+            return Ok(Value::Null);
+        }
+        let uuid: Option<String> = self
+            .conn
+            .query_row(
+                &format!("SELECT uuid FROM {table} WHERE id = ?1"),
+                [to_sql(local_id)],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        Ok(uuid.map(Value::String).unwrap_or(Value::Null))
+    }
+
+    /// Content of a row as it travels: local ids become uuids.
+    fn fields(&self, spec: &TableSpec, row: &Row) -> P2pResult<Row> {
+        let mut fields: Row = self.columns[spec.name]
+            .iter()
+            .map(|column| {
+                (
+                    column.clone(),
+                    row.get(column).cloned().unwrap_or(Value::Null),
+                )
+            })
+            .collect();
+        for (column, target) in spec.fks {
+            let local = fields.get(*column).cloned().unwrap_or(Value::Null);
+            fields.insert((*column).to_owned(), self.uuid_of(target, &local)?);
+        }
+        if spec.name == "records" {
+            self.encode_transfer_marker(&mut fields)?;
+        }
+        Ok(fields)
+    }
+
+    /// Commission records point at their transfer through `note = "[transfer:<id>]"`;
+    /// local ids differ between devices, so the marker travels with the uuid.
+    fn encode_transfer_marker(&self, fields: &mut Row) -> P2pResult<()> {
+        let Some(note) = fields.get("note").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        let Some(id) = note
+            .strip_prefix(TRANSFER_MARKER)
+            .and_then(|rest| rest.strip_suffix(']'))
+            .and_then(|id| id.parse::<i64>().ok())
+        else {
+            return Ok(());
+        };
+        if let Value::String(uuid) = self.uuid_of("transfers", &Value::from(id))? {
+            fields.insert(
+                "note".to_owned(),
+                Value::String(format!("{TRANSFER_UUID_MARKER}{uuid}]")),
+            );
+        }
+        Ok(())
+    }
+
+    fn encode(&self, spec: &TableSpec, row: &Row) -> P2pResult<Value> {
+        let mut children = Map::new();
+        for child in spec.children {
+            let columns = &self.child_columns[child.table];
+            let mut stmt = self
+                .conn
+                .prepare(&format!(
+                    "SELECT {} FROM {} WHERE {} = ?1",
+                    columns.join(", "),
+                    child.table,
+                    child.parent_column
+                ))
+                .map_err(sql_err)?;
+            let key = row.get(child.parent_key).cloned().unwrap_or(Value::Null);
+            let rows = stmt
+                .query_map([to_sql(&key)], |child_row| {
+                    let mut object = Map::new();
+                    for (index, column) in columns.iter().enumerate() {
+                        object.insert(column.clone(), to_json(child_row.get_ref(index)?));
+                    }
+                    Ok(object)
+                })
+                .map_err(sql_err)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(sql_err)?;
+            let mut items = Vec::with_capacity(rows.len());
+            for mut item in rows {
+                for (column, target) in child.fks {
+                    let local = item.get(*column).cloned().unwrap_or(Value::Null);
+                    item.insert((*column).to_owned(), self.uuid_of(target, &local)?);
+                }
+                items.push(Value::Object(item));
+            }
+            items.sort_by_key(|item| item.to_string());
+            children.insert(child.table.to_owned(), Value::Array(items));
+        }
+        Ok(json!({
+            "v": PAYLOAD_VERSION,
+            "by": row.get("updated_by").cloned().unwrap_or(Value::Null),
+            "fields": Value::Object(self.fields(spec, row)?),
+            "children": Value::Object(children),
+        }))
+    }
+
+    // --- serving ---------------------------------------------------------------
+
+    /// Changes after a peer's cursor, oldest first; `true` when more remain.
+    pub fn changes_since(&self, lseq: i64, limit: usize) -> P2pResult<(Vec<Change>, bool)> {
+        let rows: Vec<(String, String, String, bool, i64)> = {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT uuid, table_name, hlc, deleted, lseq FROM sync_entities
+                     WHERE lseq > ?1 ORDER BY lseq LIMIT ?2",
+                )
+                .map_err(sql_err)?;
+            stmt.query_map(
+                (lseq, i64::try_from(limit + 1).unwrap_or(i64::MAX)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get::<_, i64>(3)? != 0,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .map_err(sql_err)?
+            .collect::<Result<_, _>>()
+            .map_err(sql_err)?
+        };
+        let has_more = rows.len() > limit;
+        let mut changes = Vec::new();
+        for (uuid, table, stamp, deleted, row_lseq) in rows.into_iter().take(limit) {
+            let Some(spec) = schema::spec(&table) else {
+                continue;
+            };
+            let mut change = Change {
+                table,
+                uuid,
+                hlc: stamp,
+                deleted,
+                payload: None,
+                lseq: row_lseq,
+            };
+            if !deleted {
+                // Deleted locally and not ingested yet: the tombstone comes later,
+                // but the cursor must still move past this entry.
+                let Some(local) = self.row_by_uuid(spec, &change.uuid)? else {
+                    change.deleted = true;
+                    change.hlc = String::new();
+                    changes.push(change);
+                    continue;
+                };
+                if let Some(Value::String(updated_at)) = local.get("updated_at") {
+                    change.hlc = updated_at.clone();
+                }
+                change.payload = Some(self.encode(spec, &local)?);
+            }
+            changes.push(change);
+        }
+        // Placeholders only advance the cursor; peers never see them.
+        let changes = changes
+            .into_iter()
+            .map(|change| {
+                if change.hlc.is_empty() {
+                    Change {
+                        hlc: format!("{}-skip", hlc::ZERO_PREFIX),
+                        ..change
+                    }
+                } else {
+                    change
+                }
+            })
+            .collect();
+        Ok((changes, has_more))
+    }
+
+    // --- applying ----------------------------------------------------------------
+
+    /// Apply a page of remote changes atomically.
+    ///
+    /// `parked` counts changes that wait for a row they reference; they are
+    /// retried with every later page and counted again once they land.
+    pub fn apply(&self, changes: &[Change]) -> P2pResult<ApplyReport> {
+        for change in changes {
+            let version = change
+                .payload
+                .as_ref()
+                .and_then(|payload| payload.get("v"))
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            if version > PAYLOAD_VERSION {
+                return Err("a peer runs a newer Ledgera: update the app before syncing".to_owned());
+            }
+        }
+        let mut upserts: Vec<&Change> = changes
+            .iter()
+            .filter(|change| !change.deleted && schema::spec(&change.table).is_some())
+            .collect();
+        upserts.sort_by_key(|change| schema::order(&change.table));
+        let mut deletes: Vec<&Change> = changes
+            .iter()
+            .filter(|change| {
+                change.deleted
+                    && schema::spec(&change.table).is_some()
+                    && !change.hlc.ends_with("-skip")
+            })
+            .collect();
+        deletes.sort_by_key(|change| std::cmp::Reverse(schema::order(&change.table)));
+        let now = hlc::wall_ms();
+        self.in_tx(|this| {
+            let mut report = ApplyReport::default();
+            for change in upserts.into_iter().chain(deletes) {
+                hlc::observe(&this.conn, &change.hlc, now)?;
+                let status = this.apply_one(change)?;
+                report.add(status);
+            }
+            this.retry_pending(&mut report)?;
+            this.recompute_derived()?;
+            this.conn
+                .execute(
+                    &format!(
+                        "DELETE FROM sync_conflicts WHERE recorded_at < \
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '{CONFLICT_RETENTION}')"
+                    ),
+                    [],
+                )
+                .map_err(sql_err)?;
+            Ok(report)
+        })
+    }
+
+    fn retry_pending(&self, report: &mut ApplyReport) -> P2pResult<()> {
+        loop {
+            let mut parked: Vec<Change> = {
+                let mut stmt = self
+                    .conn
+                    .prepare("SELECT change FROM sync_pending")
+                    .map_err(sql_err)?;
+                stmt.query_map([], |row| row.get::<_, String>(0))
+                    .map_err(sql_err)?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(sql_err)?
+                    .into_iter()
+                    .filter_map(|text| serde_json::from_str(&text).ok())
+                    .collect()
+            };
+            parked.sort_by_key(|change| schema::order(&change.table));
+            let mut progress = false;
+            for change in &parked {
+                self.conn
+                    .execute("DELETE FROM sync_pending WHERE uuid = ?1", [&change.uuid])
+                    .map_err(sql_err)?;
+                let status = self.apply_one(change)?;
+                if status != Status::Parked {
+                    progress = true;
+                    report.add(status);
+                }
+            }
+            if !progress {
+                return Ok(());
+            }
+        }
+    }
+
+    fn park(&self, change: &Change, reason: &str) -> P2pResult<Status> {
+        let text = serde_json::to_string(change).map_err(|error| error.to_string())?;
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO sync_pending (uuid, change, reason) VALUES (?1, ?2, ?3)",
+                (&change.uuid, text, reason),
+            )
+            .map_err(sql_err)?;
+        Ok(Status::Parked)
+    }
+
+    fn resolve_alias(&self, uuid: &str) -> P2pResult<String> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT uuid FROM sync_aliases WHERE alias = ?1",
+                [uuid],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(sql_err)?
+            .unwrap_or_else(|| uuid.to_owned()))
+    }
+
+    /// Local id of a referenced row: `Ok(None)` for a null reference,
+    /// `Err(waiting)` when the row has not arrived yet.
+    fn local_id(&self, table: &str, uuid: &Value) -> P2pResult<Result<Value, String>> {
+        let Value::String(uuid) = uuid else {
+            return Ok(Ok(Value::Null));
+        };
+        let resolved = self.resolve_alias(uuid)?;
+        let id: Option<i64> = self
+            .conn
+            .query_row(
+                &format!("SELECT id FROM {table} WHERE uuid = ?1"),
+                [&resolved],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        Ok(id
+            .map(Value::from)
+            .ok_or_else(|| format!("waiting for {table} {uuid}")))
+    }
+
+    fn apply_one(&self, change: &Change) -> P2pResult<Status> {
+        let Some(spec) = schema::spec(&change.table) else {
+            return Ok(Status::Skipped);
+        };
+        let uuid = self.resolve_alias(&change.uuid)?;
+        let known: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT hlc FROM sync_entities WHERE uuid = ?1",
+                [&uuid],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        let local = self.row_by_uuid(spec, &uuid)?;
+        let mut local_hlc = local
+            .as_ref()
+            .and_then(|row| row.get("updated_at"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        if let Some(known) = known
+            && local_hlc.as_ref().is_none_or(|current| known > *current)
+        {
+            local_hlc = Some(known);
+        }
+        if local_hlc.is_some_and(|current| current >= change.hlc) {
+            return Ok(Status::Skipped);
+        }
+        if change.deleted {
+            self.apply_delete(spec, &uuid, change, local.is_some())
+        } else {
+            self.apply_upsert(spec, &uuid, change, local)
+        }
+    }
+
+    fn apply_delete(
+        &self,
+        spec: &TableSpec,
+        uuid: &str,
+        change: &Change,
+        exists: bool,
+    ) -> P2pResult<Status> {
+        if exists {
+            // RESTRICT must fire now, not at commit: check this delete eagerly.
+            self.conn
+                .execute_batch("PRAGMA defer_foreign_keys = OFF; SAVEPOINT sync_delete;")
+                .map_err(sql_err)?;
+            let deleted = self.conn.execute(
+                &format!("DELETE FROM {} WHERE uuid = ?1", spec.name),
+                [uuid],
+            );
+            match deleted {
+                Ok(_) => {
+                    self.conn
+                        .execute_batch("RELEASE sync_delete; PRAGMA defer_foreign_keys = ON;")
+                        .map_err(sql_err)?;
+                }
+                Err(rusqlite::Error::SqliteFailure(error, _))
+                    if error.code == rusqlite::ErrorCode::ConstraintViolation =>
+                {
+                    // Still referenced here (a wallet that got records offline):
+                    // keep the row and re-publish it with a newer stamp, so the
+                    // peer restores it too. Money never silently disappears.
+                    self.conn
+                        .execute_batch(
+                            "ROLLBACK TO sync_delete; RELEASE sync_delete;
+                             PRAGMA defer_foreign_keys = ON;",
+                        )
+                        .map_err(sql_err)?;
+                    let stamp = hlc::tick(&self.conn, hlc::wall_ms())?;
+                    self.conn
+                        .execute(
+                            &format!(
+                                "UPDATE {} SET updated_at = ?1, updated_by = ?2 WHERE uuid = ?3",
+                                spec.name
+                            ),
+                            (&stamp, &self.device_id, uuid),
+                        )
+                        .map_err(sql_err)?;
+                    self.touch(spec.name, uuid, &stamp, false)?;
+                    return Ok(Status::Kept);
+                }
+                Err(error) => {
+                    let _ = self
+                        .conn
+                        .execute_batch("ROLLBACK TO sync_delete; RELEASE sync_delete;");
+                    return Err(sql_err(error));
+                }
+            }
+        }
+        self.touch(spec.name, uuid, &change.hlc, true)?;
+        Ok(Status::Applied)
+    }
+
+    /// Payload fields and children with uuids turned into local ids.
+    #[allow(clippy::type_complexity)]
+    fn resolve_fields(
+        &self,
+        spec: &TableSpec,
+        change: &Change,
+    ) -> P2pResult<Result<(Row, Map<String, Value>), String>> {
+        let empty = Map::new();
+        let payload = change.payload.as_ref();
+        let mut fields = payload
+            .and_then(|payload| payload.get("fields"))
+            .and_then(Value::as_object)
+            .unwrap_or(&empty)
+            .clone();
+        for (column, target) in spec.fks {
+            let reference = fields.get(*column).cloned().unwrap_or(Value::Null);
+            match self.local_id(target, &reference)? {
+                Ok(local) => {
+                    fields.insert((*column).to_owned(), local);
+                }
+                Err(waiting) => return Ok(Err(waiting)),
+            }
+        }
+        if spec.name == "records"
+            && let Some(uuid) = fields
+                .get("note")
+                .and_then(Value::as_str)
+                .and_then(|note| note.strip_prefix(TRANSFER_UUID_MARKER))
+                .and_then(|rest| rest.strip_suffix(']'))
+                .map(str::to_owned)
+        {
+            match self.local_id("transfers", &Value::String(uuid))? {
+                Ok(id) => {
+                    fields.insert(
+                        "note".to_owned(),
+                        Value::String(format!("{TRANSFER_MARKER}{id}]")),
+                    );
+                }
+                Err(waiting) => return Ok(Err(waiting)),
+            }
+        }
+        let mut children = Map::new();
+        let payload_children = payload
+            .and_then(|payload| payload.get("children"))
+            .and_then(Value::as_object);
+        for child in spec.children {
+            let mut items = Vec::new();
+            let incoming = payload_children
+                .and_then(|map| map.get(child.table))
+                .and_then(Value::as_array);
+            for item in incoming.into_iter().flatten() {
+                let Some(item) = item.as_object() else {
+                    continue;
+                };
+                let mut item = item.clone();
+                for (column, target) in child.fks {
+                    let reference = item.get(*column).cloned().unwrap_or(Value::Null);
+                    match self.local_id(target, &reference)? {
+                        Ok(local) => {
+                            item.insert((*column).to_owned(), local);
+                        }
+                        Err(waiting) => return Ok(Err(waiting)),
+                    }
+                }
+                items.push(Value::Object(item));
+            }
+            children.insert(child.table.to_owned(), Value::Array(items));
+        }
+        let known = &self.columns[spec.name];
+        fields.retain(|column, _| known.contains(column));
+        Ok(Ok((fields, children)))
+    }
+
+    fn find_duplicate(
+        &self,
+        spec: &TableSpec,
+        change: &Change,
+        fields: &Row,
+    ) -> P2pResult<Option<Row>> {
+        if !spec.merge_duplicates {
+            return Ok(None);
+        }
+        let payload_fields = change
+            .payload
+            .as_ref()
+            .and_then(|payload| payload.get("fields"))
+            .and_then(Value::as_object);
+        if payload_fields.is_none_or(|fields| schema::natural_uuid(spec, fields).is_none()) {
+            return Ok(None);
+        }
+        let mut conditions = Vec::new();
+        let mut params: Vec<SqlValue> = Vec::new();
+        for column in spec.natural_key {
+            let value = fields.get(*column).cloned().unwrap_or(Value::Null);
+            if *column == "name" && value.is_string() {
+                conditions.push(format!(
+                    "lower(trim(name)) = lower(trim(?{}))",
+                    params.len() + 1
+                ));
+            } else {
+                conditions.push(format!("{column} IS ?{}", params.len() + 1));
+            }
+            params.push(to_sql(&value));
+        }
+        params.push(SqlValue::Text(change.uuid.clone()));
+        let mut columns: Vec<String> = self.columns[spec.name].clone();
+        for extra in [spec.key, "uuid", "updated_at", "updated_by"] {
+            if !columns.iter().any(|column| column == extra) {
+                columns.push(extra.to_owned());
+            }
+        }
+        let sql = format!(
+            "SELECT {} FROM {} WHERE {} AND uuid <> ?{}",
+            columns.join(", "),
+            spec.name,
+            conditions.join(" AND "),
+            params.len()
+        );
+        self.conn
+            .query_row(&sql, params_from_iter(params.iter()), |row| {
+                let mut object = Map::new();
+                for (index, column) in columns.iter().enumerate() {
+                    object.insert(column.clone(), to_json(row.get_ref(index)?));
+                }
+                Ok(object)
+            })
+            .optional()
+            .map_err(sql_err)
+    }
+
+    fn apply_upsert(
+        &self,
+        spec: &TableSpec,
+        uuid: &str,
+        change: &Change,
+        local: Option<Row>,
+    ) -> P2pResult<Status> {
+        let (fields, children) = match self.resolve_fields(spec, change)? {
+            Ok(resolved) => resolved,
+            Err(waiting) => return self.park(change, &waiting),
+        };
+        let incoming_by = change
+            .payload
+            .as_ref()
+            .and_then(|payload| payload.get("by"))
+            .and_then(Value::as_str);
+        match &local {
+            None => {
+                if let Some(duplicate) = self.find_duplicate(spec, change, &fields)? {
+                    return self.merge_duplicate(spec, change, &fields, &children, &duplicate);
+                }
+            }
+            Some(local) => {
+                let local_by = local.get("updated_by").and_then(Value::as_str);
+                if local_by == Some(self.device_id.as_str()) && incoming_by != Some(&self.device_id)
+                {
+                    // A peer overwrites an edit made on this device: keep the old
+                    // version for 30 days so it can be looked at or restored.
+                    let lost = self.encode(spec, local)?;
+                    let incoming = change.payload.clone().unwrap_or(Value::Null);
+                    if lost.get("fields") != incoming.get("fields")
+                        || lost.get("children") != incoming.get("children")
+                    {
+                        let lost_hlc = local
+                            .get("updated_at")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        self.conn
+                            .execute(
+                                "INSERT INTO sync_conflicts
+                                    (table_name, uuid, lost_hlc, won_hlc, lost_payload)
+                                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                                (spec.name, uuid, lost_hlc, &change.hlc, lost.to_string()),
+                            )
+                            .map_err(sql_err)?;
+                    }
+                }
+            }
+        }
+        self.conn
+            .execute_batch("SAVEPOINT sync_upsert")
+            .map_err(sql_err)?;
+        let written = self
+            .write_row(spec, uuid, change, &fields, local.is_some())
+            .and_then(|()| self.write_children(spec, uuid, &children));
+        match written {
+            Ok(()) => {
+                self.conn
+                    .execute_batch("RELEASE sync_upsert")
+                    .map_err(sql_err)?;
+            }
+            Err(error) => {
+                self.conn
+                    .execute_batch("ROLLBACK TO sync_upsert; RELEASE sync_upsert;")
+                    .map_err(sql_err)?;
+                return self.park(change, &format!("constraint: {error}"));
+            }
+        }
+        self.touch(spec.name, uuid, &change.hlc, false)?;
+        Ok(Status::Applied)
+    }
+
+    fn author(change: &Change) -> String {
+        change
+            .payload
+            .as_ref()
+            .and_then(|payload| payload.get("by"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                change
+                    .hlc
+                    .splitn(3, '-')
+                    .nth(2)
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+    }
+
+    fn write_row(
+        &self,
+        spec: &TableSpec,
+        uuid: &str,
+        change: &Change,
+        fields: &Row,
+        exists: bool,
+    ) -> P2pResult<()> {
+        let by = Self::author(change);
+        let mut values: Vec<SqlValue> = fields.values().map(to_sql).collect();
+        if exists {
+            let assignments: Vec<String> = fields
+                .keys()
+                .enumerate()
+                .map(|(index, column)| format!("{column} = ?{}", index + 1))
+                .collect();
+            let base = values.len();
+            values.push(SqlValue::Text(change.hlc.clone()));
+            values.push(SqlValue::Text(by));
+            values.push(SqlValue::Text(uuid.to_owned()));
+            let mut sql = format!("UPDATE {} SET ", spec.name);
+            if !assignments.is_empty() {
+                sql.push_str(&assignments.join(", "));
+                sql.push_str(", ");
+            }
+            sql.push_str(&format!(
+                "updated_at = ?{}, updated_by = ?{} WHERE uuid = ?{}",
+                base + 1,
+                base + 2,
+                base + 3
+            ));
+            self.conn
+                .execute(&sql, params_from_iter(values.iter()))
+                .map_err(sql_err)?;
+            return Ok(());
+        }
+        let mut columns: Vec<String> = fields.keys().cloned().collect();
+        if spec.name == "debts" {
+            // Derived columns: seeded here, recomputed after the page.
+            if !columns
+                .iter()
+                .any(|column| column == "remaining_amount_minor")
+            {
+                columns.push("remaining_amount_minor".to_owned());
+                values.push(to_sql(
+                    fields.get("total_amount_minor").unwrap_or(&Value::from(0)),
+                ));
+            }
+            if !columns.iter().any(|column| column == "status") {
+                columns.push("status".to_owned());
+                values.push(SqlValue::Text("open".to_owned()));
+            }
+        }
+        columns.extend(["uuid", "updated_at", "updated_by"].map(str::to_owned));
+        values.push(SqlValue::Text(uuid.to_owned()));
+        values.push(SqlValue::Text(change.hlc.clone()));
+        values.push(SqlValue::Text(by));
+        let marks: Vec<String> = (1..=values.len())
+            .map(|index| format!("?{index}"))
+            .collect();
+        self.conn
+            .execute(
+                &format!(
+                    "INSERT INTO {} ({}) VALUES ({})",
+                    spec.name,
+                    columns.join(", "),
+                    marks.join(", ")
+                ),
+                params_from_iter(values.iter()),
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+
+    fn write_children(
+        &self,
+        spec: &TableSpec,
+        uuid: &str,
+        children: &Map<String, Value>,
+    ) -> P2pResult<()> {
+        if spec.children.is_empty() {
+            return Ok(());
+        }
+        let Some(parent) = self.row_by_uuid(spec, uuid)? else {
+            return Err(format!("{} {uuid} vanished while writing", spec.name));
+        };
+        for child in spec.children {
+            let key = to_sql(parent.get(child.parent_key).unwrap_or(&Value::Null));
+            self.conn
+                .execute(
+                    &format!(
+                        "DELETE FROM {} WHERE {} = ?1",
+                        child.table, child.parent_column
+                    ),
+                    [&key],
+                )
+                .map_err(sql_err)?;
+            let items = children
+                .get(child.table)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let known = &self.child_columns[child.table];
+            for item in items {
+                let Some(item) = item.as_object() else {
+                    continue;
+                };
+                let mut columns = vec![child.parent_column.to_owned()];
+                let mut values = vec![key.clone()];
+                for (column, value) in item {
+                    if known.contains(column) {
+                        columns.push(column.clone());
+                        values.push(to_sql(value));
+                    }
+                }
+                let marks: Vec<String> = (1..=values.len())
+                    .map(|index| format!("?{index}"))
+                    .collect();
+                self.conn
+                    .execute(
+                        &format!(
+                            "INSERT INTO {} ({}) VALUES ({})",
+                            child.table,
+                            columns.join(", "),
+                            marks.join(", ")
+                        ),
+                        params_from_iter(values.iter()),
+                    )
+                    .map_err(sql_err)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Two devices created the same logical row: keep the smaller uuid everywhere.
+    fn merge_duplicate(
+        &self,
+        spec: &TableSpec,
+        change: &Change,
+        fields: &Row,
+        children: &Map<String, Value>,
+        duplicate: &Row,
+    ) -> P2pResult<Status> {
+        let local_uuid = duplicate
+            .get("uuid")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let (winner, loser) = if change.uuid < local_uuid {
+            let winner = change.uuid.clone();
+            self.conn
+                .execute(
+                    &format!("UPDATE {} SET uuid = ?1 WHERE uuid = ?2", spec.name),
+                    (&winner, &local_uuid),
+                )
+                .map_err(sql_err)?;
+            self.write_row(spec, &winner, change, fields, true)?;
+            self.write_children(spec, &winner, children)?;
+            self.touch(spec.name, &winner, &change.hlc, false)?;
+            (winner, local_uuid)
+        } else {
+            (local_uuid, change.uuid.clone())
+        };
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO sync_aliases (alias, uuid) VALUES (?1, ?2)",
+                (&loser, &winner),
+            )
+            .map_err(sql_err)?;
+        // A newer tombstone for the losing uuid makes every peer drop its copy.
+        let stamp = hlc::tick(&self.conn, hlc::wall_ms())?;
+        self.touch(spec.name, &loser, &stamp, true)?;
+        Ok(Status::Merged)
+    }
+
+    /// Derived columns never travel: recompute them from the synced rows.
+    fn recompute_derived(&self) -> P2pResult<()> {
+        let paid = "COALESCE((SELECT SUM(p.principal_paid_minor) FROM debt_payments p \
+                    WHERE p.debt_id = debts.id \
+                      AND p.operation_type NOT IN ('debt_take', 'loan_give')), 0)";
+        let last_payment =
+            "(SELECT MAX(p.payment_date) FROM debt_payments p WHERE p.debt_id = debts.id)";
+        self.conn
+            .execute(
+                &format!(
+                    "UPDATE debts SET
+                        remaining_amount_minor = MAX(0, MIN(total_amount_minor, total_amount_minor - {paid})),
+                        status = CASE WHEN total_amount_minor - {paid} <= 0 THEN 'closed' ELSE 'open' END,
+                        closed_at = CASE WHEN total_amount_minor - {paid} <= 0
+                            THEN COALESCE(closed_at, {last_payment}, created_at) ELSE NULL END"
+                ),
+                [],
+            )
+            .map_err(sql_err)?;
+        self.conn
+            .execute(
+                "UPDATE tags SET
+                    usage_count = COALESCE(
+                        (SELECT COUNT(*) FROM record_tags rt WHERE rt.tag_id = tags.id), 0),
+                    last_used_at = COALESCE(
+                        (SELECT MAX(r.date) FROM record_tags rt
+                         JOIN records r ON r.id = rt.record_id WHERE rt.tag_id = tags.id), '')",
+                [],
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+
+    // --- peers -------------------------------------------------------------------
+
+    pub fn peer_cursor(&self, device_id: &str) -> P2pResult<i64> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT cursor FROM sync_peers WHERE device_id = ?1",
+                [device_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?
+            .unwrap_or(0))
+    }
+
+    pub fn save_peer(
+        &self,
+        device_id: &str,
+        name: Option<&str>,
+        cursor: Option<i64>,
+        address: Option<&str>,
+    ) -> P2pResult<()> {
+        self.conn
+            .execute(
+                "INSERT OR IGNORE INTO sync_peers (device_id) VALUES (?1)",
+                [device_id],
+            )
+            .map_err(sql_err)?;
+        if let Some(name) = name {
+            self.conn
+                .execute(
+                    "UPDATE sync_peers SET name = ?1 WHERE device_id = ?2",
+                    (name, device_id),
+                )
+                .map_err(sql_err)?;
+        }
+        if let Some(address) = address {
+            self.conn
+                .execute(
+                    "UPDATE sync_peers SET address = ?1 WHERE device_id = ?2",
+                    (address, device_id),
+                )
+                .map_err(sql_err)?;
+        }
+        if let Some(cursor) = cursor {
+            self.conn
+                .execute(
+                    &format!(
+                        "UPDATE sync_peers SET cursor = ?1, last_sync_at = {NOW_SQL} WHERE device_id = ?2"
+                    ),
+                    (cursor, device_id),
+                )
+                .map_err(sql_err)?;
+        }
+        Ok(())
+    }
+
+    pub fn forget_peer(&self, device_id: &str) -> P2pResult<()> {
+        self.conn
+            .execute("DELETE FROM sync_peers WHERE device_id = ?1", [device_id])
+            .map(|_| ())
+            .map_err(sql_err)
+    }
+
+    pub fn peers(&self) -> P2pResult<Vec<PeerRow>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT device_id, name, cursor, address, last_sync_at FROM sync_peers ORDER BY name",
+            )
+            .map_err(sql_err)?;
+        stmt.query_map([], |row| {
+            Ok(PeerRow {
+                device_id: row.get(0)?,
+                name: row.get(1)?,
+                cursor: row.get(2)?,
+                address: row.get(3)?,
+                last_sync_at: row.get(4)?,
+            })
+        })
+        .map_err(sql_err)?
+        .collect::<Result<_, _>>()
+        .map_err(sql_err)
+    }
+
+    pub fn conflicts(&self) -> P2pResult<Vec<ConflictRow>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT table_name, uuid, lost_hlc, won_hlc, lost_payload, recorded_at
+                 FROM sync_conflicts ORDER BY id DESC",
+            )
+            .map_err(sql_err)?;
+        stmt.query_map([], |row| {
+            Ok(ConflictRow {
+                table_name: row.get(0)?,
+                uuid: row.get(1)?,
+                lost_hlc: row.get(2)?,
+                won_hlc: row.get(3)?,
+                lost_payload: row.get(4)?,
+                recorded_at: row.get(5)?,
+            })
+        })
+        .map_err(sql_err)?
+        .collect::<Result<_, _>>()
+        .map_err(sql_err)
+    }
+
+    pub fn pending_count(&self) -> P2pResult<i64> {
+        self.conn
+            .query_row("SELECT COUNT(*) FROM sync_pending", [], |row| row.get(0))
+            .map_err(sql_err)
+    }
+}

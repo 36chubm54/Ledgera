@@ -60,6 +60,12 @@ use ledgera_engine_storage::{
 use std::fmt;
 use std::path::Path;
 
+mod sync_ffi;
+pub use sync_ffi::{
+    SyncConflictDto, SyncJoinResultDto, SyncNearbyDeviceDto, SyncPairingDto, SyncPeerDto,
+    SyncPeerResultDto, SyncStartRequest, SyncStatusDto,
+};
+
 uniffi::include_scaffolding!("ledgera_engine");
 
 #[derive(Debug, Clone, Default, PartialEq)]

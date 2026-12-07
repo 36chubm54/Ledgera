@@ -202,7 +202,13 @@ fn validate_distribution_pct(pct: f64, pct_minor: i64) -> StorageResult<()> {
 }
 
 fn open_write_connection(db_path: &str) -> StorageResult<Connection> {
-    Connection::open(db_path).map_err(sqlite_err)
+    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
+    // Write transactions take the write lock up front, so a concurrent writer
+    // (the LAN sync server applying or journaling changes) makes them wait
+    // for the busy timeout instead of failing with "database is locked" when
+    // a read lock cannot be upgraded.
+    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
+    Ok(conn)
 }
 
 fn map_distribution_integrity_error(
@@ -2717,7 +2723,18 @@ pub fn debt_delete_payment(
     debt_from_conn(&conn, payment.debt_id)
 }
 
+/// Local id renumbering is technical: peers address rows by uuid, so the
+/// rewrite runs with sync change capture paused.
 fn normalize_debt_ids_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+) -> StorageResult<std::collections::HashMap<i64, i64>> {
+    let pause = crate::sync_metadata::pause_capture_in_tx(tx)?;
+    let result = normalize_debt_ids_in_tx_unpaused(tx);
+    crate::sync_metadata::resume_capture_in_tx(tx, pause)?;
+    result
+}
+
+fn normalize_debt_ids_in_tx_unpaused(
     tx: &rusqlite::Transaction<'_>,
 ) -> StorageResult<std::collections::HashMap<i64, i64>> {
     let mut stmt = tx
