@@ -291,10 +291,10 @@ fun ConfirmDeleteDialog(
     )
 }
 
-/** Parses `#RRGGBB` (or `RRGGBB`) into a color; returns null for anything else. */
+/** Parses `#RRGGBB` or `#AARRGGBB` (the `#` is optional); returns null for anything else. */
 fun parseHexColor(value: String?): Color? {
     val hex = value?.trim()?.removePrefix("#") ?: return null
-    if (hex.length != 6) return null
-    val rgb = hex.toLongOrNull(16) ?: return null
-    return Color((0xFF000000L or rgb).toInt())
+    if (hex.length != 6 && hex.length != 8) return null
+    val raw = hex.toLongOrNull(16) ?: return null
+    return if (hex.length == 6) Color((0xFF000000L or raw).toInt()) else Color(raw.toInt())
 }

@@ -6,6 +6,12 @@ import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
 import app.ledgera.validation.DateValidation
 
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.EmptyState
+import app.ledgera.ui.PageScaffold
+import app.ledgera.ui.SectionCard
+import app.ledgera.ui.parseHexColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -71,24 +77,17 @@ fun AnalyticsScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
-    Column(
-        modifier.fillMaxSize().verticalScroll(scrollState).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        LText("Analytics", style = MaterialTheme.typography.headlineLarge)
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    PageScaffold(modifier = modifier, error = state.error, scrollState = scrollState) {
+        SectionCard("Period") {
+                Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     LedgerDateField(state.periodStart, { value -> viewModel.updatePeriodStart(value); viewModel.generate() }, "From", Modifier.weight(1f), required = true)
                     LedgerDateField(state.periodEnd, { value -> viewModel.updatePeriodEnd(value); viewModel.generate() }, "To", Modifier.weight(1f), required = true)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     FilterChip(state.breakdownMode == "category", { viewModel.updateBreakdownMode("category"); viewModel.generate() }, label = { LText("Category") })
                     FilterChip(state.breakdownMode == "tag", { viewModel.updateBreakdownMode("tag"); viewModel.generate() }, label = { LText("Tag") })
                 }
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
         }
         state.snapshot?.let { snapshot ->
             SummaryCard(snapshot.summary)
@@ -140,13 +139,7 @@ fun AnalyticsScreen(
                 onRefresh = viewModel::generate,
             )
             if (snapshot.capital.isEmpty() && snapshot.categories.isEmpty() && snapshot.monthly.isEmpty()) {
-                Card(Modifier.fillMaxWidth()) {
-                    LText(
-                        "No analytics data for the selected period",
-                        Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                SectionCard(null) { EmptyState("No analytics data for the selected period") }
             }
         }
     }
@@ -155,10 +148,10 @@ fun AnalyticsScreen(
 @Composable
 private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow>) {
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            LText(title, style = MaterialTheme.typography.titleLarge)
+        Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LText(title, style = MaterialTheme.typography.titleMedium)
             if (rows.isEmpty()) {
-                LText("No breakdown data", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LText("No breakdown data", color = Ledgera.colors.muted)
             } else {
                 rows.chunked(4).forEach { rowGroup ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -168,7 +161,7 @@ private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow
                                 Text(
                                     "${row.amountBase.regionDecimal()} (${row.recordCount})",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = Ledgera.colors.muted,
                                 )
                             }
                         }
@@ -183,8 +176,8 @@ private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow
 @Composable
 private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            LText("Summary", style = MaterialTheme.typography.titleLarge)
+        Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LText("Summary", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     LText("Net worth: ${summary.netWorthBase.regionDecimal()}")
@@ -207,8 +200,8 @@ private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
 
 @Composable
 private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
-    Card(Modifier.fillMaxWidth().height(400.dp)) { Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        LText("Monthly report", style = MaterialTheme.typography.titleLarge)
+    Card(Modifier.fillMaxWidth().height(400.dp)) { Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LText("Monthly report", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             LText("Month", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
             LText("Income", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -222,8 +215,8 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
         ) {
             rows.forEach { row ->
                 val rowColor = when {
-                    row.cashflowBase > 0.0 -> MaterialTheme.colorScheme.primary
-                    row.cashflowBase < 0.0 -> MaterialTheme.colorScheme.error
+                    row.cashflowBase > 0.0 -> Ledgera.colors.income
+                    row.cashflowBase < 0.0 -> Ledgera.colors.expense
                     else -> Color.Transparent
                 }
                 Row(
@@ -246,8 +239,8 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
 
 @Composable
 private fun ChartCard(title: String, content: @Composable () -> Unit) {
-    Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        LText(title, style = MaterialTheme.typography.titleLarge)
+    Card { Column(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LText(title, style = MaterialTheme.typography.titleMedium)
         Box(Modifier.fillMaxWidth().height(340.dp)) { content() }
     } }
 }
@@ -268,7 +261,7 @@ private fun InfographicsSection(
     onRefresh: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        LText("Infographics", style = MaterialTheme.typography.headlineSmall)
+        LText("Infographics", style = MaterialTheme.typography.titleLarge)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth < 760.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -343,10 +336,10 @@ private fun InfographicCard(
 ) {
     Card(modifier) {
         Column(
-            Modifier.padding(16.dp),
+            Modifier.padding(LedgeraSpacing.card),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            LText(title, style = MaterialTheme.typography.titleLarge)
+            LText(title, style = MaterialTheme.typography.titleMedium)
             content()
         }
     }
@@ -356,7 +349,7 @@ private fun InfographicCard(
 private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
     val total = rows.sumOf { it.amountBase }
     if (rows.isEmpty() || total <= 0.0) {
-        LText("No category data", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LText("No category data", color = Ledgera.colors.muted)
         return
     }
     var selected by remember(rows) { mutableStateOf<AnalyticsBreakdownRow?>(null) }
@@ -546,13 +539,6 @@ private fun InteractiveDonutChart(
     }
 }
 
-private fun parseHexColor(value: String): Color? {
-    val normalized = value.trim().removePrefix("#")
-    if (normalized.length != 6 && normalized.length != 8) return null
-    return normalized.toLongOrNull(16)?.let { raw ->
-        if (normalized.length == 6) Color((0xFF000000L or raw).toInt()) else Color(raw.toInt())
-    }
-}
 
 private fun paletteColor(index: Int): Color = Color.hsv(
     hue = (index * 53f) % 360f,
@@ -568,15 +554,15 @@ private fun CashflowChart(
     chartHeight: Dp = 190.dp,
 ) {
     if (rows.isEmpty()) {
-        LText("No cashflow data", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LText("No cashflow data", color = Ledgera.colors.muted)
         return
     }
     val maxValue = rows.maxOf {
         max(kotlin.math.abs(it.second.first), kotlin.math.abs(it.second.second))
     }.coerceAtLeast(1.0)
     val axisColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-    val incomeColor = MaterialTheme.colorScheme.primary
-    val expenseColor = MaterialTheme.colorScheme.error
+    val incomeColor = Ledgera.colors.income
+    val expenseColor = Ledgera.colors.expense
     var selectedIndex by remember(rows) { mutableStateOf<Int?>(null) }
     val incomeHeights = rows.mapIndexed { index, row ->
         animateFloatAsState(
@@ -677,7 +663,7 @@ private fun ChartLabels(
                         Text(
                             label,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Ledgera.colors.muted,
                         )
                     }
                 }
@@ -691,7 +677,7 @@ private fun ChartLabels(
                 Text(
                     label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Ledgera.colors.muted,
                 )
             }
         },
