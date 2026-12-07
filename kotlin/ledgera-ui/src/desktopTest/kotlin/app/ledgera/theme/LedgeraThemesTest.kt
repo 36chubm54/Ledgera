@@ -61,6 +61,9 @@ class LedgeraThemesTest {
                     "income/card" to (palette.ledgera.income to card),
                     "expense/card" to (palette.ledgera.expense to card),
                     "muted/card" to (palette.ledgera.muted to card),
+                    "warning/card" to (palette.ledgera.warning to card),
+                    "onWarning/warningContainer" to
+                        (palette.ledgera.onWarningContainer to palette.ledgera.warningContainer),
                 ).forEach { (pair, colors) ->
                     val ratio = contrast(colors.first, colors.second)
                     if (ratio < 4.5) failures += "${theme.id} $mode $pair = ${"%.2f".format(ratio)}"
@@ -68,6 +71,13 @@ class LedgeraThemesTest {
             }
         }
         assertTrue(failures.isEmpty(), "Contrast below WCAG AA 4.5:1: $failures")
+    }
+
+    @Test
+    fun amberWarningsDifferFromItsAccent() {
+        val amber = LedgeraThemes.Amber
+        assertTrue(amber.light.ledgera.warning != LedgeraThemes.Ledgera.light.ledgera.warning)
+        assertTrue(amber.dark.ledgera.warning != LedgeraThemes.Ledgera.dark.ledgera.warning)
     }
 
     @Test

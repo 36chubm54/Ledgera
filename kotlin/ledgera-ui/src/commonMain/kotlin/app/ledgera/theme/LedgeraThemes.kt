@@ -288,6 +288,10 @@ object LedgeraThemes {
             inverseSurface = 0xFF382E28,
             inverseOnSurface = 0xFFFDEEE3,
             muted = 0xFF6E6157,
+            // Olive-yellow warnings so they do not blend with the orange accent.
+            warning = 0xFF6B6200,
+            warningContainer = 0xFFF0E58A,
+            onWarningContainer = 0xFF1F1C00,
         ),
         dark = darkPalette(
             primary = 0xFFFFB77C,
@@ -318,6 +322,9 @@ object LedgeraThemes {
             outlineVariant = 0xFF52443A,
             inverseOnSurface = 0xFF382E28,
             muted = 0xFFB5A69B,
+            warning = 0xFFD8C95A,
+            warningContainer = 0xFF4D4600,
+            onWarningContainer = 0xFFF0E58A,
         ),
     )
 
