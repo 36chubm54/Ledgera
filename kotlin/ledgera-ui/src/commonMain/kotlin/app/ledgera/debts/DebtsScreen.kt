@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -102,12 +103,13 @@ fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
             Button(onClick = { viewModel.openCreateDialog("debt") }) { LText("Add debt") }
             OutlinedButton(onClick = { viewModel.openCreateDialog("loan") }) { LText("Add loan") }
         }) {
+          Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
             DebtsListCard(
                 debts = state.debts,
                 selectedDebtId = state.selectedDebtId,
                 loading = state.loading,
                 onSelectDebt = viewModel::selectDebt,
-                modifier = Modifier.weight(0.58f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             DebtHistoryCard(
                 selectedDebt = state.debts.firstOrNull { it.id == state.selectedDebtId },
@@ -117,8 +119,9 @@ fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
                 onClose = { viewModel.openDebtAction("close") },
                 onDeleteDebt = viewModel::requestDeleteSelectedDebt,
                 onDeletePayment = viewModel::requestDeletePayment,
-                modifier = Modifier.weight(0.42f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
+          }
         }
 
         state.createDraft?.let { draft ->

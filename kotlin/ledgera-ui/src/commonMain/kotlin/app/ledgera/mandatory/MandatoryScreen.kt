@@ -216,11 +216,7 @@ private fun MandatoryListCard(
             if (loading && templates.isEmpty()) {
                 CircularProgressIndicator()
             } else if (templates.isEmpty()) {
-                EmptyState(
-                    "No mandatory templates found in the selected database.",
-                    actionLabel = "Add mandatory template",
-                    onAction = onCreate,
-                )
+                EmptyState("No mandatory templates found in the selected database.")
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),

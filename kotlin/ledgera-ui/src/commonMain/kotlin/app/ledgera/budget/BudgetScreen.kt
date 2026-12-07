@@ -127,7 +127,7 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
 private fun BudgetList(state: BudgetUiState, viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
     SectionCard("Budgets", modifier) {
         if (state.loading && state.results.isEmpty()) CircularProgressIndicator()
-        else if (state.results.isEmpty()) EmptyState("No budgets found.", actionLabel = "New budget", onAction = viewModel::openCreateDialog)
+        else if (state.results.isEmpty()) EmptyState("No budgets found.")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             items(state.results, key = { it.budget.id }) { result ->
                 BudgetRow(result, state.selectedBudgetId == result.budget.id) { viewModel.selectBudget(result.budget.id) }
@@ -155,10 +155,15 @@ private fun BudgetRow(result: BudgetResultItem, selected: Boolean, onClick: () -
                 LText("${localization.text(result.budget.scopeType)}: ${result.budget.scopeValue}", style = MaterialTheme.typography.titleSmall)
                 Text(result.budget.limitBase.regionNumber(), style = MaterialTheme.typography.titleSmall)
             }
-            LText("${DateValidation.formatForDisplay(result.budget.startDate)} -> ${DateValidation.formatForDisplay(result.budget.endDate)} · ${localization.text(result.status)}")
+            Caption("${DateValidation.formatForDisplay(result.budget.startDate)} -> ${DateValidation.formatForDisplay(result.budget.endDate)}")
             LText("Spent ${result.spentBase} · Remaining ${result.remainingBase}")
-            LinearProgressIndicator({ (result.usagePct / 100.0).coerceIn(0.0, 1.0).toFloat() }, Modifier.fillMaxWidth(), color = tone)
-            LText("${result.usagePct.formatOne()}% used · ${localization.text(visualState)}", color = tone)
+            LinearProgressIndicator(
+                { (result.usagePct / 100.0).coerceIn(0.0, 1.0).toFloat() },
+                Modifier.fillMaxWidth(),
+                color = tone,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            )
+            LText("${result.usagePct.formatOne()}% used · ${localization.text(visualState)}", color = tone, style = MaterialTheme.typography.labelLarge)
             result.forecastStatusKey?.let { key -> Caption(forecastText(key, result)) }
         }
     }

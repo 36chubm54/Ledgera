@@ -85,22 +85,24 @@ fun ReportsScreen(
                         FilterChip(state.walletId == wallet.id, { viewModel.updateWallet(wallet.id) }, label = { Text(wallet.name) })
                     }
                 }
-                AutocompleteTextField(
-                    value = state.category,
-                    onValueChange = viewModel::updateCategory,
-                    label = "Category",
-                    suggestions = state.categories,
-                    modifier = Modifier.fillMaxWidth(),
-                    showSuggestionsOnBlank = false,
-                )
-                AutocompleteTextField(
-                    value = state.tag,
-                    onValueChange = viewModel::updateTag,
-                    label = "Tags",
-                    suggestions = state.tags,
-                    modifier = Modifier.fillMaxWidth(),
-                    showSuggestionsOnBlank = false,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                    AutocompleteTextField(
+                        value = state.category,
+                        onValueChange = viewModel::updateCategory,
+                        label = "Category",
+                        suggestions = state.categories,
+                        modifier = Modifier.weight(1f),
+                        showSuggestionsOnBlank = false,
+                    )
+                    AutocompleteTextField(
+                        value = state.tag,
+                        onValueChange = viewModel::updateTag,
+                        label = "Tags",
+                        suggestions = state.tags,
+                        modifier = Modifier.weight(1f),
+                        showSuggestionsOnBlank = false,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     FilterChip(state.tagMode == "or", { viewModel.updateTagMode("or") }, label = { LText("Tags OR") })
                     FilterChip(state.tagMode == "and", { viewModel.updateTagMode("and") }, label = { LText("Tags AND") })
@@ -405,7 +407,7 @@ private fun ReportTransfersTable(result: app.ledgera.model.ReportResult) {
                                     ReportTableCell(
                                         "${row.sourceAmount.regionDecimal()} ${row.sourceCurrency} -> ${row.targetAmount.regionDecimal()} ${row.targetCurrency}",
                                         widths[3],
-                                        textColor = MaterialTheme.colorScheme.secondary,
+                                        textColor = MaterialTheme.colorScheme.primary,
                                     )
                                     ReportTableCell("${row.toWalletName}", widths[4])
                                     ReportTableCell(row.historicalRate.regionNumber(), widths[5])
@@ -417,7 +419,7 @@ private fun ReportTransfersTable(result: app.ledgera.model.ReportResult) {
                                     ReportTableCell(
                                         "${sourceBase.regionDecimal()} ${result.baseCurrency}",
                                         widths[7],
-                                        textColor = MaterialTheme.colorScheme.secondary,
+                                        textColor = MaterialTheme.colorScheme.primary,
                                     )
                                     ReportTableCell(
                                         if (row.integrityStatus == "ok") "OK" else "Error: ${row.integrityMessage}",

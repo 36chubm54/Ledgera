@@ -9,6 +9,11 @@ import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.PageScaffold
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.text.style.TextOverflow
+import app.ledgera.ui.DestructiveOutlinedButton
+import app.ledgera.localization.LocalAppLocalization
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -118,12 +123,13 @@ fun DistributionScreen(
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val narrow = maxWidth < 860.dp
-        PageScaffold(scrollState = if (narrow) scrollState else null) {
+        PageScaffold(loading = state.loading, scrollState = if (narrow) scrollState else null, toolbar = {
+            TextButton(onClick = viewModel::refresh) { LText("Refresh") }
+        }) {
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(state.startMonth, viewModel::updateStartMonth, label = { LText("From") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
                     OutlinedTextField(state.endMonth, viewModel::updateEndMonth, label = { LText("To") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
-                    Button(onClick = viewModel::refresh) { LText("Refresh") }
                 }
             }
             if (state.loading && state.items.isEmpty() && state.history.isEmpty()) CircularProgressIndicator()
@@ -153,6 +159,7 @@ private sealed class DistributionTreeRow {
     data class Subitem(val itemId: Long, val value: DistributionSubitem) : DistributionTreeRow()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StructurePane(state: DistributionUiState, viewModel: DistributionViewModel, openDialog: (DistributionDialog) -> Unit, modifier: Modifier) {
     Card(modifier) {
@@ -205,7 +212,10 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
                     when (row) {
                         is DistributionTreeRow.Group -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { viewModel.toggleGroup(row.name) }) {
-                                Text(if (row.name in state.collapsedGroups) "▸ ${row.name}" else "▾ ${row.name}")
+                                Text(
+                                    (if (row.name in state.collapsedGroups) "▸ " else "▾ ") +
+                                        LocalAppLocalization.current.text(row.name),
+                                )
                             }
                         }
                         is DistributionTreeRow.Item -> DistributionItemRow(
@@ -225,24 +235,24 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
             }
             val selectedItem = state.items.firstOrNull { it.id == state.selectedItemId }
             val selectedSubitem = selectedItem?.subitems?.firstOrNull { it.id == state.selectedSubitemId }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { openDialog(DistributionDialog.NewItem) }, modifier = Modifier.weight(0.88f)) {
-                    LText("+ Item", maxLines = 1, softWrap = false)
-                }
-                Button(
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            ) {
+                Button(onClick = { openDialog(DistributionDialog.NewItem) }) { LText("+ Item", maxLines = 1) }
+                OutlinedButton(
                     onClick = { state.selectedItemId?.let { openDialog(DistributionDialog.NewSubitem(it)) } },
                     enabled = state.selectedItemId != null,
-                    modifier = Modifier.weight(1.35f),
-                ) { LText("+ Subitem", maxLines = 1, softWrap = false) }
+                ) { LText("+ Subitem", maxLines = 1) }
                 OutlinedButton(
                     onClick = {
                         selectedSubitem?.let { openDialog(DistributionDialog.EditNode(it.id, true, it.name, it.pct.toString())) }
                             ?: selectedItem?.let { openDialog(DistributionDialog.EditNode(it.id, false, it.name, it.pct.toString())) }
                     },
                     enabled = selectedItem != null,
-                    modifier = Modifier.weight(0.88f),
-                ) { LText("Edit", maxLines = 1, softWrap = false) }
-                OutlinedButton(
+                ) { LText("Edit", maxLines = 1) }
+                DestructiveOutlinedButton(
                     onClick = {
                         if (selectedSubitem != null) {
                             viewModel.deleteSubitem(selectedSubitem.id)
@@ -250,10 +260,9 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
                             viewModel.deleteItem(selectedItem.id)
                         }
                     },
+                    label = "Delete",
                     enabled = selectedItem != null,
-                    modifier = Modifier.weight(0.88f),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { LText("Delete", maxLines = 1, softWrap = false) }
+                )
             }
         }
     }
@@ -377,7 +386,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                                 .background(rowColor)
                                 .then(if (month == state.selectedMonth) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, rowShape) else Modifier)
                                 .clickable { viewModel.selectMonth(month) }
-                                .heightIn(min = 56.dp, max = 64.dp)
+                                .heightIn(min = 44.dp)
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -385,8 +394,8 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                             LText(
                                 if (isAuto) "Auto-fixed" else if (frozenRow != null) "Fixed" else "Live",
                                 Modifier.width(200.dp),
-                                maxLines = 2,
-                                lineHeight = 18.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             columns.forEach { column -> Text(frozenValues[column.key]?.value ?: liveValues[column.key] ?: "-", Modifier.width(cellWidth)) }
                         }

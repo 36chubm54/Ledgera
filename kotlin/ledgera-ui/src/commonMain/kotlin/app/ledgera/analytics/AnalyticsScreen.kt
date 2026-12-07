@@ -77,7 +77,9 @@ fun AnalyticsScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
-    PageScaffold(modifier = modifier, error = state.error, scrollState = scrollState) {
+    PageScaffold(modifier = modifier, loading = state.loading, error = state.error, scrollState = scrollState, toolbar = {
+        TextButton(onClick = viewModel::generate, enabled = !state.loading) { LText("Refresh") }
+    }) {
         SectionCard("Period") {
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     LedgerDateField(state.periodStart, { value -> viewModel.updatePeriodStart(value); viewModel.generate() }, "From", Modifier.weight(1f), required = true)
@@ -87,7 +89,6 @@ fun AnalyticsScreen(
                     FilterChip(state.breakdownMode == "category", { viewModel.updateBreakdownMode("category"); viewModel.generate() }, label = { LText("Category") })
                     FilterChip(state.breakdownMode == "tag", { viewModel.updateBreakdownMode("tag"); viewModel.generate() }, label = { LText("Tag") })
                 }
-                if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         state.snapshot?.let { snapshot ->
             SummaryCard(snapshot.summary)

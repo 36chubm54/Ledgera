@@ -381,7 +381,7 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
 @Composable
 private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: DashboardViewModel, onCreate: () -> Unit, modifier: Modifier) {
     SectionCard("Goals", modifier, contentSpacing = LedgeraSpacing.xs) {
-            if (goals.isEmpty()) EmptyState("Goals have not been added", actionLabel = "Create goal", onAction = onCreate)
+            if (goals.isEmpty()) EmptyState("Goals have not been added")
             goals.forEach { goal ->
                 val target = goal.targetAmountMinor.toDouble().coerceAtLeast(1.0)
                 val progress = (goal.currentAmountMinor / target).toFloat().coerceIn(0f, 1f)

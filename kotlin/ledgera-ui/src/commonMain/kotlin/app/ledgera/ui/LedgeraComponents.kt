@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,9 +47,9 @@ import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
 
 /**
- * Standard layout of a section page: page padding, an optional toolbar row with the page's
- * main actions and a loading indicator (shown only together with the toolbar, so the layout
- * does not jump), one status line, then the content.
+ * Standard layout of a section page: page padding, a toolbar row with the page's main actions
+ * and a loading indicator (always reserved, so content starts at the same height on every
+ * page), one status line, then the content.
  *
  * Pass [scrollState] for pages that scroll as a whole; leave it null for pages whose content
  * fills the height with its own lazy lists (use `Modifier.weight(1f)` inside [content]).
@@ -69,13 +70,13 @@ fun PageScaffold(
             .padding(LedgeraSpacing.page),
         verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
     ) {
-        if (toolbar != null) {
-            PageToolbar(loading = loading, content = toolbar)
-        }
+        PageToolbar(loading = loading, content = toolbar ?: {})
         StatusLine(error = error, notice = notice)
         content()
     }
 }
+
+private val ToolbarHeight = 40.dp
 
 /** Row of page-level actions; the loading indicator always sits at the trailing edge. */
 @Composable
@@ -85,7 +86,7 @@ fun PageToolbar(
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().heightIn(min = ToolbarHeight),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
     ) {

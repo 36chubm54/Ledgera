@@ -202,12 +202,14 @@ fun OperationsScreen(
             )
         }
     }) {
-        OperationFilters(
-            filter = state.filter,
-            wallets = state.wallets,
-            categories = state.categories,
-            onFilterChanged = { filter -> viewModel.refresh(filter) },
-        )
+        SectionCard(null) {
+            OperationFilters(
+                filter = state.filter,
+                wallets = state.wallets,
+                categories = state.categories,
+                onFilterChanged = { filter -> viewModel.refresh(filter) },
+            )
+        }
 
         Row(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -215,7 +217,7 @@ fun OperationsScreen(
         ) {
             WalletBalancesCard(
                 wallets = state.wallets,
-                modifier = Modifier.widthIn(min = 300.dp, max = 380.dp).fillMaxHeight(),
+                modifier = Modifier.widthIn(min = 300.dp, max = 380.dp),
             )
 
             Column(
