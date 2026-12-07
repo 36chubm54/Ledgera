@@ -6,6 +6,12 @@ import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraDialogWidth
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.ConfirmDeleteDialog
+import app.ledgera.ui.FormErrors
+import app.ledgera.ui.PageScaffold
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -169,11 +175,7 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(scrollState).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        LText("Settings", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+    PageScaffold(modifier = modifier, scrollState = scrollState) {
 
         LocalizationSection(
             language = localization.language,
@@ -396,7 +398,7 @@ fun SettingsScreen(
                 ) {
                     LText("Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.")
                     LText("Rows: ${preview.importedRows} · Assets: ${preview.assetRows} · Snapshots: ${preview.assetSnapshotRows} · Goals: ${preview.goalRows} · Distribution: ${preview.distributionRows} · Rates: ${preview.currencyRateRows}")
-                    state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                    state.FormErrors(error)
                 }
             },
             confirmButton = {
@@ -429,19 +431,16 @@ private fun LocalizationSection(
         }
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
+    Card(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(LedgeraSpacing.card),
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
         ) {
             LText("Language and region", style = MaterialTheme.typography.titleMedium)
             LText(
                 "Choose interface language and number/date formats separately.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Ledgera.colors.muted,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
@@ -526,19 +525,16 @@ private fun AppearanceSection(
     onThemeModeChange: (ThemeMode) -> Unit,
 ) {
     val localization = LocalAppLocalization.current
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
+    Card(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(LedgeraSpacing.card),
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
         ) {
             LText("Appearance", style = MaterialTheme.typography.titleMedium)
             LText(
                 "Choose how Ledgera should display its colors.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Ledgera.colors.muted,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { option ->
@@ -556,7 +552,7 @@ private fun AppearanceSection(
 @Composable
 private fun BackupSection(loading: Boolean, onRestore: () -> Unit, onExport: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Full backup", style = MaterialTheme.typography.titleMedium)
             LText("Export or restore the complete JSON database snapshot, including budgets.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -586,7 +582,7 @@ private fun CurrencySection(
     val localization = LocalAppLocalization.current
     var requestedBase by remember(baseCurrency) { mutableStateOf(baseCurrency) }
     Card(Modifier.fillMaxWidth().height(360.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Currencies", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(requestedBase, { requestedBase = it.uppercase().take(3) }, label = { LText("Base currency") }, modifier = Modifier.weight(1f).shortcutTextInput(), singleLine = true)
@@ -671,7 +667,7 @@ private fun OnlineProvidersSection(
 ) {
     val localization = LocalAppLocalization.current
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 LText("Online providers", style = MaterialTheme.typography.titleMedium)
                 Button(onClick = onAdd, enabled = !loading) { LText("Add custom") }
@@ -787,7 +783,7 @@ private fun ExchangeRateCredentialDialog(
                     modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
                 )
                 LText("The key is stored in Windows Credential Manager and is not included in backups.", style = MaterialTheme.typography.bodySmall)
-                error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                FormErrors(error)
             }
         },
         confirmButton = {
@@ -906,7 +902,7 @@ private fun CustomProviderDialog(
                     OutlinedTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Provider base currency") }, supportingText = { LText("Example: USD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 LText("Base currency: $baseCurrency. Provider stays inactive until Test succeeds.", style = MaterialTheme.typography.bodySmall)
-                error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                FormErrors(error)
             }
         },
         confirmButton = {
@@ -1037,7 +1033,7 @@ private fun CurrencyRateHistoryDialog(
                         }
                     }
                 }
-                error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                FormErrors(error)
             }
         },
         confirmButton = { TextButton(onClick = onClose) { LText("Close") } },
@@ -1104,7 +1100,7 @@ private fun CurrencyRateDialog(
                     LText("A rate for this date already exists. Saving will replace it.", color = MaterialTheme.colorScheme.error)
                 }
                 listOfNotNull(currencyError, rateError, dateError, sourceError).firstOrNull()?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
-                error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                FormErrors(error)
             }
         },
         confirmButton = {
@@ -1126,7 +1122,7 @@ private fun WalletsSection(
     onEditWallet: (WalletSettingsItem) -> Unit,
 ) {
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 LText("Wallets", style = MaterialTheme.typography.titleMedium)
                 Button(onClick = onAddWallet) { LText("Add wallet") }
@@ -1176,7 +1172,7 @@ private fun WalletRow(
                     localization.text(if (wallet.active) "Active" else "Inactive"),
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Ledgera.colors.muted,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { onEditWallet(wallet) }) {
@@ -1201,7 +1197,7 @@ private fun AuditSection(
     onViewReport: () -> Unit,
 ) {
     Card(Modifier.fillMaxWidth().heightIn(min = 144.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1218,11 +1214,11 @@ private fun AuditSection(
             summary?.let {
                 LText(
                     "Errors ${it.errors} · Warnings ${it.warnings} · Passed ${it.ok} · Total ${it.total}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Ledgera.colors.muted,
                 )
             } ?: LText(
                 "Run a read-only Rust AuditEngine v2 report for the selected database.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Ledgera.colors.muted,
             )
             if (hasFindings) {
                 TextButton(onClick = onViewReport) {
@@ -1275,7 +1271,7 @@ private fun AuditFindingGroup(title: String, findings: List<AuditFinding>) {
                     Text(
                         finding.entity,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Ledgera.colors.muted,
                     )
                 }
             }
@@ -1306,27 +1302,16 @@ private fun DeleteWalletConfirmDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { LText("Delete wallet") },
-        text = {
-            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(wallet.name, fontWeight = FontWeight.SemiBold)
-                LText(
-                    "Delete wallet? Empty wallets without history are removed permanently. Wallets with zero balance and history are deactivated."
-                )
-                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            Button(onClick = onConfirm, enabled = !submitting) {
-                LText(if (submitting) "Deleting..." else "Delete")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) { LText("Cancel") }
-        },
-    )
+    ConfirmDeleteDialog(
+        title = "Delete wallet",
+        message = "Delete wallet? Empty wallets without history are removed permanently. Wallets with zero balance and history are deactivated.",
+        onConfirm = onConfirm,
+        onDismiss = onCancel,
+        submitting = submitting,
+        error = engineError,
+    ) {
+        Text(wallet.name, style = MaterialTheme.typography.titleSmall)
+    }
 }
 
 @Composable
@@ -1480,8 +1465,8 @@ private fun WalletProfileDialog(
                     onIconSelected = { iconKey = it },
                     showPreview = false,
                 )
-                nameError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
-                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                FormErrors(nameError)
+                FormErrors(engineError)
             }
         },
         confirmButton = {
@@ -1554,7 +1539,7 @@ private fun WalletAppearanceControls(
     }
 }
 
-private val DialogContentWidth = 360.dp
+private val DialogContentWidth = LedgeraDialogWidth.form
 
 private fun currentSettingsDate(): String = currentLedgerDate().let {
     "%04d-%02d-%02d".format(it.year, it.month, it.day)
