@@ -29,6 +29,7 @@ All time	Барлық уақыт
 All wallets	Барлық әмиян
 Allow negative	Теріс қалдыққа рұқсат
 Allow negative balance	Теріс қалдыққа рұқсат беру
+Amber	Кәріптас
 Amount	Сома
 Amount currency	Сома валютасы
 Amount currency must match the source or target wallet	Сома валютасы аударым әмияндарының бірінің валютасымен сәйкес болуы керек
@@ -107,6 +108,7 @@ Loan payment	Заём бойынша төлем
 Scroll sideways to see more columns	Басқа бағандарды көру үшін көлденеңінен айналдырыңыз
 closed {date}	жабылған күні {date}
 Color	Түс
+Color theme	Түс тақырыбы
 Commission	Комиссия
 Commission currency	Комиссия валютасы
 Commission currency must match the source wallet	Комиссия валютасы бастапқы әмиян валютасымен сәйкес болуы керек
@@ -171,7 +173,6 @@ Cycle theme mode	Тақырыпты ауыстыру
 daily	Күн сайын
 Daily cashflow	Күндік ақша ағыны
 Dark	Қараңғы
-Dark (OLED)	Қараңғы (OLED)
 Dashboard	Бақылау тақтасы
 Dashboard is unavailable	Дашборд қолжетімсіз
 Dashboard loading failed	Бақылау тақтасын жүктеу сәтсіз аяқталды
@@ -329,6 +330,7 @@ Generate report	Есеп жасау
 Global	Жалпы
 Goals	Мақсаттар
 Goals have not been added	Мақсаттар әлі қосылмаған
+Graphite	Графит
 Group	Топ
 Group by category	Санат бойынша топтау
 Grouped category breakdown	Санат топтары бойынша бөлу
@@ -363,6 +365,7 @@ Keyboard shortcut recovered: {message}	Пернелер тіркесімі қа�
 Keyboard shortcuts	Пернетақта тіркесімдері
 Language and region	Тіл және аймақ
 Latest snapshot: {date}	Соңғы күй: {date}
+Lavender	Лаванда
 Ledgera	Ledgera
 Light	Жарық
 Limit	Шек
@@ -393,6 +396,7 @@ Manual template	Қолмен басқарылатын үлгі
 Manual-only	Тек қолмен
 Minute cost: {amount}	Минуттық шығын: {amount}
 Missing	Берілмеген
+Mode	Режим
 Month	Ай
 Month {month} is auto-fixed and cannot be unfixed	{month} айы автоматты түрде бекітілген, бекітуді алып тастауға болмайды
 Monthly	Айлар бойынша
@@ -440,6 +444,7 @@ No wallets found in the selected database.	Таңдалған дерекқорд
 none, api_key_header, api_key_query, or bearer	none, api_key_header, api_key_query немесе bearer
 Note	Ескертпе
 Note is required	Ескертпені енгізіңіз
+Ocean	Мұхит
 OK	Жарайды
 On track	Жоспар бойынша
 Online providers	Онлайн провайдерлер
@@ -479,6 +484,7 @@ Provider saved; test connection to activate it	Провайдер сақталд
 Provider slug	Провайдердің қысқа атауы
 Provider test failed	Провайдерді тексеру сәтсіз аяқталды
 Provider test succeeded	Провайдерді тексеру сәтті аяқталды
+Pure black background	Таза қара фон
 Rate	Бағам
 Rate history	Бағамдар тарихы
 Rate must be a positive number	Бағам оң сан болуы керек
@@ -627,6 +633,7 @@ Transfer-linked	Аударымға байланысты
 Transfer-linked rows are read-only in this beta.1 slice	Бұл beta.1 нұсқасында аударым жолдары тек оқуға арналған
 Transfers	Аударымдар
 Transfers: {count}	Аударымдар: {count}
+Turns off unlit pixels on OLED screens. Works in dark mode.	OLED экрандарда жарықсыз пиксельдерді өшіреді. Қараңғы режимде жұмыс істейді.
 Type	Түрі
 Unable to calculate transfer	Аударымды есептеу мүмкін болмады
 Unable to complete the request	Сұрауды орындау мүмкін болмады.

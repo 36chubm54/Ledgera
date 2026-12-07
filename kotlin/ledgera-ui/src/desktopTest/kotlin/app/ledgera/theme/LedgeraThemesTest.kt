@@ -1,0 +1,90 @@
+package app.ledgera.theme
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class LedgeraThemesTest {
+    @Test
+    fun registryHasStableUniqueIdsAndDefaultFirst() {
+        val ids = LedgeraThemes.all.map { it.id }
+        assertEquals(listOf("ledgera", "ocean", "graphite", "lavender", "amber"), ids)
+        assertEquals(ids.size, ids.toSet().size)
+        assertSame(LedgeraThemes.Ledgera, LedgeraThemes.default)
+    }
+
+    @Test
+    fun lookupIsTolerantAndFallsBackToDefault() {
+        assertSame(LedgeraThemes.Ocean, LedgeraThemes.byId(" OCEAN "))
+        assertSame(LedgeraThemes.default, LedgeraThemes.byId("unknown"))
+        assertSame(LedgeraThemes.default, LedgeraThemes.byId(null))
+    }
+
+    @Test
+    fun paletteFollowsModeAndTrueBlackOnlyTouchesDark() {
+        val theme = LedgeraThemes.Lavender
+        assertSame(theme.light, theme.palette(dark = false, trueBlack = true))
+        assertSame(theme.dark, theme.palette(dark = true, trueBlack = false))
+        val black = theme.palette(dark = true, trueBlack = true).material
+        assertEquals(Color.Black, black.background)
+        assertEquals(Color.Black, black.surface)
+        assertEquals(theme.dark.material.primary, black.primary)
+    }
+
+    @Test
+    fun trueBlackIsOnlyAvailableOutsideLightMode() {
+        assertTrue(AppearanceSettings(mode = ThemeMode.DARK).trueBlackAvailable)
+        assertTrue(AppearanceSettings(mode = ThemeMode.SYSTEM).trueBlackAvailable)
+        assertEquals(false, AppearanceSettings(mode = ThemeMode.LIGHT).trueBlackAvailable)
+    }
+
+    @Test
+    fun everyPaletteMeetsWcagAaForKeyPairs() {
+        val failures = mutableListOf<String>()
+        LedgeraThemes.all.forEach { theme ->
+            listOf(
+                "light" to theme.light,
+                "dark" to theme.dark,
+                "dark+black" to theme.dark.withTrueBlack(),
+            ).forEach { (mode, palette) ->
+                val scheme = palette.material
+                val card = scheme.surfaceContainerHighest
+                mapOf(
+                    "onPrimary/primary" to (scheme.onPrimary to scheme.primary),
+                    "onSurface/surface" to (scheme.onSurface to scheme.surface),
+                    "onSurface/card" to (scheme.onSurface to card),
+                    "income/card" to (palette.ledgera.income to card),
+                    "expense/card" to (palette.ledgera.expense to card),
+                    "muted/card" to (palette.ledgera.muted to card),
+                ).forEach { (pair, colors) ->
+                    val ratio = contrast(colors.first, colors.second)
+                    if (ratio < 4.5) failures += "${theme.id} $mode $pair = ${"%.2f".format(ratio)}"
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), "Contrast below WCAG AA 4.5:1: $failures")
+    }
+
+    @Test
+    fun incomeIsGreenAndExpenseIsRedInEveryPalette() {
+        LedgeraThemes.all.forEach { theme ->
+            listOf(theme.light, theme.dark).forEach { palette ->
+                val income = palette.ledgera.income
+                val expense = palette.ledgera.expense
+                assertTrue(income.green > income.red && income.green > income.blue, "${theme.id} income is not green")
+                assertTrue(expense.red > expense.green && expense.red > expense.blue, "${theme.id} expense is not red")
+            }
+        }
+    }
+
+    private fun contrast(a: Color, b: Color): Double {
+        val la = a.luminance().toDouble()
+        val lb = b.luminance().toDouble()
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+}

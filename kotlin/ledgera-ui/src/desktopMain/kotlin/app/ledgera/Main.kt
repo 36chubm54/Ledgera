@@ -107,7 +107,7 @@ private fun runApplication(args: Array<String>) = application {
         onPreviewKeyEvent = shortcutRuntime::previewKeyEvent,
     ) {
         RefreshDpiAfterStartup(window)
-        var themeMode by remember { mutableStateOf(DesktopThemePreferences.load()) }
+        var appearance by remember { mutableStateOf(DesktopThemePreferences.load()) }
         var distributionReserveDays by remember {
             mutableStateOf(DesktopDistributionPreferences.loadAutoFreezeGraceDays())
         }
@@ -138,7 +138,7 @@ private fun runApplication(args: Array<String>) = application {
             region = localizationPreferences.region,
             catalogs = catalogs,
         )
-        LedgeraTheme(mode = themeMode) {
+        LedgeraTheme(appearance = appearance) {
             CompositionLocalProvider(LocalAppLocalization provides appLocalization) {
                 Surface {
                 if (dbPath.isNullOrBlank()) {
@@ -226,7 +226,7 @@ private fun runApplication(args: Array<String>) = application {
                             analyticsViewModel = analyticsViewModel,
                             distributionViewModel = distributionViewModel,
                             dashboardViewModel = dashboardViewModel,
-                            themeMode = themeMode,
+                            appearance = appearance,
                             regionOptions = remember(localizationPreferences.language, localizationPreferences.region) {
                                 DesktopLocalizationPreferences.regionOptions(
                                     localizationPreferences.language,
@@ -254,9 +254,9 @@ private fun runApplication(args: Array<String>) = application {
                                     analyticsViewModel.onRegionChanged(previousRegion)
                                 }
                             },
-                            onThemeModeChange = { mode ->
-                                themeMode = mode
-                                DesktopThemePreferences.save(mode)
+                            onAppearanceChange = { updated ->
+                                appearance = updated
+                                DesktopThemePreferences.save(updated)
                             },
                             distributionReserveDays = distributionReserveDays,
                             onDistributionReserveDaysChange = { days ->

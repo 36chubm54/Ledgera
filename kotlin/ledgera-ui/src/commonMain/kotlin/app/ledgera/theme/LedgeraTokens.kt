@@ -91,27 +91,7 @@ data class LedgeraColors(
     val muted: Color,
 )
 
-internal val LightLedgeraColors = LedgeraColors(
-    income = Color(0xFF2E7D4F),
-    expense = Color(0xFFB3261E),
-    warning = Color(0xFF9C6A2F),
-    warningContainer = Color(0xFFFFDDB5),
-    onWarningContainer = Color(0xFF321A00),
-    success = Color(0xFF2E7D4F),
-    muted = Color(0xFF6A675F),
-)
-
-internal val DarkLedgeraColors = LedgeraColors(
-    income = Color(0xFF8FD6A8),
-    expense = Color(0xFFFFB4AB),
-    warning = Color(0xFFE8B776),
-    warningContainer = Color(0xFF704A15),
-    onWarningContainer = Color(0xFFFFDDB5),
-    success = Color(0xFF8FD6A8),
-    muted = Color(0xFFA9B0AA),
-)
-
-internal val LocalLedgeraColors = staticCompositionLocalOf { LightLedgeraColors }
+internal val LocalLedgeraColors = staticCompositionLocalOf { LedgeraThemes.default.light.ledgera }
 
 /** Access point for Ledgera-specific theme values, next to [MaterialTheme]. */
 object Ledgera {

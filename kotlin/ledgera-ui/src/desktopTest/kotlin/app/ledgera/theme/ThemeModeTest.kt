@@ -18,24 +18,52 @@ class ThemeModeTest {
         assertEquals(false, ThemeMode.SYSTEM.resolveDark(systemIsDark = false))
         assertEquals(false, ThemeMode.LIGHT.resolveDark(systemIsDark = true))
         assertEquals(true, ThemeMode.DARK.resolveDark(systemIsDark = false))
-        assertEquals(true, ThemeMode.OLED.resolveDark(systemIsDark = false))
     }
 
     @Test
-    fun oledModeRoundTripsThroughPersistedValue() {
-        assertEquals(ThemeMode.OLED, ThemeMode.fromPersisted(ThemeMode.OLED.persistedValue))
-        assertEquals(ThemeMode.OLED, ThemeMode.fromPersisted("oled"))
+    fun preferenceRoundTripKeepsAppearance() {
+        withNode { node ->
+            val dark = AppearanceSettings(themeId = "ocean", mode = ThemeMode.DARK, trueBlack = true)
+            DesktopThemePreferences.save(dark, node)
+            assertEquals(dark, DesktopThemePreferences.load(node))
+
+            val light = AppearanceSettings(themeId = "amber", mode = ThemeMode.LIGHT, trueBlack = false)
+            DesktopThemePreferences.save(light, node)
+            assertEquals(light, DesktopThemePreferences.load(node))
+        }
     }
 
     @Test
-    fun preferenceRoundTripKeepsSelectedMode() {
+    fun emptyPreferencesGiveDefaults() {
+        withNode { node ->
+            assertEquals(AppearanceSettings(), DesktopThemePreferences.load(node))
+            assertEquals(LedgeraThemes.default.id, DesktopThemePreferences.load(node).themeId)
+        }
+    }
+
+    @Test
+    fun legacyOledModeMigratesToDarkWithTrueBlack() {
+        withNode { node ->
+            node.put("theme_mode", "oled")
+            val loaded = DesktopThemePreferences.load(node)
+            assertEquals(AppearanceSettings(themeId = "ledgera", mode = ThemeMode.DARK, trueBlack = true), loaded)
+            assertEquals("dark", node.get("theme_mode", null))
+            assertEquals(true, node.getBoolean("true_black", false))
+        }
+    }
+
+    @Test
+    fun unknownThemeIdFallsBackToDefaultTheme() {
+        withNode { node ->
+            node.put("theme_id", "removed-theme")
+            assertEquals(LedgeraThemes.default.id, DesktopThemePreferences.load(node).themeId)
+        }
+    }
+
+    private fun withNode(block: (Preferences) -> Unit) {
         val node = Preferences.userRoot().node("ledgera-theme-test-${UUID.randomUUID()}")
         try {
-            DesktopThemePreferences.save(ThemeMode.DARK, node)
-            assertEquals(ThemeMode.DARK, DesktopThemePreferences.load(node))
-
-            DesktopThemePreferences.save(ThemeMode.LIGHT, node)
-            assertEquals(ThemeMode.LIGHT, DesktopThemePreferences.load(node))
+            block(node)
         } finally {
             node.removeNode()
         }
