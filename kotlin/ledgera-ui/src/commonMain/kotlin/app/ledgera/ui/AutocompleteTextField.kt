@@ -153,6 +153,8 @@ fun TagAutocompleteField(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var selectedIndex by remember { mutableStateOf(-1) }
+    var fieldValue by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val shownValue = if (fieldValue.text == value) fieldValue else TextFieldValue(value, TextRange(value.length))
     val token = currentTagToken(value)
     val filteredSuggestions = remember(token, suggestions) {
         autocompleteSuggestions(token, suggestions, maxSuggestions, showSuggestionsOnBlank = true)
