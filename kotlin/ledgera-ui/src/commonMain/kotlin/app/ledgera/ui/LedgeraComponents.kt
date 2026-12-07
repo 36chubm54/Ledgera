@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -106,7 +108,18 @@ fun PageToolbar(
 @Composable
 fun StatusLine(error: String?, notice: String? = null, modifier: Modifier = Modifier) {
     when {
-        error != null -> LErrorText(error, modifier, color = MaterialTheme.colorScheme.error)
+        error != null -> Surface(
+            modifier = modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            shape = MaterialTheme.shapes.medium,
+        ) {
+            LErrorText(
+                error,
+                Modifier.padding(horizontal = LedgeraSpacing.lg, vertical = LedgeraSpacing.md),
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+        }
         notice != null -> LText(notice, modifier, color = Ledgera.colors.success)
     }
 }
@@ -120,7 +133,7 @@ fun SectionCard(
     contentSpacing: Dp = LedgeraSpacing.field,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(modifier.fillMaxWidth()) {
+    Card(modifier.fillMaxWidth(), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(
             Modifier.padding(LedgeraSpacing.card),
             verticalArrangement = Arrangement.spacedBy(contentSpacing),

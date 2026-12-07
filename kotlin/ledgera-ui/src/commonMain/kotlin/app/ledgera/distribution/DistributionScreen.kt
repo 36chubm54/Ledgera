@@ -139,8 +139,8 @@ fun DistributionScreen(
                     ResultsPane(state, viewModel, Modifier.fillMaxWidth().height(650.dp))
                 }
             } else Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
-                StructurePane(state, viewModel, { dialog = it }, Modifier.weight(0.4f).fillMaxHeight())
-                ResultsPane(state, viewModel, Modifier.weight(0.6f).fillMaxHeight())
+                StructurePane(state, viewModel, { dialog = it }, Modifier.weight(0.45f).fillMaxHeight())
+                ResultsPane(state, viewModel, Modifier.weight(0.55f).fillMaxHeight())
             }
         }
     }
@@ -197,8 +197,7 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .weight(1f, fill = false),
+                    .weight(1f),
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -393,7 +392,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                             Text(DateValidation.formatYearMonthForDisplay(month), Modifier.width(90.dp))
                             LText(
                                 if (isAuto) "Auto-fixed" else if (frozenRow != null) "Fixed" else "Live",
-                                Modifier.width(200.dp),
+                                Modifier.width(200.dp).padding(end = LedgeraSpacing.md),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.Color
 private val LightColors = lightColorScheme(
     primary = Color(0xFF285C52),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFB5E9DC),
+    primaryContainer = Color(0xFFD3ECE5),
     onPrimaryContainer = Color(0xFF002019),
     secondary = Color(0xFF4F6360),
     onSecondary = Color.White,
@@ -34,7 +34,7 @@ private val LightColors = lightColorScheme(
     surfaceContainerLow = Color(0xFFFBF7F0),
     surfaceContainer = Color(0xFFFFFBF4),
     surfaceContainerHigh = Color(0xFFFFFCF7),
-    surfaceContainerHighest = Color(0xFFFFFDFA),
+    surfaceContainerHighest = Color(0xFFFFFFFF),
     outline = Color(0xFF7B776F),
     outlineVariant = Color(0xFFD5CFC4),
     error = Color(0xFFB3261E),

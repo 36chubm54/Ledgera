@@ -155,7 +155,11 @@ private fun BudgetRow(result: BudgetResultItem, selected: Boolean, onClick: () -
                 LText("${localization.text(result.budget.scopeType)}: ${result.budget.scopeValue}", style = MaterialTheme.typography.titleSmall)
                 Text(result.budget.limitBase.regionNumber(), style = MaterialTheme.typography.titleSmall)
             }
-            Caption("${DateValidation.formatForDisplay(result.budget.startDate)} -> ${DateValidation.formatForDisplay(result.budget.endDate)}")
+            Text(
+                "${DateValidation.formatForDisplay(result.budget.startDate)} → ${DateValidation.formatForDisplay(result.budget.endDate)}",
+                color = Ledgera.colors.muted,
+                style = MaterialTheme.typography.bodySmall,
+            )
             LText("Spent ${result.spentBase} · Remaining ${result.remainingBase}")
             LinearProgressIndicator(
                 { (result.usagePct / 100.0).coerceIn(0.0, 1.0).toFloat() },
