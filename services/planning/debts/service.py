@@ -337,22 +337,22 @@ class DebtService:
             raise ValueError("Insufficient funds in wallet")
 
     def _latest_debt_id(self) -> int:
-        row = self._repo.query_one("SELECT id FROM debts ORDER BY id DESC LIMIT 1")
-        if row is None:
+        latest_id = self._repo.latest_debt_id()
+        if latest_id is None:
             raise RuntimeError("Failed to retrieve inserted debt id")
-        return int(row[0])
+        return latest_id
 
     def _latest_record_id(self) -> int:
-        row = self._repo.query_one("SELECT id FROM records ORDER BY id DESC LIMIT 1")
-        if row is None:
+        latest_id = self._repo.latest_record_id()
+        if latest_id is None:
             raise RuntimeError("Failed to retrieve inserted record id")
-        return int(row[0])
+        return latest_id
 
     def _latest_debt_payment_id(self) -> int:
-        row = self._repo.query_one("SELECT id FROM debt_payments ORDER BY id DESC LIMIT 1")
-        if row is None:
+        latest_id = self._repo.latest_debt_payment_id()
+        if latest_id is None:
             raise RuntimeError("Failed to retrieve inserted debt payment id")
-        return int(row[0])
+        return latest_id
 
     def _next_debt_id(self) -> int:
         debts = self._repo.load_debts()

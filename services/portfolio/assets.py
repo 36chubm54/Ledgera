@@ -175,56 +175,7 @@ class AssetService:
                 raise ValueError(
                     f"Asset snapshot #{snapshot.id} references missing asset #{snapshot.asset_id}"
                 )
-        with self._repo.transaction():
-            self._repo.execute("DELETE FROM asset_snapshots")
-            self._repo.execute("DELETE FROM assets")
-            self._repo.execute("DELETE FROM sqlite_sequence WHERE name = ?", ("asset_snapshots",))
-            self._repo.execute("DELETE FROM sqlite_sequence WHERE name = ?", ("assets",))
-            for asset in sorted(assets, key=lambda item: int(item.id)):
-                self._repo.execute(
-                    """
-                    INSERT INTO assets (
-                        id, name, category, currency, is_active, created_at, description
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        int(asset.id),
-                        str(asset.name),
-                        str(asset.category.value),
-                        str(asset.currency).upper(),
-                        int(bool(asset.is_active)),
-                        str(asset.created_at),
-                        str(asset.description or ""),
-                    ),
-                )
-            for snapshot in sorted(snapshots, key=lambda item: int(item.id)):
-                self._repo.execute(
-                    """
-                    INSERT INTO asset_snapshots (
-                        id, asset_id, snapshot_date, value_minor, currency, note
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        int(snapshot.id),
-                        int(snapshot.asset_id),
-                        str(snapshot.snapshot_date),
-                        int(snapshot.value_minor),
-                        str(snapshot.currency).upper(),
-                        str(snapshot.note or ""),
-                    ),
-                )
-            if assets:
-                self._repo.set_sqlite_sequence(
-                    "assets",
-                    max(int(asset.id) for asset in assets),
-                )
-            if snapshots:
-                self._repo.set_sqlite_sequence(
-                    "asset_snapshots",
-                    max(int(snapshot.id) for snapshot in snapshots),
-                )
+        self._repo.replace_assets(list(assets), list(snapshots))
 
     def _normalize_date(self, value: str) -> str:
         parsed = parse_ymd(value)

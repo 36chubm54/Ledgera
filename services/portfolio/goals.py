@@ -82,34 +82,7 @@ class GoalService:
         return [self._build_progress(goal) for goal in self.get_goals()]
 
     def replace_goals(self, goals: list[Goal]) -> None:
-        with self._repo.transaction():
-            self._repo.execute("DELETE FROM goals")
-            self._repo.execute("DELETE FROM sqlite_sequence WHERE name = ?", ("goals",))
-            for goal in sorted(goals, key=lambda item: int(item.id)):
-                self._repo.execute(
-                    """
-                    INSERT INTO goals (
-                        id, title, target_amount_minor, currency, target_date,
-                        is_completed, created_at, description
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        int(goal.id),
-                        str(goal.title),
-                        int(goal.target_amount_minor),
-                        str(goal.currency).upper(),
-                        str(goal.target_date) if goal.target_date else None,
-                        int(bool(goal.is_completed)),
-                        str(goal.created_at),
-                        str(goal.description or ""),
-                    ),
-                )
-            if goals:
-                self._repo.set_sqlite_sequence(
-                    "goals",
-                    max(int(goal.id) for goal in goals),
-                )
+        self._repo.replace_goals(list(goals))
 
     def _build_progress(self, goal: Goal) -> GoalProgress:
         total_assets_base = quantize_money(self._assets.get_total_assets_base())

@@ -96,7 +96,6 @@ def test_service_helper_facades_use_extracted_helper_modules() -> None:
     expectations = {
         ROOT / "services" / "support" / "app_update.py": None,
         ROOT / "services" / "support" / "currency.py": None,
-        ROOT / "services" / "support" / "sql_money.py": None,
     }
     assert all(path.exists() for path in expectations)
 

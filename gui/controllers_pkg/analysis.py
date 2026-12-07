@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, cast
 
-from app.data.protocols import SqlQueryRepository
+from app.data.protocols import AnalyticsRepositoryProtocol
 from domain.dashboard import DashboardPayload
 from domain.validation import parse_ymd
 from services.analytics.balance import BalanceService, CashflowResult, WalletBalance
@@ -32,30 +32,30 @@ class ControllerAnalysisFacade:
 
     def _balance_service(self) -> BalanceService:
         repo = cast(
-            SqlQueryRepository,
+            AnalyticsRepositoryProtocol,
             self._require_repository_capability(
-                SqlQueryRepository,
-                "Balance Engine is supported only for repositories with SQL query capabilities",
+                AnalyticsRepositoryProtocol,
+                "Balance Engine is supported only for repositories with analytics query support",
             ),
         )
         return BalanceService(repo, self._currency)
 
     def _timeline_service(self) -> TimelineService:
         repo = cast(
-            SqlQueryRepository,
+            AnalyticsRepositoryProtocol,
             self._require_repository_capability(
-                SqlQueryRepository,
-                "Timeline Engine is supported only for repositories with SQL query capabilities",
+                AnalyticsRepositoryProtocol,
+                "Timeline Engine is supported only for repositories with analytics query support",
             ),
         )
         return TimelineService(repo, self._currency)
 
     def _metrics_service(self) -> MetricsService:
         repo = cast(
-            SqlQueryRepository,
+            AnalyticsRepositoryProtocol,
             self._require_repository_capability(
-                SqlQueryRepository,
-                "Metrics Engine is supported only for repositories with SQL query capabilities",
+                AnalyticsRepositoryProtocol,
+                "Metrics Engine is supported only for repositories with analytics query support",
             ),
         )
         return MetricsService(repo)

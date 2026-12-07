@@ -79,3 +79,19 @@ class FrozenDistributionRow:
     values_by_column: dict[str, str]
     is_negative: bool
     auto_fixed: bool = False
+
+
+class DistributionNameConflictError(ValueError):
+    """An item (or a subitem of the same item) with this name already exists."""
+
+    def __init__(self, name: str, *, item_id: int | None = None, is_subitem: bool = False):
+        if not is_subitem:
+            message = f"Distribution item '{name}' already exists"
+        elif item_id is None:
+            message = f"Distribution subitem '{name}' already exists"
+        else:
+            message = f"Distribution subitem '{name}' already exists for item #{int(item_id)}"
+        super().__init__(message)
+        self.name = name
+        self.item_id = item_id
+        self.is_subitem = is_subitem

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 from datetime import date as dt_date
 
 from app.data.protocols import DistributionRepositoryProtocol
@@ -18,14 +17,10 @@ from services.planning.distribution.helpers import (
     apply_pct,
     cutoff_month,
     fmt_amount,
-    map_integrity_error,
     month_bounds,
     normalize_name,
     normalize_pct,
-    row_to_item,
-    row_to_subitem,
 )
-from services.support.sql_money import signed_minor_amount_expr
 from utils.finance.money import minor_to_money
 
 
@@ -34,7 +29,6 @@ class DistributionService:
 
     def __init__(self, repository: DistributionRepositoryProtocol) -> None:
         self._repo = repository
-        self._ensure_snapshot_schema()
 
     def create_item(
         self,
@@ -46,77 +40,37 @@ class DistributionService:
     ) -> DistributionItem:
         item_name = normalize_name(name, "Item name is required")
         pct_value, pct_minor = normalize_pct(pct)
-        try:
-            self._repo.execute(
-                """
-                INSERT INTO distribution_items (name, group_name, sort_order, pct, pct_minor)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (
-                    item_name,
-                    str(group_name or "").strip(),
-                    int(sort_order),
-                    pct_value,
-                    pct_minor,
-                ),
-            )
-            row = self._repo.query_one(
-                "SELECT id FROM distribution_items WHERE rowid = last_insert_rowid()"
-            )
-            self._repo.commit()
-        except sqlite3.IntegrityError as exc:
-            raise map_integrity_error(exc, item_name, None) from exc
-        if row is None:
-            raise RuntimeError("Failed to retrieve inserted distribution item id")
-        return self._load_item(int(row[0]))
+        item_id = self._repo.create_distribution_item(
+            item_name,
+            str(group_name or "").strip(),
+            int(sort_order),
+            pct_value,
+            pct_minor,
+        )
+        return self._load_item(item_id)
 
     def get_items(self, active_only: bool = True) -> list[DistributionItem]:
-        where = "WHERE is_active = 1" if active_only else ""
-        rows = self._repo.query_all(
-            f"""
-            SELECT id, name, group_name, sort_order, pct, pct_minor, is_active
-            FROM distribution_items
-            {where}
-            ORDER BY sort_order ASC, name COLLATE NOCASE ASC, id ASC
-            """
-        )
-        return [row_to_item(row) for row in rows]
+        return self._repo.load_distribution_items(active_only=active_only)
 
     def update_item_pct(self, item_id: int, new_pct: float) -> DistributionItem:
         self._assert_item_exists(item_id)
         pct_value, pct_minor = normalize_pct(new_pct)
-        self._repo.execute(
-            "UPDATE distribution_items SET pct = ?, pct_minor = ? WHERE id = ?",
-            (pct_value, pct_minor, int(item_id)),
-        )
-        self._repo.commit()
+        self._repo.update_distribution_item(int(item_id), pct=pct_value, pct_minor=pct_minor)
         return self._load_item(item_id)
 
     def update_item_name(self, item_id: int, new_name: str) -> DistributionItem:
         item_name = normalize_name(new_name, "Item name is required")
         self._assert_item_exists(item_id)
-        try:
-            self._repo.execute(
-                "UPDATE distribution_items SET name = ? WHERE id = ?",
-                (item_name, int(item_id)),
-            )
-            self._repo.commit()
-        except sqlite3.IntegrityError as exc:
-            raise map_integrity_error(exc, item_name, None) from exc
+        self._repo.update_distribution_item(int(item_id), name=item_name)
         return self._load_item(item_id)
 
     def update_item_order(self, item_id: int, new_order: int) -> None:
         self._assert_item_exists(item_id)
-        self._repo.execute(
-            "UPDATE distribution_items SET sort_order = ? WHERE id = ?",
-            (int(new_order), int(item_id)),
-        )
-        self._repo.commit()
+        self._repo.update_distribution_item(int(item_id), sort_order=int(new_order))
 
     def delete_item(self, item_id: int) -> None:
         self._assert_item_exists(item_id)
-        self._repo.execute("DELETE FROM distribution_items WHERE id = ?", (int(item_id),))
-        self._repo.commit()
+        self._repo.delete_distribution_item(int(item_id))
 
     def create_subitem(
         self,
@@ -129,37 +83,14 @@ class DistributionService:
         self._assert_item_exists(item_id)
         subitem_name = normalize_name(name, "Subitem name is required")
         pct_value, pct_minor = normalize_pct(pct)
-        try:
-            self._repo.execute(
-                """
-                INSERT INTO distribution_subitems (item_id, name, sort_order, pct, pct_minor)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (int(item_id), subitem_name, int(sort_order), pct_value, pct_minor),
-            )
-            row = self._repo.query_one(
-                "SELECT id FROM distribution_subitems WHERE rowid = last_insert_rowid()"
-            )
-            self._repo.commit()
-        except sqlite3.IntegrityError as exc:
-            raise map_integrity_error(exc, subitem_name, item_id) from exc
-        if row is None:
-            raise RuntimeError("Failed to retrieve inserted distribution subitem id")
-        return self._load_subitem(int(row[0]))
+        subitem_id = self._repo.create_distribution_subitem(
+            int(item_id), subitem_name, int(sort_order), pct_value, pct_minor
+        )
+        return self._load_subitem(subitem_id)
 
     def get_subitems(self, item_id: int, active_only: bool = True) -> list[DistributionSubitem]:
         self._assert_item_exists(item_id)
-        active_clause = "AND is_active = 1" if active_only else ""
-        rows = self._repo.query_all(
-            f"""
-            SELECT id, item_id, name, sort_order, pct, pct_minor, is_active
-            FROM distribution_subitems
-            WHERE item_id = ? {active_clause}
-            ORDER BY sort_order ASC, name COLLATE NOCASE ASC, id ASC
-            """,
-            (int(item_id),),
-        )
-        return [row_to_subitem(row) for row in rows]
+        return self._repo.load_distribution_subitems(int(item_id), active_only=active_only)
 
     def export_structure(
         self,
@@ -175,131 +106,32 @@ class DistributionService:
         items: list[DistributionItem],
         subitems_by_item: dict[int, list[DistributionSubitem]],
     ) -> None:
-        with self._repo.transaction():
-            self._repo.execute("DELETE FROM distribution_subitems")
-            self._repo.execute("DELETE FROM distribution_items")
-            for item in sorted(
-                items,
-                key=lambda value: (
-                    int(value.sort_order),
-                    str(value.name).casefold(),
-                    int(value.id),
-                ),
-            ):
-                self._repo.execute(
-                    """
-                    INSERT INTO distribution_items (
-                        id, name, group_name, sort_order, pct, pct_minor, is_active
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        int(item.id),
-                        str(item.name),
-                        str(item.group_name or ""),
-                        int(item.sort_order),
-                        float(item.pct),
-                        int(item.pct_minor),
-                        int(bool(item.is_active)),
-                    ),
-                )
-            for item in sorted(
-                items,
-                key=lambda value: (
-                    int(value.sort_order),
-                    str(value.name).casefold(),
-                    int(value.id),
-                ),
-            ):
-                for subitem in sorted(
-                    subitems_by_item.get(int(item.id), []),
-                    key=lambda value: (
-                        int(value.sort_order),
-                        str(value.name).casefold(),
-                        int(value.id),
-                    ),
-                ):
-                    self._repo.execute(
-                        """
-                        INSERT INTO distribution_subitems (
-                            id, item_id, name, sort_order, pct, pct_minor, is_active
-                        )
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            int(subitem.id),
-                            int(subitem.item_id),
-                            str(subitem.name),
-                            int(subitem.sort_order),
-                            float(subitem.pct),
-                            int(subitem.pct_minor),
-                            int(bool(subitem.is_active)),
-                        ),
-                    )
-            if items:
-                self._repo.set_sqlite_sequence(
-                    "distribution_items",
-                    max(int(item.id) for item in items),
-                )
-            if any(subitems_by_item.values()):
-                self._repo.set_sqlite_sequence(
-                    "distribution_subitems",
-                    max(
-                        int(subitem.id)
-                        for subitems in subitems_by_item.values()
-                        for subitem in subitems
-                    ),
-                )
+        self._repo.replace_distribution_structure(list(items), dict(subitems_by_item))
 
     def update_subitem_pct(self, subitem_id: int, new_pct: float) -> DistributionSubitem:
         self._assert_subitem_exists(subitem_id)
         pct_value, pct_minor = normalize_pct(new_pct)
-        self._repo.execute(
-            "UPDATE distribution_subitems SET pct = ?, pct_minor = ? WHERE id = ?",
-            (pct_value, pct_minor, int(subitem_id)),
-        )
-        self._repo.commit()
+        self._repo.update_distribution_subitem(int(subitem_id), pct=pct_value, pct_minor=pct_minor)
         return self._load_subitem(subitem_id)
 
     def update_subitem_name(self, subitem_id: int, new_name: str) -> DistributionSubitem:
         subitem_name = normalize_name(new_name, "Subitem name is required")
-        row = self._repo.query_one(
-            "SELECT item_id FROM distribution_subitems WHERE id = ?",
-            (int(subitem_id),),
-        )
-        if row is None:
-            raise ValueError(f"Distribution subitem not found: {subitem_id}")
-        item_id = int(row[0])
-        try:
-            self._repo.execute(
-                "UPDATE distribution_subitems SET name = ? WHERE id = ?",
-                (subitem_name, int(subitem_id)),
-            )
-            self._repo.commit()
-        except sqlite3.IntegrityError as exc:
-            raise map_integrity_error(exc, subitem_name, item_id) from exc
+        self._assert_subitem_exists(subitem_id)
+        self._repo.update_distribution_subitem(int(subitem_id), name=subitem_name)
         return self._load_subitem(subitem_id)
 
     def update_subitem_order(self, subitem_id: int, new_order: int) -> None:
         self._assert_subitem_exists(subitem_id)
-        self._repo.execute(
-            "UPDATE distribution_subitems SET sort_order = ? WHERE id = ?",
-            (int(new_order), int(subitem_id)),
-        )
-        self._repo.commit()
+        self._repo.update_distribution_subitem(int(subitem_id), sort_order=int(new_order))
 
     def delete_subitem(self, subitem_id: int) -> None:
         self._assert_subitem_exists(subitem_id)
-        self._repo.execute("DELETE FROM distribution_subitems WHERE id = ?", (int(subitem_id),))
-        self._repo.commit()
+        self._repo.delete_distribution_subitem(int(subitem_id))
 
     def validate(self) -> list[ValidationError]:
         errors: list[ValidationError] = []
 
-        row = self._repo.query_one(
-            "SELECT COALESCE(SUM(pct_minor), 0) FROM distribution_items WHERE is_active = 1"
-        )
-        total_pct_minor = int(row[0]) if row is not None else 0
+        total_pct_minor = self._repo.sum_active_distribution_item_pct_minor()
         if total_pct_minor != FULL_PCT_MINOR:
             errors.append(
                 ValidationError(
@@ -312,17 +144,11 @@ class DistributionService:
             )
 
         for item in self.get_items(active_only=True):
-            row = self._repo.query_one(
-                """
-                SELECT COALESCE(SUM(pct_minor), 0), COUNT(*)
-                FROM distribution_subitems
-                WHERE item_id = ? AND is_active = 1
-                """,
-                (int(item.id),),
+            sub_total_minor, sub_count = self._repo.sum_active_distribution_subitem_pct_minor(
+                int(item.id)
             )
-            if row is None or int(row[1]) == 0:
+            if sub_count == 0:
                 continue
-            sub_total_minor = int(row[0])
             if sub_total_minor != FULL_PCT_MINOR:
                 errors.append(
                     ValidationError(
@@ -338,17 +164,11 @@ class DistributionService:
 
     def get_net_income_for_month(self, month: str) -> tuple[float, int]:
         start_date, end_date = month_bounds(month)
-        row = self._repo.query_one(
-            f"""
-            SELECT COALESCE(SUM({signed_minor_amount_expr("amount_base")}), 0)
-            FROM records
-            WHERE transfer_id IS NULL
-              AND date >= ?
-              AND date <= ?
-            """,
-            (start_date, end_date),
+        net_minor = self._repo.sum_signed_amount_base_minor(
+            start_date=start_date,
+            end_date=end_date,
+            exclude_transfers=True,
         )
-        net_minor = int(row[0]) if row is not None else 0
         return minor_to_money(net_minor), net_minor
 
     def get_monthly_distribution(self, month: str) -> MonthlyDistribution:
@@ -393,37 +213,15 @@ class DistributionService:
         month_bounds(end_month)
         if start_month > end_month:
             raise ValueError("start_month must be <= end_month")
-        rows = self._repo.query_all(
-            """
-            SELECT DISTINCT substr(date, 1, 7) AS month
-            FROM records
-            WHERE transfer_id IS NULL
-              AND substr(date, 1, 7) >= ?
-              AND substr(date, 1, 7) <= ?
-            ORDER BY month ASC
-            """,
-            (start_month, end_month),
-        )
-        return [self.get_monthly_distribution(str(row[0])) for row in rows]
+        months = self._repo.load_record_months(start_month=start_month, end_month=end_month)
+        return [self.get_monthly_distribution(month) for month in months]
 
     def get_available_months(self) -> list[str]:
-        rows = self._repo.query_all(
-            """
-            SELECT DISTINCT substr(date, 1, 7) AS month
-            FROM records
-            WHERE transfer_id IS NULL
-            ORDER BY month ASC
-            """
-        )
-        return [str(row[0]) for row in rows]
+        return self._repo.load_record_months()
 
     def is_month_fixed(self, month: str) -> bool:
         month_bounds(month)
-        row = self._repo.query_one(
-            "SELECT 1 FROM distribution_snapshots WHERE month = ?",
-            (month,),
-        )
-        return row is not None
+        return self._repo.get_distribution_snapshot_flags(month) is not None
 
     def freeze_month(self, month: str, *, auto_fixed: bool = False) -> FrozenDistributionRow:
         distribution = self.get_monthly_distribution(month)
@@ -440,51 +238,14 @@ class DistributionService:
             is_negative=distribution.is_negative,
             auto_fixed=bool(auto_fixed),
         )
-        with self._repo.transaction():
-            self._repo.execute(
-                """
-                INSERT OR REPLACE INTO distribution_snapshots (month, is_negative, auto_fixed)
-                VALUES (?, ?, ?)
-                """,
-                (month, int(distribution.is_negative), int(bool(auto_fixed))),
-            )
-            self._repo.execute(
-                "DELETE FROM distribution_snapshot_values WHERE snapshot_month = ?",
-                (month,),
-            )
-            for column_index, column_id in enumerate(column_order):
-                self._repo.execute(
-                    """
-                    INSERT INTO distribution_snapshot_values (
-                        snapshot_month, column_key, column_label, column_order, value_text
-                    )
-                    VALUES (?, ?, ?, ?, ?)
-                    """,
-                    (
-                        month,
-                        column_id,
-                        headings_by_column.get(column_id, column_id),
-                        column_index,
-                        values_by_column.get(column_id, "-"),
-                    ),
-                )
+        self._repo.save_distribution_snapshot(frozen_row)
         return frozen_row
 
     def freeze_closed_months(self, *, as_of: str | dt_date | None = None) -> list[str]:
         cutoff = cutoff_month(as_of)
-        rows = self._repo.query_all(
-            """
-            SELECT DISTINCT substr(date, 1, 7) AS month
-            FROM records
-            WHERE transfer_id IS NULL
-              AND substr(date, 1, 7) < ?
-            ORDER BY month ASC
-            """,
-            (cutoff,),
-        )
+        months = self._repo.load_record_months(before_month=cutoff)
         frozen_months: list[str] = []
-        for row in rows:
-            month = str(row[0])
+        for month in months:
             if self.is_month_fixed(month):
                 continue
             self.freeze_month(month, auto_fixed=True)
@@ -495,8 +256,7 @@ class DistributionService:
         month_bounds(month)
         if self.is_month_auto_fixed(month):
             raise ValueError(f"Month {month} is auto-fixed and cannot be unfixed")
-        self._repo.execute("DELETE FROM distribution_snapshots WHERE month = ?", (month,))
-        self._repo.commit()
+        self._repo.delete_distribution_snapshot(month)
 
     def toggle_month_fixed(self, month: str) -> bool:
         if self.is_month_fixed(month):
@@ -507,11 +267,8 @@ class DistributionService:
 
     def is_month_auto_fixed(self, month: str) -> bool:
         month_bounds(month)
-        row = self._repo.query_one(
-            "SELECT auto_fixed FROM distribution_snapshots WHERE month = ?",
-            (month,),
-        )
-        return row is not None and bool(row[0])
+        flags = self._repo.get_distribution_snapshot_flags(month)
+        return flags is not None and flags[1]
 
     def get_frozen_rows(
         self,
@@ -524,135 +281,30 @@ class DistributionService:
             month_bounds(end_month)
         if start_month is not None and end_month is not None and start_month > end_month:
             raise ValueError("start_month must be <= end_month")
-        clauses: list[str] = []
-        params: list[str] = []
-        if start_month is not None:
-            clauses.append("month >= ?")
-            params.append(start_month)
-        if end_month is not None:
-            clauses.append("month <= ?")
-            params.append(end_month)
-        where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        snapshot_rows = self._repo.query_all(
-            f"""
-            SELECT month, is_negative, auto_fixed
-            FROM distribution_snapshots
-            {where_clause}
-            ORDER BY month ASC
-            """,
-            tuple(params),
-        )
-        if not snapshot_rows:
-            return []
-
-        value_rows = self._repo.query_all(
-            f"""
-            SELECT snapshot_month, column_key, column_label, column_order, value_text
-            FROM distribution_snapshot_values
-            WHERE snapshot_month IN (
-                SELECT month FROM distribution_snapshots
-                {where_clause}
-            )
-            ORDER BY snapshot_month ASC, column_order ASC
-            """,
-            tuple(params),
-        )
-
-        values_by_month: dict[str, dict[str, str]] = {}
-        headings_by_month: dict[str, dict[str, str]] = {}
-        order_by_month: dict[str, list[str]] = {}
-        for snapshot_month, column_key, column_label, _column_order, value_text in value_rows:
-            month_key = str(snapshot_month)
-            values_by_month.setdefault(month_key, {})[str(column_key)] = str(value_text)
-            headings_by_month.setdefault(month_key, {})[str(column_key)] = str(column_label)
-            order_by_month.setdefault(month_key, []).append(str(column_key))
-
-        frozen_rows: list[FrozenDistributionRow] = []
-        for month_value, is_negative, auto_fixed in snapshot_rows:
-            month_key = str(month_value)
-            frozen_rows.append(
-                FrozenDistributionRow(
-                    month=month_key,
-                    column_order=tuple(order_by_month.get(month_key, [])),
-                    headings_by_column=dict(headings_by_month.get(month_key, {})),
-                    values_by_column=dict(values_by_month.get(month_key, {})),
-                    is_negative=bool(is_negative),
-                    auto_fixed=bool(auto_fixed),
-                )
-            )
-        return frozen_rows
+        return self._repo.load_distribution_snapshots(start_month, end_month)
 
     def replace_frozen_rows(self, rows: list[FrozenDistributionRow]) -> None:
-        with self._repo.transaction():
-            self._repo.execute("DELETE FROM distribution_snapshot_values")
-            self._repo.execute("DELETE FROM distribution_snapshots")
-            for frozen_row in sorted(rows, key=lambda item: item.month):
-                month_bounds(frozen_row.month)
-                self._repo.execute(
-                    """
-                    INSERT INTO distribution_snapshots (month, is_negative, auto_fixed)
-                    VALUES (?, ?, ?)
-                    """,
-                    (frozen_row.month, int(frozen_row.is_negative), int(frozen_row.auto_fixed)),
-                )
-                for column_index, column_id in enumerate(frozen_row.column_order):
-                    self._repo.execute(
-                        """
-                        INSERT INTO distribution_snapshot_values (
-                            snapshot_month, column_key, column_label, column_order, value_text
-                        )
-                        VALUES (?, ?, ?, ?, ?)
-                        """,
-                        (
-                            frozen_row.month,
-                            column_id,
-                            frozen_row.headings_by_column.get(column_id, column_id),
-                            column_index,
-                            frozen_row.values_by_column.get(column_id, "-"),
-                        ),
-                    )
+        for frozen_row in rows:
+            month_bounds(frozen_row.month)
+        self._repo.replace_distribution_snapshots(list(rows))
 
     def _load_item(self, item_id: int) -> DistributionItem:
-        row = self._repo.query_one(
-            """
-            SELECT id, name, group_name, sort_order, pct, pct_minor, is_active
-            FROM distribution_items
-            WHERE id = ?
-            """,
-            (int(item_id),),
-        )
-        if row is None:
+        item = self._repo.get_distribution_item(int(item_id))
+        if item is None:
             raise ValueError(f"Distribution item not found: {item_id}")
-        return row_to_item(row)
+        return item
 
     def _load_subitem(self, subitem_id: int) -> DistributionSubitem:
-        row = self._repo.query_one(
-            """
-            SELECT id, item_id, name, sort_order, pct, pct_minor, is_active
-            FROM distribution_subitems
-            WHERE id = ?
-            """,
-            (int(subitem_id),),
-        )
-        if row is None:
+        subitem = self._repo.get_distribution_subitem(int(subitem_id))
+        if subitem is None:
             raise ValueError(f"Distribution subitem not found: {subitem_id}")
-        return row_to_subitem(row)
+        return subitem
 
     def _assert_item_exists(self, item_id: int) -> None:
-        row = self._repo.query_one(
-            "SELECT id FROM distribution_items WHERE id = ?",
-            (int(item_id),),
-        )
-        if row is None:
-            raise ValueError(f"Distribution item not found: {item_id}")
+        self._load_item(item_id)
 
     def _assert_subitem_exists(self, subitem_id: int) -> None:
-        row = self._repo.query_one(
-            "SELECT id FROM distribution_subitems WHERE id = ?",
-            (int(subitem_id),),
-        )
-        if row is None:
-            raise ValueError(f"Distribution subitem not found: {subitem_id}")
+        self._load_subitem(subitem_id)
 
     def _build_live_column_meta(
         self,
@@ -698,17 +350,3 @@ class DistributionService:
                 sub_result = sub_results.get(subitem.id)
                 values[sub_key] = "-" if sub_result is None else fmt_amount(sub_result.amount_base)
         return values
-
-    def _ensure_snapshot_schema(self) -> None:
-        snapshot_columns = {
-            str(row[1]) for row in self._repo.query_all("PRAGMA table_info(distribution_snapshots)")
-        }
-        if "auto_fixed" in snapshot_columns:
-            return
-        self._repo.execute(
-            """
-            ALTER TABLE distribution_snapshots
-            ADD COLUMN auto_fixed INTEGER NOT NULL DEFAULT 0 CHECK(auto_fixed IN (0, 1))
-            """
-        )
-        self._repo.commit()

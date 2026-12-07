@@ -1,59 +1,9 @@
 from __future__ import annotations
 
-import sqlite3
 from datetime import date as dt_date
 
 from domain.budget import Budget
 from utils.finance.money import minor_to_money
-
-
-def row_to_budget(row: sqlite3.Row | tuple) -> Budget:
-    return Budget(
-        id=int(row[0]),
-        category=str(row[1]),
-        start_date=str(row[2]),
-        end_date=str(row[3]),
-        limit_base=float(row[4]),
-        limit_base_minor=int(row[5]),
-        include_mandatory=bool(row[6]),
-        scope_type=str(row[7]),
-        scope_value=str(row[8]),
-    )
-
-
-def spending_query_for_budget(budget: Budget, *, type_filter: str, minor_expr: str) -> str:
-    if budget.scope_type == "tag":
-        return f"""
-            SELECT COALESCE(SUM({minor_expr}), 0)
-            FROM records
-            WHERE {type_filter}
-              AND transfer_id IS NULL
-              AND date >= ?
-              AND date <= ?
-              AND EXISTS (
-                    SELECT 1
-                    FROM record_tags AS rt
-                    JOIN tags AS t
-                      ON t.id = rt.tag_id
-                    WHERE rt.record_id = records.id
-                      AND lower(t.name) = lower(?)
-              )
-        """
-    return f"""
-        SELECT COALESCE(SUM({minor_expr}), 0)
-        FROM records
-        WHERE {type_filter}
-          AND category = ?
-          AND transfer_id IS NULL
-          AND date >= ?
-          AND date <= ?
-    """
-
-
-def spending_params_for_budget(budget: Budget) -> tuple[object, ...]:
-    if budget.scope_type == "tag":
-        return (budget.start_date, budget.end_date, budget.scope_value)
-    return (budget.scope_value, budget.start_date, budget.end_date)
 
 
 def forecast_budget(

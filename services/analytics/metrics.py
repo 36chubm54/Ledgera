@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.data.protocols import SqlQueryRepository
-from services.support.sql_money import minor_amount_expr
+from app.data.protocols import AnalyticsRepositoryProtocol
+from app.data.query_models import EXPENSE_RECORD_TYPES, INCOME_RECORD_TYPES, GroupedAmount
 
 
 @dataclass(frozen=True)
@@ -43,11 +43,11 @@ class MetricsService:
     MetricsService computes financial metrics from records on demand.
 
     Read-only analytical service. All metrics are derived live from
-    the records table via SQL aggregates. Never writes to the database.
+    the repository's record aggregates. Never writes to the database.
 
     """
 
-    def __init__(self, repository: SqlQueryRepository) -> None:
+    def __init__(self, repository: AnalyticsRepositoryProtocol) -> None:
         self._repo = repository
 
     def get_savings_rate(self, start_date: str, end_date: str) -> float:
@@ -96,31 +96,10 @@ class MetricsService:
         Excludes Transfer records (transfer_id IS NULL).
         Optional limit truncates the result list.
         """
-        limit_clause = f"LIMIT {int(limit)}" if limit is not None else ""
-        rows = self._repo.query_all(
-            f"""
-            SELECT
-                category,
-                COALESCE(SUM({minor_amount_expr("amount_base")}), 0.0) AS total_base,
-                COUNT(*)                        AS record_count
-            FROM records
-            WHERE type IN ('expense', 'mandatory_expense')
-              AND transfer_id IS NULL
-              AND date >= ? AND date <= ?
-            GROUP BY category
-            ORDER BY total_base DESC
-            {limit_clause}
-            """,
-            (str(start_date), str(end_date)),
+        rows = self._repo.load_amounts_by_category(
+            EXPENSE_RECORD_TYPES, str(start_date), str(end_date), limit=limit
         )
-        return [
-            CategorySpend(
-                category=str(row[0]),
-                total_base=round(float(row[1]) / 100.0, 2),
-                record_count=int(row[2]),
-            )
-            for row in rows
-        ]
+        return [_category_spend(row) for row in rows]
 
     def get_income_by_category(
         self,
@@ -135,31 +114,10 @@ class MetricsService:
         Excludes Transfer records (transfer_id IS NULL).
         Optional limit truncates the result list.
         """
-        limit_clause = f"LIMIT {int(limit)}" if limit is not None else ""
-        rows = self._repo.query_all(
-            f"""
-            SELECT
-                category,
-                COALESCE(SUM({minor_amount_expr("amount_base")}), 0.0) AS total_base,
-                COUNT(*)                        AS record_count
-            FROM records
-            WHERE type = 'income'
-              AND transfer_id IS NULL
-              AND date >= ? AND date <= ?
-            GROUP BY category
-            ORDER BY total_base DESC
-            {limit_clause}
-            """,
-            (str(start_date), str(end_date)),
+        rows = self._repo.load_amounts_by_category(
+            INCOME_RECORD_TYPES, str(start_date), str(end_date), limit=limit
         )
-        return [
-            CategorySpend(
-                category=str(row[0]),
-                total_base=round(float(row[1]) / 100.0, 2),
-                record_count=int(row[2]),
-            )
-            for row in rows
-        ]
+        return [_category_spend(row) for row in rows]
 
     def get_spending_by_tag(
         self,
@@ -176,34 +134,13 @@ class MetricsService:
         If a record has multiple tags, each tag receives the full record amount.
         Optional limit truncates the result list.
         """
-        limit_clause = f"LIMIT {int(limit)}" if limit is not None else ""
-        rows = self._repo.query_all(
-            f"""
-            SELECT
-                t.name AS tag_name,
-                COALESCE(t.color, '') AS color,
-                COALESCE(SUM({minor_amount_expr("r.amount_base")}), 0.0) AS total_base,
-                COUNT(DISTINCT r.id) AS record_count
-            FROM records AS r
-            JOIN record_tags AS rt
-              ON rt.record_id = r.id
-            JOIN tags AS t
-              ON t.id = rt.tag_id
-            WHERE r.type IN ('expense', 'mandatory_expense')
-              AND r.transfer_id IS NULL
-              AND r.date >= ? AND r.date <= ?
-            GROUP BY t.id, t.name, t.color
-            ORDER BY total_base DESC, t.name COLLATE NOCASE, t.name
-            {limit_clause}
-            """,
-            (str(start_date), str(end_date)),
-        )
+        rows = self._repo.load_expense_amounts_by_tag(str(start_date), str(end_date), limit=limit)
         return [
             TagSpend(
-                tag=str(row[0]),
-                color=str(row[1] or ""),
-                total_base=round(float(row[2]) / 100.0, 2),
-                record_count=int(row[3]),
+                tag=row.key,
+                color=row.color,
+                total_base=round(float(row.total_minor) / 100.0, 2),
+                record_count=row.record_count,
             )
             for row in rows
         ]
@@ -212,49 +149,19 @@ class MetricsService:
         """
         Returns a list of distinct income categories (excluding transfers).
         """
-        rows = self._repo.query_all(
-            """
-            SELECT DISTINCT category
-            FROM records
-            WHERE type = 'income'
-              AND transfer_id IS NULL
-              AND length(trim(category)) > 0
-            ORDER BY category COLLATE NOCASE, category
-            """
-        )
-        return [str(row[0]) for row in rows]
+        return self._repo.load_distinct_categories("income")
 
     def get_distinct_expense_categories(self) -> list[str]:
         """
         Returns a list of distinct expense categories (excluding transfers).
         """
-        rows = self._repo.query_all(
-            """
-            SELECT DISTINCT category
-            FROM records
-            WHERE type = 'expense'
-              AND transfer_id IS NULL
-              AND length(trim(category)) > 0
-            ORDER BY category COLLATE NOCASE, category
-            """
-        )
-        return [str(row[0]) for row in rows]
+        return self._repo.load_distinct_categories("expense")
 
     def get_distinct_mandatory_expense_categories(self) -> list[str]:
         """
         Returns a list of distinct mandatory expense categories (excluding transfers).
         """
-        rows = self._repo.query_all(
-            """
-            SELECT DISTINCT category
-            FROM records
-            WHERE type = 'mandatory_expense'
-              AND transfer_id IS NULL
-              AND length(trim(category)) > 0
-            ORDER BY category COLLATE NOCASE, category
-            """
-        )
-        return [str(row[0]) for row in rows]
+        return self._repo.load_distinct_categories("mandatory_expense")
 
     def get_top_expense_categories(
         self,
@@ -282,41 +189,15 @@ class MetricsService:
         Optional date range filter.
         Returns list sorted by month ascending.
         """
-        params: list[str] = []
-        date_filter = "transfer_id IS NULL"
-        if start_date is not None:
-            date_filter += " AND date >= ?"
-            params.append(str(start_date))
-        if end_date is not None:
-            date_filter += " AND date <= ?"
-            params.append(str(end_date))
-
-        rows = self._repo.query_all(
-            f"""
-            SELECT
-                strftime('%Y-%m', date) AS month,
-                COALESCE(SUM(CASE type WHEN 'income'
-                        THEN {minor_amount_expr("amount_base")} ELSE 0 END), 0.0)
-                    AS income,
-                COALESCE(SUM(CASE WHEN type IN ('expense', 'mandatory_expense')
-                        THEN {minor_amount_expr("amount_base")} ELSE 0 END), 0.0)
-                    AS expenses
-            FROM records
-            WHERE {date_filter}
-            GROUP BY strftime('%Y-%m', date)
-            ORDER BY month
-            """,
-            tuple(params),
-        )
         result: list[MonthlySummary] = []
-        for row in rows:
-            income = round(float(row[1]) / 100.0, 2)
-            expenses = round(float(row[2]) / 100.0, 2)
+        for row in self._repo.load_monthly_amounts(start_date, end_date):
+            income = round(float(row.income_minor) / 100.0, 2)
+            expenses = round(float(row.expenses_minor) / 100.0, 2)
             cashflow = round(income - expenses, 2)
             savings_rate = round(cashflow / income * 100, 2) if income > 0 else 0.0
             result.append(
                 MonthlySummary(
-                    month=str(row[0]),
+                    month=row.month,
                     income=income,
                     expenses=expenses,
                     cashflow=cashflow,
@@ -327,34 +208,22 @@ class MetricsService:
 
     def _sum_income(self, start_date: str, end_date: str) -> float:
         """Total income (KZT) in [start_date, end_date], transfers excluded."""
-        row = self._repo.query_one(
-            """
-            SELECT 
-            COALESCE(SUM("""
-            + minor_amount_expr("amount_base")
-            + """), 0.0)
-            FROM records
-            WHERE type = 'income'
-              AND transfer_id IS NULL
-              AND date >= ? AND date <= ?
-            """,
-            (str(start_date), str(end_date)),
+        total_minor = self._repo.sum_amount_base_minor(
+            INCOME_RECORD_TYPES, start_date=str(start_date), end_date=str(end_date)
         )
-        return (float(row[0]) / 100.0) if row else 0.0
+        return float(total_minor) / 100.0
 
     def _sum_expenses(self, start_date: str, end_date: str) -> float:
         """Total expenses (KZT) in [start_date, end_date], transfers excluded."""
-        row = self._repo.query_one(
-            """
-            SELECT 
-            COALESCE(SUM("""
-            + minor_amount_expr("amount_base")
-            + """), 0.0)
-            FROM records
-            WHERE type IN ('expense', 'mandatory_expense')
-              AND transfer_id IS NULL
-              AND date >= ? AND date <= ?
-            """,
-            (str(start_date), str(end_date)),
+        total_minor = self._repo.sum_amount_base_minor(
+            EXPENSE_RECORD_TYPES, start_date=str(start_date), end_date=str(end_date)
         )
-        return (float(row[0]) / 100.0) if row else 0.0
+        return float(total_minor) / 100.0
+
+
+def _category_spend(row: GroupedAmount) -> CategorySpend:
+    return CategorySpend(
+        category=row.key,
+        total_base=round(float(row.total_minor) / 100.0, 2),
+        record_count=row.record_count,
+    )

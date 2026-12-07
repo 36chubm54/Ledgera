@@ -3,15 +3,10 @@ from __future__ import annotations
 from datetime import date as dt_date
 
 from app.data.protocols import BudgetRepositoryProtocol
+from app.data.query_models import EXPENSE_RECORD_TYPES, NewBudget
 from domain.budget import Budget, BudgetResult, compute_pace_status
 from domain.validation import parse_ymd
-from services.planning.budget.helpers import (
-    forecast_budget,
-    row_to_budget,
-    spending_params_for_budget,
-    spending_query_for_budget,
-)
-from services.support.sql_money import minor_amount_expr
+from services.planning.budget.helpers import forecast_budget
 from utils.finance.money import minor_to_money, to_minor_units, to_money_float
 from utils.records.tags import normalize_tag_name
 
@@ -58,111 +53,43 @@ class BudgetService:
         end_text = end.isoformat()
         self._check_overlap(scope_type, scope_value, start_text, end_text, exclude_id=None)
 
-        self._repo.execute(
-            """
-            INSERT INTO budgets (
-                category, scope_type, scope_value,
-                start_date, end_date, limit_base, limit_base_minor, include_mandatory
+        budget_id = self._repo.create_budget(
+            NewBudget(
+                category=category,
+                scope_type=scope_type,
+                scope_value=scope_value,
+                start_date=start_text,
+                end_date=end_text,
+                limit_base=limit_value,
+                limit_base_minor=to_minor_units(limit_value),
+                include_mandatory=bool(include_mandatory),
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                category,
-                scope_type,
-                scope_value,
-                start_text,
-                end_text,
-                limit_value,
-                to_minor_units(limit_value),
-                int(bool(include_mandatory)),
-            ),
         )
-        row = self._repo.query_one("SELECT id FROM budgets WHERE rowid = last_insert_rowid()")
-        self._repo.commit()
-        if row is None:
-            raise RuntimeError("Failed to retrieve inserted budget id")
-        return self._load_budget_by_id(int(row[0]))
+        return self._load_budget_by_id(budget_id)
 
     def get_budgets(self) -> list[Budget]:
-        rows = self._repo.query_all(
-            """
-            SELECT id, category, start_date, end_date,
-                   limit_base, limit_base_minor, include_mandatory, scope_type, scope_value
-            FROM budgets
-            ORDER BY start_date DESC, category ASC, id DESC
-            """
-        )
-        return [row_to_budget(row) for row in rows]
+        return self._repo.load_budgets()
 
     def delete_budget(self, budget_id: int) -> None:
-        row = self._repo.query_one("SELECT id FROM budgets WHERE id = ?", (int(budget_id),))
-        if row is None:
+        if not self._repo.delete_budget(int(budget_id)):
             raise ValueError(f"Budget not found: {budget_id}")
-        self._repo.execute("DELETE FROM budgets WHERE id = ?", (int(budget_id),))
-        self._repo.commit()
 
     def update_budget_limit(self, budget_id: int, new_limit_base: float) -> Budget:
         limit_value = to_money_float(new_limit_base)
         if limit_value <= 0:
             raise ValueError("Budget limit must be positive")
-        row = self._repo.query_one("SELECT id FROM budgets WHERE id = ?", (int(budget_id),))
-        if row is None:
+        if not self._repo.update_budget_limit(
+            int(budget_id), limit_value, to_minor_units(limit_value)
+        ):
             raise ValueError(f"Budget not found: {budget_id}")
-        self._repo.execute(
-            "UPDATE budgets SET limit_base = ?, limit_base_minor = ? WHERE id = ?",
-            (limit_value, to_minor_units(limit_value), int(budget_id)),
-        )
-        self._repo.commit()
         return self._load_budget_by_id(int(budget_id))
 
     def replace_budgets(self, budgets: list[Budget]) -> None:
-        with self._repo.transaction():
-            self._repo.execute("DELETE FROM budgets")
-            for budget in sorted(budgets, key=lambda item: int(item.id)):
-                self._repo.execute(
-                    """
-                    INSERT INTO budgets (
-                        id, category, start_date, end_date,
-                        limit_base, limit_base_minor, include_mandatory, scope_type, scope_value
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        int(budget.id),
-                        str(budget.category),
-                        str(budget.start_date),
-                        str(budget.end_date),
-                        float(budget.limit_base),
-                        int(budget.limit_base_minor),
-                        int(bool(budget.include_mandatory)),
-                        str(budget.scope_type),
-                        str(budget.scope_value),
-                    ),
-                )
-            self._repo.execute("DELETE FROM sqlite_sequence WHERE name = ?", ("budgets",))
-            if budgets:
-                max_budget_id = max(int(budget.id) for budget in budgets)
-                self._repo.execute(
-                    "INSERT INTO sqlite_sequence(name, seq) VALUES(?, ?)",
-                    ("budgets", max_budget_id),
-                )
+        self._repo.replace_budgets(list(budgets))
 
     def get_budget_result(self, budget: Budget, today: dt_date | None = None) -> BudgetResult:
         today = today or dt_date.today()
-        type_filter = (
-            "type IN ('expense', 'mandatory_expense')"
-            if budget.include_mandatory
-            else "type = 'expense'"
-        )
-        row = self._repo.query_one(
-            spending_query_for_budget(
-                budget,
-                type_filter=type_filter,
-                minor_expr=minor_amount_expr("amount_base"),
-            ),
-            spending_params_for_budget(budget),
-        )
-        spent_minor = int(row[0]) if row is not None else 0
+        spent_minor = self._spent_minor(budget)
         spent_base = minor_to_money(spent_minor)
         limit_minor = budget.limit_base_minor
         usage_pct = round(spent_minor / limit_minor * 100.0, 1) if limit_minor > 0 else 0.0
@@ -198,20 +125,7 @@ class BudgetService:
 
         spent_minor_by_budget: dict[int, int] = {budget.id: 0 for budget in budgets}
         for budget in budgets:
-            type_filter = (
-                "type IN ('expense', 'mandatory_expense')"
-                if budget.include_mandatory
-                else "type = 'expense'"
-            )
-            row = self._repo.query_one(
-                spending_query_for_budget(
-                    budget,
-                    type_filter=type_filter,
-                    minor_expr=minor_amount_expr("amount_base"),
-                ),
-                spending_params_for_budget(budget),
-            )
-            spent_minor_by_budget[int(budget.id)] = int(row[0] or 0) if row is not None else 0
+            spent_minor_by_budget[int(budget.id)] = self._spent_minor(budget)
 
         results: list[BudgetResult] = []
         for budget in budgets:
@@ -246,6 +160,22 @@ class BudgetService:
             )
         return results
 
+    def _spent_minor(self, budget: Budget) -> int:
+        record_types = EXPENSE_RECORD_TYPES if budget.include_mandatory else ("expense",)
+        if budget.scope_type == "tag":
+            return self._repo.sum_amount_base_minor(
+                record_types,
+                start_date=budget.start_date,
+                end_date=budget.end_date,
+                tag=budget.scope_value,
+            )
+        return self._repo.sum_amount_base_minor(
+            record_types,
+            start_date=budget.start_date,
+            end_date=budget.end_date,
+            category=budget.scope_value,
+        )
+
     def _check_overlap(
         self,
         scope_type: str,
@@ -254,39 +184,16 @@ class BudgetService:
         end_date: str,
         exclude_id: int | None,
     ) -> None:
-        params: list[object] = [scope_type, scope_value, end_date, start_date]
-        exclude_clause = ""
-        if exclude_id is not None:
-            exclude_clause = "AND id != ?"
-            params.append(int(exclude_id))
-        row = self._repo.query_one(
-            f"""
-            SELECT id, start_date, end_date
-            FROM budgets
-            WHERE scope_type = ?
-              AND scope_value = ?
-              AND start_date <= ?
-              AND end_date >= ?
-              {exclude_clause}
-            LIMIT 1
-            """,
-            tuple(params),
+        existing = self._repo.find_overlapping_budget(
+            scope_type, scope_value, start_date, end_date, exclude_id=exclude_id
         )
-        if row is not None:
+        if existing is not None:
             raise ValueError(
-                f"Budget for '{scope_value}' already exists for overlapping period {row[1]} - {row[2]}"  # noqa: E501
+                f"Budget for '{scope_value}' already exists for overlapping period {existing.start_date} - {existing.end_date}"  # noqa: E501
             )
 
     def _load_budget_by_id(self, budget_id: int) -> Budget:
-        row = self._repo.query_one(
-            """
-            SELECT id, category, start_date, end_date,
-                   limit_base, limit_base_minor, include_mandatory, scope_type, scope_value
-            FROM budgets
-            WHERE id = ?
-            """,
-            (int(budget_id),),
-        )
-        if row is None:
+        budget = self._repo.get_budget(int(budget_id))
+        if budget is None:
             raise ValueError(f"Budget not found: {budget_id}")
-        return row_to_budget(row)
+        return budget

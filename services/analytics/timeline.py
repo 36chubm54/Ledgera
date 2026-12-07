@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.data.protocols import SqlQueryRepository
+from app.data.protocols import AnalyticsRepositoryProtocol
 from services.support.currency import convert_money_to_base
-from services.support.sql_money import minor_amount_expr, money_expr, signed_minor_amount_expr
 
 
 @dataclass(frozen=True)
@@ -44,7 +43,7 @@ class TimelineService:
     records + wallets.initial_balance. Never writes to the database.
     """
 
-    def __init__(self, repository: SqlQueryRepository, currency_service=None) -> None:
+    def __init__(self, repository: AnalyticsRepositoryProtocol, currency_service=None) -> None:
         self._repo = repository
         self._currency = currency_service
 
@@ -64,31 +63,17 @@ class TimelineService:
         """
         base = self._get_total_initial_balance()
 
-        rows = self._repo.query_all(
-            f"""
-            SELECT
-                month,
-                SUM(signed_delta) OVER (
-                    ORDER BY month
-                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-                ) AS running_delta
-            FROM (
-                SELECT
-                    strftime('%Y-%m', date) AS month,
-                    SUM({signed_minor_amount_expr("amount_base")}) AS signed_delta
-                FROM records
-                GROUP BY strftime('%Y-%m', date)
+        result: list[MonthlyNetWorth] = []
+        running_minor = 0
+        for monthly in self._repo.load_monthly_signed_amounts():
+            running_minor += monthly.signed_minor
+            result.append(
+                MonthlyNetWorth(
+                    month=monthly.month,
+                    balance=round(base + float(running_minor) / 100.0, 2),
+                )
             )
-            ORDER BY month
-            """
-        )
-        return [
-            MonthlyNetWorth(
-                month=str(row[0]),
-                balance=round(base + float(row[1]) / 100.0, 2),
-            )
-            for row in rows
-        ]
+        return result
 
     def get_monthly_cashflow(
         self,
@@ -104,41 +89,14 @@ class TimelineService:
         Optional date range filter: start_date / end_date in "YYYY-MM-DD" format.
         Returns list sorted by month ascending.
         """
-        params: list[str] = []
-        date_filter = "transfer_id IS NULL"
-
-        if start_date is not None:
-            date_filter += " AND date >= ?"
-            params.append(str(start_date))
-        if end_date is not None:
-            date_filter += " AND date <= ?"
-            params.append(str(end_date))
-
-        rows = self._repo.query_all(
-            f"""
-            SELECT
-                strftime('%Y-%m', date) AS month,
-                COALESCE(SUM(CASE type WHEN 'income'
-                    THEN {minor_amount_expr("amount_base")} ELSE 0 END), 0.0)
-                AS income,
-                COALESCE(SUM(CASE WHEN type IN ('expense', 'mandatory_expense')
-                    THEN {minor_amount_expr("amount_base")} ELSE 0 END), 0.0)
-                AS expenses
-            FROM records
-            WHERE {date_filter}
-            GROUP BY strftime('%Y-%m', date)
-            ORDER BY month
-            """,
-            tuple(params),
-        )
         return [
             MonthlyCashflow(
-                month=str(row[0]),
-                income=round(float(row[1]) / 100.0, 2),
-                expenses=round(float(row[2]) / 100.0, 2),
-                cashflow=round((float(row[1]) - float(row[2])) / 100.0, 2),
+                month=row.month,
+                income=round(float(row.income_minor) / 100.0, 2),
+                expenses=round(float(row.expenses_minor) / 100.0, 2),
+                cashflow=round((float(row.income_minor) - float(row.expenses_minor)) / 100.0, 2),
             )
-            for row in rows
+            for row in self._repo.load_monthly_amounts(start_date, end_date)
         ]
 
     def get_cumulative_income_expense(self) -> list[MonthlyCumulative]:
@@ -149,50 +107,24 @@ class TimelineService:
         Useful for charts showing where total income/expense lines cross.
         Returns list sorted by month ascending.
         """
-        rows = self._repo.query_all(
-            f"""
-            SELECT
-                month,
-                SUM(monthly_income)   OVER (ORDER BY month
-                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cum_income,
-                SUM(monthly_expenses) OVER (ORDER BY month
-                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cum_expenses
-            FROM (
-                SELECT
-                    strftime('%Y-%m', date) AS month,
-                    COALESCE(SUM(
-                        CASE type
-                        WHEN 'income'
-                            THEN {minor_amount_expr("amount_base")} ELSE 0 END), 0.0)
-                        AS monthly_income,
-                    COALESCE(SUM(
-                        CASE
-                        WHEN type IN ('expense', 'mandatory_expense')
-                            THEN {minor_amount_expr("amount_base")} ELSE 0 END), 0.0)
-                        AS monthly_expenses
-                FROM records
-                WHERE transfer_id IS NULL
-                GROUP BY strftime('%Y-%m', date)
+        result: list[MonthlyCumulative] = []
+        income_minor = 0
+        expenses_minor = 0
+        for row in self._repo.load_monthly_amounts():
+            income_minor += row.income_minor
+            expenses_minor += row.expenses_minor
+            result.append(
+                MonthlyCumulative(
+                    month=row.month,
+                    cumulative_income=round(float(income_minor) / 100.0, 2),
+                    cumulative_expenses=round(float(expenses_minor) / 100.0, 2),
+                )
             )
-            ORDER BY month
-            """
-        )
-        return [
-            MonthlyCumulative(
-                month=str(row[0]),
-                cumulative_income=round(float(row[1]) / 100.0, 2),
-                cumulative_expenses=round(float(row[2]) / 100.0, 2),
-            )
-            for row in rows
-        ]
+        return result
 
     def _get_total_initial_balance(self) -> float:
         """SUM of initial_balance across all active wallets."""
-        rows = self._repo.query_all(
-            f"SELECT COALESCE({money_expr('initial_balance')}, 0.0), currency "
-            "FROM wallets WHERE is_active = 1"
-        )
         total = 0.0
-        for row in rows:
-            total += convert_money_to_base(float(row[0]), str(row[1]), self._currency)
+        for wallet in self._repo.load_wallet_opening_balances():
+            total += convert_money_to_base(wallet.initial_balance, wallet.currency, self._currency)
         return round(total, 2)

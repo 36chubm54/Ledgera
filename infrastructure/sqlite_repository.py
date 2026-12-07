@@ -14,9 +14,13 @@ from domain.records import ExpenseRecord, IncomeRecord, MandatoryExpenseRecord, 
 from domain.tags import Tag
 from domain.transfers import Transfer
 from domain.wallets import Wallet
+from infrastructure.sqlite.analytics import SQLiteAnalyticsMixin
 from infrastructure.sqlite.assets_goals import SQLiteAssetsGoalsMixin
+from infrastructure.sqlite.budgets import SQLiteBudgetsMixin
 from infrastructure.sqlite.bulk_replace import execute_replace_all_data
 from infrastructure.sqlite.debts import SQLiteDebtsMixin
+from infrastructure.sqlite.distribution import SQLiteDistributionMixin
+from infrastructure.sqlite.maintenance import SQLiteMaintenanceMixin
 from infrastructure.sqlite.meta_tags import SQLiteMetaTagsMixin
 from infrastructure.sqlite.records_wallets import SQLiteRecordsWalletsMixin
 from infrastructure.sqlite.row_mutations import SQLiteRowMutationsMixin
@@ -36,6 +40,10 @@ class SQLiteRecordRepository(
     SQLiteRecordsWalletsMixin,
     SQLiteDebtsMixin,
     SQLiteAssetsGoalsMixin,
+    SQLiteAnalyticsMixin,
+    SQLiteBudgetsMixin,
+    SQLiteDistributionMixin,
+    SQLiteMaintenanceMixin,
     RecordRepository,
 ):
     """RecordRepository implementation backed by SQLite."""
@@ -65,12 +73,6 @@ class SQLiteRecordRepository(
 
     def set_sqlite_sequence(self, table: str, seq: int | None = None) -> None:
         self._storage.set_sqlite_sequence(table, seq)
-
-    def supports_budget_repository(self) -> bool:
-        return True
-
-    def supports_distribution_repository(self) -> bool:
-        return True
 
     def has_system_wallet_row(self) -> bool:
         row = self._conn.execute(

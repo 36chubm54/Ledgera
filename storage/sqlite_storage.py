@@ -198,6 +198,12 @@ class SQLiteStorage(SQLiteEntitiesMixin, Storage):
             self._add_column_if_missing("tags", "color", "TEXT NOT NULL DEFAULT ''")
             self._add_column_if_missing("tags", "usage_count", "INTEGER NOT NULL DEFAULT 0")
             self._add_column_if_missing("tags", "last_used_at", "TEXT NOT NULL DEFAULT ''")
+        if self._table_exists("distribution_snapshots"):
+            self._add_column_if_missing(
+                "distribution_snapshots",
+                "auto_fixed",
+                "INTEGER NOT NULL DEFAULT 0 CHECK(auto_fixed IN (0, 1))",
+            )
 
     def _column_names(self, table: str) -> set[str]:
         return {
@@ -231,6 +237,12 @@ class SQLiteStorage(SQLiteEntitiesMixin, Storage):
             self._add_column_if_missing("tags", "color", "TEXT NOT NULL DEFAULT ''")
             self._add_column_if_missing("tags", "usage_count", "INTEGER NOT NULL DEFAULT 0")
             self._add_column_if_missing("tags", "last_used_at", "TEXT NOT NULL DEFAULT ''")
+        if self._table_exists("distribution_snapshots"):
+            self._add_column_if_missing(
+                "distribution_snapshots",
+                "auto_fixed",
+                "INTEGER NOT NULL DEFAULT 0 CHECK(auto_fixed IN (0, 1))",
+            )
         self._conn.execute(
             """
             UPDATE budgets

@@ -35,24 +35,7 @@ def scan_record_rows(repo: AuditRepositoryProtocol) -> RecordScanResult:
     date_validity_findings: list[AuditFinding] = []
     currency_code_findings: list[AuditFinding] = []
 
-    for row in repo.query_iter(
-        """
-        SELECT
-            id,
-            type,
-            date,
-            wallet_id,
-            transfer_id,
-            related_debt_id,
-            amount_original,
-            currency,
-            rate_at_operation,
-            amount_base,
-            category
-        FROM records
-        ORDER BY id
-        """
-    ):
+    for row in repo.iter_audit_record_rows():
         record_id = int(row["id"])
         amount_original = to_money_float(row["amount_original"] or 0.0)
         rate_at_operation = to_rate_float(row["rate_at_operation"] or 0.0)

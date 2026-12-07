@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from app.data.protocols import (
+    AnalyticsRepositoryProtocol,
+    AssetRepositoryProtocol,
+    AuditRepositoryProtocol,
     BudgetRepositoryProtocol,
+    DebtRepositoryProtocol,
     DistributionRepositoryProtocol,
+    GoalRepositoryProtocol,
 )
+from infrastructure.sqlite_repository import SQLiteRecordRepository
 
 
 class _SqlOnlyRepository:
@@ -46,21 +54,32 @@ class _SqlOnlyRepository:
         del table, seq
 
 
-class _BudgetCapableRepository(_SqlOnlyRepository):
-    def supports_budget_repository(self) -> bool:
-        return True
+def test_raw_sql_access_does_not_satisfy_business_repository_protocols() -> None:
+    repo = _SqlOnlyRepository()
+    for protocol in (
+        AnalyticsRepositoryProtocol,
+        BudgetRepositoryProtocol,
+        DistributionRepositoryProtocol,
+        DebtRepositoryProtocol,
+        AssetRepositoryProtocol,
+        GoalRepositoryProtocol,
+        AuditRepositoryProtocol,
+    ):
+        assert not isinstance(repo, protocol), protocol.__name__
 
 
-class _DistributionCapableRepository(_SqlOnlyRepository):
-    def supports_distribution_repository(self) -> bool:
-        return True
-
-
-def test_budget_repository_protocol_requires_explicit_budget_capability_marker() -> None:
-    assert not isinstance(_SqlOnlyRepository(), BudgetRepositoryProtocol)
-    assert isinstance(_BudgetCapableRepository(), BudgetRepositoryProtocol)
-
-
-def test_distribution_repository_protocol_requires_explicit_distribution_marker() -> None:
-    assert not isinstance(_SqlOnlyRepository(), DistributionRepositoryProtocol)
-    assert isinstance(_DistributionCapableRepository(), DistributionRepositoryProtocol)
+def test_sqlite_repository_satisfies_business_repository_protocols(tmp_path: Path) -> None:
+    repo = SQLiteRecordRepository(str(tmp_path / "protocols.db"))
+    try:
+        for protocol in (
+            AnalyticsRepositoryProtocol,
+            BudgetRepositoryProtocol,
+            DistributionRepositoryProtocol,
+            DebtRepositoryProtocol,
+            AssetRepositoryProtocol,
+            GoalRepositoryProtocol,
+            AuditRepositoryProtocol,
+        ):
+            assert isinstance(repo, protocol), protocol.__name__
+    finally:
+        repo.close()

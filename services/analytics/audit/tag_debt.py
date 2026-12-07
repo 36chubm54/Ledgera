@@ -14,15 +14,7 @@ def check_tag_integrity(
 ) -> list[AuditFinding]:
     findings: list[AuditFinding] = []
     tags_by_id = {int(row["id"]): row for row in tag_rows}
-    existing_record_ids = {
-        int(row["id"])
-        for row in repo.query_all(
-            """
-            SELECT id
-            FROM records
-            """
-        )
-    }
+    existing_record_ids = repo.load_record_ids()
 
     normalized_names: dict[str, int] = {}
     actual_usage_by_tag_id: Counter[int] = Counter()
@@ -127,16 +119,7 @@ def check_debt_balance_integrity(
     debt_payment_rows: list[dict[str, Any]],
 ) -> list[AuditFinding]:
     debts = {int(row["id"]): row for row in debt_rows}
-    record_debt_links = {
-        int(row["id"]): int(row["related_debt_id"])
-        for row in repo.query_all(
-            """
-            SELECT id, related_debt_id
-            FROM records
-            WHERE related_debt_id IS NOT NULL
-            """
-        )
-    }
+    record_debt_links = repo.load_record_debt_links()
     payments_by_debt: dict[int, list[dict[str, Any]]] = {}
     findings: list[AuditFinding] = []
 
