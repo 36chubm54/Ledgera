@@ -67,6 +67,14 @@ import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardGoal
 import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.DashboardAssetSnapshotUpdate
+import app.ledgera.model.SyncConflict
+import app.ledgera.model.SyncJoinResult
+import app.ledgera.model.SyncNearbyDevice
+import app.ledgera.model.SyncPairing
+import app.ledgera.model.SyncPeer
+import app.ledgera.model.SyncPeerResult
+import app.ledgera.model.SyncStartRequest
+import app.ledgera.model.SyncStatus
 
 interface RuntimeEngine {
     suspend fun status(): EngineStatus
@@ -243,7 +251,26 @@ interface DistributionEngine {
     suspend fun frozenDistributionRows(startMonth: String? = null, endMonth: String? = null): List<DistributionFrozenRow> = emptyList()
 }
 
-interface EngineAdapter : RuntimeEngine, ReportsEngine, AnalyticsEngine, DashboardEngine, OperationsEngine, SettingsEngine, DebtsEngine, MandatoryEngine, BudgetEngine, DistributionEngine {
+/**
+ * Peer-to-peer sync over the local network (Rust `ledgera_engine_sync::p2p`).
+ * Pairing returns the group key; the caller stores it in secure storage and
+ * passes it back to [startSync] on the next launch.
+ */
+interface LocalSyncEngine {
+    suspend fun startSync(request: SyncStartRequest): SyncStatus = error("Sync is unavailable")
+    suspend fun stopSync() = Unit
+    suspend fun syncStatus(): SyncStatus? = null
+    suspend fun openSyncPairing(): SyncPairing = error("Sync is unavailable")
+    suspend fun closeSyncPairing() = Unit
+    suspend fun joinSyncGroup(address: String, code: String): SyncJoinResult = error("Sync is unavailable")
+    suspend fun syncNow(): List<SyncPeerResult> = emptyList()
+    suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = emptyList()
+    suspend fun syncPeers(): List<SyncPeer> = emptyList()
+    suspend fun forgetSyncPeer(deviceId: String) = Unit
+    suspend fun syncConflicts(): List<SyncConflict> = emptyList()
+}
+
+interface EngineAdapter : RuntimeEngine, ReportsEngine, AnalyticsEngine, DashboardEngine, OperationsEngine, SettingsEngine, DebtsEngine, MandatoryEngine, BudgetEngine, DistributionEngine, LocalSyncEngine {
     override suspend fun currencyRates(): List<CurrencyRate> = emptyList()
     override suspend fun operationSuggestions(): OperationSuggestions = OperationSuggestions()
 }

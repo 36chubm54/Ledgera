@@ -874,3 +874,28 @@ data class DashboardSnapshot(
     val assets: List<DashboardAsset>,
     val goals: List<DashboardGoal>,
 )
+
+/** Local-network sync (P2P). The group key belongs in secure storage, never in settings. */
+data class SyncStartRequest(
+    val deviceName: String,
+    val groupKey: String?,
+    val discovery: Boolean = true,
+    val port: Long = 0,
+)
+data class SyncStatus(
+    val running: Boolean,
+    val deviceId: String,
+    val deviceName: String,
+    val port: Long,
+    val paired: Boolean,
+    val pairingOpen: Boolean,
+    val pairingExpiresInSeconds: Long,
+    val discoveryActive: Boolean,
+    val lastError: String?,
+)
+data class SyncPairing(val code: String, val expiresInSeconds: Long, val groupKey: String)
+data class SyncJoinResult(val groupKey: String, val peerDeviceId: String, val peerName: String, val received: Long)
+data class SyncNearbyDevice(val deviceId: String, val name: String, val address: String, val sameGroup: Boolean, val pairingOpen: Boolean)
+data class SyncPeer(val deviceId: String, val name: String, val address: String, val lastSyncAt: String?, val online: Boolean)
+data class SyncPeerResult(val deviceId: String, val name: String, val received: Long, val error: String?)
+data class SyncConflict(val tableName: String, val uuid: String, val lostHlc: String, val wonHlc: String, val recordedAt: String)

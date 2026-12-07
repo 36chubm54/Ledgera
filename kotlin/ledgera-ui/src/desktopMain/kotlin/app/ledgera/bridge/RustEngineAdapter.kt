@@ -13,6 +13,8 @@ import app.ledgera.engine.CreateWalletRequest as NativeCreateWalletRequest
 import app.ledgera.engine.CreateWalletProfileRequest as NativeCreateWalletProfileRequest
 import app.ledgera.engine.WalletProfileRequest as NativeWalletProfileRequest
 import app.ledgera.engine.LedgeraEngine
+import app.ledgera.engine.SyncStartRequest as NativeSyncStartRequest
+import app.ledgera.engine.SyncStatusDto
 import app.ledgera.engine.DashboardAssetSnapshotUpdate as NativeDashboardAssetSnapshotUpdate
 import app.ledgera.engine.FullBackupResultDto
 import app.ledgera.engine.MandatoryExportResultDto
@@ -30,6 +32,14 @@ import app.ledgera.engine.UpdateTransferRequest as NativeUpdateTransferRequest
 import app.ledgera.engine.TagColorAssignment as NativeTagColorAssignment
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.AuditFinding
+import app.ledgera.model.SyncConflict
+import app.ledgera.model.SyncJoinResult
+import app.ledgera.model.SyncNearbyDevice
+import app.ledgera.model.SyncPairing
+import app.ledgera.model.SyncPeer
+import app.ledgera.model.SyncPeerResult
+import app.ledgera.model.SyncStartRequest
+import app.ledgera.model.SyncStatus
 import app.ledgera.model.CreateDebtRequest
 import app.ledgera.model.CreateBudgetRequest
 import app.ledgera.model.BudgetItem
@@ -318,6 +328,32 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
     override suspend fun setDashboardGoalCompleted(goalId: Long, completed: Boolean) = withContext(Dispatchers.IO) { engine.dashboardSetGoalCompleted(goalId, completed) }
     override suspend fun deleteDashboardGoal(goalId: Long) = withContext(Dispatchers.IO) { engine.dashboardDeleteGoal(goalId) }
+
+    override suspend fun startSync(request: SyncStartRequest): SyncStatus = withContext(Dispatchers.IO) {
+        engine.syncStart(NativeSyncStartRequest(request.deviceName, request.port, request.discovery, request.groupKey)).toModel()
+    }
+    override suspend fun stopSync() = withContext(Dispatchers.IO) { engine.syncStop() }
+    override suspend fun syncStatus(): SyncStatus? = withContext(Dispatchers.IO) { engine.syncStatus()?.toModel() }
+    override suspend fun openSyncPairing(): SyncPairing = withContext(Dispatchers.IO) {
+        engine.syncOpenPairing().let { SyncPairing(it.code, it.expiresInS, it.groupKey) }
+    }
+    override suspend fun closeSyncPairing() = withContext(Dispatchers.IO) { engine.syncClosePairing() }
+    override suspend fun joinSyncGroup(address: String, code: String): SyncJoinResult = withContext(Dispatchers.IO) {
+        engine.syncJoin(address, code).let { SyncJoinResult(it.groupKey, it.peerDeviceId, it.peerName, it.received) }
+    }
+    override suspend fun syncNow(): List<SyncPeerResult> = withContext(Dispatchers.IO) {
+        engine.syncNow().map { SyncPeerResult(it.deviceId, it.name, it.received, it.error) }
+    }
+    override suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = withContext(Dispatchers.IO) {
+        engine.syncNearbyDevices().map { SyncNearbyDevice(it.deviceId, it.name, it.address, it.sameGroup, it.pairingOpen) }
+    }
+    override suspend fun syncPeers(): List<SyncPeer> = withContext(Dispatchers.IO) {
+        engine.syncPeers().map { SyncPeer(it.deviceId, it.name, it.address, it.lastSyncAt, it.online) }
+    }
+    override suspend fun forgetSyncPeer(deviceId: String) = withContext(Dispatchers.IO) { engine.syncForgetPeer(deviceId) }
+    override suspend fun syncConflicts(): List<SyncConflict> = withContext(Dispatchers.IO) {
+        engine.syncConflicts().map { SyncConflict(it.tableName, it.uuid, it.lostHlc, it.wonHlc, it.recordedAt) }
+    }
 
     override suspend fun reportWallets(): List<WalletOption> = listWallets()
     override suspend fun reportCategories(): List<String> =
@@ -1333,3 +1369,15 @@ private fun ReportFilters.toNative() = NativeReportFiltersDto(
 )
 
 private fun ReportExportResultDto.toModel() = ReportExportResult(exportedRows, path)
+
+private fun SyncStatusDto.toModel() = SyncStatus(
+    running = running,
+    deviceId = deviceId,
+    deviceName = deviceName,
+    port = port,
+    paired = paired,
+    pairingOpen = pairingOpen,
+    pairingExpiresInSeconds = pairingExpiresInS,
+    discoveryActive = discoveryActive,
+    lastError = lastError,
+)

@@ -600,6 +600,18 @@ Current sync contract:
 - if discovery is enabled and the UDP discovery port cannot be bound, daemon
   startup fails instead of reporting a listening but undiscoverable instance
 
+### 4.7.2 Local-network P2P sync (beta.1 engine slice)
+
+Core modules: `rust/ledgera_engine/storage/src/sync_metadata.rs`,
+`rust/ledgera_engine/sync/src/p2p/`, `rust/ledgera_engine/kotlin_ffi/src/sync_ffi.rs`,
+`app.ledgera.bridge.LocalSyncEngine`.
+
+Kotlin's sync path, replacing the alpha MVP for the v3 client: full-ledger
+sync with uuid identity, HLC last-writer-wins per row, a deletion journal,
+pairing and end-to-end encryption. Sync metadata is opt-in per ledger, and
+Rust id renumbering pauses change capture. The alpha MVP above stays for the
+Python bridge. Details: `docs/sync-p2p.md`.
+
 ### 4.8 Import / Backup Reliability
 
 Core modules:

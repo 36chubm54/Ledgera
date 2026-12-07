@@ -68,6 +68,11 @@ Current status:
   fixed/current, monthly, category, tag, and debt summaries, and export the
   generated view as CSV, XLSX, or PDF. Reports import is deliberately not part
   of beta.1.
+- Local-network P2P sync engine slice is in Rust with a Kotlin adapter
+  (`LocalSyncEngine`): opt-in sync metadata (migration 003), per-row LWW with
+  a deletion journal, discovery, code pairing and encrypted exchange
+  (`docs/sync-p2p.md`). The Settings pairing screen and "Sync now" control
+  are the follow-up slice.
 - Remaining beta.1 work is capability wiring and screen parity for the other
   Operations flows and the other sections through Rust/Kotlin UniFFI, not a
   Kotlin-to-Python runtime bridge.

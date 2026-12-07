@@ -1,0 +1,112 @@
+# Local-network sync (P2P, protocol v1)
+
+Ledgera syncs the ledger between one person's devices directly over the local
+network, without a cloud, the way LocalSend moves files: devices find each
+other with multicast announcements, pair once with a short code and exchange
+end-to-end encrypted changes over HTTP. A relay server may come later; the
+change format already suits it (the server would store only encrypted rows).
+
+Status: beta.1 engine slice. Rust engine, network layer and the UniFFI /
+Kotlin adapter (`LocalSyncEngine`) are in place; the Settings screen for
+pairing and the "Sync now" button are the next slice. The older additive
+alpha MVP (`ledgera_engine_sync` crate root, used by the Python bridge) is
+unchanged.
+
+## Layers
+
+| Layer | Module | Role |
+| --- | --- | --- |
+| Schema (migration 003) | `storage/src/sync_metadata.rs` | `uuid`, HLC `updated_at`, triggers → `sync_outbox` |
+| Clock | `sync/src/p2p/hlc.rs` | hybrid logical clock, merging remote stamps |
+| Tables | `sync/src/p2p/schema.rs` | what syncs, foreign keys, natural keys |
+| Engine | `sync/src/p2p/engine.rs` | `sync_entities` journal, serving and applying changes (LWW) |
+| Crypto | `sync/src/p2p/crypto.rs` | group key, XChaCha20-Poly1305, request signing, pairing |
+| Transport | `sync/src/p2p/http.rs`, `transport.rs` | minimal HTTP/1.1, wire format, client |
+| Discovery | `sync/src/p2p/discovery.rs` | UDP multicast `239.255.76.67:53318` |
+| Service | `sync/src/p2p/service.rs`, `mod.rs` | server, pairing, background sync, process-wide service |
+| FFI | `kotlin_ffi/src/sync_ffi.rs` | `LedgeraEngine.sync_*` for Kotlin |
+
+## Schema (migration 003)
+
+Sync metadata is **opt-in**: it is added the first time sync starts for a
+ledger, not on every open, so ledgers that never sync keep the exact v2.6
+schema and the frozen Tkinter app sees no change.
+
+- Every synced table gets `uuid` (UUIDv7), `created_at_utc`, `updated_at`
+  (HLC `<ms:13>-<counter:4 hex>-<device_id>`, ordered as a string),
+  `updated_by` and the reserved `deleted_at`.
+- Triggers fill them and log every insert, content update and delete into
+  `sync_outbox`, whichever code wrote the row (Rust storage, Python, tools).
+- **Deletion journal:** deletes stay physical; each leaves a tombstone
+  (`op = 'delete'`, by uuid) that travels to peers.
+- Derived columns (debt remaining/status/closed_at, tag usage) are not
+  changes; peers recompute them.
+- Local id renumbering in Rust storage (records, transfers, debts, mandatory
+  templates) runs with capture paused: rows keep their uuid and stamps and
+  peers see no spurious edits.
+- Full JSON backups leave the sync columns out, so the backup format is
+  unchanged. Restoring a backup on a synced ledger replaces data on every
+  device (all rows are re-created with new identities).
+
+## Protocol
+
+1. **Journal.** `SyncEngine::ingest` moves `sync_outbox` into
+   `sync_entities`: one row per entity with its HLC, tombstone flag and
+   `lseq`, a local sequence bumped on local edits and on applied remote
+   changes, so a device relays what it got from a third device.
+2. **Pull.** `GET /v1/changes?since=<cursor>` returns encrypted changes with
+   `lseq > cursor`, 500 per page; the cursor per peer lives in `sync_peers`.
+   After pulling, a device sends `POST /v1/notify` and the peer pulls back.
+   Hearing a same-group announcement triggers the same exchange.
+3. **Apply.** A page is applied in one transaction with capture paused. The
+   newer HLC wins per row, deletions included. A change that references a row
+   not yet received waits in `sync_pending`.
+
+## Special cases
+
+- **Natural keys** get deterministic UUIDv5: the system wallet, tags and
+  distribution items by name, subitems, asset snapshots (asset + date),
+  monthly distribution snapshots and auto-generated mandatory payments
+  (type, wallet, category, note, period, date — the storage's own
+  "already generated" key). Rows with UNIQUE constraints that still collide
+  are merged (smaller uuid wins, the other becomes an alias and a tombstone).
+  Records are never merged by content: two identical manual records stay two.
+- **Commission markers** (`note = "[transfer:<id>]"`) travel as
+  `[transfer-uuid:<uuid>]` and are mapped back to the local transfer id.
+- **Delete of a still-referenced row** (wallet deleted on one device while
+  the other added records to it) keeps the row and re-publishes it, so it is
+  restored everywhere. Money never silently disappears.
+- **Overwritten local versions** are kept for 30 days in `sync_conflicts`.
+- **New device:** `join` calls `join_existing_group`, so the group's versions
+  of shared rows (system wallet, …) win over the new device's defaults.
+
+## Security
+
+- The group key (32 random bytes) never touches SQLite: Kotlin stores it in
+  secure storage and passes it to `sync_start`; pairing returns it.
+- HKDF-SHA256 derives the data (XChaCha20-Poly1305), index (HMAC entity id)
+  and auth (request HMAC) keys. Entity id, HLC and tombstone flag are bound
+  as AAD; the network sees only opaque ids and stamps.
+- Requests are signed with a timestamp (±5 min) and a one-time nonce.
+- **Pairing:** the existing device shows a 10-character code (Crockford
+  base32), valid 2 minutes and 5 attempts. The new device proves the code
+  (Argon2id + HMAC) and receives the group key wrapped with the code key.
+  Announcements say when a device accepts pairing, so the new device can
+  list it.
+
+## Limits
+
+- Transport is plain HTTP with encrypted payloads; metadata (entity ids,
+  stamps) is visible on the LAN. Next: TLS with the certificate fingerprint
+  pinned at pairing.
+- One sync service per process (one open ledger).
+- Forgetting a peer does not rotate the group key.
+
+## Tests
+
+```
+cd rust/ledgera_engine
+cargo test -p ledgera_engine_storage sync_metadata
+cargo test -p ledgera_engine_sync --test p2p_engine --test p2p_network
+./gradlew :ledgera-ui:desktopTest --tests 'app.ledgera.bridge.RustSyncAdapterTest'
+```

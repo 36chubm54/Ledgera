@@ -1,0 +1,232 @@
+//! Wire format and HTTP client between devices on the local network.
+//!
+//! Endpoints (JSON):
+//!
+//! * `GET  /v1/info`                   public: device id, name, protocol version
+//! * `GET  /v1/changes?since=&limit=`  signed: encrypted changes after a cursor
+//! * `POST /v1/notify`                 signed: "I have changes, pull from me"
+//! * `GET  /v1/pair`                   public while pairing is open: Argon2 salt
+//! * `POST /v1/pair`                   public while pairing is open: proof -> wrapped group key
+//!
+//! Requests between paired devices are signed with the group's auth key and
+//! change payloads are encrypted end to end, so a device that is not paired
+//! learns nothing but opaque ids and timestamps.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+use super::P2pResult;
+use super::crypto::{self, GroupKeys};
+use super::engine::{Change, SyncEngine};
+use super::http;
+
+pub const PROTOCOL_VERSION: i64 = 1;
+pub const DEFAULT_PORT: u16 = 53319;
+pub const MAX_CLOCK_SKEW_S: i64 = 300;
+pub const PAGE_LIMIT: usize = 500;
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WireChange {
+    pub seq: i64,
+    pub entity: String,
+    pub hlc: String,
+    pub deleted: bool,
+    pub blob: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChangesPage {
+    pub changes: Vec<WireChange>,
+    pub has_more: bool,
+    pub next: i64,
+}
+
+pub fn encrypt_change(keys: &GroupKeys, change: &Change) -> P2pResult<WireChange> {
+    let entity = keys.entity_id(&change.table, &change.uuid);
+    let payload = json!({"table": change.table, "uuid": change.uuid, "data": change.payload});
+    Ok(WireChange {
+        seq: change.lseq,
+        blob: keys.seal(&entity, &change.hlc, change.deleted, &payload)?,
+        entity,
+        hlc: change.hlc.clone(),
+        deleted: change.deleted,
+    })
+}
+
+pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> {
+    let payload = keys.open(&item.entity, &item.hlc, item.deleted, &item.blob)?;
+    let table = payload
+        .get("table")
+        .and_then(Value::as_str)
+        .ok_or("payload has no table")?;
+    let uuid = payload
+        .get("uuid")
+        .and_then(Value::as_str)
+        .ok_or("payload has no uuid")?;
+    if keys.entity_id(table, uuid) != item.entity {
+        return Err("entity id does not match the payload".to_owned());
+    }
+    Ok(Change {
+        table: table.to_owned(),
+        uuid: uuid.to_owned(),
+        hlc: item.hlc.clone(),
+        deleted: item.deleted,
+        payload: payload.get("data").cloned().filter(|data| !data.is_null()),
+        lseq: item.seq,
+    })
+}
+
+pub fn now_s() -> i64 {
+    super::hlc::wall_ms() / 1000
+}
+
+pub struct PeerClient {
+    pub address: String,
+    device_id: String,
+    keys: Option<GroupKeys>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PairAnswer {
+    pub group_key: Vec<u8>,
+    pub device_id: String,
+    pub name: String,
+}
+
+impl PeerClient {
+    pub fn new(address: &str, device_id: &str, keys: Option<GroupKeys>) -> Self {
+        Self {
+            address: address.to_owned(),
+            device_id: device_id.to_owned(),
+            keys,
+        }
+    }
+
+    fn request(
+        &self,
+        method: &str,
+        target: &str,
+        body: Option<&Value>,
+        signed: bool,
+    ) -> P2pResult<Value> {
+        let raw = body.map(Value::to_string).unwrap_or_default().into_bytes();
+        let mut headers = Vec::new();
+        if signed {
+            let keys = self.keys.as_ref().ok_or("this device is not paired")?;
+            let ts = now_s();
+            let nonce = crypto::b64e(&crypto::random_bytes::<16>());
+            headers.push(("X-Ledgera-Device", self.device_id.clone()));
+            headers.push(("X-Ledgera-Ts", ts.to_string()));
+            headers.push((
+                "X-Ledgera-Sig",
+                keys.sign_request(method, target, ts, &nonce, &raw),
+            ));
+            headers.push(("X-Ledgera-Nonce", nonce));
+        }
+        let response = http::send(&self.address, method, target, &headers, &raw, TIMEOUT)?;
+        let value: Value = serde_json::from_slice(&response.body)
+            .map_err(|_| format!("{method} {target} -> {}: bad response", response.status))?;
+        if response.status != 200 {
+            let detail = value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("request failed");
+            return Err(format!(
+                "{method} {target} -> {}: {detail}",
+                response.status
+            ));
+        }
+        Ok(value)
+    }
+
+    pub fn info(&self) -> P2pResult<Value> {
+        self.request("GET", "/v1/info", None, false)
+    }
+
+    pub fn changes(&self, since: i64, limit: usize) -> P2pResult<ChangesPage> {
+        let value = self.request(
+            "GET",
+            &format!("/v1/changes?since={since}&limit={limit}"),
+            None,
+            true,
+        )?;
+        serde_json::from_value(value).map_err(|error| error.to_string())
+    }
+
+    pub fn notify(&self, port: u16) -> P2pResult<()> {
+        self.request("POST", "/v1/notify", Some(&json!({"port": port})), true)
+            .map(|_| ())
+    }
+
+    /// Join the group of the device at this address using its pairing code.
+    pub fn pair(&self, code: &str, name: &str) -> P2pResult<PairAnswer> {
+        let salt_info = self.request("GET", "/v1/pair", None, false)?;
+        let salt = crypto::b64d(salt_info.get("salt").and_then(Value::as_str).unwrap_or(""))?;
+        let fast = salt_info
+            .get("fast")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let key = crypto::pairing_key(code, &salt, fast)?;
+        let answer = self.request(
+            "POST",
+            "/v1/pair",
+            Some(&json!({
+                "device_id": self.device_id,
+                "name": name,
+                "proof": crypto::pairing_proof(&key, &self.device_id),
+            })),
+            false,
+        )?;
+        let wrapped = answer
+            .get("wrapped_key")
+            .and_then(Value::as_str)
+            .ok_or("pairing answer has no key")?;
+        Ok(PairAnswer {
+            group_key: crypto::unwrap_group_key(&key, wrapped)?,
+            device_id: answer
+                .get("device_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            name: answer
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        })
+    }
+}
+
+/// Fetch and apply everything new on a peer. Returns the number of changes.
+pub fn pull(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    peer_id: &str,
+    keys: &GroupKeys,
+) -> P2pResult<usize> {
+    engine.ingest()?;
+    let mut cursor = engine.peer_cursor(peer_id)?;
+    let mut total = 0;
+    loop {
+        let page = client.changes(cursor, PAGE_LIMIT)?;
+        let changes = page
+            .changes
+            .iter()
+            .map(|item| decrypt_change(keys, item))
+            .collect::<P2pResult<Vec<_>>>()?;
+        if !changes.is_empty() {
+            engine.apply(&changes)?;
+            total += changes
+                .iter()
+                .filter(|change| !change.hlc.ends_with("-skip"))
+                .count();
+        }
+        cursor = page.next.max(cursor);
+        engine.save_peer(peer_id, None, Some(cursor), None)?;
+        if !page.has_more {
+            return Ok(total);
+        }
+    }
+}
