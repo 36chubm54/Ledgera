@@ -1,7 +1,7 @@
 use crate::{
     StorageResult, minor_amount_expr, normalize_record_ids_in_tx, normalize_tag_name,
     signed_minor_amount_expr, sqlite_err, storage_clear_read_connection_cache,
-    with_cached_read_connection,
+    two_phase_remap_steps, with_cached_read_connection,
 };
 use ledgera_engine_core::{minor_to_money_value, normalize_currency_code, to_minor_units};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
@@ -2736,36 +2736,21 @@ fn normalize_debt_ids_in_tx(
         return Ok(debt_id_map);
     }
 
-    for (old_id, new_id) in &debt_id_map {
-        let temp_id = -*new_id;
-        tx.execute("UPDATE debts SET id = ? WHERE id = ?", (temp_id, old_id))
+    {
+        let mut update_debt = tx
+            .prepare_cached("UPDATE debts SET id = ?1 WHERE id = ?2")
             .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE records SET related_debt_id = ? WHERE related_debt_id = ?",
-            (temp_id, old_id),
-        )
-        .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE debt_payments SET debt_id = ? WHERE debt_id = ?",
-            (temp_id, old_id),
-        )
-        .map_err(sqlite_err)?;
-    }
-
-    for new_id in debt_id_map.values() {
-        let temp_id = -*new_id;
-        tx.execute("UPDATE debts SET id = ? WHERE id = ?", (new_id, temp_id))
+        let mut update_records = tx
+            .prepare_cached("UPDATE records SET related_debt_id = ?1 WHERE related_debt_id = ?2")
             .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE records SET related_debt_id = ? WHERE related_debt_id = ?",
-            (new_id, temp_id),
-        )
-        .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE debt_payments SET debt_id = ? WHERE debt_id = ?",
-            (new_id, temp_id),
-        )
-        .map_err(sqlite_err)?;
+        let mut update_payments = tx
+            .prepare_cached("UPDATE debt_payments SET debt_id = ?1 WHERE debt_id = ?2")
+            .map_err(sqlite_err)?;
+        for (from, to) in two_phase_remap_steps(&debt_id_map) {
+            update_debt.execute((to, from)).map_err(sqlite_err)?;
+            update_records.execute((to, from)).map_err(sqlite_err)?;
+            update_payments.execute((to, from)).map_err(sqlite_err)?;
+        }
     }
 
     reset_debt_sqlite_sequence_to_max_id_in_tx(tx, "debts")?;

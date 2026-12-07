@@ -33,6 +33,7 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Sped up Rust SQLite storage: the schema now indexes `records(transfer_id)` (transfer deletes, cascades and renumbering no longer scan every record), record reads load tags only for the rows they return instead of the whole `record_tags` table, id renumbering touches only rows whose id actually moves and reuses prepared statements, and record list/lookup reads reuse the cached read connection.
 - Changed Kotlin amount input to one region-independent standard (ADR 0008): a comma is always the decimal separator, only spaces and apostrophes group digits, and mixed separators such as `1,234.5` are rejected instead of guessed per region.
 - Tags now keep `Ё/ё` and the Kazakh letters `Ә Ғ Қ Ң Ө Ұ Ү Һ І` in Rust storage, Kotlin, and Python alike (ADR 0008).
 - The Kotlin Desktop engine now opens off the UI thread with a loading state and a localized error screen instead of blocking the first frame or crashing the window.

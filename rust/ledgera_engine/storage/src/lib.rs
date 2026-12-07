@@ -4153,17 +4153,19 @@ fn record_row_dicts(
     sql: &str,
     params: &[&dyn rusqlite::ToSql],
 ) -> StorageResult<Vec<RecordRow>> {
+    // Load tags only for the records the main query selects: a single-record
+    // lookup or a filtered page must not scan every record_tags row in the DB.
     let mut tags_by_record: HashMap<i64, Vec<String>> = HashMap::new();
-    let mut tag_stmt = conn
-        .prepare(
-            "SELECT rt.record_id, t.name
-             FROM record_tags AS rt
-             JOIN tags AS t ON t.id = rt.tag_id
-             ORDER BY rt.record_id, t.name COLLATE NOCASE, t.name",
-        )
-        .map_err(sqlite_err)?;
+    let tag_sql = format!(
+        "SELECT rt.record_id, t.name
+         FROM record_tags AS rt
+         JOIN tags AS t ON t.id = rt.tag_id
+         WHERE rt.record_id IN (SELECT id FROM ({sql}))
+         ORDER BY rt.record_id, t.name COLLATE NOCASE, t.name"
+    );
+    let mut tag_stmt = conn.prepare(&tag_sql).map_err(sqlite_err)?;
     let tag_rows = tag_stmt
-        .query_map([], |row| {
+        .query_map(params, |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
         })
         .map_err(sqlite_err)?;
@@ -4222,15 +4224,15 @@ const RECORD_SELECT: &str = "SELECT
  FROM records";
 
 pub fn record_list_rows(db_path: &str) -> StorageResult<Vec<RecordRow>> {
-    let conn = open_sqlite_connection(db_path)?;
-    record_row_dicts(&conn, &format!("{RECORD_SELECT} ORDER BY id"), &[])
+    with_cached_read_connection(db_path, |conn| {
+        record_row_dicts(conn, &format!("{RECORD_SELECT} ORDER BY id"), &[])
+    })
 }
 
 pub fn filtered_record_list_rows(
     db_path: &str,
     filter: &RecordFilterPayload,
 ) -> StorageResult<Vec<RecordRow>> {
-    let conn = open_sqlite_connection(db_path)?;
     let mut sql = String::from(RECORD_SELECT);
     let mut clauses: Vec<String> = Vec::new();
     let mut params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
@@ -4271,16 +4273,17 @@ pub fn filtered_record_list_rows(
         .iter()
         .map(|param| param.as_ref() as &dyn rusqlite::ToSql)
         .collect();
-    record_row_dicts(&conn, &sql, &param_refs)
+    with_cached_read_connection(db_path, |conn| record_row_dicts(conn, &sql, &param_refs))
 }
 
 pub fn record_get_row(db_path: &str, record_id: i64) -> StorageResult<Option<RecordRow>> {
-    let conn = open_sqlite_connection(db_path)?;
-    let mut rows = record_row_dicts(
-        &conn,
-        &format!("{RECORD_SELECT} WHERE id = ?1"),
-        &[&record_id],
-    )?;
+    let mut rows = with_cached_read_connection(db_path, |conn| {
+        record_row_dicts(
+            conn,
+            &format!("{RECORD_SELECT} WHERE id = ?1"),
+            &[&record_id],
+        )
+    })?;
     Ok(rows.pop())
 }
 
@@ -4299,9 +4302,15 @@ pub fn standalone_record_get_row(
 }
 
 pub fn record_rows_by_tag(db_path: &str, tag_name: &str) -> StorageResult<Vec<RecordRow>> {
-    let conn = open_sqlite_connection(db_path)?;
+    with_cached_read_connection(db_path, |conn| record_rows_by_tag_from_conn(conn, tag_name))
+}
+
+fn record_rows_by_tag_from_conn(
+    conn: &Connection,
+    tag_name: &str,
+) -> StorageResult<Vec<RecordRow>> {
     record_row_dicts(
-        &conn,
+        conn,
         &format!(
             "{RECORD_SELECT}
          WHERE EXISTS (
@@ -5438,56 +5447,29 @@ fn normalize_transfer_ids_in_tx(
         return Ok(transfer_id_map);
     }
 
-    for (old_id, new_id) in &transfer_id_map {
-        let temp_id = -*new_id;
-        tx.execute(
-            "UPDATE transfers SET id = ?1 WHERE id = ?2",
-            (temp_id, old_id),
-        )
-        .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE records SET transfer_id = ?1 WHERE transfer_id = ?2",
-            (temp_id, old_id),
-        )
-        .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE records
-             SET note = ?1
-             WHERE transfer_id IS NULL
-               AND related_debt_id IS NULL
-               AND note = ?2",
-            (
-                format!("[transfer:{temp_id}]"),
-                format!("[transfer:{old_id}]"),
-            ),
-        )
-        .map_err(sqlite_err)?;
-    }
-
-    for new_id in transfer_id_map.values() {
-        let temp_id = -*new_id;
-        tx.execute(
-            "UPDATE transfers SET id = ?1 WHERE id = ?2",
-            (new_id, temp_id),
-        )
-        .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE records SET transfer_id = ?1 WHERE transfer_id = ?2",
-            (new_id, temp_id),
-        )
-        .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE records
-             SET note = ?1
-             WHERE transfer_id IS NULL
-               AND related_debt_id IS NULL
-               AND note = ?2",
-            (
-                format!("[transfer:{new_id}]"),
-                format!("[transfer:{temp_id}]"),
-            ),
-        )
-        .map_err(sqlite_err)?;
+    {
+        let mut update_transfer = tx
+            .prepare_cached("UPDATE transfers SET id = ?1 WHERE id = ?2")
+            .map_err(sqlite_err)?;
+        let mut update_records = tx
+            .prepare_cached("UPDATE records SET transfer_id = ?1 WHERE transfer_id = ?2")
+            .map_err(sqlite_err)?;
+        let mut update_markers = tx
+            .prepare_cached(
+                "UPDATE records
+                 SET note = ?1
+                 WHERE transfer_id IS NULL
+                   AND related_debt_id IS NULL
+                   AND note = ?2",
+            )
+            .map_err(sqlite_err)?;
+        for (from, to) in two_phase_remap_steps(&transfer_id_map) {
+            update_transfer.execute((to, from)).map_err(sqlite_err)?;
+            update_records.execute((to, from)).map_err(sqlite_err)?;
+            update_markers
+                .execute((format!("[transfer:{to}]"), format!("[transfer:{from}]")))
+                .map_err(sqlite_err)?;
+        }
     }
 
     let max_id = i64::try_from(ordered_ids.len()).unwrap_or(0);
@@ -5532,42 +5514,21 @@ pub(crate) fn normalize_record_ids_in_tx(
         return Ok(record_id_map);
     }
 
-    for (old_id, new_id) in &record_id_map {
-        let temp_id = -*new_id;
-        tx.execute(
-            "UPDATE records SET id = ?1 WHERE id = ?2",
-            (temp_id, old_id),
-        )
-        .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE record_tags SET record_id = ?1 WHERE record_id = ?2",
-            (temp_id, old_id),
-        )
-        .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE debt_payments SET record_id = ?1 WHERE record_id = ?2",
-            (temp_id, old_id),
-        )
-        .map_err(sqlite_err)?;
-    }
-
-    for new_id in record_id_map.values() {
-        let temp_id = -*new_id;
-        tx.execute(
-            "UPDATE records SET id = ?1 WHERE id = ?2",
-            (new_id, temp_id),
-        )
-        .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE record_tags SET record_id = ?1 WHERE record_id = ?2",
-            (new_id, temp_id),
-        )
-        .map_err(sqlite_err)?;
-        tx.execute(
-            "UPDATE debt_payments SET record_id = ?1 WHERE record_id = ?2",
-            (new_id, temp_id),
-        )
-        .map_err(sqlite_err)?;
+    {
+        let mut update_record = tx
+            .prepare_cached("UPDATE records SET id = ?1 WHERE id = ?2")
+            .map_err(sqlite_err)?;
+        let mut update_tags = tx
+            .prepare_cached("UPDATE record_tags SET record_id = ?1 WHERE record_id = ?2")
+            .map_err(sqlite_err)?;
+        let mut update_payments = tx
+            .prepare_cached("UPDATE debt_payments SET record_id = ?1 WHERE record_id = ?2")
+            .map_err(sqlite_err)?;
+        for (from, to) in two_phase_remap_steps(&record_id_map) {
+            update_record.execute((to, from)).map_err(sqlite_err)?;
+            update_tags.execute((to, from)).map_err(sqlite_err)?;
+            update_payments.execute((to, from)).map_err(sqlite_err)?;
+        }
     }
 
     reset_sqlite_sequence_to_max_id_in_tx(tx, "records")?;
@@ -6418,19 +6379,13 @@ fn normalize_mandatory_template_ids_in_tx(
         reset_sqlite_sequence_to_max_id_in_tx(tx, "mandatory_expenses")?;
         return Ok(id_map);
     }
-    for (old_id, new_id) in &id_map {
-        tx.execute(
-            "UPDATE mandatory_expenses SET id = ?1 WHERE id = ?2",
-            (-*new_id, old_id),
-        )
-        .map_err(sqlite_err)?;
-    }
-    for new_id in id_map.values() {
-        tx.execute(
-            "UPDATE mandatory_expenses SET id = ?1 WHERE id = ?2",
-            (new_id, -*new_id),
-        )
-        .map_err(sqlite_err)?;
+    {
+        let mut update_template = tx
+            .prepare_cached("UPDATE mandatory_expenses SET id = ?1 WHERE id = ?2")
+            .map_err(sqlite_err)?;
+        for (from, to) in two_phase_remap_steps(&id_map) {
+            update_template.execute((to, from)).map_err(sqlite_err)?;
+        }
     }
     reset_sqlite_sequence_to_max_id_in_tx(tx, "mandatory_expenses")?;
     Ok(id_map)
@@ -6532,6 +6487,24 @@ fn wallet_history_count_in_tx(
         )
         .map_err(sqlite_err)?;
     Ok(records_count + transfer_count + mandatory_count)
+}
+
+/// `(from, to)` id updates that apply an `old -> new` renumbering without
+/// primary-key collisions: every moved row first parks on `-new`, then lands
+/// on `new`. The map is a bijection, so a row whose id does not change can
+/// never collide with a moved one and is skipped entirely; that keeps
+/// appending or deleting near the end of a large table from rewriting it.
+pub(crate) fn two_phase_remap_steps(id_map: &HashMap<i64, i64>) -> Vec<(i64, i64)> {
+    let mut moved: Vec<(i64, i64)> = id_map
+        .iter()
+        .filter(|(old_id, new_id)| old_id != new_id)
+        .map(|(old_id, new_id)| (*old_id, *new_id))
+        .collect();
+    moved.sort_unstable();
+    let mut steps = Vec::with_capacity(moved.len() * 2);
+    steps.extend(moved.iter().map(|&(old_id, new_id)| (old_id, -new_id)));
+    steps.extend(moved.iter().map(|&(_, new_id)| (-new_id, new_id)));
+    steps
 }
 
 fn reset_sqlite_sequence_to_max_id_in_tx(
@@ -12529,6 +12502,75 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
             record_get_row(&db_path, 1).unwrap().unwrap().category,
             "Salary"
         );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn record_reads_attach_tags_only_for_selected_rows() {
+        let db_path = create_balance_test_db();
+        assert_eq!(record_get_row(&db_path, 2).unwrap().unwrap().tags, ["food"]);
+        assert!(
+            record_get_row(&db_path, 1)
+                .unwrap()
+                .unwrap()
+                .tags
+                .is_empty()
+        );
+
+        let filter = RecordFilterPayload {
+            wallet_id: Some(1),
+            record_type: Some("expense".to_owned()),
+            ..RecordFilterPayload::default()
+        };
+        let rows = filtered_record_list_rows(&db_path, &filter).unwrap();
+        let tagged = rows.iter().find(|row| row.id == 2).unwrap();
+        assert_eq!(tagged.tags, ["food"]);
+        assert!(
+            rows.iter()
+                .filter(|row| row.id != 2)
+                .all(|row| row.tags.is_empty())
+        );
+        storage_clear_read_connection_cache();
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn two_phase_remap_skips_unchanged_ids_and_never_collides() {
+        let id_map: HashMap<i64, i64> = [(1, 1), (2, 2), (4, 3), (5, 4)].into_iter().collect();
+        let steps = two_phase_remap_steps(&id_map);
+        assert_eq!(steps, vec![(4, -3), (5, -4), (-3, 3), (-4, 4)]);
+
+        let mut ids: HashSet<i64> = id_map.keys().copied().collect();
+        for (from, to) in steps {
+            assert!(ids.remove(&from), "step source {from} must exist");
+            assert!(ids.insert(to), "step target {to} must be free");
+        }
+        assert_eq!(ids, id_map.values().copied().collect());
+
+        let identity: HashMap<i64, i64> = [(1, 1), (2, 2)].into_iter().collect();
+        assert!(two_phase_remap_steps(&identity).is_empty());
+    }
+
+    #[test]
+    fn initialized_schema_indexes_record_transfer_links() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ledgera_schema_index_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            let plan: String = conn
+                .query_row(
+                    "EXPLAIN QUERY PLAN SELECT id FROM records WHERE transfer_id = 1",
+                    [],
+                    |row| row.get(3),
+                )
+                .unwrap();
+            assert!(plan.contains("idx_records_transfer_id"), "{plan}");
+        }
         remove_test_db(&db_path);
     }
 
