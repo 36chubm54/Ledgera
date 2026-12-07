@@ -50,7 +50,8 @@ Policy matrix:
 - `Ctrl+R` / `Ctrl+T`: Analytics, in text and date fields, but not in modals.
 - `Ctrl+P` / `Ctrl+W`, `Ctrl+Shift+C/X/P`, `Delete`, `Enter`, `Ctrl+Enter`, `Home`, `End`, `F2`: only with no input focused and no modal open.
 - `Up` / `Down` / `Left` / `Right`: Budget and Distribution list navigation when no input is focused.
-- `F1`, `?`, `F5`, `Ctrl+Shift+D`, `Ctrl+Shift+L`, and `Alt+1..9`: available in text and date fields.
+- `F1`, `F5`, `Ctrl+Shift+D`, `Ctrl+Shift+L`, and `Alt+1..9`: available in text and date fields.
+- `?` (`Shift+/`, `Shift+7` on a Russian layout) opens help only when no input is focused: it is a printable character, so in a text field it is typed instead.
 - `Ctrl+Shift+L` cycles the interface language (`AppLanguage.next()`: ru → en → kk → ru) through the same `onLanguageChange` callback as the Settings selector, so the choice is applied and persisted identically. On a Cyrillic layout `Ctrl+Shift+Д` resolves to it.
 - Any command that does not opt in with `allowInModal` is blocked while a dialog is open.
 
@@ -62,7 +63,7 @@ Policy matrix:
 
 Distribution navigation uses the same visible-node order in the view model and the rendered tree. Collapsing a group clears a hidden selection, collapsing an item returns selection to its parent, and refresh drops stale item, subitem, expansion, and collapsed-group ids. `Escape` and `Enter` are handled in preview by `formKeyboardNavigation`, which is the single form layer for the dialog; it stays active while a text field is focused, and it is disabled while an autocomplete overlay owns input.
 
-`ShortcutController.recoverFromFailure` clears queued commands and tracked focus, exposes a recoverable toast, and causes `AppShell` to restore focus to its root after the current frame. This prevents a failed or stale command from poisoning later keyboard input.
+`ShortcutController.recoverFromFailure` clears queued commands, exposes a recoverable toast, and causes `AppShell` to restore focus to its root after the current frame (outside dialogs). It does not clear tracked focus or overlay owners: those follow focus events and disposal, and forgetting a still-focused field or an open autocomplete would make the next keypress look idle, so `Delete`/`Enter` could reach idle-only commands or confirm the dialog. A handler returns `false` only for a real unavailability; a navigation no-op (for example arrows over an empty Distribution tree) returns `true`.
 
 `ShortcutRegistry.activeHelpRows(context)` is the source for the help dialog. It applies the same section, input-kind, modal, and active-scope rules as dispatch, so the dialog only lists commands that are active in the current context. Dialog `Enter`/`Escape` are handled by the form layer and have no registry binding, so they can never execute as tab-level commands. The help dialog is always opened with `helpShortcutContext(section)`, which forces `inputKind = NONE`; otherwise opening help from a focused field would hide every idle-only command such as `Delete` or `F2`.
 

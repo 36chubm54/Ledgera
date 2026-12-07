@@ -24,7 +24,16 @@ class TagValidationTest {
     fun parseTagTextDropsUnsupportedCharactersLikeBackend() {
         assertEquals(
             listOf("tag", "abc123"),
-            TagValidation.parseTagText("t@a#g, ё, abc-123"),
+            TagValidation.parseTagText("t@a#g, !, abc-123"),
         )
+    }
+
+    @Test
+    fun parseTagTextKeepsKazakhLettersAndYoLikeBackend() {
+        assertEquals(
+            listOf("қаржы", "ёлка", "әжеғңөұүһі"),
+            TagValidation.parseTagText("#Қаржы, Ёлка, ӘжеҒҢӨҰҮҺІ"),
+        )
+        assertEquals(null, TagValidation.validateTagText("қ1"))
     }
 }

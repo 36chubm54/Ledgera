@@ -206,6 +206,7 @@ class ShortcutRegistry(
             ShortcutStroke(ShortcutKey.C, ctrl = true, shift = true),
             ShortcutStroke(ShortcutKey.X, ctrl = true, shift = true),
             ShortcutStroke(ShortcutKey.P, ctrl = true, shift = true),
+            ShortcutStroke(ShortcutKey.QUESTION, shift = true),
         ).all { stroke ->
             resolve(stroke, ShortcutContext(DesktopSection.Operations, inputKind = ShortcutInputKind.TEXT)) == null &&
                 resolve(stroke, ShortcutContext(DesktopSection.Debts, inputKind = ShortcutInputKind.TEXT)) == null &&
@@ -213,7 +214,6 @@ class ShortcutRegistry(
         }
         val allowedInText = listOf(
             ShortcutStroke(ShortcutKey.F1),
-            ShortcutStroke(ShortcutKey.QUESTION, shift = true),
             ShortcutStroke(ShortcutKey.I, ctrl = true),
             ShortcutStroke(ShortcutKey.E, ctrl = true),
             ShortcutStroke(ShortcutKey.R, ctrl = true),
@@ -322,9 +322,13 @@ class ShortcutController {
         command.value = null
     }
 
+    /**
+     * Drops queued commands and reports the failure. Focus and overlay owners are kept on purpose:
+     * they are maintained by focus events and disposal, and forgetting a still-focused field would
+     * make the next keypress look idle and leak idle-only commands (`Delete`, `Enter`) into it.
+     */
     fun recoverFromFailure(message: String) {
         clearPending()
-        focusTracker.clearAll()
         feedback.value = "Keyboard shortcut recovered: $message"
     }
 
@@ -411,7 +415,8 @@ private val AllInputKinds = setOf(
 
 private fun defaultShortcutBindings(): List<ShortcutBinding> = buildList {
     add(ShortcutBinding(ShortcutId.HELP, "Show keyboard shortcuts", ShortcutStroke(ShortcutKey.F1), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
-    add(ShortcutBinding(ShortcutId.HELP, "Show keyboard shortcuts", ShortcutStroke(ShortcutKey.QUESTION, shift = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
+    // `?` is a printable character: in a text field it must be typed, not open the help dialog.
+    add(ShortcutBinding(ShortcutId.HELP, "Show keyboard shortcuts", ShortcutStroke(ShortcutKey.QUESTION, shift = true), ShortcutScope.GLOBAL))
     add(ShortcutBinding(ShortcutId.REFRESH_ALL, "Refresh all data", ShortcutStroke(ShortcutKey.F5), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
     add(ShortcutBinding(ShortcutId.CYCLE_THEME, "Cycle theme mode", ShortcutStroke(ShortcutKey.D, ctrl = true, shift = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
     add(ShortcutBinding(ShortcutId.CYCLE_LANGUAGE, "Cycle interface language", ShortcutStroke(ShortcutKey.L, ctrl = true, shift = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))

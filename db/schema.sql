@@ -306,6 +306,7 @@ CREATE INDEX IF NOT EXISTS idx_records_date ON records(date);
 CREATE INDEX IF NOT EXISTS idx_records_wallet_id ON records(wallet_id);
 CREATE INDEX IF NOT EXISTS idx_records_wallet_date ON records(wallet_id, date);
 CREATE INDEX IF NOT EXISTS idx_records_related_debt_id ON records(related_debt_id);
+CREATE INDEX IF NOT EXISTS idx_records_transfer_id ON records(transfer_id);
 CREATE INDEX IF NOT EXISTS idx_tags_name ON tags(name);
 CREATE INDEX IF NOT EXISTS idx_record_tags_record_id ON record_tags(record_id);
 CREATE INDEX IF NOT EXISTS idx_record_tags_tag_id ON record_tags(tag_id);

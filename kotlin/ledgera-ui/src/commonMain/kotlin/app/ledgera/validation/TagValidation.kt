@@ -2,6 +2,12 @@ package app.ledgera.validation
 
 object TagValidation {
     private const val MaxTagsPerRecord = 3
+
+    /**
+     * Ё and the Kazakh letters that lie outside А..я. Keep in sync with the Rust storage
+     * (`normalize_tag_name`) and Python (`utils/records/tags.py`) tag contracts.
+     */
+    private const val ExtraCyrillicLetters = "ЁёӘәҒғҚқҢңӨөҰұҮүҺһІі"
     private val splitRegex = Regex("[,\\n;]+")
 
     fun validateTagText(value: String): String? {
@@ -39,7 +45,7 @@ object TagValidation {
         value.trim()
             .replace("#", "")
             .filter { char ->
-                char.isAsciiLetterOrDigit() || char in 'А'..'Я' || char in 'а'..'я'
+                char.isAsciiLetterOrDigit() || char in 'А'..'Я' || char in 'а'..'я' || char in ExtraCyrillicLetters
             }
 
     private fun Char.isAsciiLetterOrDigit(): Boolean =

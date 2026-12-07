@@ -67,9 +67,11 @@ Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Dis
 Backup file is required	Backup file is required
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries
 Balance	Balance
+Balance unavailable	Balance unavailable
 Bank	Bank
 Base amount	Base amount
 Base currency	Base currency
+Base currency is not loaded yet	Base currency is not loaded yet
 Base currency: {currency}. Provider stays inactive until Test succeeds.	Base currency: {currency}. Provider stays inactive until Test succeeds.
 Beta.1	Beta.1
 Beta.1 surface pending Rust UniFFI capability wiring.	Beta.1 surface pending Rust UniFFI capability wiring.
@@ -442,6 +444,7 @@ Online providers	Online providers
 Only income and expense are supported	Only income and expense are supported
 Open	Open
 Open and closed debts	Open and closed debts
+Opening the ledger…	Opening the ledger…
 Operation added	Operation added
 Operation deleted	Operation deleted
 Operation updated	Operation updated
@@ -588,6 +591,7 @@ Target wallet is required	Target wallet is required
 Templates to import: {count}	Templates to import: {count}
 Test	Test
 The key is stored in Windows Credential Manager and is not included in backups.	The key is stored in Windows Credential Manager and is not included in backups.
+The ledger database could not be opened	The ledger database could not be opened
 The selected budget and its tracking result will be removed.	The selected budget and its tracking result will be removed.
 These settings are kept in the provider draft until you save it.	These settings are kept in the provider draft until you save it.
 This payment has no linked operation row.	This payment has no linked operation row.
@@ -679,3 +683,6 @@ yearly	yearly
 {scope}: {value}	{scope}: {value}
 {start} -> {end} · {status}	{start} -> {end} · {status}
 ×	×
+Distribution reserve	Distribution reserve
+Days a finished month stays editable before Distribution fixes it automatically.	Days a finished month stays editable before Distribution fixes it automatically.
+Months that are already fixed are not reopened.	Months that are already fixed are not reopened.

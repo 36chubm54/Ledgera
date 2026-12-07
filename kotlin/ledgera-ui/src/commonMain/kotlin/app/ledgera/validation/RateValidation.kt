@@ -4,7 +4,7 @@ object RateValidation {
     /** Accepts the region's decimal comma like money fields do; the engine always gets `495.5`. */
     fun normalizeRateText(value: String): String = MoneyValidation.normalizeDecimalText(value)
 
-    private val positiveRateText = Regex("\\+?(\\d+(\\.\\d*)?|\\.\\d+)")
+    private val positiveRateText = MoneyValidation.UNSIGNED_DECIMAL
 
     fun validatePositiveRate(value: String): String? {
         val normalized = normalizeRateText(value)

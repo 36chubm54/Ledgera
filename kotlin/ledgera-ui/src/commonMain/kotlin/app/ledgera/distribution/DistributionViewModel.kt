@@ -7,6 +7,8 @@ import app.ledgera.model.DistributionFrozenRow
 import app.ledgera.model.DistributionItem
 import app.ledgera.model.DistributionMonthlyResult
 import app.ledgera.model.DistributionValidationError
+import app.ledgera.validation.DateValidation
+import app.ledgera.validation.LedgerDate
 import app.ledgera.validation.currentLedgerDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -36,10 +38,47 @@ data class DistributionUiState(
     val notice: String? = null,
 )
 
+/**
+ * Days after a calendar month ends that it stays editable before automatic
+ * fixation, so late income or expenses for that month can still be entered.
+ */
+const val DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS = 3
+
+/** Upper limit of the user-configurable reserve, in days. */
+const val MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS = 7
+
+/** Clamps a stored or requested reserve into `0..MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS`. */
+fun coerceDistributionAutoFreezeGraceDays(days: Int): Int =
+    days.coerceIn(0, MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS)
+
+private const val MILLIS_PER_DAY = 86_400_000L
+
+/**
+ * The `YYYY-MM` month before which closed months are automatically fixed.
+ *
+ * A month is fixed only once [graceDays] full days of the next month have
+ * passed, [graceDays] being clamped to the allowed reserve range. With the
+ * default of 3, May is fixed starting June 4, and on June 1-3 only months up
+ * to April are.
+ */
+fun distributionAutoFreezeCutoffMonth(
+    today: LedgerDate,
+    graceDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
+): String {
+    val reserveDays = coerceDistributionAutoFreezeGraceDays(graceDays)
+    val reference = DateValidation.fromEpochMillisUtc(
+        DateValidation.toEpochMillisUtc(today) - reserveDays * MILLIS_PER_DAY,
+    )
+    return "${reference.year.toString().padStart(4, '0')}-${reference.month.toString().padStart(2, '0')}"
+}
+
 class DistributionViewModel(
     private val engine: DistributionEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    autoFreezeGraceDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
+    private val today: () -> LedgerDate = ::currentLedgerDate,
 ) {
+    private var autoFreezeGraceDays = coerceDistributionAutoFreezeGraceDays(autoFreezeGraceDays)
     private val mutableState = MutableStateFlow(DistributionUiState(loading = true))
     private var refreshJob: Job? = null
     private var generation = 0L
@@ -54,6 +93,19 @@ class DistributionViewModel(
         refreshJob?.cancel()
         refreshJob = null
     }
+    /**
+     * Applies a new reserve from Settings. A shorter reserve may fix months
+     * that are now past it, so automatic fixation runs again; months that are
+     * already fixed stay fixed when the reserve grows.
+     */
+    fun updateAutoFreezeGraceDays(days: Int) {
+        val normalized = coerceDistributionAutoFreezeGraceDays(days)
+        if (normalized == autoFreezeGraceDays) return
+        autoFreezeGraceDays = normalized
+        automaticFreezeInitialized = false
+        refresh()
+    }
+
     fun selectMonth(month: String) = mutableState.update { it.copy(selectedMonth = month) }
     fun clearFeedback() = mutableState.update { it.copy(error = null, notice = null) }
     fun selectItem(itemId: Long) = mutableState.update { it.copy(selectedItemId = itemId, selectedSubitemId = null, error = null) }
@@ -146,10 +198,10 @@ class DistributionViewModel(
         mutableState.value = current.copy(loading = true, error = null, notice = null)
         refreshJob = scope.launch {
             runCatching {
-                val today = currentLedgerDate()
-                val cutoffMonth = "${today.year}-${today.month.toString().padStart(2, '0')}"
                 if (!automaticFreezeInitialized) {
-                    engine.freezeClosedDistributionMonths(cutoffMonth)
+                    engine.freezeClosedDistributionMonths(
+                        distributionAutoFreezeCutoffMonth(today(), autoFreezeGraceDays),
+                    )
                     automaticFreezeInitialized = true
                 }
                 RefreshPayload(

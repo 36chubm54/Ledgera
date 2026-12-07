@@ -83,6 +83,12 @@ Scope:
 - Dashboard uses `AssetEngine`, `GoalEngine`, and `NetWorthEngine` surfaces.
 - Budget, Debts, Distribution, and Mandatory screens use their Rust-backed
   planning service surfaces.
+- Distribution auto-fixes a closed month only after a reserve, 3 days by
+  default (`DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS`): May is fixed from
+  June 4, so late entries for the month can still land. Users set the reserve
+  in Settings within 0–7 days (`MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS`); it is
+  a per-user desktop preference, not stored in the database. This intentionally
+  differs from the frozen Python `freeze_closed_months`, which fixes on June 1.
 - Settings exposes `SettingsEngine`, `UpdaterEngine`, `AuditEngine`,
   persistence, and runtime configuration controls without moving business rules
   into Kotlin.

@@ -67,9 +67,11 @@ Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Dis
 Backup file is required	Выберите файл резервной копии
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия восстановлена: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
 Balance	Баланс
+Balance unavailable	Баланс недоступен
 Bank	Банк
 Base amount	Базовая сумма
 Base currency	Базовая валюта
+Base currency is not loaded yet	Базовая валюта ещё не загружена
 Base currency: {currency}. Provider stays inactive until Test succeeds.	Базовая валюта: {currency}. Источник останется неактивным, пока проверка не пройдёт.
 Beta.1	Бета 1
 Beta.1 surface pending Rust UniFFI capability wiring.	Поверхность Beta.1 ожидает подключения возможностей Rust UniFFI.
@@ -442,6 +444,7 @@ Online providers	Онлайн-провайдеры
 Only income and expense are supported	Поддерживаются только доходы и расходы
 Open	Открыт
 Open and closed debts	Открытые и закрытые долги
+Opening the ledger…	Открываем базу…
 Operation added	Операция добавлена
 Operation deleted	Операция удалена
 Operation updated	Операция обновлена
@@ -588,6 +591,7 @@ Target wallet is required	Выберите кошелёк-получатель
 Templates to import: {count}	Шаблонов для импорта: {count}
 Test	Проверить
 The key is stored in Windows Credential Manager and is not included in backups.	Ключ хранится в Диспетчере учетных данных Windows и не включается в резервные копии.
+The ledger database could not be opened	Не удалось открыть базу данных
 The selected budget and its tracking result will be removed.	Выбранный бюджет и результаты его отслеживания будут удалены.
 These settings are kept in the provider draft until you save it.	Эти параметры останутся в черновике провайдера, пока вы его не сохраните.
 This payment has no linked operation row.	У этого платежа нет связанной операции.
@@ -679,3 +683,6 @@ yearly	Ежегодно
 {scope}: {value}	{scope}: {value}
 {start} -> {end} · {status}	{start} → {end} · {status}
 ×	×
+Distribution reserve	Резерв распределения
+Days a finished month stays editable before Distribution fixes it automatically.	Сколько дней завершившийся месяц остаётся доступным для правок, прежде чем распределение зафиксирует его автоматически.
+Months that are already fixed are not reopened.	Уже зафиксированные месяцы не открываются заново.

@@ -20,7 +20,6 @@ internal object OperationValidation {
         val dateError = if (date.isBlank()) null else DateValidation.validateDmyNotFuture(date)
         val amountError = if (amountOriginal.isBlank()) null else MoneyValidation.validatePositiveAmount(amountOriginal)
         val currencyError = CurrencyValidation.validateSupportedCurrency(currency)
-        val baseCurrencyError = validateBaseCurrencyOnly(currency, baseCurrency)
         val tagError = TagValidation.validateTagText(tagsText)
         return when {
             normalizedType != "income" && normalizedType != "expense" -> "Only income and expense are supported"
@@ -30,7 +29,6 @@ internal object OperationValidation {
             amountOriginal.isBlank() -> "Amount is required"
             amountError != null -> amountError
             currencyError != null -> currencyError
-            baseCurrencyError != null -> baseCurrencyError
             category.isBlank() -> "Category is required"
             tagError != null -> tagError
             else -> null
@@ -81,14 +79,9 @@ internal object OperationValidation {
         }
     }
 
-    private fun validateBaseCurrencyOnly(currency: String, baseCurrency: String?): String? {
-        val normalizedBase = baseCurrency?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: return null
-        val normalizedCurrency = currency.trim().uppercase()
-        return null
-    }
-
     private fun validateTransferBaseCurrencyOnly(currency: String, baseCurrency: String): String? {
-        val normalizedBase = baseCurrency.trim().uppercase().ifEmpty { "KZT" }
+        // Never guess the base currency: a hard-coded fallback would reject or accept the wrong code.
+        val normalizedBase = baseCurrency.trim().uppercase().ifEmpty { return "Base currency is not loaded yet" }
         val normalizedCurrency = currency.trim().uppercase()
         return if (normalizedCurrency == normalizedBase) {
             null

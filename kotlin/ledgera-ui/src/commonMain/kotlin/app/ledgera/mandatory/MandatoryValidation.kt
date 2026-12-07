@@ -46,13 +46,5 @@ object MandatoryValidation {
     private fun validatePeriod(value: String): String? =
         if (value.trim().lowercase() in periods) null else "Invalid mandatory period"
 
-    private fun validateOptionalDate(value: String): String? {
-        val normalized = value.trim()
-        if (normalized.isEmpty()) return null
-        return if (DateValidation.validateOptionalDmy(normalized) != null) {
-            "Date must use the selected regional date format"
-        } else {
-            null
-        }
-    }
+    private fun validateOptionalDate(value: String): String? = DateValidation.validateOptionalDmy(value)
 }

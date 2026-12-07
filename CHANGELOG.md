@@ -33,6 +33,11 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Kotlin Distribution now waits 3 days after a calendar month ends before fixing it automatically, so late income and expenses for that month can still be entered (May is fixed from June 4). The reserve is a user setting in Settings → Distribution reserve, limited to 0–7 days; already fixed months are not reopened.
+- Sped up Rust SQLite storage: the schema now indexes `records(transfer_id)` (transfer deletes, cascades and renumbering no longer scan every record), record reads load tags only for the rows they return instead of the whole `record_tags` table, id renumbering touches only rows whose id actually moves and reuses prepared statements, and record list/lookup reads reuse the cached read connection.
+- Changed Kotlin amount input to one region-independent standard (ADR 0008): a comma is always the decimal separator, only spaces and apostrophes group digits, and mixed separators such as `1,234.5` are rejected instead of guessed per region.
+- Tags now keep `Ё/ё` and the Kazakh letters `Ә Ғ Қ Ң Ө Ұ Ү Һ І` in Rust storage, Kotlin, and Python alike (ADR 0008).
+- The Kotlin Desktop engine now opens off the UI thread with a loading state and a localized error screen instead of blocking the first frame or crashing the window.
 - Unified the Kotlin Desktop visual style: the theme now defines spacing, typography, shapes and semantic income/expense/warning colors, and every section uses shared `PageScaffold`, `SectionCard`, `EmptyState` and `ConfirmDeleteDialog` components. Pages drop the large duplicated title in favor of a toolbar with the main actions (floating `+` buttons became `Add …` toolbar buttons, rare actions moved to a `More...` menu), and destructive confirmations are consistently red.
 - Completed the package-local decomposition wave across `app`, `gui`, `services`, `infrastructure`, and `utils` so internal code now imports direct package paths instead of flat compatibility facades.
 - Removed legacy `app/*` compatibility shims and `gui/tabs/*_tab.py` wrappers in favor of direct package entrypoints and `core/` + `support/` ownership.
@@ -48,6 +53,13 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Fixed Settings showing a wallet's initial balance as its current balance when the current balances could not be computed; the card now says the balance is unavailable.
+- Fixed transfer validation assuming `KZT` when the base currency is not loaded yet.
+- Fixed the Kotlin `?` help shortcut firing while typing in text and date fields; `F1` still opens help everywhere.
+- Fixed keyboard-shortcut recovery forgetting the focused field and open autocomplete, which could let idle-only keys such as `Delete` or `Enter` act on the screen or dialog after a failed shortcut.
+- Fixed Distribution arrow navigation over an empty tree raising a "Keyboard shortcut recovered" toast.
+- Fixed Kotlin decimal parsing (Distribution percentages) accepting JVM-only syntax such as `1e2`, `5f` or `5d`.
+- Fixed Budget date validation rejecting dates with surrounding spaces that the save path already accepted.
 - Fixed date filters and open drafts silently changing meaning after switching the format region in Kotlin Desktop (for example GB `06/12/2026` re-read as 12 June under US); kept dates are now re-rendered in the new region's format.
 - Fixed comma-grouped amounts such as `1,000` being stored as `1.00` in period-decimal regions; a lone comma stays a decimal comma in comma-decimal regions.
 - Fixed manual currency rates rejecting the region's decimal comma while rates were displayed with it; the engine still receives canonical `495.5`.
