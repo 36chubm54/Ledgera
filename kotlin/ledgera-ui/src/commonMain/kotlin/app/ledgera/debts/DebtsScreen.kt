@@ -260,7 +260,7 @@ private fun DebtHistoryCard(
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
             ) {
                 items(history, key = { it.id }) { payment ->
-                    PaymentRow(payment, onDelete = { onDeletePayment(payment) })
+                    PaymentRow(payment, selectedDebt.currency, onDelete = { onDeletePayment(payment) })
                 }
             }
         }
@@ -268,7 +268,7 @@ private fun DebtHistoryCard(
 }
 
 @Composable
-private fun PaymentRow(payment: DebtPaymentItem, onDelete: () -> Unit) {
+private fun PaymentRow(payment: DebtPaymentItem, currency: String, onDelete: () -> Unit) {
     val localization = LocalAppLocalization.current
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -292,7 +292,7 @@ private fun PaymentRow(payment: DebtPaymentItem, onDelete: () -> Unit) {
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md), verticalAlignment = Alignment.CenterVertically) {
-                Text(payment.principalPaid.regionNumber(), style = MaterialTheme.typography.titleSmall)
+                Text("${payment.principalPaid.regionNumber()} $currency", style = MaterialTheme.typography.titleSmall)
                 TextButton(
                     onClick = onDelete,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
