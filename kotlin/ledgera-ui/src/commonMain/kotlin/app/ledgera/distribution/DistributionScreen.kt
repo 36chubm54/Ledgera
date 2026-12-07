@@ -5,6 +5,10 @@ import app.ledgera.localization.regionDecimal
 import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
 
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.EmptyState
+import app.ledgera.ui.PageScaffold
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -114,29 +118,21 @@ fun DistributionScreen(
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val narrow = maxWidth < 860.dp
-        val contentModifier = if (narrow) {
-            Modifier.fillMaxWidth().verticalScroll(scrollState).padding(16.dp)
-        } else {
-            Modifier.fillMaxSize().padding(16.dp)
-        }
-        Column(contentModifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            LText("Distribution", style = MaterialTheme.typography.headlineLarge)
+        PageScaffold(scrollState = if (narrow) scrollState else null) {
             Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(state.startMonth, viewModel::updateStartMonth, label = { LText("From") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
                     OutlinedTextField(state.endMonth, viewModel::updateEndMonth, label = { LText("To") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
                     Button(onClick = viewModel::refresh) { LText("Refresh") }
                 }
             }
-            state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
-            state.notice?.let { LText(it, color = MaterialTheme.colorScheme.primary) }
             if (state.loading && state.items.isEmpty() && state.history.isEmpty()) CircularProgressIndicator()
             if (narrow) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
                     StructurePane(state, viewModel, { dialog = it }, Modifier.fillMaxWidth().height(520.dp))
                     ResultsPane(state, viewModel, Modifier.fillMaxWidth().height(650.dp))
                 }
-            } else Row(Modifier.fillMaxWidth().height(650.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            } else Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
                 StructurePane(state, viewModel, { dialog = it }, Modifier.weight(0.4f).fillMaxHeight())
                 ResultsPane(state, viewModel, Modifier.weight(0.6f).fillMaxHeight())
             }
@@ -160,10 +156,10 @@ private sealed class DistributionTreeRow {
 @Composable
 private fun StructurePane(state: DistributionUiState, viewModel: DistributionViewModel, openDialog: (DistributionDialog) -> Unit, modifier: Modifier) {
     Card(modifier) {
-        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LText("Distribution structure", style = MaterialTheme.typography.titleLarge)
+        Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+            LText("Distribution structure", style = MaterialTheme.typography.titleMedium)
             val validation = state.validation
-            LText(if (validation.isEmpty()) "Structure is valid" else validation.joinToString("\n") { it.message }, color = if (validation.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            LText(if (validation.isEmpty()) "Structure is valid" else validation.joinToString("\n") { it.message }, color = if (validation.isEmpty()) Ledgera.colors.success else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             val groupedItems = state.items
                 .groupBy { it.groupName.ifBlank { "Ungrouped" } }
                 .toSortedMap()
@@ -273,18 +269,18 @@ private fun DistributionItemRow(
     val id = "item-${item.id}"
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MaterialTheme.shapes.small)
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
+            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier)
             .clickable { viewModel.selectItem(item.id) }
-            .padding(horizontal = 6.dp, vertical = 3.dp),
+            .padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (item.subitems.isNotEmpty()) {
             Box(
                 Modifier.width(34.dp).clickable { viewModel.toggleExpanded(id) },
                 contentAlignment = Alignment.Center,
-            ) { LText(if (expanded) "?" else "?") }
+            ) { Text(if (expanded) "▾" else "▸") }
         } else {
             Spacer(Modifier.width(34.dp))
         }
@@ -301,11 +297,11 @@ private fun DistributionSubitemRow(
     viewModel: DistributionViewModel,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 34.dp).clip(RoundedCornerShape(8.dp))
+        Modifier.fillMaxWidth().padding(start = 34.dp).clip(MaterialTheme.shapes.small)
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
-            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
+            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier)
             .clickable { viewModel.selectSubitem(itemId, subitem.id) }
-            .padding(horizontal = 6.dp, vertical = 3.dp),
+            .padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(subitem.name, Modifier.weight(1f))
@@ -319,9 +315,9 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
     val live = state.history.associateBy { it.month }
     val months = (frozen.keys + live.keys).sorted()
     Card(modifier) {
-        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LText("Distribution table", style = MaterialTheme.typography.titleLarge)
-            if (months.isEmpty()) LText("No distribution data for the selected period", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+            LText("Distribution table", style = MaterialTheme.typography.titleMedium)
+            if (months.isEmpty()) EmptyState("No distribution data for the selected period")
             else {
                 val columns = buildList {
                     val columnKeys = mutableSetOf<String>()
@@ -375,7 +371,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                             }
                             put("net_income", result?.netIncomeBase ?: "-")
                         }
-                        val rowShape = RoundedCornerShape(9.dp)
+                        val rowShape = MaterialTheme.shapes.small
                         Row(
                             Modifier.width(tableWidth).clip(rowShape)
                                 .background(rowColor)

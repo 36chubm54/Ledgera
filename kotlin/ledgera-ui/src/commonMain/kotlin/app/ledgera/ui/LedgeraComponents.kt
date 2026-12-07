@@ -47,7 +47,8 @@ import app.ledgera.theme.LedgeraSpacing
 
 /**
  * Standard layout of a section page: page padding, an optional toolbar row with the page's
- * main actions and a loading indicator, one status line, then the content.
+ * main actions and a loading indicator (shown only together with the toolbar, so the layout
+ * does not jump), one status line, then the content.
  *
  * Pass [scrollState] for pages that scroll as a whole; leave it null for pages whose content
  * fills the height with its own lazy lists (use `Modifier.weight(1f)` inside [content]).
@@ -68,8 +69,8 @@ fun PageScaffold(
             .padding(LedgeraSpacing.page),
         verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
     ) {
-        if (toolbar != null || loading) {
-            PageToolbar(loading = loading, content = toolbar ?: {})
+        if (toolbar != null) {
+            PageToolbar(loading = loading, content = toolbar)
         }
         StatusLine(error = error, notice = notice)
         content()
