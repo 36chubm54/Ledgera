@@ -33,6 +33,7 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Unified the Kotlin Desktop visual style: the theme now defines spacing, typography, shapes and semantic income/expense/warning colors, and every section uses shared `PageScaffold`, `SectionCard`, `EmptyState` and `ConfirmDeleteDialog` components. Pages drop the large duplicated title in favor of a toolbar with the main actions (floating `+` buttons became `Add …` toolbar buttons, rare actions moved to a `More...` menu), and destructive confirmations are consistently red.
 - Completed the package-local decomposition wave across `app`, `gui`, `services`, `infrastructure`, and `utils` so internal code now imports direct package paths instead of flat compatibility facades.
 - Removed legacy `app/*` compatibility shims and `gui/tabs/*_tab.py` wrappers in favor of direct package entrypoints and `core/` + `support/` ownership.
 - Reorganized analytics, planning, import, shell, settings, report, operations, backup, export, spreadsheet, finance, and records helpers into clearer package clusters with narrower ownership boundaries.
