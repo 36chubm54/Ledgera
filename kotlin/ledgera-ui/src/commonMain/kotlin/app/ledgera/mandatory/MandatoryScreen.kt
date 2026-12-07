@@ -3,6 +3,7 @@ package app.ledgera.mandatory
 import app.ledgera.localization.regionNumber
 
 import app.ledgera.localization.LText
+import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 
@@ -566,14 +567,14 @@ private fun WalletChips(
                     Button(onClick = { onSelected(wallet.id) }) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             WalletBadge(wallet, 22.dp)
-                            Text("${wallet.name} · ${wallet.currency}")
+                            Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                         }
                     }
                 } else {
                     OutlinedButton(onClick = { onSelected(wallet.id) }) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             WalletBadge(wallet, 22.dp)
-                            Text("${wallet.name} · ${wallet.currency}")
+                            Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                         }
                     }
                 }

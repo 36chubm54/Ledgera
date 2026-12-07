@@ -5,6 +5,7 @@ import app.ledgera.localization.regionNumber
 import app.ledgera.localization.regionDecimal
 
 import app.ledgera.localization.LText
+import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 
@@ -83,7 +84,7 @@ fun ReportsScreen(
                 ) {
                     FilterChip(state.walletId == null, { viewModel.updateWallet(null) }, label = { LText("All wallets") })
                     state.wallets.forEach { wallet ->
-                        FilterChip(state.walletId == wallet.id, { viewModel.updateWallet(wallet.id) }, label = { Text(wallet.name) })
+                        FilterChip(state.walletId == wallet.id, { viewModel.updateWallet(wallet.id) }, label = { Text(wallet.name.systemDisplayName()) })
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {

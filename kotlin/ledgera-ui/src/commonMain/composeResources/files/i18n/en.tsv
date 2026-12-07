@@ -99,6 +99,9 @@ Choose interface language and number/date formats separately.	Choose interface l
 Close	Close
 Close debt	Close debt
 Closed	Closed
+Debt payment	Debt payment
+Initial balance saved	Initial balance saved
+Loan payment	Loan payment
 Scroll sideways to see more columns	Scroll sideways to see more columns
 closed {date}	closed {date}
 Color	Color

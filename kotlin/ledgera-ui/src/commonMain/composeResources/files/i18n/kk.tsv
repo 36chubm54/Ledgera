@@ -99,6 +99,9 @@ Choose interface language and number/date formats separately.	Интерфейс
 Close	Жабу
 Close debt	Қарызды жабу
 Closed	Жабық
+Debt payment	Қарыз бойынша төлем
+Initial balance saved	Бастапқы қалдық сақталды
+Loan payment	Заём бойынша төлем
 Scroll sideways to see more columns	Басқа бағандарды көру үшін көлденеңінен айналдырыңыз
 closed {date}	жабылған күні {date}
 Color	Түс

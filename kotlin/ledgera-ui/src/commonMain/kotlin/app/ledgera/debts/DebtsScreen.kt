@@ -3,6 +3,7 @@ package app.ledgera.debts
 import app.ledgera.localization.regionNumber
 
 import app.ledgera.localization.LText
+import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LocalAppLocalization
 
@@ -391,11 +392,11 @@ private fun CreateDebtDialog(
                         val selected = wallet.id == draft.walletId
                         if (selected) {
                             Button(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                Text("${wallet.name} · ${wallet.currency}")
+                                Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                             }
                         } else {
                             OutlinedButton(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                Text("${wallet.name} · ${wallet.currency}")
+                                Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                             }
                         }
                     }
@@ -497,11 +498,11 @@ private fun DebtActionDialog(
                             val selected = wallet.id == draft.walletId
                             if (selected) {
                                 Button(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                    Text("${wallet.name} · ${wallet.currency}")
+                                    Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                                 }
                             } else {
                                 OutlinedButton(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                    Text("${wallet.name} · ${wallet.currency}")
+                                    Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                                 }
                             }
                         }

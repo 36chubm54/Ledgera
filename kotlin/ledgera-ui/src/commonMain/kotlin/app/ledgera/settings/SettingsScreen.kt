@@ -3,9 +3,12 @@ package app.ledgera.settings
 import app.ledgera.localization.regionNumber
 
 import app.ledgera.localization.LText
+import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
@@ -1161,7 +1164,7 @@ private fun WalletRow(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     WalletBadge(wallet)
-                    Text(wallet.name, fontWeight = FontWeight.SemiBold)
+                    Text(wallet.name.systemDisplayName(), fontWeight = FontWeight.SemiBold)
                 }
                 Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}")
             }
@@ -1311,7 +1314,7 @@ private fun DeleteWalletConfirmDialog(
         submitting = submitting,
         error = engineError,
     ) {
-        Text(wallet.name, style = MaterialTheme.typography.titleSmall)
+        Text(wallet.name.systemDisplayName(), style = MaterialTheme.typography.titleSmall)
     }
 }
 
@@ -1391,7 +1394,7 @@ private fun CreateWalletDialog(
                     LText("Allow negative balance")
                 }
                 WalletAppearanceControls(
-                    previewName = name.ifBlank { "New wallet" },
+                    previewName = name.ifBlank { LocalAppLocalization.current.text("New wallet") },
                     color = color,
                     iconKey = iconKey,
                     colorPalette = colorPalette,
@@ -1480,6 +1483,7 @@ private fun WalletProfileDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WalletAppearanceControls(
     previewName: String,
@@ -1499,9 +1503,10 @@ private fun WalletAppearanceControls(
             }
         }
         LText("Color", style = MaterialTheme.typography.labelLarge)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
         ) {
             colorPalette.forEach { paletteColor ->
                 Box(
@@ -1518,9 +1523,10 @@ private fun WalletAppearanceControls(
             }
         }
         LText("Icon", style = MaterialTheme.typography.labelLarge)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
         ) {
             iconCatalog.ifEmpty { WalletIconKeys }.forEach { key ->
                 Box(

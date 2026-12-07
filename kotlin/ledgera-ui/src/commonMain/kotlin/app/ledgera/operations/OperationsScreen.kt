@@ -4,6 +4,7 @@ import app.ledgera.localization.regionNumber
 import app.ledgera.localization.RegionFormatRuntime
 
 import app.ledgera.localization.LText
+import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 
@@ -425,7 +426,7 @@ private fun WalletBalancesCard(wallets: List<WalletOption>, modifier: Modifier =
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                         ) {
                             WalletBadge(wallet, 28.dp)
-                            Text(wallet.name)
+                            Text(wallet.name.systemDisplayName())
                         }
                         Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}", style = MaterialTheme.typography.titleSmall)
                     }
@@ -494,7 +495,7 @@ private fun OperationFilters(
                     label = {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             WalletBadge(wallet, 20.dp)
-                            Text(wallet.name)
+                            Text(wallet.name.systemDisplayName())
                         }
                     },
                 )
@@ -739,7 +740,7 @@ private fun WalletChips(
                 label = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         WalletBadge(wallet, 20.dp)
-                        Text("${wallet.name} · ${wallet.currency}")
+                        Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                     }
                 },
             )
@@ -932,7 +933,7 @@ private fun CreateOperationForm(
                         label = {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 WalletBadge(wallet, 20.dp)
-                                Text("${wallet.name} · ${wallet.currency}")
+                                Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                             }
                         },
                     )
@@ -1100,7 +1101,7 @@ private fun EditOperationFields(
                     label = {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             WalletBadge(wallet, 20.dp)
-                            Text("${wallet.name} · ${wallet.currency}")
+                            Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                         }
                     },
                 )
@@ -1421,7 +1422,7 @@ private fun OperationRow(
                         if (item.transferId != null) {
                             LText(item.title, style = MaterialTheme.typography.titleSmall)
                         } else {
-                            Text(item.title, style = MaterialTheme.typography.titleSmall)
+                            Text(item.title.systemDisplayName(), style = MaterialTheme.typography.titleSmall)
                         }
                         item.targetWallet?.let { WalletBadge(it, 26.dp) }
                     }
@@ -1438,7 +1439,7 @@ private fun OperationRow(
                 }
                 Spacer(Modifier.height(LedgeraSpacing.xs))
                 LText(
-                    "${DateValidation.formatForDisplay(item.metaDate)} · ${localization.text(item.metaType)} · ${item.metaWallet}",
+                    "${DateValidation.formatForDisplay(item.metaDate)} · ${localization.text(item.metaType)} · ${item.metaWallet.systemDisplayName()}",
                     color = Ledgera.colors.muted,
                     style = MaterialTheme.typography.bodySmall,
                 )
