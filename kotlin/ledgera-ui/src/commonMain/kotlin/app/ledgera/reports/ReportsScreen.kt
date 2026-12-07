@@ -14,6 +14,7 @@ import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.Caption
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
+import app.ledgera.ui.LedgeraCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -310,7 +311,7 @@ private fun ReportDataTable(
 @Composable
 private fun ReportOperationsTable(result: app.ledgera.model.ReportResult, tagColors: Map<String, String>) {
     val currentMode = result.filters.totalsMode.equals("current", ignoreCase = true)
-    Card(Modifier.fillMaxWidth()) {
+    LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             LText("Operations", style = MaterialTheme.typography.titleMedium)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -369,7 +370,7 @@ private fun ReportOperationsTable(result: app.ledgera.model.ReportResult, tagCol
 @Composable
 private fun ReportTransfersTable(result: app.ledgera.model.ReportResult) {
     val currentMode = result.filters.totalsMode.equals("current", ignoreCase = true)
-    Card(Modifier.fillMaxWidth()) {
+    LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             LText("Transfers", style = MaterialTheme.typography.titleMedium)
             BoxWithConstraints(Modifier.fillMaxWidth()) {

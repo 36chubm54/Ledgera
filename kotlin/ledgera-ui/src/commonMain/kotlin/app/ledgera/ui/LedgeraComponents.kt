@@ -124,6 +124,12 @@ fun StatusLine(error: String?, notice: String? = null, modifier: Modifier = Modi
     }
 }
 
+/** Section-level card: the shared surface with a hairline border. Use for page blocks, not list rows. */
+@Composable
+fun LedgeraCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Card(modifier, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), content = content)
+}
+
 /** Card with a section title, optional trailing actions and the standard inner padding. */
 @Composable
 fun SectionCard(
@@ -133,7 +139,7 @@ fun SectionCard(
     contentSpacing: Dp = LedgeraSpacing.field,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(modifier.fillMaxWidth(), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+    LedgeraCard(modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(LedgeraSpacing.card),
             verticalArrangement = Arrangement.spacedBy(contentSpacing),

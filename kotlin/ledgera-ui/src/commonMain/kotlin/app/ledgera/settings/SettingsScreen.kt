@@ -12,6 +12,7 @@ import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.PageScaffold
+import app.ledgera.ui.LedgeraCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -431,7 +432,7 @@ private fun LocalizationSection(
         }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    LedgeraCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(LedgeraSpacing.card),
             verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
@@ -525,7 +526,7 @@ private fun AppearanceSection(
     onThemeModeChange: (ThemeMode) -> Unit,
 ) {
     val localization = LocalAppLocalization.current
-    Card(modifier = Modifier.fillMaxWidth()) {
+    LedgeraCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(LedgeraSpacing.card),
             verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
@@ -551,7 +552,7 @@ private fun AppearanceSection(
 
 @Composable
 private fun BackupSection(loading: Boolean, onRestore: () -> Unit, onExport: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
+    LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Full backup", style = MaterialTheme.typography.titleMedium)
             LText("Export or restore the complete JSON database snapshot, including budgets.")
@@ -581,7 +582,7 @@ private fun CurrencySection(
 ) {
     val localization = LocalAppLocalization.current
     var requestedBase by remember(baseCurrency) { mutableStateOf(baseCurrency) }
-    Card(Modifier.fillMaxWidth().height(360.dp)) {
+    LedgeraCard(Modifier.fillMaxWidth().height(360.dp)) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Currencies", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -666,7 +667,7 @@ private fun OnlineProvidersSection(
     onTest: (CurrencyProviderDefinition) -> Unit,
 ) {
     val localization = LocalAppLocalization.current
-    Card(Modifier.fillMaxWidth()) {
+    LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 LText("Online providers", style = MaterialTheme.typography.titleMedium)
@@ -1121,7 +1122,7 @@ private fun WalletsSection(
     onDeleteWallet: (WalletSettingsItem) -> Unit,
     onEditWallet: (WalletSettingsItem) -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth()) {
+    LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 LText("Wallets", style = MaterialTheme.typography.titleMedium)
@@ -1196,7 +1197,7 @@ private fun AuditSection(
     onRunAudit: () -> Unit,
     onViewReport: () -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth().heightIn(min = 144.dp)) {
+    LedgeraCard(Modifier.fillMaxWidth().heightIn(min = 144.dp)) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             Row(
                 Modifier.fillMaxWidth(),

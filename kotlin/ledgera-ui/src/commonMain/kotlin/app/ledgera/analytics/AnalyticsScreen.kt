@@ -12,6 +12,7 @@ import app.ledgera.ui.EmptyState
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.parseHexColor
+import app.ledgera.ui.LedgeraCard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -148,7 +149,7 @@ fun AnalyticsScreen(
 
 @Composable
 private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow>) {
-    Card(Modifier.fillMaxWidth()) {
+    LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             LText(title, style = MaterialTheme.typography.titleMedium)
             if (rows.isEmpty()) {
@@ -176,7 +177,7 @@ private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow
 
 @Composable
 private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
-    Card(Modifier.fillMaxWidth()) {
+    LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             LText("Summary", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -201,7 +202,7 @@ private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
 
 @Composable
 private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
-    Card(Modifier.fillMaxWidth().height(400.dp)) { Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    LedgeraCard(Modifier.fillMaxWidth().height(400.dp)) { Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         LText("Monthly report", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             LText("Month", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -240,7 +241,7 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
 
 @Composable
 private fun ChartCard(title: String, content: @Composable () -> Unit) {
-    Card { Column(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    LedgeraCard { Column(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LText(title, style = MaterialTheme.typography.titleMedium)
         Box(Modifier.fillMaxWidth().height(340.dp)) { content() }
     } }
@@ -335,7 +336,7 @@ private fun InfographicCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Card(modifier) {
+    LedgeraCard(modifier) {
         Column(
             Modifier.padding(LedgeraSpacing.card),
             verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -9,9 +9,11 @@ import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.PageScaffold
+import app.ledgera.ui.LedgeraCard
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.text.style.TextOverflow
+import app.ledgera.ui.Caption
 import app.ledgera.ui.DestructiveOutlinedButton
 import app.ledgera.localization.LocalAppLocalization
 import androidx.compose.foundation.background
@@ -126,7 +128,7 @@ fun DistributionScreen(
         PageScaffold(loading = state.loading, scrollState = if (narrow) scrollState else null, toolbar = {
             TextButton(onClick = viewModel::refresh) { LText("Refresh") }
         }) {
-            Card(Modifier.fillMaxWidth()) {
+            LedgeraCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(state.startMonth, viewModel::updateStartMonth, label = { LText("From") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
                     OutlinedTextField(state.endMonth, viewModel::updateEndMonth, label = { LText("To") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
@@ -162,7 +164,7 @@ private sealed class DistributionTreeRow {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StructurePane(state: DistributionUiState, viewModel: DistributionViewModel, openDialog: (DistributionDialog) -> Unit, modifier: Modifier) {
-    Card(modifier) {
+    LedgeraCard(modifier) {
         Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             LText("Distribution structure", style = MaterialTheme.typography.titleMedium)
             val validation = state.validation
@@ -322,7 +324,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
     val frozen = state.frozenRows.associateBy { it.month }
     val live = state.history.associateBy { it.month }
     val months = (frozen.keys + live.keys).sorted()
-    Card(modifier) {
+    LedgeraCard(modifier) {
         Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             LText("Distribution table", style = MaterialTheme.typography.titleMedium)
             if (months.isEmpty()) EmptyState("No distribution data for the selected period")
@@ -399,6 +401,9 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                             columns.forEach { column -> Text(frozenValues[column.key]?.value ?: liveValues[column.key] ?: "-", Modifier.width(cellWidth)) }
                         }
                     }
+                }
+                if (tableScrollState.maxValue > 0) {
+                    Caption("Scroll sideways to see more columns")
                 }
                 val selectedMonth = state.selectedMonth ?: months.lastOrNull()
                 val selectedFrozen = selectedMonth?.let { frozen[it] }
