@@ -1,0 +1,465 @@
+//! Convergence tests for the P2P sync engine: two or three ledgers exchange
+//! changes directly through `changes_since` / `apply`, without the network.
+
+use ledgera_engine_storage::{
+    StandaloneRecordCreatePayload, TransferCreatePayload, WalletCreatePayload,
+    create_standalone_record, create_transfer, create_wallet, delete_operations_selection,
+    delete_standalone_record, initialize_database,
+};
+use ledgera_engine_sync::p2p::SyncEngine;
+use rusqlite::{Connection, params_from_iter};
+use std::path::PathBuf;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "ledgera-p2p-{name}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+struct Device {
+    path: String,
+    engine: SyncEngine,
+}
+
+impl Device {
+    fn new(dir: &std::path::Path, name: &str, joins: bool) -> Self {
+        let path = dir
+            .join(format!("{name}.db"))
+            .to_string_lossy()
+            .into_owned();
+        initialize_database(&path).unwrap();
+        let engine = SyncEngine::open(&path).unwrap();
+        if joins {
+            engine.join_existing_group().unwrap();
+        }
+        Self { path, engine }
+    }
+
+    fn conn(&self) -> Connection {
+        let conn = Connection::open(&self.path).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        conn
+    }
+
+    fn sql(&self, sql: &str, params: &[&dyn rusqlite::ToSql]) {
+        self.conn().execute(sql, params).unwrap();
+    }
+
+    fn rows(&self, sql: &str) -> Vec<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(sql).unwrap();
+        let count = stmt.column_count();
+        let mut rows: Vec<Vec<String>> = stmt
+            .query_map(params_from_iter(Vec::<String>::new()), |row| {
+                (0..count)
+                    .map(|index| {
+                        Ok(match row.get_ref(index)? {
+                            rusqlite::types::ValueRef::Null => "NULL".to_owned(),
+                            rusqlite::types::ValueRef::Integer(v) => v.to_string(),
+                            rusqlite::types::ValueRef::Real(v) => v.to_string(),
+                            rusqlite::types::ValueRef::Text(v) => {
+                                String::from_utf8_lossy(v).into_owned()
+                            }
+                            rusqlite::types::ValueRef::Blob(_) => "blob".to_owned(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        rows.sort();
+        rows
+    }
+
+    fn one(&self, sql: &str) -> Vec<String> {
+        self.rows(sql).into_iter().next().unwrap_or_default()
+    }
+
+    fn pull_from(&self, other: &Device) -> ledgera_engine_sync::p2p::ApplyReport {
+        other.engine.ingest().unwrap();
+        self.engine.ingest().unwrap();
+        let peer = other.engine.device_id().to_owned();
+        let mut cursor = self.engine.peer_cursor(&peer).unwrap();
+        let mut report = Default::default();
+        loop {
+            let (changes, more) = other.engine.changes_since(cursor, 3).unwrap();
+            if let Some(last) = changes.last() {
+                report = self.engine.apply(&changes).unwrap();
+                cursor = last.lseq;
+            }
+            if !more {
+                break;
+            }
+        }
+        self.engine
+            .save_peer(&peer, None, Some(cursor), None)
+            .unwrap();
+        report
+    }
+
+    fn snapshot(&self) -> Vec<Vec<Vec<String>>> {
+        vec![
+            self.rows("SELECT uuid, name, system, initial_balance FROM wallets"),
+            self.rows(
+                "SELECT r.uuid, r.type, r.category, r.amount_original, \
+                 COALESCE((SELECT t.uuid FROM transfers t WHERE r.note = '[transfer:' || t.id || ']'), r.note), \
+                 w.uuid FROM records r JOIN wallets w ON w.id = r.wallet_id",
+            ),
+            self.rows("SELECT uuid, name, usage_count FROM tags"),
+            self.rows(
+                "SELECT r.uuid, t.uuid FROM record_tags rt JOIN records r ON r.id = rt.record_id \
+                 JOIN tags t ON t.id = rt.tag_id",
+            ),
+            self.rows("SELECT uuid, remaining_amount_minor, status FROM debts"),
+            self.rows(
+                "SELECT t.uuid, f.uuid, w.uuid, t.amount_original FROM transfers t \
+                 JOIN wallets f ON f.id = t.from_wallet_id JOIN wallets w ON w.id = t.to_wallet_id",
+            ),
+        ]
+    }
+}
+
+/// Twice: kept and merged rows are re-published.
+fn sync(a: &Device, b: &Device) {
+    for _ in 0..2 {
+        b.pull_from(a);
+        a.pull_from(b);
+    }
+}
+
+fn pair(name: &str) -> (Device, Device) {
+    let dir = temp_dir(name);
+    (Device::new(&dir, "a", false), Device::new(&dir, "b", true))
+}
+
+fn add_wallet(device: &Device, name: &str) -> i64 {
+    create_wallet(
+        &device.path,
+        &WalletCreatePayload {
+            name: name.to_owned(),
+            currency: "KZT".to_owned(),
+            initial_balance: "0".to_owned(),
+            allow_negative: true,
+        },
+    )
+    .unwrap()
+    .id
+}
+
+fn add_record(device: &Device, wallet_id: i64, amount: &str, category: &str, tags: &[&str]) -> i64 {
+    create_standalone_record(
+        &device.path,
+        &StandaloneRecordCreatePayload {
+            record_type: "expense".to_owned(),
+            date: "2026-12-01".to_owned(),
+            wallet_id,
+            amount_original: amount.to_owned(),
+            currency: "KZT".to_owned(),
+            rate_at_operation: "1".to_owned(),
+            amount_base: amount.to_owned(),
+            category: category.to_owned(),
+            note: String::new(),
+            tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
+        },
+    )
+    .unwrap()
+    .id
+}
+
+fn wallet_id(device: &Device, name: &str) -> i64 {
+    device.one(&format!("SELECT id FROM wallets WHERE name = '{name}'"))[0]
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn new_rows_reach_the_other_device() {
+    let (a, b) = pair("new-rows");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "1500", "Food", &["groceries"]);
+    sync(&a, &b);
+    assert_eq!(a.snapshot(), b.snapshot());
+    assert_eq!(b.one("SELECT category FROM records"), vec!["Food"]);
+    assert_eq!(b.one("SELECT usage_count FROM tags"), vec!["1"]);
+}
+
+#[test]
+fn system_wallet_is_one_entity_on_both_devices() {
+    let (a, b) = pair("system-wallet");
+    a.sql(
+        "UPDATE wallets SET initial_balance = 5000 WHERE system = 1",
+        &[],
+    );
+    sync(&a, &b);
+    // The joining device takes the group's system wallet, not its own default.
+    assert_eq!(
+        b.one("SELECT initial_balance FROM wallets WHERE system = 1"),
+        vec!["5000"]
+    );
+    assert_eq!(
+        a.rows("SELECT uuid FROM wallets WHERE system = 1"),
+        b.rows("SELECT uuid FROM wallets WHERE system = 1")
+    );
+    assert_eq!(b.rows("SELECT id FROM wallets WHERE system = 1").len(), 1);
+}
+
+#[test]
+fn later_edit_wins_and_the_loser_is_kept() {
+    let (a, b) = pair("lww");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &[]);
+    sync(&a, &b);
+    a.sql("UPDATE records SET amount_original = 200", &[]);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    b.sql("UPDATE records SET amount_original = 300", &[]);
+    sync(&a, &b);
+    assert_eq!(a.one("SELECT amount_original FROM records"), vec!["300"]);
+    assert_eq!(a.snapshot(), b.snapshot());
+    assert_eq!(a.engine.conflicts().unwrap().len(), 1);
+}
+
+#[test]
+fn delete_travels_through_the_deletion_journal() {
+    let (a, b) = pair("delete");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &[]);
+    add_record(&a, wallet, "200", "Taxi", &[]);
+    sync(&a, &b);
+    let first: i64 = b.one("SELECT id FROM records WHERE category = 'Food'")[0]
+        .parse()
+        .unwrap();
+    // Storage deletes physically and renumbers ids; peers address rows by uuid.
+    assert!(delete_standalone_record(&b.path, first).unwrap());
+    sync(&a, &b);
+    assert_eq!(
+        a.rows("SELECT category FROM records"),
+        vec![vec!["Taxi".to_owned()]]
+    );
+    assert_eq!(a.snapshot(), b.snapshot());
+}
+
+#[test]
+fn renumbering_keeps_identity_and_is_not_an_edit() {
+    let (a, _b) = pair("renumber");
+    let wallet = add_wallet(&a, "Card");
+    let first = add_record(&a, wallet, "100", "Food", &["x"]);
+    add_record(&a, wallet, "200", "Taxi", &["x"]);
+    a.engine.ingest().unwrap();
+    let before = a.rows("SELECT uuid, updated_at FROM records WHERE category = 'Taxi'");
+    delete_operations_selection(&a.path, &[first], &[]).unwrap();
+    assert_eq!(
+        a.rows("SELECT uuid, updated_at FROM records WHERE category = 'Taxi'"),
+        before
+    );
+    assert_eq!(
+        a.one("SELECT id FROM records WHERE category = 'Taxi'"),
+        vec!["1"]
+    );
+    // The surviving row is not re-published; the deleted one leaves a tombstone.
+    let touched = a.rows(
+        "SELECT o.op FROM sync_outbox o JOIN records r ON r.uuid = o.uuid WHERE o.synced_at IS NULL",
+    );
+    assert!(touched.is_empty(), "renumbering logged {touched:?}");
+    let deletes =
+        a.rows("SELECT table_name FROM sync_outbox WHERE synced_at IS NULL AND op = 'delete'");
+    assert_eq!(deletes, vec![vec!["records".to_owned()]]);
+}
+
+#[test]
+fn deleted_wallet_with_new_records_is_restored() {
+    let (a, b) = pair("restore");
+    let wallet_a = add_wallet(&a, "Cash");
+    sync(&a, &b);
+    a.sql("DELETE FROM wallets WHERE id = ?1", &[&wallet_a]);
+    add_record(&b, wallet_id(&b, "Cash"), "700", "Taxi", &[]); // offline on B
+    sync(&a, &b);
+    assert_eq!(
+        a.rows("SELECT name FROM wallets WHERE name = 'Cash'").len(),
+        1
+    );
+    assert_eq!(a.one("SELECT category FROM records"), vec!["Taxi"]);
+    assert_eq!(a.snapshot(), b.snapshot());
+}
+
+fn add_auto_payment(device: &Device, wallet: i64) {
+    device.sql(
+        "INSERT INTO records (type, date, wallet_id, amount_original, currency, rate_at_operation, \
+         amount_base, category, note, period) \
+         VALUES ('mandatory_expense', '2026-12-05', ?1, 90000, 'KZT', 1, 90000, 'Housing', 'Rent', 'monthly')",
+        &[&wallet],
+    );
+}
+
+#[test]
+fn auto_payment_created_on_both_devices_is_counted_once() {
+    let (a, b) = pair("auto-pay");
+    let wallet = add_wallet(&a, "Card");
+    sync(&a, &b);
+    add_auto_payment(&a, wallet);
+    add_auto_payment(&b, wallet_id(&b, "Card"));
+    sync(&a, &b);
+    assert_eq!(a.rows("SELECT id FROM records").len(), 1);
+    assert_eq!(a.snapshot(), b.snapshot());
+}
+
+#[test]
+fn identical_manual_records_keep_their_multiplicity() {
+    let (a, b) = pair("multiplicity");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Coffee", &[]);
+    add_record(&a, wallet, "100", "Coffee", &[]);
+    sync(&a, &b);
+    assert_eq!(b.rows("SELECT id FROM records").len(), 2);
+    // Two identical auto-payment-looking rows added by hand stay two as well.
+    add_auto_payment(&a, wallet);
+    add_auto_payment(&a, wallet);
+    sync(&a, &b);
+    assert_eq!(
+        b.rows("SELECT id FROM records WHERE type = 'mandatory_expense'")
+            .len(),
+        2
+    );
+    assert_eq!(a.snapshot(), b.snapshot());
+}
+
+#[test]
+fn same_tag_created_twice_is_merged() {
+    let (a, b) = pair("tags");
+    let wallet = add_wallet(&a, "Card");
+    let record = add_record(&a, wallet, "100", "Food", &[]);
+    sync(&a, &b);
+    let record_b: i64 = b.one("SELECT id FROM records")[0].parse().unwrap();
+    for (device, record) in [(&a, record), (&b, record_b)] {
+        let conn = device.conn();
+        conn.execute("INSERT INTO tags (name) VALUES ('trip')", [])
+            .unwrap();
+        let tag = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO record_tags (record_id, tag_id) VALUES (?1, ?2)",
+            [record, tag],
+        )
+        .unwrap();
+    }
+    sync(&a, &b);
+    assert_eq!(a.rows("SELECT id FROM tags").len(), 1);
+    assert_eq!(a.snapshot(), b.snapshot());
+    assert_eq!(a.one("SELECT usage_count FROM tags"), vec!["1"]);
+}
+
+#[test]
+fn debt_balance_is_recomputed_not_copied() {
+    let (a, b) = pair("debts");
+    a.sql(
+        "INSERT INTO debts (contact_name, kind, total_amount_minor, remaining_amount_minor, \
+         currency, status, created_at) VALUES ('Ivan', 'debt', 10000, 10000, 'KZT', 'open', '2026-12-01')",
+        &[],
+    );
+    sync(&a, &b);
+    let debt_b: i64 = b.one("SELECT id FROM debts")[0].parse().unwrap();
+    b.sql(
+        "INSERT INTO debt_payments (debt_id, operation_type, principal_paid_minor, payment_date) \
+         VALUES (?1, 'debt_repay', 4000, '2026-12-02')",
+        &[&debt_b],
+    );
+    sync(&a, &b);
+    assert_eq!(
+        a.one("SELECT remaining_amount_minor, status FROM debts"),
+        vec!["6000", "open"]
+    );
+    assert_eq!(a.snapshot(), b.snapshot());
+}
+
+#[test]
+fn transfer_with_commission_keeps_its_marker() {
+    let (a, b) = pair("transfer");
+    let card = add_wallet(&a, "Card");
+    let cash = add_wallet(&a, "Cash");
+    create_transfer(
+        &a.path,
+        &TransferCreatePayload {
+            from_wallet_id: card,
+            to_wallet_id: cash,
+            date: "2026-12-03".to_owned(),
+            amount: "500".to_owned(),
+            currency: "KZT".to_owned(),
+            note: String::new(),
+            commission_amount: "10".to_owned(),
+            commission_currency: "KZT".to_owned(),
+        },
+    )
+    .unwrap();
+    // B has an unrelated transfer first, so local transfer ids differ.
+    let x = add_wallet(&b, "X");
+    let y = add_wallet(&b, "Y");
+    create_transfer(
+        &b.path,
+        &TransferCreatePayload {
+            from_wallet_id: x,
+            to_wallet_id: y,
+            date: "2026-11-01".to_owned(),
+            amount: "1".to_owned(),
+            currency: "KZT".to_owned(),
+            note: String::new(),
+            commission_amount: String::new(),
+            commission_currency: String::new(),
+        },
+    )
+    .unwrap();
+    sync(&a, &b);
+    assert_eq!(a.snapshot(), b.snapshot());
+    let marker_ok = b.rows(
+        "SELECT r.note FROM records r JOIN transfers t ON r.note = '[transfer:' || t.id || ']' \
+         WHERE t.amount_original = 500",
+    );
+    assert_eq!(
+        marker_ok.len(),
+        1,
+        "commission marker must point at the synced transfer"
+    );
+}
+
+#[test]
+fn child_before_parent_waits_then_lands() {
+    let (a, b) = pair("parked");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &[]);
+    a.engine.ingest().unwrap();
+    let (changes, _) = a.engine.changes_since(0, 1000).unwrap();
+    let records: Vec<_> = changes
+        .iter()
+        .filter(|c| c.table == "records")
+        .cloned()
+        .collect();
+    let wallets: Vec<_> = changes
+        .iter()
+        .filter(|c| c.table == "wallets")
+        .cloned()
+        .collect();
+    let report = b.engine.apply(&records).unwrap();
+    assert_eq!(report.parked, 1);
+    assert!(b.rows("SELECT id FROM records").is_empty());
+    b.engine.apply(&wallets).unwrap();
+    assert_eq!(b.one("SELECT category FROM records"), vec!["Food"]);
+    assert_eq!(b.engine.pending_count().unwrap(), 0);
+}
+
+#[test]
+fn three_devices_converge_through_a_middle_one() {
+    let dir = temp_dir("three");
+    let a = Device::new(&dir, "a", false);
+    let b = Device::new(&dir, "b", true);
+    let c = Device::new(&dir, "c", true);
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &["t"]);
+    sync(&a, &b);
+    sync(&b, &c); // C never talks to A
+    assert_eq!(a.snapshot(), c.snapshot());
+}

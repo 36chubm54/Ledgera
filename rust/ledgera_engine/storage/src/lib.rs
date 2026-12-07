@@ -3,6 +3,7 @@ mod csv;
 mod currency_refresh;
 mod dashboard;
 mod excel;
+pub mod sync_metadata;
 mod tag_palette;
 mod wallet_profile;
 
@@ -545,7 +546,13 @@ pub(crate) fn sqlite_err(err: rusqlite::Error) -> String {
 }
 
 fn open_sqlite_connection(db_path: &str) -> StorageResult<Connection> {
-    Connection::open(db_path).map_err(sqlite_err)
+    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
+    // Write transactions take the write lock up front, so a concurrent writer
+    // (the LAN sync server applying or journaling changes) makes them wait
+    // for the busy timeout instead of failing with "database is locked" when
+    // a read lock cannot be upgraded.
+    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
+    Ok(conn)
 }
 
 const INITIAL_SCHEMA: &str = include_str!("../../../../db/schema.sql");
@@ -5425,7 +5432,18 @@ fn all_transfer_ids_in_tx(tx: &rusqlite::Transaction<'_>) -> StorageResult<Vec<i
 
 // Import replacement may remap logical IDs, but normal CRUD must preserve
 // persisted transfer IDs because records, markers, backups, and callers refer to them.
+/// Local id renumbering is technical: peers address rows by uuid, so the
+/// rewrite runs with sync change capture paused.
 fn normalize_transfer_ids_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+) -> StorageResult<HashMap<i64, i64>> {
+    let pause = crate::sync_metadata::pause_capture_in_tx(tx)?;
+    let result = normalize_transfer_ids_in_tx_unpaused(tx);
+    crate::sync_metadata::resume_capture_in_tx(tx, pause)?;
+    result
+}
+
+fn normalize_transfer_ids_in_tx_unpaused(
     tx: &rusqlite::Transaction<'_>,
 ) -> StorageResult<HashMap<i64, i64>> {
     let mut stmt = tx
@@ -5492,7 +5510,18 @@ fn normalize_transfer_ids_in_tx(
     Ok(transfer_id_map)
 }
 
+/// Local id renumbering is technical: peers address rows by uuid, so the
+/// rewrite runs with sync change capture paused.
 pub(crate) fn normalize_record_ids_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+) -> StorageResult<HashMap<i64, i64>> {
+    let pause = crate::sync_metadata::pause_capture_in_tx(tx)?;
+    let result = normalize_record_ids_in_tx_unpaused(tx);
+    crate::sync_metadata::resume_capture_in_tx(tx, pause)?;
+    result
+}
+
+fn normalize_record_ids_in_tx_unpaused(
     tx: &rusqlite::Transaction<'_>,
 ) -> StorageResult<HashMap<i64, i64>> {
     let mut stmt = tx
@@ -6360,7 +6389,18 @@ fn mandatory_generated_record_exists_in_tx(
     .map_err(sqlite_err)
 }
 
+/// Local id renumbering is technical: peers address rows by uuid, so the
+/// rewrite runs with sync change capture paused.
 fn normalize_mandatory_template_ids_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+) -> StorageResult<HashMap<i64, i64>> {
+    let pause = crate::sync_metadata::pause_capture_in_tx(tx)?;
+    let result = normalize_mandatory_template_ids_in_tx_unpaused(tx);
+    crate::sync_metadata::resume_capture_in_tx(tx, pause)?;
+    result
+}
+
+fn normalize_mandatory_template_ids_in_tx_unpaused(
     tx: &rusqlite::Transaction<'_>,
 ) -> StorageResult<HashMap<i64, i64>> {
     let mut stmt = tx
