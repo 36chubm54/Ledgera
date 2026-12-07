@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
 private val LightColors = lightColorScheme(
@@ -58,8 +59,12 @@ private val DarkColors = darkColorScheme(
 @Composable
 fun LedgeraTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
     val dark = mode.resolveDark(isSystemInDarkTheme())
-    MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
-        content = content,
-    )
+    CompositionLocalProvider(LocalLedgeraColors provides if (dark) DarkLedgeraColors else LightLedgeraColors) {
+        MaterialTheme(
+            colorScheme = if (dark) DarkColors else LightColors,
+            typography = LedgeraTypography,
+            shapes = LedgeraShapes,
+            content = content,
+        )
+    }
 }
