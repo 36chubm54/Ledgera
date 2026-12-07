@@ -6,6 +6,13 @@ import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.Caption
+import app.ledgera.ui.EmptyState
+import app.ledgera.ui.PageScaffold
+import app.ledgera.ui.SectionCard
+import app.ledgera.ui.parseHexColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -131,23 +139,24 @@ fun DashboardScreen(
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val isWideLayout = maxWidth >= 900.dp
-        Column(
-            Modifier.fillMaxSize().verticalScroll(scrollState).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        PageScaffold(
+            loading = state.loading,
+            error = state.error,
+            notice = state.notice,
+            scrollState = scrollState,
+            toolbar = {
+                Button(onClick = { dialog = DashboardDialog.CreateGoal }) { LText("Create goal") }
+                OutlinedButton(onClick = { dialog = DashboardDialog.CreateAsset }) { LText("Create asset") }
+                TextButton(onClick = { dialog = DashboardDialog.RefreshAssets }, enabled = state.snapshot != null) { LText("Refresh assets") }
+            },
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                LText("Dashboard", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
-                if (state.loading) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-            }
-            state.error?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
-            state.notice?.let { LText(it, color = MaterialTheme.colorScheme.primary) }
             state.snapshot?.let { snapshot ->
                 SummaryCard(snapshot)
                 if (!isWideLayout) {
                     CapitalCard(snapshot.capital)
                     AssetStructureCard(snapshot.assetBreakdown, state.selectedCategory, viewModel::selectCategory)
                 } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
                         Box(Modifier.weight(1.25f)) { CapitalCard(snapshot.capital) }
                         Box(Modifier.weight(.75f)) { AssetStructureCard(snapshot.assetBreakdown, state.selectedCategory, viewModel::selectCategory) }
                     }
@@ -177,46 +186,40 @@ fun DashboardScreen(
 
 @Composable
 private fun SummaryCard(snapshot: app.ledgera.model.DashboardSnapshot) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LText("Overview", style = MaterialTheme.typography.titleLarge)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    SectionCard("Overview") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
                 Metric("Net worth", "${snapshot.netWorth} ${snapshot.baseCurrency}", Modifier.weight(1f))
                 Metric("Total assets", "${snapshot.totalAssets} ${snapshot.baseCurrency}", Modifier.weight(1f))
                 Metric("Goals", "${snapshot.completedGoalCount} / ${snapshot.totalGoalCount} completed", Modifier.weight(1f))
             }
-            LText("Assets: ${snapshot.activeAssetCount} active / ${snapshot.totalAssetCount} total", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+            Caption("Assets: ${snapshot.activeAssetCount} active / ${snapshot.totalAssetCount} total")
     }
 }
 
 @Composable
 private fun Metric(label: String, value: String, modifier: Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        LText(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        LText(value, style = MaterialTheme.typography.titleMedium)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs)) {
+        LText(label, color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
+        LText(value, style = MaterialTheme.typography.titleLarge)
     }
 }
 
 @Composable
 private fun CapitalCard(points: List<DashboardCapitalPoint>) {
     var hoveredIndex by remember(points) { mutableStateOf<Int?>(null) }
-    Card(Modifier.fillMaxWidth().height(300.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            LText("Capital dynamics", style = MaterialTheme.typography.titleLarge)
-            LText("Current capital based on wallets and tracked assets", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (points.isEmpty()) LText("No capital data", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SectionCard("Capital dynamics", Modifier.height(300.dp), contentSpacing = LedgeraSpacing.xs) {
+            Caption("Current capital based on wallets and tracked assets")
+            if (points.isEmpty()) EmptyState("No capital data")
             else {
                 CapitalChart(points, { hoveredIndex = it }, Modifier.fillMaxWidth().weight(1f))
                 Box(Modifier.fillMaxWidth().height(28.dp)) {
                     hoveredIndex?.let { index -> points.getOrNull(index)?.let { point ->
                         Surface(color = Color.Transparent) {
-                            Text("${DateValidation.formatYearMonthForDisplay(point.month)}: ${point.balanceBase.regionNumber()}", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Text("${DateValidation.formatYearMonthForDisplay(point.month)}: ${point.balanceBase.regionNumber()}", Modifier.padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs))
                         }
                     } }
                 }
             }
-        }
     }
 }
 
@@ -313,22 +316,23 @@ private fun DashboardChartLabels(
 
 @Composable
 private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: String?, onSelected: (String?) -> Unit) {
-    Card(Modifier.fillMaxWidth().height(300.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            LText("Asset structure", style = MaterialTheme.typography.titleLarge)
-            LText("Active assets by category", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SectionCard("Asset structure", Modifier.height(300.dp), contentSpacing = LedgeraSpacing.xs) {
+            Caption("Active assets by category")
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 AssetDonut(rows, selected, onSelected, Modifier.size(190.dp))
-                Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(Modifier.padding(start = LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
                     rows.forEach { row ->
-                        Row(Modifier.clickable { onSelected(if (selected == row.label) null else row.label) }, verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(11.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), RoundedCornerShape(3.dp)))
-                            Text("  ${LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() }}  ${row.amountBase.regionNumber()}")
+                        Row(
+                            Modifier.clickable { onSelected(if (selected == row.label) null else row.label) },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                        ) {
+                            Box(Modifier.size(12.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), MaterialTheme.shapes.extraSmall))
+                            Text("${LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() }}  ${row.amountBase.regionNumber()}")
                         }
                     }
                 }
             }
-        }
     }
 }
 
@@ -376,28 +380,25 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
 
 @Composable
 private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: DashboardViewModel, onCreate: () -> Unit, modifier: Modifier) {
-    Card(modifier) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            LText("Goals", style = MaterialTheme.typography.titleLarge)
-            if (goals.isEmpty()) LText("Goals have not been added", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SectionCard("Goals", modifier, contentSpacing = LedgeraSpacing.xs) {
+            if (goals.isEmpty()) EmptyState("Goals have not been added", actionLabel = "Create goal", onAction = onCreate)
             goals.forEach { goal ->
                 val target = goal.targetAmountMinor.toDouble().coerceAtLeast(1.0)
                 val progress = (goal.currentAmountMinor / target).toFloat().coerceIn(0f, 1f)
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (selectedId == goal.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectGoal(goal.id) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (selectedId == goal.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(goal.title)
-                        LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                        Text("${goal.currentAmount.regionNumber()} / ${goal.targetAmount.regionNumber()} ${goal.currency} (${(progress * 100).toInt()}%)", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(goal.title, style = MaterialTheme.typography.titleSmall)
+                        LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.xs))
+                        Text("${goal.currentAmount.regionNumber()} / ${goal.targetAmount.regionNumber()} ${goal.currency} (${(progress * 100).toInt()}%)", color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
                     }
                     LText(if (goal.isCompleted) "Completed" else goal.targetDate?.let(DateValidation::formatForDisplay) ?: "No date")
                     if (!goal.isCompleted) TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }) { LText("Complete") }
-                    TextButton(onClick = { viewModel.deleteGoal(goal.id) }) { LText("Delete") }
+                    TextButton(
+                        onClick = { viewModel.deleteGoal(goal.id) },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { LText("Delete") }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Button(onClick = onCreate) { LText("Create goal") }
-            }
-        }
     }
 }
 
@@ -412,33 +413,28 @@ private fun AssetsCard(
     onRefresh: () -> Unit,
 ) {
     val localization = LocalAppLocalization.current
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            LText("Assets", style = MaterialTheme.typography.titleLarge)
-            LText("Review current values, status, and snapshot details for tracked assets.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val selected = assets.firstOrNull { it.id == selectedId }
+    SectionCard("Assets", contentSpacing = LedgeraSpacing.xs, actions = {
+        OutlinedButton(onClick = { selected?.let(onEdit) }, enabled = selected != null) { LText("Edit") }
+        OutlinedButton(onClick = { selected?.let { viewModel.setAssetActive(it.id, !it.isActive) } }, enabled = selected != null) {
+            LText(if (selected?.isActive == true) "Deactivate" else "Activate")
+        }
+    }) {
+            Caption("Review current values, status, and snapshot details for tracked assets.")
             val visibleAssets = assets.filter { category == null || it.category == category }
             visibleAssets.forEach { asset ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectAsset(asset) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(asset.name, Modifier.weight(1f)); Text("${asset.currentValue} ${asset.currency}"); LText(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = 12.dp))
+                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    Text(asset.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text("${asset.currentValue} ${asset.currency}")
+                    LText(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = LedgeraSpacing.md), color = if (asset.isActive) Ledgera.colors.success else Ledgera.colors.muted)
                 }
                 if (selectedId == asset.id) {
-                    Column(Modifier.padding(start = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(asset.note.ifBlank { localization.text("No note") }, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        LText("Latest snapshot: ${asset.currentSnapshotDate?.let(DateValidation::formatForDisplay) ?: localization.text("No snapshot")}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.padding(start = LedgeraSpacing.sm, bottom = LedgeraSpacing.xs), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs)) {
+                        Text(asset.note.ifBlank { localization.text("No note") }, color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
+                        Caption("Latest snapshot: ${asset.currentSnapshotDate?.let(DateValidation::formatForDisplay) ?: localization.text("No snapshot")}")
                     }
                 }
             }
-            val selected = assets.firstOrNull { it.id == selectedId }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onCreate) { LText("Create") }
-                OutlinedButton(onClick = { selected?.let(onEdit) }, enabled = selected != null) { LText("Edit") }
-                OutlinedButton(onClick = { selected?.let { viewModel.setAssetActive(it.id, !it.isActive) } }, enabled = selected != null) {
-                    LText(if (selected?.isActive == true) "Deactivate" else "Activate")
-                }
-                Spacer(Modifier.weight(1f))
-                OutlinedButton(onClick = onRefresh) { LText("Refresh assets") }
-            }
-        }
     }
 }
 
@@ -715,5 +711,4 @@ private fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
     } }, confirmButton = { Button(onClick = ::submitGoal, enabled = !invalid) { LText("Save") } }, dismissButton = { TextButton(onClick = close) { LText("Cancel") } })
 }
 
-private fun parseColor(value: String, fallback: Color): Color =
-    value.removePrefix("#").toLongOrNull(16)?.let { Color((0xFF000000L or it).toInt()) } ?: fallback
+private fun parseColor(value: String, fallback: Color): Color = parseHexColor(value) ?: fallback
