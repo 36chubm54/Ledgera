@@ -398,7 +398,7 @@ fun SettingsScreen(
                 ) {
                     LText("Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.")
                     LText("Rows: ${preview.importedRows} · Assets: ${preview.assetRows} · Snapshots: ${preview.assetSnapshotRows} · Goals: ${preview.goalRows} · Distribution: ${preview.distributionRows} · Rates: ${preview.currencyRateRows}")
-                    state.FormErrors(error)
+                    FormErrors(state.error)
                 }
             },
             confirmButton = {
