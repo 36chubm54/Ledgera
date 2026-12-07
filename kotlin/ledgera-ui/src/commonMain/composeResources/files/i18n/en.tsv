@@ -393,8 +393,8 @@ Month	Month
 Month {month} is auto-fixed and cannot be unfixed	Month {month} is auto-fixed and cannot be unfixed
 Monthly	Monthly
 debt_forgive	Write-off
-debt_repay	Debt repayment
-loan_collect	Loan repayment received
+debt_repay	Debt payment
+loan_collect	Loan payment
 monthly	monthly
 Monthly cashflow	Monthly cashflow
 Monthly report	Monthly report

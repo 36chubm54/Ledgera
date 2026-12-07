@@ -263,7 +263,10 @@ private fun runApplication(args: Array<String>) = application {
 @Composable
 private fun InitialBalanceDialog(engine: SettingsEngine, onCompleted: () -> Unit) {
     val localization = LocalAppLocalization.current
-    var name by remember { mutableStateOf(localization.text("Main Wallet")) }
+    // The catalog may still be loading when the dialog first composes, so the default name
+    // follows the current translation until the user types their own.
+    var customName by remember { mutableStateOf<String?>(null) }
+    val name = customName ?: localization.text("Main Wallet")
     var value by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
@@ -276,7 +279,7 @@ private fun InitialBalanceDialog(engine: SettingsEngine, onCompleted: () -> Unit
                 LText("Enter the starting balance for the system wallet.")
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it; error = null },
+                    onValueChange = { customName = it; error = null },
                     label = { LText("Wallet name") },
                     singleLine = true,
                     isError = error != null && name.trim().isEmpty(),

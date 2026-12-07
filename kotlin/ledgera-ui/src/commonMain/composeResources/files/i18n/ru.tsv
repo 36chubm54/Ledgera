@@ -11,7 +11,7 @@ Add currency rate	Добавить курс валюты
 Add custom	Добавить свой вариант
 Add custom provider	Добавить пользовательского провайдера
 Add debt	Добавить долг
-Add loan	Добавить заем
+Add loan	Добавить заём
 Add mandatory template	Добавить обязательный шаблон
 Add mandatory template to records	Добавить обязательный шаблон в операции
 Add operation	Добавить операцию
@@ -192,7 +192,7 @@ Debt created (id={id})	Долг создан (id={id})
 Debt deleted (id={id})	Долг удалён (id={id})
 Debt is already closed	Долг уже закрыт
 Debt is required	Выберите долг
-Debt kind must be debt or loan	Тип должен быть «долг» или «заем»
+Debt kind must be debt or loan	Тип должен быть «долг» или «заём»
 Debt not found	Долг не найден
 Debt-linked	Связано с долгом
 Debt-linked rows are read-only. Use Selective delete to remove them from Operations and debt history.	Связанные с долгом строки доступны только для чтения. Используйте выборочное удаление, чтобы удалить их из операций и истории долга.
@@ -207,13 +207,13 @@ Delete budget	Удалить бюджет
 Delete budget?	Удалить бюджет?
 Delete debt	Удалить долг
 Delete linked operation row too	Также удалить связанную операцию
-Delete loan	Удалить заем
+Delete loan	Удалить заём
 Delete mandatory template	Удалить обязательный шаблон
 Delete mandatory template?	Удалить обязательный шаблон?
 Delete operation	Удалить операцию
 Delete payment	Удалить платеж
 Delete selected	Удалить выбранное
-Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Удалить выбранный долг или заем? Связанные операции останутся самостоятельными записями. История платежей будет удалена.
+Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Удалить выбранный долг или заём? Связанные операции останутся самостоятельными записями. История платежей будет удалена.
 Delete selected distribution node	Удалить выбранный элемент распределения
 Delete selected goal	Удалить выбранную цель
 Delete selected mandatory template (id={id})? Existing operation rows are kept.	Удалить выбранный обязательный шаблон (id={id})? Существующие операции останутся.
@@ -364,10 +364,10 @@ Light	Светлая
 Limit	Лимит
 Linked record is kept	Связанная запись сохранена
 Live	Текущий
-Loan	Заем
+Loan	Заём
 Loan closed (id={id})	Займ закрыт (id={id})
-Loan created (id={id})	Заем создан (id={id})
-Loan deleted (id={id})	Заем удалён (id={id})
+Loan created (id={id})	Заём создан (id={id})
+Loan deleted (id={id})	Заём удалён (id={id})
 Main Wallet	Основной кошелёк
 Manage assets	Управление активами
 Mandatory	Обязательные
@@ -393,8 +393,8 @@ Month	Месяц
 Month {month} is auto-fixed and cannot be unfixed	Месяц {month} зафиксирован автоматически, снять фиксацию нельзя
 Monthly	По месяцам
 debt_forgive	Списание
-debt_repay	Погашение долга
-loan_collect	Возврат займа
+debt_repay	Платёж по долгу
+loan_collect	Платёж по займу
 monthly	Ежемесячно
 Monthly cashflow	Денежный поток по месяцам
 Monthly report	Помесячный отчет
@@ -523,7 +523,7 @@ Secure storage unavailable	Защищённое хранилище недост�
 Search by code or country	Поиск по коду или стране
 Select a budget first	Сначала выберите бюджет
 Select a debt or loan first	Сначала выберите долг или займ
-Select a debt or loan to view history.	Выберите долг или заем, чтобы посмотреть историю.
+Select a debt or loan to view history.	Выберите долг или заём, чтобы посмотреть историю.
 Select a distribution item first	Сначала выберите элемент распределения
 Select a mandatory template first	Сначала выберите шаблон обязательного расхода
 Select a mandatory template to add it.	Выберите обязательный шаблон для добавления.

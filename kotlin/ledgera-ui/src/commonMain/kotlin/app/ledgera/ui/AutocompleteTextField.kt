@@ -38,6 +38,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
@@ -62,6 +64,10 @@ fun AutocompleteTextField(
     var expanded by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     var selectedIndex by remember { mutableStateOf(-1) }
+    // Keep the caret/selection locally; when the text is replaced from outside (a picked
+    // suggestion, a reset) the caret moves to the end instead of staying mid-word.
+    var fieldValue by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val shownValue = if (fieldValue.text == value) fieldValue else TextFieldValue(value, TextRange(value.length))
     val filteredSuggestions = remember(value, suggestions, maxSuggestions, showSuggestionsOnBlank) {
         autocompleteSuggestions(value, suggestions, maxSuggestions, showSuggestionsOnBlank)
     }
@@ -108,9 +114,10 @@ fun AutocompleteTextField(
                         }
                     }
                 },
-            value = value,
+            value = shownValue,
             onValueChange = {
-                onValueChange(it.lineSafe())
+                fieldValue = it
+                onValueChange(it.text.lineSafe())
                 expanded = true
             },
             label = { LText(label) },
@@ -194,9 +201,10 @@ fun TagAutocompleteField(
                         }
                     }
                 },
-            value = value,
+            value = shownValue,
             onValueChange = {
-                onValueChange(it.lineSafe())
+                fieldValue = it
+                onValueChange(it.text.lineSafe())
                 expanded = true
             },
             label = { LText("Tags, comma-separated") },
