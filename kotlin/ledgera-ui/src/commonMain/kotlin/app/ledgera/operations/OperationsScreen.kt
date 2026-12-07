@@ -6,6 +6,18 @@ import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraDialogWidth
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.Caption
+import app.ledgera.ui.ConfirmDeleteDialog
+import app.ledgera.ui.DestructiveButton
+import app.ledgera.ui.EmptyState
+import app.ledgera.ui.FormErrors
+import app.ledgera.ui.MoreActionsButton
+import app.ledgera.ui.PageScaffold
+import app.ledgera.ui.SectionCard
+import app.ledgera.ui.dialogWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -154,11 +166,41 @@ fun OperationsScreen(
             showCreateDialog = false
         }
     }
-    Column(
-        modifier = modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        LText("Operations", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+    val bulkSelectedCount = state.selectedBulkRecordIds.size + state.selectedBulkTransferIds.size
+    PageScaffold(modifier = modifier, loading = state.loading, toolbar = {
+        if (state.selectiveDeleteMode) {
+            LText("$bulkSelectedCount selected", style = MaterialTheme.typography.titleSmall)
+            DestructiveButton(
+                onClick = { confirmSelectiveDelete = true },
+                label = "Delete selected",
+                enabled = bulkSelectedCount > 0,
+            )
+            TextButton(onClick = viewModel::cancelSelectiveDelete) { LText("Cancel") }
+        } else {
+            Button(
+                onClick = {
+                    viewModel.clearFeedback()
+                    showCreateDialog = true
+                },
+                enabled = state.wallets.isNotEmpty(),
+            ) { LText("Add operation") }
+            OutlinedButton(
+                onClick = {
+                    viewModel.clearFeedback()
+                    showTransferDialog = true
+                },
+                enabled = state.wallets.size >= 2,
+            ) { LText("Add transfer") }
+            MoreActionsButton(
+                listOfNotNull(
+                    "Import" to { viewModel.previewImportRecords(fileActions.openImportPath()) },
+                    "Export" to { confirmExport = true },
+                    ("Selective delete" to viewModel::startSelectiveDelete).takeIf { state.hasBulkDeleteCandidates },
+                    ("Delete all" to { confirmDeleteAll = true }).takeIf { state.hasBulkDeleteCandidates },
+                ),
+            )
+        }
+    }) {
         OperationFilters(
             filter = state.filter,
             wallets = state.wallets,
@@ -168,35 +210,12 @@ fun OperationsScreen(
 
         Row(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(min = 360.dp, max = 460.dp)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                AddOperationLauncher(
-                    wallets = state.wallets,
-                    onAddOperation = {
-                        viewModel.clearFeedback()
-                        showCreateDialog = true
-                    },
-                    onAddTransfer = {
-                        viewModel.clearFeedback()
-                        showTransferDialog = true
-                    },
-                    onImport = { viewModel.previewImportRecords(fileActions.openImportPath()) },
-                    onExport = { confirmExport = true },
-                    selectiveDeleteMode = state.selectiveDeleteMode,
-                    selectedCount = state.selectedBulkRecordIds.size + state.selectedBulkTransferIds.size,
-                    hasBulkDeleteCandidates = state.hasBulkDeleteCandidates,
-                    onDeleteAll = { confirmDeleteAll = true },
-                    onSelectiveDelete = viewModel::startSelectiveDelete,
-                    onDeleteSelected = { confirmSelectiveDelete = true },
-                    onCancelSelectiveDelete = viewModel::cancelSelectiveDelete,
-                )
-            }
+            WalletBalancesCard(
+                wallets = state.wallets,
+                modifier = Modifier.widthIn(min = 300.dp, max = 380.dp).fillMaxHeight(),
+            )
 
             Column(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -206,7 +225,7 @@ fun OperationsScreen(
                     if (state.loading) {
                         CircularProgressIndicator()
                     } else {
-                        LText("No operations for the selected filter.")
+                        EmptyState("No operations for the selected filter.")
                     }
                 } else {
                     val journalItems = operationJournalItems(
@@ -242,13 +261,6 @@ fun OperationsScreen(
                                     },
                                 )
                             }
-                        }
-                        if (state.loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .align(androidx.compose.ui.Alignment.TopEnd)
-                                    .padding(8.dp),
-                            )
                         }
                     }
                 }
@@ -388,97 +400,30 @@ fun OperationsScreen(
 }
 
 @Composable
-private fun AddOperationLauncher(
-    wallets: List<WalletOption>,
-    onAddOperation: () -> Unit,
-    onAddTransfer: () -> Unit,
-    onImport: () -> Unit,
-    onExport: () -> Unit,
-    selectiveDeleteMode: Boolean,
-    selectedCount: Int,
-    hasBulkDeleteCandidates: Boolean,
-    onDeleteAll: () -> Unit,
-    onSelectiveDelete: () -> Unit,
-    onDeleteSelected: () -> Unit,
-    onCancelSelectiveDelete: () -> Unit,
-) {
-    val walletCount = wallets.size
-    Card(Modifier.fillMaxWidth().fillMaxHeight()) {
-        Column(
-            Modifier
-                .fillMaxHeight()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            LText("Operations", style = MaterialTheme.typography.titleMedium)
-            LText("Available wallets: $walletCount")
-            if (wallets.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    wallets.forEach { wallet ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                WalletBadge(wallet, 28.dp)
-                                Text(wallet.name)
-                            }
-                            Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}")
+private fun WalletBalancesCard(wallets: List<WalletOption>, modifier: Modifier = Modifier) {
+    SectionCard("Wallets", modifier) {
+        if (wallets.isEmpty()) {
+            EmptyState("No wallets found in the selected database.")
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            ) {
+                wallets.forEach { wallet ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            WalletBadge(wallet, 28.dp)
+                            Text(wallet.name)
                         }
-                    }
-                }
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAddOperation, enabled = walletCount > 0) {
-                    LText("Add operation")
-                }
-                Button(onClick = onAddTransfer, enabled = walletCount >= 2) {
-                    LText("Add transfer")
-                }
-            }
-            LText("Journal actions", style = MaterialTheme.typography.titleSmall)
-            if (selectiveDeleteMode) {
-                LText("$selectedCount selected")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onDeleteSelected,
-                        enabled = selectedCount > 0,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        LText("Delete selected")
-                    }
-                    TextButton(onClick = onCancelSelectiveDelete, modifier = Modifier.weight(1f)) {
-                        LText("Cancel")
-                    }
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onImport, modifier = Modifier.weight(1f)) {
-                        LText("Import")
-                    }
-                    TextButton(onClick = onExport, modifier = Modifier.weight(1f)) {
-                        LText("Export")
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        onClick = onDeleteAll,
-                        enabled = hasBulkDeleteCandidates,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        LText("Delete all")
-                    }
-                    TextButton(
-                        onClick = onSelectiveDelete,
-                        enabled = hasBulkDeleteCandidates,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        LText("Selective delete")
+                        Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}", style = MaterialTheme.typography.titleSmall)
                     }
                 }
             }
@@ -1318,7 +1263,7 @@ private fun EditTransferDialog(
     )
 }
 
-private val DialogContentWidth = 360.dp
+private val DialogContentWidth = LedgeraDialogWidth.form
 
 private fun dialogFieldModifier(): Modifier = Modifier.fillMaxWidth()
 
@@ -1331,52 +1276,32 @@ private fun dialogFormModifier(): Modifier =
 
 @Composable
 private fun DeleteConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { LText("Delete operation") },
-        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { LText("Delete selected standalone operation?") } },
-        confirmButton = {
-            Button(onClick = onConfirm) { LText("Delete") }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) { LText("Cancel") }
-        },
+    ConfirmDeleteDialog(
+        title = "Delete operation",
+        message = "Delete selected standalone operation?",
+        onConfirm = onConfirm,
+        onDismiss = onCancel,
     )
 }
 
 @Composable
 private fun DeleteTransferConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { LText("Delete transfer") },
-        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { LText("Delete selected transfer and linked operation rows?") } },
-        confirmButton = {
-            Button(onClick = onConfirm) { LText("Delete") }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) { LText("Cancel") }
-        },
+    ConfirmDeleteDialog(
+        title = "Delete transfer",
+        message = "Delete selected transfer and linked operation rows?",
+        onConfirm = onConfirm,
+        onDismiss = onCancel,
     )
 }
 
 @Composable
 private fun DeleteAllConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { LText("Delete all operations") },
-        text = {
-            Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) {
-                LText(
-                "Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept."
-                )
-            }
-        },
-        confirmButton = {
-            Button(onClick = onConfirm) { LText("Delete all") }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) { LText("Cancel") }
-        },
+    ConfirmDeleteDialog(
+        title = "Delete all operations",
+        message = "Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.",
+        confirmLabel = "Delete all",
+        onConfirm = onConfirm,
+        onDismiss = onCancel,
     )
 }
 
@@ -1386,16 +1311,13 @@ private fun DeleteSelectedOperationsConfirmDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { LText("Delete selected operations") },
-        text = { Column(Modifier.confirmationKeyboardNavigation(onCancel, onConfirm)) { LText("Delete $selectedCount selected operations and transfers?") } },
-        confirmButton = {
-            Button(onClick = onConfirm, enabled = selectedCount > 0) { LText("Delete selected") }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) { LText("Cancel") }
-        },
+    ConfirmDeleteDialog(
+        title = "Delete selected operations",
+        message = "Delete $selectedCount selected operations and transfers?",
+        confirmLabel = "Delete selected",
+        confirmEnabled = selectedCount > 0,
+        onConfirm = onConfirm,
+        onDismiss = onCancel,
     )
 }
 
@@ -1405,7 +1327,7 @@ private fun ExportOperationsConfirmDialog(onConfirm: () -> Unit, onCancel: () ->
         onDismissRequest = onCancel,
         title = { LText("Export operations") },
         text = {
-            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) {
+            Column(Modifier.dialogWidth(LedgeraDialogWidth.confirm).formKeyboardNavigation(onCancel, onConfirm)) {
                 LText(
                 "Export creates a readable file with financial data. Save it only to a trusted location."
                 )
@@ -1453,12 +1375,8 @@ private fun ImportPreviewDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
-                LText(
-                    "Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                FormErrors(engineError)
+                Caption("Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.")
             }
         },
         confirmButton = {
@@ -1484,7 +1402,7 @@ private fun OperationRow(
             .fillMaxWidth()
             .clickable(enabled = !selectiveDeleteMode || item.bulkSelectable, onClick = onClick)
     ) {
-        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(LedgeraSpacing.md), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             if (selectiveDeleteMode) {
                 Checkbox(
                     checked = item.selected,
@@ -1494,49 +1412,45 @@ private fun OperationRow(
             }
             Column(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         item.wallet?.let { WalletBadge(it, 26.dp) }
                         if (item.transferId != null) {
-                            LText(item.title, fontWeight = FontWeight.SemiBold)
+                            LText(item.title, style = MaterialTheme.typography.titleSmall)
                         } else {
-                            Text(item.title, fontWeight = FontWeight.SemiBold)
+                            Text(item.title, style = MaterialTheme.typography.titleSmall)
                         }
                         item.targetWallet?.let { WalletBadge(it, 26.dp) }
                     }
                     Text(
                         journalAmountText(item),
                         color = when (item.amountKind) {
-                            "income" -> MaterialTheme.colorScheme.primary
-                            "expense", "mandatory_expense" -> MaterialTheme.colorScheme.error
-                            "transfer" -> MaterialTheme.colorScheme.secondary
+                            "income" -> Ledgera.colors.income
+                            "expense", "mandatory_expense" -> Ledgera.colors.expense
+                            "transfer" -> MaterialTheme.colorScheme.primary
                             else -> MaterialTheme.colorScheme.onSurface
                         },
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleSmall,
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                LText("${DateValidation.formatForDisplay(item.metaDate)} · ${localization.text(item.metaType)} · ${item.metaWallet}")
+                Spacer(Modifier.height(LedgeraSpacing.xs))
+                LText(
+                    "${DateValidation.formatForDisplay(item.metaDate)} · ${localization.text(item.metaType)} · ${item.metaWallet}",
+                    color = Ledgera.colors.muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 if (item.linkedLabel != null) {
-                    LText(
-                        item.linkedLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Caption(item.linkedLabel)
                 }
                 if (selectiveDeleteMode && !item.bulkSelectable) {
-                    LText(
-                        "Linked record is kept",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Caption("Linked record is kept")
                 }
                 if (item.note.isNotBlank()) {
                     Text(item.note)
                 }
                 if (item.tags.isNotEmpty()) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs),
+                        modifier = Modifier.padding(top = LedgeraSpacing.xxs),
                     ) {
                         item.tags.forEach { tag ->
                             Box(

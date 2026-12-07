@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LText
-import app.ledgera.shortcuts.formKeyboardNavigation
+import app.ledgera.shortcuts.confirmationKeyboardNavigation
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
@@ -272,7 +272,7 @@ fun ConfirmDeleteDialog(
         title = { LText(title) },
         text = {
             Column(
-                Modifier.dialogWidth(LedgeraDialogWidth.confirm).formKeyboardNavigation(onDismiss, onConfirm),
+                Modifier.dialogWidth(LedgeraDialogWidth.confirm).confirmationKeyboardNavigation(onDismiss, onConfirm),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
                 LText(message)
