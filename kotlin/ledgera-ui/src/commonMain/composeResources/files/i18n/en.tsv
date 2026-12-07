@@ -676,3 +676,6 @@ yearly	yearly
 {scope}: {value}	{scope}: {value}
 {start} -> {end} · {status}	{start} -> {end} · {status}
 ×	×
+Distribution reserve	Distribution reserve
+Days a finished month stays editable before Distribution fixes it automatically.	Days a finished month stays editable before Distribution fixes it automatically.
+Months that are already fixed are not reopened.	Months that are already fixed are not reopened.

@@ -31,6 +31,7 @@ import androidx.compose.ui.window.rememberWindowState
 import app.ledgera.bridge.RustEngineAdapter
 import app.ledgera.analytics.AnalyticsViewModel
 import app.ledgera.budget.BudgetViewModel
+import app.ledgera.distribution.DesktopDistributionPreferences
 import app.ledgera.distribution.DistributionViewModel
 import app.ledgera.dashboard.DashboardViewModel
 import app.ledgera.debts.DebtsViewModel
@@ -106,6 +107,9 @@ private fun runApplication(args: Array<String>) = application {
     ) {
         RefreshDpiAfterStartup(window)
         var themeMode by remember { mutableStateOf(DesktopThemePreferences.load()) }
+        var distributionReserveDays by remember {
+            mutableStateOf(DesktopDistributionPreferences.loadAutoFreezeGraceDays())
+        }
         var localizationPreferences by remember {
             mutableStateOf(
                 DesktopLocalizationPreferences.load().also(::applyLocaleSettings),
@@ -168,7 +172,9 @@ private fun runApplication(args: Array<String>) = application {
                     val reportsViewModel = remember(engine) { ReportsViewModel(engine) }
                     val budgetViewModel = remember(engine) { BudgetViewModel(engine) }
                     val analyticsViewModel = remember(engine) { AnalyticsViewModel(engine) }
-                    val distributionViewModel = remember(engine) { DistributionViewModel(engine) }
+                    val distributionViewModel = remember(engine) {
+                        DistributionViewModel(engine, autoFreezeGraceDays = distributionReserveDays)
+                    }
                     val dashboardViewModel = remember(engine) { DashboardViewModel(engine) }
                     val settingsViewModel = remember(engine) {
                         SettingsViewModel(
@@ -250,6 +256,12 @@ private fun runApplication(args: Array<String>) = application {
                             onThemeModeChange = { mode ->
                                 themeMode = mode
                                 DesktopThemePreferences.save(mode)
+                            },
+                            distributionReserveDays = distributionReserveDays,
+                            onDistributionReserveDaysChange = { days ->
+                                distributionReserveDays = days
+                                DesktopDistributionPreferences.saveAutoFreezeGraceDays(days)
+                                distributionViewModel.updateAutoFreezeGraceDays(days)
                             },
                             operationsFileActions = DesktopOperationsFileActions(window, appLocalization),
                             mandatoryFileActions = DesktopMandatoryFileActions(window, appLocalization),

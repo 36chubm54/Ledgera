@@ -3,6 +3,7 @@ package app.ledgera.distribution
 import app.ledgera.bridge.DistributionEngine
 import app.ledgera.model.DistributionItem
 import app.ledgera.model.DistributionSubitem
+import app.ledgera.validation.LedgerDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -22,6 +23,65 @@ class DistributionViewModelTest {
 
         assertEquals(1, engine.freezeCalls)
         viewModel.close()
+    }
+
+    @Test
+    fun closedMonthKeepsThreeDayReserveBeforeAutoFreezeByDefault() {
+        assertEquals(3, DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS)
+        assertEquals("2026-05", distributionAutoFreezeCutoffMonth(LedgerDate(2026, 6, 1)))
+        assertEquals("2026-05", distributionAutoFreezeCutoffMonth(LedgerDate(2026, 6, 3)))
+        assertEquals("2026-05", distributionAutoFreezeCutoffMonth(LedgerDate(2026, 5, 31)))
+        assertEquals("2026-06", distributionAutoFreezeCutoffMonth(LedgerDate(2026, 6, 4)))
+    }
+
+    @Test
+    fun autoFreezeReserveCrossesYearAndLeapFebruary() {
+        assertEquals("2025-12", distributionAutoFreezeCutoffMonth(LedgerDate(2026, 1, 3)))
+        assertEquals("2026-01", distributionAutoFreezeCutoffMonth(LedgerDate(2026, 1, 4)))
+        assertEquals("2024-02", distributionAutoFreezeCutoffMonth(LedgerDate(2024, 3, 3)))
+        assertEquals("2024-03", distributionAutoFreezeCutoffMonth(LedgerDate(2024, 3, 4)))
+        assertEquals("2026-03", distributionAutoFreezeCutoffMonth(LedgerDate(2026, 3, 1), graceDays = 0))
+    }
+
+    @Test
+    fun viewModelFreezesWithReserveAppliedToToday() {
+        val engine = FakeDistributionEngine()
+        val viewModel = DistributionViewModel(
+            engine,
+            CoroutineScope(Dispatchers.Unconfined),
+            today = { LedgerDate(2026, 12, 2) },
+        )
+
+        assertEquals(listOf("2026-11"), engine.freezeCutoffs)
+        viewModel.close()
+    }
+
+    @Test
+    fun changingReserveRerunsAutoFreezeWithClampedValue() {
+        val engine = FakeDistributionEngine()
+        val viewModel = DistributionViewModel(
+            engine,
+            CoroutineScope(Dispatchers.Unconfined),
+            today = { LedgerDate(2026, 12, 2) },
+        )
+
+        viewModel.updateAutoFreezeGraceDays(3)
+        assertEquals(listOf("2026-11"), engine.freezeCutoffs)
+
+        viewModel.updateAutoFreezeGraceDays(0)
+        assertEquals(listOf("2026-11", "2026-12"), engine.freezeCutoffs)
+
+        viewModel.updateAutoFreezeGraceDays(100)
+        assertEquals(listOf("2026-11", "2026-12", "2026-11"), engine.freezeCutoffs)
+        viewModel.close()
+    }
+
+    @Test
+    fun reserveIsLimitedToZeroThroughSevenDays() {
+        assertEquals(7, MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS)
+        assertEquals(0, coerceDistributionAutoFreezeGraceDays(-1))
+        assertEquals(5, coerceDistributionAutoFreezeGraceDays(5))
+        assertEquals(7, coerceDistributionAutoFreezeGraceDays(30))
     }
 
     @Test
@@ -160,9 +220,11 @@ private class FakeDistributionEngine(
     var items: List<DistributionItem> = emptyList(),
 ) : DistributionEngine {
     var freezeCalls = 0
+    val freezeCutoffs = mutableListOf<String>()
 
     override suspend fun freezeClosedDistributionMonths(cutoffMonth: String): List<String> {
         freezeCalls += 1
+        freezeCutoffs += cutoffMonth
         return emptyList()
     }
 

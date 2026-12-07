@@ -676,3 +676,6 @@ yearly	Ежегодно
 {scope}: {value}	{scope}: {value}
 {start} -> {end} · {status}	{start} → {end} · {status}
 ×	×
+Distribution reserve	Резерв распределения
+Days a finished month stays editable before Distribution fixes it automatically.	Сколько дней завершившийся месяц остаётся доступным для правок, прежде чем распределение зафиксирует его автоматически.
+Months that are already fixed are not reopened.	Уже зафиксированные месяцы не открываются заново.

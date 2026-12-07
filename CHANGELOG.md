@@ -33,6 +33,7 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Kotlin Distribution now waits 3 days after a calendar month ends before fixing it automatically, so late income and expenses for that month can still be entered (May is fixed from June 4). The reserve is a user setting in Settings → Distribution reserve, limited to 0–7 days; already fixed months are not reopened.
 - Sped up Rust SQLite storage: the schema now indexes `records(transfer_id)` (transfer deletes, cascades and renumbering no longer scan every record), record reads load tags only for the rows they return instead of the whole `record_tags` table, id renumbering touches only rows whose id actually moves and reuses prepared statements, and record list/lookup reads reuse the cached read connection.
 - Changed Kotlin amount input to one region-independent standard (ADR 0008): a comma is always the decimal separator, only spaces and apostrophes group digits, and mixed separators such as `1,234.5` are rejected instead of guessed per region.
 - Tags now keep `Ё/ё` and the Kazakh letters `Ә Ғ Қ Ң Ө Ұ Ү Һ І` in Rust storage, Kotlin, and Python alike (ADR 0008).

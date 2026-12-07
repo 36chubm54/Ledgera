@@ -676,3 +676,6 @@ yearly	Жыл сайын
 {scope}: {value}	{scope}: {value}
 {start} -> {end} · {status}	{start} → {end} · {status}
 ×	×
+Distribution reserve	Үлестіру резерві
+Days a finished month stays editable before Distribution fixes it automatically.	Аяқталған ай үлестіру оны автоматты түрде бекіткенге дейін неше күн өзгертуге қолжетімді болады.
+Months that are already fixed are not reopened.	Бекітілген айлар қайта ашылмайды.

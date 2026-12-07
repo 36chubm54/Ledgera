@@ -2,6 +2,8 @@ package app.ledgera.settings
 
 import app.ledgera.localization.regionNumber
 
+import app.ledgera.distribution.DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS
+import app.ledgera.distribution.MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS
 import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
@@ -102,6 +104,8 @@ fun SettingsScreen(
     scrollState: androidx.compose.foundation.ScrollState,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
+    distributionReserveDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
+    onDistributionReserveDaysChange: (Int) -> Unit = {},
     regionOptions: List<RegionOption> = emptyList(),
     onLanguageChange: (AppLanguage) -> Unit = {},
     onRegionChange: (String) -> Unit = {},
@@ -184,6 +188,11 @@ fun SettingsScreen(
         )
 
         AppearanceSection(themeMode = themeMode, onThemeModeChange = onThemeModeChange)
+
+        DistributionReserveSection(
+            reserveDays = distributionReserveDays,
+            onReserveDaysChange = onDistributionReserveDaysChange,
+        )
 
         WalletsSection(
             wallets = state.wallets,
@@ -549,6 +558,43 @@ private fun AppearanceSection(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DistributionReserveSection(
+    reserveDays: Int,
+    onReserveDaysChange: (Int) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LText("Distribution reserve", style = MaterialTheme.typography.titleMedium)
+            LText(
+                "Days a finished month stays editable before Distribution fixes it automatically.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (0..MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS).forEach { days ->
+                    FilterChip(
+                        selected = reserveDays == days,
+                        onClick = { onReserveDaysChange(days) },
+                        label = { Text(days.toString()) },
+                    )
+                }
+            }
+            LText(
+                "Months that are already fixed are not reopened.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

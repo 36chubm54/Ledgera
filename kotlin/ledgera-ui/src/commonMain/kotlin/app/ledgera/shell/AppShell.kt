@@ -56,6 +56,7 @@ import app.ledgera.debts.DebtsScreen
 import app.ledgera.debts.DebtsViewModel
 import app.ledgera.distribution.DistributionScreen
 import app.ledgera.distribution.DistributionViewModel
+import app.ledgera.distribution.DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS
 import app.ledgera.dashboard.DashboardScreen
 import app.ledgera.dashboard.DashboardViewModel
 import app.ledgera.analytics.AnalyticsScreen
@@ -133,6 +134,8 @@ fun AppShell(
     dashboardViewModel: DashboardViewModel,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
+    distributionReserveDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
+    onDistributionReserveDaysChange: (Int) -> Unit = {},
     regionOptions: List<RegionOption> = emptyList(),
     onLanguageChange: (AppLanguage) -> Unit = {},
     onRegionChange: (String) -> Unit = {},
@@ -601,6 +604,8 @@ fun AppShell(
                             scrollState = settingsScrollState,
                             themeMode = themeMode,
                             onThemeModeChange = onThemeModeChange,
+                            distributionReserveDays = distributionReserveDays,
+                            onDistributionReserveDaysChange = onDistributionReserveDaysChange,
                             regionOptions = regionOptions,
                             onLanguageChange = onLanguageChange,
                             onRegionChange = onRegionChange,
