@@ -219,7 +219,7 @@ fun OperationsScreen(
         ) {
             WalletBalancesCard(
                 wallets = state.wallets,
-                modifier = Modifier.widthIn(min = 300.dp, max = 380.dp),
+                modifier = Modifier.widthIn(min = 300.dp, max = 380.dp).fillMaxHeight(),
             )
 
             Column(
@@ -411,7 +411,7 @@ private fun WalletBalancesCard(wallets: List<WalletOption>, modifier: Modifier =
             EmptyState("No wallets found in the selected database.")
         } else {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
             ) {
                 wallets.forEach { wallet ->
