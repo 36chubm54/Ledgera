@@ -222,7 +222,7 @@ private fun DebtRow(debt: DebtItem, selected: Boolean, onClick: () -> Unit) {
         Column(Modifier.padding(LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(debt.contactName, style = MaterialTheme.typography.titleSmall)
-                LText("${debt.remainingAmount} / ${debt.totalAmount} ${debt.currency}")
+                Text("${debt.remainingAmount.regionNumber()} / ${debt.totalAmount.regionNumber()} ${debt.currency}", style = MaterialTheme.typography.titleSmall)
             }
             LText("${localization.text(debt.kindLabel())} · ${localization.text(debt.status)} · created ${DateValidation.formatForDisplay(debt.createdAt)}")
             debt.closedAt?.let {
@@ -485,7 +485,7 @@ private fun DebtActionDialog(
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 selectedDebt?.let {
-                    LText("${it.contactName} · ${it.remainingAmount} ${it.currency} remaining")
+                    LText("${it.contactName} · ${it.remainingAmount.regionNumber()} ${it.currency} remaining")
                 }
                 if (requiresWallet) {
                     LText("Wallet", fontWeight = FontWeight.SemiBold)

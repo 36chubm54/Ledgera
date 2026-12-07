@@ -1,6 +1,7 @@
 package app.ledgera.operations
 
 import app.ledgera.localization.regionNumber
+import app.ledgera.localization.RegionFormatRuntime
 
 import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
@@ -1425,7 +1426,7 @@ private fun OperationRow(
                         item.targetWallet?.let { WalletBadge(it, 26.dp) }
                     }
                     Text(
-                        journalAmountText(item),
+                        RegionFormatRuntime.localizeNumbersIn(journalAmountText(item)),
                         color = when (item.amountKind) {
                             "income" -> Ledgera.colors.income
                             "expense", "mandatory_expense" -> Ledgera.colors.expense

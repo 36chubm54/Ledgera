@@ -389,6 +389,9 @@ Missing	Берілмеген
 Month	Ай
 Month {month} is auto-fixed and cannot be unfixed	{month} айы автоматты түрде бекітілген, бекітуді алып тастауға болмайды
 Monthly	Айлар бойынша
+debt_forgive	Есептен шығару
+debt_repay	Қарызды өтеу
+loan_collect	Қарызды қайтару
 monthly	Ай сайын
 Monthly cashflow	Айлық ақша ағыны
 Monthly report	Айлық есеп

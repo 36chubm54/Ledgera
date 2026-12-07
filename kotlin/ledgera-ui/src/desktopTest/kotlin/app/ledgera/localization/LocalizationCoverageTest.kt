@@ -83,12 +83,18 @@ class LocalizationCoverageTest {
 
     @Test
     fun regionFormattingDoesNotDependOnJvmLocale() {
-        assertEquals("1234,50", RegionFormatRuntime.formatDecimal(1234.5, region = "KZ"))
-        assertEquals("1234.50", RegionFormatRuntime.formatDecimal(1234.5, region = "US"))
+        assertEquals("1\u00A0234,50", RegionFormatRuntime.formatDecimal(1234.5, region = "KZ"))
+        assertEquals("1,234.50", RegionFormatRuntime.formatDecimal(1234.5, region = "US"))
+        assertEquals("-1\u00A0234\u00A0567,0", RegionFormatRuntime.formatDecimal(-1234567.0, fractionDigits = 1, region = "RU"))
+        assertEquals("999,99", RegionFormatRuntime.formatDecimal(999.99, region = "RU"))
         assertEquals("-0,1", RegionFormatRuntime.formatDecimal(-0.05, fractionDigits = 1, region = "RU"))
         assertEquals("0,00", RegionFormatRuntime.formatDecimal(-0.001, region = "RU"))
         assertEquals("12", RegionFormatRuntime.formatDecimal(12.4, fractionDigits = 0, region = "RU"))
-        assertEquals("1500,25", RegionFormatRuntime.localizeNumber("1500.25", region = "DE"))
+        assertEquals("1\u00A0500,25", RegionFormatRuntime.localizeNumber("1500.25", region = "DE"))
+        assertEquals("-12,345.6", RegionFormatRuntime.localizeNumber("-12345.6", region = "US"))
+        assertEquals("100", RegionFormatRuntime.localizeNumber("100", region = "KZ"))
+        assertEquals("+1\u00A0234,00 KZT", RegionFormatRuntime.localizeNumbersIn("+1234.00 KZT", region = "KZ"))
+        assertEquals("↔ 10.00 USD", RegionFormatRuntime.localizeNumbersIn("↔ 10.00 USD", region = "US"))
         assertEquals("abc", RegionFormatRuntime.localizeNumber("abc", region = "DE"))
         assertTrue(RegionFormatRuntime.localizeNumber("1.5e3", region = "DE") == "1.5e3")
     }

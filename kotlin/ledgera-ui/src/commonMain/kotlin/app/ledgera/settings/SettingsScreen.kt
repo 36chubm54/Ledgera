@@ -1165,7 +1165,7 @@ private fun WalletRow(
                 }
                 Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}")
             }
-            LText("Initial ${wallet.initialBalance} ${wallet.currency}")
+            LText("Initial ${wallet.initialBalance.regionNumber()} ${wallet.currency}")
             LText(
                 listOfNotNull(
                     if (wallet.system) localization.text("System") else null,

@@ -16,9 +16,29 @@ object RegionFormatRuntime {
     fun decimalSeparator(region: String = regionCode): Char =
         if (region.uppercase() in COMMA_DECIMAL_REGIONS) ',' else '.'
 
+    /** Thousands separator for display: a no-break space where the decimal mark is a comma, else a comma. */
+    fun groupingSeparator(region: String = regionCode): Char =
+        if (region.uppercase() in COMMA_DECIMAL_REGIONS) '\u00A0' else ','
+
+    private fun groupDigits(digits: String, region: String): String {
+        if (digits.length <= 3) return digits
+        val separator = groupingSeparator(region)
+        val head = digits.length % 3
+        return buildString {
+            if (head > 0) append(digits, 0, head)
+            var index = head
+            while (index < digits.length) {
+                if (isNotEmpty()) append(separator)
+                append(digits, index, index + 3)
+                index += 3
+            }
+        }
+    }
+
     /**
-     * Formats [value] with exactly [fractionDigits] digits and the region's decimal separator.
-     * Independent of the JVM default locale, so the selected region is the only source of truth.
+     * Formats [value] for display with exactly [fractionDigits] digits, the region's decimal
+     * separator and thousands grouping. Independent of the JVM default locale, so the selected
+     * region is the only source of truth. Not for prefilling editable fields.
      */
     fun formatDecimal(value: Double, fractionDigits: Int = 2, region: String = regionCode): String {
         if (!value.isFinite()) return value.toString()
@@ -27,20 +47,30 @@ object RegionFormatRuntime {
         // Half-up, like %.Nf; kotlin.math.round would round half to even.
         val scaled = kotlin.math.floor(kotlin.math.abs(value) * factor + 0.5).toLong()
         val sign = if (value < 0 && scaled != 0L) "-" else ""
-        val whole = scaled / factor
+        val whole = groupDigits((scaled / factor).toString(), region)
         if (fractionDigits == 0) return "$sign$whole"
         val fraction = (scaled % factor).toString().padStart(fractionDigits, '0')
         return "$sign$whole${decimalSeparator(region)}$fraction"
     }
 
-    /** Re-renders a canonical engine number such as `1234.50` with the region's decimal separator. */
+    /**
+     * Re-renders a canonical engine number such as `1234.50` for display with the region's
+     * decimal separator and thousands grouping; anything else is returned unchanged.
+     */
     fun localizeNumber(value: String, region: String = regionCode): String {
         val trimmed = value.trim()
-        if (!CANONICAL_NUMBER.matches(trimmed)) return value
-        return trimmed.replace('.', decimalSeparator(region))
+        val match = CANONICAL_NUMBER.matchEntire(trimmed) ?: return value
+        val (sign, whole, fraction) = match.destructured
+        val decimal = if (fraction.isEmpty()) "" else decimalSeparator(region) + fraction
+        return sign + groupDigits(whole, region) + decimal
     }
 
-    private val CANONICAL_NUMBER = Regex("[-+]?\\d+(\\.\\d+)?")
+    /** Localizes every canonical number inside a display string such as `+1234.50 KZT`. */
+    fun localizeNumbersIn(text: String, region: String = regionCode): String =
+        EMBEDDED_NUMBER.replace(text) { localizeNumber(it.value, region) }
+
+    private val CANONICAL_NUMBER = Regex("([-+]?)(\\d+)(?:\\.(\\d+))?")
+    private val EMBEDDED_NUMBER = Regex("(?<![\\d.,])\\d+(?:\\.\\d+)?(?![\\d.,])")
     private val MONTH_FIRST_REGIONS = setOf("US", "PH")
     private val YEAR_FIRST_REGIONS = setOf("CN", "JP", "KR", "TW")
     private val SLASH_DAY_FIRST_REGIONS = setOf("AU", "GB", "IE", "IN", "NZ", "ZA")

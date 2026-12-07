@@ -1,6 +1,7 @@
 package app.ledgera.distribution
 
 import app.ledgera.localization.regionDecimal
+import app.ledgera.localization.regionNumber
 
 import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
@@ -398,7 +399,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            columns.forEach { column -> Text(frozenValues[column.key]?.value ?: liveValues[column.key] ?: "-", Modifier.width(cellWidth)) }
+                            columns.forEach { column -> Text((frozenValues[column.key]?.value ?: liveValues[column.key] ?: "-").regionNumber(), Modifier.width(cellWidth)) }
                         }
                     }
                 }

@@ -389,6 +389,9 @@ Missing	Не задан
 Month	Месяц
 Month {month} is auto-fixed and cannot be unfixed	Месяц {month} зафиксирован автоматически, снять фиксацию нельзя
 Monthly	По месяцам
+debt_forgive	Списание
+debt_repay	Погашение долга
+loan_collect	Возврат займа
 monthly	Ежемесячно
 Monthly cashflow	Денежный поток по месяцам
 Monthly report	Помесячный отчет

@@ -188,8 +188,8 @@ fun DashboardScreen(
 private fun SummaryCard(snapshot: app.ledgera.model.DashboardSnapshot) {
     SectionCard("Overview") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
-                Metric("Net worth", "${snapshot.netWorth} ${snapshot.baseCurrency}", Modifier.weight(1f))
-                Metric("Total assets", "${snapshot.totalAssets} ${snapshot.baseCurrency}", Modifier.weight(1f))
+                Metric("Net worth", "${snapshot.netWorth.regionNumber()} ${snapshot.baseCurrency}", Modifier.weight(1f))
+                Metric("Total assets", "${snapshot.totalAssets.regionNumber()} ${snapshot.baseCurrency}", Modifier.weight(1f))
                 Metric("Goals", "${snapshot.completedGoalCount} / ${snapshot.totalGoalCount} completed", Modifier.weight(1f))
             }
             Caption("Assets: ${snapshot.activeAssetCount} active / ${snapshot.totalAssetCount} total")
@@ -425,7 +425,7 @@ private fun AssetsCard(
             visibleAssets.forEach { asset ->
                 Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     Text(asset.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    Text("${asset.currentValue} ${asset.currency}")
+                    Text("${asset.currentValue.regionNumber()} ${asset.currency}")
                     LText(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = LedgeraSpacing.md), color = if (asset.isActive) Ledgera.colors.success else Ledgera.colors.muted)
                 }
                 if (selectedId == asset.id) {
