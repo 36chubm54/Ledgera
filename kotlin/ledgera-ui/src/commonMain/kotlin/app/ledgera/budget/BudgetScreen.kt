@@ -78,7 +78,7 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
             else -> Unit
         }
     }
-    PageScaffold(modifier = modifier, loading = state.loading, error = state.error, toolbar = {
+    PageScaffold(modifier = modifier, loading = state.loading, toolbar = {
         Button(onClick = viewModel::openCreateDialog) { LText("New budget") }
         OutlinedButton(onClick = viewModel::openEditLimit, enabled = state.selectedBudgetId != null) { LText("Edit limit") }
         DestructiveOutlinedButton(onClick = viewModel::requestDelete, label = "Delete", enabled = state.selectedBudgetId != null)

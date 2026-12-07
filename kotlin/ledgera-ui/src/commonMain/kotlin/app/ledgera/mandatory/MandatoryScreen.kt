@@ -6,6 +6,17 @@ import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 
+import app.ledgera.theme.LedgeraDialogWidth
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.Caption
+import app.ledgera.ui.ConfirmDeleteDialog
+import app.ledgera.ui.EmptyState
+import app.ledgera.ui.FormErrors
+import app.ledgera.ui.MoreActionsButton
+import app.ledgera.ui.PageScaffold
+import app.ledgera.ui.SectionCard
+import app.ledgera.ui.dialogWidth
+import app.ledgera.ui.wideDialogWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -98,38 +109,27 @@ fun MandatoryScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        LText("Mandatory", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-
-        MandatoryListCard(
-            templates = state.templates,
+        PageScaffold(loading = state.loading, toolbar = {
+            Button(onClick = viewModel::openCreateDialog) { LText("Add mandatory template") }
+            OutlinedButton(onClick = viewModel::applyAutoPayments, enabled = !state.inProgress) { LText("Apply auto-pay") }
+            MoreActionsButton(
+                items = listOf(
+                    "Import" to { viewModel.previewImportMandatory(fileActions.openImportPath()) },
+                    "Export" to { confirmExport = true },
+                    "Delete all" to viewModel::requestDeleteAllTemplates,
+                ),
+                enabled = !state.inProgress,
+            )
+        }) {
+            MandatoryListCard(
+                templates = state.templates,
                 wallets = state.wallets,
                 selectedTemplateId = state.selectedTemplateId,
                 loading = state.loading,
                 onSelect = viewModel::selectTemplate,
-                modifier = Modifier.weight(0.66f),
+                onCreate = viewModel::openCreateDialog,
+                modifier = Modifier.weight(1f),
             )
-            MandatoryActionsCard(
-                selected = state.templates.firstOrNull { it.id == state.selectedTemplateId },
-                inProgress = state.inProgress,
-                onApplyAutoPay = viewModel::applyAutoPayments,
-                onImport = { viewModel.previewImportMandatory(fileActions.openImportPath()) },
-                onExport = { confirmExport = true },
-                onDeleteAll = viewModel::requestDeleteAllTemplates,
-                modifier = Modifier.weight(0.34f),
-            )
-        }
-
-        FloatingActionButton(
-            modifier = Modifier.align(Alignment.BottomEnd).padding(32.dp),
-            onClick = viewModel::openCreateDialog,
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-        ) {
-            LText("+", style = MaterialTheme.typography.headlineMedium)
         }
 
         state.editDraft?.let { draft ->
@@ -209,19 +209,22 @@ private fun MandatoryListCard(
     selectedTemplateId: Long?,
     loading: Boolean,
     onSelect: (Long) -> Unit,
+    onCreate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LText("Mandatory templates", style = MaterialTheme.typography.titleMedium)
+    SectionCard("Mandatory templates", modifier) {
             if (loading && templates.isEmpty()) {
                 CircularProgressIndicator()
             } else if (templates.isEmpty()) {
-                LText("No mandatory templates found in the selected database.")
+                EmptyState(
+                    "No mandatory templates found in the selected database.",
+                    actionLabel = "Add mandatory template",
+                    onAction = onCreate,
+                )
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                 ) {
                     items(templates, key = { it.id }) { template ->
                         MandatoryTemplateRow(
@@ -233,7 +236,6 @@ private fun MandatoryListCard(
                     }
                 }
             }
-        }
     }
 }
 
@@ -256,62 +258,19 @@ private fun MandatoryTemplateRow(
         ),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(16.dp),
+            Modifier.fillMaxWidth().padding(LedgeraSpacing.md),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(template.note, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+                Text(template.note, style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     wallet?.let { WalletBadge(it, 26.dp) }
                     Text("${template.category} · ${localization.text(template.period)} · ${wallet?.name ?: localization.text("Unknown wallet")}")
                 }
-                LText(if (template.autoPay) "Auto-pay anchor ${DateValidation.formatForDisplay(template.date)}" else "Manual template")
+                Caption(if (template.autoPay) "Auto-pay anchor ${DateValidation.formatForDisplay(template.date)}" else "Manual template")
             }
-            Text("${template.amountBase.regionNumber()} ${template.currency}", style = MaterialTheme.typography.titleMedium)
-        }
-    }
-}
-
-@Composable
-private fun MandatoryActionsCard(
-    selected: MandatoryTemplateItem?,
-    inProgress: Boolean,
-    onApplyAutoPay: () -> Unit,
-    onImport: () -> Unit,
-    onExport: () -> Unit,
-    onDeleteAll: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LText("Actions", style = MaterialTheme.typography.titleMedium)
-            LText(
-                selected?.let { "Selected: ${it.note}" } ?: "Select a mandatory template to add it.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedButton(onClick = onApplyAutoPay, enabled = !inProgress) {
-                    LText("Apply auto-pay")
-                }
-                OutlinedButton(onClick = onImport, enabled = !inProgress) {
-                    LText("Import")
-                }
-                OutlinedButton(onClick = onExport, enabled = !inProgress) {
-                    LText("Export")
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                TextButton(onClick = onDeleteAll, enabled = !inProgress) {
-                    LText("Delete all")
-                }
-            }
+            Text("${template.amountBase.regionNumber()} ${template.currency}", style = MaterialTheme.typography.titleSmall)
         }
     }
 }
@@ -341,10 +300,10 @@ private fun MandatoryTemplateDialog(
         title = { LText(if (draft.id == null) "Add mandatory template" else "Edit mandatory template") },
         text = {
             Column(
-                Modifier.widthIn(min = 420.dp, max = 560.dp)
+                Modifier.wideDialogWidth()
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 WalletChips(
                     title = "Wallet",
@@ -403,8 +362,7 @@ private fun MandatoryTemplateDialog(
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                validationError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
-                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                FormErrors(validationError, engineError)
             }
         },
         confirmButton = {
@@ -449,10 +407,10 @@ private fun AddMandatoryToRecordsDialog(
         title = { LText("Add mandatory template to records") },
         text = {
             Column(
-                Modifier.widthIn(min = 420.dp, max = 560.dp)
+                Modifier.wideDialogWidth()
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 WalletChips(
                     title = "Wallet",
@@ -469,8 +427,7 @@ private fun AddMandatoryToRecordsDialog(
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                validationError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
-                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
+                FormErrors(validationError, engineError)
             }
         },
         confirmButton = {
@@ -494,17 +451,13 @@ private fun DeleteMandatoryTemplateDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = { if (!submitting) onCancel() },
-        title = { LText("Delete mandatory template?") },
-        text = {
-            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LText("Delete selected mandatory template (id=$templateId)? Existing operation rows are kept.")
-                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = { Button(onClick = onConfirm, enabled = !submitting) { LText("Delete") } },
-        dismissButton = { TextButton(onClick = onCancel, enabled = !submitting) { LText("Cancel") } },
+    ConfirmDeleteDialog(
+        title = "Delete mandatory template?",
+        message = "Delete selected mandatory template (id=$templateId)? Existing operation rows are kept.",
+        onConfirm = onConfirm,
+        onDismiss = onCancel,
+        submitting = submitting,
+        error = engineError,
     )
 }
 
@@ -515,17 +468,14 @@ private fun DeleteAllMandatoryTemplatesDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = { if (!submitting) onCancel() },
-        title = { LText("Delete all mandatory templates?") },
-        text = {
-            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LText("Delete all mandatory templates? Existing operation rows are kept.")
-                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = { Button(onClick = onConfirm, enabled = !submitting) { LText("Delete all") } },
-        dismissButton = { TextButton(onClick = onCancel, enabled = !submitting) { LText("Cancel") } },
+    ConfirmDeleteDialog(
+        title = "Delete all mandatory templates?",
+        message = "Delete all mandatory templates? Existing operation rows are kept.",
+        confirmLabel = "Delete all",
+        onConfirm = onConfirm,
+        onDismiss = onCancel,
+        submitting = submitting,
+        error = engineError,
     )
 }
 
@@ -535,7 +485,7 @@ private fun ExportMandatoryConfirmDialog(onConfirm: () -> Unit, onCancel: () -> 
         onDismissRequest = onCancel,
         title = { LText("Export mandatory templates") },
         text = {
-            Column(Modifier.formKeyboardNavigation(onCancel, onConfirm)) {
+            Column(Modifier.dialogWidth(LedgeraDialogWidth.confirm).formKeyboardNavigation(onCancel, onConfirm)) {
                 LText("Export creates a readable file with financial data. Save it only to a trusted location.")
             }
         },
@@ -562,9 +512,9 @@ private fun ImportMandatoryPreviewDialog(
         title = { LText("Import preview") },
         text = {
             Column(
-                Modifier.widthIn(min = 420.dp, max = 560.dp).verticalScroll(rememberScrollState())
+                Modifier.wideDialogWidth().verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(onCancel, onConfirm),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
                 Text(path, style = MaterialTheme.typography.bodySmall)
                 LText("Templates to import: ${preview.imported}")
@@ -581,12 +531,8 @@ private fun ImportMandatoryPreviewDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                engineError?.let { LErrorText(it, color = MaterialTheme.colorScheme.error) }
-                LText(
-                    "Current mandatory templates will be replaced. Generated operation rows are kept.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                FormErrors(engineError)
+                Caption("Current mandatory templates will be replaced. Generated operation rows are kept.")
             }
         },
         confirmButton = {
@@ -612,7 +558,7 @@ private fun WalletChips(
     selectedWalletId: Long,
     onSelected: (Long) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
         LText(title, style = MaterialTheme.typography.labelLarge)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -643,7 +589,7 @@ private fun WalletChips(
 @Composable
 private fun PeriodChips(selectedPeriod: String, onSelected: (String) -> Unit) {
     val periods = listOf("daily", "weekly", "monthly", "yearly")
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
         LText("Period", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             periods.forEach { period ->
