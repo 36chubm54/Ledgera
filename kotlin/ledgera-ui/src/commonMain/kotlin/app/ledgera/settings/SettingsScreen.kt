@@ -532,6 +532,7 @@ private fun LocalizationSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppearanceSection(
     themeMode: ThemeMode,
@@ -549,7 +550,10 @@ private fun AppearanceSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = Ledgera.colors.muted,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            ) {
                 ThemeMode.entries.forEach { option ->
                     FilterChip(
                         selected = themeMode == option,

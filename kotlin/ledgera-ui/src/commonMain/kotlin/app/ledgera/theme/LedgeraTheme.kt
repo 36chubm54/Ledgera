@@ -82,12 +82,35 @@ private val DarkColors = darkColorScheme(
     inverseOnSurface = Color(0xFF30312D),
 )
 
+/**
+ * True-black surfaces for OLED screens: background and pages are pure black so unlit pixels stay
+ * off, while cards are lifted slightly and outlined so they remain distinguishable.
+ */
+private val OledColors = DarkColors.copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceDim = Color.Black,
+    surfaceBright = Color(0xFF262B28),
+    surfaceVariant = Color(0xFF2A302C),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF080A09),
+    surfaceContainer = Color(0xFF0C0F0D),
+    surfaceContainerHigh = Color(0xFF111412),
+    surfaceContainerHighest = Color(0xFF0F1211),
+    outlineVariant = Color(0xFF333A36),
+    inverseOnSurface = Color.Black,
+)
+
 @Composable
 fun LedgeraTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
     val dark = mode.resolveDark(isSystemInDarkTheme())
     CompositionLocalProvider(LocalLedgeraColors provides if (dark) DarkLedgeraColors else LightLedgeraColors) {
         MaterialTheme(
-            colorScheme = if (dark) DarkColors else LightColors,
+            colorScheme = when {
+                mode == ThemeMode.OLED -> OledColors
+                dark -> DarkColors
+                else -> LightColors
+            },
             typography = LedgeraTypography,
             shapes = LedgeraShapes,
             content = content,

@@ -18,6 +18,13 @@ class ThemeModeTest {
         assertEquals(false, ThemeMode.SYSTEM.resolveDark(systemIsDark = false))
         assertEquals(false, ThemeMode.LIGHT.resolveDark(systemIsDark = true))
         assertEquals(true, ThemeMode.DARK.resolveDark(systemIsDark = false))
+        assertEquals(true, ThemeMode.OLED.resolveDark(systemIsDark = false))
+    }
+
+    @Test
+    fun oledModeRoundTripsThroughPersistedValue() {
+        assertEquals(ThemeMode.OLED, ThemeMode.fromPersisted(ThemeMode.OLED.persistedValue))
+        assertEquals(ThemeMode.OLED, ThemeMode.fromPersisted("oled"))
     }
 
     @Test

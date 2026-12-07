@@ -5,7 +5,8 @@ import app.ledgera.localization.AppLocalization
 enum class ThemeMode(val persistedValue: String, val label: String) {
     SYSTEM("system", "System"),
     LIGHT("light", "Light"),
-    DARK("dark", "Dark");
+    DARK("dark", "Dark"),
+    OLED("oled", "Dark (OLED)");
 
     companion object {
         fun fromPersisted(value: String?): ThemeMode =
@@ -20,4 +21,5 @@ internal fun ThemeMode.resolveDark(systemIsDark: Boolean): Boolean = when (this)
     ThemeMode.SYSTEM -> systemIsDark
     ThemeMode.LIGHT -> false
     ThemeMode.DARK -> true
+    ThemeMode.OLED -> true
 }
