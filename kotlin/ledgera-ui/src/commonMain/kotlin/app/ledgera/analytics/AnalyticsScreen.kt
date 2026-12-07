@@ -364,7 +364,11 @@ private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
                     Modifier.padding(12.dp),
                     horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
                 ) {
-                    Text(row.label, style = MaterialTheme.typography.labelLarge, maxLines = 2)
+                    if (row.isOther) {
+                        LText("Other", style = MaterialTheme.typography.labelLarge, maxLines = 2)
+                    } else {
+                        Text(row.label, style = MaterialTheme.typography.labelLarge, maxLines = 2)
+                    }
                     Text(row.amountBase.regionDecimal())
                     Text("${(row.amountBase / total * 100.0).regionDecimal(1)}%", style = MaterialTheme.typography.bodySmall)
                     if (row.isOther && row.details.isNotEmpty()) {
