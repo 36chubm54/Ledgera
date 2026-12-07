@@ -268,7 +268,7 @@ fun ConfirmDeleteDialog(
     extraContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!submitting) onDismiss() },
         title = { LText(title) },
         text = {
             Column(
