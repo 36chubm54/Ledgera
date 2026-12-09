@@ -604,6 +604,15 @@ dictionary WalletBalanceDto {
     string icon;
 };
 
+dictionary WalletBalanceSeriesDto {
+    i64 wallet_id;
+    string currency;
+    string start_date;
+    string end_date;
+    sequence<double> balances;
+    string change;
+};
+
 dictionary EngineStatusDto {
     boolean ok;
     string db_path;
@@ -1192,6 +1201,8 @@ interface LedgeraEngine {
     sequence<WalletBalanceDto> wallet_current_balances();
     [Throws=LedgeraEngineError]
     WalletBalanceDto? wallet_balance(i64 wallet_id);
+    [Throws=LedgeraEngineError]
+    sequence<WalletBalanceSeriesDto> wallet_balance_series(i64 days);
     [Throws=LedgeraEngineError]
     SyncStatusDto sync_start(SyncStartRequest request);
     void sync_stop();
