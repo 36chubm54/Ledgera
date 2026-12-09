@@ -14,6 +14,7 @@ import app.ledgera.model.OperationSuggestions
 import app.ledgera.model.TransferDraft
 import app.ledgera.model.UpdateOperationRequest
 import app.ledgera.model.UpdateTransferRequest
+import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.WalletOption
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.CurrencyValidation
@@ -31,6 +32,8 @@ data class OperationsUiState(
     val loading: Boolean = false,
     val records: List<OperationRecord> = emptyList(),
     val wallets: List<WalletOption> = emptyList(),
+    /** Sparkline series by wallet id; a wallet without an entry shows no sparkline. */
+    val walletSeries: Map<Long, WalletBalanceSeries> = emptyMap(),
     val baseCurrency: String = "KZT",
     val tags: List<String> = emptyList(),
     val tagColors: Map<String, String> = emptyMap(),
@@ -65,6 +68,9 @@ data class OperationsUiState(
             }
         }
 }
+
+/** Days covered by the wallet sparklines on the Operations tab. */
+const val WALLET_SPARKLINE_DAYS = 30
 
 class OperationsViewModel(
     private val engine: OperationsEngine,
@@ -109,8 +115,19 @@ class OperationsViewModel(
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice, filter = filter)
         launchSafely {
             runCatching {
-                val wallets = engine.walletCurrentBalances().ifEmpty {
+                val currentWallets = engine.walletCurrentBalances()
+                val wallets = currentWallets.ifEmpty {
                     engine.walletBalances().ifEmpty { engine.listWallets() }
+                }
+                // Sparklines end at the balance shown next to them, which only holds for
+                // current-rate balances; a failed series load just hides the sparklines.
+                val walletSeries = if (currentWallets.isEmpty()) {
+                    emptyMap()
+                } else {
+                    runCatching { engine.walletBalanceSeries(WALLET_SPARKLINE_DAYS) }
+                        .getOrDefault(emptyList())
+                        .filter { it.balances.size >= 2 }
+                        .associateBy { it.walletId }
                 }
                 val baseCurrency = engine.baseCurrency()
                 val records = engine.listRecords(engineFilter)
@@ -131,6 +148,7 @@ class OperationsViewModel(
                     loading = false,
                     records = records,
                     wallets = wallets,
+                    walletSeries = walletSeries,
                     baseCurrency = baseCurrency,
                     tags = suggestions.tags,
                     tagColors = tagColors,

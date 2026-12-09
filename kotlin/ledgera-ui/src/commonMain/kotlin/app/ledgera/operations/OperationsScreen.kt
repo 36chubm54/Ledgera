@@ -67,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.ledgera.model.CreateOperationRequest
 import app.ledgera.model.CurrencyTransferRequest
@@ -76,10 +77,12 @@ import app.ledgera.model.OperationFilter
 import app.ledgera.model.OperationImportResult
 import app.ledgera.model.TransferDraft
 import app.ledgera.model.WalletOption
+import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.ui.AutocompleteTextField
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.TagAutocompleteField
 import app.ledgera.ui.WalletBadge
+import app.ledgera.ui.WalletSparkline
 import app.ledgera.ui.toComposeTagColor
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
@@ -219,6 +222,7 @@ fun OperationsScreen(
         ) {
             WalletBalancesCard(
                 wallets = state.wallets,
+                walletSeries = state.walletSeries,
                 modifier = Modifier.widthIn(min = 300.dp, max = 380.dp),
             )
 
@@ -405,7 +409,11 @@ fun OperationsScreen(
 }
 
 @Composable
-private fun WalletBalancesCard(wallets: List<WalletOption>, modifier: Modifier = Modifier) {
+private fun WalletBalancesCard(
+    wallets: List<WalletOption>,
+    walletSeries: Map<Long, WalletBalanceSeries>,
+    modifier: Modifier = Modifier,
+) {
     SectionCard("Wallets", modifier) {
         if (wallets.isEmpty()) {
             EmptyState("No wallets found in the selected database.")
@@ -426,8 +434,17 @@ private fun WalletBalancesCard(wallets: List<WalletOption>, modifier: Modifier =
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                         ) {
                             WalletBadge(wallet, 28.dp)
-                            Text(wallet.name.systemDisplayName())
+                            Text(
+                                wallet.name.systemDisplayName(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
+                        WalletSparkline(
+                            series = walletSeries[wallet.id],
+                            color = wallet.color,
+                            modifier = Modifier.padding(horizontal = LedgeraSpacing.sm),
+                        )
                         Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}", style = MaterialTheme.typography.titleSmall)
                     }
                 }
