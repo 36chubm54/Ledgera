@@ -16,7 +16,7 @@ use ledgera_engine_storage::{
     ReportExportResult, ReportFilters, ReportMonthlyRow, ReportOperationRow, ReportResult,
     ReportTagRow, ReportTransferRow, SUPPORTED_CURRENCY_PROVIDER_NAMES, StandaloneRecordCreatePayload,
     StandaloneRecordUpdatePayload, TagColorAssignment as StorageTagColorAssignment,
-    TransferCreatePayload, TransferRow, TransferUpdatePayload, WalletBalanceRow,
+    TransferCreatePayload, TransferRow, TransferUpdatePayload, WalletBalanceRow, WalletBalanceSeriesRow,
     WalletCreatePayload, WalletProfileUpdatePayload, WalletRow, analytics_generate,
     analytics_list_categories, analytics_list_months, analytics_list_tags, analytics_list_years, asset_add_snapshot,
     asset_add_snapshots_bulk, asset_create, asset_rows, asset_set_active, asset_update,
@@ -55,7 +55,7 @@ use ledgera_engine_storage::{
     test_currency_provider_definition, transfer_get_row, update_standalone_record_with_tag_colors,
     update_transfer, upsert_currency_provider_definition, upsert_currency_provider_setting,
     upsert_currency_rate, update_wallet_profile, wallet_balance_row, wallet_balance_rows,
-    wallet_color_palette, wallet_current_balance_rows, wallet_icon_catalog, wallet_list_rows,
+    wallet_color_palette, wallet_current_balance_rows, wallet_current_balance_series, wallet_icon_catalog, wallet_list_rows,
 };
 use std::fmt;
 use std::path::Path;
@@ -449,6 +449,18 @@ pub struct WalletBalanceDto {
     pub balance: String,
     pub color: String,
     pub icon: String,
+}
+
+/// Daily balance series of one wallet for the sparkline; `balances` is empty when the
+/// series is unavailable (a current rate is missing).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WalletBalanceSeriesDto {
+    pub wallet_id: i64,
+    pub currency: String,
+    pub start_date: String,
+    pub end_date: String,
+    pub balances: Vec<f64>,
+    pub change: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2592,6 +2604,20 @@ impl LedgeraEngine {
             .map(|row| row.map(|value| wallet_balance_to_dto(value, &styles)))
             .map_err(storage_error)
     }
+
+    pub fn wallet_balance_series(
+        &self,
+        days: i64,
+    ) -> Result<Vec<WalletBalanceSeriesDto>, LedgeraEngineError> {
+        if !(1..=366).contains(&days) {
+            return Err(validation_error(
+                "Wallet balance series length must be 1..=366 days",
+            ));
+        }
+        wallet_current_balance_series(&self.db_path, current_local_date(), days as u32)
+            .map(|rows| rows.into_iter().map(wallet_balance_series_to_dto).collect())
+            .map_err(storage_error)
+    }
 }
 
 fn validate_create_request(request: &CreateRecordRequest) -> Result<(), LedgeraEngineError> {
@@ -3135,6 +3161,31 @@ fn currency_transfer_quote_to_dto(row: CurrencyTransferQuoteRow) -> CurrencyTran
         conversion_rate: row.conversion_rate,
         source_rate: row.source_rate,
         target_rate: row.target_rate,
+    }
+}
+
+fn wallet_balance_series_to_dto(row: WalletBalanceSeriesRow) -> WalletBalanceSeriesDto {
+    let start_date = row
+        .points
+        .first()
+        .map(|point| point.0.clone())
+        .unwrap_or_default();
+    let end_date = row
+        .points
+        .last()
+        .map(|point| point.0.clone())
+        .unwrap_or_default();
+    let change = match (row.points.first(), row.points.last()) {
+        (Some(first), Some(last)) => format_money(last.1 - first.1),
+        _ => String::new(),
+    };
+    WalletBalanceSeriesDto {
+        wallet_id: row.wallet_id,
+        currency: row.currency,
+        start_date,
+        end_date,
+        balances: row.points.into_iter().map(|point| point.1).collect(),
+        change,
     }
 }
 
@@ -3759,6 +3810,38 @@ mod tests {
                 .initial_balance,
             "123.45"
         );
+
+        fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn engine_returns_wallet_balance_series_matching_current_balance() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ledgera_kotlin_ffi_series_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        fs::remove_file(&path).ok();
+
+        let engine = LedgeraEngine::new(db_path.clone());
+        engine
+            .set_system_wallet_initial_balance("150.25".to_owned())
+            .unwrap();
+        let series = engine.wallet_balance_series(30).unwrap();
+        assert_eq!(series.len(), 1);
+        let wallet = &series[0];
+        assert_eq!(wallet.balances.len(), 30);
+        assert_eq!(wallet.end_date, current_local_date_text());
+        assert_eq!(wallet.change, "0.00");
+        let current = engine.wallet_current_balances().unwrap();
+        assert_eq!(
+            format_money(*wallet.balances.last().unwrap()),
+            current[0].balance
+        );
+        assert_eq!(wallet.currency, current[0].currency);
+        assert!(engine.wallet_balance_series(0).is_err());
+        assert!(engine.wallet_balance_series(367).is_err());
 
         fs::remove_file(path).ok();
     }

@@ -1,0 +1,59 @@
+package app.ledgera.ui
+
+import app.ledgera.localization.RegionFormatRuntime
+import app.ledgera.model.WalletBalanceSeries
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class WalletSparklineTest {
+    @Test
+    fun geometrySpansWidthAndScalesMinMaxIntoInsetHeight() {
+        val geometry = sparklineGeometry(listOf(10.0, 30.0, 20.0), width = 100f, height = 22f, inset = 1f)
+
+        assertEquals(listOf(0f, 50f, 100f), geometry.points.map { it.x })
+        assertEquals(listOf(21f, 1f, 11f), geometry.points.map { it.y })
+        assertNull(geometry.zeroY, "a series that stays positive draws no zero line")
+    }
+
+    @Test
+    fun flatSeriesSitsInTheMiddle() {
+        val geometry = sparklineGeometry(List(30) { 300.0 }, width = 64f, height = 20f, inset = 1f)
+
+        assertEquals(30, geometry.points.size)
+        geometry.points.forEach { assertEquals(10f, it.y) }
+        assertNull(geometry.zeroY)
+    }
+
+    @Test
+    fun zeroLineAppearsOnlyWhenSeriesCrossesZero() {
+        val crossing = sparklineGeometry(listOf(-10.0, 10.0), width = 10f, height = 22f, inset = 1f)
+        assertEquals(11f, assertNotNull(crossing.zeroY))
+
+        assertNull(sparklineGeometry(listOf(0.0, 10.0), width = 10f, height = 22f, inset = 1f).zeroY)
+        assertNull(sparklineGeometry(listOf(-10.0, -5.0), width = 10f, height = 22f, inset = 1f).zeroY)
+    }
+
+    @Test
+    fun changeLabelHasExplicitSignAndCurrency() {
+        val region = RegionFormatRuntime.regionCode
+        try {
+            RegionFormatRuntime.regionCode = "US"
+            assertEquals("+1,250.50 KZT", series(change = "1250.50").signedChangeLabel())
+            assertEquals("-50.00 KZT", series(change = "-50.00").signedChangeLabel())
+            assertEquals("0.00 KZT", series(change = "0.00").signedChangeLabel())
+        } finally {
+            RegionFormatRuntime.regionCode = region
+        }
+    }
+
+    private fun series(change: String) = WalletBalanceSeries(
+        walletId = 1,
+        currency = "KZT",
+        startDate = "2026-11-10",
+        endDate = "2026-12-09",
+        balances = listOf(0.0, 1.0),
+        change = change,
+    )
+}

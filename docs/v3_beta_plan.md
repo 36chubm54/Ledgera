@@ -46,6 +46,9 @@ Current status:
   Transfer list parity,
   `.xls`/JSON/current-rate import, and commission editing remain later
   Operations slices.
+- Operations wallet list shows 30-day balance sparklines (base currency at
+  current rates, last point = shown balance) from Rust
+  `wallet_balance_series`; the Operations date filter does not affect them.
 - Operations create/edit dialogs now use the fixed 32-color tag palette plus
   `no color`; tag colors are persisted in SQLite and manual reassignment is
   validated by Rust/Kotlin UniFFI without changing migration headers.

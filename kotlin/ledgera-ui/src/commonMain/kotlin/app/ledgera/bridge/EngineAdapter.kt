@@ -40,6 +40,7 @@ import app.ledgera.model.TransferDetails
 import app.ledgera.model.UpdateMandatoryTemplateRequest
 import app.ledgera.model.UpdateOperationRequest
 import app.ledgera.model.UpdateTransferRequest
+import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.UpdateTransferResult
 import app.ledgera.model.WalletOption
 import app.ledgera.model.WalletDeleteResult
@@ -146,6 +147,7 @@ interface OperationsEngine {
     suspend fun listWallets(): List<WalletOption>
     suspend fun walletBalances(): List<WalletOption>
     suspend fun walletCurrentBalances(): List<WalletOption> = emptyList()
+    suspend fun walletBalanceSeries(days: Int): List<WalletBalanceSeries> = emptyList()
 }
 
 interface SettingsEngine {

@@ -11,6 +11,7 @@ This project adheres to Semantic Versioning.
 
 ### Added
 
+- Added 30-day balance sparklines to the wallet list on the Kotlin Desktop Operations tab: one point per day in the base currency at current rates, ending exactly at the balance shown next to it, drawn in the wallet's color with a hover tooltip for the change over the period; backed by the new `LedgeraEngine.wallet_balance_series` UniFFI call. A wallet whose current rate is missing shows no sparkline.
 - Added a true-black OLED dark theme for Kotlin Desktop (Settings → Appearance → Dark (OLED)): pages are pure black, cards are lifted slightly and outlined, and the theme shortcut cycles through it.
 - Added peer-to-peer local-network sync (protocol v1) to the Rust engine: opt-in sync metadata (migration 003: UUIDv7, HLC `updated_at`, trigger-driven change log and deletion journal by uuid), a per-row last-writer-wins journal with relaying through third devices, deterministic ids for natural keys and auto-payments, multicast discovery, one-time-code pairing (Argon2id) and end-to-end encrypted, signed exchange; exposed to Kotlin through `LedgeraEngine.sync_*` and the `LocalSyncEngine` adapter. See `docs/sync-p2p.md`.
 - Added the global `Ctrl+Shift+L` shortcut in the Kotlin Desktop UI that cycles the interface language (Русский → English → Қазақша) and persists the choice like the Settings language selector; it works in text and date fields and is blocked while a dialog is open.

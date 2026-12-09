@@ -33,6 +33,7 @@ import app.ledgera.model.UpdateTransferRequest
 import app.ledgera.model.UpdateTransferResult
 import app.ledgera.model.WalletDeleteResult
 import app.ledgera.model.WalletOption
+import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.WalletSettingsItem
 import java.util.Locale
 import kotlin.test.Test
@@ -41,6 +42,50 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
 class OperationsViewModelTest {
+    @Test
+    fun refreshLoadsSparklineSeriesForCurrentRateBalances() {
+        val adapter = FakeEngineAdapter(
+            currentWallets = listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = "120.00")),
+            series = listOf(
+                walletSeries(walletId = 1, balances = listOf(100.0, 120.0)),
+                walletSeries(walletId = 2, balances = emptyList()),
+            ),
+        )
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+
+        assertEquals(WALLET_SPARKLINE_DAYS, adapter.lastSeriesDays)
+        assertEquals(setOf(1L), viewModel.state.value.walletSeries.keys)
+        assertEquals(listOf(100.0, 120.0), viewModel.state.value.walletSeries.getValue(1).balances)
+    }
+
+    @Test
+    fun refreshHidesSparklinesWhenSeriesLoadFails() {
+        val adapter = FakeEngineAdapter(
+            currentWallets = listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = "120.00")),
+            seriesError = IllegalStateException("series failed"),
+        )
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+
+        assertEquals(null, viewModel.state.value.error)
+        assertEquals(listOf(1L), viewModel.state.value.wallets.map { it.id })
+        assertEquals(emptyMap(), viewModel.state.value.walletSeries)
+    }
+
+    @Test
+    fun refreshSkipsSparklinesForHistoricalFallbackBalances() {
+        val adapter = FakeEngineAdapter(series = listOf(walletSeries(walletId = 1, balances = listOf(1.0, 2.0))))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+
+        assertEquals(0, adapter.seriesCalls)
+        assertEquals(emptyMap(), viewModel.state.value.walletSeries)
+    }
+
     @Test
     fun createRejectsEmptyCategoryBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
@@ -1154,7 +1199,12 @@ private class FakeEngineAdapter(
         WalletOption(id = 1, name = "Cash", currency = "KZT", balance = "100.00"),
         WalletOption(id = 2, name = "Card", currency = "KZT", balance = "0.00"),
     ),
+    private val currentWallets: List<WalletOption> = emptyList(),
+    private val series: List<WalletBalanceSeries> = emptyList(),
+    private val seriesError: Throwable? = null,
 ) : EngineAdapter {
+    var seriesCalls = 0
+    var lastSeriesDays: Int? = null
     var createCalls = 0
     var createTransferCalls = 0
     var createCurrencyTransferCalls = 0
@@ -1471,6 +1521,15 @@ private class FakeEngineAdapter(
 
     override suspend fun walletBalances(): List<WalletOption> = wallets.toList()
 
+    override suspend fun walletCurrentBalances(): List<WalletOption> = currentWallets
+
+    override suspend fun walletBalanceSeries(days: Int): List<WalletBalanceSeries> {
+        seriesCalls += 1
+        lastSeriesDays = days
+        seriesError?.let { throw it }
+        return series
+    }
+
     override suspend fun listWalletsForSettings(): List<WalletSettingsItem> = emptyList()
 
     override suspend fun createWallet(request: CreateWalletRequest): WalletSettingsItem =
@@ -1693,4 +1752,13 @@ private fun mandatoryTemplateItem(
     period = period,
     date = date,
     autoPay = date.isNotBlank(),
+)
+
+private fun walletSeries(walletId: Long, balances: List<Double>) = WalletBalanceSeries(
+    walletId = walletId,
+    currency = "KZT",
+    startDate = "2026-11-10",
+    endDate = "2026-12-09",
+    balances = balances,
+    change = "20.00",
 )

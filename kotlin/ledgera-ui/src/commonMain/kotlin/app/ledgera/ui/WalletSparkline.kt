@@ -1,0 +1,105 @@
+package app.ledgera.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.localization.regionNumber
+import app.ledgera.model.WalletBalanceSeries
+
+private val SparklineWidth = 64.dp
+private val SparklineHeight = 20.dp
+private val SparklineStroke = 1.5.dp
+
+/**
+ * Mini balance chart for a wallet row. Without a usable [series] it keeps the same footprint
+ * empty, so the amounts next to it stay aligned.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WalletSparkline(
+    series: WalletBalanceSeries?,
+    color: String,
+    modifier: Modifier = Modifier,
+) {
+    val footprint = Modifier.size(SparklineWidth, SparklineHeight)
+    if (series == null || series.balances.size < 2) {
+        Spacer(modifier.then(footprint))
+        return
+    }
+    val localization = LocalAppLocalization.current
+    val label = localization.text("Change over 30 days: ${series.signedChangeLabel()}")
+    val lineColor = color.toComposeTagColor() ?: MaterialTheme.colorScheme.primary
+    val zeroColor = MaterialTheme.colorScheme.outlineVariant
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+        modifier = modifier,
+    ) {
+        Canvas(footprint.semantics { contentDescription = label }) {
+            val strokePx = SparklineStroke.toPx()
+            val geometry = sparklineGeometry(series.balances, size.width, size.height, strokePx / 2f)
+            geometry.zeroY?.let { y ->
+                drawLine(zeroColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+            }
+            val path = Path().apply {
+                geometry.points.forEachIndexed { index, point ->
+                    if (index == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y)
+                }
+            }
+            drawPath(path, lineColor, style = Stroke(strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+/** `+1 234.50 KZT` style label: engine-formatted change with an explicit sign and region digits. */
+internal fun WalletBalanceSeries.signedChangeLabel(): String {
+    val trimmed = change.trim()
+    val positive = trimmed.isNotEmpty() && !trimmed.startsWith("-") && (trimmed.toDoubleOrNull() ?: 0.0) != 0.0
+    val signed = if (positive) "+$trimmed" else trimmed
+    return "${signed.regionNumber()} $currency"
+}
+
+internal data class SparklineGeometry(val points: List<Offset>, val zeroY: Float?)
+
+/**
+ * Lays [values] out across [width] and min–max scales them into [height], keeping [inset] free at
+ * the top and bottom for the stroke. A flat series sits in the middle. [SparklineGeometry.zeroY]
+ * is set only when the series crosses zero, i.e. it has both negative and positive values.
+ */
+internal fun sparklineGeometry(values: List<Double>, width: Float, height: Float, inset: Float): SparklineGeometry {
+    if (values.isEmpty()) return SparklineGeometry(emptyList(), null)
+    val min = values.min()
+    val max = values.max()
+    val top = inset
+    val usable = (height - 2 * inset).coerceAtLeast(0f)
+    val span = max - min
+    fun yOf(value: Double): Float = if (span == 0.0) {
+        height / 2f
+    } else {
+        top + usable * ((max - value) / span).toFloat()
+    }
+    val step = if (values.size > 1) width / (values.size - 1) else 0f
+    val points = values.mapIndexed { index, value -> Offset(step * index, yOf(value)) }
+    val zeroY = if (min < 0.0 && max > 0.0) yOf(0.0) else null
+    return SparklineGeometry(points, zeroY)
+}

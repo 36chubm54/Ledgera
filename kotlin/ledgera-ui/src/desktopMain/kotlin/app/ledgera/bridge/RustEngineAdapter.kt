@@ -121,6 +121,7 @@ import app.ledgera.model.DashboardCapitalPoint
 import app.ledgera.model.DashboardGoal
 import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.ReportFilters
+import app.ledgera.model.WalletBalanceSeries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -714,6 +715,19 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 balanceCurrency = it.currency,
                 color = it.color,
                 iconKey = it.icon,
+            )
+        }
+    }
+
+    override suspend fun walletBalanceSeries(days: Int): List<WalletBalanceSeries> = withContext(Dispatchers.IO) {
+        engine.walletBalanceSeries(days.toLong()).map {
+            WalletBalanceSeries(
+                walletId = it.walletId,
+                currency = it.currency,
+                startDate = it.startDate,
+                endDate = it.endDate,
+                balances = it.balances,
+                change = it.change,
             )
         }
     }

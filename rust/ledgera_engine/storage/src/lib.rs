@@ -4673,6 +4673,126 @@ pub fn wallet_current_balance_rows(db_path: &str) -> StorageResult<Vec<WalletBal
     Ok(result)
 }
 
+/// Daily balance series of one active wallet, in the base currency at current rates.
+///
+/// `points` holds one `(YYYY-MM-DD, balance)` pair per day of the window, oldest first.
+/// The last point always equals the wallet's current balance from
+/// [`wallet_current_balance_rows`] (records dated after `end_date` are folded into it).
+/// `points` is empty when a current rate needed by this wallet is missing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WalletBalanceSeriesRow {
+    pub wallet_id: i64,
+    pub currency: String,
+    pub points: Vec<(String, f64)>,
+}
+
+pub fn wallet_current_balance_series(
+    db_path: &str,
+    end_date: (i32, i32, i32),
+    days: u32,
+) -> StorageResult<Vec<WalletBalanceSeriesRow>> {
+    let days = days.clamp(1, 366) as i32;
+    let start_date = add_days(end_date, 1 - days)
+        .ok_or_else(|| "Wallet balance series start date is out of range".to_owned())?;
+    let mut window = Vec::with_capacity(days as usize);
+    let mut cursor = start_date;
+    for _ in 0..days {
+        window.push(ymd_text(cursor));
+        cursor = add_days(cursor, 1)
+            .ok_or_else(|| "Wallet balance series date is out of range".to_owned())?;
+    }
+    let start_text = window.first().cloned().unwrap_or_default();
+
+    let rates = current_currency_rates(db_path)?;
+    let base = base_currency_code(db_path)?;
+    let conn = open_sqlite_connection(db_path)?;
+    let wallets = wallet_list_rows(db_path)?
+        .into_iter()
+        .filter(|wallet| wallet.is_active)
+        .collect::<Vec<_>>();
+    let rate_of = |currency: &str| rates.get(&currency.trim().to_uppercase()).copied();
+    let mut stmt = conn
+        .prepare(
+            "SELECT date, type, amount_original, amount_original_minor, currency \
+             FROM records WHERE wallet_id = ?1 ORDER BY id",
+        )
+        .map_err(sqlite_err)?;
+    let mut result = Vec::with_capacity(wallets.len());
+    for wallet in wallets {
+        let rows = stmt
+            .query_map([wallet.id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    money_value_from_sql_row(row, 2, 3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            })
+            .map_err(sqlite_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(sqlite_err)?;
+        let Some(wallet_rate) = rate_of(&wallet.currency) else {
+            result.push(WalletBalanceSeriesRow {
+                wallet_id: wallet.id,
+                currency: base.clone(),
+                points: Vec::new(),
+            });
+            continue;
+        };
+        // Same arithmetic and summation order as `wallet_current_balance_rows`, so the
+        // last point matches the balance shown next to the sparkline exactly.
+        let mut total_delta = 0.0;
+        let mut dated = Vec::with_capacity(rows.len());
+        let mut missing_rate = false;
+        for (date, record_type, amount, currency) in rows {
+            let Some(rate) = rate_of(&currency) else {
+                missing_rate = true;
+                break;
+            };
+            let signed = if record_type == "expense" || record_type == "mandatory_expense" {
+                -amount
+            } else {
+                amount
+            };
+            total_delta += signed * rate;
+            dated.push((date, signed * rate));
+        }
+        if missing_rate {
+            result.push(WalletBalanceSeriesRow {
+                wallet_id: wallet.id,
+                currency: base.clone(),
+                points: Vec::new(),
+            });
+            continue;
+        }
+        let initial_base = wallet.initial_balance * wallet_rate;
+        dated.sort_by(|left, right| left.0.cmp(&right.0));
+        let mut running = initial_base;
+        let mut next = 0;
+        while next < dated.len() && dated[next].0 < start_text {
+            running += dated[next].1;
+            next += 1;
+        }
+        let mut points = Vec::with_capacity(window.len());
+        for day in &window {
+            while next < dated.len() && dated[next].0.as_str() <= day.as_str() {
+                running += dated[next].1;
+                next += 1;
+            }
+            points.push((day.clone(), running));
+        }
+        if let Some(last) = points.last_mut() {
+            last.1 = initial_base + total_delta;
+        }
+        result.push(WalletBalanceSeriesRow {
+            wallet_id: wallet.id,
+            currency: base.clone(),
+            points,
+        });
+    }
+    Ok(result)
+}
+
 fn ensure_transfer_currency_columns_on_conn(conn: &Connection) -> StorageResult<()> {
     let columns = table_columns_for_connection(conn, "transfers")?;
     for (name, definition) in [
@@ -9461,6 +9581,169 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
         assert!(
             error.contains("before user data exists"),
             "unexpected error: {error}"
+        );
+        remove_test_db(&db_path);
+    }
+
+    fn wallet_series_test_db(name: &str) -> String {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ledgera_wallet_series_{name}_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        db_path
+    }
+
+    fn insert_series_wallet(db_path: &str, id: i64, currency: &str, initial: f64, active: bool) {
+        Connection::open(db_path)
+            .unwrap()
+            .execute(
+                "INSERT INTO wallets (id, name, currency, initial_balance, initial_balance_minor, is_active)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                (
+                    id,
+                    format!("Series wallet {id}"),
+                    currency,
+                    initial,
+                    (initial * 100.0).round() as i64,
+                    i64::from(active),
+                ),
+            )
+            .unwrap();
+    }
+
+    fn insert_series_record(
+        db_path: &str,
+        wallet_id: i64,
+        record_type: &str,
+        date: &str,
+        amount: f64,
+        currency: &str,
+    ) {
+        Connection::open(db_path)
+            .unwrap()
+            .execute(
+                "INSERT INTO records (
+                    type, date, wallet_id, amount_original, amount_original_minor, currency,
+                    rate_at_operation, amount_base, amount_base_minor, category
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?4, ?5, 'Test')",
+                (
+                    record_type,
+                    date,
+                    wallet_id,
+                    amount,
+                    (amount * 100.0).round() as i64,
+                    currency,
+                ),
+            )
+            .unwrap();
+    }
+
+    fn series_for(rows: &[WalletBalanceSeriesRow], wallet_id: i64) -> &WalletBalanceSeriesRow {
+        rows.iter()
+            .find(|row| row.wallet_id == wallet_id)
+            .expect("wallet series row")
+    }
+
+    #[test]
+    fn wallet_balance_series_tracks_daily_balance_and_folds_future_records() {
+        let db_path = wallet_series_test_db("daily");
+        let base = base_currency_code(&db_path).unwrap();
+        insert_series_wallet(&db_path, 10, &base, 1000.0, true);
+        insert_series_wallet(&db_path, 11, &base, 5.0, false);
+        insert_series_record(&db_path, 10, "income", "2026-01-20", 200.0, &base);
+        insert_series_record(&db_path, 10, "expense", "2026-03-05", 50.0, &base);
+        insert_series_record(&db_path, 10, "mandatory_expense", "2026-03-10", 25.0, &base);
+        insert_series_record(&db_path, 10, "income", "2026-03-15", 30.0, &base);
+        insert_series_record(&db_path, 10, "income", "2026-03-20", 70.0, &base);
+
+        let rows = wallet_current_balance_series(&db_path, (2026, 3, 15), 30).unwrap();
+        assert!(
+            rows.iter().all(|row| row.wallet_id != 11),
+            "inactive wallets are skipped"
+        );
+        let series = series_for(&rows, 10);
+        assert_eq!(series.currency, base);
+        assert_eq!(series.points.len(), 30);
+        assert_eq!(series.points[0], ("2026-02-14".to_owned(), 1200.0));
+        let at = |date: &str| {
+            series
+                .points
+                .iter()
+                .find(|point| point.0 == date)
+                .map(|point| point.1)
+                .unwrap()
+        };
+        assert_eq!(at("2026-03-04"), 1200.0);
+        assert_eq!(at("2026-03-05"), 1150.0);
+        assert_eq!(at("2026-03-14"), 1125.0);
+        assert_eq!(
+            series.points.last().unwrap(),
+            &("2026-03-15".to_owned(), 1225.0)
+        );
+
+        let current = wallet_current_balance_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .find(|row| row.0 == 10)
+            .unwrap();
+        assert_eq!(series.points.last().unwrap().1, current.3 + current.4);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn wallet_balance_series_is_flat_without_records_in_window() {
+        let db_path = wallet_series_test_db("flat");
+        let base = base_currency_code(&db_path).unwrap();
+        insert_series_wallet(&db_path, 10, &base, 300.0, true);
+
+        let rows = wallet_current_balance_series(&db_path, (2026, 1, 1), 30).unwrap();
+        let series = series_for(&rows, 10);
+        assert_eq!(series.points.first().unwrap().0, "2025-12-03");
+        assert!(series.points.iter().all(|point| point.1 == 300.0));
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn wallet_balance_series_converts_at_current_rates_and_skips_missing_rates() {
+        let db_path = wallet_series_test_db("rates");
+        let base = base_currency_code(&db_path).unwrap();
+        let foreign = if base == "USD" { "EUR" } else { "USD" };
+        let missing = if base == "CHF" { "GBP" } else { "CHF" };
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: base.clone(),
+                currency: foreign.to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+        insert_series_wallet(&db_path, 10, foreign, 10.0, true);
+        insert_series_record(&db_path, 10, "income", "2026-03-01", 2.0, foreign);
+        insert_series_wallet(&db_path, 11, missing, 10.0, true);
+        insert_series_wallet(&db_path, 12, &base, 100.0, true);
+        insert_series_record(&db_path, 12, "income", "2026-03-01", 1.0, missing);
+
+        let rows = wallet_current_balance_series(&db_path, (2026, 3, 1), 2).unwrap();
+        assert_eq!(
+            series_for(&rows, 10).points,
+            vec![
+                ("2026-02-28".to_owned(), 5000.0),
+                ("2026-03-01".to_owned(), 6000.0),
+            ]
+        );
+        assert!(
+            series_for(&rows, 11).points.is_empty(),
+            "wallet rate is missing"
+        );
+        assert!(
+            series_for(&rows, 12).points.is_empty(),
+            "record rate is missing"
         );
         remove_test_db(&db_path);
     }

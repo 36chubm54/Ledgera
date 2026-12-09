@@ -209,6 +209,20 @@ data class WalletOption(
     val iconKey: String = "wallet",
 )
 
+/**
+ * Daily balance of one wallet over the sparkline window, oldest first, in [currency]
+ * (the base currency at current rates). The last value equals the wallet's current balance.
+ */
+data class WalletBalanceSeries(
+    val walletId: Long,
+    val currency: String,
+    val startDate: String,
+    val endDate: String,
+    val balances: List<Double>,
+    /** Engine-formatted `last - first`, without a leading plus sign. */
+    val change: String,
+)
+
 data class WalletSettingsItem(
     val id: Long,
     val name: String,
