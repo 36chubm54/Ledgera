@@ -463,3 +463,71 @@ fn three_devices_converge_through_a_middle_one() {
     sync(&b, &c); // C never talks to A
     assert_eq!(a.snapshot(), c.snapshot());
 }
+
+/// Rename on one device collides with a new tag on the other: whichever uuid
+/// wins the merge, the merged tag must survive on both devices.
+#[test]
+fn merged_duplicate_survives_the_losers_tombstone() {
+    for (old_name, new_name) in [
+        ("food", "trip"),
+        ("trip", "food"),
+        ("alpha", "zulu"),
+        ("zulu", "alpha"),
+    ] {
+        let (a, b) = pair("merge-tombstone");
+        let wallet = add_wallet(&a, "Card");
+        add_record(&a, wallet, "100", "Food", &[old_name]);
+        sync(&a, &b);
+        a.sql(
+            "UPDATE tags SET name = ?1 WHERE name = ?2",
+            &[&new_name, &old_name],
+        );
+        b.sql("INSERT INTO tags (name) VALUES (?1)", &[&new_name]);
+        sync(&a, &b);
+        sync(&a, &b);
+        for device in [&a, &b] {
+            assert_eq!(
+                device
+                    .rows(&format!("SELECT name FROM tags WHERE name = '{new_name}'"))
+                    .len(),
+                1,
+                "{old_name}->{new_name}: tag lost"
+            );
+            assert_eq!(
+                device.rows("SELECT * FROM record_tags").len(),
+                1,
+                "{old_name}->{new_name}: record link lost"
+            );
+        }
+        assert_eq!(a.snapshot(), b.snapshot());
+    }
+}
+
+/// A change stamped days ahead (a device with a wrong date) waits in
+/// sync_pending instead of failing the page, so later changes still arrive.
+#[test]
+fn far_future_stamp_is_parked_not_fatal() {
+    let (a, b) = pair("future-stamp");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &[]);
+    a.engine.ingest().unwrap();
+    let future_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+        + 7 * 24 * 3600 * 1000;
+    let (mut changes, _) = a.engine.changes_since(0, 1000).unwrap();
+    let record = changes
+        .iter_mut()
+        .find(|change| change.table == "records")
+        .unwrap();
+    let parts: Vec<&str> = record.hlc.splitn(3, '-').collect();
+    record.hlc = format!("{future_ms:013}-{}-{}", parts[1], parts[2]);
+    let report = b.engine.apply(&changes).unwrap();
+    assert_eq!(report.parked, 1);
+    assert_eq!(
+        b.rows("SELECT name FROM wallets WHERE name = 'Card'").len(),
+        1
+    );
+    assert_eq!(b.rows("SELECT * FROM sync_pending").len(), 1);
+}

@@ -246,3 +246,52 @@ fn discovery_finds_a_device_of_the_same_group() {
     b.join(&seen[0].address, &pairing.code).unwrap();
     assert!(b.nearby().iter().any(|device| device.same_group) || b.status().paired);
 }
+
+/// Someone on the network imitates a paired peer and answers with a cursor
+/// far ahead. Without this group's signature the answer is refused, so the
+/// real peer's changes are not skipped and its address is not replaced.
+#[test]
+fn forged_change_feed_is_refused() {
+    use std::io::{Read, Write};
+    let (path_a, path_b) = (ledger("forge-a"), ledger("forge-b"));
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+
+    let fake = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let fake_address = fake.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for stream in fake.incoming().take(1) {
+            let mut stream = stream.unwrap();
+            let mut buffer = [0_u8; 4096];
+            let _ = stream.read(&mut buffer);
+            let body = br#"{"changes":[],"has_more":false,"next":9223372036854775807}"#;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(body).unwrap();
+        }
+    });
+
+    let error = b.sync_with(a.device_id(), &fake_address).unwrap_err();
+    assert!(error.contains("not signed"), "unexpected error: {error}");
+    let peer = b
+        .peers()
+        .unwrap()
+        .into_iter()
+        .find(|peer| peer.device_id == a.device_id())
+        .unwrap();
+    assert_eq!(peer.address, address(&a));
+    let cursor: i64 = Connection::open(&path_b)
+        .unwrap()
+        .query_row(
+            "SELECT cursor FROM sync_peers WHERE device_id = ?1",
+            [a.device_id()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_ne!(cursor, i64::MAX);
+}
