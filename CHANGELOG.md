@@ -56,6 +56,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin dashboard: after the first-run initial balance dialog every screen is reloaded, so net worth includes the system wallet balance instead of staying at 0.00 until restart. Empty totals no longer render as "-0.00".
 - Fixed Settings showing a wallet's initial balance as its current balance when the current balances could not be computed; the card now says the balance is unavailable.
 - Fixed transfer validation assuming `KZT` when the base currency is not loaded yet.
 - Fixed the Kotlin `?` help shortcut firing while typing in text and date fields; `F1` still opens help everywhere.

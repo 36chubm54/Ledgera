@@ -3561,7 +3561,13 @@ fn budget_limit_values(text: &str) -> Result<(f64, i64), LedgeraEngineError> {
 }
 
 fn format_money(value: f64) -> String {
-    format!("{value:.2}")
+    let text = format!("{value:.2}");
+    // -0.0 and tiny negatives such as -0.004 round to "-0.00"; show them as zero.
+    if text == "-0.00" {
+        "0.00".to_owned()
+    } else {
+        text
+    }
 }
 
 fn format_money_minor(value: i64) -> String {
@@ -3595,6 +3601,14 @@ mod tests {
     use rusqlite::Connection;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn format_money_never_shows_negative_zero() {
+        assert_eq!(format_money(-0.0), "0.00");
+        assert_eq!(format_money(-0.004), "0.00");
+        assert_eq!(format_money(-0.005), "-0.01");
+        assert_eq!(format_money(150000.0), "150000.00");
+    }
 
     fn fixture_db() -> String {
         let unique = SystemTime::now()

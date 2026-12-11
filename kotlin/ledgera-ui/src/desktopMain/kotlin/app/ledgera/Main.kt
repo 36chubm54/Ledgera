@@ -275,6 +275,17 @@ private fun runApplication(args: Array<String>) = application {
                                 InitialBalanceDialog(engine) {
                                     showInitialBalanceDialog = false
                                     startupNotice = "Initial balance saved"
+                                    // Every screen loaded its first snapshot from the empty database
+                                    // while this dialog was open; reload them so the dashboard and
+                                    // wallet totals include the starting balance.
+                                    operationsViewModel.refresh()
+                                    debtsViewModel.refresh()
+                                    mandatoryViewModel.refresh()
+                                    reportsViewModel.refreshLookups()
+                                    budgetViewModel.refresh()
+                                    analyticsViewModel.generate()
+                                    distributionViewModel.refresh()
+                                    dashboardViewModel.refresh()
                                 }
                             }
                         }

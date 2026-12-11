@@ -391,6 +391,12 @@ fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f64>> 
     crate::current_currency_rates(db_path)
 }
 
+/// Adds two base-currency amounts. Folding from `0.0` instead of `Iterator::sum` keeps an
+/// empty total at `+0.0`: `f64::sum` starts from `-0.0`, which the UI rendered as "-0.00".
+fn add_money(total: f64, value: f64) -> f64 {
+    total + value
+}
+
 fn convert_minor(
     value_minor: i64,
     currency: &str,
@@ -417,7 +423,7 @@ fn wallet_total_base(
         return Ok(crate::wallet_current_balance_rows(db_path)?
             .iter()
             .map(|row| row.3 + row.4)
-            .sum());
+            .fold(0.0, add_money));
     }
 
     Ok(crate::wallet_balance_rows(db_path, up_to_date)?
@@ -428,7 +434,7 @@ fn wallet_total_base(
         })
         .collect::<StorageResult<Vec<_>>>()?
         .into_iter()
-        .sum())
+        .fold(0.0, add_money))
 }
 
 fn asset_total_base_at(
@@ -458,7 +464,7 @@ fn asset_total_base_at(
                 .and_then(|(minor, currency)| convert_minor(minor, &currency, rates))
         })
         .collect::<StorageResult<Vec<_>>>()
-        .map(|values| values.into_iter().sum())
+        .map(|values| values.into_iter().fold(0.0, add_money))
     })
 }
 
@@ -470,7 +476,7 @@ fn current_asset_total_base(
         .iter()
         .map(|asset| convert_minor(asset.current_value_minor, &asset.currency, rates))
         .collect::<StorageResult<Vec<_>>>()
-        .map(|values| values.into_iter().sum())
+        .map(|values| values.into_iter().fold(0.0, add_money))
 }
 
 fn net_worth_base_at(
@@ -548,7 +554,7 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
             .map(|asset| convert_minor(asset.current_value_minor, &asset.currency, &rates))
             .collect::<StorageResult<Vec<_>>>()?
             .into_iter()
-            .sum();
+            .fold(0.0, add_money);
         if !rows.is_empty() {
             breakdown.push(AssetBreakdownPayload {
                 label: category.to_owned(),
@@ -596,7 +602,7 @@ mod tests {
         AssetSnapshotUpdatePayload, CurrencyRatePayload, StandaloneRecordCreatePayload,
         WalletCreatePayload, asset_add_snapshot, asset_add_snapshots_bulk, asset_create,
         create_standalone_record, create_wallet, dashboard_payload, goal_create, goal_delete,
-        goal_set_completed, initialize_database, upsert_currency_rate,
+        goal_set_completed, initialize_database, set_system_wallet_details, upsert_currency_rate,
     };
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -724,6 +730,28 @@ mod tests {
 
         let snapshot = dashboard_payload(&db_path).expect("dashboard snapshot");
         assert!((snapshot.net_worth_base - 11226.31).abs() < 0.01);
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn new_database_with_system_wallet_balance_counts_it_in_net_worth() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        let empty = dashboard_payload(&db_path).expect("empty dashboard");
+        assert!(empty.total_assets_base.is_sign_positive());
+        assert!(empty.net_worth_base.is_sign_positive());
+
+        set_system_wallet_details(&db_path, "Main Wallet", "150000").expect("initial balance");
+
+        let snapshot = dashboard_payload(&db_path).expect("dashboard snapshot");
+        assert_eq!(snapshot.net_worth_base, 150000.0);
+        assert_eq!(snapshot.total_assets_base, 0.0);
+        assert!(snapshot.total_assets_base.is_sign_positive());
+        assert_eq!(
+            snapshot.capital.last().map(|p| p.balance_base),
+            Some(150000.0)
+        );
 
         let _ = std::fs::remove_file(db_path);
     }
