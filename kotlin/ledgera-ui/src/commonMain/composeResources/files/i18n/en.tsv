@@ -29,6 +29,7 @@ All time	All time
 All wallets	All wallets
 Allow negative	Allow negative
 Allow negative balance	Allow negative balance
+Amber	Amber
 Amount	Amount
 Amount currency	Amount currency
 Amount currency must match the source or target wallet	Amount currency must match the source or target wallet
@@ -108,6 +109,7 @@ Loan payment	Loan payment
 Scroll sideways to see more columns	Scroll sideways to see more columns
 closed {date}	closed {date}
 Color	Color
+Color theme	Color theme
 Commission	Commission
 Commission currency	Commission currency
 Commission currency must match the source wallet	Commission currency must match the source wallet
@@ -172,7 +174,6 @@ Cycle theme mode	Cycle theme mode
 daily	daily
 Daily cashflow	Daily cashflow
 Dark	Dark
-Dark (OLED)	Dark (OLED)
 Dashboard	Dashboard
 Dashboard is unavailable	Dashboard is unavailable
 Dashboard loading failed	Dashboard loading failed
@@ -330,6 +331,7 @@ Generate report	Generate report
 Global	Global
 Goals	Goals
 Goals have not been added	Goals have not been added
+Graphite	Graphite
 Group	Group
 Group by category	Group by category
 Grouped category breakdown	Grouped category breakdown
@@ -364,6 +366,7 @@ Keyboard shortcut recovered: {message}	Keyboard shortcut recovered: {message}
 Keyboard shortcuts	Keyboard shortcuts
 Language and region	Language and region
 Latest snapshot: {date}	Latest snapshot: {date}
+Lavender	Lavender
 Ledgera	Ledgera
 Light	Light
 Limit	Limit
@@ -394,6 +397,7 @@ Manual template	Manual template
 Manual-only	Manual-only
 Minute cost: {amount}	Minute cost: {amount}
 Missing	Missing
+Mode	Mode
 Month	Month
 Month {month} is auto-fixed and cannot be unfixed	Month {month} is auto-fixed and cannot be unfixed
 Monthly	Monthly
@@ -441,6 +445,7 @@ No wallets found in the selected database.	No wallets found in the selected data
 none, api_key_header, api_key_query, or bearer	none, api_key_header, api_key_query, or bearer
 Note	Note
 Note is required	Note is required
+Ocean	Ocean
 OK	OK
 On track	On track
 Online providers	Online providers
@@ -480,6 +485,7 @@ Provider saved; test connection to activate it	Provider saved; test connection t
 Provider slug	Provider slug
 Provider test failed	Provider test failed
 Provider test succeeded	Provider test succeeded
+Pure black background	Pure black background
 Rate	Rate
 Rate history	Rate history
 Rate must be a positive number	Rate must be a positive number
@@ -628,6 +634,7 @@ Transfer-linked	Transfer-linked
 Transfer-linked rows are read-only in this beta.1 slice	Transfer-linked rows are read-only in this beta.1 slice
 Transfers	Transfers
 Transfers: {count}	Transfers: {count}
+Turns off unlit pixels on OLED screens. Works in dark mode.	Turns off unlit pixels on OLED screens. Works in dark mode.
 Type	Type
 Unable to calculate transfer	Unable to calculate transfer
 Unable to complete the request	Unable to complete the request

@@ -81,8 +81,7 @@ import app.ledgera.model.CurrencyProviderSettingRequest
 import app.ledgera.model.CurrencyProviderTestRequest
 import app.ledgera.model.WalletSettingsItem
 import app.ledgera.model.UpdateWalletProfileRequest
-import app.ledgera.theme.ThemeMode
-import app.ledgera.theme.localizedLabel
+import app.ledgera.theme.AppearanceSettings
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.RegionOption
@@ -112,8 +111,8 @@ object NoSettingsFileActions : SettingsFileActions {
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     scrollState: androidx.compose.foundation.ScrollState,
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
-    onThemeModeChange: (ThemeMode) -> Unit = {},
+    appearance: AppearanceSettings = AppearanceSettings(),
+    onAppearanceChange: (AppearanceSettings) -> Unit = {},
     distributionReserveDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
     onDistributionReserveDaysChange: (Int) -> Unit = {},
     regionOptions: List<RegionOption> = emptyList(),
@@ -193,7 +192,7 @@ fun SettingsScreen(
             onRegionChange = onRegionChange,
         )
 
-        AppearanceSection(themeMode = themeMode, onThemeModeChange = onThemeModeChange)
+        AppearanceSection(appearance = appearance, onAppearanceChange = onAppearanceChange)
 
         DistributionReserveSection(
             reserveDays = distributionReserveDays,
@@ -526,40 +525,6 @@ private fun LocalizationSection(
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AppearanceSection(
-    themeMode: ThemeMode,
-    onThemeModeChange: (ThemeMode) -> Unit,
-) {
-    val localization = LocalAppLocalization.current
-    LedgeraCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(LedgeraSpacing.card),
-            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
-        ) {
-            LText("Appearance", style = MaterialTheme.typography.titleMedium)
-            LText(
-                "Choose how Ledgera should display its colors.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ledgera.colors.muted,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-            ) {
-                ThemeMode.entries.forEach { option ->
-                    FilterChip(
-                        selected = themeMode == option,
-                        onClick = { onThemeModeChange(option) },
-                        label = { Text(option.localizedLabel(localization)) },
-                    )
                 }
             }
         }

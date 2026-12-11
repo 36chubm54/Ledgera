@@ -29,6 +29,7 @@ All time	За все время
 All wallets	Все кошельки
 Allow negative	Разрешён отрицательный остаток
 Allow negative balance	Разрешить отрицательный баланс
+Amber	Янтарь
 Amount	Сумма
 Amount currency	Валюта суммы
 Amount currency must match the source or target wallet	Валюта суммы должна совпадать с валютой одного из кошельков перевода
@@ -108,6 +109,7 @@ Loan payment	Платёж по займу
 Scroll sideways to see more columns	Прокрутите вбок, чтобы увидеть остальные колонки
 closed {date}	закрыт {date}
 Color	Цвет
+Color theme	Цветовая тема
 Commission	Комиссия
 Commission currency	Валюта комиссии
 Commission currency must match the source wallet	Валюта комиссии должна совпадать с валютой кошелька-источника
@@ -172,7 +174,6 @@ Cycle theme mode	Переключить тему
 daily	Ежедневно
 Daily cashflow	Денежный поток по дням
 Dark	Тёмная
-Dark (OLED)	Тёмная (OLED)
 Dashboard	Дашборд
 Dashboard is unavailable	Дашборд недоступен
 Dashboard loading failed	Не удалось загрузить панель
@@ -330,6 +331,7 @@ Generate report	Сформировать отчёт
 Global	Глобально
 Goals	Цели
 Goals have not been added	Цели еще не добавлены
+Graphite	Графит
 Group	Группа
 Group by category	Группировать по категориям
 Grouped category breakdown	Разбивка по группам категорий
@@ -364,6 +366,7 @@ Keyboard shortcut recovered: {message}	Сочетание клавиш восс�
 Keyboard shortcuts	Сочетания клавиш
 Language and region	Язык и регион
 Latest snapshot: {date}	Последний снимок: {date}
+Lavender	Лаванда
 Ledgera	Ledgera
 Light	Светлая
 Limit	Лимит
@@ -394,6 +397,7 @@ Manual template	Ручной шаблон
 Manual-only	Только вручную
 Minute cost: {amount}	Расходы за минуту: {amount}
 Missing	Не задан
+Mode	Режим
 Month	Месяц
 Month {month} is auto-fixed and cannot be unfixed	Месяц {month} зафиксирован автоматически, снять фиксацию нельзя
 Monthly	По месяцам
@@ -441,6 +445,7 @@ No wallets found in the selected database.	В выбранной базе дан
 none, api_key_header, api_key_query, or bearer	none, api_key_header, api_key_query или bearer
 Note	Примечание
 Note is required	Укажите примечание
+Ocean	Океан
 OK	ОК
 On track	В пределах плана
 Online providers	Онлайн-провайдеры
@@ -480,6 +485,7 @@ Provider saved; test connection to activate it	Провайдер сохранё
 Provider slug	Идентификатор провайдера
 Provider test failed	Проверка провайдера не выполнена
 Provider test succeeded	Проверка провайдера выполнена успешно
+Pure black background	Чистый чёрный фон
 Rate	Курс
 Rate history	История курсов
 Rate must be a positive number	Курс должен быть положительным числом
@@ -628,6 +634,7 @@ Transfer-linked	Связано с переводом
 Transfer-linked rows are read-only in this beta.1 slice	Строки переводов доступны только для чтения в этой версии beta.1
 Transfers	Переводы
 Transfers: {count}	Переводов: {count}
+Turns off unlit pixels on OLED screens. Works in dark mode.	Выключает неосвещённые пиксели на OLED-экранах. Работает в тёмном режиме.
 Type	Тип
 Unable to calculate transfer	Не удалось рассчитать перевод
 Unable to complete the request	Не удалось выполнить запрос.

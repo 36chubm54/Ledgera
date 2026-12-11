@@ -81,6 +81,7 @@ import app.ledgera.settings.NoSettingsFileActions
 import app.ledgera.settings.SettingsViewModel
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.RegionOption
+import app.ledgera.theme.AppearanceSettings
 import app.ledgera.theme.ThemeMode
 import app.ledgera.shortcuts.ProvideShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
@@ -132,8 +133,8 @@ fun AppShell(
     analyticsViewModel: AnalyticsViewModel,
     distributionViewModel: DistributionViewModel,
     dashboardViewModel: DashboardViewModel,
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
-    onThemeModeChange: (ThemeMode) -> Unit = {},
+    appearance: AppearanceSettings = AppearanceSettings(),
+    onAppearanceChange: (AppearanceSettings) -> Unit = {},
     distributionReserveDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
     onDistributionReserveDaysChange: (Int) -> Unit = {},
     regionOptions: List<RegionOption> = emptyList(),
@@ -267,8 +268,8 @@ fun AppShell(
                 }
                 ShortcutId.CYCLE_THEME -> {
                     val modes = ThemeMode.entries
-                    val next = modes[(modes.indexOf(themeMode) + 1) % modes.size]
-                    onThemeModeChange(next)
+                    val next = modes[(modes.indexOf(appearance.mode) + 1) % modes.size]
+                    onAppearanceChange(appearance.copy(mode = next))
                     true
                 }
                 ShortcutId.CYCLE_LANGUAGE -> {
@@ -602,8 +603,8 @@ fun AppShell(
                         DesktopSection.Settings -> SettingsScreen(
                             viewModel = settingsViewModel,
                             scrollState = settingsScrollState,
-                            themeMode = themeMode,
-                            onThemeModeChange = onThemeModeChange,
+                            appearance = appearance,
+                            onAppearanceChange = onAppearanceChange,
                             distributionReserveDays = distributionReserveDays,
                             onDistributionReserveDaysChange = onDistributionReserveDaysChange,
                             regionOptions = regionOptions,
