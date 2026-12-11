@@ -416,7 +416,6 @@ private const val WHITE = 0xFFFFFFFF
 
 private fun c(argb: Long) = Color(argb)
 
-@Suppress("LongParameterList")
 private fun lightPalette(
     primary: Long,
     onPrimary: Long = WHITE,
@@ -507,7 +506,6 @@ private fun lightPalette(
     ),
 )
 
-@Suppress("LongParameterList")
 private fun darkPalette(
     primary: Long,
     onPrimary: Long,
