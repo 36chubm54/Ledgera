@@ -1431,10 +1431,19 @@ pub fn create_transfer(
     } else {
         0.0
     };
-    let rate_text = quantize_rate_text("1")?;
+    let base_currency = base_currency_code_in_tx(&tx)?;
+    let rate_text = quantize_rate_text(&resolve_currency_rate_in_tx(
+        &tx,
+        &base_currency,
+        &currency,
+        payload.date.trim(),
+    )?)?;
     let rate_value = rate_text
         .parse::<f64>()
         .map_err(|_| "invalid transfer rate".to_owned())?;
+    let amount_base_minor = convert_minor_units_by_rate_ratio(amount_minor, &rate_text, "1")?;
+    let commission_base_minor =
+        convert_minor_units_by_rate_ratio(commission_minor, &rate_text, "1")?;
     let note = payload.note.trim();
 
     tx.execute(
@@ -1461,8 +1470,8 @@ pub fn create_transfer(
             currency.as_str(),
             rate_value,
             rate_text.as_str(),
-            amount_value,
-            amount_minor,
+            amount_base_minor as f64 / 100.0,
+            amount_base_minor,
             note,
         ),
     )
@@ -1480,6 +1489,7 @@ pub fn create_transfer(
         currency.as_str(),
         rate_value,
         rate_text.as_str(),
+        amount_base_minor,
         "Transfer",
         note,
     )?;
@@ -1494,6 +1504,7 @@ pub fn create_transfer(
         currency.as_str(),
         rate_value,
         rate_text.as_str(),
+        amount_base_minor,
         "Transfer",
         note,
     )?;
@@ -1509,6 +1520,7 @@ pub fn create_transfer(
             commission_currency.as_str(),
             rate_value,
             rate_text.as_str(),
+            commission_base_minor,
             "Commission",
             &format!("[transfer:{transfer_id}]"),
         )?;
@@ -1569,10 +1581,17 @@ pub fn update_transfer(
     let amount_value = amount_text
         .parse::<f64>()
         .map_err(|_| "invalid transfer amount".to_owned())?;
-    let rate_text = quantize_rate_text("1")?;
+    let base_currency = base_currency_code_in_tx(&tx)?;
+    let rate_text = quantize_rate_text(&resolve_currency_rate_in_tx(
+        &tx,
+        &base_currency,
+        &currency,
+        payload.date.trim(),
+    )?)?;
     let rate_value = rate_text
         .parse::<f64>()
         .map_err(|_| "invalid transfer rate".to_owned())?;
+    let amount_base_minor = convert_minor_units_by_rate_ratio(amount_minor, &rate_text, "1")?;
     let note = payload.note.trim();
 
     let existing = tx
@@ -1591,7 +1610,7 @@ pub fn update_transfer(
     let commission_marker = format!("[transfer:{transfer_id}]");
     let commission_minor = tx
         .query_row(
-            "SELECT COALESCE(SUM(COALESCE(amount_base_minor, CAST(ROUND(amount_base * 100.0) AS INTEGER))), 0)
+            "SELECT COALESCE(SUM(COALESCE(amount_original_minor, CAST(ROUND(amount_original * 100.0) AS INTEGER))), 0)
              FROM records
              WHERE transfer_id IS NULL
                AND note = ?1",
@@ -1601,7 +1620,7 @@ pub fn update_transfer(
         .map_err(sqlite_err)?;
 
     if !from_wallet.allow_negative {
-        let balance_minor = wallet_balance_minor_excluding_transfer_in_tx(
+        let balance_minor = wallet_native_balance_minor_excluding_transfer_in_tx(
             &tx,
             payload.from_wallet_id,
             transfer_id,
@@ -1634,8 +1653,8 @@ pub fn update_transfer(
             currency.as_str(),
             rate_value,
             rate_text.as_str(),
-            amount_value,
-            amount_minor,
+            amount_base_minor as f64 / 100.0,
+            amount_base_minor,
             note,
             transfer_id,
         ),
@@ -1664,8 +1683,8 @@ pub fn update_transfer(
             currency.as_str(),
             rate_value,
             rate_text.as_str(),
-            amount_value,
-            amount_minor,
+            amount_base_minor as f64 / 100.0,
+            amount_base_minor,
             note,
             linked.expense_record_id,
         ),
@@ -1694,8 +1713,8 @@ pub fn update_transfer(
             currency.as_str(),
             rate_value,
             rate_text.as_str(),
-            amount_value,
-            amount_minor,
+            amount_base_minor as f64 / 100.0,
+            amount_base_minor,
             note,
             linked.income_record_id,
         ),
@@ -1715,6 +1734,62 @@ pub fn update_transfer(
         ),
     )
     .map_err(sqlite_err)?;
+
+    // The commission keeps its amount; its base amount follows the new date's rate.
+    let commission_rows = {
+        let mut stmt = tx
+            .prepare(
+                "SELECT id, COALESCE(amount_original_minor, CAST(ROUND(amount_original * 100.0) AS INTEGER))
+                 FROM records
+                 WHERE transfer_id IS NULL AND note = ?1",
+            )
+            .map_err(sqlite_err)?;
+        stmt.query_map([commission_marker.as_str()], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+        })
+        .map_err(sqlite_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sqlite_err)?
+    };
+    for (record_id, original_minor) in commission_rows {
+        let base_minor = convert_minor_units_by_rate_ratio(original_minor, &rate_text, "1")?;
+        tx.execute(
+            "UPDATE records
+             SET rate_at_operation = ?1,
+                 rate_at_operation_text = ?2,
+                 amount_base = ?3,
+                 amount_base_minor = ?4
+             WHERE id = ?5",
+            (
+                rate_value,
+                rate_text.as_str(),
+                base_minor as f64 / 100.0,
+                base_minor,
+                record_id,
+            ),
+        )
+        .map_err(sqlite_err)?;
+    }
+
+    // A transfer first made as a currency transfer keeps its own source/target
+    // columns; both wallets now share one currency, so they mirror the amount.
+    if table_has_column(&tx, "transfers", "source_currency")? {
+        tx.execute(
+            "UPDATE transfers
+         SET source_amount_original = amount_original,
+             source_amount_original_minor = amount_original_minor,
+             source_currency = currency,
+             target_amount_original = amount_original,
+             target_amount_original_minor = amount_original_minor,
+             target_currency = currency,
+             conversion_rate = 1.0,
+             conversion_rate_text = ?1
+         WHERE id = ?2
+           AND (source_currency IS NOT NULL OR target_currency IS NOT NULL)",
+            (quantize_rate_text("1")?.as_str(), transfer_id),
+        )
+        .map_err(sqlite_err)?;
+    }
 
     tx.commit().map_err(sqlite_err)?;
     storage_clear_read_connection_cache();
@@ -2025,6 +2100,11 @@ fn import_operation_plan(
     for row in &plan.rows {
         match row {
             ParsedOperationCsvRow::Transfer(transfer) => {
+                let transfer_base_minor = convert_minor_units_by_rate_ratio(
+                    transfer.amount_minor,
+                    &transfer.rate_text,
+                    "1",
+                )?;
                 tx.execute(
                     "INSERT INTO transfers (
                         from_wallet_id,
@@ -2049,8 +2129,8 @@ fn import_operation_plan(
                         transfer.currency.as_str(),
                         transfer.rate,
                         transfer.rate_text.as_str(),
-                        transfer.amount,
-                        transfer.amount_minor,
+                        transfer_base_minor as f64 / 100.0,
+                        transfer_base_minor,
                         transfer.note.as_str(),
                     ),
                 )
@@ -2068,6 +2148,7 @@ fn import_operation_plan(
                     &transfer.currency,
                     transfer.rate,
                     &transfer.rate_text,
+                    transfer_base_minor,
                     "Transfer",
                     &transfer.note,
                 )?;
@@ -2082,6 +2163,7 @@ fn import_operation_plan(
                     &transfer.currency,
                     transfer.rate,
                     &transfer.rate_text,
+                    transfer_base_minor,
                     "Transfer",
                     &transfer.note,
                 )?;
@@ -4883,11 +4965,9 @@ pub fn create_currency_transfer(
         return Err("Calculated transfer amounts must be positive".to_owned());
     }
     let source_base_minor =
-        ((source_minor as f64 / 100.0) * source_rate_text.parse::<f64>().unwrap() * 100.0).round()
-            as i64;
+        convert_minor_units_by_rate_ratio(source_minor, &source_rate_text, "1")?;
     let target_base_minor =
-        ((target_minor as f64 / 100.0) * target_rate_text.parse::<f64>().unwrap() * 100.0).round()
-            as i64;
+        convert_minor_units_by_rate_ratio(target_minor, &target_rate_text, "1")?;
     let validation = validate_currency_transfer_in_tx(&tx, payload, &resolved, &from_wallet)?;
     let commission_minor = validation.commission_minor;
     let commission_currency = validation.commission_currency;
@@ -4911,6 +4991,7 @@ pub fn create_currency_transfer(
         &source_currency,
         source_rate_text.parse::<f64>().unwrap(),
         &source_rate_text,
+        source_base_minor,
         "Transfer",
         payload.note.trim(),
     )?;
@@ -4925,11 +5006,10 @@ pub fn create_currency_transfer(
         &target_currency,
         target_rate_text.parse::<f64>().unwrap(),
         &target_rate_text,
+        target_base_minor,
         "Transfer",
         payload.note.trim(),
     )?;
-    tx.execute("UPDATE records SET amount_base = ?1, amount_base_minor = ?2 WHERE transfer_id = ?3 AND type = 'expense'", (source_base_minor as f64 / 100.0, source_base_minor, transfer_id)).map_err(sqlite_err)?;
-    tx.execute("UPDATE records SET amount_base = ?1, amount_base_minor = ?2 WHERE transfer_id = ?3 AND type = 'income'", (target_base_minor as f64 / 100.0, target_base_minor, transfer_id)).map_err(sqlite_err)?;
     if commission_minor > 0 {
         let commission_rate = resolve_currency_rate_in_tx(
             &tx,
@@ -4948,10 +5028,10 @@ pub fn create_currency_transfer(
             &commission_currency,
             commission_rate.parse::<f64>().unwrap(),
             &commission_rate,
+            commission_base_minor,
             "Commission",
             &format!("[transfer:{transfer_id}]"),
         )?;
-        tx.execute("UPDATE records SET amount_base = ?1, amount_base_minor = ?2 WHERE transfer_id IS NULL AND note = ?3", (commission_base_minor as f64 / 100.0, commission_base_minor, format!("[transfer:{transfer_id}]"))).map_err(sqlite_err)?;
     }
     normalize_record_ids_in_tx(&tx)?;
     tx.commit().map_err(sqlite_err)?;
@@ -5009,21 +5089,12 @@ fn validate_currency_transfer_in_tx(
             &commission_currency,
             payload.date.trim(),
         )?;
-        ((commission_minor as f64 / 100.0)
-            * rate
-                .parse::<f64>()
-                .map_err(|_| "Invalid commission currency rate".to_owned())?
-            * 100.0)
-            .round() as i64
+        convert_minor_units_by_rate_ratio(commission_minor, &rate, "1")?
     };
-    let source_base_minor = convert_minor_units_by_rate_ratio(
-        resolved.source_amount_minor,
-        &resolved.source_rate,
-        "1",
-    )?;
+    // Both amounts are in the source wallet's own currency, as is its balance.
     if !from_wallet.allow_negative
-        && wallet_balance_minor_in_tx(tx, from_wallet.id)?
-            < source_base_minor + commission_base_minor
+        && wallet_native_balance_minor_in_tx(tx, from_wallet.id)?
+            < resolved.source_amount_minor + commission_minor
     {
         return Err("Insufficient funds in source wallet".to_owned());
     }
@@ -5264,6 +5335,13 @@ pub fn set_base_currency(db_path: &str, currency: &str) -> StorageResult<String>
         return Err("Base currency can only be changed before user data exists".to_owned());
     }
     tx.execute("INSERT INTO schema_meta (key, value) VALUES ('base_currency', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [normalized.as_str()]).map_err(sqlite_err)?;
+    // The system wallet has no history yet (checked above), so it simply
+    // follows the new base currency instead of needing a rate for the old one.
+    tx.execute(
+        "UPDATE wallets SET currency = ?1 WHERE system = 1",
+        [normalized.as_str()],
+    )
+    .map_err(sqlite_err)?;
     tx.commit().map_err(sqlite_err)?;
     storage_clear_read_connection_cache();
     Ok(normalized)
@@ -6431,13 +6509,14 @@ fn insert_mandatory_record_from_template_in_tx(
     if amount_minor <= 0 {
         return Err("Mandatory amount must be positive".to_owned());
     }
+    let amount_original_minor = to_minor_units(&template.amount_original.to_string())?;
     if enforce_balance && !wallet.allow_negative {
-        let balance_minor = wallet_balance_minor_in_tx(tx, wallet.id)?;
-        if balance_minor - amount_minor < 0 {
+        // Compare in the wallet's own currency, as the wallet balance is kept.
+        let balance_minor = wallet_native_balance_minor_in_tx(tx, wallet.id)?;
+        if balance_minor - amount_original_minor < 0 {
             return Err("Insufficient funds in wallet".to_owned());
         }
     }
-    let amount_original_minor = to_minor_units(&template.amount_original.to_string())?;
     let rate_text = quantize_rate_text(&template.rate_at_operation.to_string())?;
     let rate_value = rate_text
         .parse::<f64>()
@@ -6579,46 +6658,72 @@ fn active_wallet_in_tx(
     Ok(TransferWallet { id, allow_negative })
 }
 
-fn wallet_balance_minor_in_tx(
-    tx: &rusqlite::Transaction<'_>,
-    wallet_id: i64,
-) -> StorageResult<i64> {
-    let initial_minor = tx
-        .query_row(
-            "SELECT COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0)
-             FROM wallets
-             WHERE id = ?1 AND is_active = 1",
-            [wallet_id],
-            |row| row.get::<_, i64>(0),
-        )
-        .map_err(sqlite_err)?;
-    let signed_expr = signed_minor_amount_expr("amount_base", "type");
-    let sql = format!("SELECT COALESCE(SUM({signed_expr}), 0) FROM records WHERE wallet_id = ?1");
-    let delta_minor = tx
-        .query_row(&sql, [wallet_id], |row| row.get::<_, i64>(0))
-        .map_err(sqlite_err)?;
-    Ok(initial_minor + delta_minor)
-}
-
 fn wallet_native_balance_minor_in_tx(
     tx: &rusqlite::Transaction<'_>,
     wallet_id: i64,
 ) -> StorageResult<i64> {
-    let initial_minor = tx
+    wallet_native_balance_minor_filtered_in_tx(tx, wallet_id, None)
+}
+
+/// Balance of a wallet in its own currency, in minor units.
+///
+/// Records in the wallet's currency count exactly. A record in another
+/// currency is converted at the current rates, as `wallet_current_balance_rows`
+/// does, so the funds check agrees with the balance the user sees.
+fn wallet_native_balance_minor_filtered_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    wallet_id: i64,
+    excluded_transfer_id: Option<i64>,
+) -> StorageResult<i64> {
+    let (initial_minor, wallet_currency) = tx
         .query_row(
-            "SELECT COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0)
+            "SELECT COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0),
+                    UPPER(TRIM(currency))
              FROM wallets
              WHERE id = ?1 AND is_active = 1",
             [wallet_id],
-            |row| row.get::<_, i64>(0),
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
         )
         .map_err(sqlite_err)?;
     let signed_expr = signed_minor_amount_expr("amount_original", "type");
-    let sql = format!("SELECT COALESCE(SUM({signed_expr}), 0) FROM records WHERE wallet_id = ?1");
-    let delta_minor = tx
-        .query_row(&sql, [wallet_id], |row| row.get::<_, i64>(0))
-        .map_err(sqlite_err)?;
-    Ok(initial_minor + delta_minor)
+    let transfer_id = excluded_transfer_id.unwrap_or(0);
+    let marker = format!("[transfer:{transfer_id}]");
+    let sql = format!(
+        "SELECT UPPER(TRIM(currency)), COALESCE(SUM({signed_expr}), 0)
+         FROM records
+         WHERE wallet_id = ?1
+           AND (?2 = 0 OR transfer_id IS NULL OR transfer_id != ?2)
+           AND (?2 = 0 OR NOT (transfer_id IS NULL AND note = ?3))
+         GROUP BY UPPER(TRIM(currency))"
+    );
+    let sums = {
+        let mut stmt = tx.prepare(&sql).map_err(sqlite_err)?;
+        stmt.query_map((wallet_id, transfer_id, marker.as_str()), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })
+        .map_err(sqlite_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sqlite_err)?
+    };
+    let mut balance_minor = initial_minor;
+    let mut rate_context: Option<(String, String, String)> = None;
+    for (currency, sum_minor) in sums {
+        if currency == wallet_currency || sum_minor == 0 {
+            balance_minor += sum_minor;
+            continue;
+        }
+        if rate_context.is_none() {
+            let base = base_currency_code_in_tx(tx)?;
+            let (year, month, day) = current_local_date();
+            let today = format!("{year:04}-{month:02}-{day:02}");
+            let wallet_rate = resolve_currency_rate_in_tx(tx, &base, &wallet_currency, &today)?;
+            rate_context = Some((base, today, wallet_rate));
+        }
+        let (base, today, wallet_rate) = rate_context.as_ref().expect("rate context is set");
+        let record_rate = resolve_currency_rate_in_tx(tx, base, &currency, today)?;
+        balance_minor += convert_minor_units_by_rate_ratio(sum_minor, &record_rate, wallet_rate)?;
+    }
+    Ok(balance_minor)
 }
 
 fn wallet_history_count_in_tx(
@@ -6699,35 +6804,12 @@ fn reset_sqlite_sequence_to_max_id_in_tx(
     Ok(())
 }
 
-fn wallet_balance_minor_excluding_transfer_in_tx(
+fn wallet_native_balance_minor_excluding_transfer_in_tx(
     tx: &rusqlite::Transaction<'_>,
     wallet_id: i64,
     transfer_id: i64,
 ) -> StorageResult<i64> {
-    let initial_minor = tx
-        .query_row(
-            "SELECT COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0)
-             FROM wallets
-             WHERE id = ?1 AND is_active = 1",
-            [wallet_id],
-            |row| row.get::<_, i64>(0),
-        )
-        .map_err(sqlite_err)?;
-    let signed_expr = signed_minor_amount_expr("amount_base", "type");
-    let marker = format!("[transfer:{transfer_id}]");
-    let sql = format!(
-        "SELECT COALESCE(SUM({signed_expr}), 0)
-         FROM records
-         WHERE wallet_id = ?1
-           AND (transfer_id IS NULL OR transfer_id != ?2)
-          AND NOT (transfer_id IS NULL AND note = ?3)"
-    );
-    let delta_minor = tx
-        .query_row(&sql, (wallet_id, transfer_id, marker.as_str()), |row| {
-            row.get::<_, i64>(0)
-        })
-        .map_err(sqlite_err)?;
-    Ok(initial_minor + delta_minor)
+    wallet_native_balance_minor_filtered_in_tx(tx, wallet_id, Some(transfer_id))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -6742,6 +6824,7 @@ fn insert_transfer_record_in_tx(
     currency: &str,
     rate_value: f64,
     rate_text: &str,
+    amount_base_minor: i64,
     category: &str,
     note: &str,
 ) -> StorageResult<()> {
@@ -6774,8 +6857,8 @@ fn insert_transfer_record_in_tx(
             currency,
             rate_value,
             rate_text,
-            amount_value,
-            amount_minor,
+            amount_base_minor as f64 / 100.0,
+            amount_base_minor,
             category,
             note,
         ),
@@ -10205,6 +10288,236 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
             error.contains("Insufficient funds"),
             "unexpected error: {error}"
         );
+        remove_test_db(&db_path);
+    }
+
+    fn usd_wallets_test_db(initial_usd: &str) -> (String, i64, i64) {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ledgera_usd_wallets_test_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "test".to_owned(),
+            },
+        )
+        .unwrap();
+        let mut ids = Vec::new();
+        for name in ["USD one", "USD two"] {
+            let wallet = create_wallet(
+                &db_path,
+                &WalletCreatePayload {
+                    name: name.to_owned(),
+                    currency: "USD".to_owned(),
+                    initial_balance: initial_usd.to_owned(),
+                    allow_negative: false,
+                },
+            )
+            .unwrap();
+            ids.push(wallet.id);
+        }
+        (db_path, ids[0], ids[1])
+    }
+
+    fn transfer_record_base_minors(db_path: &str, transfer_id: i64) -> Vec<(String, i64, String)> {
+        let conn = Connection::open(db_path).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT type, amount_base_minor, rate_at_operation_text
+                 FROM records WHERE transfer_id = ?1 ORDER BY type",
+            )
+            .unwrap();
+        stmt.query_map([transfer_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
+    }
+
+    #[test]
+    fn currency_transfer_checks_funds_in_source_wallet_currency() {
+        let (db_path, usd_wallet, _) = usd_wallets_test_db("1000");
+        let system_wallet = wallet_list_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .find(|wallet| wallet.system)
+            .unwrap();
+
+        // 10 USD out of a wallet holding 1000 USD must pass.
+        let row = create_currency_transfer(
+            &db_path,
+            &CurrencyTransferCreatePayload {
+                from_wallet_id: usd_wallet,
+                to_wallet_id: system_wallet.id,
+                date: "2026-01-10".to_owned(),
+                amount: "10".to_owned(),
+                amount_currency: "USD".to_owned(),
+                note: String::new(),
+                commission_amount: "1".to_owned(),
+                commission_currency: "USD".to_owned(),
+            },
+        )
+        .unwrap();
+        let bases = transfer_record_base_minors(&db_path, row.id);
+        assert_eq!(bases[0].1, 500_000, "expense side: 10 USD at 500");
+
+        // 989 USD left; 989.5 plus 1 commission must fail.
+        let error = currency_transfer_quote(
+            &db_path,
+            &CurrencyTransferCreatePayload {
+                from_wallet_id: usd_wallet,
+                to_wallet_id: system_wallet.id,
+                date: "2026-01-11".to_owned(),
+                amount: "989.5".to_owned(),
+                amount_currency: "USD".to_owned(),
+                note: String::new(),
+                commission_amount: "1".to_owned(),
+                commission_currency: "USD".to_owned(),
+            },
+        )
+        .unwrap_err();
+        assert!(error.contains("Insufficient funds"), "unexpected error: {error}");
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn same_currency_transfer_between_non_base_wallets_converts_base_amount() {
+        let (db_path, first, second) = usd_wallets_test_db("1000");
+        let transfer = create_transfer(
+            &db_path,
+            &TransferCreatePayload {
+                from_wallet_id: first,
+                to_wallet_id: second,
+                date: "2026-01-10".to_owned(),
+                amount: "100".to_owned(),
+                currency: "USD".to_owned(),
+                note: String::new(),
+                commission_amount: "2".to_owned(),
+                commission_currency: "USD".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(transfer.amount_base, 50_000.0);
+        assert_eq!(transfer.rate_at_operation, 500.0);
+        let bases = transfer_record_base_minors(&db_path, transfer.id);
+        assert_eq!(bases.len(), 2);
+        assert!(bases.iter().all(|(_, minor, _)| *minor == 5_000_000));
+        let conn = Connection::open(&db_path).unwrap();
+        let commission_base: i64 = conn
+            .query_row(
+                "SELECT amount_base_minor FROM records WHERE note = ?1",
+                [format!("[transfer:{}]", transfer.id)],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(commission_base, 100_000);
+        drop(conn);
+
+        // Editing keeps the conversion and checks funds in USD: 1000 - 2 left for 998.
+        let updated = update_transfer(
+            &db_path,
+            transfer.id,
+            &TransferUpdatePayload {
+                from_wallet_id: first,
+                to_wallet_id: second,
+                date: "2026-01-12".to_owned(),
+                amount: "998".to_owned(),
+                currency: "USD".to_owned(),
+                note: "edited".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.amount_base, 499_000.0);
+        let error = update_transfer(
+            &db_path,
+            transfer.id,
+            &TransferUpdatePayload {
+                from_wallet_id: first,
+                to_wallet_id: second,
+                date: "2026-01-12".to_owned(),
+                amount: "998.01".to_owned(),
+                currency: "USD".to_owned(),
+                note: "edited".to_owned(),
+            },
+        )
+        .unwrap_err();
+        assert!(error.contains("Insufficient funds"), "unexpected error: {error}");
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn update_transfer_refreshes_currency_transfer_columns() {
+        let (db_path, first, second) = usd_wallets_test_db("1000");
+        let created = create_currency_transfer(
+            &db_path,
+            &CurrencyTransferCreatePayload {
+                from_wallet_id: first,
+                to_wallet_id: second,
+                date: "2026-01-10".to_owned(),
+                amount: "10".to_owned(),
+                amount_currency: "USD".to_owned(),
+                note: String::new(),
+                commission_amount: "0".to_owned(),
+                commission_currency: "USD".to_owned(),
+            },
+        )
+        .unwrap();
+        update_transfer(
+            &db_path,
+            created.id,
+            &TransferUpdatePayload {
+                from_wallet_id: first,
+                to_wallet_id: second,
+                date: "2026-01-10".to_owned(),
+                amount: "20".to_owned(),
+                currency: "USD".to_owned(),
+                note: String::new(),
+            },
+        )
+        .unwrap();
+        let conn = Connection::open(&db_path).unwrap();
+        let (source_minor, target_minor, base_minor): (i64, i64, i64) = conn
+            .query_row(
+                "SELECT source_amount_original_minor, target_amount_original_minor, amount_base_minor
+                 FROM transfers WHERE id = ?1",
+                [created.id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!((source_minor, target_minor), (2_000, 2_000));
+        assert_eq!(base_minor, 1_000_000);
+        drop(conn);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn set_base_currency_moves_fresh_system_wallet_to_new_currency() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ledgera_base_switch_test_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+
+        set_base_currency(&db_path, "USD").unwrap();
+
+        let system_wallet = wallet_list_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .find(|wallet| wallet.system)
+            .unwrap();
+        assert_eq!(system_wallet.currency, "USD");
+        assert_eq!(wallet_current_balance_rows(&db_path).unwrap().len(), 1);
         remove_test_db(&db_path);
     }
 
