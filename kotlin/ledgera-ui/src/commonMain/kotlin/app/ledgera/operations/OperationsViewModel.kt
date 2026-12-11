@@ -663,7 +663,7 @@ class OperationsViewModel(
             mutableState.value = mutableState.value.copy(error = validationError, notice = null)
             return
         }
-        val request = draft.toUpdateRequest()
+        val request = draft.withHistoricalRate().toUpdateRequest()
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
@@ -918,8 +918,8 @@ class OperationsViewModel(
             walletId = walletId,
             amountOriginal = amountOriginal,
             currency = currency,
-            rateAtOperation = "1",
-            amountBase = amountOriginal,
+            rateAtOperation = rateAtOperation,
+            amountBase = amountBase,
             category = category,
             note = note,
             tagsText = tags.joinToString(", "),
@@ -936,6 +936,26 @@ class OperationsViewModel(
             currency = currency,
             note = note,
         )
+
+    /**
+     * The stored base amount is history: an edit that keeps the date and the
+     * currency keeps the rate the operation was recorded with. Only a new date
+     * or currency asks the engine for the rate again (rate "1" = resolve).
+     */
+    private fun OperationDraft.withHistoricalRate(): OperationDraft {
+        val historicalRate = mutableState.value.records
+            .firstOrNull { it.id == id }
+            ?.takeIf { original ->
+                original.currency.equals(currency, ignoreCase = true) &&
+                    original.date == date.toStorageDate()
+            }
+            ?.rateAtOperation
+        return if (historicalRate != null) {
+            copy(rateAtOperation = historicalRate)
+        } else {
+            copy(rateAtOperation = "1", amountBase = amountOriginal)
+        }
+    }
 
     private fun OperationDraft.toUpdateRequest(): UpdateOperationRequest =
         UpdateOperationRequest(

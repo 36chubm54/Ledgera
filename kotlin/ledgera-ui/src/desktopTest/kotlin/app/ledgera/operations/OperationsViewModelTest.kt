@@ -1083,6 +1083,57 @@ class OperationsViewModelTest {
     }
 
     @Test
+    fun updateSelectedKeepsHistoricalRateWhenDateAndCurrencyStay() {
+        val adapter = FakeEngineAdapter(
+            records = mutableListOf(
+                operationRecord(
+                    id = 1,
+                    currency = "USD",
+                    amountOriginal = "100.00",
+                    rateAtOperation = "450.000000",
+                    amountBase = "45000.00",
+                    note = "typo",
+                ),
+            ),
+        )
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.select(1)
+        viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(note = "fixed"))
+        viewModel.updateSelected()
+
+        assertEquals(null, viewModel.state.value.error)
+        assertEquals("450.000000", adapter.lastUpdateRequest?.rateAtOperation)
+    }
+
+    @Test
+    fun updateSelectedAsksForNewRateWhenDateChanges() {
+        val adapter = FakeEngineAdapter(
+            records = mutableListOf(
+                operationRecord(
+                    id = 1,
+                    date = "2026-01-01",
+                    currency = "USD",
+                    amountOriginal = "100.00",
+                    rateAtOperation = "450.000000",
+                    amountBase = "45000.00",
+                ),
+            ),
+        )
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.select(1)
+        val draft = viewModel.state.value.editDraft!!
+        viewModel.updateDraft(draft.copy(date = draft.date.replace("01.01", "02.01")))
+        viewModel.updateSelected()
+
+        assertEquals(null, viewModel.state.value.error)
+        assertEquals("1", adapter.lastUpdateRequest?.rateAtOperation)
+    }
+
+    @Test
     fun updateSelectedAllowsNonBaseCurrency() {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
@@ -1225,6 +1276,7 @@ private class FakeEngineAdapter(
     var lastDeletedRecordIds: List<Long> = emptyList()
     var lastDeletedTransferIds: List<Long> = emptyList()
     var lastCreateRequest: CreateOperationRequest? = null
+    var lastUpdateRequest: UpdateOperationRequest? = null
     var lastCreateTransferRequest: CreateTransferRequest? = null
     var lastCreateCurrencyTransferRequest: CurrencyTransferRequest? = null
 
@@ -1264,6 +1316,7 @@ private class FakeEngineAdapter(
     override suspend fun updateRecord(recordId: Long, request: UpdateOperationRequest): OperationRecord {
         updateError?.let { throw it }
         updateCalls += 1
+        lastUpdateRequest = request
         val updated = operationRecord(
             id = recordId,
             type = request.type,

@@ -56,6 +56,11 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Fixed money handling for wallets whose currency differs from the base currency: funds checks for transfers, currency transfers and mandatory payments now compare amounts in the source wallet's own currency; same-currency transfers between non-base wallets store `amount_base` at the base rate instead of rate 1; editing a transfer keeps its currency-transfer columns in step; changing the base currency on a fresh database moves the system wallet with it.
+- Fixed Kotlin Desktop operation edits rewriting the stored base amount: an edit that keeps the date and currency keeps the historical `rate_at_operation`.
+- Fixed custom currency providers sending a request body that starts with `@` as a local file (curl now gets `--data-raw`, and only HTTPS is allowed, also for redirects).
+- Hardened the alpha TCP sync daemon: per-connection timeouts, a 16 MiB message limit and duplicate-safe inbound inserts in an IMMEDIATE transaction.
+- Fixed P2P sync edge cases: a merged duplicate (e.g. a tag created on two devices, or a rename onto an existing name) is no longer deleted by the loser's tombstone; failed merges and changes stamped more than a day ahead are parked instead of blocking the peer; answers to signed requests are now signed too, so a forged answer cannot move the cursor or replace a peer address; `pull` stops when a peer does not advance; pairing keeps the group key when the first exchange fails.
 - Fixed Settings showing a wallet's initial balance as its current balance when the current balances could not be computed; the card now says the balance is unavailable.
 - Fixed transfer validation assuming `KZT` when the base currency is not loaded yet.
 - Fixed the Kotlin `?` help shortcut firing while typing in text and date fields; `F1` still opens help everywhere.
