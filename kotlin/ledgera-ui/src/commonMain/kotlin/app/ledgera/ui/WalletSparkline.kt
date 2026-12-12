@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -26,12 +27,16 @@ import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.regionNumber
 import app.ledgera.model.WalletBalanceSeries
 
-private val SparklineWidth = 64.dp
-private val SparklineHeight = 20.dp
+private val SparklineWidth = 72.dp
+private val SparklineHeight = 28.dp
 private val SparklineStroke = 1.5.dp
 
-/** Opacity of the glow under the line at its highest point; it fades to transparent at the bottom. */
-private const val SparklineGlowAlpha = 0.35f
+/**
+ * Opacity of the glow under the line at its highest point; it fades to transparent at the bottom.
+ * Dark surfaces get a stronger tint so deep wallet colors do not sink into the card.
+ */
+private const val SparklineGlowAlphaLight = 0.35f
+private const val SparklineGlowAlphaDark = 0.45f
 
 /**
  * Mini balance chart for a wallet row. Without a usable [series] it keeps the same footprint
@@ -53,6 +58,7 @@ internal fun WalletSparkline(
     val label = localization.text("Change over 30 days: ${series.signedChangeLabel()}")
     val lineColor = color.toComposeTagColor() ?: MaterialTheme.colorScheme.primary
     val zeroColor = MaterialTheme.colorScheme.outlineVariant
+    val glowAlpha = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) SparklineGlowAlphaDark else SparklineGlowAlphaLight
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(label) } },
@@ -78,7 +84,7 @@ internal fun WalletSparkline(
             drawPath(
                 area,
                 Brush.verticalGradient(
-                    colors = listOf(lineColor.copy(alpha = SparklineGlowAlpha), lineColor.copy(alpha = 0f)),
+                    colors = listOf(lineColor.copy(alpha = glowAlpha), lineColor.copy(alpha = 0f)),
                     startY = geometry.points.minOf { it.y },
                     endY = size.height,
                 ),
