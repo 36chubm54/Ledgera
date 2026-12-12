@@ -4921,6 +4921,12 @@ fn ensure_transfer_currency_columns(tx: &rusqlite::Transaction<'_>) -> StorageRe
     Ok(())
 }
 
+/// A stored rate text as f64 for the legacy REAL column, without panicking on bad text.
+fn rate_text_value(text: &str) -> StorageResult<f64> {
+    text.parse::<f64>()
+        .map_err(|_| format!("Invalid currency rate: {text}"))
+}
+
 pub fn create_currency_transfer(
     db_path: &str,
     payload: &CurrencyTransferCreatePayload,
@@ -4967,7 +4973,7 @@ pub fn create_currency_transfer(
     tx.execute(
         "INSERT INTO transfers (from_wallet_id, to_wallet_id, date, amount_original, amount_original_minor, currency, rate_at_operation, rate_at_operation_text, amount_base, amount_base_minor, source_amount_original, source_amount_original_minor, source_currency, target_amount_original, target_amount_original_minor, target_currency, conversion_rate, conversion_rate_text, note)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?4, ?5, ?6, ?11, ?12, ?13, ?14, ?15, ?16)",
-        rusqlite::params![payload.from_wallet_id, payload.to_wallet_id, payload.date.trim(), source_value, source_minor, source_currency, source_rate_text.parse::<f64>().unwrap(), source_rate_text, source_base_minor as f64 / 100.0, source_base_minor, target_value, target_minor, target_currency, conversion_rate, conversion_rate_text, payload.note.trim()],
+        rusqlite::params![payload.from_wallet_id, payload.to_wallet_id, payload.date.trim(), source_value, source_minor, source_currency, rate_text_value(&source_rate_text)?, source_rate_text, source_base_minor as f64 / 100.0, source_base_minor, target_value, target_minor, target_currency, conversion_rate, conversion_rate_text, payload.note.trim()],
     ).map_err(sqlite_err)?;
     let transfer_id = tx.last_insert_rowid();
     insert_transfer_record_in_tx(
@@ -4979,7 +4985,7 @@ pub fn create_currency_transfer(
         source_value,
         source_minor,
         &source_currency,
-        source_rate_text.parse::<f64>().unwrap(),
+        rate_text_value(&source_rate_text)?,
         &source_rate_text,
         source_base_minor,
         "Transfer",
@@ -4994,7 +5000,7 @@ pub fn create_currency_transfer(
         target_value,
         target_minor,
         &target_currency,
-        target_rate_text.parse::<f64>().unwrap(),
+        rate_text_value(&target_rate_text)?,
         &target_rate_text,
         target_base_minor,
         "Transfer",
@@ -5016,7 +5022,7 @@ pub fn create_currency_transfer(
             commission_minor as f64 / 100.0,
             commission_minor,
             &commission_currency,
-            commission_rate.parse::<f64>().unwrap(),
+            rate_text_value(&commission_rate)?,
             &commission_rate,
             commission_base_minor,
             "Commission",

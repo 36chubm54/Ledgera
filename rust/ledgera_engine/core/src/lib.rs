@@ -34,6 +34,10 @@ fn parse_scaled_decimal(text: &str, scale: u32) -> CoreResult<i128> {
     {
         return Err("invalid decimal value".to_owned());
     }
+    // "-", "+", "." and "-." carry no digits: they are not zero, they are invalid.
+    if int_part.is_empty() && frac_part.is_empty() {
+        return Err("invalid decimal value".to_owned());
+    }
 
     let int_value = if int_part.is_empty() {
         0_i128
@@ -227,6 +231,10 @@ pub fn minor_to_money_value(value: i64) -> f64 {
     value as f64 / 100.0
 }
 
+/// Legacy Python contract (`app/use_cases_pkg/support.py`, pinned by
+/// `python/tests/test_all.py`): KZT always gets rate 1.0, whatever the ledger's
+/// base currency. Only the frozen Python bridge uses this; v3 storage resolves
+/// rates against the actual base currency instead.
 pub fn build_rate(amount_original: &str, amount_base: &str, currency: &str) -> CoreResult<f64> {
     if currency.trim().eq_ignore_ascii_case("KZT") {
         return Ok(1.0);
@@ -417,6 +425,16 @@ mod tests {
     fn money_rounding_half_up() {
         assert_eq!(to_money_float("1.005").unwrap(), 1.01);
         assert_eq!(to_money_float("-1.005").unwrap(), -1.01);
+    }
+
+    #[test]
+    fn sign_or_dot_without_digits_is_not_zero() {
+        for text in ["-", "+", ".", "-.", "+."] {
+            assert!(to_minor_units(text).is_err(), "{text}");
+        }
+        assert_eq!(to_minor_units("").unwrap(), 0);
+        assert_eq!(to_minor_units("5.").unwrap(), 500);
+        assert_eq!(to_minor_units(".5").unwrap(), 50);
     }
 
     #[test]

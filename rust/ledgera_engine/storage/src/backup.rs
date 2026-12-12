@@ -123,13 +123,31 @@ fn sql_value_to_json(value: rusqlite::types::ValueRef<'_>) -> JsonValue {
             JsonValue::String(String::from_utf8_lossy(value).into_owned())
         }
         rusqlite::types::ValueRef::Blob(value) => {
-            JsonValue::String(format!("base64:{}", base64_like(value)))
+            JsonValue::String(format!("{BLOB_HEX_PREFIX}{}", hex_encode(value)))
         }
     }
 }
 
-fn base64_like(value: &[u8]) -> String {
+/// BLOB values travel as `hex:<lowercase hex>`. Backups written before this
+/// fix said `base64:` but held the same hex; both are decoded on restore.
+const BLOB_HEX_PREFIX: &str = "hex:";
+const LEGACY_BLOB_PREFIX: &str = "base64:";
+
+fn hex_encode(value: &[u8]) -> String {
     value.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn decode_blob_text(text: &str) -> Option<Vec<u8>> {
+    let hex = text
+        .strip_prefix(BLOB_HEX_PREFIX)
+        .or_else(|| text.strip_prefix(LEGACY_BLOB_PREFIX))?;
+    if hex.len() % 2 != 0 {
+        return None;
+    }
+    (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(hex.get(index..index + 2)?, 16).ok())
+        .collect()
 }
 
 fn read_table(conn: &Connection, table: &str) -> StorageResult<Vec<JsonValue>> {
@@ -914,6 +932,13 @@ fn json_to_sql(value: &JsonValue) -> StorageResult<Value> {
 
 fn insert_table_rows(tx: &Transaction<'_>, table: &str, rows: &[JsonValue]) -> StorageResult<i64> {
     let columns = table_columns(tx, table)?;
+    // Only columns declared BLOB turn `hex:` text back into bytes; a note that
+    // happens to start with "hex:" stays text everywhere else.
+    let blob_columns: HashSet<String> = table_schema(tx, table)?
+        .into_iter()
+        .filter(|column| column.declared_type.to_ascii_uppercase().contains("BLOB"))
+        .map(|column| column.name)
+        .collect();
     let mut count = 0_i64;
     for (index, value) in rows.iter().enumerate() {
         let object = value
@@ -939,7 +964,15 @@ fn insert_table_rows(tx: &Transaction<'_>, table: &str, rows: &[JsonValue]) -> S
         );
         let values = names
             .iter()
-            .map(|name| json_to_sql(object.get(name).unwrap()))
+            .map(|name| {
+                let value = object.get(name).unwrap();
+                if blob_columns.contains(name)
+                    && let Some(bytes) = value.as_str().and_then(decode_blob_text)
+                {
+                    return Ok(Value::Blob(bytes));
+                }
+                json_to_sql(value)
+            })
             .collect::<StorageResult<Vec<_>>>()?;
         tx.execute(&sql, rusqlite::params_from_iter(values))
             .map_err(sqlite_err)?;
@@ -1115,4 +1148,20 @@ pub fn import_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullB
         currency_rate_rows: backup_section_count(object, "currency_rates"),
         checksum,
     })
+}
+
+#[cfg(test)]
+mod blob_tests {
+    use super::*;
+
+    #[test]
+    fn blob_values_round_trip_as_labelled_hex() {
+        let encoded = sql_value_to_json(rusqlite::types::ValueRef::Blob(&[0x00, 0xab, 0xff]));
+        assert_eq!(encoded, JsonValue::String("hex:00abff".to_owned()));
+        assert_eq!(decode_blob_text("hex:00abff"), Some(vec![0x00, 0xab, 0xff]));
+        // Older backups labelled the same hex as base64.
+        assert_eq!(decode_blob_text("base64:00abff"), Some(vec![0x00, 0xab, 0xff]));
+        assert_eq!(decode_blob_text("hex:abc"), None);
+        assert_eq!(decode_blob_text("plain note"), None);
+    }
 }
