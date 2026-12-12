@@ -120,7 +120,7 @@ val generateUniffiKotlin by tasks.registering(Exec::class) {
         val annotation = suppressed.joinToString(prefix = "@file:Suppress(", postfix = ")") { "\"$it\"" }
         generatedDir.get().walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
             val text = file.readText(Charsets.UTF_8)
-            val existing = Regex("""^@file:Suppress\([^)]*\)\s*$""", RegexOption.MULTILINE)
+            val existing = Regex("""^@file:Suppress\([^)]*\)[ \t]*$""", RegexOption.MULTILINE)
             val patched = if (existing.containsMatchIn(text)) {
                 existing.replaceFirst(text, annotation)
             } else {
