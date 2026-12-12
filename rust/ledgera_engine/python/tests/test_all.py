@@ -177,20 +177,6 @@ class _LedgeraCoreModule(Protocol):
 
     def storage_clear_read_cache(self) -> None: ...
 
-    def sync_discover_peers(
-        self, timeout_ms: int, discovery_port: int = 37639
-    ) -> list[dict[str, object]]: ...
-
-    def sync_push_once(
-        self, config: dict[str, object], peer_host: str, peer_port: int
-    ) -> dict[str, object]: ...
-
-    def sync_start_daemon(self, config: dict[str, object]) -> dict[str, object]: ...
-
-    def sync_status(self) -> dict[str, object]: ...
-
-    def sync_stop_daemon(self) -> dict[str, object]: ...
-
 
 ledgera_core = cast(_LedgeraCoreModule, _ledgera_core)
 
@@ -576,14 +562,14 @@ def test_planning_parity_exports_smoke():
     db_path.unlink(missing_ok=True)
 
 
-def test_sync_exports_smoke():
-    _assert_callable_export("sync_discover_peers")
-    _assert_callable_export("sync_push_once")
-    _assert_callable_export("sync_start_daemon")
-    _assert_callable_export("sync_status")
-    _assert_callable_export("sync_stop_daemon")
-
-    status = ledgera_core.sync_status()
-    assert status["running"] in {True, False}
-    stopped = ledgera_core.sync_stop_daemon()
-    assert stopped["running"] is False
+def test_alpha_sync_daemon_is_not_exported():
+    # The unauthenticated alpha TCP daemon was removed; without these exports the
+    # Python bridge reports sync as unavailable ("Sync: off").
+    for name in (
+        "sync_discover_peers",
+        "sync_push_once",
+        "sync_start_daemon",
+        "sync_status",
+        "sync_stop_daemon",
+    ):
+        assert not hasattr(_ledgera_core, name), name

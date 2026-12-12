@@ -1899,7 +1899,6 @@ version = "0.7.0"
 dependencies = [
  "ledgera_engine_core",
  "ledgera_engine_storage",
- "ledgera_engine_sync",
  "pyo3",
  "rusqlite",
 ]
