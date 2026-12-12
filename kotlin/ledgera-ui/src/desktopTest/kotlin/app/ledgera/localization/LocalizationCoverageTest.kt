@@ -203,7 +203,12 @@ class LocalizationCoverageTest {
             "mandatory expense", "English", "Ledgera Beta.1", "Ctrl", "Alt", "Shift", "Meta",
             // Prefix checks on English notice/status sources (the shown text is translated separately)
             "Wallet created", "Wallet deleted", "Wallet deactivated", "Wallet profile saved", "Provider saved",
-            "Environment", "Invalid",
+            "Environment", "Invalid", "Joined the group",
+            // Sync engine diagnostics matched to catalog messages in friendlySyncError()
+            "address is required", "pairing code is required", "wrong code", "pairing is not open", "not open",
+            "clocks differ", "not paired", "secure storage", "cannot resolve", "timed out", "connection closed",
+            "already in use", "address in use", "Ledgera.Sync.GroupKey",
+            "Secure storage refused to remove the credential (exit {x})",
             // Fragments of notices assembled from catalog templates
             "{x}. Skipped {x} rows", "{x}. Skipped {x} rows. First error: {x}",
             "{x}. Skipped {x} unsupported linked records",

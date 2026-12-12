@@ -74,8 +74,10 @@ Current status:
 - Local-network P2P sync engine slice is in Rust with a Kotlin adapter
   (`LocalSyncEngine`): opt-in sync metadata (migration 003), per-row LWW with
   a deletion journal, discovery, code pairing and encrypted exchange
-  (`docs/sync-p2p.md`). The Settings pairing screen and "Sync now" control
-  are the follow-up slice.
+  (`docs/sync-p2p.md`). Kotlin Desktop Settings has the "Sync between
+  devices" card: on/off, pairing by code, joining a nearby device or an
+  address, "Sync now", paired devices, overwritten versions, leaving the
+  group; the group key is kept in OS secure storage.
 - Remaining beta.1 work is capability wiring and screen parity for the other
   Operations flows and the other sections through Rust/Kotlin UniFFI, not a
   Kotlin-to-Python runtime bridge.

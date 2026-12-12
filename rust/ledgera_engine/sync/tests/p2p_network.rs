@@ -82,6 +82,8 @@ fn pair_and_sync_both_ways() {
     assert_eq!(joined.peer_device_id, a.device_id());
     assert!(joined.received > 0);
     assert_eq!(categories(&path_b), vec!["Groceries"]);
+    assert_eq!(b.status().changes_received, joined.received);
+    let a_before = a.status().changes_received;
 
     // B's change reaches A: the notify after B's pull makes A pull in the background.
     add_record(&path_b, "Taxi");
@@ -96,6 +98,8 @@ fn pair_and_sync_both_ways() {
         waited += 1;
     }
     assert_eq!(categories(&path_a), vec!["Groceries", "Taxi"]);
+    // The background pull is counted, so the UI knows to reload.
+    assert!(a.status().changes_received > a_before);
     assert!(a.status().paired && b.status().paired);
     assert_eq!(a.peers().unwrap().len(), 1);
 }

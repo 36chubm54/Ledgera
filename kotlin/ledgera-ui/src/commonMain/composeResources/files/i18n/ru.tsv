@@ -706,3 +706,55 @@ Credential cannot contain quotes or backslashes on macOS	На macOS ключ н�
 Keychain request failed	Ошибка запроса к связке ключей
 The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Текущий фильтр не учитывается: будут удалены все операции в базе, а не только показанные. Связанные записи истории платежей по долгам тоже будут удалены. Неподдерживаемые строки сохранятся.
 Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.	Строки обязательных платежей здесь только для чтения. Измените шаблон на вкладке «Обязательные» или используйте выборочное удаление.
+Sync between devices	Синхронизация между устройствами
+Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.	Устройства в одной сети обмениваются изменениями напрямую, без облака. Данные шифруются ключом группы.
+This device: {name}	Это устройство: {name}
+Paired devices: {count}	Связанные устройства: {count}
+No paired devices yet	Связанных устройств пока нет
+Nearby devices cannot be found automatically on this network. Enter the address of the other device.	В этой сети устройства не находятся автоматически. Введите адрес другого устройства.
+Sync now	Синхронизировать
+Add a device	Добавить устройство
+Join a group	Присоединиться к группе
+Pairing code	Код сопряжения
+On the other device choose Join a group and enter this code. Expires in {seconds} s	На другом устройстве выберите «Присоединиться к группе» и введите этот код. Истекает через {seconds} с
+Starting sync…	Запуск синхронизации…
+Secure storage is unavailable: pairing will be lost when the app closes.	Защищённое хранилище недоступно: сопряжение пропадёт после закрытия приложения.
+Nearby devices	Устройства рядом
+In your group	В вашей группе
+Showing a pairing code	Показывает код сопряжения
+Not paired	Не связано
+Join	Присоединиться
+Paired devices	Связанные устройства
+Online	В сети
+Offline	Не в сети
+Last sync: {time}	Последняя синхронизация: {time}
+Forget	Забыть
+Overwritten versions: {count}	Перезаписанные версии: {count}
+When two devices changed the same entry, the later change wins. Recent cases:	Если два устройства изменили одну запись, побеждает более позднее изменение. Последние случаи:
+Leave the sync group	Выйти из группы синхронизации
+Leave the sync group?	Выйти из группы синхронизации?
+This device stops syncing and forgets its paired devices. Your data stays on this device.	Устройство перестанет синхронизироваться и забудет связанные устройства. Данные останутся на этом устройстве.
+Leave	Выйти
+Forget this device?	Забыть это устройство?
+It stops receiving your changes until you pair it again.	Оно перестанет получать ваши изменения, пока вы снова не выполните сопряжение.
+Join {name}	Присоединиться к {name}
+On the device that already syncs, choose Add a device and type the code it shows.	На устройстве, которое уже синхронизируется, выберите «Добавить устройство» и введите показанный код.
+Device address	Адрес устройства
+Example: 192.168.1.20	Например: 192.168.1.20
+Joining…	Подключение…
+Device address is required	Укажите адрес устройства
+Pairing code is required	Введите код сопряжения
+Joined the group of {name}	Устройство присоединилось к группе {name}
+No paired devices are reachable	Ни одно связанное устройство не доступно
+Sync finished: {count} changes received	Синхронизация завершена: получено изменений — {count}
+Everything is up to date	Всё актуально
+Left the sync group	Вы вышли из группы синхронизации
+Device paired	Устройство связано
+Wrong pairing code	Неверный код сопряжения
+The other device is not showing a pairing code	Другое устройство не показывает код сопряжения
+Device clocks differ: check the date and time on both devices	Часы устройств расходятся: проверьте дату и время на обоих
+This device is not paired yet	Это устройство ещё не связано
+The sync key could not be saved to secure storage	Не удалось сохранить ключ синхронизации в защищённом хранилище
+The device is not reachable	Устройство недоступно
+The sync port is busy: another copy of Ledgera may be running	Порт синхронизации занят: возможно, запущена другая копия Ledgera
+Sync failed	Синхронизация не удалась

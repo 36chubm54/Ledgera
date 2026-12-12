@@ -56,4 +56,19 @@ class CommandLineSecretStoreTest {
             CommandLineSecretStore(Platform.LINUX, RecordingRunner(null)).read("svc")
         }
     }
+
+    @Test
+    fun deleteTreatsMissingSecretAsDone() {
+        val linux = RecordingRunner(CommandResult(1, ""))
+        CommandLineSecretStore(Platform.LINUX, linux, "max").delete("svc")
+        assertEquals(listOf("secret-tool", "clear", "application", "ledgera", "service", "svc"), linux.calls.single().first)
+
+        val mac = RecordingRunner(CommandResult(44, ""))
+        CommandLineSecretStore(Platform.MAC, mac, "max").delete("svc")
+        assertEquals(listOf("security", "delete-generic-password", "-s", "svc", "-a", "max"), mac.calls.single().first)
+
+        assertFailsWith<IllegalStateException> {
+            CommandLineSecretStore(Platform.LINUX, RecordingRunner(CommandResult(2, "")), "max").delete("svc")
+        }
+    }
 }

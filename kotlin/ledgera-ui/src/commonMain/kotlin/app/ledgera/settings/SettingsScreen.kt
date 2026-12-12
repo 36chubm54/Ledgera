@@ -120,6 +120,7 @@ fun SettingsScreen(
     onRegionChange: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     fileActions: SettingsFileActions = NoSettingsFileActions,
+    syncViewModel: SyncViewModel? = null,
 ) {
     val state by viewModel.state.collectAsState()
     val localization = LocalAppLocalization.current
@@ -284,6 +285,7 @@ fun SettingsScreen(
                 )
             },
         )
+        syncViewModel?.let { SyncSection(it) }
         AuditSection(
             running = state.auditRunning,
             summary = state.auditSummary,

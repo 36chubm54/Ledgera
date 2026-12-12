@@ -6,11 +6,14 @@ other with multicast announcements, pair once with a short code and exchange
 end-to-end encrypted changes over HTTP. A relay server may come later; the
 change format already suits it (the server would store only encrypted rows).
 
-Status: beta.1 engine slice. Rust engine, network layer and the UniFFI /
-Kotlin adapter (`LocalSyncEngine`) are in place; the Settings screen for
-pairing and the "Sync now" button are the next slice. The older additive
-alpha MVP (`ledgera_engine_sync` crate root, used by the Python bridge) is
-unchanged.
+Status: beta.1. Rust engine, network layer, the UniFFI / Kotlin adapter
+(`LocalSyncEngine`) and the Kotlin Desktop UI (Settings → "Sync between
+devices", `settings/SyncViewModel.kt` + `SyncSection.kt`) are in place.
+The group key lives in OS secure storage (`Ledgera.Sync.GroupKey`: Windows
+Credential Manager, libsecret, Keychain); the on/off choice in user
+preferences, and sync resumes at launch when it was on. The UI polls the
+status every 2 s; `changes_received` (counted for every pull, background
+ones included) tells it when to reload the other screens.
 
 ## Layers
 
@@ -100,7 +103,16 @@ schema and the frozen Tkinter app sees no change.
   stamps) is visible on the LAN. Next: TLS with the certificate fingerprint
   pinned at pairing.
 - One sync service per process (one open ledger).
-- Forgetting a peer does not rotate the group key.
+- Forgetting a peer or leaving the group does not rotate the group key, so
+  a removed device that kept the key could still read new changes. Planned
+  after beta.1: rotate the key on "Forget" and hand it to remaining peers.
+- Without OS secure storage (Linux without `secret-tool`) the key is kept in
+  memory only and pairing is lost on exit; it is never written to a file.
+- Overwritten versions are listed (table, time) but cannot be viewed or
+  restored.
+- The device name is the host name and cannot be edited yet (planned with
+  the Android client). The UI polls the status every 2 s; a push callback
+  from Rust is left for mobile.
 
 ## Tests
 

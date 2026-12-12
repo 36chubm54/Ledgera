@@ -706,3 +706,55 @@ Credential cannot contain quotes or backslashes on macOS	Credential cannot conta
 Keychain request failed	Keychain request failed
 The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept.	The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept.
 Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.	Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.
+Sync between devices	Sync between devices
+Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.	Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.
+This device: {name}	This device: {name}
+Paired devices: {count}	Paired devices: {count}
+No paired devices yet	No paired devices yet
+Nearby devices cannot be found automatically on this network. Enter the address of the other device.	Nearby devices cannot be found automatically on this network. Enter the address of the other device.
+Sync now	Sync now
+Add a device	Add a device
+Join a group	Join a group
+Pairing code	Pairing code
+On the other device choose Join a group and enter this code. Expires in {seconds} s	On the other device choose Join a group and enter this code. Expires in {seconds} s
+Starting sync…	Starting sync…
+Secure storage is unavailable: pairing will be lost when the app closes.	Secure storage is unavailable: pairing will be lost when the app closes.
+Nearby devices	Nearby devices
+In your group	In your group
+Showing a pairing code	Showing a pairing code
+Not paired	Not paired
+Join	Join
+Paired devices	Paired devices
+Online	Online
+Offline	Offline
+Last sync: {time}	Last sync: {time}
+Forget	Forget
+Overwritten versions: {count}	Overwritten versions: {count}
+When two devices changed the same entry, the later change wins. Recent cases:	When two devices changed the same entry, the later change wins. Recent cases:
+Leave the sync group	Leave the sync group
+Leave the sync group?	Leave the sync group?
+This device stops syncing and forgets its paired devices. Your data stays on this device.	This device stops syncing and forgets its paired devices. Your data stays on this device.
+Leave	Leave
+Forget this device?	Forget this device?
+It stops receiving your changes until you pair it again.	It stops receiving your changes until you pair it again.
+Join {name}	Join {name}
+On the device that already syncs, choose Add a device and type the code it shows.	On the device that already syncs, choose Add a device and type the code it shows.
+Device address	Device address
+Example: 192.168.1.20	Example: 192.168.1.20
+Joining…	Joining…
+Device address is required	Device address is required
+Pairing code is required	Pairing code is required
+Joined the group of {name}	Joined the group of {name}
+No paired devices are reachable	No paired devices are reachable
+Sync finished: {count} changes received	Sync finished: {count} changes received
+Everything is up to date	Everything is up to date
+Left the sync group	Left the sync group
+Device paired	Device paired
+Wrong pairing code	Wrong pairing code
+The other device is not showing a pairing code	The other device is not showing a pairing code
+Device clocks differ: check the date and time on both devices	Device clocks differ: check the date and time on both devices
+This device is not paired yet	This device is not paired yet
+The sync key could not be saved to secure storage	The sync key could not be saved to secure storage
+The device is not reachable	The device is not reachable
+The sync port is busy: another copy of Ledgera may be running	The sync port is busy: another copy of Ledgera may be running
+Sync failed	Sync failed

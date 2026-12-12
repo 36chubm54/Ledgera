@@ -1346,4 +1346,5 @@ private fun SyncStatusDto.toModel() = SyncStatus(
     pairingExpiresInSeconds = pairingExpiresInS,
     discoveryActive = discoveryActive,
     lastError = lastError,
+    changesReceived = changesReceived,
 )

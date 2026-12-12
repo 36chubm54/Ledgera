@@ -892,6 +892,7 @@ dictionary SyncStatusDto {
     i64 pairing_expires_in_s;
     boolean discovery_active;
     string? last_error;
+    i64 changes_received;
 };
 
 dictionary SyncPairingDto {

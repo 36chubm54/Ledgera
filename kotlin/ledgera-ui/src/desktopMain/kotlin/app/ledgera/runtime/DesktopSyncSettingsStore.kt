@@ -1,0 +1,40 @@
+package app.ledgera.runtime
+
+import app.ledgera.settings.SyncSettingsStore
+import java.net.InetAddress
+import java.util.prefs.Preferences
+
+/**
+ * Desktop sync settings: the group key in the OS secure storage (Windows Credential
+ * Manager, libsecret, Keychain), the on/off choice in user preferences.
+ */
+object DesktopSyncSettingsStore : SyncSettingsStore {
+    private const val ENABLED_KEY = "sync_enabled"
+    private val preferences: Preferences by lazy {
+        Preferences.userNodeForPackage(DesktopSyncSettingsStore::class.java)
+    }
+
+    override fun loadGroupKey(): String? = DesktopCredentialStore.readSyncGroupKey()
+
+    override fun saveGroupKey(key: String) = DesktopCredentialStore.saveSyncGroupKey(key)
+
+    override fun clearGroupKey() = DesktopCredentialStore.deleteSyncGroupKey()
+
+    override fun isEnabled(): Boolean = runCatching { preferences.getBoolean(ENABLED_KEY, false) }.getOrDefault(false)
+
+    override fun setEnabled(enabled: Boolean) {
+        runCatching {
+            preferences.putBoolean(ENABLED_KEY, enabled)
+            preferences.flush()
+        }
+    }
+
+    /** The name other devices see: the computer's host name. */
+    fun deviceName(): String =
+        listOf(
+            System.getenv("COMPUTERNAME"),
+            System.getenv("HOSTNAME"),
+            runCatching { InetAddress.getLocalHost().hostName }.getOrNull(),
+        ).firstOrNull { !it.isNullOrBlank() && it != "localhost" }?.trim()
+            ?: "Ledgera"
+}

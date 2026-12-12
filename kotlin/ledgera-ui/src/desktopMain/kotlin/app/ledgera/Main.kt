@@ -199,6 +199,29 @@ private fun runApplication(args: Array<String>) = application {
                             },
                         )
                     }
+                    val syncViewModel = remember(engine) {
+                        app.ledgera.settings.SyncViewModel(
+                            engine = engine,
+                            store = app.ledgera.runtime.DesktopSyncSettingsStore,
+                            deviceName = app.ledgera.runtime.DesktopSyncSettingsStore.deviceName(),
+                            // Another device's changes landed in this ledger: reload every screen.
+                            onChangesReceived = {
+                                operationsViewModel.refresh()
+                                debtsViewModel.refresh()
+                                mandatoryViewModel.refresh()
+                                reportsViewModel.refreshLookups()
+                                budgetViewModel.refresh()
+                                analyticsViewModel.generate()
+                                distributionViewModel.refresh()
+                                dashboardViewModel.refresh()
+                                settingsViewModel.refresh()
+                            },
+                        )
+                    }
+                    DisposableEffect(syncViewModel) {
+                        syncViewModel.start()
+                        onDispose { syncViewModel.close() }
+                    }
                     val appShellViewModel = remember(engine) { AppShellViewModel(engine) }
                     DisposableEffect(settingsViewModel) {
                         settingsViewModel.startCurrencyRefresh(autoUpdate = true, intervalMinutes = 60)
@@ -221,6 +244,7 @@ private fun runApplication(args: Array<String>) = application {
                             debtsViewModel = debtsViewModel,
                             mandatoryViewModel = mandatoryViewModel,
                             settingsViewModel = settingsViewModel,
+                            syncViewModel = syncViewModel,
                             reportsViewModel = reportsViewModel,
                             budgetViewModel = budgetViewModel,
                             analyticsViewModel = analyticsViewModel,

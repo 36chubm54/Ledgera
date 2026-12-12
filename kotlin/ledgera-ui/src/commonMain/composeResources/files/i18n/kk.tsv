@@ -706,3 +706,55 @@ Credential cannot contain quotes or backslashes on macOS	macOS жүйесінд�
 Keychain request failed	Кілттер байламына сұрау сәтсіз аяқталды
 The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Ағымдағы сүзгі ескерілмейді: тек көрсетілгендер емес, базадағы барлық операция жойылады. Қарыз төлемдері тарихының сәйкес жазбалары да жойылады. Қолдау көрсетілмейтін жолдар сақталады.
 Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.	Міндетті төлем жолдарын мұнда өзгертуге болмайды. Үлгіні «Міндетті» қойындысында өзгертіңіз немесе таңдап жоюды пайдаланыңыз.
+Sync between devices	Құрылғылар арасындағы синхрондау
+Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.	Бір желідегі құрылғылар өзгерістермен бұлтсыз, тікелей алмасады. Деректер топ кілтімен шифрланады.
+This device: {name}	Осы құрылғы: {name}
+Paired devices: {count}	Байланысқан құрылғылар: {count}
+No paired devices yet	Байланысқан құрылғылар әзірге жоқ
+Nearby devices cannot be found automatically on this network. Enter the address of the other device.	Бұл желіде құрылғылар автоматты түрде табылмайды. Басқа құрылғының мекенжайын енгізіңіз.
+Sync now	Қазір синхрондау
+Add a device	Құрылғы қосу
+Join a group	Топқа қосылу
+Pairing code	Жұптау коды
+On the other device choose Join a group and enter this code. Expires in {seconds} s	Басқа құрылғыда «Топқа қосылу» таңдап, осы кодты енгізіңіз. {seconds} с кейін жарамсыз болады
+Starting sync…	Синхрондау іске қосылуда…
+Secure storage is unavailable: pairing will be lost when the app closes.	Қорғалған қойма қолжетімсіз: қолданба жабылғанда жұптау жоғалады.
+Nearby devices	Жақын құрылғылар
+In your group	Сіздің топта
+Showing a pairing code	Жұптау кодын көрсетіп тұр
+Not paired	Байланыспаған
+Join	Қосылу
+Paired devices	Байланысқан құрылғылар
+Online	Желіде
+Offline	Желіден тыс
+Last sync: {time}	Соңғы синхрондау: {time}
+Forget	Ұмыту
+Overwritten versions: {count}	Қайта жазылған нұсқалар: {count}
+When two devices changed the same entry, the later change wins. Recent cases:	Екі құрылғы бір жазбаны өзгертсе, кейінгі өзгеріс жеңеді. Соңғы жағдайлар:
+Leave the sync group	Синхрондау тобынан шығу
+Leave the sync group?	Синхрондау тобынан шығу керек пе?
+This device stops syncing and forgets its paired devices. Your data stays on this device.	Құрылғы синхрондауды тоқтатып, байланысқан құрылғыларды ұмытады. Деректер осы құрылғыда қалады.
+Leave	Шығу
+Forget this device?	Бұл құрылғыны ұмыту керек пе?
+It stops receiving your changes until you pair it again.	Қайта жұптағанша ол сіздің өзгерістеріңізді алмайды.
+Join {name}	{name} тобына қосылу
+On the device that already syncs, choose Add a device and type the code it shows.	Синхрондалып тұрған құрылғыда «Құрылғы қосу» таңдап, көрсетілген кодты енгізіңіз.
+Device address	Құрылғы мекенжайы
+Example: 192.168.1.20	Мысалы: 192.168.1.20
+Joining…	Қосылуда…
+Device address is required	Құрылғы мекенжайын көрсетіңіз
+Pairing code is required	Жұптау кодын енгізіңіз
+Joined the group of {name}	{name} тобына қосылды
+No paired devices are reachable	Байланысқан құрылғылардың ешқайсысы қолжетімсіз
+Sync finished: {count} changes received	Синхрондау аяқталды: {count} өзгеріс алынды
+Everything is up to date	Барлығы өзекті
+Left the sync group	Синхрондау тобынан шықтыңыз
+Device paired	Құрылғы байланысты
+Wrong pairing code	Жұптау коды қате
+The other device is not showing a pairing code	Басқа құрылғы жұптау кодын көрсетпей тұр
+Device clocks differ: check the date and time on both devices	Құрылғылардың сағаты сәйкес емес: екеуінде де күн мен уақытты тексеріңіз
+This device is not paired yet	Бұл құрылғы әлі байланыспаған
+The sync key could not be saved to secure storage	Синхрондау кілтін қорғалған қоймаға сақтау мүмкін болмады
+The device is not reachable	Құрылғы қолжетімсіз
+The sync port is busy: another copy of Ledgera may be running	Синхрондау порты бос емес: Ledgera-ның басқа көшірмесі іске қосылған болуы мүмкін
+Sync failed	Синхрондау сәтсіз аяқталды

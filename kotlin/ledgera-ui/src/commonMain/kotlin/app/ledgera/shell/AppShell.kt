@@ -145,6 +145,7 @@ fun AppShell(
     mandatoryFileActions: MandatoryFileActions = NoMandatoryFileActions,
     reportsFileActions: ReportsFileActions = NoReportsFileActions,
     settingsFileActions: SettingsFileActions = NoSettingsFileActions,
+    syncViewModel: app.ledgera.settings.SyncViewModel? = null,
     shortcutTrace: ShortcutTraceSink = {},
     shortcutRuntime: ShortcutRuntime? = null,
 ) {
@@ -611,6 +612,7 @@ fun AppShell(
                             onLanguageChange = onLanguageChange,
                             onRegionChange = onRegionChange,
                             fileActions = settingsFileActions,
+                            syncViewModel = syncViewModel,
                         )
                     }
                 }

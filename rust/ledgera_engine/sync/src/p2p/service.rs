@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -72,6 +72,9 @@ pub struct P2pStatus {
     pub pairing_expires_in_s: u64,
     pub discovery_active: bool,
     pub last_error: Option<String>,
+    /// Changes received from peers since this service started, including
+    /// background pulls. The UI reloads its screens when this grows.
+    pub changes_received: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +154,7 @@ struct Shared {
     nearby: Mutex<HashMap<String, Seen>>,
     last_pull: Mutex<HashMap<String, Instant>>,
     last_error: Mutex<Option<String>>,
+    changes_received: AtomicU64,
     sync_lock: Mutex<()>,
     stop: AtomicBool,
     /// Background pulls started by announcements; joined on shutdown.
@@ -275,7 +279,10 @@ impl Shared {
                     .and_then(|body| body.get("port").and_then(Value::as_u64))
                     .and_then(|port| u16::try_from(port).ok())
                     .unwrap_or(DEFAULT_PORT);
-                self.background_pull(peer, format!("{peer_ip}:{port}"), None);
+                // A signed notify means the peer has new changes: never drop it,
+                // or an edit made within the throttle window would wait for
+                // the next announcement.
+                self.background_pull(peer, format!("{peer_ip}:{port}"), None, true);
                 (200, json!({"ok": true}))
             }
             _ => (404, json!({"error": "not found"})),
@@ -352,16 +359,25 @@ impl Shared {
             },
         );
         if same_group {
-            self.background_pull(device_id, address, Some(name));
+            self.background_pull(device_id, address, Some(name), false);
         }
     }
 
-    fn background_pull(self: &Arc<Self>, device_id: String, address: String, name: Option<String>) {
+    /// Pulls from a peer on a worker thread. Multicast announcements are
+    /// throttled per peer; `force` (a signed notify) skips the throttle.
+    fn background_pull(
+        self: &Arc<Self>,
+        device_id: String,
+        address: String,
+        name: Option<String>,
+        force: bool,
+    ) {
         {
             let mut last = lock(&self.last_pull);
-            if last
-                .get(&device_id)
-                .is_some_and(|at| at.elapsed() < BACKGROUND_PULL_INTERVAL)
+            if !force
+                && last
+                    .get(&device_id)
+                    .is_some_and(|at| at.elapsed() < BACKGROUND_PULL_INTERVAL)
             {
                 return;
             }
@@ -409,6 +425,10 @@ impl Shared {
             }
             let engine = SyncEngine::attach(&self.db_path)?;
             let received = transport::pull(&engine, &client, device_id, &keys)?;
+            self.changes_received.fetch_add(
+                u64::try_from(received).unwrap_or(u64::MAX),
+                Ordering::SeqCst,
+            );
             // Only an address that answered with this group's signature is
             // remembered: a forged announcement cannot redirect a peer.
             engine.save_peer(device_id, name, None, Some(address))?;
@@ -471,6 +491,7 @@ impl P2pService {
             nearby: Mutex::new(HashMap::new()),
             last_pull: Mutex::new(HashMap::new()),
             last_error: Mutex::new(None),
+            changes_received: AtomicU64::new(0),
             sync_lock: Mutex::new(()),
             stop: AtomicBool::new(false),
             workers: Mutex::new(Vec::new()),
@@ -551,6 +572,7 @@ impl P2pService {
             }),
             discovery_active: lock(&self.discovery).is_some(),
             last_error: lock(&self.shared.last_error).clone(),
+            changes_received: self.shared.changes_received.load(Ordering::SeqCst),
         }
     }
 

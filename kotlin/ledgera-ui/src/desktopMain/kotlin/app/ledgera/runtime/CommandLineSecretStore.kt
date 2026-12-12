@@ -46,6 +46,19 @@ internal class CommandLineSecretStore(
         check(result.exitCode == 0) { "Secure storage refused the credential (exit ${result.exitCode})" }
     }
 
+    /** Removes the stored secret; nothing stored is not an error. */
+    fun delete(service: String) {
+        val result = runner.run(deleteCommand(service), stdin = null) ?: error("Secure storage is not reachable")
+        check(result.exitCode == 0 || isNotFound(result.exitCode)) {
+            "Secure storage refused to remove the credential (exit ${result.exitCode})"
+        }
+    }
+
+    internal fun deleteCommand(service: String): List<String> = when (platform) {
+        Platform.LINUX -> listOf("secret-tool", "clear", "application", "ledgera", "service", service)
+        Platform.MAC -> listOf("security", "delete-generic-password", "-s", service, "-a", userName)
+    }
+
     internal fun readCommand(service: String): List<String> = when (platform) {
         Platform.LINUX -> listOf("secret-tool", "lookup", "application", "ledgera", "service", service)
         Platform.MAC -> listOf("security", "find-generic-password", "-s", service, "-a", userName, "-w")

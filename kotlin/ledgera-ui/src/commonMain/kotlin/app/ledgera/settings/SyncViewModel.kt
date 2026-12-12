@@ -1,0 +1,307 @@
+package app.ledgera.settings
+
+import app.ledgera.bridge.LocalSyncEngine
+import app.ledgera.model.SyncConflict
+import app.ledgera.model.SyncNearbyDevice
+import app.ledgera.model.SyncPairing
+import app.ledgera.model.SyncPeer
+import app.ledgera.model.SyncPeerResult
+import app.ledgera.model.SyncStartRequest
+import app.ledgera.model.SyncStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Where the sync group key and the on/off choice live. The key belongs in the
+ * operating system's secure storage; it is never written to the ledger database.
+ */
+interface SyncSettingsStore {
+    /** The stored group key, or null. Throws when secure storage cannot be read. */
+    fun loadGroupKey(): String?
+    fun saveGroupKey(key: String)
+    fun clearGroupKey()
+    fun isEnabled(): Boolean
+    fun setEnabled(enabled: Boolean)
+}
+
+/** Keeps everything in memory: sync works for this session but is not remembered. */
+class InMemorySyncSettingsStore(
+    private var key: String? = null,
+    private var enabled: Boolean = false,
+) : SyncSettingsStore {
+    override fun loadGroupKey(): String? = key
+    override fun saveGroupKey(key: String) { this.key = key }
+    override fun clearGroupKey() { key = null }
+    override fun isEnabled(): Boolean = enabled
+    override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
+}
+
+data class SyncUiState(
+    val enabled: Boolean = false,
+    val busy: Boolean = false,
+    val status: SyncStatus? = null,
+    val pairing: SyncPairing? = null,
+    val pairingSecondsLeft: Long = 0,
+    val nearby: List<SyncNearbyDevice> = emptyList(),
+    val peers: List<SyncPeer> = emptyList(),
+    val conflicts: List<SyncConflict> = emptyList(),
+    val lastResults: List<SyncPeerResult> = emptyList(),
+    /** True when this device holds a group key (it showed a code or joined a group). */
+    val inGroup: Boolean = false,
+    /** True when the key could not be kept in secure storage: sync works until the app closes. */
+    val keyNotStored: Boolean = false,
+    val error: String? = null,
+    val notice: String? = null,
+)
+
+/**
+ * Local-network sync on this device: turning it on, pairing by code, syncing now,
+ * and noticing changes that arrived in the background so the other screens reload.
+ */
+class SyncViewModel(
+    private val engine: LocalSyncEngine,
+    private val store: SyncSettingsStore,
+    private val deviceName: String,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    private val onChangesReceived: suspend () -> Unit = {},
+    /** How often the status is polled while sync runs; null polls only on demand (tests). */
+    private val pollIntervalMillis: Long? = 2_000,
+    /** Secure storage may start a process or wait for a keychain: keep it off the UI thread. */
+    private val storeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+) {
+    private val mutableState = MutableStateFlow(SyncUiState())
+    val state: StateFlow<SyncUiState> = mutableState.asStateFlow()
+
+    private var groupKey: String? = null
+    private var seenChanges = 0L
+    private var pollJob: Job? = null
+
+    /** Called once at launch: resumes sync if it was on when the app closed. */
+    fun start() {
+        val enabled = runCatching { store.isEnabled() }.getOrDefault(false)
+        if (!enabled) return
+        mutableState.update { it.copy(enabled = true) }
+        launchSafely { startService() }
+    }
+
+    fun enable() {
+        runCatching { store.setEnabled(true) }
+        mutableState.update { it.copy(enabled = true, error = null, notice = null) }
+        launchSafely { startService() }
+    }
+
+    fun disable() {
+        runCatching { store.setEnabled(false) }
+        stopPolling()
+        launchSafely {
+            engine.stopSync()
+            mutableState.value = SyncUiState(enabled = false, inGroup = groupKey != null, keyNotStored = state.value.keyNotStored)
+        }
+    }
+
+    fun openPairing() = launchSafely(busy = true) {
+        val pairing = engine.openSyncPairing()
+        rememberKey(pairing.groupKey)
+        mutableState.update {
+            it.copy(pairing = pairing, pairingSecondsLeft = pairing.expiresInSeconds, notice = null, error = null)
+        }
+    }
+
+    fun closePairing() = launchSafely {
+        engine.closeSyncPairing()
+        mutableState.update { it.copy(pairing = null, pairingSecondsLeft = 0) }
+    }
+
+    /** Joins the group of the device at [address] that shows [code]. A missing port means the default. */
+    fun join(address: String, code: String) = launchSafely(busy = true) {
+        val target = normalizeSyncAddress(address)
+        require(target.isNotEmpty()) { "Device address is required" }
+        require(code.any { it.isLetterOrDigit() }) { "Pairing code is required" }
+        val result = engine.joinSyncGroup(target, code)
+        rememberKey(result.groupKey)
+        mutableState.update { it.copy(notice = "Joined the group of ${result.peerName}") }
+        refreshNow()
+    }
+
+    fun syncNow() = launchSafely(busy = true) {
+        val results = engine.syncNow()
+        val received = results.sumOf { it.received }
+        val failed = results.firstOrNull { it.error != null }
+        mutableState.update {
+            it.copy(
+                lastResults = results,
+                notice = when {
+                    results.isEmpty() -> "No paired devices are reachable"
+                    failed != null -> null
+                    received > 0 -> "Sync finished: $received changes received"
+                    else -> "Everything is up to date"
+                },
+                error = failed?.error?.let(::friendlySyncError),
+            )
+        }
+        refreshNow()
+    }
+
+    fun forgetPeer(deviceId: String) = launchSafely(busy = true) {
+        engine.forgetSyncPeer(deviceId)
+        refreshNow()
+    }
+
+    /**
+     * Leaves the group: forgets every peer, drops the key and restarts sync without one,
+     * so this device can join another group or start a new one.
+     */
+    fun leaveGroup() = launchSafely(busy = true) {
+        runCatching { engine.syncPeers() }.getOrDefault(emptyList()).forEach { engine.forgetSyncPeer(it.deviceId) }
+        engine.stopSync()
+        groupKey = null
+        val cleared = withContext(storeDispatcher) { runCatching { store.clearGroupKey() }.isSuccess }
+        mutableState.update {
+            it.copy(inGroup = false, keyNotStored = !cleared, pairing = null, peers = emptyList(), lastResults = emptyList())
+        }
+        if (state.value.enabled) startService()
+        mutableState.update { it.copy(notice = "Left the sync group") }
+    }
+
+    fun clearFeedback() {
+        mutableState.update { it.copy(error = null, notice = null) }
+    }
+
+    /** Polls status, nearby devices, peers and conflicts once. */
+    suspend fun refreshNow() {
+        val status = engine.syncStatus()
+        if (status == null) {
+            mutableState.update { it.copy(status = null, pairing = null, nearby = emptyList()) }
+            return
+        }
+        if (status.changesReceived < seenChanges) seenChanges = 0
+        val arrived = status.changesReceived > seenChanges
+        seenChanges = status.changesReceived
+        val nearby = runCatching { engine.nearbySyncDevices() }.getOrDefault(state.value.nearby)
+        val peers = runCatching { engine.syncPeers() }.getOrDefault(state.value.peers)
+        val conflicts = runCatching { engine.syncConflicts() }.getOrDefault(state.value.conflicts)
+        mutableState.update { current ->
+            val pairingClosed = current.pairing != null && !status.pairingOpen
+            val newPeer = pairingClosed && peers.size > current.peers.size
+            current.copy(
+                status = status,
+                pairing = if (status.pairingOpen) current.pairing else null,
+                pairingSecondsLeft = if (status.pairingOpen) status.pairingExpiresInSeconds else 0,
+                nearby = nearby,
+                peers = peers,
+                conflicts = conflicts,
+                notice = if (newPeer) "Device paired" else current.notice,
+            )
+        }
+        if (arrived) onChangesReceived()
+    }
+
+    fun close() {
+        stopPolling()
+    }
+
+    private suspend fun startService() {
+        val keyResult = withContext(storeDispatcher) { runCatching { groupKey ?: store.loadGroupKey() } }
+        groupKey = keyResult.getOrNull()
+        val status = engine.startSync(SyncStartRequest(deviceName = deviceName, groupKey = groupKey))
+        seenChanges = status.changesReceived
+        mutableState.update {
+            it.copy(
+                enabled = true,
+                status = status,
+                inGroup = groupKey != null,
+                keyNotStored = it.keyNotStored || keyResult.isFailure,
+            )
+        }
+        refreshNow()
+        startPolling()
+    }
+
+    private suspend fun rememberKey(key: String) {
+        if (key == groupKey) return
+        groupKey = key
+        val saved = withContext(storeDispatcher) { runCatching { store.saveGroupKey(key) }.isSuccess }
+        mutableState.update { it.copy(inGroup = true, keyNotStored = !saved) }
+    }
+
+    private fun startPolling() {
+        val interval = pollIntervalMillis ?: return
+        if (pollJob?.isActive == true) return
+        pollJob = scope.launch {
+            while (isActive) {
+                delay(interval)
+                try {
+                    refreshNow()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Throwable) {
+                    // A failed poll is retried on the next tick; the status carries the error.
+                }
+            }
+        }
+    }
+
+    private fun stopPolling() {
+        pollJob?.cancel()
+        pollJob = null
+    }
+
+    private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) {
+        if (busy) mutableState.update { it.copy(busy = true, error = null, notice = null) }
+        scope.launch {
+            try {
+                block()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                mutableState.update { it.copy(error = friendlySyncError(error.message.orEmpty()), notice = null) }
+            } finally {
+                if (busy) mutableState.update { it.copy(busy = false) }
+            }
+        }
+    }
+}
+
+private const val DEFAULT_SYNC_PORT = 53319
+
+/** "192.168.1.5" becomes "192.168.1.5:53319"; an address with a port is kept; bare IPv6 gets brackets. */
+internal fun normalizeSyncAddress(address: String): String {
+    val trimmed = address.trim()
+    if (trimmed.isEmpty()) return ""
+    return when {
+        trimmed.startsWith("[") -> if (trimmed.contains("]:")) trimmed else "$trimmed:$DEFAULT_SYNC_PORT"
+        trimmed.count { it == ':' } > 1 -> "[$trimmed]:$DEFAULT_SYNC_PORT"
+        trimmed.contains(':') -> trimmed
+        else -> "$trimmed:$DEFAULT_SYNC_PORT"
+    }
+}
+
+/** Maps engine diagnostics to messages the localization catalogs know. */
+internal fun friendlySyncError(message: String): String {
+    val text = message.lowercase()
+    return when {
+        "address is required" in text -> "Device address is required"
+        "pairing code is required" in text -> "Pairing code is required"
+        "wrong code" in text -> "Wrong pairing code"
+        "pairing is not open" in text || "not open" in text -> "The other device is not showing a pairing code"
+        "clocks differ" in text -> "Device clocks differ: check the date and time on both devices"
+        "not paired" in text -> "This device is not paired yet"
+        "secure storage" in text || "keychain" in text || "credential" in text -> "The sync key could not be saved to secure storage"
+        "cannot resolve" in text || "connect" in text || "timed out" in text || "refused" in text ||
+            "unreachable" in text || "connection closed" in text -> "The device is not reachable"
+        "already in use" in text || "address in use" in text -> "The sync port is busy: another copy of Ledgera may be running"
+        else -> "Sync failed"
+    }
+}

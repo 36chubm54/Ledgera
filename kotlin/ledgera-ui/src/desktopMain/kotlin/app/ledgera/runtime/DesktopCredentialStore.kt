@@ -17,6 +17,7 @@ object DesktopCredentialStore {
     private const val EXCHANGE_RATE_ENV = "LEDGERA_EXCHANGE_RATE_API_KEY"
     private const val LEGACY_EXCHANGE_RATE_ENV = "FINACCOUNTING_EXCHANGE_RATE_API_KEY"
     private const val TARGET_PREFIX = "Ledgera.CurrencyProvider."
+    private const val SYNC_GROUP_KEY_TARGET = "Ledgera.Sync.GroupKey"
     private const val ERROR_NOT_FOUND = 1168
 
     fun status(providerId: String): String {
@@ -58,12 +59,16 @@ object DesktopCredentialStore {
             return
         }
 
-        val bytes = secret.trim().toByteArray(StandardCharsets.UTF_8)
+        writeWindowsTarget(targetName(normalized), secret.trim())
+    }
+
+    private fun writeWindowsTarget(target: String, secret: String) {
+        val bytes = secret.toByteArray(StandardCharsets.UTF_8)
         val blob = Memory(bytes.size.toLong())
         blob.write(0, bytes, 0, bytes.size)
         val credential = Credential()
         credential.type = CRED_TYPE_GENERIC
-        credential.targetName = WString(targetName(normalized))
+        credential.targetName = WString(target)
         credential.CredentialBlobSize = bytes.size
         credential.CredentialBlob = blob
         credential.persist = CRED_PERSIST_LOCAL_MACHINE
@@ -71,6 +76,33 @@ object DesktopCredentialStore {
         credential.write()
         if (!api.CredWriteW(credential, 0)) {
             throw Win32Exception(Native.getLastError())
+        }
+    }
+
+    /** The local-sync group key, or null when this device is in no group. */
+    fun readSyncGroupKey(): String? = when {
+        isWindows() -> readWindowsTarget(SYNC_GROUP_KEY_TARGET)
+        else -> commandLineStore?.takeIf { it.isAvailable }?.read(SYNC_GROUP_KEY_TARGET)
+    }?.takeIf { it.isNotBlank() }
+
+    fun saveSyncGroupKey(key: String) {
+        require(key.isNotBlank()) { "Credential cannot be blank" }
+        if (isWindows()) {
+            writeWindowsTarget(SYNC_GROUP_KEY_TARGET, key.trim())
+        } else {
+            val store = commandLineStore?.takeIf { it.isAvailable } ?: error("Secure storage unavailable")
+            store.save(SYNC_GROUP_KEY_TARGET, key.trim())
+        }
+    }
+
+    fun deleteSyncGroupKey() {
+        if (isWindows()) {
+            if (!api.CredDeleteW(WString(SYNC_GROUP_KEY_TARGET), CRED_TYPE_GENERIC, 0)) {
+                val errorCode = Native.getLastError()
+                if (errorCode != ERROR_NOT_FOUND) throw Win32Exception(errorCode)
+            }
+        } else {
+            commandLineStore?.takeIf { it.isAvailable }?.delete(SYNC_GROUP_KEY_TARGET)
         }
     }
 
@@ -87,9 +119,11 @@ object DesktopCredentialStore {
         return System.getenv("LEDGERA_CURRENCY_PROVIDER_${slug}_API_KEY").orEmpty()
     }
 
-    private fun readWindowsCredential(providerId: String): String? {
+    private fun readWindowsCredential(providerId: String): String? = readWindowsTarget(targetName(providerId))
+
+    private fun readWindowsTarget(target: String): String? {
         val reference = PointerByReference()
-        if (!api.CredReadW(WString(targetName(providerId)), CRED_TYPE_GENERIC, 0, reference)) {
+        if (!api.CredReadW(WString(target), CRED_TYPE_GENERIC, 0, reference)) {
             val errorCode = Native.getLastError()
             if (errorCode == ERROR_NOT_FOUND) return null
             throw Win32Exception(errorCode)
@@ -126,6 +160,7 @@ object DesktopCredentialStore {
     private interface Advapi32CredentialApi : Library {
         fun CredWriteW(credential: Credential, flags: Int): Boolean
         fun CredReadW(targetName: WString, type: Int, flags: Int, credential: PointerByReference): Boolean
+        fun CredDeleteW(targetName: WString, type: Int, flags: Int): Boolean
         fun CredFree(credential: Pointer)
     }
 

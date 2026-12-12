@@ -26,6 +26,7 @@ pub struct SyncStatusDto {
     pub pairing_expires_in_s: i64,
     pub discovery_active: bool,
     pub last_error: Option<String>,
+    pub changes_received: i64,
 }
 
 pub struct SyncPairingDto {
@@ -87,6 +88,7 @@ fn status_dto(status: p2p::P2pStatus) -> SyncStatusDto {
         pairing_expires_in_s: count(status.pairing_expires_in_s),
         discovery_active: status.discovery_active,
         last_error: status.last_error,
+        changes_received: count(status.changes_received),
     }
 }
 

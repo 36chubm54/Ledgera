@@ -908,6 +908,8 @@ data class SyncStatus(
     val pairingExpiresInSeconds: Long,
     val discoveryActive: Boolean,
     val lastError: String?,
+    /** Changes received from peers since the service started, background pulls included. */
+    val changesReceived: Long = 0,
 )
 data class SyncPairing(val code: String, val expiresInSeconds: Long, val groupKey: String)
 data class SyncJoinResult(val groupKey: String, val peerDeviceId: String, val peerName: String, val received: Long)
