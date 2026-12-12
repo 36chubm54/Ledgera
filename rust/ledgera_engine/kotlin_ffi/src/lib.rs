@@ -3176,7 +3176,10 @@ fn wallet_balance_series_to_dto(row: WalletBalanceSeriesRow) -> WalletBalanceSer
         .map(|point| point.0.clone())
         .unwrap_or_default();
     let change = match (row.points.first(), row.points.last()) {
-        (Some(first), Some(last)) => format_money(last.1 - first.1),
+        // Subtract in minor units so float noise cannot show up as "-0.00" or an off-by-a-cent change.
+        (Some(first), Some(last)) => {
+            format_money_minor((last.1 * 100.0).round() as i64 - (first.1 * 100.0).round() as i64)
+        }
         _ => String::new(),
     };
     WalletBalanceSeriesDto {
@@ -3826,6 +3829,21 @@ mod tests {
         );
 
         fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn wallet_balance_series_change_is_exact_in_minor_units() {
+        let row = |first: f64, last: f64| ledgera_engine_storage::WalletBalanceSeriesRow {
+            wallet_id: 1,
+            currency: "KZT".to_owned(),
+            points: vec![
+                ("2026-01-01".to_owned(), first),
+                ("2026-01-31".to_owned(), last),
+            ],
+        };
+        assert_eq!(wallet_balance_series_to_dto(row(0.3, 0.1 + 0.2)).change, "0.00");
+        assert_eq!(wallet_balance_series_to_dto(row(10.0, 9.95)).change, "-0.05");
+        assert_eq!(wallet_balance_series_to_dto(row(1.1, 2.2)).change, "1.10");
     }
 
     #[test]
