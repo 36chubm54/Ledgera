@@ -309,34 +309,19 @@ fn validate_public_https_endpoint(endpoint: &str) -> StorageResult<()> {
         .split(['/', '?', '#'])
         .next()
         .unwrap_or_default();
-    let host = authority
-        .rsplit('@')
-        .next()
-        .unwrap_or_default()
-        .split(':')
-        .next()
-        .unwrap_or_default();
+    let authority = authority.rsplit('@').next().unwrap_or_default();
+    let host = match authority.strip_prefix('[') {
+        // IPv6 literal: [addr]:port
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
     if host.is_empty() || host.eq_ignore_ascii_case("localhost") || host.ends_with(".local") {
         return Err("Provider endpoint must use a public HTTPS host".to_owned());
     }
-    if let Ok(address) = IpAddr::from_str(host) {
-        let private = match address {
-            IpAddr::V4(value) => {
-                value.is_private()
-                    || value.is_loopback()
-                    || value.is_link_local()
-                    || value.is_unspecified()
-            }
-            IpAddr::V6(value) => {
-                value.is_loopback()
-                    || value.is_unspecified()
-                    || value.is_unique_local()
-                    || value.is_unicast_link_local()
-            }
-        };
-        if private {
-            return Err("Provider endpoint cannot target a private or loopback address".to_owned());
-        }
+    if let Ok(address) = IpAddr::from_str(host.trim_matches(['[', ']']))
+        && is_private_address(address)
+    {
+        return Err("Provider endpoint cannot target a private or loopback address".to_owned());
     }
     Ok(())
 }
@@ -1367,26 +1352,29 @@ fn fetch_provider_payload(
     api_key: &str,
     timeout_seconds: i64,
 ) -> StorageResult<(String, String)> {
-    const MAX_PROVIDER_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
     let endpoint = provider_endpoint(provider, base, api_key)?;
     let timeout = timeout_seconds.clamp(1, 120).to_string();
-    let output = Command::new("curl")
-        .args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--max-redirs",
-            "3",
-            "--max-time",
-            &timeout,
-            "--max-filesize",
-            &MAX_PROVIDER_RESPONSE_BYTES.to_string(),
-            "--user-agent",
-            "Ledgera currency refresh",
-            &endpoint,
-        ])
-        .output()
+    let arguments = [
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--location",
+        "--max-redirs",
+        "3",
+        "--max-time",
+        &timeout,
+        "--max-filesize",
+        &MAX_PROVIDER_RESPONSE_BYTES.to_string(),
+        "--user-agent",
+        "Ledgera currency refresh",
+    ]
+    .map(str::to_owned);
+    // The ExchangeRate key is part of the URL path: keep it off the command line.
+    let output = run_curl_with_secret_config(&arguments, &endpoint, &[])
         .map_err(|error| format!("{provider} transport is unavailable: {error}"))?;
     if !output.status.success() {
         let raw_diagnostic = String::from_utf8_lossy(&output.stderr).trim().to_owned();
@@ -1443,115 +1431,253 @@ fn fetch_custom_provider_payload(
     definition: &CurrencyProviderDefinitionRow,
     api_key: &str,
 ) -> StorageResult<(String, String)> {
-    validate_public_https_endpoint(&definition.endpoint)?;
-    let host = definition.endpoint[8..]
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or_default()
-        .rsplit('@')
-        .next()
-        .unwrap_or_default()
-        .split(':')
-        .next()
-        .unwrap_or_default();
-    let resolved = (host, 443)
-        .to_socket_addrs()
-        .map_err(|_| "Provider endpoint host could not be resolved".to_owned())?;
-    for address in resolved {
-        let private = match address.ip() {
-            IpAddr::V4(value) => {
-                value.is_private()
-                    || value.is_loopback()
-                    || value.is_link_local()
-                    || value.is_unspecified()
-            }
-            IpAddr::V6(value) => {
-                value.is_loopback()
-                    || value.is_unspecified()
-                    || value.is_unique_local()
-                    || value.is_unicast_link_local()
-            }
-        };
-        if private {
-            return Err("Provider endpoint resolved to a private or loopback address".to_owned());
-        }
-    }
-    let timeout = definition.timeout_seconds.clamp(1, 120).to_string();
-    let mut endpoint = definition.endpoint.clone();
-    let mut arguments = vec![
-        "--fail".to_owned(),
-        "--silent".to_owned(),
-        "--show-error".to_owned(),
-        "--proto".to_owned(),
-        "=https".to_owned(),
-        "--proto-redir".to_owned(),
-        "=https".to_owned(),
-        "--location".to_owned(),
-        "--max-redirs".to_owned(),
-        definition.redirect_limit.clamp(0, 5).to_string(),
-        "--max-time".to_owned(),
-        timeout,
-        "--user-agent".to_owned(),
-        "Ledgera currency refresh".to_owned(),
-    ];
     let secret = api_key.trim();
-    match definition.auth_mode.as_str() {
-        "api_key_query" if !secret.is_empty() => {
-            endpoint.push(if endpoint.contains('?') { '&' } else { '?' });
-            endpoint.push_str("api_key=");
-            endpoint.push_str(secret);
-        }
-        "api_key_header" if !secret.is_empty() => {
-            arguments.push("--header".to_owned());
-            arguments.push(format!("X-API-Key: {secret}"));
-        }
-        "bearer" if !secret.is_empty() => {
-            arguments.push("--header".to_owned());
-            arguments.push(format!("Authorization: Bearer {secret}"));
-        }
-        mode if mode != "none" => return Err("Provider credentials are missing".to_owned()),
-        _ => {}
-    }
-    arguments.extend(curl_request_body_arguments(
-        &definition.http_method,
-        &definition.request_body,
-    ));
-    arguments.push(endpoint);
+    let original = parse_https_endpoint(&definition.endpoint)?;
     let mut last_error = String::new();
     for attempt in 0..=definition.retry_count.clamp(0, 3) {
-        let output = Command::new("curl")
-            .args(&arguments)
-            .output()
-            .map_err(|error| {
-                format!(
-                    "{} transport is unavailable: {error}",
-                    definition.provider_id
-                )
-            })?;
-        if output.status.success() {
-            let body = String::from_utf8(output.stdout)
-                .map_err(|_| "Provider response is not valid UTF-8".to_owned())?;
-            if body.len() > 5 * 1024 * 1024 {
-                return Err("Provider response exceeds the 5 MB limit".to_owned());
+        match fetch_custom_provider_once(definition, secret, &original) {
+            Ok(body) => {
+                if body.len() > MAX_PROVIDER_RESPONSE_BYTES {
+                    return Err("Provider response exceeds the 5 MB limit".to_owned());
+                }
+                return Ok((body, definition.response_format.clone()));
             }
-            return Ok((body, definition.response_format.clone()));
-        }
-        let diagnostic = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        last_error = if diagnostic.is_empty() {
-            "request failed".to_owned()
-        } else {
-            sanitize_provider_diagnostic(&diagnostic, secret)
-        };
-        if attempt < definition.retry_count.clamp(0, 3)
-            && is_retryable_curl_failure(output.status.code())
-        {
-            continue;
+            Err(CurlFailure { code, message }) => {
+                last_error = if message.is_empty() {
+                    "request failed".to_owned()
+                } else {
+                    sanitize_provider_diagnostic(&message, secret)
+                };
+                if attempt < definition.retry_count.clamp(0, 3) && is_retryable_curl_failure(code)
+                {
+                    continue;
+                }
+                break;
+            }
         }
     }
     Err(format!(
         "{} request failed: {last_error}",
         definition.provider_id
     ))
+}
+
+const MAX_PROVIDER_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
+const CURL_STATUS_MARKER: &str = "\n__ledgera_curl_status__ ";
+
+struct CurlFailure {
+    code: Option<i32>,
+    message: String,
+}
+
+/// An `https://` endpoint split into the parts the redirect checks need.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HttpsEndpoint {
+    url: String,
+    host: String,
+    port: u16,
+}
+
+fn parse_https_endpoint(endpoint: &str) -> StorageResult<HttpsEndpoint> {
+    validate_public_https_endpoint(endpoint)?;
+    let trimmed = endpoint.trim();
+    let authority = trimmed[8..]
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .rsplit('@')
+        .next()
+        .unwrap_or_default();
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) if !host.contains(']') || host.ends_with(']') => (
+            host,
+            port.parse::<u16>()
+                .map_err(|_| "Provider endpoint has an invalid port".to_owned())?,
+        ),
+        _ => (authority, 443),
+    };
+    Ok(HttpsEndpoint {
+        url: trimmed.to_owned(),
+        host: host.trim_matches(['[', ']']).to_ascii_lowercase(),
+        port,
+    })
+}
+
+fn is_private_address(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(value) => {
+            value.is_private()
+                || value.is_loopback()
+                || value.is_link_local()
+                || value.is_unspecified()
+                || value.is_broadcast()
+                || value.is_documentation()
+                || value.octets()[0] == 0
+                || (value.octets()[0] == 100 && (value.octets()[1] & 0xc0) == 64)
+        }
+        IpAddr::V6(value) => {
+            if let Some(mapped) = value.to_ipv4_mapped() {
+                return is_private_address(IpAddr::V4(mapped));
+            }
+            value.is_loopback()
+                || value.is_unspecified()
+                || value.is_unique_local()
+                || value.is_unicast_link_local()
+        }
+    }
+}
+
+/// Resolve the host once, refuse private addresses and return the address
+/// curl must use, so a second lookup inside curl cannot land elsewhere.
+fn resolve_public_address(endpoint: &HttpsEndpoint) -> StorageResult<IpAddr> {
+    let mut chosen = None;
+    for address in (endpoint.host.as_str(), endpoint.port)
+        .to_socket_addrs()
+        .map_err(|_| "Provider endpoint host could not be resolved".to_owned())?
+    {
+        if is_private_address(address.ip()) {
+            return Err("Provider endpoint resolved to a private or loopback address".to_owned());
+        }
+        chosen.get_or_insert(address.ip());
+    }
+    chosen.ok_or_else(|| "Provider endpoint host could not be resolved".to_owned())
+}
+
+/// One request, following redirects ourselves: every hop must be public HTTPS
+/// and is pinned to the address we checked, and credentials only go to the
+/// host the provider definition names.
+fn fetch_custom_provider_once(
+    definition: &CurrencyProviderDefinitionRow,
+    secret: &str,
+    original: &HttpsEndpoint,
+) -> Result<String, CurlFailure> {
+    let fail = |message: String| CurlFailure {
+        code: None,
+        message,
+    };
+    let mut endpoint = original.clone();
+    let mut method = definition.http_method.clone();
+    let mut body = definition.request_body.clone();
+    let redirect_limit = definition.redirect_limit.clamp(0, 5);
+    for hop in 0..=redirect_limit {
+        let address = resolve_public_address(&endpoint).map_err(fail)?;
+        let same_host = endpoint.host == original.host;
+        let mut url = endpoint.url.clone();
+        let mut config = Vec::new();
+        if same_host && !secret.is_empty() {
+            match definition.auth_mode.as_str() {
+                "api_key_query" => {
+                    url.push(if url.contains('?') { '&' } else { '?' });
+                    url.push_str("api_key=");
+                    url.push_str(&percent_encode_query_value(secret));
+                }
+                "api_key_header" => config.push(format!("X-API-Key: {secret}")),
+                "bearer" => config.push(format!("Authorization: Bearer {secret}")),
+                _ => {}
+            }
+        } else if hop == 0 && secret.is_empty() && definition.auth_mode != "none" {
+            return Err(fail("Provider credentials are missing".to_owned()));
+        }
+        let resolve = match address {
+            IpAddr::V4(ip) => format!("{}:{}:{ip}", endpoint.host, endpoint.port),
+            IpAddr::V6(ip) => format!("{}:{}:[{ip}]", endpoint.host, endpoint.port),
+        };
+        let mut arguments = vec![
+            "--fail".to_owned(),
+            "--silent".to_owned(),
+            "--show-error".to_owned(),
+            "--proto".to_owned(),
+            "=https".to_owned(),
+            "--max-time".to_owned(),
+            definition.timeout_seconds.clamp(1, 120).to_string(),
+            "--max-filesize".to_owned(),
+            MAX_PROVIDER_RESPONSE_BYTES.to_string(),
+            "--user-agent".to_owned(),
+            "Ledgera currency refresh".to_owned(),
+            "--resolve".to_owned(),
+            resolve,
+            "--write-out".to_owned(),
+            format!("{CURL_STATUS_MARKER}%{{http_code}} %{{redirect_url}}"),
+        ];
+        arguments.extend(curl_request_body_arguments(&method, &body));
+        let output = run_curl_with_secret_config(&arguments, &url, &config)
+            .map_err(|error| fail(format!("{} transport is unavailable: {error}", definition.provider_id)))?;
+        if !output.status.success() {
+            return Err(CurlFailure {
+                code: output.status.code(),
+                message: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            });
+        }
+        let stdout = String::from_utf8(output.stdout)
+            .map_err(|_| fail("Provider response is not valid UTF-8".to_owned()))?;
+        let (content, status_line) = stdout
+            .rsplit_once(CURL_STATUS_MARKER)
+            .ok_or_else(|| fail("Provider response has no status".to_owned()))?;
+        let (status, location) = status_line.trim().split_once(' ').unwrap_or((status_line.trim(), ""));
+        let status: u16 = status.parse().unwrap_or(0);
+        if !(300..400).contains(&status) {
+            return Ok(content.to_owned());
+        }
+        if location.trim().is_empty() {
+            return Err(fail(format!("Provider answered HTTP {status} without a location")));
+        }
+        if hop == redirect_limit {
+            return Err(fail("Provider redirected too many times".to_owned()));
+        }
+        endpoint = parse_https_endpoint(location.trim()).map_err(fail)?;
+        if !matches!(status, 307 | 308) {
+            method = "GET".to_owned();
+            body.clear();
+        }
+    }
+    Err(fail("Provider redirected too many times".to_owned()))
+}
+
+fn percent_encode_query_value(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (byte as char).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
+/// A value for a curl config file: quoted, with `\` and `"` escaped.
+fn curl_config_value(value: &str) -> String {
+    let escaped = value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace(['\r', '\n'], "");
+    format!("\"{escaped}\"")
+}
+
+/// Run curl with the URL and the secret-bearing headers in a config read from
+/// stdin (`--config -`), so neither shows up in the process list.
+fn run_curl_with_secret_config(
+    arguments: &[String],
+    url: &str,
+    headers: &[String],
+) -> std::io::Result<std::process::Output> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut config = format!("url = {}\n", curl_config_value(url));
+    for header in headers {
+        config.push_str(&format!("header = {}\n", curl_config_value(header)));
+    }
+    let mut child = Command::new("curl")
+        .args(arguments)
+        .args(["--config", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(config.as_bytes())?;
+    }
+    child.wait_with_output()
 }
 
 fn is_retryable_curl_failure(code: Option<i32>) -> bool {
@@ -1962,6 +2088,36 @@ pub fn refresh_currency_rates(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_address_check_covers_mapped_and_shared_ranges() {
+        for private in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "100.64.0.1", "::1", "::ffff:127.0.0.1", "::ffff:192.168.0.10", "fd00::1"] {
+            assert!(
+                is_private_address(private.parse().unwrap()),
+                "{private} must count as private"
+            );
+        }
+        for public in ["8.8.8.8", "2001:4860:4860::8888", "::ffff:8.8.8.8"] {
+            assert!(!is_private_address(public.parse().unwrap()), "{public}");
+        }
+        assert!(validate_public_https_endpoint("https://[::ffff:127.0.0.1]/rates").is_err());
+    }
+
+    #[test]
+    fn https_endpoint_parts_and_curl_config_escaping() {
+        assert_eq!(
+            parse_https_endpoint("https://user@Rates.Example.com:8443/v1?x=1").unwrap(),
+            HttpsEndpoint {
+                url: "https://user@Rates.Example.com:8443/v1?x=1".to_owned(),
+                host: "rates.example.com".to_owned(),
+                port: 8443,
+            }
+        );
+        assert_eq!(parse_https_endpoint("https://example.com/a").unwrap().port, 443);
+        assert!(parse_https_endpoint("http://example.com").is_err());
+        assert_eq!(curl_config_value("a\"b\\c\nd"), "\"a\\\"b\\\\cd\"");
+        assert_eq!(percent_encode_query_value("k y&z=1"), "k%20y%26z%3D1");
+    }
 
     #[test]
     fn provider_post_body_is_sent_raw_never_as_a_file_reference() {

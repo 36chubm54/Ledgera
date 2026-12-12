@@ -56,6 +56,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Hardened exchange-rate refresh: provider API keys and secret headers are passed to curl through a config on stdin instead of the command line (no longer visible in the process list), the `api_key` query value is percent-encoded, redirects are followed manually so every hop must be public HTTPS and credentials are sent only to the original host, the checked public IP is pinned for the request (no DNS rebinding), the private-address check now covers IPv4-mapped IPv6, shared (100.64/10), broadcast and documentation ranges, and responses are size-capped.
 - Kotlin dashboard: after the first-run initial balance dialog every screen is reloaded, so net worth includes the system wallet balance instead of staying at 0.00 until restart. Empty totals no longer render as "-0.00".
 - Fixed money handling for wallets whose currency differs from the base currency: funds checks for transfers, currency transfers and mandatory payments now compare amounts in the source wallet's own currency; same-currency transfers between non-base wallets store `amount_base` at the base rate instead of rate 1; editing a transfer keeps its currency-transfer columns in step; changing the base currency on a fresh database moves the system wallet with it.
 - Fixed Kotlin Desktop operation edits rewriting the stored base amount: an edit that keeps the date and currency keeps the historical `rate_at_operation`.
