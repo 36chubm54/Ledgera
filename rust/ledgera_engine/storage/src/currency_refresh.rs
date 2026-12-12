@@ -8,6 +8,7 @@ use std::process::Command;
 use std::str::FromStr;
 use std::sync::{Mutex, OnceLock};
 
+use crate::write_unit::{self, Setup};
 use crate::{sqlite_err, validate_currency_code, validate_ymd_date, StorageResult};
 
 pub const SUPPORTED_CURRENCY_PROVIDER_NAMES: &[&str] =
@@ -487,76 +488,75 @@ pub fn upsert_currency_provider_setting(
     if !["missing", "configured", "environment", "invalid"].contains(&credential_status.as_str()) {
         return Err("Unsupported provider credential status".to_owned());
     }
-    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
-    ensure_currency_refresh_schema(&conn)?;
-    let is_builtin = SUPPORTED_CURRENCY_PROVIDER_NAMES.contains(&provider_id.as_str());
-    let settings_table = if is_builtin {
-        "currency_builtin_provider_settings"
-    } else {
-        "currency_provider_settings"
-    };
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        &format!(
-            "INSERT INTO {settings_table} (provider_id) VALUES (?1)
-             ON CONFLICT(provider_id) DO NOTHING"
-        ),
-        [provider_id.as_str()],
-    )
-    .map_err(sqlite_err)?;
-    if mode == "primary" {
-        for table in [
-            "currency_provider_settings",
-            "currency_builtin_provider_settings",
-        ] {
-            tx.execute(
-                &format!(
-                    "UPDATE {table}
-                     SET mode = CASE WHEN mode = 'primary' THEN 'manual-only' ELSE mode END,
-                         primary_enabled = 0
-                     WHERE provider_id <> ?1"
-                ),
-                [provider_id.as_str()],
-            )
-            .map_err(sqlite_err)?;
-        }
-    } else if mode == "fallback" {
-        for table in [
-            "currency_provider_settings",
-            "currency_builtin_provider_settings",
-        ] {
-            tx.execute(
-                &format!(
-                    "UPDATE {table}
-                     SET mode = CASE WHEN mode = 'fallback' THEN 'manual-only' ELSE mode END,
-                         fallback_enabled = 0
-                     WHERE provider_id <> ?1"
-                ),
-                [provider_id.as_str()],
-            )
-            .map_err(sqlite_err)?;
-        }
-    }
-    let changed = tx
-        .execute(
+    write_unit::write_with(db_path, Setup::new().prepare(ensure_currency_refresh_schema), |tx| {
+        let is_builtin = SUPPORTED_CURRENCY_PROVIDER_NAMES.contains(&provider_id.as_str());
+        let settings_table = if is_builtin {
+            "currency_builtin_provider_settings"
+        } else {
+            "currency_provider_settings"
+        };
+        tx.execute(
             &format!(
-                "UPDATE {settings_table}
-                 SET mode = ?2, primary_enabled = ?3, fallback_enabled = ?4, credential_status = ?5
-                 WHERE provider_id = ?1"
+                "INSERT INTO {settings_table} (provider_id) VALUES (?1)
+                 ON CONFLICT(provider_id) DO NOTHING"
             ),
-            params![
-                provider_id,
-                mode,
-                (mode == "primary" && payload.primary_enabled) as i64,
-                (mode == "fallback" && payload.fallback_enabled) as i64,
-                credential_status
-            ],
+            [provider_id.as_str()],
         )
         .map_err(sqlite_err)?;
-    if changed == 0 {
-        return Err("Currency provider definition was not found".to_owned());
-    }
-    tx.commit().map_err(sqlite_err)?;
+        if mode == "primary" {
+            for table in [
+                "currency_provider_settings",
+                "currency_builtin_provider_settings",
+            ] {
+                tx.execute(
+                    &format!(
+                        "UPDATE {table}
+                         SET mode = CASE WHEN mode = 'primary' THEN 'manual-only' ELSE mode END,
+                             primary_enabled = 0
+                         WHERE provider_id <> ?1"
+                    ),
+                    [provider_id.as_str()],
+                )
+                .map_err(sqlite_err)?;
+            }
+        } else if mode == "fallback" {
+            for table in [
+                "currency_provider_settings",
+                "currency_builtin_provider_settings",
+            ] {
+                tx.execute(
+                    &format!(
+                        "UPDATE {table}
+                         SET mode = CASE WHEN mode = 'fallback' THEN 'manual-only' ELSE mode END,
+                             fallback_enabled = 0
+                         WHERE provider_id <> ?1"
+                    ),
+                    [provider_id.as_str()],
+                )
+                .map_err(sqlite_err)?;
+            }
+        }
+        let changed = tx
+            .execute(
+                &format!(
+                    "UPDATE {settings_table}
+                     SET mode = ?2, primary_enabled = ?3, fallback_enabled = ?4, credential_status = ?5
+                     WHERE provider_id = ?1"
+                ),
+                params![
+                    provider_id,
+                    mode,
+                    (mode == "primary" && payload.primary_enabled) as i64,
+                    (mode == "fallback" && payload.fallback_enabled) as i64,
+                    credential_status
+                ],
+            )
+            .map_err(sqlite_err)?;
+        if changed == 0 {
+            return Err("Currency provider definition was not found".to_owned());
+        }
+        Ok(())
+    })?;
     currency_provider_setting_rows(db_path)?
         .into_iter()
         .find(|row| row.provider_id == provider_id)
@@ -572,43 +572,42 @@ pub fn upsert_currency_provider_definition(
     let timeout = payload.timeout_seconds.clamp(1, 120);
     let retry_count = payload.retry_count.clamp(0, 3);
     let redirect_limit = payload.redirect_limit.clamp(0, 5);
-    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
-    ensure_currency_refresh_schema(&conn)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "INSERT INTO currency_provider_definitions
-            (provider_id, display_name, endpoint, http_method, response_format,
-             currency_path, rate_path, effective_date_path, aliases_json,
-             response_base_currency, rate_semantics, auth_mode, credential_ref,
-             request_body, timeout_seconds, retry_count, redirect_limit, schema_version,
-             active, tested_at, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                 ?15, ?16, ?17, 1, 0, '', COALESCE((SELECT created_at FROM currency_provider_definitions WHERE provider_id = ?1), ?18), ?18)
-         ON CONFLICT(provider_id) DO UPDATE SET
-            display_name = excluded.display_name, endpoint = excluded.endpoint,
-            http_method = excluded.http_method, response_format = excluded.response_format,
-            currency_path = excluded.currency_path, rate_path = excluded.rate_path,
-            effective_date_path = excluded.effective_date_path, aliases_json = excluded.aliases_json,
-            response_base_currency = excluded.response_base_currency, rate_semantics = excluded.rate_semantics,
-            auth_mode = excluded.auth_mode, credential_ref = excluded.credential_ref,
-            request_body = excluded.request_body, timeout_seconds = excluded.timeout_seconds,
-            retry_count = excluded.retry_count, redirect_limit = excluded.redirect_limit,
-            active = 0,
-            tested_at = '',
-            updated_at = excluded.updated_at",
-        params![provider_id, payload.display_name.trim(), payload.endpoint.trim(), method, format,
-            payload.currency_path.trim(), payload.rate_path.trim(), payload.effective_date_path.trim(),
-            payload.aliases_json.trim(), base, payload.rate_semantics.trim().to_lowercase(),
-            payload.auth_mode.trim().to_lowercase(), payload.credential_ref.trim(), payload.request_body,
-            timeout, retry_count, redirect_limit, now],
-    ).map_err(sqlite_err)?;
-    tx.execute(
-        "INSERT INTO currency_provider_settings (provider_id) VALUES (?1)
-         ON CONFLICT(provider_id) DO NOTHING",
-        [provider_id.as_str()],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
+    write_unit::write_with(db_path, Setup::new().prepare(ensure_currency_refresh_schema), |tx| {
+        tx.execute(
+            "INSERT INTO currency_provider_definitions
+                (provider_id, display_name, endpoint, http_method, response_format,
+                 currency_path, rate_path, effective_date_path, aliases_json,
+                 response_base_currency, rate_semantics, auth_mode, credential_ref,
+                 request_body, timeout_seconds, retry_count, redirect_limit, schema_version,
+                 active, tested_at, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                     ?15, ?16, ?17, 1, 0, '', COALESCE((SELECT created_at FROM currency_provider_definitions WHERE provider_id = ?1), ?18), ?18)
+             ON CONFLICT(provider_id) DO UPDATE SET
+                display_name = excluded.display_name, endpoint = excluded.endpoint,
+                http_method = excluded.http_method, response_format = excluded.response_format,
+                currency_path = excluded.currency_path, rate_path = excluded.rate_path,
+                effective_date_path = excluded.effective_date_path, aliases_json = excluded.aliases_json,
+                response_base_currency = excluded.response_base_currency, rate_semantics = excluded.rate_semantics,
+                auth_mode = excluded.auth_mode, credential_ref = excluded.credential_ref,
+                request_body = excluded.request_body, timeout_seconds = excluded.timeout_seconds,
+                retry_count = excluded.retry_count, redirect_limit = excluded.redirect_limit,
+                active = 0,
+                tested_at = '',
+                updated_at = excluded.updated_at",
+            params![provider_id, payload.display_name.trim(), payload.endpoint.trim(), method, format,
+                payload.currency_path.trim(), payload.rate_path.trim(), payload.effective_date_path.trim(),
+                payload.aliases_json.trim(), base, payload.rate_semantics.trim().to_lowercase(),
+                payload.auth_mode.trim().to_lowercase(), payload.credential_ref.trim(), payload.request_body,
+                timeout, retry_count, redirect_limit, now],
+        ).map_err(sqlite_err)?;
+        tx.execute(
+            "INSERT INTO currency_provider_settings (provider_id) VALUES (?1)
+             ON CONFLICT(provider_id) DO NOTHING",
+            [provider_id.as_str()],
+        )
+        .map_err(sqlite_err)?;
+        Ok(())
+    })?;
     currency_provider_definition_rows(db_path)?
         .into_iter()
         .find(|row| row.provider_id == provider_id)
@@ -623,21 +622,20 @@ pub fn delete_currency_provider_definition(
     if !is_custom_provider_id(&normalized) {
         return Err("Only custom providers can be deleted".to_owned());
     }
-    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
-    ensure_currency_refresh_schema(&conn)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let changed = tx
-        .execute(
-            "DELETE FROM currency_provider_definitions WHERE provider_id = ?1",
+    let changed = write_unit::write_with(db_path, Setup::new().prepare(ensure_currency_refresh_schema), |tx| {
+        let changed = tx
+            .execute(
+                "DELETE FROM currency_provider_definitions WHERE provider_id = ?1",
+                [normalized.as_str()],
+            )
+            .map_err(sqlite_err)?;
+        tx.execute(
+            "DELETE FROM currency_provider_settings WHERE provider_id = ?1",
             [normalized.as_str()],
         )
         .map_err(sqlite_err)?;
-    tx.execute(
-        "DELETE FROM currency_provider_settings WHERE provider_id = ?1",
-        [normalized.as_str()],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
+        Ok(changed)
+    })?.value;
     Ok(changed > 0)
 }
 
@@ -650,19 +648,24 @@ pub fn activate_currency_provider_definition(
     if !is_custom_provider_id(&normalized) {
         return Err("Only custom providers can be activated".to_owned());
     }
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
-    ensure_currency_refresh_schema(&conn)?;
-    let changed = conn.execute(
-        "UPDATE currency_provider_definitions SET active = 1, tested_at = ?2, updated_at = ?2 WHERE provider_id = ?1",
-        params![normalized, tested_at],
-    ).map_err(sqlite_err)?;
-    if changed == 0 {
-        return Err("Currency provider definition was not found".to_owned());
-    }
-    conn.execute(
-        "UPDATE currency_provider_settings SET last_status = 'success', last_diagnostic = '', last_checked_at = ?2 WHERE provider_id = ?1",
-        params![normalized, tested_at],
-    ).map_err(sqlite_err)?;
+    write_unit::write_with(
+        db_path,
+        Setup::new().prepare(ensure_currency_refresh_schema),
+        |tx| {
+            let changed = tx.execute(
+                "UPDATE currency_provider_definitions SET active = 1, tested_at = ?2, updated_at = ?2 WHERE provider_id = ?1",
+                params![normalized, tested_at],
+            ).map_err(sqlite_err)?;
+            if changed == 0 {
+                return Err("Currency provider definition was not found".to_owned());
+            }
+            tx.execute(
+                "UPDATE currency_provider_settings SET last_status = 'success', last_diagnostic = '', last_checked_at = ?2 WHERE provider_id = ?1",
+                params![normalized, tested_at],
+            ).map_err(sqlite_err)?;
+            Ok(())
+        },
+    )?;
     Ok(())
 }
 
@@ -1848,17 +1851,22 @@ pub fn upsert_currency_rate_snapshot(
     let rate = rate_text
         .parse::<f64>()
         .map_err(|_| "Invalid snapshot rate".to_owned())?;
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
-    ensure_currency_refresh_schema(&conn)?;
-    conn.execute(
-        "INSERT INTO currency_rate_snapshots
-            (refresh_id, provider, base_currency, currency, rate, rate_text, effective_date, fetched_at, status, diagnostic)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-         ON CONFLICT(refresh_id, provider, base_currency, currency, effective_date) DO UPDATE SET
-            rate = excluded.rate, rate_text = excluded.rate_text, fetched_at = excluded.fetched_at,
-            status = excluded.status, diagnostic = excluded.diagnostic",
-        params![payload.refresh_id, payload.provider, base, currency, rate, rate_text, payload.effective_date.trim(), payload.fetched_at, payload.status, payload.diagnostic],
-    ).map_err(sqlite_err)?;
+    write_unit::write_with(
+        db_path,
+        Setup::new().prepare(ensure_currency_refresh_schema),
+        |tx| {
+            tx.execute(
+                "INSERT INTO currency_rate_snapshots
+                    (refresh_id, provider, base_currency, currency, rate, rate_text, effective_date, fetched_at, status, diagnostic)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                 ON CONFLICT(refresh_id, provider, base_currency, currency, effective_date) DO UPDATE SET
+                    rate = excluded.rate, rate_text = excluded.rate_text, fetched_at = excluded.fetched_at,
+                    status = excluded.status, diagnostic = excluded.diagnostic",
+                params![payload.refresh_id, payload.provider, base, currency, rate, rate_text, payload.effective_date.trim(), payload.fetched_at, payload.status, payload.diagnostic],
+            ).map_err(sqlite_err)?;
+            Ok(())
+        },
+    )?;
     currency_rate_snapshot_rows(db_path)?
         .into_iter()
         .find(|row| {
@@ -1875,19 +1883,24 @@ pub fn record_currency_refresh(
     db_path: &str,
     payload: &CurrencyRefreshRunPayload,
 ) -> StorageResult<CurrencyRefreshStatusRow> {
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
-    ensure_currency_refresh_schema(&conn)?;
-    conn.execute(
-        "INSERT INTO currency_refresh_runs
-            (refresh_id, backend, requested_provider, selected_provider, status, effective_date, fetched_at, fallback_chain, diagnostic)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-         ON CONFLICT(refresh_id) DO UPDATE SET
-            backend = excluded.backend, requested_provider = excluded.requested_provider,
-            selected_provider = excluded.selected_provider, status = excluded.status,
-            effective_date = excluded.effective_date, fetched_at = excluded.fetched_at,
-            fallback_chain = excluded.fallback_chain, diagnostic = excluded.diagnostic",
-        params![payload.refresh_id, payload.backend, payload.requested_provider, payload.selected_provider, payload.status, payload.effective_date, payload.fetched_at, payload.fallback_chain, payload.diagnostic],
-    ).map_err(sqlite_err)?;
+    write_unit::write_with(
+        db_path,
+        Setup::new().prepare(ensure_currency_refresh_schema),
+        |tx| {
+            tx.execute(
+                "INSERT INTO currency_refresh_runs
+                    (refresh_id, backend, requested_provider, selected_provider, status, effective_date, fetched_at, fallback_chain, diagnostic)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(refresh_id) DO UPDATE SET
+                    backend = excluded.backend, requested_provider = excluded.requested_provider,
+                    selected_provider = excluded.selected_provider, status = excluded.status,
+                    effective_date = excluded.effective_date, fetched_at = excluded.fetched_at,
+                    fallback_chain = excluded.fallback_chain, diagnostic = excluded.diagnostic",
+                params![payload.refresh_id, payload.backend, payload.requested_provider, payload.selected_provider, payload.status, payload.effective_date, payload.fetched_at, payload.fallback_chain, payload.diagnostic],
+            ).map_err(sqlite_err)?;
+            Ok(())
+        },
+    )?;
     latest_currency_refresh_status(db_path)
 }
 
@@ -2033,39 +2046,42 @@ pub fn refresh_currency_rates(
         return Ok(result);
     };
     if !request.dry_run {
-        let conn = Connection::open(db_path).map_err(sqlite_err)?;
-        ensure_currency_refresh_schema(&conn)?;
-        let tx = conn.unchecked_transaction().map_err(sqlite_err)?;
-        tx.execute(
-            "INSERT INTO currency_refresh_runs
-                (refresh_id, backend, requested_provider, selected_provider, status, effective_date, fetched_at, fallback_chain, diagnostic)
-             VALUES (?1, ?2, ?3, ?4, 'success', ?5, ?6, ?7, '')
-             ON CONFLICT(refresh_id) DO UPDATE SET selected_provider = excluded.selected_provider,
-                status = excluded.status, effective_date = excluded.effective_date, fetched_at = excluded.fetched_at,
-                fallback_chain = excluded.fallback_chain, diagnostic = excluded.diagnostic",
-            params![request.refresh_id, request.backend, request.primary_provider, selected_provider, selected_effective_date, request.fetched_at, order.join(",")],
-        ).map_err(sqlite_err)?;
-        for rate in &rates {
-            let currency = rate.currency.trim().to_uppercase();
-            if currency == base {
-                continue;
-            }
-            validate_currency_code(&currency)?;
-            let rate_text = normalize_rate_text(&rate.rate_text)?;
-            let rate_value = rate_text
-                .parse::<f64>()
-                .map_err(|_| "Invalid provider rate".to_owned())?;
-            tx.execute(
-                "INSERT INTO currency_rate_snapshots
-                    (refresh_id, provider, base_currency, currency, rate, rate_text, effective_date, fetched_at, status, diagnostic)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'success', '')
-                 ON CONFLICT(refresh_id, provider, base_currency, currency, effective_date) DO UPDATE SET
-                    rate = excluded.rate, rate_text = excluded.rate_text, fetched_at = excluded.fetched_at,
-                    status = excluded.status, diagnostic = excluded.diagnostic",
-                params![request.refresh_id, selected_provider, base, currency, rate_value, rate_text, selected_effective_date, request.fetched_at],
-            ).map_err(sqlite_err)?;
-        }
-        tx.commit().map_err(sqlite_err)?;
+        write_unit::write_with(
+            db_path,
+            Setup::new().prepare(ensure_currency_refresh_schema),
+            |tx| {
+                tx.execute(
+                    "INSERT INTO currency_refresh_runs
+                        (refresh_id, backend, requested_provider, selected_provider, status, effective_date, fetched_at, fallback_chain, diagnostic)
+                     VALUES (?1, ?2, ?3, ?4, 'success', ?5, ?6, ?7, '')
+                     ON CONFLICT(refresh_id) DO UPDATE SET selected_provider = excluded.selected_provider,
+                        status = excluded.status, effective_date = excluded.effective_date, fetched_at = excluded.fetched_at,
+                        fallback_chain = excluded.fallback_chain, diagnostic = excluded.diagnostic",
+                    params![request.refresh_id, request.backend, request.primary_provider, selected_provider, selected_effective_date, request.fetched_at, order.join(",")],
+                ).map_err(sqlite_err)?;
+                for rate in &rates {
+                    let currency = rate.currency.trim().to_uppercase();
+                    if currency == base {
+                        continue;
+                    }
+                    validate_currency_code(&currency)?;
+                    let rate_text = normalize_rate_text(&rate.rate_text)?;
+                    let rate_value = rate_text
+                        .parse::<f64>()
+                        .map_err(|_| "Invalid provider rate".to_owned())?;
+                    tx.execute(
+                        "INSERT INTO currency_rate_snapshots
+                            (refresh_id, provider, base_currency, currency, rate, rate_text, effective_date, fetched_at, status, diagnostic)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'success', '')
+                         ON CONFLICT(refresh_id, provider, base_currency, currency, effective_date) DO UPDATE SET
+                            rate = excluded.rate, rate_text = excluded.rate_text, fetched_at = excluded.fetched_at,
+                            status = excluded.status, diagnostic = excluded.diagnostic",
+                        params![request.refresh_id, selected_provider, base, currency, rate_value, rate_text, selected_effective_date, request.fetched_at],
+                    ).map_err(sqlite_err)?;
+                }
+                Ok(())
+            },
+        )?;
     }
     Ok(CurrencyRefreshResultRow {
         refresh_id: request.refresh_id.clone(),

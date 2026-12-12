@@ -1,6 +1,5 @@
-use crate::{
-    StorageResult, sqlite_err, storage_clear_read_connection_cache, with_cached_read_connection,
-};
+use crate::write_unit;
+use crate::{StorageResult, sqlite_err, with_cached_read_connection};
 use ledgera_engine_core::{minor_to_money_value, to_minor_units};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
@@ -168,21 +167,20 @@ pub fn asset_create(
     if value_minor < 0 {
         return Err("Asset value must be zero or positive".to_owned());
     }
-    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "INSERT INTO assets (name, category, currency, created_at, note) VALUES (?, ?, ?, ?, ?)",
-        params![name.trim(), category, currency.trim().to_uppercase(), snapshot_date, note.trim()],
-    )
-    .map_err(sqlite_err)?;
-    let id = tx.last_insert_rowid();
-    tx.execute(
-        "INSERT INTO asset_snapshots (asset_id, snapshot_date, value_minor, currency, note) VALUES (?, ?, ?, ?, '')",
-        params![id, snapshot_date, value_minor, currency.trim().to_uppercase()],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    let id = write_unit::write(db_path, |tx| {
+        tx.execute(
+            "INSERT INTO assets (name, category, currency, created_at, note) VALUES (?, ?, ?, ?, ?)",
+            params![name.trim(), category, currency.trim().to_uppercase(), snapshot_date, note.trim()],
+        )
+        .map_err(sqlite_err)?;
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO asset_snapshots (asset_id, snapshot_date, value_minor, currency, note) VALUES (?, ?, ?, ?, '')",
+            params![id, snapshot_date, value_minor, currency.trim().to_uppercase()],
+        )
+        .map_err(sqlite_err)?;
+        Ok(id)
+    })?.value;
     let conn = Connection::open(db_path).map_err(sqlite_err)?;
     asset_from_conn(&conn, id)
 }
@@ -203,32 +201,31 @@ pub fn asset_update(
     if value_minor < 0 {
         return Err("Asset value must be zero or positive".to_owned());
     }
-    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let changed = tx
-        .execute(
-            "UPDATE assets SET name = ?, category = ?, currency = ?, note = ? WHERE id = ?",
-            params![
-                name.trim(),
-                category,
-                currency.trim().to_uppercase(),
-                note.trim(),
-                asset_id
-            ],
+    write_unit::write(db_path, |tx| {
+        let changed = tx
+            .execute(
+                "UPDATE assets SET name = ?, category = ?, currency = ?, note = ? WHERE id = ?",
+                params![
+                    name.trim(),
+                    category,
+                    currency.trim().to_uppercase(),
+                    note.trim(),
+                    asset_id
+                ],
+            )
+            .map_err(sqlite_err)?;
+        if changed == 0 {
+            return Err(format!("Asset not found: {asset_id}"));
+        }
+        tx.execute(
+            "INSERT INTO asset_snapshots (asset_id, snapshot_date, value_minor, currency, note)
+             VALUES (?, ?, ?, ?, 'Updated from asset form')
+             ON CONFLICT(asset_id, snapshot_date) DO UPDATE SET value_minor = excluded.value_minor, currency = excluded.currency",
+            params![asset_id, snapshot_date, value_minor, currency.trim().to_uppercase()],
         )
         .map_err(sqlite_err)?;
-    if changed == 0 {
-        return Err(format!("Asset not found: {asset_id}"));
-    }
-    tx.execute(
-        "INSERT INTO asset_snapshots (asset_id, snapshot_date, value_minor, currency, note)
-         VALUES (?, ?, ?, ?, 'Updated from asset form')
-         ON CONFLICT(asset_id, snapshot_date) DO UPDATE SET value_minor = excluded.value_minor, currency = excluded.currency",
-        params![asset_id, snapshot_date, value_minor, currency.trim().to_uppercase()],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        Ok(())
+    })?;
     let conn = Connection::open(db_path).map_err(sqlite_err)?;
     asset_from_conn(&conn, asset_id)
 }
@@ -259,31 +256,30 @@ pub fn asset_add_snapshots_bulk(
     updates: &[AssetSnapshotUpdatePayload],
     snapshot_date: &str,
 ) -> StorageResult<Vec<AssetPayload>> {
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
-    let tx = conn.unchecked_transaction().map_err(sqlite_err)?;
-    for update in updates {
-        let value_minor = to_minor_units(&update.value)?;
-        if value_minor < 0 {
-            return Err("Asset value must be zero or positive".to_owned());
+    write_unit::write(db_path, |tx| {
+        for update in updates {
+            let value_minor = to_minor_units(&update.value)?;
+            if value_minor < 0 {
+                return Err("Asset value must be zero or positive".to_owned());
+            }
+            let currency: String = tx
+                .query_row(
+                    "SELECT currency FROM assets WHERE id = ? AND is_active = 1",
+                    [update.asset_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(sqlite_err)?
+                .ok_or_else(|| format!("Active asset not found: {}", update.asset_id))?;
+            tx.execute(
+                "INSERT INTO asset_snapshots (asset_id, snapshot_date, value_minor, currency, note)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(asset_id, snapshot_date) DO UPDATE SET value_minor = excluded.value_minor, note = excluded.note",
+                params![update.asset_id, snapshot_date, value_minor, currency, update.note.trim()],
+            ).map_err(sqlite_err)?;
         }
-        let currency: String = tx
-            .query_row(
-                "SELECT currency FROM assets WHERE id = ? AND is_active = 1",
-                [update.asset_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(sqlite_err)?
-            .ok_or_else(|| format!("Active asset not found: {}", update.asset_id))?;
-        tx.execute(
-            "INSERT INTO asset_snapshots (asset_id, snapshot_date, value_minor, currency, note)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(asset_id, snapshot_date) DO UPDATE SET value_minor = excluded.value_minor, note = excluded.note",
-            params![update.asset_id, snapshot_date, value_minor, currency, update.note.trim()],
-        ).map_err(sqlite_err)?;
-    }
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        Ok(())
+    })?;
     let conn = Connection::open(db_path).map_err(sqlite_err)?;
     updates
         .iter()
@@ -292,17 +288,19 @@ pub fn asset_add_snapshots_bulk(
 }
 
 pub fn asset_set_active(db_path: &str, asset_id: i64, active: bool) -> StorageResult<AssetPayload> {
+    write_unit::write(db_path, |tx| {
+        let changed = tx
+            .execute(
+                "UPDATE assets SET is_active = ? WHERE id = ?",
+                params![active, asset_id],
+            )
+            .map_err(sqlite_err)?;
+        if changed == 0 {
+            return Err(format!("Asset not found: {asset_id}"));
+        }
+        Ok(())
+    })?;
     let conn = Connection::open(db_path).map_err(sqlite_err)?;
-    let changed = conn
-        .execute(
-            "UPDATE assets SET is_active = ? WHERE id = ?",
-            params![active, asset_id],
-        )
-        .map_err(sqlite_err)?;
-    if changed == 0 {
-        return Err(format!("Asset not found: {asset_id}"));
-    }
-    storage_clear_read_connection_cache();
     asset_from_conn(&conn, asset_id)
 }
 
@@ -348,10 +346,11 @@ pub fn goal_create(
     if normalized.len() != 3 || !normalized.chars().all(|value| value.is_ascii_uppercase()) {
         return Err("Invalid goal currency".to_owned());
     }
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
-    conn.execute("INSERT INTO goals (title, target_amount_minor, currency, target_date, created_at, note) VALUES (?, ?, ?, ?, ?, ?)", params![title.trim(), target_minor, normalized, target_date, created_at, note.trim()]).map_err(sqlite_err)?;
-    let id = conn.last_insert_rowid();
-    storage_clear_read_connection_cache();
+    let id = write_unit::write(db_path, |tx| {
+        tx.execute("INSERT INTO goals (title, target_amount_minor, currency, target_date, created_at, note) VALUES (?, ?, ?, ?, ?, ?)", params![title.trim(), target_minor, normalized, target_date, created_at, note.trim()]).map_err(sqlite_err)?;
+        Ok(tx.last_insert_rowid())
+    })?
+    .value;
     let rows = goal_rows(db_path)?;
     rows.into_iter()
         .find(|row| row.id == id)
@@ -359,31 +358,33 @@ pub fn goal_create(
 }
 
 pub fn goal_set_completed(db_path: &str, goal_id: i64, completed: bool) -> StorageResult<()> {
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
-    if conn
-        .execute(
-            "UPDATE goals SET is_completed = ? WHERE id = ?",
-            params![completed, goal_id],
-        )
-        .map_err(sqlite_err)?
-        == 0
-    {
-        return Err(format!("Goal not found: {goal_id}"));
-    }
-    storage_clear_read_connection_cache();
+    write_unit::write(db_path, |tx| {
+        if tx
+            .execute(
+                "UPDATE goals SET is_completed = ? WHERE id = ?",
+                params![completed, goal_id],
+            )
+            .map_err(sqlite_err)?
+            == 0
+        {
+            return Err(format!("Goal not found: {goal_id}"));
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 
 pub fn goal_delete(db_path: &str, goal_id: i64) -> StorageResult<()> {
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
-    if conn
-        .execute("DELETE FROM goals WHERE id = ?", [goal_id])
-        .map_err(sqlite_err)?
-        == 0
-    {
-        return Err(format!("Goal not found: {goal_id}"));
-    }
-    storage_clear_read_connection_cache();
+    write_unit::write(db_path, |tx| {
+        if tx
+            .execute("DELETE FROM goals WHERE id = ?", [goal_id])
+            .map_err(sqlite_err)?
+            == 0
+        {
+            return Err(format!("Goal not found: {goal_id}"));
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 

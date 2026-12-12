@@ -139,7 +139,10 @@ Current Kotlin/Rust contract:
 - Rust storage normalizes `records.id`, `transfers.id`, and `debts.id` after
   Kotlin-facing write/delete paths that can create gaps, remapping dependent
   rows such as record tags, transfer links, debt payment links, and debt-linked
-  operation rows inside the same transaction
+  operation rows inside the same transaction; every storage write runs in one
+  write unit (`storage/src/write_unit.rs`): an IMMEDIATE transaction where the
+  operation names the id sequences it disturbed, and the commit renumbers them,
+  then drops the cached read connections
 - transfer commissions are represented as standalone expense records adjacent
   to the transfer, so commission amount/category edits use standalone
   operation editing rather than a separate transfer-level commission contract;

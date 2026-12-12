@@ -6,6 +6,9 @@ mod excel;
 pub mod sync_metadata;
 mod tag_palette;
 mod wallet_profile;
+mod write_unit;
+
+use write_unit::{IdSequence, Setup};
 
 pub use backup::{
     FullBackupResult, export_full_backup_json, import_full_backup_json, preview_full_backup_json,
@@ -1023,68 +1026,64 @@ pub fn create_wallet_with_profile(
     color: &str,
     icon: &str,
 ) -> StorageResult<WalletRow> {
-    let mut conn = open_sqlite_connection(db_path)?;
-    ensure_wallet_profile_schema(&conn)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
+    let wallet_id = write_unit::write_with(db_path, Setup::new().prepare(ensure_wallet_profile_schema).foreign_keys(), |tx| {
 
-    let name = payload.name.trim();
-    if name.is_empty() {
-        return Err("Wallet name is required".to_owned());
-    }
-    if name.chars().count() > 100 {
-        return Err("Wallet name must be 100 characters or fewer".to_owned());
-    }
-    if wallet_name_exists_in_tx(&tx, name)? {
-        return Err(format!("Wallet name already exists: {name}"));
-    }
-    let currency = payload.currency.trim().to_uppercase();
-    validate_currency_code(&currency)?;
-    let initial_balance_minor = to_minor_units(&payload.initial_balance)?;
-    if initial_balance_minor < 0 {
-        return Err("Initial balance must be zero or a positive number".to_owned());
-    }
-    let initial_balance = quantize_money_text(&payload.initial_balance)?
-        .parse::<f64>()
-        .map_err(|_| "invalid initial_balance".to_owned())?;
-    let normalized_color = normalize_wallet_color_in_tx(&tx, color)?;
-    let normalized_icon = normalize_wallet_icon(icon)?;
-    let is_first_wallet = tx
-        .query_row("SELECT COUNT(*) FROM wallets", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .map_err(sqlite_err)?
-        == 0;
+        let name = payload.name.trim();
+        if name.is_empty() {
+            return Err("Wallet name is required".to_owned());
+        }
+        if name.chars().count() > 100 {
+            return Err("Wallet name must be 100 characters or fewer".to_owned());
+        }
+        if wallet_name_exists_in_tx(tx, name)? {
+            return Err(format!("Wallet name already exists: {name}"));
+        }
+        let currency = payload.currency.trim().to_uppercase();
+        validate_currency_code(&currency)?;
+        let initial_balance_minor = to_minor_units(&payload.initial_balance)?;
+        if initial_balance_minor < 0 {
+            return Err("Initial balance must be zero or a positive number".to_owned());
+        }
+        let initial_balance = quantize_money_text(&payload.initial_balance)?
+            .parse::<f64>()
+            .map_err(|_| "invalid initial_balance".to_owned())?;
+        let normalized_color = normalize_wallet_color_in_tx(tx, color)?;
+        let normalized_icon = normalize_wallet_icon(icon)?;
+        let is_first_wallet = tx
+            .query_row("SELECT COUNT(*) FROM wallets", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .map_err(sqlite_err)?
+            == 0;
 
-    tx.execute(
-        "INSERT INTO wallets (
-            name,
-            currency,
-            initial_balance,
-            initial_balance_minor,
-            system,
-            allow_negative,
-            is_active,
-            color,
-            icon
+        tx.execute(
+            "INSERT INTO wallets (
+                name,
+                currency,
+                initial_balance,
+                initial_balance_minor,
+                system,
+                allow_negative,
+                is_active,
+                color,
+                icon
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8)",
+            (
+                name,
+                currency.as_str(),
+                initial_balance,
+                initial_balance_minor,
+                i64::from(is_first_wallet),
+                i64::from(payload.allow_negative),
+                normalized_color.as_str(),
+                normalized_icon.as_str(),
+            ),
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8)",
-        (
-            name,
-            currency.as_str(),
-            initial_balance,
-            initial_balance_minor,
-            i64::from(is_first_wallet),
-            i64::from(payload.allow_negative),
-            normalized_color.as_str(),
-            normalized_icon.as_str(),
-        ),
-    )
-    .map_err(sqlite_err)?;
-    let wallet_id = tx.last_insert_rowid();
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        .map_err(sqlite_err)?;
+        let wallet_id = tx.last_insert_rowid();
+        Ok(wallet_id)
+    })?.value;
     wallet_list_rows(db_path)?
         .into_iter()
         .find(|row| row.id == wallet_id)
@@ -1098,49 +1097,45 @@ pub fn update_wallet_profile(
     if payload.wallet_id <= 0 {
         return Err("Wallet id is required".to_owned());
     }
-    let mut conn = open_sqlite_connection(db_path)?;
-    ensure_wallet_profile_schema(&conn)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let name = payload.name.trim();
-    if name.is_empty() {
-        return Err("Wallet name is required".to_owned());
-    }
-    if name.chars().count() > 100 {
-        return Err("Wallet name must be 100 characters or fewer".to_owned());
-    }
-    let exists: Option<i64> = tx
-        .query_row(
-            "SELECT id FROM wallets WHERE id = ?1",
-            [payload.wallet_id],
-            |row| row.get(0),
+    write_unit::write_with(db_path, Setup::new().prepare(ensure_wallet_profile_schema).foreign_keys(), |tx| {
+        let name = payload.name.trim();
+        if name.is_empty() {
+            return Err("Wallet name is required".to_owned());
+        }
+        if name.chars().count() > 100 {
+            return Err("Wallet name must be 100 characters or fewer".to_owned());
+        }
+        let exists: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM wallets WHERE id = ?1",
+                [payload.wallet_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sqlite_err)?;
+        if exists.is_none() {
+            return Err(format!("Wallet not found: {}", payload.wallet_id));
+        }
+        let duplicate: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM wallets WHERE LOWER(TRIM(name)) = LOWER(?1) AND id <> ?2 LIMIT 1",
+                (name, payload.wallet_id),
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sqlite_err)?;
+        if duplicate.is_some() {
+            return Err(format!("Wallet name already exists: {name}"));
+        }
+        let color = normalize_wallet_color(&payload.color)?;
+        let icon = normalize_wallet_icon(&payload.icon)?;
+        tx.execute(
+            "UPDATE wallets SET name = ?1, color = ?2, icon = ?3 WHERE id = ?4",
+            (name, color.as_str(), icon.as_str(), payload.wallet_id),
         )
-        .optional()
         .map_err(sqlite_err)?;
-    if exists.is_none() {
-        return Err(format!("Wallet not found: {}", payload.wallet_id));
-    }
-    let duplicate: Option<i64> = tx
-        .query_row(
-            "SELECT id FROM wallets WHERE LOWER(TRIM(name)) = LOWER(?1) AND id <> ?2 LIMIT 1",
-            (name, payload.wallet_id),
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(sqlite_err)?;
-    if duplicate.is_some() {
-        return Err(format!("Wallet name already exists: {name}"));
-    }
-    let color = normalize_wallet_color(&payload.color)?;
-    let icon = normalize_wallet_icon(&payload.icon)?;
-    tx.execute(
-        "UPDATE wallets SET name = ?1, color = ?2, icon = ?3 WHERE id = ?4",
-        (name, color.as_str(), icon.as_str(), payload.wallet_id),
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        Ok(())
+    })?;
     wallet_list_rows(db_path)?
         .into_iter()
         .find(|row| row.id == payload.wallet_id)
@@ -1186,34 +1181,31 @@ pub fn set_system_wallet_details(
     let initial_balance = quantize_money_text(initial_balance_text)?
         .parse::<f64>()
         .map_err(|_| "invalid initial_balance".to_owned())?;
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let wallet_id: i64 = tx
-        .query_row(
-            "SELECT id FROM wallets WHERE system = 1 OR id = 1 ORDER BY system DESC, id LIMIT 1",
-            [],
-            |row| row.get(0),
+    let wallet_id = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        let wallet_id: i64 = tx
+            .query_row(
+                "SELECT id FROM wallets WHERE system = 1 OR id = 1 ORDER BY system DESC, id LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(sqlite_err)?;
+        let history_count: i64 = tx
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM records) + (SELECT COUNT(*) FROM transfers)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(sqlite_err)?;
+        if history_count > 0 {
+            return Err("System wallet balance can only be set before operations exist".to_owned());
+        }
+        tx.execute(
+            "UPDATE wallets SET name = ?1, initial_balance = ?2, initial_balance_minor = ?3 WHERE id = ?4",
+            (wallet_name, initial_balance, initial_balance_minor, wallet_id),
         )
         .map_err(sqlite_err)?;
-    let history_count: i64 = tx
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM records) + (SELECT COUNT(*) FROM transfers)",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(sqlite_err)?;
-    if history_count > 0 {
-        return Err("System wallet balance can only be set before operations exist".to_owned());
-    }
-    tx.execute(
-        "UPDATE wallets SET name = ?1, initial_balance = ?2, initial_balance_minor = ?3 WHERE id = ?4",
-        (wallet_name, initial_balance, initial_balance_minor, wallet_id),
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        Ok(wallet_id)
+    })?.value;
     wallet_list_rows(db_path)?
         .into_iter()
         .find(|row| row.id == wallet_id)
@@ -1235,51 +1227,47 @@ pub fn delete_wallet(db_path: &str, wallet_id: i64) -> StorageResult<WalletDelet
     if wallet_id <= 0 {
         return Err("Wallet id is required".to_owned());
     }
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
+    let action = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
 
-    let wallet = tx
-        .query_row(
-            "SELECT system, is_active FROM wallets WHERE id = ?1",
-            [wallet_id],
-            |row| Ok((row.get::<_, i64>(0)? != 0, row.get::<_, i64>(1)? != 0)),
-        )
-        .optional()
-        .map_err(sqlite_err)?;
-    let Some((system, active)) = wallet else {
-        return Err(format!("Wallet not found: {wallet_id}"));
-    };
-    if system {
-        return Err("System wallet cannot be deleted".to_owned());
-    }
-    if !active {
-        return Err(format!("Wallet already inactive: {wallet_id}"));
-    }
-
-    let balance_minor = wallet_native_balance_minor_in_tx(&tx, wallet_id)?;
-    if balance_minor != 0 {
-        return Err("Wallet with non-zero balance cannot be deleted".to_owned());
-    }
-
-    let history_count = wallet_history_count_in_tx(&tx, wallet_id)?;
-    let action = if history_count == 0 {
-        tx.execute("DELETE FROM wallets WHERE id = ?1", [wallet_id])
+        let wallet = tx
+            .query_row(
+                "SELECT system, is_active FROM wallets WHERE id = ?1",
+                [wallet_id],
+                |row| Ok((row.get::<_, i64>(0)? != 0, row.get::<_, i64>(1)? != 0)),
+            )
+            .optional()
             .map_err(sqlite_err)?;
-        reset_sqlite_sequence_to_max_id_in_tx(&tx, "wallets")?;
-        "hard_deleted"
-    } else {
-        tx.execute(
-            "UPDATE wallets SET is_active = 0 WHERE id = ?1",
-            [wallet_id],
-        )
-        .map_err(sqlite_err)?;
-        "soft_deleted"
-    };
+        let Some((system, active)) = wallet else {
+            return Err(format!("Wallet not found: {wallet_id}"));
+        };
+        if system {
+            return Err("System wallet cannot be deleted".to_owned());
+        }
+        if !active {
+            return Err(format!("Wallet already inactive: {wallet_id}"));
+        }
 
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        let balance_minor = wallet_native_balance_minor_in_tx(tx, wallet_id)?;
+        if balance_minor != 0 {
+            return Err("Wallet with non-zero balance cannot be deleted".to_owned());
+        }
+
+        let history_count = wallet_history_count_in_tx(tx, wallet_id)?;
+        let action = if history_count == 0 {
+            tx.execute("DELETE FROM wallets WHERE id = ?1", [wallet_id])
+                .map_err(sqlite_err)?;
+            reset_sqlite_sequence_to_max_id_in_tx(tx, "wallets")?;
+            "hard_deleted"
+        } else {
+            tx.execute(
+                "UPDATE wallets SET is_active = 0 WHERE id = ?1",
+                [wallet_id],
+            )
+            .map_err(sqlite_err)?;
+            "soft_deleted"
+        };
+        Ok(action)
+    })?.value;
     Ok(WalletDeleteResult {
         wallet_id,
         action: action.to_owned(),
@@ -1361,174 +1349,170 @@ pub fn create_transfer(
     db_path: &str,
     payload: &TransferCreatePayload,
 ) -> StorageResult<TransferRow> {
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
+    let transfer_id = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
 
-    if payload.from_wallet_id <= 0 || payload.to_wallet_id <= 0 {
-        return Err("Transfer wallets are required".to_owned());
-    }
-    if payload.from_wallet_id == payload.to_wallet_id {
-        return Err("Transfer wallets must be different".to_owned());
-    }
-    if payload.date.trim().is_empty() {
-        return Err("Transfer date is required".to_owned());
-    }
-    validate_ymd_date(payload.date.trim())?;
-
-    let from_wallet = active_wallet_in_tx(&tx, payload.from_wallet_id, "source")?;
-    active_wallet_in_tx(&tx, payload.to_wallet_id, "target")?;
-    let source_wallet_currency = wallet_currency_in_tx(&tx, from_wallet.id)?;
-    let target_wallet_currency = wallet_currency_in_tx(&tx, payload.to_wallet_id)?;
-    if source_wallet_currency != target_wallet_currency {
-        return Err("Wallet currencies differ; use a currency transfer".to_owned());
-    }
-
-    let currency = payload.currency.trim().to_uppercase();
-    validate_currency_code(&currency)?;
-    if currency != source_wallet_currency {
-        return Err("Transfer currency must match both wallet currencies".to_owned());
-    }
-    let commission_currency = if payload.commission_currency.trim().is_empty() {
-        source_wallet_currency.clone()
-    } else {
-        payload.commission_currency.trim().to_uppercase()
-    };
-    validate_currency_code(&commission_currency)?;
-    if commission_currency != source_wallet_currency {
-        return Err("Commission currency must match the wallet currency".to_owned());
-    }
-
-    let amount_minor = to_minor_units(&payload.amount)?;
-    if amount_minor <= 0 {
-        return Err("Transfer amount must be positive".to_owned());
-    }
-    let commission_text = payload.commission_amount.trim();
-    let commission_minor = if commission_text.is_empty() {
-        0
-    } else {
-        to_minor_units(commission_text)?
-    };
-    if commission_minor < 0 {
-        return Err("Commission amount must be non-negative".to_owned());
-    }
-    if !from_wallet.allow_negative {
-        let balance_minor = wallet_native_balance_minor_in_tx(&tx, payload.from_wallet_id)?;
-        if balance_minor - amount_minor - commission_minor < 0 {
-            return Err("Insufficient funds in source wallet".to_owned());
+        if payload.from_wallet_id <= 0 || payload.to_wallet_id <= 0 {
+            return Err("Transfer wallets are required".to_owned());
         }
-    }
+        if payload.from_wallet_id == payload.to_wallet_id {
+            return Err("Transfer wallets must be different".to_owned());
+        }
+        if payload.date.trim().is_empty() {
+            return Err("Transfer date is required".to_owned());
+        }
+        validate_ymd_date(payload.date.trim())?;
 
-    let amount_text = quantize_money_text(&payload.amount)?;
-    let amount_value = amount_text
-        .parse::<f64>()
-        .map_err(|_| "invalid transfer amount".to_owned())?;
-    let commission_value = if commission_minor > 0 {
-        quantize_money_text(commission_text)?
+        let from_wallet = active_wallet_in_tx(tx, payload.from_wallet_id, "source")?;
+        active_wallet_in_tx(tx, payload.to_wallet_id, "target")?;
+        let source_wallet_currency = wallet_currency_in_tx(tx, from_wallet.id)?;
+        let target_wallet_currency = wallet_currency_in_tx(tx, payload.to_wallet_id)?;
+        if source_wallet_currency != target_wallet_currency {
+            return Err("Wallet currencies differ; use a currency transfer".to_owned());
+        }
+
+        let currency = payload.currency.trim().to_uppercase();
+        validate_currency_code(&currency)?;
+        if currency != source_wallet_currency {
+            return Err("Transfer currency must match both wallet currencies".to_owned());
+        }
+        let commission_currency = if payload.commission_currency.trim().is_empty() {
+            source_wallet_currency.clone()
+        } else {
+            payload.commission_currency.trim().to_uppercase()
+        };
+        validate_currency_code(&commission_currency)?;
+        if commission_currency != source_wallet_currency {
+            return Err("Commission currency must match the wallet currency".to_owned());
+        }
+
+        let amount_minor = to_minor_units(&payload.amount)?;
+        if amount_minor <= 0 {
+            return Err("Transfer amount must be positive".to_owned());
+        }
+        let commission_text = payload.commission_amount.trim();
+        let commission_minor = if commission_text.is_empty() {
+            0
+        } else {
+            to_minor_units(commission_text)?
+        };
+        if commission_minor < 0 {
+            return Err("Commission amount must be non-negative".to_owned());
+        }
+        if !from_wallet.allow_negative {
+            let balance_minor = wallet_native_balance_minor_in_tx(tx, payload.from_wallet_id)?;
+            if balance_minor - amount_minor - commission_minor < 0 {
+                return Err("Insufficient funds in source wallet".to_owned());
+            }
+        }
+
+        let amount_text = quantize_money_text(&payload.amount)?;
+        let amount_value = amount_text
             .parse::<f64>()
-            .map_err(|_| "invalid commission amount".to_owned())?
-    } else {
-        0.0
-    };
-    let base_currency = base_currency_code_in_tx(&tx)?;
-    let rate_text = quantize_rate_text(&resolve_currency_rate_in_tx(
-        &tx,
-        &base_currency,
-        &currency,
-        payload.date.trim(),
-    )?)?;
-    let rate_value = rate_text
-        .parse::<f64>()
-        .map_err(|_| "invalid transfer rate".to_owned())?;
-    let amount_base_minor = convert_minor_units_by_rate_ratio(amount_minor, &rate_text, "1")?;
-    let commission_base_minor =
-        convert_minor_units_by_rate_ratio(commission_minor, &rate_text, "1")?;
-    let note = payload.note.trim();
-
-    tx.execute(
-        "INSERT INTO transfers (
-            from_wallet_id,
-            to_wallet_id,
-            date,
-            amount_original,
-            amount_original_minor,
-            currency,
-            rate_at_operation,
-            rate_at_operation_text,
-            amount_base,
-            amount_base_minor,
-            note
-        )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-        (
-            payload.from_wallet_id,
-            payload.to_wallet_id,
+            .map_err(|_| "invalid transfer amount".to_owned())?;
+        let commission_value = if commission_minor > 0 {
+            quantize_money_text(commission_text)?
+                .parse::<f64>()
+                .map_err(|_| "invalid commission amount".to_owned())?
+        } else {
+            0.0
+        };
+        let base_currency = base_currency_code_in_tx(tx)?;
+        let rate_text = quantize_rate_text(&resolve_currency_rate_in_tx(
+            tx,
+            &base_currency,
+            &currency,
             payload.date.trim(),
+        )?)?;
+        let rate_value = rate_text
+            .parse::<f64>()
+            .map_err(|_| "invalid transfer rate".to_owned())?;
+        let amount_base_minor = convert_minor_units_by_rate_ratio(amount_minor, &rate_text, "1")?;
+        let commission_base_minor =
+            convert_minor_units_by_rate_ratio(commission_minor, &rate_text, "1")?;
+        let note = payload.note.trim();
+
+        tx.execute(
+            "INSERT INTO transfers (
+                from_wallet_id,
+                to_wallet_id,
+                date,
+                amount_original,
+                amount_original_minor,
+                currency,
+                rate_at_operation,
+                rate_at_operation_text,
+                amount_base,
+                amount_base_minor,
+                note
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            (
+                payload.from_wallet_id,
+                payload.to_wallet_id,
+                payload.date.trim(),
+                amount_value,
+                amount_minor,
+                currency.as_str(),
+                rate_value,
+                rate_text.as_str(),
+                amount_base_minor as f64 / 100.0,
+                amount_base_minor,
+                note,
+            ),
+        )
+        .map_err(sqlite_err)?;
+        let transfer_id = tx.last_insert_rowid();
+
+        insert_transfer_record_in_tx(
+            tx,
+            "expense",
+            payload.date.trim(),
+            payload.from_wallet_id,
+            Some(transfer_id),
             amount_value,
             amount_minor,
             currency.as_str(),
             rate_value,
             rate_text.as_str(),
-            amount_base_minor as f64 / 100.0,
             amount_base_minor,
+            "Transfer",
             note,
-        ),
-    )
-    .map_err(sqlite_err)?;
-    let transfer_id = tx.last_insert_rowid();
-
-    insert_transfer_record_in_tx(
-        &tx,
-        "expense",
-        payload.date.trim(),
-        payload.from_wallet_id,
-        Some(transfer_id),
-        amount_value,
-        amount_minor,
-        currency.as_str(),
-        rate_value,
-        rate_text.as_str(),
-        amount_base_minor,
-        "Transfer",
-        note,
-    )?;
-    insert_transfer_record_in_tx(
-        &tx,
-        "income",
-        payload.date.trim(),
-        payload.to_wallet_id,
-        Some(transfer_id),
-        amount_value,
-        amount_minor,
-        currency.as_str(),
-        rate_value,
-        rate_text.as_str(),
-        amount_base_minor,
-        "Transfer",
-        note,
-    )?;
-    if commission_minor > 0 {
+        )?;
         insert_transfer_record_in_tx(
-            &tx,
-            "expense",
+            tx,
+            "income",
             payload.date.trim(),
-            payload.from_wallet_id,
-            None,
-            commission_value,
-            commission_minor,
-            commission_currency.as_str(),
+            payload.to_wallet_id,
+            Some(transfer_id),
+            amount_value,
+            amount_minor,
+            currency.as_str(),
             rate_value,
             rate_text.as_str(),
-            commission_base_minor,
-            "Commission",
-            &format!("[transfer:{transfer_id}]"),
+            amount_base_minor,
+            "Transfer",
+            note,
         )?;
-    }
-    normalize_record_ids_in_tx(&tx)?;
-
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        if commission_minor > 0 {
+            insert_transfer_record_in_tx(
+                tx,
+                "expense",
+                payload.date.trim(),
+                payload.from_wallet_id,
+                None,
+                commission_value,
+                commission_minor,
+                commission_currency.as_str(),
+                rate_value,
+                rate_text.as_str(),
+                commission_base_minor,
+                "Commission",
+                &format!("[transfer:{transfer_id}]"),
+            )?;
+        }
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(transfer_id)
+    })?.value;
     transfer_list_rows(db_path)?
         .into_iter()
         .find(|row| row.id == transfer_id)
@@ -1543,257 +1527,253 @@ pub fn update_transfer(
     if transfer_id <= 0 {
         return Err("Transfer id is required".to_owned());
     }
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
+    write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
 
-    if payload.from_wallet_id <= 0 || payload.to_wallet_id <= 0 {
-        return Err("Transfer wallets are required".to_owned());
-    }
-    if payload.from_wallet_id == payload.to_wallet_id {
-        return Err("Transfer wallets must be different".to_owned());
-    }
-    if payload.date.trim().is_empty() {
-        return Err("Transfer date is required".to_owned());
-    }
-    validate_ymd_date(payload.date.trim())?;
-
-    let from_wallet = active_wallet_in_tx(&tx, payload.from_wallet_id, "source")?;
-    active_wallet_in_tx(&tx, payload.to_wallet_id, "target")?;
-    let source_wallet_currency = wallet_currency_in_tx(&tx, from_wallet.id)?;
-    let target_wallet_currency = wallet_currency_in_tx(&tx, payload.to_wallet_id)?;
-    if source_wallet_currency != target_wallet_currency {
-        return Err("Wallet currencies differ; use a currency transfer".to_owned());
-    }
-
-    let currency = payload.currency.trim().to_uppercase();
-    validate_currency_code(&currency)?;
-    if currency != source_wallet_currency {
-        return Err("Transfer currency must match both wallet currencies".to_owned());
-    }
-
-    let amount_minor = to_minor_units(&payload.amount)?;
-    if amount_minor <= 0 {
-        return Err("Transfer amount must be positive".to_owned());
-    }
-    let amount_text = quantize_money_text(&payload.amount)?;
-    let amount_value = amount_text
-        .parse::<f64>()
-        .map_err(|_| "invalid transfer amount".to_owned())?;
-    let base_currency = base_currency_code_in_tx(&tx)?;
-    let rate_text = quantize_rate_text(&resolve_currency_rate_in_tx(
-        &tx,
-        &base_currency,
-        &currency,
-        payload.date.trim(),
-    )?)?;
-    let rate_value = rate_text
-        .parse::<f64>()
-        .map_err(|_| "invalid transfer rate".to_owned())?;
-    let amount_base_minor = convert_minor_units_by_rate_ratio(amount_minor, &rate_text, "1")?;
-    let note = payload.note.trim();
-
-    let existing = tx
-        .query_row(
-            "SELECT id FROM transfers WHERE id = ?1",
-            [transfer_id],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()
-        .map_err(sqlite_err)?;
-    if existing.is_none() {
-        return Err(format!("Transfer not found: {transfer_id}"));
-    }
-
-    let linked = transfer_linked_record_ids_in_tx(&tx, transfer_id)?;
-    let commission_marker = format!("[transfer:{transfer_id}]");
-    let commission_minor = tx
-        .query_row(
-            "SELECT COALESCE(SUM(COALESCE(amount_original_minor, CAST(ROUND(amount_original * 100.0) AS INTEGER))), 0)
-             FROM records
-             WHERE transfer_id IS NULL
-               AND note = ?1",
-            [commission_marker.as_str()],
-            |row| row.get::<_, i64>(0),
-        )
-        .map_err(sqlite_err)?;
-
-    if !from_wallet.allow_negative {
-        let balance_minor = wallet_native_balance_minor_excluding_transfer_in_tx(
-            &tx,
-            payload.from_wallet_id,
-            transfer_id,
-        )?;
-        if balance_minor - amount_minor - commission_minor < 0 {
-            return Err("Insufficient funds in source wallet".to_owned());
+        if payload.from_wallet_id <= 0 || payload.to_wallet_id <= 0 {
+            return Err("Transfer wallets are required".to_owned());
         }
-    }
+        if payload.from_wallet_id == payload.to_wallet_id {
+            return Err("Transfer wallets must be different".to_owned());
+        }
+        if payload.date.trim().is_empty() {
+            return Err("Transfer date is required".to_owned());
+        }
+        validate_ymd_date(payload.date.trim())?;
 
-    tx.execute(
-        "UPDATE transfers
-         SET from_wallet_id = ?1,
-             to_wallet_id = ?2,
-             date = ?3,
-             amount_original = ?4,
-             amount_original_minor = ?5,
-             currency = ?6,
-             rate_at_operation = ?7,
-             rate_at_operation_text = ?8,
-             amount_base = ?9,
-             amount_base_minor = ?10,
-             note = ?11
-         WHERE id = ?12",
-        (
-            payload.from_wallet_id,
-            payload.to_wallet_id,
+        let from_wallet = active_wallet_in_tx(tx, payload.from_wallet_id, "source")?;
+        active_wallet_in_tx(tx, payload.to_wallet_id, "target")?;
+        let source_wallet_currency = wallet_currency_in_tx(tx, from_wallet.id)?;
+        let target_wallet_currency = wallet_currency_in_tx(tx, payload.to_wallet_id)?;
+        if source_wallet_currency != target_wallet_currency {
+            return Err("Wallet currencies differ; use a currency transfer".to_owned());
+        }
+
+        let currency = payload.currency.trim().to_uppercase();
+        validate_currency_code(&currency)?;
+        if currency != source_wallet_currency {
+            return Err("Transfer currency must match both wallet currencies".to_owned());
+        }
+
+        let amount_minor = to_minor_units(&payload.amount)?;
+        if amount_minor <= 0 {
+            return Err("Transfer amount must be positive".to_owned());
+        }
+        let amount_text = quantize_money_text(&payload.amount)?;
+        let amount_value = amount_text
+            .parse::<f64>()
+            .map_err(|_| "invalid transfer amount".to_owned())?;
+        let base_currency = base_currency_code_in_tx(tx)?;
+        let rate_text = quantize_rate_text(&resolve_currency_rate_in_tx(
+            tx,
+            &base_currency,
+            &currency,
             payload.date.trim(),
-            amount_value,
-            amount_minor,
-            currency.as_str(),
-            rate_value,
-            rate_text.as_str(),
-            amount_base_minor as f64 / 100.0,
-            amount_base_minor,
-            note,
-            transfer_id,
-        ),
-    )
-    .map_err(sqlite_err)?;
+        )?)?;
+        let rate_value = rate_text
+            .parse::<f64>()
+            .map_err(|_| "invalid transfer rate".to_owned())?;
+        let amount_base_minor = convert_minor_units_by_rate_ratio(amount_minor, &rate_text, "1")?;
+        let note = payload.note.trim();
 
-    tx.execute(
-        "UPDATE records
-         SET date = ?1,
-             wallet_id = ?2,
-             amount_original = ?3,
-             amount_original_minor = ?4,
-             currency = ?5,
-             rate_at_operation = ?6,
-             rate_at_operation_text = ?7,
-             amount_base = ?8,
-             amount_base_minor = ?9,
-             category = 'Transfer',
-             note = ?10
-         WHERE id = ?11",
-        (
-            payload.date.trim(),
-            payload.from_wallet_id,
-            amount_value,
-            amount_minor,
-            currency.as_str(),
-            rate_value,
-            rate_text.as_str(),
-            amount_base_minor as f64 / 100.0,
-            amount_base_minor,
-            note,
-            linked.expense_record_id,
-        ),
-    )
-    .map_err(sqlite_err)?;
+        let existing = tx
+            .query_row(
+                "SELECT id FROM transfers WHERE id = ?1",
+                [transfer_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(sqlite_err)?;
+        if existing.is_none() {
+            return Err(format!("Transfer not found: {transfer_id}"));
+        }
 
-    tx.execute(
-        "UPDATE records
-         SET date = ?1,
-             wallet_id = ?2,
-             amount_original = ?3,
-             amount_original_minor = ?4,
-             currency = ?5,
-             rate_at_operation = ?6,
-             rate_at_operation_text = ?7,
-             amount_base = ?8,
-             amount_base_minor = ?9,
-             category = 'Transfer',
-             note = ?10
-         WHERE id = ?11",
-        (
-            payload.date.trim(),
-            payload.to_wallet_id,
-            amount_value,
-            amount_minor,
-            currency.as_str(),
-            rate_value,
-            rate_text.as_str(),
-            amount_base_minor as f64 / 100.0,
-            amount_base_minor,
-            note,
-            linked.income_record_id,
-        ),
-    )
-    .map_err(sqlite_err)?;
-
-    tx.execute(
-        "UPDATE records
-         SET date = ?1,
-             wallet_id = ?2
-         WHERE transfer_id IS NULL
-           AND note = ?3",
-        (
-            payload.date.trim(),
-            payload.from_wallet_id,
-            commission_marker.as_str(),
-        ),
-    )
-    .map_err(sqlite_err)?;
-
-    // The commission keeps its amount; its base amount follows the new date's rate.
-    let commission_rows = {
-        let mut stmt = tx
-            .prepare(
-                "SELECT id, COALESCE(amount_original_minor, CAST(ROUND(amount_original * 100.0) AS INTEGER))
+        let linked = transfer_linked_record_ids_in_tx(tx, transfer_id)?;
+        let commission_marker = format!("[transfer:{transfer_id}]");
+        let commission_minor = tx
+            .query_row(
+                "SELECT COALESCE(SUM(COALESCE(amount_original_minor, CAST(ROUND(amount_original * 100.0) AS INTEGER))), 0)
                  FROM records
-                 WHERE transfer_id IS NULL AND note = ?1",
+                 WHERE transfer_id IS NULL
+                   AND note = ?1",
+                [commission_marker.as_str()],
+                |row| row.get::<_, i64>(0),
             )
             .map_err(sqlite_err)?;
-        stmt.query_map([commission_marker.as_str()], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
-        })
-        .map_err(sqlite_err)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(sqlite_err)?
-    };
-    for (record_id, original_minor) in commission_rows {
-        let base_minor = convert_minor_units_by_rate_ratio(original_minor, &rate_text, "1")?;
+
+        if !from_wallet.allow_negative {
+            let balance_minor = wallet_native_balance_minor_excluding_transfer_in_tx(
+                tx,
+                payload.from_wallet_id,
+                transfer_id,
+            )?;
+            if balance_minor - amount_minor - commission_minor < 0 {
+                return Err("Insufficient funds in source wallet".to_owned());
+            }
+        }
+
         tx.execute(
-            "UPDATE records
-             SET rate_at_operation = ?1,
-                 rate_at_operation_text = ?2,
-                 amount_base = ?3,
-                 amount_base_minor = ?4
-             WHERE id = ?5",
+            "UPDATE transfers
+             SET from_wallet_id = ?1,
+                 to_wallet_id = ?2,
+                 date = ?3,
+                 amount_original = ?4,
+                 amount_original_minor = ?5,
+                 currency = ?6,
+                 rate_at_operation = ?7,
+                 rate_at_operation_text = ?8,
+                 amount_base = ?9,
+                 amount_base_minor = ?10,
+                 note = ?11
+             WHERE id = ?12",
             (
+                payload.from_wallet_id,
+                payload.to_wallet_id,
+                payload.date.trim(),
+                amount_value,
+                amount_minor,
+                currency.as_str(),
                 rate_value,
                 rate_text.as_str(),
-                base_minor as f64 / 100.0,
-                base_minor,
-                record_id,
+                amount_base_minor as f64 / 100.0,
+                amount_base_minor,
+                note,
+                transfer_id,
             ),
         )
         .map_err(sqlite_err)?;
-    }
 
-    // A transfer first made as a currency transfer keeps its own source/target
-    // columns; both wallets now share one currency, so they mirror the amount.
-    if table_has_column(&tx, "transfers", "source_currency")? {
         tx.execute(
-            "UPDATE transfers
-         SET source_amount_original = amount_original,
-             source_amount_original_minor = amount_original_minor,
-             source_currency = currency,
-             target_amount_original = amount_original,
-             target_amount_original_minor = amount_original_minor,
-             target_currency = currency,
-             conversion_rate = 1.0,
-             conversion_rate_text = ?1
-         WHERE id = ?2
-           AND (source_currency IS NOT NULL OR target_currency IS NOT NULL)",
-            (quantize_rate_text("1")?.as_str(), transfer_id),
+            "UPDATE records
+             SET date = ?1,
+                 wallet_id = ?2,
+                 amount_original = ?3,
+                 amount_original_minor = ?4,
+                 currency = ?5,
+                 rate_at_operation = ?6,
+                 rate_at_operation_text = ?7,
+                 amount_base = ?8,
+                 amount_base_minor = ?9,
+                 category = 'Transfer',
+                 note = ?10
+             WHERE id = ?11",
+            (
+                payload.date.trim(),
+                payload.from_wallet_id,
+                amount_value,
+                amount_minor,
+                currency.as_str(),
+                rate_value,
+                rate_text.as_str(),
+                amount_base_minor as f64 / 100.0,
+                amount_base_minor,
+                note,
+                linked.expense_record_id,
+            ),
         )
         .map_err(sqlite_err)?;
-    }
-    normalize_record_ids_in_tx(&tx)?;
 
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        tx.execute(
+            "UPDATE records
+             SET date = ?1,
+                 wallet_id = ?2,
+                 amount_original = ?3,
+                 amount_original_minor = ?4,
+                 currency = ?5,
+                 rate_at_operation = ?6,
+                 rate_at_operation_text = ?7,
+                 amount_base = ?8,
+                 amount_base_minor = ?9,
+                 category = 'Transfer',
+                 note = ?10
+             WHERE id = ?11",
+            (
+                payload.date.trim(),
+                payload.to_wallet_id,
+                amount_value,
+                amount_minor,
+                currency.as_str(),
+                rate_value,
+                rate_text.as_str(),
+                amount_base_minor as f64 / 100.0,
+                amount_base_minor,
+                note,
+                linked.income_record_id,
+            ),
+        )
+        .map_err(sqlite_err)?;
+
+        tx.execute(
+            "UPDATE records
+             SET date = ?1,
+                 wallet_id = ?2
+             WHERE transfer_id IS NULL
+               AND note = ?3",
+            (
+                payload.date.trim(),
+                payload.from_wallet_id,
+                commission_marker.as_str(),
+            ),
+        )
+        .map_err(sqlite_err)?;
+
+        // The commission keeps its amount; its base amount follows the new date's rate.
+        let commission_rows = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT id, COALESCE(amount_original_minor, CAST(ROUND(amount_original * 100.0) AS INTEGER))
+                     FROM records
+                     WHERE transfer_id IS NULL AND note = ?1",
+                )
+                .map_err(sqlite_err)?;
+            stmt.query_map([commission_marker.as_str()], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(sqlite_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(sqlite_err)?
+        };
+        for (record_id, original_minor) in commission_rows {
+            let base_minor = convert_minor_units_by_rate_ratio(original_minor, &rate_text, "1")?;
+            tx.execute(
+                "UPDATE records
+                 SET rate_at_operation = ?1,
+                     rate_at_operation_text = ?2,
+                     amount_base = ?3,
+                     amount_base_minor = ?4
+                 WHERE id = ?5",
+                (
+                    rate_value,
+                    rate_text.as_str(),
+                    base_minor as f64 / 100.0,
+                    base_minor,
+                    record_id,
+                ),
+            )
+            .map_err(sqlite_err)?;
+        }
+
+        // A transfer first made as a currency transfer keeps its own source/target
+        // columns; both wallets now share one currency, so they mirror the amount.
+        if table_has_column(tx, "transfers", "source_currency")? {
+            tx.execute(
+                "UPDATE transfers
+             SET source_amount_original = amount_original,
+                 source_amount_original_minor = amount_original_minor,
+                 source_currency = currency,
+                 target_amount_original = amount_original,
+                 target_amount_original_minor = amount_original_minor,
+                 target_currency = currency,
+                 conversion_rate = 1.0,
+                 conversion_rate_text = ?1
+             WHERE id = ?2
+               AND (source_currency IS NOT NULL OR target_currency IS NOT NULL)",
+                (quantize_rate_text("1")?.as_str(), transfer_id),
+            )
+            .map_err(sqlite_err)?;
+        }
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(())
+    })?;
     transfer_get_row(db_path, transfer_id)?
         .ok_or_else(|| format!("Transfer not found: {transfer_id}"))
 }
@@ -1802,55 +1782,47 @@ pub fn delete_transfer(db_path: &str, transfer_id: i64) -> StorageResult<bool> {
     if transfer_id <= 0 {
         return Err("Transfer id is required".to_owned());
     }
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
+    write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
 
-    let existing = tx
-        .query_row(
-            "SELECT id FROM transfers WHERE id = ?1",
-            [transfer_id],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()
-        .map_err(sqlite_err)?;
-    if existing.is_none() {
-        return Err(format!("Transfer not found: {transfer_id}"));
-    }
-    delete_operations_in_tx(&tx, &[], &[], &[transfer_id], 0)?;
-    reset_sqlite_sequence_to_max_id_in_tx(&tx, "transfers")?;
-    normalize_record_ids_in_tx(&tx)?;
-
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        let existing = tx
+            .query_row(
+                "SELECT id FROM transfers WHERE id = ?1",
+                [transfer_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(sqlite_err)?;
+        if existing.is_none() {
+            return Err(format!("Transfer not found: {transfer_id}"));
+        }
+        delete_operations_in_tx(tx, &[], &[], &[transfer_id], 0)?;
+        reset_sqlite_sequence_to_max_id_in_tx(tx, "transfers")?;
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(())
+    })?;
     Ok(true)
 }
 
 pub fn delete_all_operations(db_path: &str) -> StorageResult<OperationDeleteResult> {
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
+    let result = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
 
-    let transfer_ids = all_transfer_ids_in_tx(&tx)?;
-    let standalone_record_ids = deletable_standalone_record_ids_in_tx(&tx, &transfer_ids)?;
-    let debt_linked_record_ids = deletable_debt_linked_record_ids_in_tx(&tx)?;
-    let skipped_records = skipped_operation_record_count_in_tx(&tx, &transfer_ids)?;
-    let result = delete_operations_in_tx(
-        &tx,
-        &standalone_record_ids,
-        &debt_linked_record_ids,
-        &transfer_ids,
-        skipped_records,
-    )?;
-    if result.deleted_transfers > 0 {
-        reset_sqlite_sequence_to_max_id_in_tx(&tx, "transfers")?;
-    }
-    normalize_record_ids_in_tx(&tx)?;
-
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        let transfer_ids = all_transfer_ids_in_tx(tx)?;
+        let standalone_record_ids = deletable_standalone_record_ids_in_tx(tx, &transfer_ids)?;
+        let debt_linked_record_ids = deletable_debt_linked_record_ids_in_tx(tx)?;
+        let skipped_records = skipped_operation_record_count_in_tx(tx, &transfer_ids)?;
+        let result = delete_operations_in_tx(
+            tx,
+            &standalone_record_ids,
+            &debt_linked_record_ids,
+            &transfer_ids,
+            skipped_records,
+        )?;
+        if result.deleted_transfers > 0 {
+            reset_sqlite_sequence_to_max_id_in_tx(tx, "transfers")?;
+        }
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(result)
+    })?.value;
     Ok(result)
 }
 
@@ -1862,34 +1834,30 @@ pub fn delete_operations_selection(
     if record_ids.is_empty() && transfer_ids.is_empty() {
         return Err("Select at least one operation or transfer".to_owned());
     }
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
+    let result = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
 
-    let selected_transfer_ids = normalize_positive_ids(transfer_ids, "Transfer")?;
-    for transfer_id in &selected_transfer_ids {
-        ensure_transfer_exists_in_tx(&tx, *transfer_id)?;
-        transfer_linked_record_ids_in_tx(&tx, *transfer_id)?;
-    }
-    let selected_record_ids =
-        validate_selected_operation_record_ids_in_tx(&tx, record_ids, &selected_transfer_ids)?;
-    let (standalone_record_ids, debt_linked_record_ids) =
-        partition_operation_record_ids_in_tx(&tx, &selected_record_ids)?;
-    let result = delete_operations_in_tx(
-        &tx,
-        &standalone_record_ids,
-        &debt_linked_record_ids,
-        &selected_transfer_ids,
-        0,
-    )?;
-    if result.deleted_transfers > 0 {
-        reset_sqlite_sequence_to_max_id_in_tx(&tx, "transfers")?;
-    }
-    normalize_record_ids_in_tx(&tx)?;
-
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        let selected_transfer_ids = normalize_positive_ids(transfer_ids, "Transfer")?;
+        for transfer_id in &selected_transfer_ids {
+            ensure_transfer_exists_in_tx(tx, *transfer_id)?;
+            transfer_linked_record_ids_in_tx(tx, *transfer_id)?;
+        }
+        let selected_record_ids =
+            validate_selected_operation_record_ids_in_tx(tx, record_ids, &selected_transfer_ids)?;
+        let (standalone_record_ids, debt_linked_record_ids) =
+            partition_operation_record_ids_in_tx(tx, &selected_record_ids)?;
+        let result = delete_operations_in_tx(
+            tx,
+            &standalone_record_ids,
+            &debt_linked_record_ids,
+            &selected_transfer_ids,
+            0,
+        )?;
+        if result.deleted_transfers > 0 {
+            reset_sqlite_sequence_to_max_id_in_tx(tx, "transfers")?;
+        }
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(result)
+    })?.value;
     Ok(result)
 }
 
@@ -2032,23 +2000,25 @@ pub fn preview_import_records_xlsx(
 }
 
 pub fn import_records_csv(db_path: &str, path: &str) -> StorageResult<OperationImportResult> {
-    let mut conn = open_sqlite_connection(db_path)?;
+    let conn = open_sqlite_connection(db_path)?;
     conn.pragma_update(None, "foreign_keys", "ON")
         .map_err(sqlite_err)?;
     let plan = parse_operation_csv_import(&conn, path)?;
-    import_operation_plan(&mut conn, plan)
+    drop(conn);
+    import_operation_plan(db_path, plan)
 }
 
 pub fn import_records_xlsx(db_path: &str, path: &str) -> StorageResult<OperationImportResult> {
-    let mut conn = open_sqlite_connection(db_path)?;
+    let conn = open_sqlite_connection(db_path)?;
     conn.pragma_update(None, "foreign_keys", "ON")
         .map_err(sqlite_err)?;
     let plan = parse_operation_xlsx_import(&conn, path)?;
-    import_operation_plan(&mut conn, plan)
+    drop(conn);
+    import_operation_plan(db_path, plan)
 }
 
 fn import_operation_plan(
-    conn: &mut Connection,
+    db_path: &str,
     plan: OperationCsvPlan,
 ) -> StorageResult<OperationImportResult> {
     if plan.imported == 0 {
@@ -2081,145 +2051,145 @@ fn import_operation_plan(
         ));
     }
 
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    normalize_tag_colors_in_tx(&tx)?;
-    let preserved_tag_colors = tag_color_assignments_in_tx(&tx)?;
-    let existing_transfer_ids = all_transfer_ids_in_tx(&tx)?;
-    let existing_record_ids = import_replace_record_ids_in_tx(&tx, &existing_transfer_ids)?;
-    let skipped_existing = skipped_operation_record_count_in_tx(&tx, &existing_transfer_ids)?;
-    delete_operations_in_tx(
-        &tx,
-        &existing_record_ids,
-        &[],
-        &existing_transfer_ids,
-        skipped_existing,
-    )?;
+    write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        normalize_tag_colors_in_tx(tx)?;
+        let preserved_tag_colors = tag_color_assignments_in_tx(tx)?;
+        let existing_transfer_ids = all_transfer_ids_in_tx(tx)?;
+        let existing_record_ids = import_replace_record_ids_in_tx(tx, &existing_transfer_ids)?;
+        let skipped_existing = skipped_operation_record_count_in_tx(tx, &existing_transfer_ids)?;
+        delete_operations_in_tx(
+            tx,
+            &existing_record_ids,
+            &[],
+            &existing_transfer_ids,
+            skipped_existing,
+        )?;
 
-    let mut transfer_id_map: HashMap<i64, i64> = HashMap::new();
-    let mut imported_records: Vec<(i64, String)> = Vec::new();
-    let mut debt_record_remaps = Vec::new();
-    for row in &plan.rows {
-        match row {
-            ParsedOperationCsvRow::Transfer(transfer) => {
-                let transfer_base_minor = convert_minor_units_by_rate_ratio(
-                    transfer.amount_minor,
-                    &transfer.rate_text,
-                    "1",
-                )?;
-                tx.execute(
-                    "INSERT INTO transfers (
-                        from_wallet_id,
-                        to_wallet_id,
-                        date,
-                        amount_original,
-                        amount_original_minor,
-                        currency,
-                        rate_at_operation,
-                        rate_at_operation_text,
-                        amount_base,
-                        amount_base_minor,
-                        note
+        let mut transfer_id_map: HashMap<i64, i64> = HashMap::new();
+        let mut imported_records: Vec<(i64, String)> = Vec::new();
+        let mut debt_record_remaps = Vec::new();
+        for row in &plan.rows {
+            match row {
+                ParsedOperationCsvRow::Transfer(transfer) => {
+                    let transfer_base_minor = convert_minor_units_by_rate_ratio(
+                        transfer.amount_minor,
+                        &transfer.rate_text,
+                        "1",
+                    )?;
+                    tx.execute(
+                        "INSERT INTO transfers (
+                            from_wallet_id,
+                            to_wallet_id,
+                            date,
+                            amount_original,
+                            amount_original_minor,
+                            currency,
+                            rate_at_operation,
+                            rate_at_operation_text,
+                            amount_base,
+                            amount_base_minor,
+                            note
+                        )
+                        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                        (
+                            transfer.from_wallet_id,
+                            transfer.to_wallet_id,
+                            transfer.date.as_str(),
+                            transfer.amount,
+                            transfer.amount_minor,
+                            transfer.currency.as_str(),
+                            transfer.rate,
+                            transfer.rate_text.as_str(),
+                            transfer_base_minor as f64 / 100.0,
+                            transfer_base_minor,
+                            transfer.note.as_str(),
+                        ),
                     )
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-                    (
+                    .map_err(sqlite_err)?;
+                    let new_transfer_id = tx.last_insert_rowid();
+                    transfer_id_map.insert(transfer.logical_id, new_transfer_id);
+                    insert_transfer_record_in_tx(
+                        tx,
+                        "expense",
+                        &transfer.date,
                         transfer.from_wallet_id,
-                        transfer.to_wallet_id,
-                        transfer.date.as_str(),
+                        Some(new_transfer_id),
                         transfer.amount,
                         transfer.amount_minor,
-                        transfer.currency.as_str(),
+                        &transfer.currency,
                         transfer.rate,
-                        transfer.rate_text.as_str(),
-                        transfer_base_minor as f64 / 100.0,
+                        &transfer.rate_text,
                         transfer_base_minor,
-                        transfer.note.as_str(),
-                    ),
-                )
-                .map_err(sqlite_err)?;
-                let new_transfer_id = tx.last_insert_rowid();
-                transfer_id_map.insert(transfer.logical_id, new_transfer_id);
-                insert_transfer_record_in_tx(
-                    &tx,
-                    "expense",
-                    &transfer.date,
-                    transfer.from_wallet_id,
-                    Some(new_transfer_id),
-                    transfer.amount,
-                    transfer.amount_minor,
-                    &transfer.currency,
-                    transfer.rate,
-                    &transfer.rate_text,
-                    transfer_base_minor,
-                    "Transfer",
-                    &transfer.note,
-                )?;
-                insert_transfer_record_in_tx(
-                    &tx,
-                    "income",
-                    &transfer.date,
-                    transfer.to_wallet_id,
-                    Some(new_transfer_id),
-                    transfer.amount,
-                    transfer.amount_minor,
-                    &transfer.currency,
-                    transfer.rate,
-                    &transfer.rate_text,
-                    transfer_base_minor,
-                    "Transfer",
-                    &transfer.note,
-                )?;
-            }
-            ParsedOperationCsvRow::Record(record) => {
-                let record_id = insert_import_record_in_tx(&tx, record, &record.note)?;
-                replace_record_tags_in_tx(&tx, record_id, &record.tags, &preserved_tag_colors)?;
-                imported_records.push((record_id, record.note.clone()));
-                if let Some(debt_id) = record.related_debt_id
-                    && let Some(source_record_id) = record.source_record_id
-                    && record.debt_link_kind.is_some()
-                {
-                    debt_record_remaps.push(DebtRecordRemap {
-                        old_record_id: Some(source_record_id),
-                        new_record_id: record_id,
-                        debt_id,
-                        kind: record
-                            .debt_link_kind
-                            .clone()
-                            .unwrap_or(DebtLinkImportKind::Opening),
-                        principal_paid_minor: record.amount_base_minor,
-                        payment_date: record.date.clone(),
-                    });
+                        "Transfer",
+                        &transfer.note,
+                    )?;
+                    insert_transfer_record_in_tx(
+                        tx,
+                        "income",
+                        &transfer.date,
+                        transfer.to_wallet_id,
+                        Some(new_transfer_id),
+                        transfer.amount,
+                        transfer.amount_minor,
+                        &transfer.currency,
+                        transfer.rate,
+                        &transfer.rate_text,
+                        transfer_base_minor,
+                        "Transfer",
+                        &transfer.note,
+                    )?;
+                }
+                ParsedOperationCsvRow::Record(record) => {
+                    let record_id = insert_import_record_in_tx(tx, record, &record.note)?;
+                    replace_record_tags_in_tx(tx, record_id, &record.tags, &preserved_tag_colors)?;
+                    imported_records.push((record_id, record.note.clone()));
+                    if let Some(debt_id) = record.related_debt_id
+                        && let Some(source_record_id) = record.source_record_id
+                        && record.debt_link_kind.is_some()
+                    {
+                        debt_record_remaps.push(DebtRecordRemap {
+                            old_record_id: Some(source_record_id),
+                            new_record_id: record_id,
+                            debt_id,
+                            kind: record
+                                .debt_link_kind
+                                .clone()
+                                .unwrap_or(DebtLinkImportKind::Opening),
+                            principal_paid_minor: record.amount_base_minor,
+                            payment_date: record.date.clone(),
+                        });
+                    }
                 }
             }
         }
-    }
 
-    replace_debt_linked_records_in_tx(&tx, &debt_record_remaps)?;
+        replace_debt_linked_records_in_tx(tx, &debt_record_remaps)?;
 
-    if !transfer_id_map.is_empty() {
-        let normalized_ids = normalize_transfer_ids_in_tx(&tx)?;
-        for mapped_transfer_id in transfer_id_map.values_mut() {
-            if let Some(normalized_transfer_id) = normalized_ids.get(mapped_transfer_id) {
-                *mapped_transfer_id = *normalized_transfer_id;
+        if !transfer_id_map.is_empty() {
+            let normalized_ids = tx.renumber_now(IdSequence::Transfers)?;
+            for mapped_transfer_id in transfer_id_map.values_mut() {
+                if let Some(normalized_transfer_id) = normalized_ids.get(mapped_transfer_id) {
+                    *mapped_transfer_id = *normalized_transfer_id;
+                }
+            }
+            for (record_id, original_note) in &imported_records {
+                let note =
+                    remap_transfer_marker_note(original_note, &transfer_id_map);
+                if note != *original_note {
+                    tx.execute(
+                        "UPDATE records SET note = ?1 WHERE id = ?2",
+                        (note.as_str(), record_id),
+                    )
+                    .map_err(sqlite_err)?;
+                }
             }
         }
-        for (record_id, original_note) in &imported_records {
-            let note =
-                remap_transfer_marker_note(original_note, &transfer_id_map);
-            if note != *original_note {
-                tx.execute(
-                    "UPDATE records SET note = ?1 WHERE id = ?2",
-                    (note.as_str(), record_id),
-                )
-                .map_err(sqlite_err)?;
-            }
-        }
-    }
-    normalize_record_ids_in_tx(&tx)?;
-    refresh_tag_metrics_in_tx(&tx)?;
-    prune_orphan_tags_in_tx(&tx)?;
-    normalize_record_ids_in_tx(&tx)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        tx.renumber_now(IdSequence::Records)?;
+        refresh_tag_metrics_in_tx(tx)?;
+        prune_orphan_tags_in_tx(tx)?;
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(())
+    })?;
 
     Ok(OperationImportResult {
         imported: plan.imported,
@@ -2337,19 +2307,21 @@ pub fn preview_import_mandatory_xlsx(
 }
 
 pub fn import_mandatory_csv(db_path: &str, path: &str) -> StorageResult<MandatoryImportResult> {
-    let mut conn = open_sqlite_connection(db_path)?;
+    let conn = open_sqlite_connection(db_path)?;
     conn.pragma_update(None, "foreign_keys", "ON")
         .map_err(sqlite_err)?;
     let plan = parse_mandatory_csv_import(&conn, path)?;
-    import_mandatory_plan(&mut conn, plan)
+    drop(conn);
+    import_mandatory_plan(db_path, plan)
 }
 
 pub fn import_mandatory_xlsx(db_path: &str, path: &str) -> StorageResult<MandatoryImportResult> {
-    let mut conn = open_sqlite_connection(db_path)?;
+    let conn = open_sqlite_connection(db_path)?;
     conn.pragma_update(None, "foreign_keys", "ON")
         .map_err(sqlite_err)?;
     let plan = parse_mandatory_xlsx_import(&conn, path)?;
-    import_mandatory_plan(&mut conn, plan)
+    drop(conn);
+    import_mandatory_plan(db_path, plan)
 }
 
 pub fn export_mandatory_csv(db_path: &str, path: &str) -> StorageResult<MandatoryExportResult> {
@@ -2399,7 +2371,7 @@ pub fn export_mandatory_xlsx(db_path: &str, path: &str) -> StorageResult<Mandato
 }
 
 fn import_mandatory_plan(
-    conn: &mut Connection,
+    db_path: &str,
     plan: MandatoryImportPlan,
 ) -> StorageResult<MandatoryImportResult> {
     if plan.has_blocking_errors {
@@ -2416,16 +2388,16 @@ fn import_mandatory_plan(
         return Err("Mandatory import contains no templates".to_owned());
     }
 
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute("DELETE FROM mandatory_expenses", [])
-        .map_err(sqlite_err)?;
-    reset_sqlite_sequence_to_max_id_in_tx(&tx, "mandatory_expenses")?;
-    for template in &plan.templates {
-        insert_import_mandatory_template_in_tx(&tx, template)?;
-    }
-    normalize_mandatory_template_ids_in_tx(&tx)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        tx.execute("DELETE FROM mandatory_expenses", [])
+            .map_err(sqlite_err)?;
+        reset_sqlite_sequence_to_max_id_in_tx(tx, "mandatory_expenses")?;
+        for template in &plan.templates {
+            insert_import_mandatory_template_in_tx(tx, template)?;
+        }
+        tx.renumber_on_commit(IdSequence::MandatoryTemplates);
+        Ok(())
+    })?;
 
     Ok(MandatoryImportResult {
         imported: plan.imported,
@@ -3957,69 +3929,66 @@ pub fn mandatory_template_create(
     db_path: &str,
     payload: &MandatoryTemplateCreatePayload,
 ) -> StorageResult<MandatoryExpenseRow> {
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
+    let template_id = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
 
-    validate_mandatory_template_create_payload_in_tx(&tx, payload)?;
-    let currency = payload.currency.trim().to_uppercase();
-    let amount_original_minor = to_minor_units(&payload.amount_original)?;
-    let amount_base_minor = to_minor_units(&payload.amount_base)?;
-    let amount_original = quantize_money_text(&payload.amount_original)?
-        .parse::<f64>()
-        .map_err(|_| "invalid mandatory amount_original".to_owned())?;
-    let amount_base = quantize_money_text(&payload.amount_base)?
-        .parse::<f64>()
-        .map_err(|_| "invalid mandatory amount_base".to_owned())?;
-    let rate_text = quantize_rate_text(&payload.rate_at_operation)?;
-    let rate_value = rate_text
-        .parse::<f64>()
-        .map_err(|_| "invalid mandatory rate_at_operation".to_owned())?;
-    let normalized_date = payload.date.trim();
-    let auto_pay = !normalized_date.is_empty();
-    let category = payload.category.trim();
-    let note = payload.note.trim();
-    let period = payload.period.trim().to_lowercase();
+        validate_mandatory_template_create_payload_in_tx(tx, payload)?;
+        let currency = payload.currency.trim().to_uppercase();
+        let amount_original_minor = to_minor_units(&payload.amount_original)?;
+        let amount_base_minor = to_minor_units(&payload.amount_base)?;
+        let amount_original = quantize_money_text(&payload.amount_original)?
+            .parse::<f64>()
+            .map_err(|_| "invalid mandatory amount_original".to_owned())?;
+        let amount_base = quantize_money_text(&payload.amount_base)?
+            .parse::<f64>()
+            .map_err(|_| "invalid mandatory amount_base".to_owned())?;
+        let rate_text = quantize_rate_text(&payload.rate_at_operation)?;
+        let rate_value = rate_text
+            .parse::<f64>()
+            .map_err(|_| "invalid mandatory rate_at_operation".to_owned())?;
+        let normalized_date = payload.date.trim();
+        let auto_pay = !normalized_date.is_empty();
+        let category = payload.category.trim();
+        let note = payload.note.trim();
+        let period = payload.period.trim().to_lowercase();
 
-    tx.execute(
-        "INSERT INTO mandatory_expenses (
-            wallet_id,
-            amount_original,
-            amount_original_minor,
-            currency,
-            rate_at_operation,
-            rate_at_operation_text,
-            amount_base,
-            amount_base_minor,
-            category,
-            note,
-            period,
-            date,
-            auto_pay
+        tx.execute(
+            "INSERT INTO mandatory_expenses (
+                wallet_id,
+                amount_original,
+                amount_original_minor,
+                currency,
+                rate_at_operation,
+                rate_at_operation_text,
+                amount_base,
+                amount_base_minor,
+                category,
+                note,
+                period,
+                date,
+                auto_pay
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            (
+                payload.wallet_id,
+                amount_original,
+                amount_original_minor,
+                currency.as_str(),
+                rate_value,
+                rate_text.as_str(),
+                amount_base,
+                amount_base_minor,
+                category,
+                note,
+                period.as_str(),
+                normalized_date,
+                i64::from(auto_pay),
+            ),
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-        (
-            payload.wallet_id,
-            amount_original,
-            amount_original_minor,
-            currency.as_str(),
-            rate_value,
-            rate_text.as_str(),
-            amount_base,
-            amount_base_minor,
-            category,
-            note,
-            period.as_str(),
-            normalized_date,
-            i64::from(auto_pay),
-        ),
-    )
-    .map_err(sqlite_err)?;
-    let template_id = tx.last_insert_rowid();
-    reset_sqlite_sequence_to_max_id_in_tx(&tx, "mandatory_expenses")?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        .map_err(sqlite_err)?;
+        let template_id = tx.last_insert_rowid();
+        reset_sqlite_sequence_to_max_id_in_tx(tx, "mandatory_expenses")?;
+        Ok(template_id)
+    })?.value;
     mandatory_expense_row(db_path, template_id)?
         .ok_or_else(|| format!("Mandatory template not found: {template_id}"))
 }
@@ -4032,60 +4001,57 @@ pub fn mandatory_template_update(
     if template_id <= 0 {
         return Err("Mandatory template id is required".to_owned());
     }
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
+    write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
 
-    ensure_mandatory_template_exists_in_tx(&tx, template_id)?;
-    validate_mandatory_template_update_payload_in_tx(&tx, payload)?;
-    let amount_base_minor = to_minor_units(&payload.amount_base)?;
-    let amount_base = quantize_money_text(&payload.amount_base)?
-        .parse::<f64>()
-        .map_err(|_| "invalid mandatory amount_base".to_owned())?;
-    let base_currency = base_currency_code_in_tx(&tx)?;
-    let (currency, existing_amount_original, existing_amount_original_minor): (String, f64, i64) = tx
-        .query_row(
-            "SELECT currency, amount_original, COALESCE(amount_original_minor, CAST(ROUND(amount_original * 100.0) AS INTEGER)) FROM mandatory_expenses WHERE id = ?1",
-            [template_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ensure_mandatory_template_exists_in_tx(tx, template_id)?;
+        validate_mandatory_template_update_payload_in_tx(tx, payload)?;
+        let amount_base_minor = to_minor_units(&payload.amount_base)?;
+        let amount_base = quantize_money_text(&payload.amount_base)?
+            .parse::<f64>()
+            .map_err(|_| "invalid mandatory amount_base".to_owned())?;
+        let base_currency = base_currency_code_in_tx(tx)?;
+        let (currency, existing_amount_original, existing_amount_original_minor): (String, f64, i64) = tx
+            .query_row(
+                "SELECT currency, amount_original, COALESCE(amount_original_minor, CAST(ROUND(amount_original * 100.0) AS INTEGER)) FROM mandatory_expenses WHERE id = ?1",
+                [template_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .map_err(sqlite_err)?;
+        let (amount_original, amount_original_minor) = if currency == base_currency {
+            (amount_base, amount_base_minor)
+        } else {
+            (existing_amount_original, existing_amount_original_minor)
+        };
+        let normalized_date = payload.date.trim();
+        let auto_pay = !normalized_date.is_empty();
+        let period = payload.period.trim().to_lowercase();
+
+        tx.execute(
+            "UPDATE mandatory_expenses
+             SET wallet_id = ?1,
+                 amount_original = ?2,
+                 amount_original_minor = ?3,
+                 amount_base = ?4,
+                 amount_base_minor = ?5,
+                 period = ?6,
+                 date = ?7,
+                 auto_pay = ?8
+             WHERE id = ?9",
+            (
+                payload.wallet_id,
+                amount_original,
+                amount_original_minor,
+                amount_base,
+                amount_base_minor,
+                period.as_str(),
+                normalized_date,
+                i64::from(auto_pay),
+                template_id,
+            ),
         )
         .map_err(sqlite_err)?;
-    let (amount_original, amount_original_minor) = if currency == base_currency {
-        (amount_base, amount_base_minor)
-    } else {
-        (existing_amount_original, existing_amount_original_minor)
-    };
-    let normalized_date = payload.date.trim();
-    let auto_pay = !normalized_date.is_empty();
-    let period = payload.period.trim().to_lowercase();
-
-    tx.execute(
-        "UPDATE mandatory_expenses
-         SET wallet_id = ?1,
-             amount_original = ?2,
-             amount_original_minor = ?3,
-             amount_base = ?4,
-             amount_base_minor = ?5,
-             period = ?6,
-             date = ?7,
-             auto_pay = ?8
-         WHERE id = ?9",
-        (
-            payload.wallet_id,
-            amount_original,
-            amount_original_minor,
-            amount_base,
-            amount_base_minor,
-            period.as_str(),
-            normalized_date,
-            i64::from(auto_pay),
-            template_id,
-        ),
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        Ok(())
+    })?;
     mandatory_expense_row(db_path, template_id)?
         .ok_or_else(|| format!("Mandatory template not found: {template_id}"))
 }
@@ -4094,39 +4060,33 @@ pub fn mandatory_template_delete(db_path: &str, template_id: i64) -> StorageResu
     if template_id <= 0 {
         return Err("Mandatory template id is required".to_owned());
     }
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    ensure_mandatory_template_exists_in_tx(&tx, template_id)?;
-    let deleted = tx
-        .execute(
-            "DELETE FROM mandatory_expenses WHERE id = ?1",
-            [template_id],
-        )
-        .map_err(sqlite_err)?;
-    if deleted != 1 {
-        return Err(format!(
-            "Failed to delete mandatory template: {template_id}"
-        ));
-    }
-    normalize_mandatory_template_ids_in_tx(&tx)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        ensure_mandatory_template_exists_in_tx(tx, template_id)?;
+        let deleted = tx
+            .execute(
+                "DELETE FROM mandatory_expenses WHERE id = ?1",
+                [template_id],
+            )
+            .map_err(sqlite_err)?;
+        if deleted != 1 {
+            return Err(format!(
+                "Failed to delete mandatory template: {template_id}"
+            ));
+        }
+        tx.renumber_on_commit(IdSequence::MandatoryTemplates);
+        Ok(())
+    })?;
     Ok(true)
 }
 
 pub fn mandatory_template_delete_all(db_path: &str) -> StorageResult<i64> {
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let deleted = tx
-        .execute("DELETE FROM mandatory_expenses", [])
-        .map_err(sqlite_err)?;
-    reset_sqlite_sequence_to_max_id_in_tx(&tx, "mandatory_expenses")?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    let deleted = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        let deleted = tx
+            .execute("DELETE FROM mandatory_expenses", [])
+            .map_err(sqlite_err)?;
+        reset_sqlite_sequence_to_max_id_in_tx(tx, "mandatory_expenses")?;
+        Ok(deleted)
+    })?.value;
     Ok(i64::try_from(deleted).unwrap_or(i64::MAX))
 }
 
@@ -4134,27 +4094,24 @@ pub fn mandatory_add_to_records(
     db_path: &str,
     payload: &MandatoryAddToRecordsPayload,
 ) -> StorageResult<RecordRow> {
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
+    let committed = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
 
-    if payload.template_id <= 0 {
-        return Err("Mandatory template id is required".to_owned());
-    }
-    let template = mandatory_template_in_tx(&tx, payload.template_id)?;
-    insert_mandatory_record_from_template_in_tx(
-        &tx,
-        &template,
-        payload.date.trim(),
-        payload.wallet_id,
-        true,
-    )?;
-    let record_id = tx.last_insert_rowid();
-    let record_id_map = normalize_record_ids_in_tx(&tx)?;
-    let normalized_record_id = record_id_map.get(&record_id).copied().unwrap_or(record_id);
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        if payload.template_id <= 0 {
+            return Err("Mandatory template id is required".to_owned());
+        }
+        let template = mandatory_template_in_tx(tx, payload.template_id)?;
+        insert_mandatory_record_from_template_in_tx(
+            tx,
+            &template,
+            payload.date.trim(),
+            payload.wallet_id,
+            true,
+        )?;
+        let record_id = tx.last_insert_rowid();
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(record_id)
+    })?;
+    let normalized_record_id = committed.ids.resolve(IdSequence::Records, committed.value);
     record_get_row(db_path, normalized_record_id)?
         .ok_or_else(|| format!("Record not found: {normalized_record_id}"))
 }
@@ -4165,69 +4122,66 @@ pub fn mandatory_apply_auto_payments(
 ) -> StorageResult<MandatoryAutoPayResult> {
     validate_ymd_syntax(today)
         .map_err(|error| format!("auto-pay service date is invalid ({today}): {error}"))?;
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let today_parts = parse_ymd_parts(today)?;
-    let templates = mandatory_templates_in_tx(&tx)?;
-    let mut inserted_record_ids = Vec::new();
+    let committed = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        let today_parts = parse_ymd_parts(today)?;
+        let templates = mandatory_templates_in_tx(tx)?;
+        let mut inserted_record_ids = Vec::new();
 
-    for template in templates {
-        if !template.auto_pay {
-            continue;
-        }
-        let anchor_raw = template.date.trim();
-        if anchor_raw.is_empty() {
-            continue;
-        }
-        let anchor = parse_ymd_parts(anchor_raw).map_err(|error| {
-            format!(
-                "auto-pay template {} has invalid anchor date ({}): {}",
-                template.id, anchor_raw, error
+        for template in templates {
+            if !template.auto_pay {
+                continue;
+            }
+            let anchor_raw = template.date.trim();
+            if anchor_raw.is_empty() {
+                continue;
+            }
+            let anchor = parse_ymd_parts(anchor_raw).map_err(|error| {
+                format!(
+                    "auto-pay template {} has invalid anchor date ({}): {}",
+                    template.id, anchor_raw, error
+                )
+            })?;
+            if today_parts < anchor {
+                continue;
+            }
+            let Some(target_date) =
+                mandatory_auto_pay_target_date(&template.period, anchor, today_parts)
+            else {
+                continue;
+            };
+            if target_date < anchor {
+                continue;
+            }
+            if target_date > today_parts {
+                continue;
+            }
+            let target_date_text = ymd_text(target_date);
+            if mandatory_generated_record_exists_in_tx(tx, &template, &target_date_text)? {
+                continue;
+            }
+            insert_mandatory_record_from_template_in_tx(
+                tx,
+                &template,
+                &target_date_text,
+                template.wallet_id,
+                false,
             )
-        })?;
-        if today_parts < anchor {
-            continue;
+            .map_err(|error| {
+                format!(
+                    "auto-pay failed for template {} anchor={} target={} today={}: {}",
+                    template.id, anchor_raw, target_date_text, today, error
+                )
+            })?;
+            inserted_record_ids.push(tx.last_insert_rowid());
         }
-        let Some(target_date) =
-            mandatory_auto_pay_target_date(&template.period, anchor, today_parts)
-        else {
-            continue;
-        };
-        if target_date < anchor {
-            continue;
-        }
-        if target_date > today_parts {
-            continue;
-        }
-        let target_date_text = ymd_text(target_date);
-        if mandatory_generated_record_exists_in_tx(&tx, &template, &target_date_text)? {
-            continue;
-        }
-        insert_mandatory_record_from_template_in_tx(
-            &tx,
-            &template,
-            &target_date_text,
-            template.wallet_id,
-            false,
-        )
-        .map_err(|error| {
-            format!(
-                "auto-pay failed for template {} anchor={} target={} today={}: {}",
-                template.id, anchor_raw, target_date_text, today, error
-            )
-        })?;
-        inserted_record_ids.push(tx.last_insert_rowid());
-    }
-
-    let record_id_map = normalize_record_ids_in_tx(&tx)?;
-    let normalized_ids: Vec<i64> = inserted_record_ids
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(inserted_record_ids)
+    })?;
+    let normalized_ids: Vec<i64> = committed
+        .value
         .into_iter()
-        .map(|id| record_id_map.get(&id).copied().unwrap_or(id))
+        .map(|id| committed.ids.resolve(IdSequence::Records, id))
         .collect();
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
 
     let mut created_records = Vec::new();
     for record_id in normalized_ids {
@@ -4428,109 +4382,106 @@ pub fn create_standalone_record_with_tag_colors(
     payload: &StandaloneRecordCreatePayload,
     tag_colors: &[TagColorAssignment],
 ) -> StorageResult<RecordRow> {
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    normalize_tag_colors_in_tx(&tx)?;
+    let committed = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        normalize_tag_colors_in_tx(tx)?;
 
-    let record_type = payload.record_type.trim().to_lowercase();
-    if record_type != "income" && record_type != "expense" {
-        return Err("Unsupported record type for Kotlin Operations MVP".to_owned());
-    }
-    if payload.date.trim().is_empty() {
-        return Err("Record date is required".to_owned());
-    }
-    validate_ymd_date(payload.date.trim())?;
-    if payload.wallet_id <= 0 {
-        return Err("wallet_id must be positive".to_owned());
-    }
-    let category = payload.category.trim();
-    if category.is_empty() {
-        return Err("Category is required".to_owned());
-    }
-    let currency = payload.currency.trim().to_uppercase();
-    validate_currency_code(&currency)?;
-    let base_currency = base_currency_code_in_tx(&tx)?;
+        let record_type = payload.record_type.trim().to_lowercase();
+        if record_type != "income" && record_type != "expense" {
+            return Err("Unsupported record type for Kotlin Operations MVP".to_owned());
+        }
+        if payload.date.trim().is_empty() {
+            return Err("Record date is required".to_owned());
+        }
+        validate_ymd_date(payload.date.trim())?;
+        if payload.wallet_id <= 0 {
+            return Err("wallet_id must be positive".to_owned());
+        }
+        let category = payload.category.trim();
+        if category.is_empty() {
+            return Err("Category is required".to_owned());
+        }
+        let currency = payload.currency.trim().to_uppercase();
+        validate_currency_code(&currency)?;
+        let base_currency = base_currency_code_in_tx(tx)?;
 
-    ensure_record_wallet_usable_in_tx(&tx, payload.wallet_id, None)?;
-    reject_transfer_marker_note(&payload.note)?;
+        ensure_record_wallet_usable_in_tx(tx, payload.wallet_id, None)?;
+        reject_transfer_marker_note(&payload.note)?;
 
-    let amount_original_minor = to_minor_units(&payload.amount_original)?;
-    if amount_original_minor <= 0 {
-        return Err("Record amount must be positive".to_owned());
-    }
-    let requested_amount_original = quantize_money_text(&payload.amount_original)?
-        .parse::<f64>()
-        .map_err(|_| "invalid amount_original".to_owned())?;
-    let supplied_rate_text = quantize_rate_text(&payload.rate_at_operation)?;
-    let supplied_rate = supplied_rate_text
-        .parse::<f64>()
-        .map_err(|_| "invalid rate_at_operation".to_owned())?;
-    let rate_at_operation_text = if currency != base_currency && supplied_rate == 1.0 {
-        resolve_currency_rate_in_tx(&tx, &base_currency, &currency, payload.date.trim())?
-    } else {
-        supplied_rate_text
-    };
-    let rate_at_operation = rate_at_operation_text
-        .parse::<f64>()
-        .map_err(|_| "invalid rate_at_operation".to_owned())?;
-    if rate_at_operation <= 0.0 {
-        return Err("rate_at_operation must be positive".to_owned());
-    }
-    let amount_base_minor =
-        ((requested_amount_original * rate_at_operation) * 100.0).round() as i64;
-    if amount_base_minor <= 0 {
-        return Err("Base amount must be positive".to_owned());
-    }
-    let amount_base = amount_base_minor as f64 / 100.0;
-    let amount_original = requested_amount_original;
+        let amount_original_minor = to_minor_units(&payload.amount_original)?;
+        if amount_original_minor <= 0 {
+            return Err("Record amount must be positive".to_owned());
+        }
+        let requested_amount_original = quantize_money_text(&payload.amount_original)?
+            .parse::<f64>()
+            .map_err(|_| "invalid amount_original".to_owned())?;
+        let supplied_rate_text = quantize_rate_text(&payload.rate_at_operation)?;
+        let supplied_rate = supplied_rate_text
+            .parse::<f64>()
+            .map_err(|_| "invalid rate_at_operation".to_owned())?;
+        let rate_at_operation_text = if currency != base_currency && supplied_rate == 1.0 {
+            resolve_currency_rate_in_tx(tx, &base_currency, &currency, payload.date.trim())?
+        } else {
+            supplied_rate_text
+        };
+        let rate_at_operation = rate_at_operation_text
+            .parse::<f64>()
+            .map_err(|_| "invalid rate_at_operation".to_owned())?;
+        if rate_at_operation <= 0.0 {
+            return Err("rate_at_operation must be positive".to_owned());
+        }
+        let amount_base_minor =
+            ((requested_amount_original * rate_at_operation) * 100.0).round() as i64;
+        if amount_base_minor <= 0 {
+            return Err("Base amount must be positive".to_owned());
+        }
+        let amount_base = amount_base_minor as f64 / 100.0;
+        let amount_original = requested_amount_original;
 
-    let cursor = tx
-        .execute(
-            "INSERT INTO records (
-                type,
-                date,
-                wallet_id,
-                transfer_id,
-                related_debt_id,
-                amount_original,
-                amount_original_minor,
-                currency,
-                rate_at_operation,
-                rate_at_operation_text,
-                amount_base,
-                amount_base_minor,
-                category,
-                note,
-                period
+        let cursor = tx
+            .execute(
+                "INSERT INTO records (
+                    type,
+                    date,
+                    wallet_id,
+                    transfer_id,
+                    related_debt_id,
+                    amount_original,
+                    amount_original_minor,
+                    currency,
+                    rate_at_operation,
+                    rate_at_operation_text,
+                    amount_base,
+                    amount_base_minor,
+                    category,
+                    note,
+                    period
+                )
+                VALUES (?1, ?2, ?3, NULL, NULL, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL)",
+                (
+                    record_type.as_str(),
+                    payload.date.trim(),
+                    payload.wallet_id,
+                    amount_original,
+                    amount_original_minor,
+                    currency.as_str(),
+                    rate_at_operation,
+                    rate_at_operation_text.as_str(),
+                    amount_base,
+                    amount_base_minor,
+                    category,
+                    payload.note.as_str(),
+                ),
             )
-            VALUES (?1, ?2, ?3, NULL, NULL, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL)",
-            (
-                record_type.as_str(),
-                payload.date.trim(),
-                payload.wallet_id,
-                amount_original,
-                amount_original_minor,
-                currency.as_str(),
-                rate_at_operation,
-                rate_at_operation_text.as_str(),
-                amount_base,
-                amount_base_minor,
-                category,
-                payload.note.as_str(),
-            ),
-        )
-        .map_err(sqlite_err)?;
-    if cursor != 1 {
-        return Err("Failed to insert record".to_owned());
-    }
-    let record_id = tx.last_insert_rowid();
-    replace_record_tags_in_tx(&tx, record_id, &payload.tags, tag_colors)?;
-    let record_id_map = normalize_record_ids_in_tx(&tx)?;
-    let normalized_record_id = record_id_map.get(&record_id).copied().unwrap_or(record_id);
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+            .map_err(sqlite_err)?;
+        if cursor != 1 {
+            return Err("Failed to insert record".to_owned());
+        }
+        let record_id = tx.last_insert_rowid();
+        replace_record_tags_in_tx(tx, record_id, &payload.tags, tag_colors)?;
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(record_id)
+    })?;
+    let normalized_record_id = committed.ids.resolve(IdSequence::Records, committed.value);
     record_get_row(db_path, normalized_record_id)?
         .ok_or_else(|| format!("Record not found: {normalized_record_id}"))
 }
@@ -4549,132 +4500,124 @@ pub fn update_standalone_record_with_tag_colors(
     payload: &StandaloneRecordUpdatePayload,
     tag_colors: &[TagColorAssignment],
 ) -> StorageResult<RecordRow> {
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    normalize_tag_colors_in_tx(&tx)?;
-    ensure_standalone_record_exists_in_tx(&tx, record_id)?;
-    let commission_marker = transfer_commission_marker_in_tx(&tx, record_id)?;
-    let is_commission_marker = commission_marker.is_some();
-    if let Some(marker) = commission_marker {
-        validate_transfer_commission_update(&marker, payload)?;
-    }
+    let committed = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        normalize_tag_colors_in_tx(tx)?;
+        ensure_standalone_record_exists_in_tx(tx, record_id)?;
+        let commission_marker = transfer_commission_marker_in_tx(tx, record_id)?;
+        let is_commission_marker = commission_marker.is_some();
+        if let Some(marker) = commission_marker {
+            validate_transfer_commission_update(&marker, payload)?;
+        }
 
-    let record_type = payload.record_type.trim().to_lowercase();
-    if record_type != "income" && record_type != "expense" {
-        return Err("Unsupported record type for Kotlin Operations".to_owned());
-    }
-    if payload.date.trim().is_empty() {
-        return Err("Record date is required".to_owned());
-    }
-    validate_ymd_date(payload.date.trim())?;
-    if payload.wallet_id <= 0 {
-        return Err("wallet_id must be positive".to_owned());
-    }
-    let category = payload.category.trim();
-    if category.is_empty() {
-        return Err("Category is required".to_owned());
-    }
-    let currency = payload.currency.trim().to_uppercase();
-    validate_currency_code(&currency)?;
-    let base_currency = base_currency_code_in_tx(&tx)?;
-    ensure_record_wallet_usable_in_tx(&tx, payload.wallet_id, Some(record_id))?;
-    if !is_commission_marker {
-        reject_transfer_marker_note(&payload.note)?;
-    }
+        let record_type = payload.record_type.trim().to_lowercase();
+        if record_type != "income" && record_type != "expense" {
+            return Err("Unsupported record type for Kotlin Operations".to_owned());
+        }
+        if payload.date.trim().is_empty() {
+            return Err("Record date is required".to_owned());
+        }
+        validate_ymd_date(payload.date.trim())?;
+        if payload.wallet_id <= 0 {
+            return Err("wallet_id must be positive".to_owned());
+        }
+        let category = payload.category.trim();
+        if category.is_empty() {
+            return Err("Category is required".to_owned());
+        }
+        let currency = payload.currency.trim().to_uppercase();
+        validate_currency_code(&currency)?;
+        let base_currency = base_currency_code_in_tx(tx)?;
+        ensure_record_wallet_usable_in_tx(tx, payload.wallet_id, Some(record_id))?;
+        if !is_commission_marker {
+            reject_transfer_marker_note(&payload.note)?;
+        }
 
-    let amount_original_minor = to_minor_units(&payload.amount_original)?;
-    if amount_original_minor <= 0 {
-        return Err("Record amount must be positive".to_owned());
-    }
-    let requested_amount_original = quantize_money_text(&payload.amount_original)?
-        .parse::<f64>()
-        .map_err(|_| "invalid amount_original".to_owned())?;
-    let supplied_rate_text = quantize_rate_text(&payload.rate_at_operation)?;
-    let supplied_rate = supplied_rate_text
-        .parse::<f64>()
-        .map_err(|_| "invalid rate_at_operation".to_owned())?;
-    let rate_at_operation_text = if currency != base_currency && supplied_rate == 1.0 {
-        resolve_currency_rate_in_tx(&tx, &base_currency, &currency, payload.date.trim())?
-    } else {
-        supplied_rate_text
-    };
-    let rate_at_operation = rate_at_operation_text
-        .parse::<f64>()
-        .map_err(|_| "invalid rate_at_operation".to_owned())?;
-    if rate_at_operation <= 0.0 {
-        return Err("rate_at_operation must be positive".to_owned());
-    }
-    let amount_base_minor =
-        ((requested_amount_original * rate_at_operation) * 100.0).round() as i64;
-    if amount_base_minor <= 0 {
-        return Err("Base amount must be positive".to_owned());
-    }
-    let amount_base = amount_base_minor as f64 / 100.0;
-    let amount_original = requested_amount_original;
+        let amount_original_minor = to_minor_units(&payload.amount_original)?;
+        if amount_original_minor <= 0 {
+            return Err("Record amount must be positive".to_owned());
+        }
+        let requested_amount_original = quantize_money_text(&payload.amount_original)?
+            .parse::<f64>()
+            .map_err(|_| "invalid amount_original".to_owned())?;
+        let supplied_rate_text = quantize_rate_text(&payload.rate_at_operation)?;
+        let supplied_rate = supplied_rate_text
+            .parse::<f64>()
+            .map_err(|_| "invalid rate_at_operation".to_owned())?;
+        let rate_at_operation_text = if currency != base_currency && supplied_rate == 1.0 {
+            resolve_currency_rate_in_tx(tx, &base_currency, &currency, payload.date.trim())?
+        } else {
+            supplied_rate_text
+        };
+        let rate_at_operation = rate_at_operation_text
+            .parse::<f64>()
+            .map_err(|_| "invalid rate_at_operation".to_owned())?;
+        if rate_at_operation <= 0.0 {
+            return Err("rate_at_operation must be positive".to_owned());
+        }
+        let amount_base_minor =
+            ((requested_amount_original * rate_at_operation) * 100.0).round() as i64;
+        if amount_base_minor <= 0 {
+            return Err("Base amount must be positive".to_owned());
+        }
+        let amount_base = amount_base_minor as f64 / 100.0;
+        let amount_original = requested_amount_original;
 
-    let updated = tx
-        .execute(
-            "UPDATE records
-             SET type = ?1,
-                 date = ?2,
-                 wallet_id = ?3,
-                 amount_original = ?4,
-                 amount_original_minor = ?5,
-                 currency = ?6,
-                 rate_at_operation = ?7,
-                 rate_at_operation_text = ?8,
-                 amount_base = ?9,
-                 amount_base_minor = ?10,
-                 category = ?11,
-                 note = ?12
-             WHERE id = ?13
-               AND transfer_id IS NULL
-               AND related_debt_id IS NULL",
-            (
-                record_type.as_str(),
-                payload.date.trim(),
-                payload.wallet_id,
-                amount_original,
-                amount_original_minor,
-                currency.as_str(),
-                rate_at_operation,
-                rate_at_operation_text.as_str(),
-                amount_base,
-                amount_base_minor,
-                category,
-                payload.note.as_str(),
-                record_id,
-            ),
-        )
-        .map_err(sqlite_err)?;
-    if updated != 1 {
-        return Err(format!("Record not found: {record_id}"));
-    }
-    replace_record_tags_in_tx(&tx, record_id, &payload.tags, tag_colors)?;
-    // A date change moves the record in the (date, id) order, so ids are renumbered
-    // the same way as after a create.
-    let record_id_map = normalize_record_ids_in_tx(&tx)?;
-    let normalized_record_id = record_id_map.get(&record_id).copied().unwrap_or(record_id);
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        let updated = tx
+            .execute(
+                "UPDATE records
+                 SET type = ?1,
+                     date = ?2,
+                     wallet_id = ?3,
+                     amount_original = ?4,
+                     amount_original_minor = ?5,
+                     currency = ?6,
+                     rate_at_operation = ?7,
+                     rate_at_operation_text = ?8,
+                     amount_base = ?9,
+                     amount_base_minor = ?10,
+                     category = ?11,
+                     note = ?12
+                 WHERE id = ?13
+                   AND transfer_id IS NULL
+                   AND related_debt_id IS NULL",
+                (
+                    record_type.as_str(),
+                    payload.date.trim(),
+                    payload.wallet_id,
+                    amount_original,
+                    amount_original_minor,
+                    currency.as_str(),
+                    rate_at_operation,
+                    rate_at_operation_text.as_str(),
+                    amount_base,
+                    amount_base_minor,
+                    category,
+                    payload.note.as_str(),
+                    record_id,
+                ),
+            )
+            .map_err(sqlite_err)?;
+        if updated != 1 {
+            return Err(format!("Record not found: {record_id}"));
+        }
+        replace_record_tags_in_tx(tx, record_id, &payload.tags, tag_colors)?;
+        // A date change moves the record in the (date, id) order, so ids are renumbered
+        // the same way as after a create.
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(record_id)
+    })?;
+    let normalized_record_id = committed.ids.resolve(IdSequence::Records, committed.value);
     record_get_row(db_path, normalized_record_id)?
         .ok_or_else(|| format!("Record not found: {normalized_record_id}"))
 }
 
 pub fn delete_standalone_record(db_path: &str, record_id: i64) -> StorageResult<bool> {
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let deleted = delete_operation_record_in_tx(&tx, record_id)?;
-    refresh_tag_metrics_in_tx(&tx)?;
-    prune_orphan_tags_in_tx(&tx)?;
-    tx.commit().map_err(sqlite_err)?;
-    if deleted > 0 {
-        storage_clear_read_connection_cache();
-    }
+    let deleted = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        let deleted = delete_operation_record_in_tx(tx, record_id)?;
+        refresh_tag_metrics_in_tx(tx)?;
+        prune_orphan_tags_in_tx(tx)?;
+        Ok(deleted)
+    })?.value;
     Ok(deleted > 0)
 }
 
@@ -4931,107 +4874,104 @@ pub fn create_currency_transfer(
     db_path: &str,
     payload: &CurrencyTransferCreatePayload,
 ) -> StorageResult<CurrencyTransferRow> {
-    let mut conn = open_sqlite_connection(db_path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(sqlite_err)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    ensure_transfer_currency_columns(&tx)?;
-    if payload.from_wallet_id <= 0
-        || payload.to_wallet_id <= 0
-        || payload.from_wallet_id == payload.to_wallet_id
-    {
-        return Err("Transfer wallets must be different".to_owned());
-    }
-    validate_ymd_date(payload.date.trim())?;
-    let from_wallet = active_wallet_in_tx(&tx, payload.from_wallet_id, "source")?;
-    let to_wallet = active_wallet_in_tx(&tx, payload.to_wallet_id, "target")?;
-    let resolved = resolve_currency_transfer_in_tx(&tx, payload, &from_wallet, &to_wallet)?;
-    let source_currency = resolved.source_currency.clone();
-    let target_currency = resolved.target_currency.clone();
-    let source_rate_text = resolved.source_rate.clone();
-    let target_rate_text = resolved.target_rate.clone();
-    let conversion_rate_text = resolved.conversion_rate.clone();
-    let base_currency = base_currency_code_in_tx(&tx)?;
-    let source_minor = resolved.source_amount_minor;
-    let target_minor = resolved.target_amount_minor;
-    let conversion_rate = conversion_rate_text
-        .parse::<f64>()
-        .map_err(|_| "Invalid conversion rate".to_owned())?;
-    if source_minor <= 0 || target_minor <= 0 {
-        return Err("Calculated transfer amounts must be positive".to_owned());
-    }
-    let source_base_minor =
-        convert_minor_units_by_rate_ratio(source_minor, &source_rate_text, "1")?;
-    let target_base_minor =
-        convert_minor_units_by_rate_ratio(target_minor, &target_rate_text, "1")?;
-    let validation = validate_currency_transfer_in_tx(&tx, payload, &resolved, &from_wallet)?;
-    let commission_minor = validation.commission_minor;
-    let commission_currency = validation.commission_currency;
-    let commission_base_minor = validation.commission_base_minor;
-    let source_value = source_minor as f64 / 100.0;
-    let target_value = target_minor as f64 / 100.0;
-    tx.execute(
-        "INSERT INTO transfers (from_wallet_id, to_wallet_id, date, amount_original, amount_original_minor, currency, rate_at_operation, rate_at_operation_text, amount_base, amount_base_minor, source_amount_original, source_amount_original_minor, source_currency, target_amount_original, target_amount_original_minor, target_currency, conversion_rate, conversion_rate_text, note)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?4, ?5, ?6, ?11, ?12, ?13, ?14, ?15, ?16)",
-        rusqlite::params![payload.from_wallet_id, payload.to_wallet_id, payload.date.trim(), source_value, source_minor, source_currency, rate_text_value(&source_rate_text)?, source_rate_text, source_base_minor as f64 / 100.0, source_base_minor, target_value, target_minor, target_currency, conversion_rate, conversion_rate_text, payload.note.trim()],
-    ).map_err(sqlite_err)?;
-    let transfer_id = tx.last_insert_rowid();
-    insert_transfer_record_in_tx(
-        &tx,
-        "expense",
-        payload.date.trim(),
-        payload.from_wallet_id,
-        Some(transfer_id),
-        source_value,
-        source_minor,
-        &source_currency,
-        rate_text_value(&source_rate_text)?,
-        &source_rate_text,
-        source_base_minor,
-        "Transfer",
-        payload.note.trim(),
-    )?;
-    insert_transfer_record_in_tx(
-        &tx,
-        "income",
-        payload.date.trim(),
-        payload.to_wallet_id,
-        Some(transfer_id),
-        target_value,
-        target_minor,
-        &target_currency,
-        rate_text_value(&target_rate_text)?,
-        &target_rate_text,
-        target_base_minor,
-        "Transfer",
-        payload.note.trim(),
-    )?;
-    if commission_minor > 0 {
-        let commission_rate = resolve_currency_rate_in_tx(
-            &tx,
-            &base_currency,
-            &commission_currency,
-            payload.date.trim(),
-        )?;
+    let transfer_id = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        ensure_transfer_currency_columns(tx)?;
+        if payload.from_wallet_id <= 0
+            || payload.to_wallet_id <= 0
+            || payload.from_wallet_id == payload.to_wallet_id
+        {
+            return Err("Transfer wallets must be different".to_owned());
+        }
+        validate_ymd_date(payload.date.trim())?;
+        let from_wallet = active_wallet_in_tx(tx, payload.from_wallet_id, "source")?;
+        let to_wallet = active_wallet_in_tx(tx, payload.to_wallet_id, "target")?;
+        let resolved = resolve_currency_transfer_in_tx(tx, payload, &from_wallet, &to_wallet)?;
+        let source_currency = resolved.source_currency.clone();
+        let target_currency = resolved.target_currency.clone();
+        let source_rate_text = resolved.source_rate.clone();
+        let target_rate_text = resolved.target_rate.clone();
+        let conversion_rate_text = resolved.conversion_rate.clone();
+        let base_currency = base_currency_code_in_tx(tx)?;
+        let source_minor = resolved.source_amount_minor;
+        let target_minor = resolved.target_amount_minor;
+        let conversion_rate = conversion_rate_text
+            .parse::<f64>()
+            .map_err(|_| "Invalid conversion rate".to_owned())?;
+        if source_minor <= 0 || target_minor <= 0 {
+            return Err("Calculated transfer amounts must be positive".to_owned());
+        }
+        let source_base_minor =
+            convert_minor_units_by_rate_ratio(source_minor, &source_rate_text, "1")?;
+        let target_base_minor =
+            convert_minor_units_by_rate_ratio(target_minor, &target_rate_text, "1")?;
+        let validation = validate_currency_transfer_in_tx(tx, payload, &resolved, &from_wallet)?;
+        let commission_minor = validation.commission_minor;
+        let commission_currency = validation.commission_currency;
+        let commission_base_minor = validation.commission_base_minor;
+        let source_value = source_minor as f64 / 100.0;
+        let target_value = target_minor as f64 / 100.0;
+        tx.execute(
+            "INSERT INTO transfers (from_wallet_id, to_wallet_id, date, amount_original, amount_original_minor, currency, rate_at_operation, rate_at_operation_text, amount_base, amount_base_minor, source_amount_original, source_amount_original_minor, source_currency, target_amount_original, target_amount_original_minor, target_currency, conversion_rate, conversion_rate_text, note)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?4, ?5, ?6, ?11, ?12, ?13, ?14, ?15, ?16)",
+            rusqlite::params![payload.from_wallet_id, payload.to_wallet_id, payload.date.trim(), source_value, source_minor, source_currency, rate_text_value(&source_rate_text)?, source_rate_text, source_base_minor as f64 / 100.0, source_base_minor, target_value, target_minor, target_currency, conversion_rate, conversion_rate_text, payload.note.trim()],
+        ).map_err(sqlite_err)?;
+        let transfer_id = tx.last_insert_rowid();
         insert_transfer_record_in_tx(
-            &tx,
+            tx,
             "expense",
             payload.date.trim(),
             payload.from_wallet_id,
-            None,
-            commission_minor as f64 / 100.0,
-            commission_minor,
-            &commission_currency,
-            rate_text_value(&commission_rate)?,
-            &commission_rate,
-            commission_base_minor,
-            "Commission",
-            &format!("[transfer:{transfer_id}]"),
+            Some(transfer_id),
+            source_value,
+            source_minor,
+            &source_currency,
+            rate_text_value(&source_rate_text)?,
+            &source_rate_text,
+            source_base_minor,
+            "Transfer",
+            payload.note.trim(),
         )?;
-    }
-    normalize_record_ids_in_tx(&tx)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        insert_transfer_record_in_tx(
+            tx,
+            "income",
+            payload.date.trim(),
+            payload.to_wallet_id,
+            Some(transfer_id),
+            target_value,
+            target_minor,
+            &target_currency,
+            rate_text_value(&target_rate_text)?,
+            &target_rate_text,
+            target_base_minor,
+            "Transfer",
+            payload.note.trim(),
+        )?;
+        if commission_minor > 0 {
+            let commission_rate = resolve_currency_rate_in_tx(
+                tx,
+                &base_currency,
+                &commission_currency,
+                payload.date.trim(),
+            )?;
+            insert_transfer_record_in_tx(
+                tx,
+                "expense",
+                payload.date.trim(),
+                payload.from_wallet_id,
+                None,
+                commission_minor as f64 / 100.0,
+                commission_minor,
+                &commission_currency,
+                rate_text_value(&commission_rate)?,
+                &commission_rate,
+                commission_base_minor,
+                "Commission",
+                &format!("[transfer:{transfer_id}]"),
+            )?;
+        }
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(transfer_id)
+    })?.value;
     let conn = open_sqlite_connection(db_path)?;
     conn.query_row("SELECT id, from_wallet_id, to_wallet_id, date, source_amount_original, source_currency, target_amount_original, target_currency, conversion_rate_text, note FROM transfers WHERE id = ?1", [transfer_id], |row| Ok(CurrencyTransferRow { id: row.get(0)?, from_wallet_id: row.get(1)?, to_wallet_id: row.get(2)?, date: row.get(3)?, source_amount: row.get(4)?, source_currency: row.get(5)?, target_amount: row.get(6)?, target_currency: row.get(7)?, conversion_rate: row.get(8)?, note: row.get(9)? })).map_err(sqlite_err)
 }
@@ -5277,15 +5217,16 @@ pub fn upsert_currency_rate(
         payload.source.trim()
     };
     validate_provider_name(source)?;
-    let conn = open_sqlite_connection(db_path)?;
-    conn.execute(
-        "INSERT INTO currency_rates (base_currency, currency, rate, rate_text, effective_date, source)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(base_currency, currency, effective_date) DO UPDATE SET
-            rate = excluded.rate, rate_text = excluded.rate_text, source = excluded.source",
-        rusqlite::params![base, currency, rate, rate_text, payload.effective_date.trim(), source],
-    ).map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    write_unit::write(db_path, |tx| {
+        tx.execute(
+            "INSERT INTO currency_rates (base_currency, currency, rate, rate_text, effective_date, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(base_currency, currency, effective_date) DO UPDATE SET
+                rate = excluded.rate, rate_text = excluded.rate_text, source = excluded.source",
+            rusqlite::params![base, currency, rate, rate_text, payload.effective_date.trim(), source],
+        ).map_err(sqlite_err)?;
+        Ok(())
+    })?;
     currency_rate_rows(db_path)?
         .into_iter()
         .find(|row| {
@@ -5300,46 +5241,45 @@ pub fn delete_currency_rate(db_path: &str, rate_id: i64) -> StorageResult<bool> 
     if rate_id <= 0 {
         return Err("Currency rate id is required".to_owned());
     }
-    let conn = open_sqlite_connection(db_path)?;
-    let deleted = conn
-        .execute("DELETE FROM currency_rates WHERE id = ?1", [rate_id])
-        .map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    let deleted = write_unit::write(db_path, |tx| {
+        tx.execute("DELETE FROM currency_rates WHERE id = ?1", [rate_id])
+            .map_err(sqlite_err)
+    })?
+    .value;
     Ok(deleted == 1)
 }
 
 pub fn set_base_currency(db_path: &str, currency: &str) -> StorageResult<String> {
     let normalized = currency.trim().to_uppercase();
     validate_currency_code(&normalized)?;
-    let mut conn = open_sqlite_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let data_count: i64 = tx
-        .query_row(
-            "SELECT
-            (SELECT COUNT(*) FROM wallets WHERE system = 0) +
-            (SELECT COUNT(*) FROM records) + (SELECT COUNT(*) FROM transfers) +
-            (SELECT COUNT(*) FROM mandatory_expenses) + (SELECT COUNT(*) FROM debts) +
-            (SELECT COUNT(*) FROM debt_payments) + (SELECT COUNT(*) FROM assets) +
-            (SELECT COUNT(*) FROM goals) + (SELECT COUNT(*) FROM budgets) +
-            (SELECT COUNT(*) FROM distribution_items) +
-            (SELECT COUNT(*) FROM currency_rates)",
-            [],
-            |row| row.get(0),
+    write_unit::write(db_path, |tx| {
+        let data_count: i64 = tx
+            .query_row(
+                "SELECT
+                (SELECT COUNT(*) FROM wallets WHERE system = 0) +
+                (SELECT COUNT(*) FROM records) + (SELECT COUNT(*) FROM transfers) +
+                (SELECT COUNT(*) FROM mandatory_expenses) + (SELECT COUNT(*) FROM debts) +
+                (SELECT COUNT(*) FROM debt_payments) + (SELECT COUNT(*) FROM assets) +
+                (SELECT COUNT(*) FROM goals) + (SELECT COUNT(*) FROM budgets) +
+                (SELECT COUNT(*) FROM distribution_items) +
+                (SELECT COUNT(*) FROM currency_rates)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(sqlite_err)?;
+        if data_count > 0 {
+            return Err("Base currency can only be changed before user data exists".to_owned());
+        }
+        tx.execute("INSERT INTO schema_meta (key, value) VALUES ('base_currency', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [normalized.as_str()]).map_err(sqlite_err)?;
+        // The system wallet has no history yet (checked above), so it simply
+        // follows the new base currency instead of needing a rate for the old one.
+        tx.execute(
+            "UPDATE wallets SET currency = ?1 WHERE system = 1",
+            [normalized.as_str()],
         )
         .map_err(sqlite_err)?;
-    if data_count > 0 {
-        return Err("Base currency can only be changed before user data exists".to_owned());
-    }
-    tx.execute("INSERT INTO schema_meta (key, value) VALUES ('base_currency', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [normalized.as_str()]).map_err(sqlite_err)?;
-    // The system wallet has no history yet (checked above), so it simply
-    // follows the new base currency instead of needing a rate for the old one.
-    tx.execute(
-        "UPDATE wallets SET currency = ?1 WHERE system = 1",
-        [normalized.as_str()],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        Ok(())
+    })?;
     Ok(normalized)
 }
 
@@ -5399,11 +5339,10 @@ pub fn tag_color_palette() -> Vec<String> {
 }
 
 pub fn normalize_tag_colors(db_path: &str) -> StorageResult<()> {
-    let mut conn = open_sqlite_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    normalize_tag_colors_in_tx(&tx)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    write_unit::write(db_path, |tx| {
+        normalize_tag_colors_in_tx(tx)?;
+        Ok(())
+    })?;
     Ok(())
 }
 
