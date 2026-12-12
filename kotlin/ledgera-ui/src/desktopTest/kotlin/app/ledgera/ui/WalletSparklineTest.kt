@@ -56,4 +56,15 @@ class WalletSparklineTest {
         balances = listOf(0.0, 1.0),
         change = change,
     )
+
+    @Test
+    fun trendFollowsTheSignOfTheChange() {
+        fun series(change: String) = WalletBalanceSeries(1, "KZT", "2026-11-13", "2026-12-12", listOf(1.0, 2.0), change)
+
+        assertEquals(SparklineTrend.Up, series("92000.00").trend())
+        assertEquals(SparklineTrend.Down, series("-49000.00").trend())
+        assertEquals(SparklineTrend.Flat, series("0.00").trend())
+        assertEquals(SparklineTrend.Flat, series("-0.00").trend())
+        assertEquals(SparklineTrend.Flat, series("").trend())
+    }
 }

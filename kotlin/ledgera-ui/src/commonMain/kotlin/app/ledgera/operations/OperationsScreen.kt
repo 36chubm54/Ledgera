@@ -443,7 +443,6 @@ private fun WalletBalancesCard(
                         }
                         WalletSparkline(
                             series = walletSeries[wallet.id],
-                            color = wallet.color,
                             modifier = Modifier.padding(horizontal = LedgeraSpacing.sm),
                         )
                         Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}", style = MaterialTheme.typography.titleSmall)

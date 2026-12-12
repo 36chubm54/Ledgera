@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.regionNumber
 import app.ledgera.model.WalletBalanceSeries
+import app.ledgera.theme.Ledgera
 
 private val SparklineWidth = 72.dp
 private val SparklineHeight = 28.dp
@@ -39,14 +40,14 @@ private const val SparklineGlowAlphaLight = 0.35f
 private const val SparklineGlowAlphaDark = 0.45f
 
 /**
- * Mini balance chart for a wallet row. Without a usable [series] it keeps the same footprint
- * empty, so the amounts next to it stay aligned.
+ * Mini balance chart for a wallet row, colored by its trend over the window: income color when the
+ * balance grew, expense color when it fell, muted when it ended where it started. Without a usable
+ * [series] it keeps the same footprint empty, so the amounts next to it stay aligned.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WalletSparkline(
     series: WalletBalanceSeries?,
-    color: String,
     modifier: Modifier = Modifier,
 ) {
     val footprint = Modifier.size(SparklineWidth, SparklineHeight)
@@ -56,7 +57,11 @@ internal fun WalletSparkline(
     }
     val localization = LocalAppLocalization.current
     val label = localization.text("Change over 30 days: ${series.signedChangeLabel()}")
-    val lineColor = color.toComposeTagColor() ?: MaterialTheme.colorScheme.primary
+    val lineColor = when (series.trend()) {
+        SparklineTrend.Up -> Ledgera.colors.income
+        SparklineTrend.Down -> Ledgera.colors.expense
+        SparklineTrend.Flat -> Ledgera.colors.muted
+    }
     val zeroColor = MaterialTheme.colorScheme.outlineVariant
     val glowAlpha = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) SparklineGlowAlphaDark else SparklineGlowAlphaLight
     TooltipBox(
@@ -94,6 +99,19 @@ internal fun WalletSparkline(
             }
             drawPath(path, lineColor, style = Stroke(strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
+    }
+}
+
+internal enum class SparklineTrend { Up, Down, Flat }
+
+/** Direction of the balance over the window, read from the engine's exact `last - first` change. */
+internal fun WalletBalanceSeries.trend(): SparklineTrend {
+    val trimmed = change.trim()
+    val value = trimmed.toDoubleOrNull() ?: 0.0
+    return when {
+        value == 0.0 -> SparklineTrend.Flat
+        trimmed.startsWith("-") -> SparklineTrend.Down
+        else -> SparklineTrend.Up
     }
 }
 
