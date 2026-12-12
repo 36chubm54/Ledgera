@@ -239,7 +239,13 @@ impl SyncEngine {
                  INSERT OR REPLACE INTO sync_state (key, value) VALUES ('capture_changes', '0');
                  PRAGMA defer_foreign_keys = ON;",
             )
-            .map_err(sql_err)?;
+            .map_err(|error| {
+                // BEGIN may have succeeded before a later statement failed.
+                if !self.conn.is_autocommit() {
+                    let _ = self.conn.execute_batch("ROLLBACK");
+                }
+                sql_err(error)
+            })?;
         match f(self) {
             Ok(value) => {
                 let committed = self.conn.execute_batch(

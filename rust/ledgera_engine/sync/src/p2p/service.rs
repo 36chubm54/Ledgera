@@ -198,15 +198,20 @@ impl Shared {
         *lock(&self.last_error) = error;
     }
 
-    /// The signing device, if the request is signed with this group's key.
-    fn authorized(&self, request: &http::Request) -> Option<String> {
-        let keys = self.keys()?;
-        let ts: i64 = request.header("x-ledgera-ts").parse().ok()?;
+    /// The signing device, if the request is signed with this group's key;
+    /// otherwise the 401 answer. A correctly signed request from a device whose
+    /// clock is off says so, because "unauthorized" alone gives no hint.
+    fn authorized(&self, request: &http::Request) -> Result<String, (u16, Value)> {
+        let unauthorized = || (401, json!({"error": "unauthorized"}));
+        let keys = self.keys().ok_or_else(unauthorized)?;
+        let ts: i64 = request
+            .header("x-ledgera-ts")
+            .parse()
+            .map_err(|_| unauthorized())?;
         let nonce = request.header("x-ledgera-nonce");
         let peer = request.header("x-ledgera-device");
-        if (transport::now_s() - ts).abs() > MAX_CLOCK_SKEW_S || nonce.is_empty() || peer.is_empty()
-        {
-            return None;
+        if nonce.is_empty() || peer.is_empty() {
+            return Err(unauthorized());
         }
         let signature = request.header("x-ledgera-sig");
         if !keys.verify_request(
@@ -217,9 +222,15 @@ impl Shared {
             &request.body,
             signature,
         ) {
-            return None;
+            return Err(unauthorized());
         }
-        self.remember_nonce(nonce).then(|| peer.to_owned())
+        if (transport::now_s() - ts).abs() > MAX_CLOCK_SKEW_S {
+            return Err((401, json!({"error": CLOCK_SKEW_ERROR})));
+        }
+        if !self.remember_nonce(nonce) {
+            return Err(unauthorized());
+        }
+        Ok(peer.to_owned())
     }
 
     fn handle(self: &Arc<Self>, request: &http::Request, peer_ip: &str) -> (u16, Value) {
@@ -232,16 +243,13 @@ impl Shared {
                 .as_ref()
                 .filter(|window| window.is_open())
             {
-                Some(window) => (
-                    200,
-                    json!({"salt": crypto::b64e(&window.salt), "fast": self.fast_kdf}),
-                ),
+                Some(window) => (200, json!({"salt": crypto::b64e(&window.salt)})),
                 None => (404, json!({"error": "pairing is not open"})),
             },
             ("POST", "/v1/pair") => self.pair(request),
             ("GET", "/v1/changes") => {
-                if self.authorized(request).is_none() {
-                    return (401, json!({"error": "unauthorized"}));
+                if let Err(answer) = self.authorized(request) {
+                    return answer;
                 }
                 let since = request
                     .query("since")
@@ -258,8 +266,9 @@ impl Shared {
                 }
             }
             ("POST", "/v1/notify") => {
-                let Some(peer) = self.authorized(request) else {
-                    return (401, json!({"error": "unauthorized"}));
+                let peer = match self.authorized(request) {
+                    Ok(peer) => peer,
+                    Err(answer) => return answer,
                 };
                 let port = serde_json::from_slice::<Value>(&request.body)
                     .ok()
@@ -295,13 +304,18 @@ impl Shared {
         let Some(group_key) = lock(&self.group_key).clone() else {
             return (404, json!({"error": "pairing is not open"}));
         };
+        let peer_id = body.get("device_id").and_then(Value::as_str).unwrap_or("");
+        let proof = body.get("proof").and_then(Value::as_str).unwrap_or("");
+        // Only a real guess (a device id and a proof) spends one of the attempts:
+        // empty or malformed requests must not close the window for everyone.
+        if peer_id.is_empty() || proof.is_empty() {
+            return (400, json!({"error": "device_id and proof are required"}));
+        }
         window.attempts += 1;
         let Ok(key) = crypto::pairing_key(&window.code, &window.salt, self.fast_kdf) else {
             return (500, json!({"error": "pairing failed"}));
         };
-        let peer_id = body.get("device_id").and_then(Value::as_str).unwrap_or("");
-        let proof = body.get("proof").and_then(Value::as_str).unwrap_or("");
-        if peer_id.is_empty() || !crypto::verify_pairing_proof(&key, peer_id, proof) {
+        if !crypto::verify_pairing_proof(&key, peer_id, proof) {
             return (
                 403,
                 json!({"error": "wrong code", "attempts_left": PAIRING_MAX_ATTEMPTS.saturating_sub(window.attempts)}),
@@ -408,6 +422,9 @@ impl Shared {
 }
 
 const SYNC_STOPPED: &str = "sync is stopped";
+/// Sent with a 401 when the signature is valid but the device clocks differ.
+pub const CLOCK_SKEW_ERROR: &str =
+    "device clocks differ by more than 5 minutes; set the correct time on both devices";
 
 pub struct P2pService {
     shared: Arc<Shared>,
@@ -508,6 +525,12 @@ impl P2pService {
         &self.shared.device_id
     }
 
+    fn has_peers(&self) -> bool {
+        SyncEngine::attach(&self.shared.db_path)
+            .and_then(|engine| engine.peers())
+            .is_ok_and(|peers| !peers.is_empty())
+    }
+
     pub fn status(&self) -> P2pStatus {
         let pairing = lock(&self.shared.pairing).clone();
         let open = pairing.as_ref().filter(|window| window.is_open());
@@ -516,7 +539,9 @@ impl P2pService {
             device_id: self.shared.device_id.clone(),
             device_name: self.shared.name.clone(),
             port: self.port(),
-            paired: lock(&self.shared.group_key).is_some(),
+            // Showing a code creates the group key; the device counts as paired
+            // only once another device has actually joined or been joined.
+            paired: lock(&self.shared.group_key).is_some() && self.has_peers(),
             pairing_open: open.is_some(),
             pairing_expires_in_s: open.map_or(0, |window| {
                 window
@@ -561,7 +586,7 @@ impl P2pService {
     /// On the new device: join the group of the device at `address`.
     pub fn join(&self, address: &str, code: &str) -> P2pResult<JoinResult> {
         let client = PeerClient::new(address, &self.shared.device_id, None);
-        let answer = client.pair(code, &self.shared.name)?;
+        let answer = client.pair(code, &self.shared.name, self.shared.fast_kdf)?;
         *lock(&self.shared.group_key) = Some(answer.group_key.clone());
         {
             let _guard = lock(&self.shared.sync_lock);

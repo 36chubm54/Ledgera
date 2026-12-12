@@ -314,3 +314,27 @@ fn stopped_service_refuses_new_exchanges_from_other_threads() {
     assert_eq!(error, "sync is stopped");
     assert!(!b.status().running);
 }
+
+#[test]
+fn empty_pairing_requests_do_not_close_the_window_or_mark_paired() {
+    let a = service(&ledger("empty-pair-a"), "A");
+    let b = service(&ledger("empty-pair-b"), "B");
+    let pairing = a.open_pairing().unwrap();
+    // Showing a code alone does not make a device paired.
+    assert!(!a.status().paired);
+    for _ in 0..10 {
+        let response = http::send(
+            &address(&a),
+            "POST",
+            "/v1/pair",
+            &[],
+            b"{}",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(response.status, 400);
+    }
+    // The window is still open for the real device.
+    b.join(&address(&a), &pairing.code).unwrap();
+    assert!(a.status().paired && b.status().paired);
+}

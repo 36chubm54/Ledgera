@@ -176,13 +176,11 @@ impl PeerClient {
     }
 
     /// Join the group of the device at this address using its pairing code.
-    pub fn pair(&self, code: &str, name: &str) -> P2pResult<PairAnswer> {
+    /// `fast` is this device's own setting (test builds only): a server cannot
+    /// talk the client into the weak KDF and make the code cheaper to brute-force.
+    pub fn pair(&self, code: &str, name: &str, fast: bool) -> P2pResult<PairAnswer> {
         let salt_info = self.request("GET", "/v1/pair", None, false)?;
         let salt = crypto::b64d(salt_info.get("salt").and_then(Value::as_str).unwrap_or(""))?;
-        let fast = salt_info
-            .get("fast")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
         let key = crypto::pairing_key(code, &salt, fast)?;
         let answer = self.request(
             "POST",

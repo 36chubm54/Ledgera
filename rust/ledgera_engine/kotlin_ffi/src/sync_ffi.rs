@@ -6,7 +6,7 @@
 
 use ledgera_engine_sync::p2p;
 
-use crate::{LedgeraEngine, LedgeraEngineError, storage_error};
+use crate::{LedgeraEngine, LedgeraEngineError};
 
 pub struct SyncStartRequest {
     pub device_name: String,
@@ -112,7 +112,7 @@ impl LedgeraEngine {
             ..p2p::P2pConfig::new(&self.db_path, name)
         })
         .map(status_dto)
-        .map_err(storage_error)
+        .map_err(sync_error)
     }
 
     pub fn sync_stop(&self) {
@@ -130,11 +130,11 @@ impl LedgeraEngine {
                 expires_in_s: count(pairing.expires_in_s),
                 group_key: pairing.group_key,
             })
-            .map_err(storage_error)
+            .map_err(sync_error)
     }
 
     pub fn sync_close_pairing(&self) -> Result<(), LedgeraEngineError> {
-        p2p::close_pairing().map_err(storage_error)
+        p2p::close_pairing().map_err(sync_error)
     }
 
     pub fn sync_join(
@@ -154,7 +154,7 @@ impl LedgeraEngine {
                 peer_name: result.peer_name,
                 received: count(result.received),
             })
-            .map_err(storage_error)
+            .map_err(sync_error)
     }
 
     pub fn sync_now(&self) -> Result<Vec<SyncPeerResultDto>, LedgeraEngineError> {
@@ -170,7 +170,7 @@ impl LedgeraEngine {
                     })
                     .collect()
             })
-            .map_err(storage_error)
+            .map_err(sync_error)
     }
 
     pub fn sync_nearby_devices(&self) -> Result<Vec<SyncNearbyDeviceDto>, LedgeraEngineError> {
@@ -187,7 +187,7 @@ impl LedgeraEngine {
                     })
                     .collect()
             })
-            .map_err(storage_error)
+            .map_err(sync_error)
     }
 
     pub fn sync_peers(&self) -> Result<Vec<SyncPeerDto>, LedgeraEngineError> {
@@ -204,11 +204,11 @@ impl LedgeraEngine {
                     })
                     .collect()
             })
-            .map_err(storage_error)
+            .map_err(sync_error)
     }
 
     pub fn sync_forget_peer(&self, device_id: String) -> Result<(), LedgeraEngineError> {
-        p2p::forget_peer(&device_id).map_err(storage_error)
+        p2p::forget_peer(&device_id).map_err(sync_error)
     }
 
     pub fn sync_conflicts(&self) -> Result<Vec<SyncConflictDto>, LedgeraEngineError> {
@@ -224,6 +224,42 @@ impl LedgeraEngine {
                     })
                     .collect()
             })
-            .map_err(storage_error)
+            .map_err(sync_error)
+    }
+}
+
+/// Problems the user can fix (wrong code, closed pairing window, clocks, sync off)
+/// reach Kotlin as `Validation`; everything else stays a `Storage` failure.
+fn sync_error(message: String) -> LedgeraEngineError {
+    const USER_FIXABLE: [&str; 7] = [
+        "wrong code",
+        "pairing is not open",
+        "not paired",
+        "sync is not running",
+        "sync is stopped",
+        "device clocks differ",
+        "device_id and proof are required",
+    ];
+    if USER_FIXABLE.iter().any(|needle| message.contains(needle)) {
+        LedgeraEngineError::Validation { message }
+    } else {
+        LedgeraEngineError::Storage { message }
+    }
+}
+
+#[cfg(test)]
+mod sync_error_tests {
+    use super::*;
+
+    #[test]
+    fn user_fixable_sync_errors_are_validation_errors() {
+        assert!(matches!(
+            sync_error("POST /v1/pair -> 403: wrong code".to_owned()),
+            LedgeraEngineError::Validation { .. }
+        ));
+        assert!(matches!(
+            sync_error("database disk image is malformed".to_owned()),
+            LedgeraEngineError::Storage { .. }
+        ));
     }
 }

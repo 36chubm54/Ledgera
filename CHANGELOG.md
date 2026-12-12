@@ -56,6 +56,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- P2P sync hardening: a joining device uses its own Argon2 setting instead of trusting a `fast` flag from the pairing server, empty or malformed pairing requests no longer use up the five attempts, a device counts as paired only once a peer has joined (not after merely showing a code), a correctly signed request from a device with a clock more than 5 minutes off gets a readable error instead of a bare 401, user-fixable sync errors (wrong code, closed window, clock skew, sync off) reach Kotlin as validation errors, and a failed transaction start in the sync journal is rolled back.
 - Kotlin Desktop on Linux and macOS: provider API keys can now be saved in secure storage (libsecret through `secret-tool` on Linux, the Keychain through `security` on macOS); the secret is passed on stdin, never on a command line. Windows keeps Credential Manager; environment overrides still win.
 - Kotlin Desktop starts even when the activation port 47321 is taken or the single-instance lock file cannot be opened (for example a file in `/tmp` left by another OS user); the lock now lives in a per-user directory, and a client that connects without sending anything no longer blocks window activation.
 - Kotlin autocomplete fields: Enter accepts a suggestion only when one is highlighted with the arrow keys, so typing "Food" and pressing Enter no longer turns it into the first match "Seafood".

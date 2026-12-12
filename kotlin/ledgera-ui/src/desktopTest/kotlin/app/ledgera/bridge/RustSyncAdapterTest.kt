@@ -24,7 +24,8 @@ class RustSyncAdapterTest {
             assertEquals(10, pairing.code.length)
             assertTrue(pairing.groupKey.isNotBlank())
             val status = adapter.syncStatus()!!
-            assertTrue(status.paired)
+            // Showing a code is not pairing: no device has joined yet.
+            assertFalse(status.paired)
             assertTrue(status.pairingOpen)
             assertEquals(emptyList(), adapter.syncPeers())
             assertEquals(emptyList(), adapter.syncConflicts())
@@ -33,7 +34,8 @@ class RustSyncAdapterTest {
             adapter.stopSync()
             assertNull(adapter.syncStatus())
             val restarted = adapter.startSync(SyncStartRequest("Test desktop", pairing.groupKey, discovery = false))
-            assertTrue(restarted.paired)
+            assertTrue(restarted.running)
+            assertFalse(restarted.paired)
             assertEquals(started.deviceId, restarted.deviceId)
         } finally {
             adapter.stopSync()
