@@ -30,7 +30,7 @@ object DesktopLocalizationPreferences {
     fun regionOptions(language: AppLanguage, selectedRegion: String): List<RegionOption> {
         val displayLocale = Locale.forLanguageTag("${language.code}-$selectedRegion")
         val options = Locale.getISOCountries().map { code ->
-            RegionOption(code, Locale("", code).getDisplayCountry(displayLocale).ifBlank { code })
+            RegionOption(code, Locale.of("", code).getDisplayCountry(displayLocale).ifBlank { code })
         }
         val selected = normalizeRegion(selectedRegion)?.let { code ->
             options.firstOrNull { it.code == code }

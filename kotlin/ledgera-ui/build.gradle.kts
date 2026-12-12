@@ -111,6 +111,24 @@ val generateUniffiKotlin by tasks.registering(Exec::class) {
         "--config",
         uniffiConfig.asFile.absolutePath,
     )
+    // The UniFFI template emits code the Kotlin compiler flags (for example
+    // `len.toLong()` on a Long). The file is regenerated on every build, so
+    // silence those diagnostics in the generated file instead of editing it.
+    val generatedDir = uniffiOutDir.map { it.asFile }
+    doLast {
+        val suppressed = listOf("NAME_SHADOWING", "REDUNDANT_CALL_OF_CONVERSION_METHOD")
+        val annotation = suppressed.joinToString(prefix = "@file:Suppress(", postfix = ")") { "\"$it\"" }
+        generatedDir.get().walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+            val text = file.readText(Charsets.UTF_8)
+            val existing = Regex("""^@file:Suppress\([^)]*\)\s*$""", RegexOption.MULTILINE)
+            val patched = if (existing.containsMatchIn(text)) {
+                existing.replaceFirst(text, annotation)
+            } else {
+                Regex("""^package\s""", RegexOption.MULTILINE).replaceFirst(text, "$annotation\n\npackage ")
+            }
+            if (patched != text) file.writeText(patched, Charsets.UTF_8)
+        }
+    }
 }
 
 tasks.withType<KotlinCompile>().configureEach {
