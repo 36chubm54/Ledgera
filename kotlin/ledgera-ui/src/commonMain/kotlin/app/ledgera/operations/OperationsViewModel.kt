@@ -667,8 +667,9 @@ class OperationsViewModel(
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                engine.updateRecordWithTagColors(draft.id, request)
-                mutableState.value = mutableState.value.copy(selectedRecordId = draft.id, editDraft = null)
+                // A date change renumbers record ids, so select the id the engine returns.
+                val updated = engine.updateRecordWithTagColors(draft.id, request)
+                mutableState.value = mutableState.value.copy(selectedRecordId = updated.id, editDraft = null)
                 refresh(notice = "Operation updated")
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(

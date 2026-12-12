@@ -1790,6 +1790,7 @@ pub fn update_transfer(
         )
         .map_err(sqlite_err)?;
     }
+    normalize_record_ids_in_tx(&tx)?;
 
     tx.commit().map_err(sqlite_err)?;
     storage_clear_read_connection_cache();
@@ -4452,18 +4453,8 @@ pub fn create_standalone_record_with_tag_colors(
     validate_currency_code(&currency)?;
     let base_currency = base_currency_code_in_tx(&tx)?;
 
-    let wallet_exists = tx
-        .query_row(
-            "SELECT 1 FROM wallets WHERE id = ?1",
-            [payload.wallet_id],
-            |_row| Ok(()),
-        )
-        .optional()
-        .map_err(sqlite_err)?
-        .is_some();
-    if !wallet_exists {
-        return Err(format!("Wallet not found: {}", payload.wallet_id));
-    }
+    ensure_record_wallet_usable_in_tx(&tx, payload.wallet_id, None)?;
+    reject_transfer_marker_note(&payload.note)?;
 
     let amount_original_minor = to_minor_units(&payload.amount_original)?;
     if amount_original_minor <= 0 {
@@ -4564,7 +4555,9 @@ pub fn update_standalone_record_with_tag_colors(
     let tx = conn.transaction().map_err(sqlite_err)?;
     normalize_tag_colors_in_tx(&tx)?;
     ensure_standalone_record_exists_in_tx(&tx, record_id)?;
-    if let Some(marker) = transfer_commission_marker_in_tx(&tx, record_id)? {
+    let commission_marker = transfer_commission_marker_in_tx(&tx, record_id)?;
+    let is_commission_marker = commission_marker.is_some();
+    if let Some(marker) = commission_marker {
         validate_transfer_commission_update(&marker, payload)?;
     }
 
@@ -4586,17 +4579,9 @@ pub fn update_standalone_record_with_tag_colors(
     let currency = payload.currency.trim().to_uppercase();
     validate_currency_code(&currency)?;
     let base_currency = base_currency_code_in_tx(&tx)?;
-    let wallet_exists = tx
-        .query_row(
-            "SELECT 1 FROM wallets WHERE id = ?1",
-            [payload.wallet_id],
-            |_row| Ok(()),
-        )
-        .optional()
-        .map_err(sqlite_err)?
-        .is_some();
-    if !wallet_exists {
-        return Err(format!("Wallet not found: {}", payload.wallet_id));
+    ensure_record_wallet_usable_in_tx(&tx, payload.wallet_id, Some(record_id))?;
+    if !is_commission_marker {
+        reject_transfer_marker_note(&payload.note)?;
     }
 
     let amount_original_minor = to_minor_units(&payload.amount_original)?;
@@ -4668,9 +4653,14 @@ pub fn update_standalone_record_with_tag_colors(
         return Err(format!("Record not found: {record_id}"));
     }
     replace_record_tags_in_tx(&tx, record_id, &payload.tags, tag_colors)?;
+    // A date change moves the record in the (date, id) order, so ids are renumbered
+    // the same way as after a create.
+    let record_id_map = normalize_record_ids_in_tx(&tx)?;
+    let normalized_record_id = record_id_map.get(&record_id).copied().unwrap_or(record_id);
     tx.commit().map_err(sqlite_err)?;
     storage_clear_read_connection_cache();
-    record_get_row(db_path, record_id)?.ok_or_else(|| format!("Record not found: {record_id}"))
+    record_get_row(db_path, normalized_record_id)?
+        .ok_or_else(|| format!("Record not found: {normalized_record_id}"))
 }
 
 pub fn delete_standalone_record(db_path: &str, record_id: i64) -> StorageResult<bool> {
@@ -6229,6 +6219,51 @@ fn transfer_commission_marker_in_tx(
         .optional()
         .map_err(sqlite_err)?;
     Ok(row.filter(|row| transfer_marker_id(&row.note).is_some()))
+}
+
+fn ensure_record_wallet_usable_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    wallet_id: i64,
+    existing_record_id: Option<i64>,
+) -> StorageResult<()> {
+    let is_active = tx
+        .query_row(
+            "SELECT is_active FROM wallets WHERE id = ?1",
+            [wallet_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(sqlite_err)?
+        .ok_or_else(|| format!("Wallet not found: {wallet_id}"))?;
+    if is_active != 0 {
+        return Ok(());
+    }
+    // Editing a record that already sits in an archived wallet keeps working;
+    // moving or adding a record into an archived wallet does not.
+    if let Some(record_id) = existing_record_id {
+        let current_wallet = tx
+            .query_row(
+                "SELECT wallet_id FROM records WHERE id = ?1",
+                [record_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(sqlite_err)?;
+        if current_wallet == Some(wallet_id) {
+            return Ok(());
+        }
+    }
+    Err(format!("Wallet is archived: {wallet_id}"))
+}
+
+fn reject_transfer_marker_note(note: &str) -> StorageResult<()> {
+    if transfer_marker_id(note).is_some() {
+        return Err(
+            "Note cannot be a transfer commission marker; commissions are created with the transfer"
+                .to_owned(),
+        );
+    }
+    Ok(())
 }
 
 fn transfer_marker_id(note: &str) -> Option<i64> {
@@ -9415,6 +9450,104 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
         )
         .unwrap_err();
         assert!(update_error.contains("Date day must be between 01 and 28"));
+        remove_test_db(&db_path);
+    }
+
+    fn standalone_payload(date: &str, wallet_id: i64, note: &str) -> StandaloneRecordUpdatePayload {
+        StandaloneRecordUpdatePayload {
+            record_type: "expense".to_owned(),
+            date: date.to_owned(),
+            wallet_id,
+            amount_original: "10".to_owned(),
+            currency: "KZT".to_owned(),
+            rate_at_operation: "1".to_owned(),
+            amount_base: "10".to_owned(),
+            category: "Food".to_owned(),
+            note: note.to_owned(),
+            tags: vec![],
+        }
+    }
+
+    fn standalone_create_payload(
+        date: &str,
+        wallet_id: i64,
+        note: &str,
+    ) -> StandaloneRecordCreatePayload {
+        let update = standalone_payload(date, wallet_id, note);
+        StandaloneRecordCreatePayload {
+            record_type: update.record_type,
+            date: update.date,
+            wallet_id: update.wallet_id,
+            amount_original: update.amount_original,
+            currency: update.currency,
+            rate_at_operation: update.rate_at_operation,
+            amount_base: update.amount_base,
+            category: update.category,
+            note: update.note,
+            tags: update.tags,
+        }
+    }
+
+    #[test]
+    fn standalone_record_note_cannot_forge_a_transfer_commission_marker() {
+        let db_path = create_balance_test_db();
+        let create_error =
+            create_standalone_record(&db_path, &standalone_create_payload("2026-01-05", 1, "[transfer:1]"))
+                .unwrap_err();
+        assert!(create_error.contains("transfer commission marker"));
+        let update_error =
+            update_standalone_record(&db_path, 2, &standalone_payload("2026-01-02", 1, " [transfer:1] "))
+                .unwrap_err();
+        assert!(update_error.contains("transfer commission marker"));
+        // Text that merely mentions a transfer stays allowed.
+        let created = create_standalone_record(
+            &db_path,
+            &standalone_create_payload("2026-01-05", 1, "fee for [transfer:1] to mom"),
+        )
+        .unwrap();
+        assert_eq!(created.note, "fee for [transfer:1] to mom");
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_record_cannot_be_added_or_moved_to_an_archived_wallet() {
+        let db_path = create_balance_test_db();
+        let create_error =
+            create_standalone_record(&db_path, &standalone_create_payload("2026-01-05", 3, ""))
+                .unwrap_err();
+        assert!(create_error.contains("Wallet is archived: 3"));
+        let move_error =
+            update_standalone_record(&db_path, 2, &standalone_payload("2026-01-02", 3, ""))
+                .unwrap_err();
+        assert!(move_error.contains("Wallet is archived: 3"));
+
+        // A record that already lives in an archived wallet can still be edited.
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute("UPDATE wallets SET is_active = 0 WHERE id = 1", [])
+            .unwrap();
+        drop(conn);
+        let edited =
+            update_standalone_record(&db_path, 2, &standalone_payload("2026-01-02", 1, "kept"))
+                .unwrap();
+        assert_eq!(edited.note, "kept");
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_record_date_change_renumbers_ids_in_date_order() {
+        let db_path = create_balance_test_db();
+        // Record 1 (2026-01-01) moves after the transfer rows dated 2026-01-04.
+        let moved =
+            update_standalone_record(&db_path, 1, &standalone_payload("2026-01-10", 1, "moved"))
+                .unwrap();
+        let records = filtered_record_list_rows(&db_path, &RecordFilterPayload::default()).unwrap();
+        let mut ordered = records.clone();
+        ordered.sort_by(|a, b| (a.date.as_str(), a.id).cmp(&(b.date.as_str(), b.id)));
+        let ids: Vec<i64> = ordered.iter().map(|record| record.id).collect();
+        let expected: Vec<i64> = (1..=i64::try_from(ids.len()).unwrap()).collect();
+        assert_eq!(ids, expected);
+        assert_eq!(moved.id, ordered.last().unwrap().id);
+        assert_eq!(moved.note, "moved");
         remove_test_db(&db_path);
     }
 
