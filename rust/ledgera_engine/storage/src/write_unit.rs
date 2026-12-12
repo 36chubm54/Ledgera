@@ -181,7 +181,7 @@ mod tests {
     fn writes_go_through_the_write_unit() {
         const ALLOWED_TRANSACTIONS: [(&str, &str); 2] = [
             ("sync_metadata.rs", "ensure_sync_metadata"),
-            ("lib.rs", "currency_transfer_quote"),
+            ("transfers.rs", "currency_transfer_quote"),
         ];
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut offenders = Vec::new();
