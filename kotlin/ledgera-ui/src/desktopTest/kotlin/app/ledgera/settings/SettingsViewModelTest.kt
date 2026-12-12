@@ -3,6 +3,8 @@ package app.ledgera.settings
 import app.ledgera.bridge.SettingsEngine
 import app.ledgera.model.AuditFinding
 import app.ledgera.model.CreateWalletRequest
+import app.ledgera.model.CurrencyProviderTestRequest
+import app.ledgera.model.CurrencyProviderTestResult
 import app.ledgera.model.WalletDeleteResult
 import app.ledgera.model.WalletSettingsItem
 import kotlin.test.Test
@@ -22,6 +24,41 @@ class SettingsViewModelTest {
         assertEquals("Cash", viewModel.state.value.wallets.single().name)
         assertEquals("KZT", viewModel.state.value.baseCurrency)
         assertEquals(0, engine.auditCalls)
+    }
+
+    @Test
+    fun providerTestEndsLoadingWhenSecureStorageFails() {
+        val engine = FakeSettingsEngine(credentialError = IllegalStateException("Keychain is locked"))
+        val viewModel = SettingsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.testCurrencyProvider(providerTestRequest())
+
+        assertEquals(false, viewModel.state.value.loading)
+        assertEquals("Keychain is locked", viewModel.state.value.error)
+    }
+
+    @Test
+    fun providerTestDiagnosticStaysVisibleAfterReload() {
+        val engine = FakeSettingsEngine(providerDiagnostic = "HTTP 401")
+        val viewModel = SettingsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.testCurrencyProvider(providerTestRequest())
+
+        assertEquals(false, viewModel.state.value.loading)
+        assertEquals("HTTP 401", viewModel.state.value.error)
+        assertEquals("Provider test failed", viewModel.state.value.notice)
+    }
+
+    @Test
+    fun failedManualRateRefreshIsShownNotThrown() {
+        val engine = FakeSettingsEngine()
+        val viewModel = SettingsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        // The fake engine has no refresh: the failure must reach the state, not the dispatcher.
+        viewModel.refreshCurrencyRates()
+
+        assertEquals(false, viewModel.state.value.loading)
+        assertEquals(true, viewModel.state.value.error != null)
     }
 
     @Test
@@ -192,7 +229,24 @@ private class FakeSettingsEngine(
     private val deleteAction: String = "hard_deleted",
     private val auditFindings: List<AuditFinding> = emptyList(),
     private val auditError: Throwable? = null,
+    private val credentialError: Throwable? = null,
+    private val providerDiagnostic: String = "",
 ) : SettingsEngine {
+    override suspend fun resolveCurrencyProviderCredential(providerId: String): String {
+        credentialError?.let { throw it }
+        return "secret"
+    }
+
+    override suspend fun testCurrencyProvider(request: CurrencyProviderTestRequest): CurrencyProviderTestResult =
+        CurrencyProviderTestResult(
+            providerId = request.providerId,
+            status = "failed",
+            ratesCount = 0,
+            effectiveDate = request.effectiveDate,
+            diagnostic = providerDiagnostic,
+            activated = false,
+        )
+
     var createCalls = 0
     var deleteCalls = 0
     var auditCalls = 0
@@ -272,4 +326,11 @@ private fun walletSettingsItem(
     system = system,
     allowNegative = allowNegative,
     active = active,
+)
+
+private fun providerTestRequest() = CurrencyProviderTestRequest(
+    providerId = "exchange_rate",
+    baseCurrency = "KZT",
+    effectiveDate = "2026-12-01",
+    testedAt = "2026-12-01T00:00:00Z",
 )

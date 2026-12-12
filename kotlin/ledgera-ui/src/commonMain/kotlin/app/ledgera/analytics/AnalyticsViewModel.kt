@@ -76,23 +76,25 @@ class AnalyticsViewModel(
     fun updateMonthlyYear(value: String) = mutableState.update { it.copy(monthlyYear = value, error = null) }
 
     fun generate() {
+        // Cancelling the previous load means it will not clear `loading`; every early
+        // return below must do that itself.
         refreshJob?.cancel()
         val generation = ++refreshGeneration
         val current = mutableState.value
         val startError = DateValidation.validateGuiNotFuture(current.periodStart)
         val endError = DateValidation.validateGuiNotFuture(current.periodEnd)
         if (startError != null || endError != null) {
-            mutableState.value = current.copy(error = startError ?: endError)
+            mutableState.value = current.copy(loading = false, error = startError ?: endError)
             return
         }
         val start = DateValidation.formatGuiDateToYmd(current.periodStart)
         val end = DateValidation.formatGuiDateToYmd(current.periodEnd)
         if (start == null || end == null) {
-            mutableState.value = current.copy(error = "Period dates must use the selected regional date format")
+            mutableState.value = current.copy(loading = false, error = "Period dates must use the selected regional date format")
             return
         }
         if (DateValidation.parseYmd(start)!! > DateValidation.parseYmd(end)!!) {
-            mutableState.value = current.copy(error = "Start date must not be after end date")
+            mutableState.value = current.copy(loading = false, error = "Start date must not be after end date")
             return
         }
         mutableState.value = current.copy(loading = true, error = null)

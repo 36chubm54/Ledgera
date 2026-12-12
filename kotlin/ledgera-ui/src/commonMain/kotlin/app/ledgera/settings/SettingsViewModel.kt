@@ -21,6 +21,7 @@ import app.ledgera.model.CurrencyRefreshResult
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentLedgerDate
 import app.ledgera.validation.currentUtcTimestamp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,8 +72,12 @@ class SettingsViewModel(
         onFailure = ::handleCurrencyRefreshFailure,
     )
 
-    fun refresh(preserveNotice: String? = null) {
-        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = preserveNotice)
+    /**
+     * Reloads the screen. [preserveError] keeps a provider diagnostic (for example an
+     * HTTP 401 from a test or refresh) visible instead of clearing it with the reload.
+     */
+    fun refresh(preserveNotice: String? = null, preserveError: String? = null) {
+        mutableState.value = mutableState.value.copy(loading = true, error = preserveError, notice = preserveNotice)
         launchSafely {
             runCatching {
                 val baseCurrency = engine.baseCurrency()
@@ -138,7 +143,13 @@ class SettingsViewModel(
     fun refreshCurrencyRates() {
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
-            currencyRefreshCoordinator.refreshNow()
+            try {
+                currencyRefreshCoordinator.refreshNow()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                // Already shown through the coordinator's failure callback.
+            }
         }
     }
 
@@ -210,19 +221,20 @@ class SettingsViewModel(
     fun testCurrencyProvider(request: CurrencyProviderTestRequest) {
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
-            val resolvedRequest = if (request.apiKey.isBlank()) {
-                request.copy(apiKey = engine.resolveCurrencyProviderCredential(request.providerId))
-            } else {
-                request
+            runCatching {
+                // A secure-storage failure must end in an error, not a screen stuck loading.
+                val resolvedRequest = if (request.apiKey.isBlank()) {
+                    request.copy(apiKey = engine.resolveCurrencyProviderCredential(request.providerId))
+                } else {
+                    request
+                }
+                engine.testCurrencyProvider(resolvedRequest)
             }
-            runCatching { engine.testCurrencyProvider(resolvedRequest) }
                 .onSuccess { result ->
-                    mutableState.value = mutableState.value.copy(
-                        loading = false,
-                        error = result.diagnostic.ifBlank { null },
-                        notice = if (result.activated) "Provider test succeeded" else "Provider test failed",
+                    refresh(
+                        preserveNotice = if (result.activated) "Provider test succeeded" else "Provider test failed",
+                        preserveError = result.diagnostic.ifBlank { null },
                     )
-                    refresh(mutableState.value.notice)
                 }
                 .onFailure(::showError)
         }
@@ -407,12 +419,10 @@ class SettingsViewModel(
     }
 
     private suspend fun handleCurrencyRefreshSuccess(result: CurrencyRefreshResult) {
-        mutableState.value = mutableState.value.copy(
-            loading = false,
-            notice = "Currency refresh completed: ${result.ratesCount} rates",
-            error = result.diagnostic.ifBlank { null },
+        refresh(
+            preserveNotice = "Currency refresh completed: ${result.ratesCount} rates",
+            preserveError = result.diagnostic.ifBlank { null },
         )
-        refresh(mutableState.value.notice)
         onCurrencyRefreshSuccess()
     }
 
