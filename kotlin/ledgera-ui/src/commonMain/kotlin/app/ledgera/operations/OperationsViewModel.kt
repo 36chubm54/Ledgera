@@ -80,6 +80,8 @@ class OperationsViewModel(
     private val mutableState = MutableStateFlow(OperationsUiState(loading = true))
     private var quoteJob: Job? = null
     private var quoteGeneration = 0L
+    private var refreshJob: Job? = null
+    private var refreshGeneration = 0L
     val state: StateFlow<OperationsUiState> = mutableState.asStateFlow()
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
@@ -100,6 +102,19 @@ class OperationsViewModel(
         refresh(filter = filter, notice = null)
     }
 
+    /**
+     * Filter edits arrive on every keystroke. A half-typed date is kept without an error
+     * toast (the date field shows its own hint) and does not reload; a complete filter
+     * reloads and supersedes any load still running for an older filter.
+     */
+    fun changeFilter(filter: OperationFilter) {
+        if (validateFilter(filter) != null) {
+            mutableState.value = mutableState.value.copy(filter = filter)
+            return
+        }
+        refresh(filter = filter, notice = null)
+    }
+
     private fun refresh(filter: OperationFilter = mutableState.value.filter, notice: String?) {
         val filterError = validateFilter(filter)
         if (filterError != null) {
@@ -113,7 +128,9 @@ class OperationsViewModel(
         }
         val engineFilter = filter.normalizedForStorage()
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice, filter = filter)
-        launchSafely {
+        refreshJob?.cancel()
+        val generation = ++refreshGeneration
+        refreshJob = launchSafely {
             runCatching {
                 val currentWallets = engine.walletCurrentBalances()
                 val wallets = currentWallets.ifEmpty {
@@ -131,20 +148,24 @@ class OperationsViewModel(
                 }
                 val baseCurrency = engine.baseCurrency()
                 val records = engine.listRecords(engineFilter)
-                val currentState = mutableState.value
+                val loadedState = mutableState.value
                 val suggestions = runCatching { engine.operationSuggestions() }
-                    .getOrElse { currentState.toOperationSuggestions() }
+                    .getOrElse { loadedState.toOperationSuggestions() }
                 val tagColors = runCatching { engine.listTagColors() }
-                    .getOrElse { currentState.tagColors.entries.map { app.ledgera.model.TagColor(it.key, it.value) } }
+                    .getOrElse { loadedState.tagColors.entries.map { app.ledgera.model.TagColor(it.key, it.value) } }
                     .associate { it.name.lowercase() to it.color }
                 val tagPalette = runCatching { engine.tagColorPalette() }
-                    .getOrElse { currentState.tagPalette }
+                    .getOrElse { loadedState.tagPalette }
                 val categories = when (engineFilter.recordType) {
                     "income" -> suggestions.incomeCategories
                     "expense" -> suggestions.expenseCategories
                     else -> (suggestions.incomeCategories + suggestions.expenseCategories).distinct()
                 }
-                mutableState.value = OperationsUiState(
+                if (generation != refreshGeneration) return@runCatching
+                // Merge into the state as it is now: dialogs, drafts, the transfer quote
+                // and imports opened while loading must survive the refresh.
+                val currentState = mutableState.value
+                mutableState.value = currentState.copy(
                     loading = false,
                     records = records,
                     wallets = wallets,
@@ -175,13 +196,13 @@ class OperationsViewModel(
                     editDraft = currentState.editDraft?.takeIf { draft ->
                         draft.id != null && records.any { it.id == draft.id }
                     },
-                    transferDraft = currentState.transferDraft,
-                    importPreview = currentState.importPreview,
-                    importPath = currentState.importPath,
-                    importFileSnapshot = currentState.importFileSnapshot,
+                    error = null,
                     notice = notice,
                 )
             }.onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException || generation != refreshGeneration) {
+                    return@onFailure
+                }
                 mutableState.value = mutableState.value.copy(
                     loading = false,
                     error = error.message ?: error::class.simpleName ?: "Unknown error",
@@ -848,6 +869,7 @@ class OperationsViewModel(
             commissionAmount = request.commissionAmount,
             commissionCurrency = request.commissionCurrency,
             baseCurrency = mutableState.value.baseCurrency,
+            wallets = mutableState.value.wallets,
         )
 
     private fun validate(draft: TransferDraft): String? =
@@ -858,8 +880,9 @@ class OperationsViewModel(
             amount = draft.amount,
             currency = draft.currency,
             commissionAmount = "0",
-            commissionCurrency = mutableState.value.baseCurrency,
+            commissionCurrency = "",
             baseCurrency = mutableState.value.baseCurrency,
+            wallets = mutableState.value.wallets,
         )
 
     private fun validate(draft: OperationDraft): String? =
@@ -983,7 +1006,7 @@ class OperationsViewModel(
             note = note,
         )
 
-    private fun launchSafely(block: suspend () -> Unit) {
+    private fun launchSafely(block: suspend () -> Unit): Job? =
         try {
             scope.launch { block() }
         } catch (error: Throwable) {
@@ -992,8 +1015,8 @@ class OperationsViewModel(
                 error = error.message ?: error::class.simpleName ?: "Unknown error",
                 notice = null,
             )
+            null
         }
-    }
 }
 
 private fun OperationsUiState.toOperationSuggestions(): OperationSuggestions =

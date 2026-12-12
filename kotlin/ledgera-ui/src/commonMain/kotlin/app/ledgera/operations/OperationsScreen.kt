@@ -212,7 +212,7 @@ fun OperationsScreen(
                 filter = state.filter,
                 wallets = state.wallets,
                 categories = state.categories,
-                onFilterChanged = { filter -> viewModel.refresh(filter) },
+                onFilterChanged = { filter -> viewModel.changeFilter(filter) },
             )
         }
 
@@ -573,6 +573,10 @@ private fun CreateTransferDialog(
     val commissionCurrencyMatchesSource = sourceCurrency == null || commissionCurrency.trim().uppercase() == sourceCurrency
     LaunchedEffect(sourceWallet?.id, targetWallet?.id) {
         if (currency !in amountCurrencies) currency = amountCurrencies.firstOrNull() ?: baseCurrency
+        // The commission is always charged in the source wallet's currency.
+        if (sourceCurrency != null && commissionCurrency.trim().uppercase() != sourceCurrency) {
+            commissionCurrency = sourceCurrency
+        }
     }
     val validationError = when {
         fromWalletId == toWalletId -> "Select different source and target wallets"
@@ -1200,8 +1204,9 @@ private fun EditTransferDialog(
         amount = draft.amount,
         currency = draft.currency,
         commissionAmount = "0",
-        commissionCurrency = baseCurrency,
+        commissionCurrency = "",
         baseCurrency = baseCurrency,
+        wallets = wallets,
     )
 
     AlertDialog(

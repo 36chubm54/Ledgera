@@ -9,6 +9,7 @@ import app.ledgera.model.CreateOperationRequest
 import app.ledgera.model.CreateTransferRequest
 import app.ledgera.model.CreateTransferResult
 import app.ledgera.model.CreateWalletRequest
+import app.ledgera.model.CurrencyTransferQuote
 import app.ledgera.model.CurrencyTransferRequest
 import app.ledgera.model.CurrencyTransferResult
 import app.ledgera.model.DebtItem
@@ -367,6 +368,49 @@ class OperationsViewModelTest {
         assertEquals(true, closed)
         assertEquals(1, adapter.createCurrencyTransferCalls)
         assertEquals("Currency transfer created (id=42)", viewModel.state.value.notice)
+    }
+
+    @Test
+    fun refreshKeepsTheCurrencyTransferQuote() {
+        val adapter = FakeEngineAdapter(records = mutableListOf())
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+
+        viewModel.quoteCurrencyTransfer(
+            CurrencyTransferRequest(
+                fromWalletId = 1,
+                toWalletId = 2,
+                date = "01.01.2026",
+                amount = "10",
+                amountCurrency = "KZT",
+                note = "",
+            ),
+        )
+        assertEquals("10.00", viewModel.state.value.currencyTransferQuote?.sourceAmount)
+
+        // Rates refresh at startup and hourly; the open dialog must keep its quote.
+        viewModel.refresh()
+
+        assertEquals("10.00", viewModel.state.value.currencyTransferQuote?.sourceAmount)
+    }
+
+    @Test
+    fun halfTypedFilterDateDoesNotReloadOrShowAnError() {
+        val adapter = FakeEngineAdapter(records = mutableListOf())
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        val loads = adapter.refreshCalls
+
+        viewModel.changeFilter(OperationFilter(startDate = "01.0"))
+
+        assertEquals(loads, adapter.refreshCalls)
+        assertEquals(null, viewModel.state.value.error)
+        assertEquals("01.0", viewModel.state.value.filter.startDate)
+
+        viewModel.changeFilter(OperationFilter(startDate = "01.01.2026"))
+
+        assertEquals(loads + 1, adapter.refreshCalls)
+        assertEquals(null, viewModel.state.value.error)
     }
 
     @Test
@@ -1283,6 +1327,17 @@ private class FakeEngineAdapter(
     override suspend fun status() = EngineStatus(true, "test.db", "ready")
 
     override suspend fun baseCurrency(): String = "KZT"
+
+    override suspend fun quoteCurrencyTransfer(request: CurrencyTransferRequest): CurrencyTransferQuote =
+        CurrencyTransferQuote(
+            sourceAmount = "${request.amount}.00",
+            sourceCurrency = request.amountCurrency,
+            targetAmount = "${request.amount}.00",
+            targetCurrency = request.amountCurrency,
+            conversionRate = "1",
+            sourceRate = "1",
+            targetRate = "1",
+        )
 
     override suspend fun listRecords(filter: OperationFilter): List<OperationRecord> {
         refreshCalls += 1

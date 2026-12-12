@@ -696,3 +696,5 @@ yearly	yearly
 Distribution reserve	Distribution reserve
 Days a finished month stays editable before Distribution fixes it automatically.	Days a finished month stays editable before Distribution fixes it automatically.
 Months that are already fixed are not reopened.	Months that are already fixed are not reopened.
+Transfer currency must match the wallet currency ({currency})	Transfer currency must match the wallet currency ({currency})
+Wallet currencies differ; use a currency transfer	Wallet currencies differ; use a currency transfer

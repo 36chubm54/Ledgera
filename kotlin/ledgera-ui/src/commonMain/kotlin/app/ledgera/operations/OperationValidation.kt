@@ -1,5 +1,6 @@
 package app.ledgera.operations
 
+import app.ledgera.model.WalletOption
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
@@ -50,18 +51,35 @@ internal object OperationValidation {
         commissionAmount: String,
         commissionCurrency: String,
         baseCurrency: String,
+        wallets: List<WalletOption> = emptyList(),
     ): String? {
+        // Rust requires the transfer and its commission in the wallets' own currency;
+        // the base currency is only the fallback while wallets are not loaded.
+        val sourceCurrency = wallets.firstOrNull { it.id == fromWalletId }?.currency?.trim()?.uppercase()
+        val targetCurrency = wallets.firstOrNull { it.id == toWalletId }?.currency?.trim()?.uppercase()
         val normalizedCommission = commissionAmount.ifBlank { "0" }
-        val normalizedCommissionCurrency = commissionCurrency.ifBlank { baseCurrency }
+        val normalizedCommissionCurrency = commissionCurrency.ifBlank { sourceCurrency ?: baseCurrency }
         val dateError = if (date.isBlank()) null else DateValidation.validateDmyNotFuture(date)
         val amountError = if (amount.isBlank()) null else MoneyValidation.validatePositiveAmount(amount)
         val commissionError = MoneyValidation.validateNonNegativeAmount(normalizedCommission)
         val currencyError = CurrencyValidation.validateSupportedCurrency(currency)
         val commissionCurrencyError =
             CurrencyValidation.validateSupportedCurrency(normalizedCommissionCurrency)
-        val baseCurrencyError = validateTransferBaseCurrencyOnly(currency, baseCurrency)
-        val commissionBaseCurrencyError =
+        val walletCurrencyError = when {
+            sourceCurrency != null && targetCurrency != null && sourceCurrency != targetCurrency ->
+                "Wallet currencies differ; use a currency transfer"
+            sourceCurrency != null -> validateTransferWalletCurrency(currency, sourceCurrency)
+            else -> validateTransferBaseCurrencyOnly(currency, baseCurrency)
+        }
+        val commissionWalletCurrencyError = if (sourceCurrency != null) {
+            if (normalizedCommissionCurrency.trim().uppercase() == sourceCurrency) {
+                null
+            } else {
+                "Commission currency must match the source wallet"
+            }
+        } else {
             validateTransferBaseCurrencyOnly(normalizedCommissionCurrency, baseCurrency)
+        }
         return when {
             fromWalletId <= 0 -> "Source wallet is required"
             toWalletId <= 0 -> "Target wallet is required"
@@ -71,13 +89,20 @@ internal object OperationValidation {
             amount.isBlank() -> "Amount is required"
             amountError != null -> amountError
             currencyError != null -> currencyError
-            baseCurrencyError != null -> baseCurrencyError
+            walletCurrencyError != null -> walletCurrencyError
             commissionError != null -> commissionError
             commissionCurrencyError != null -> commissionCurrencyError
-            commissionBaseCurrencyError != null -> commissionBaseCurrencyError
+            commissionWalletCurrencyError != null -> commissionWalletCurrencyError
             else -> null
         }
     }
+
+    private fun validateTransferWalletCurrency(currency: String, walletCurrency: String): String? =
+        if (currency.trim().uppercase() == walletCurrency) {
+            null
+        } else {
+            "Transfer currency must match the wallet currency ($walletCurrency)"
+        }
 
     private fun validateTransferBaseCurrencyOnly(currency: String, baseCurrency: String): String? {
         // Never guess the base currency: a hard-coded fallback would reject or accept the wrong code.

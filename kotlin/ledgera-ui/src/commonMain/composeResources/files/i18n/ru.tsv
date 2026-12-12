@@ -696,3 +696,5 @@ yearly	Ежегодно
 Distribution reserve	Резерв распределения
 Days a finished month stays editable before Distribution fixes it automatically.	Сколько дней завершившийся месяц остаётся доступным для правок, прежде чем распределение зафиксирует его автоматически.
 Months that are already fixed are not reopened.	Уже зафиксированные месяцы не открываются заново.
+Transfer currency must match the wallet currency ({currency})	Валюта перевода должна совпадать с валютой кошелька ({currency})
+Wallet currencies differ; use a currency transfer	Валюты кошельков разные: используйте валютный перевод
