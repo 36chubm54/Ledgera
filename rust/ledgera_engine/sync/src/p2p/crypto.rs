@@ -177,6 +177,25 @@ impl GroupKeys {
             signature.as_bytes(),
         )
     }
+
+    /// Signature of a response to the signed request carrying `nonce`. Binding
+    /// the request's nonce stops a reply from being replayed or forged by a
+    /// device outside the group (for example a fake `next` cursor).
+    pub fn sign_response(&self, nonce: &str, status: u16, body: &[u8]) -> String {
+        let digest: String = Sha256::digest(body)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let message = format!("RESPONSE\n{nonce}\n{status}\n{digest}");
+        b64e(&hmac(&self.auth, message.as_bytes()))
+    }
+
+    pub fn verify_response(&self, nonce: &str, status: u16, body: &[u8], signature: &str) -> bool {
+        constant_time_eq(
+            self.sign_response(nonce, status, body).as_bytes(),
+            signature.as_bytes(),
+        )
+    }
 }
 
 fn aad(entity: &str, hlc: &str, deleted: bool) -> Vec<u8> {
@@ -279,6 +298,18 @@ pub fn unwrap_group_key(pair_key: &[u8; KEY_BYTES], wrapped: &str) -> P2pResult<
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn response_signature_binds_nonce_status_and_body() {
+        let keys = GroupKeys::from_group_key(&[7_u8; KEY_BYTES]).unwrap();
+        let other = GroupKeys::from_group_key(&[8_u8; KEY_BYTES]).unwrap();
+        let signature = keys.sign_response("nonce-1", 200, b"{\"next\":5}");
+        assert!(keys.verify_response("nonce-1", 200, b"{\"next\":5}", &signature));
+        assert!(!keys.verify_response("nonce-2", 200, b"{\"next\":5}", &signature));
+        assert!(!keys.verify_response("nonce-1", 200, b"{\"next\":6}", &signature));
+        assert!(!keys.verify_response("nonce-1", 500, b"{\"next\":5}", &signature));
+        assert!(!other.verify_response("nonce-1", 200, b"{\"next\":5}", &signature));
+    }
 
     #[test]
     fn payload_round_trip_and_tamper_detection() {

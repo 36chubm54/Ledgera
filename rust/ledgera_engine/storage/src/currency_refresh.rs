@@ -1423,6 +1423,22 @@ fn currency_provider_definition(
         .ok_or_else(|| format!("Custom provider definition '{provider}' was not found"))
 }
 
+/// curl arguments for a provider's request body. `--data-raw` sends the body
+/// as typed: with `--data`, a body starting with `@` names a local file for
+/// curl to upload, so a provider definition (typed in or restored from a
+/// backup) could send `finance.db` to its endpoint.
+fn curl_request_body_arguments(http_method: &str, request_body: &str) -> Vec<String> {
+    if http_method != "POST" {
+        return Vec::new();
+    }
+    let mut arguments = vec!["--request".to_owned(), "POST".to_owned()];
+    if !request_body.trim().is_empty() {
+        arguments.push("--data-raw".to_owned());
+        arguments.push(request_body.to_owned());
+    }
+    arguments
+}
+
 fn fetch_custom_provider_payload(
     definition: &CurrencyProviderDefinitionRow,
     api_key: &str,
@@ -1466,6 +1482,10 @@ fn fetch_custom_provider_payload(
         "--fail".to_owned(),
         "--silent".to_owned(),
         "--show-error".to_owned(),
+        "--proto".to_owned(),
+        "=https".to_owned(),
+        "--proto-redir".to_owned(),
+        "=https".to_owned(),
         "--location".to_owned(),
         "--max-redirs".to_owned(),
         definition.redirect_limit.clamp(0, 5).to_string(),
@@ -1492,14 +1512,10 @@ fn fetch_custom_provider_payload(
         mode if mode != "none" => return Err("Provider credentials are missing".to_owned()),
         _ => {}
     }
-    if definition.http_method == "POST" {
-        arguments.push("--request".to_owned());
-        arguments.push("POST".to_owned());
-        if !definition.request_body.trim().is_empty() {
-            arguments.push("--data".to_owned());
-            arguments.push(definition.request_body.clone());
-        }
-    }
+    arguments.extend(curl_request_body_arguments(
+        &definition.http_method,
+        &definition.request_body,
+    ));
     arguments.push(endpoint);
     let mut last_error = String::new();
     for attempt in 0..=definition.retry_count.clamp(0, 3) {
@@ -1946,6 +1962,17 @@ pub fn refresh_currency_rates(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_post_body_is_sent_raw_never_as_a_file_reference() {
+        let arguments = curl_request_body_arguments("POST", "@C:/Users/me/finance.db");
+        assert_eq!(
+            arguments,
+            vec!["--request", "POST", "--data-raw", "@C:/Users/me/finance.db"]
+        );
+        assert!(!arguments.iter().any(|argument| argument == "--data"));
+        assert!(curl_request_body_arguments("GET", "@secret").is_empty());
+    }
 
     #[test]
     fn normalizes_rates_without_losing_decimal_text() {

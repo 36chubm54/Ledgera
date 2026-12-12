@@ -372,8 +372,11 @@ impl Shared {
         let received = {
             let _guard = lock(&self.sync_lock);
             let engine = SyncEngine::attach(&self.db_path)?;
+            let received = transport::pull(&engine, &client, device_id, &keys)?;
+            // Only an address that answered with this group's signature is
+            // remembered: a forged announcement cannot redirect a peer.
             engine.save_peer(device_id, name, None, Some(address))?;
-            transport::pull(&engine, &client, device_id, &keys)?
+            received
         };
         if notify {
             client.notify(self.port.load(Ordering::SeqCst))?;
@@ -541,9 +544,21 @@ impl P2pService {
         if let Some(discovery) = &self.discovery {
             discovery.announce();
         }
+        // Pairing has succeeded: the peer has spent its code and saved this
+        // device. A failed first exchange must not lose the group key, so it
+        // is reported through the status and retried by the next sync.
         let received =
-            self.shared
-                .sync_with(&answer.device_id, address, Some(&answer.name), true)?;
+            match self
+                .shared
+                .sync_with(&answer.device_id, address, Some(&answer.name), true)
+            {
+                Ok(received) => received,
+                Err(error) => {
+                    self.shared
+                        .set_error(Some(format!("paired, but the first sync failed: {error}")));
+                    0
+                }
+            };
         Ok(JoinResult {
             group_key: crypto::b64e(&answer.group_key),
             peer_device_id: answer.device_id,
@@ -662,9 +677,19 @@ fn handle_connection(stream: &TcpStream, peer_ip: &str, shared: &Arc<Shared>) {
     {
         return;
     }
-    let (status, body) = match http::read_request(stream) {
-        Ok(request) => shared.handle(&request, peer_ip),
-        Err(error) => (400, json!({"error": error})),
+    let (status, body, nonce) = match http::read_request(stream) {
+        Ok(request) => {
+            let (status, body) = shared.handle(&request, peer_ip);
+            (status, body, request.header("x-ledgera-nonce").to_owned())
+        }
+        Err(error) => (400, json!({"error": error}), String::new()),
     };
-    let _ = http::write_response(stream, status, body.to_string().as_bytes());
+    let body = body.to_string().into_bytes();
+    let mut headers = Vec::new();
+    if !nonce.is_empty()
+        && let Some(keys) = shared.keys()
+    {
+        headers.push(("X-Ledgera-Sig", keys.sign_response(&nonce, status, &body)));
+    }
+    let _ = http::write_response(stream, status, &headers, &body);
 }

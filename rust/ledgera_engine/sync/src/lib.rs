@@ -3,7 +3,7 @@ pub mod p2p;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -14,6 +14,10 @@ pub type SyncResult<T> = Result<T, String>;
 
 const PROTOCOL_VERSION: &str = "ledgera-sync/alpha.3.4";
 const DISCOVERY_REQUEST: &[u8] = b"LEDGERA_SYNC_DISCOVER";
+/// Largest accepted wire message (one JSON line).
+const MAX_MESSAGE_BYTES: u64 = 16 * 1024 * 1024;
+/// Read/write timeout of an accepted connection and SQLite busy timeout.
+const CONNECTION_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SyncConfig {
@@ -284,6 +288,13 @@ fn run_tcp_daemon(listener: TcpListener, config: SyncConfig, stop: Arc<AtomicBoo
             Ok((stream, _addr)) => {
                 let config = config.clone();
                 thread::spawn(move || {
+                    // A peer that stops talking must not hold a thread forever.
+                    if stream.set_nonblocking(false).is_err()
+                        || stream.set_read_timeout(Some(CONNECTION_TIMEOUT)).is_err()
+                        || stream.set_write_timeout(Some(CONNECTION_TIMEOUT)).is_err()
+                    {
+                        return;
+                    }
                     handle_connection(stream, &config).ok();
                 });
             }
@@ -430,13 +441,18 @@ fn standalone_records(db_path: &str) -> SyncResult<Vec<SyncRecord>> {
 
 fn apply_inbound_records(db_path: &str, records: &[SyncRecord]) -> SyncResult<SyncApplyResult> {
     let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
-    let existing = existing_fingerprint_counts(&conn)?;
+    conn.busy_timeout(CONNECTION_TIMEOUT).map_err(sqlite_err)?;
+    // IMMEDIATE takes the write lock before the duplicate check, so two pushes
+    // arriving together cannot both see the same counts and insert twice.
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(sqlite_err)?;
+    let existing = existing_fingerprint_counts(&tx)?;
     let mut seen_fingerprints = HashMap::new();
     let mut inserted = 0;
     let mut skipped = 0;
     let mut to_insert = Vec::new();
 
-    let tx = conn.transaction().map_err(sqlite_err)?;
     for record in records {
         let fingerprint = record_fingerprint(record);
         let seen_count = seen_fingerprints.entry(fingerprint.clone()).or_insert(0);
@@ -565,12 +581,22 @@ fn send_message(stream: &mut TcpStream, message: &WireMessage) -> SyncResult<()>
 }
 
 fn read_message(reader: &mut BufReader<TcpStream>) -> SyncResult<WireMessage> {
+    read_message_from(reader)
+}
+
+/// Reads one newline-terminated message of at most `MAX_MESSAGE_BYTES`, so a
+/// peer cannot exhaust memory by streaming a line that never ends.
+fn read_message_from<R: BufRead>(reader: &mut R) -> SyncResult<WireMessage> {
     let mut line = String::new();
     let bytes = reader
+        .take(MAX_MESSAGE_BYTES + 1)
         .read_line(&mut line)
         .map_err(|error| error.to_string())?;
     if bytes == 0 {
         return Err("empty sync response".to_owned());
+    }
+    if bytes as u64 > MAX_MESSAGE_BYTES {
+        return Err("sync message is too large".to_owned());
     }
     serde_json::from_str(line.trim()).map_err(|error| error.to_string())
 }
@@ -590,6 +616,25 @@ fn disabled_status() -> SyncStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_message_rejects_a_line_over_the_size_limit() {
+        let oversized = vec![b'x'; (MAX_MESSAGE_BYTES + 10) as usize];
+        let error = read_message_from(&mut std::io::Cursor::new(oversized)).unwrap_err();
+        assert!(error.contains("too large"), "unexpected error: {error}");
+
+        let hello = format!(
+            "{}\n",
+            serde_json::to_string(&WireMessage::Error {
+                message: "ok".to_owned()
+            })
+            .unwrap()
+        );
+        assert!(matches!(
+            read_message_from(&mut std::io::Cursor::new(hello.into_bytes())),
+            Ok(WireMessage::Error { .. })
+        ));
+    }
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 

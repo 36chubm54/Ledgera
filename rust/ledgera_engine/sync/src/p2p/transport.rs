@@ -113,10 +113,12 @@ impl PeerClient {
     ) -> P2pResult<Value> {
         let raw = body.map(Value::to_string).unwrap_or_default().into_bytes();
         let mut headers = Vec::new();
+        let mut request_nonce = None;
         if signed {
             let keys = self.keys.as_ref().ok_or("this device is not paired")?;
             let ts = now_s();
             let nonce = crypto::b64e(&crypto::random_bytes::<16>());
+            request_nonce = Some((keys, nonce.clone()));
             headers.push(("X-Ledgera-Device", self.device_id.clone()));
             headers.push(("X-Ledgera-Ts", ts.to_string()));
             headers.push((
@@ -126,6 +128,19 @@ impl PeerClient {
             headers.push(("X-Ledgera-Nonce", nonce));
         }
         let response = http::send(&self.address, method, target, &headers, &raw, TIMEOUT)?;
+        if let Some((keys, nonce)) = request_nonce
+            && response.status == 200
+            && !keys.verify_response(
+                &nonce,
+                response.status,
+                &response.body,
+                response.header("x-ledgera-sig"),
+            )
+        {
+            return Err(format!(
+                "{method} {target}: the answer is not signed by this sync group"
+            ));
+        }
         let value: Value = serde_json::from_slice(&response.body)
             .map_err(|_| format!("{method} {target} -> {}: bad response", response.status))?;
         if response.status != 200 {
@@ -222,6 +237,11 @@ pub fn pull(
                 .iter()
                 .filter(|change| !change.hlc.ends_with("-skip"))
                 .count();
+        }
+        if page.has_more && page.next <= cursor {
+            // The peer claims more but did not move the cursor: stop instead
+            // of asking for the same page forever.
+            return Err("a peer's change feed does not advance; try again later".to_owned());
         }
         cursor = page.next.max(cursor);
         engine.save_peer(peer_id, None, Some(cursor), None)?;

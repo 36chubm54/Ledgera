@@ -658,6 +658,16 @@ impl SyncEngine {
         let mut changes = Vec::new();
         for (uuid, table, stamp, deleted, row_lseq) in rows.into_iter().take(limit) {
             let Some(spec) = schema::spec(&table) else {
+                // Unknown table (written by a newer build): send a placeholder
+                // so the peer's cursor still moves past this entry.
+                changes.push(Change {
+                    table,
+                    uuid,
+                    hlc: String::new(),
+                    deleted: true,
+                    payload: None,
+                    lseq: row_lseq,
+                });
                 continue;
             };
             let mut change = Change {
@@ -737,7 +747,13 @@ impl SyncEngine {
         self.in_tx(|this| {
             let mut report = ApplyReport::default();
             for change in upserts.into_iter().chain(deletes) {
-                hlc::observe(&this.conn, &change.hlc, now)?;
+                if let Err(reason) = hlc::observe(&this.conn, &change.hlc, now) {
+                    // A stamp far in the future (a peer with a wrong clock) waits
+                    // in sync_pending until it is no longer ahead; the rest of
+                    // the page still applies and the cursor moves on.
+                    report.add(this.park(change, &reason)?);
+                    continue;
+                }
                 let status = this.apply_one(change)?;
                 report.add(status);
             }
@@ -774,6 +790,9 @@ impl SyncEngine {
             parked.sort_by_key(|change| schema::order(&change.table));
             let mut progress = false;
             for change in &parked {
+                if hlc::observe(&self.conn, &change.hlc, hlc::wall_ms()).is_err() {
+                    continue;
+                }
                 self.conn
                     .execute("DELETE FROM sync_pending WHERE uuid = ?1", [&change.uuid])
                     .map_err(sql_err)?;
@@ -839,6 +858,11 @@ impl SyncEngine {
             return Ok(Status::Skipped);
         };
         let uuid = self.resolve_alias(&change.uuid)?;
+        if change.deleted && uuid != change.uuid {
+            // A tombstone for the losing uuid of a merged duplicate. The row
+            // lives on under the winning uuid, so it must not be deleted here.
+            return Ok(Status::Skipped);
+        }
         let known: Option<String> = self
             .conn
             .query_row(
@@ -1006,6 +1030,7 @@ impl SyncEngine {
         spec: &TableSpec,
         change: &Change,
         fields: &Row,
+        exclude_uuid: &str,
     ) -> P2pResult<Option<Row>> {
         if !spec.merge_duplicates {
             return Ok(None);
@@ -1032,7 +1057,7 @@ impl SyncEngine {
             }
             params.push(to_sql(&value));
         }
-        params.push(SqlValue::Text(change.uuid.clone()));
+        params.push(SqlValue::Text(exclude_uuid.to_owned()));
         let mut columns: Vec<String> = self.columns[spec.name].clone();
         for extra in [spec.key, "uuid", "updated_at", "updated_by"] {
             if !columns.iter().any(|column| column == extra) {
@@ -1076,34 +1101,42 @@ impl SyncEngine {
             .and_then(Value::as_str);
         match &local {
             None => {
-                if let Some(duplicate) = self.find_duplicate(spec, change, &fields)? {
+                if let Some(duplicate) = self.find_duplicate(spec, change, &fields, &change.uuid)? {
                     return self.merge_duplicate(spec, change, &fields, &children, &duplicate);
                 }
             }
-            Some(local) => {
-                let local_by = local.get("updated_by").and_then(Value::as_str);
-                if local_by == Some(self.device_id.as_str()) && incoming_by != Some(&self.device_id)
+            Some(_) if spec.merge_duplicates && spec.children.is_empty() => {
+                // A rename that lands on another local row's natural key (tag
+                // "trip" renamed to "food" while "food" was created here): the
+                // two rows are one logical row now, merge them like new ones.
+                if let Some(duplicate) = self.find_duplicate(spec, change, &fields, uuid)? {
+                    return self.merge_renamed_duplicate(spec, uuid, change, &fields, &duplicate);
+                }
+            }
+            Some(_) => {}
+        }
+        if let Some(local) = &local {
+            let local_by = local.get("updated_by").and_then(Value::as_str);
+            if local_by == Some(self.device_id.as_str()) && incoming_by != Some(&self.device_id) {
+                // A peer overwrites an edit made on this device: keep the old
+                // version for 30 days so it can be looked at or restored.
+                let lost = self.encode(spec, local)?;
+                let incoming = change.payload.clone().unwrap_or(Value::Null);
+                if lost.get("fields") != incoming.get("fields")
+                    || lost.get("children") != incoming.get("children")
                 {
-                    // A peer overwrites an edit made on this device: keep the old
-                    // version for 30 days so it can be looked at or restored.
-                    let lost = self.encode(spec, local)?;
-                    let incoming = change.payload.clone().unwrap_or(Value::Null);
-                    if lost.get("fields") != incoming.get("fields")
-                        || lost.get("children") != incoming.get("children")
-                    {
-                        let lost_hlc = local
-                            .get("updated_at")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default();
-                        self.conn
-                            .execute(
-                                "INSERT INTO sync_conflicts
-                                    (table_name, uuid, lost_hlc, won_hlc, lost_payload)
-                                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                                (spec.name, uuid, lost_hlc, &change.hlc, lost.to_string()),
-                            )
-                            .map_err(sql_err)?;
-                    }
+                    let lost_hlc = local
+                        .get("updated_at")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    self.conn
+                        .execute(
+                            "INSERT INTO sync_conflicts
+                                (table_name, uuid, lost_hlc, won_hlc, lost_payload)
+                             VALUES (?1, ?2, ?3, ?4, ?5)",
+                            (spec.name, uuid, lost_hlc, &change.hlc, lost.to_string()),
+                        )
+                        .map_err(sql_err)?;
                 }
             }
         }
@@ -1298,13 +1331,28 @@ impl SyncEngine {
         let (winner, loser) = if change.uuid < local_uuid {
             let winner = change.uuid.clone();
             self.conn
+                .execute_batch("SAVEPOINT sync_merge")
+                .map_err(sql_err)?;
+            let written = self
+                .conn
                 .execute(
                     &format!("UPDATE {} SET uuid = ?1 WHERE uuid = ?2", spec.name),
                     (&winner, &local_uuid),
                 )
+                .map_err(sql_err)
+                .and_then(|_| self.write_row(spec, &winner, change, fields, true))
+                .and_then(|()| self.write_children(spec, &winner, children));
+            if let Err(error) = written {
+                // Same as apply_upsert: park the change instead of failing the
+                // whole page, or this peer would stay stuck on it forever.
+                self.conn
+                    .execute_batch("ROLLBACK TO sync_merge; RELEASE sync_merge;")
+                    .map_err(sql_err)?;
+                return self.park(change, &format!("constraint: {error}"));
+            }
+            self.conn
+                .execute_batch("RELEASE sync_merge")
                 .map_err(sql_err)?;
-            self.write_row(spec, &winner, change, fields, true)?;
-            self.write_children(spec, &winner, children)?;
             self.touch(spec.name, &winner, &change.hlc, false)?;
             (winner, local_uuid)
         } else {
@@ -1320,6 +1368,123 @@ impl SyncEngine {
         let stamp = hlc::tick(&self.conn, hlc::wall_ms())?;
         self.touch(spec.name, &loser, &stamp, true)?;
         Ok(Status::Merged)
+    }
+
+    /// Merge two existing local rows that now share a natural key: references
+    /// to the losing row move to the winner (smaller uuid), the loser is
+    /// deleted, aliased and tombstoned so every peer converges.
+    fn merge_renamed_duplicate(
+        &self,
+        spec: &TableSpec,
+        uuid: &str,
+        change: &Change,
+        fields: &Row,
+        duplicate: &Row,
+    ) -> P2pResult<Status> {
+        let other_uuid = duplicate
+            .get("uuid")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let incoming_wins = uuid < other_uuid.as_str();
+        let (winner, loser) = if incoming_wins {
+            (uuid.to_owned(), other_uuid.clone())
+        } else {
+            (other_uuid.clone(), uuid.to_owned())
+        };
+        self.conn
+            .execute_batch("SAVEPOINT sync_merge_rename")
+            .map_err(sql_err)?;
+        let merged = (|| -> P2pResult<()> {
+            let id_of = |row_uuid: &str| -> P2pResult<Value> {
+                self.conn
+                    .query_row(
+                        &format!("SELECT {} FROM {} WHERE uuid = ?1", spec.key, spec.name),
+                        [row_uuid],
+                        |row| Ok(to_json(row.get_ref(0)?)),
+                    )
+                    .map_err(sql_err)
+            };
+            let winner_id = to_sql(&id_of(&winner)?);
+            let loser_id = to_sql(&id_of(&loser)?);
+            self.repoint_references(spec.name, &loser_id, &winner_id)?;
+            self.conn
+                .execute(
+                    &format!("DELETE FROM {} WHERE uuid = ?1", spec.name),
+                    [&loser],
+                )
+                .map_err(sql_err)?;
+            let winner_stamp: Option<String> = self
+                .conn
+                .query_row(
+                    &format!("SELECT updated_at FROM {} WHERE uuid = ?1", spec.name),
+                    [&winner],
+                    |row| row.get(0),
+                )
+                .map_err(sql_err)?;
+            if incoming_wins || winner_stamp.is_none_or(|stamp| stamp < change.hlc) {
+                self.write_row(spec, &winner, change, fields, true)?;
+                self.touch(spec.name, &winner, &change.hlc, false)?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = merged {
+            self.conn
+                .execute_batch("ROLLBACK TO sync_merge_rename; RELEASE sync_merge_rename;")
+                .map_err(sql_err)?;
+            return self.park(change, &format!("constraint: {error}"));
+        }
+        self.conn
+            .execute_batch("RELEASE sync_merge_rename")
+            .map_err(sql_err)?;
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO sync_aliases (alias, uuid) VALUES (?1, ?2)",
+                (&loser, &winner),
+            )
+            .map_err(sql_err)?;
+        let stamp = hlc::tick(&self.conn, hlc::wall_ms())?;
+        self.touch(spec.name, &loser, &stamp, true)?;
+        Ok(Status::Merged)
+    }
+
+    /// Point every synced reference to `table` row `from` at row `to`.
+    fn repoint_references(&self, table: &str, from: &SqlValue, to: &SqlValue) -> P2pResult<()> {
+        for spec in schema::TABLES {
+            for (column, target) in spec.fks {
+                if *target == table {
+                    self.conn
+                        .execute(
+                            &format!("UPDATE {} SET {column} = ?1 WHERE {column} = ?2", spec.name),
+                            [to, from],
+                        )
+                        .map_err(sql_err)?;
+                }
+            }
+            for child in spec.children {
+                for (column, target) in child.fks {
+                    if *target == table {
+                        // A parent linked to both rows keeps one link.
+                        self.conn
+                            .execute(
+                                &format!(
+                                    "UPDATE OR IGNORE {} SET {column} = ?1 WHERE {column} = ?2",
+                                    child.table
+                                ),
+                                [to, from],
+                            )
+                            .map_err(sql_err)?;
+                        self.conn
+                            .execute(
+                                &format!("DELETE FROM {} WHERE {column} = ?1", child.table),
+                                [from],
+                            )
+                            .map_err(sql_err)?;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Derived columns never travel: recompute them from the synced rows.

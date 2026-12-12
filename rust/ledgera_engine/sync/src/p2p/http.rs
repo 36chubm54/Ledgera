@@ -47,7 +47,15 @@ impl Request {
 #[derive(Debug, Clone)]
 pub struct Response {
     pub status: u16,
+    /// Lower-case header names.
+    pub headers: HashMap<String, String>,
     pub body: Vec<u8>,
+}
+
+impl Response {
+    pub fn header(&self, name: &str) -> &str {
+        self.headers.get(name).map_or("", String::as_str)
+    }
 }
 
 fn read_head(reader: &mut impl BufRead) -> P2pResult<(String, HashMap<String, String>)> {
@@ -118,7 +126,12 @@ pub fn read_request(stream: &TcpStream) -> P2pResult<Request> {
     })
 }
 
-pub fn write_response(mut stream: &TcpStream, status: u16, body: &[u8]) -> P2pResult<()> {
+pub fn write_response(
+    mut stream: &TcpStream,
+    status: u16,
+    extra_headers: &[(&str, String)],
+    body: &[u8],
+) -> P2pResult<()> {
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
@@ -130,11 +143,15 @@ pub fn write_response(mut stream: &TcpStream, status: u16, body: &[u8]) -> P2pRe
         429 => "Too Many Requests",
         _ => "Error",
     };
-    let head = format!(
+    let mut head = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\n\
-         Content-Length: {}\r\nConnection: close\r\n\r\n",
+         Content-Length: {}\r\nConnection: close\r\n",
         body.len()
     );
+    for (name, value) in extra_headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str("\r\n");
     stream
         .write_all(head.as_bytes())
         .and_then(|()| stream.write_all(body))
@@ -188,5 +205,9 @@ pub fn send(
         .and_then(|code| code.parse().ok())
         .ok_or_else(|| "bad status line".to_owned())?;
     let body = read_body(&mut reader, &response_headers, MAX_RESPONSE_BODY)?;
-    Ok(Response { status, body })
+    Ok(Response {
+        status,
+        headers: response_headers,
+        body,
+    })
 }
