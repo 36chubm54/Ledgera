@@ -54,6 +54,10 @@ This project adheres to Semantic Versioning.
 - Extended the Kotlin adapter contract with a Settings capability group for wallet list/create/delete and read-only audit flows; wallet edit and broader Settings surfaces remain pending beta.1 slices.
 - Extracted reusable Rust storage CSV helpers alongside the Excel utility so later tabs can share bounded tabular import/export infrastructure instead of duplicating Operations-specific CSV I/O.
 
+### Removed
+
+- Removed the alpha TCP sync daemon from the Rust engine (`ledgera_engine_sync` crate root) and its Python exports `sync_start_daemon`, `sync_stop_daemon`, `sync_status`, `sync_discover_peers` and `sync_push_once` from `ledgera_core`. It accepted unauthenticated JSON over TCP and the Tkinter app never started it; without the exports the Python bridge reports sync as unavailable and the status bar shows "Sync: off". P2P sync for the Kotlin client is unchanged.
+
 ### Fixed
 
 - Kotlin UI polish: Distribution and Dashboard "updated" toasts now appear (the following reload no longer erases them), a generated mandatory payment row in Operations shows a read-only notice instead of an edit dialog that would turn it into an ordinary expense, "Delete all" stays available under a filter and warns that it deletes the whole ledger, a generated report survives the hourly rate refresh, and the native engine library is extracted once per build instead of leaving a new temp copy on every launch.
