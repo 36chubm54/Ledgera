@@ -698,3 +698,9 @@ Days a finished month stays editable before Distribution fixes it automatically.
 Months that are already fixed are not reopened.	Months that are already fixed are not reopened.
 Transfer currency must match the wallet currency ({currency})	Transfer currency must match the wallet currency ({currency})
 Wallet currencies differ; use a currency transfer	Wallet currencies differ; use a currency transfer
+Secure storage is not reachable	Secure storage is not reachable
+Secure storage request failed (exit {code})	Secure storage request failed (exit {code})
+Secure storage refused the credential (exit {code})	Secure storage refused the credential (exit {code})
+Credential cannot contain line breaks	Credential cannot contain line breaks
+Credential cannot contain quotes or backslashes on macOS	Credential cannot contain quotes or backslashes on macOS
+Keychain request failed	Keychain request failed

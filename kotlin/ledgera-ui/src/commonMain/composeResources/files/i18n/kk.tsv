@@ -698,3 +698,9 @@ Days a finished month stays editable before Distribution fixes it automatically.
 Months that are already fixed are not reopened.	Бекітілген айлар қайта ашылмайды.
 Transfer currency must match the wallet currency ({currency})	Аударым валютасы әмиян валютасымен сәйкес болуы керек ({currency})
 Wallet currencies differ; use a currency transfer	Әмияндардың валюталары әртүрлі: валюта аударымын пайдаланыңыз
+Secure storage is not reachable	Қорғалған қойма қолжетімсіз
+Secure storage request failed (exit {code})	Қорғалған қоймаға сұрау сәтсіз аяқталды (код {code})
+Secure storage refused the credential (exit {code})	Қорғалған қойма кілтті қабылдамады (код {code})
+Credential cannot contain line breaks	Кілтте жол ауысуы болмауы керек
+Credential cannot contain quotes or backslashes on macOS	macOS жүйесінде кілтте тырнақша мен кері қиғаш сызық болмауы керек
+Keychain request failed	Кілттер байламына сұрау сәтсіз аяқталды

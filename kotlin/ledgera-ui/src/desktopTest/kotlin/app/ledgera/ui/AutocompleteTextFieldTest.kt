@@ -5,6 +5,15 @@ import kotlin.test.assertEquals
 
 class AutocompleteTextFieldTest {
     @Test
+    fun enterAcceptsOnlyAHighlightedSuggestion() {
+        val suggestions = listOf("Seafood", "Food court")
+
+        assertEquals(null, enterSuggestion(selectedIndex = -1, suggestions = suggestions))
+        assertEquals("Food court", enterSuggestion(selectedIndex = 1, suggestions = suggestions))
+        assertEquals(null, enterSuggestion(selectedIndex = 5, suggestions = suggestions))
+    }
+
+    @Test
     fun autocompleteCanHideSuggestionsForBlankNoteInput() {
         val suggestions = listOf("Lunch", "Salary")
 

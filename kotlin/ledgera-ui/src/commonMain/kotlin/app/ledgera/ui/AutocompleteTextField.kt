@@ -104,12 +104,17 @@ fun AutocompleteTextField(
                                 selectedIndex = if (selectedIndex <= 0) -1 else selectedIndex - 1
                                 true
                             } else false
-                            Key.Enter -> if (expanded && filteredSuggestions.isNotEmpty()) {
-                                val index = selectedIndex.takeIf { it in filteredSuggestions.indices } ?: 0
-                                onValueChange(filteredSuggestions[index])
+                            Key.Enter -> {
+                                val choice = if (expanded) enterSuggestion(selectedIndex, filteredSuggestions) else null
                                 expanded = false
-                                true
-                            } else false
+                                if (choice != null) {
+                                    onValueChange(choice)
+                                    selectedIndex = -1
+                                    true
+                                } else {
+                                    false // keep what was typed; Enter goes on to the form
+                                }
+                            }
                             else -> false
                         }
                     }
@@ -193,12 +198,17 @@ fun TagAutocompleteField(
                                 selectedIndex = if (selectedIndex <= 0) -1 else selectedIndex - 1
                                 true
                             } else false
-                            Key.Enter -> if (expanded && filteredSuggestions.isNotEmpty()) {
-                                val index = selectedIndex.takeIf { it in filteredSuggestions.indices } ?: 0
-                                onValueChange(replaceCurrentTagTokenForAutocomplete(value, filteredSuggestions[index]))
+                            Key.Enter -> {
+                                val choice = if (expanded) enterSuggestion(selectedIndex, filteredSuggestions) else null
                                 expanded = false
-                                true
-                            } else false
+                                if (choice != null) {
+                                    onValueChange(replaceCurrentTagTokenForAutocomplete(value, choice))
+                                    selectedIndex = -1
+                                    true
+                                } else {
+                                    false // keep what was typed; Enter goes on to the form
+                                }
+                            }
                             else -> false
                         }
                     }
@@ -384,3 +394,11 @@ internal fun replaceCurrentTagTokenForAutocomplete(value: String, suggestion: St
 }
 
 private fun String.lineSafe(): String = replace("\r", " ").replace("\n", " ")
+
+/**
+ * The suggestion Enter accepts: only one the user highlighted with the arrow keys.
+ * With nothing highlighted Enter keeps the typed text, so "Food" never turns into
+ * the first match "Seafood".
+ */
+internal fun enterSuggestion(selectedIndex: Int, suggestions: List<String>): String? =
+    suggestions.getOrNull(selectedIndex)

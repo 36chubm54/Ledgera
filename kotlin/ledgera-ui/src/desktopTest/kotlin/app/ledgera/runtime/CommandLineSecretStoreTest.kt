@@ -1,0 +1,59 @@
+package app.ledgera.runtime
+
+import app.ledgera.runtime.CommandLineSecretStore.CommandResult
+import app.ledgera.runtime.CommandLineSecretStore.Platform
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+
+class CommandLineSecretStoreTest {
+    private class RecordingRunner(private val result: CommandResult?) : CommandLineSecretStore.CommandRunner {
+        val calls = mutableListOf<Pair<List<String>, String?>>()
+        override fun run(command: List<String>, stdin: String?): CommandResult? {
+            calls += command to stdin
+            return result
+        }
+    }
+
+    @Test
+    fun linuxSecretTravelsOnStdinNotTheCommandLine() {
+        val runner = RecordingRunner(CommandResult(0, ""))
+        CommandLineSecretStore(Platform.LINUX, runner, "max").save("svc", "s3cret")
+
+        val (command, stdin) = runner.calls.single()
+        assertEquals("s3cret", stdin)
+        assertFalse(command.any { "s3cret" in it })
+        assertEquals(listOf("secret-tool", "store"), command.take(2))
+    }
+
+    @Test
+    fun macSecretTravelsOnStdinOfInteractiveSecurity() {
+        val runner = RecordingRunner(CommandResult(0, ""))
+        CommandLineSecretStore(Platform.MAC, runner, "max").save("svc", "s3cret")
+
+        val (command, stdin) = runner.calls.single()
+        assertEquals(listOf("security", "-i"), command)
+        assertEquals("add-generic-password -U -s \"svc\" -a \"max\" -w \"s3cret\"\n", stdin)
+        assertFailsWith<IllegalArgumentException> {
+            CommandLineSecretStore(Platform.MAC, runner, "max").save("svc", "a\"b")
+        }
+    }
+
+    @Test
+    fun readMapsNotFoundAndTrimsTheNewline() {
+        assertEquals(
+            "key",
+            CommandLineSecretStore(Platform.LINUX, RecordingRunner(CommandResult(0, "key\n"))).read("svc"),
+        )
+        assertNull(CommandLineSecretStore(Platform.LINUX, RecordingRunner(CommandResult(1, ""))).read("svc"))
+        assertNull(CommandLineSecretStore(Platform.MAC, RecordingRunner(CommandResult(44, ""))).read("svc"))
+        assertFailsWith<IllegalStateException> {
+            CommandLineSecretStore(Platform.MAC, RecordingRunner(CommandResult(51, ""))).read("svc")
+        }
+        assertFailsWith<IllegalStateException> {
+            CommandLineSecretStore(Platform.LINUX, RecordingRunner(null)).read("svc")
+        }
+    }
+}

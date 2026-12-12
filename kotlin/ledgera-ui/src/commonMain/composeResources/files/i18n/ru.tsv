@@ -698,3 +698,9 @@ Days a finished month stays editable before Distribution fixes it automatically.
 Months that are already fixed are not reopened.	Уже зафиксированные месяцы не открываются заново.
 Transfer currency must match the wallet currency ({currency})	Валюта перевода должна совпадать с валютой кошелька ({currency})
 Wallet currencies differ; use a currency transfer	Валюты кошельков разные: используйте валютный перевод
+Secure storage is not reachable	Защищённое хранилище недоступно
+Secure storage request failed (exit {code})	Ошибка запроса к защищённому хранилищу (код {code})
+Secure storage refused the credential (exit {code})	Защищённое хранилище не приняло ключ (код {code})
+Credential cannot contain line breaks	Ключ не может содержать переносы строк
+Credential cannot contain quotes or backslashes on macOS	На macOS ключ не может содержать кавычки и обратную косую черту
+Keychain request failed	Ошибка запроса к связке ключей

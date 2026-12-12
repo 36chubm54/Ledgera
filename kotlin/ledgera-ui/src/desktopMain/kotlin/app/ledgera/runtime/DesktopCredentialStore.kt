@@ -22,7 +22,14 @@ object DesktopCredentialStore {
     fun status(providerId: String): String {
         val normalized = normalizeProviderId(providerId)
         if (environmentSecret(normalized).isNotBlank()) return "Environment override"
-        if (!isWindows()) return "Secure storage unavailable"
+        if (!isWindows()) {
+            val store = commandLineStore?.takeIf { it.isAvailable } ?: return "Secure storage unavailable"
+            return runCatching { store.read(targetName(normalized)) }
+                .fold(
+                    onSuccess = { if (it.isNullOrBlank()) "Missing" else "Configured" },
+                    onFailure = { "Secure storage error: ${it.message ?: "Keychain request failed"}" },
+                )
+        }
         return runCatching { readWindowsCredential(normalized) }
             .fold(
                 onSuccess = { if (it.isNullOrBlank()) "Missing" else "Configured" },
@@ -33,14 +40,23 @@ object DesktopCredentialStore {
     fun resolve(providerId: String): String {
         val normalized = normalizeProviderId(providerId)
         return environmentSecret(normalized).ifBlank {
-            if (isWindows()) readWindowsCredential(normalized).orEmpty() else ""
+            when {
+                isWindows() -> readWindowsCredential(normalized).orEmpty()
+                else -> commandLineStore?.takeIf { it.isAvailable }?.read(targetName(normalized)).orEmpty()
+            }
         }
     }
 
     fun save(providerId: String, secret: String) {
         val normalized = normalizeProviderId(providerId)
         require(secret.isNotBlank()) { "Credential cannot be blank" }
-        check(isWindows()) { "Windows secure credential storage is unavailable" }
+        if (!isWindows()) {
+            // Linux: libsecret (secret-tool); macOS: Keychain (security).
+            val store = commandLineStore?.takeIf { it.isAvailable }
+                ?: error("Secure storage unavailable")
+            store.save(targetName(normalized), secret.trim())
+            return
+        }
 
         val bytes = secret.trim().toByteArray(StandardCharsets.UTF_8)
         val blob = Memory(bytes.size.toLong())
@@ -99,6 +115,8 @@ object DesktopCredentialStore {
         ) { "Unsupported provider credential: $providerId" }
         return normalized
     }
+    private val commandLineStore: CommandLineSecretStore? by lazy { CommandLineSecretStore.forCurrentOs() }
+
     private fun isWindows(): Boolean = System.getProperty("os.name").contains("win", ignoreCase = true)
 
     private val api: Advapi32CredentialApi by lazy {

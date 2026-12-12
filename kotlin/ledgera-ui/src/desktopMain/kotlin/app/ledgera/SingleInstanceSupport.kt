@@ -18,32 +18,38 @@ import kotlin.concurrent.thread
 private const val LOCK_FILE_NAME = "ledgera-desktop.lock"
 private const val ACTIVATION_PORT = 47321
 private const val ACTIVATION_TOKEN = "LEDGERA_ACTIVATE"
+private const val ACTIVATION_READ_TIMEOUT_MS = 1_000
 
 internal object SingleInstanceSupport {
+    /**
+     * Returns a handle when this process may run, or null when another instance owns the
+     * lock (the caller then asks it to come to the front).
+     *
+     * The guard is best effort: a lock file that cannot be opened (for example a shared
+     * temp file left by another OS user) or an activation port that is taken never stops
+     * the app from starting; it only loses the single-instance check or the activation.
+     */
     fun acquire(
         lockPath: Path = defaultLockPath(),
         activationPort: Int = ACTIVATION_PORT,
         onActivate: () -> Unit = ::bringApplicationToFront,
     ): SingleInstanceHandle? {
-        Files.createDirectories(lockPath.parent)
-        val channel = FileChannel.open(
-            lockPath,
-            StandardOpenOption.CREATE,
-            StandardOpenOption.WRITE,
-        )
-        val lock = channel.tryLockOrNull()
-        if (lock == null) {
-            channel.close()
-            return null
+        val channel = runCatching {
+            Files.createDirectories(lockPath.parent)
+            FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        }.getOrNull()
+        val lock = channel?.let { opened ->
+            val acquired = opened.tryLockOrNull()
+            if (acquired == null) {
+                opened.close()
+                return null
+            }
+            acquired
         }
 
         val server = ActivationServer(activationPort, onActivate)
-        runCatching { server.start() }.onFailure {
-            lock.release()
-            channel.close()
-            throw it
-        }
-        return SingleInstanceHandle(lock, channel, server)
+        val activation = if (runCatching { server.start() }.isSuccess) server else null
+        return SingleInstanceHandle(lock, channel, activation)
     }
 
     fun requestActivation(port: Int = ACTIVATION_PORT) {
@@ -56,19 +62,35 @@ internal object SingleInstanceSupport {
         }
     }
 
-    private fun defaultLockPath(): Path =
-        Path.of(System.getProperty("java.io.tmpdir"), LOCK_FILE_NAME)
+    /** A per-user location, so two OS users never share (or block) one lock file. */
+    internal fun defaultLockPath(
+        osName: String = System.getProperty("os.name").orEmpty(),
+        env: (String) -> String? = System::getenv,
+        userHome: String = System.getProperty("user.home").orEmpty(),
+        tmpDir: String = System.getProperty("java.io.tmpdir").orEmpty(),
+        userName: String = System.getProperty("user.name").orEmpty(),
+    ): Path {
+        val os = osName.lowercase()
+        val directory = when {
+            os.contains("win") -> env("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let { Path.of(it, "Ledgera") }
+            os.contains("mac") -> userHome.takeIf { it.isNotBlank() }
+                ?.let { Path.of(it, "Library", "Application Support", "Ledgera") }
+            else -> env("XDG_RUNTIME_DIR")?.takeIf { it.isNotBlank() }?.let { Path.of(it, "ledgera") }
+                ?: userHome.takeIf { it.isNotBlank() }?.let { Path.of(it, ".cache", "ledgera") }
+        } ?: Path.of(tmpDir, "ledgera-${userName.ifBlank { "user" }}")
+        return directory.resolve(LOCK_FILE_NAME)
+    }
 }
 
 internal class SingleInstanceHandle(
-    private val lock: FileLock,
-    private val channel: FileChannel,
-    private val activationServer: ActivationServer,
+    private val lock: FileLock?,
+    private val channel: FileChannel?,
+    private val activationServer: ActivationServer?,
 ) : Closeable {
     override fun close() {
-        activationServer.close()
-        lock.release()
-        channel.close()
+        activationServer?.close()
+        lock?.release()
+        channel?.close()
     }
 }
 
@@ -97,8 +119,11 @@ internal class ActivationServer(
         while (!socket.isClosed) {
             val client = runCatching { socket.accept() }.getOrNull() ?: break
             client.use {
-                val payload = it.getInputStream().readNBytes(ACTIVATION_TOKEN.length)
-                    .toString(Charsets.UTF_8)
+                // A client that connects and sends nothing must not block activation for good.
+                it.soTimeout = ACTIVATION_READ_TIMEOUT_MS
+                val payload = runCatching {
+                    it.getInputStream().readNBytes(ACTIVATION_TOKEN.length).toString(Charsets.UTF_8)
+                }.getOrDefault("")
                 if (payload == ACTIVATION_TOKEN) {
                     onActivate()
                 }
