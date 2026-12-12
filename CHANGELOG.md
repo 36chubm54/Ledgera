@@ -56,6 +56,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- P2P sync: a slow pull or pairing no longer holds the process-wide sync lock, so status, stop and other sync calls stay responsive; stopping sync now waits for background pulls started by discovery, and exchanges still running elsewhere end with "sync is stopped" instead of writing after the stop.
 - Kotlin Operations: a standalone income/expense note can no longer be a `[transfer:N]` commission marker (it would have been deleted together with that transfer), new records cannot be added to or moved into an archived wallet (records already there stay editable), and changing the date of a record or transfer now renumbers record ids in date order like a create does; the edited record stays selected under its new id.
 - Hardened exchange-rate refresh: provider API keys and secret headers are passed to curl through a config on stdin instead of the command line (no longer visible in the process list), the `api_key` query value is percent-encoded, redirects are followed manually so every hop must be public HTTPS and credentials are sent only to the original host, the checked public IP is pinned for the request (no DNS rebinding), the private-address check now covers IPv4-mapped IPv6, shared (100.64/10), broadcast and documentation ranges, and responses are size-capped.
 - Kotlin dashboard: after the first-run initial balance dialog every screen is reloaded, so net worth includes the system wallet balance instead of staying at 0.00 until restart. Empty totals no longer render as "-0.00".

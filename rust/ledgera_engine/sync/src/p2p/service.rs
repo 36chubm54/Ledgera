@@ -153,6 +153,8 @@ struct Shared {
     last_error: Mutex<Option<String>>,
     sync_lock: Mutex<()>,
     stop: AtomicBool,
+    /// Background pulls started by announcements; joined on shutdown.
+    workers: Mutex<Vec<JoinHandle<()>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -351,13 +353,27 @@ impl Shared {
             }
             last.insert(device_id.clone(), Instant::now());
         }
+        if self.stopping() {
+            return;
+        }
         let shared = Arc::clone(self);
-        let _ = thread::Builder::new()
+        let spawned = thread::Builder::new()
             .name("ledgera-sync-pull".into())
             .spawn(move || {
                 let result = shared.sync_with(&device_id, &address, name.as_deref(), false);
-                shared.set_error(result.err());
+                if !shared.stopping() {
+                    shared.set_error(result.err());
+                }
             });
+        if let Ok(handle) = spawned {
+            let mut workers = lock(&self.workers);
+            workers.retain(|worker| !worker.is_finished());
+            workers.push(handle);
+        }
+    }
+
+    fn stopping(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
     }
 
     fn sync_with(
@@ -367,10 +383,16 @@ impl Shared {
         name: Option<&str>,
         notify: bool,
     ) -> P2pResult<u64> {
+        if self.stopping() {
+            return Err(SYNC_STOPPED.to_owned());
+        }
         let keys = self.keys().ok_or("this device is not paired yet")?;
         let client = PeerClient::new(address, &self.device_id, Some(keys.clone()));
         let received = {
             let _guard = lock(&self.sync_lock);
+            if self.stopping() {
+                return Err(SYNC_STOPPED.to_owned());
+            }
             let engine = SyncEngine::attach(&self.db_path)?;
             let received = transport::pull(&engine, &client, device_id, &keys)?;
             // Only an address that answered with this group's signature is
@@ -378,17 +400,19 @@ impl Shared {
             engine.save_peer(device_id, name, None, Some(address))?;
             received
         };
-        if notify {
+        if notify && !self.stopping() {
             client.notify(self.port.load(Ordering::SeqCst))?;
         }
         Ok(u64::try_from(received).unwrap_or(u64::MAX))
     }
 }
 
+const SYNC_STOPPED: &str = "sync is stopped";
+
 pub struct P2pService {
     shared: Arc<Shared>,
-    server: Option<JoinHandle<()>>,
-    discovery: Option<Discovery>,
+    server: Mutex<Option<JoinHandle<()>>>,
+    discovery: Mutex<Option<Discovery>>,
 }
 
 fn decode_group_key(value: Option<&str>) -> P2pResult<Option<Vec<u8>>> {
@@ -432,16 +456,17 @@ impl P2pService {
             last_error: Mutex::new(None),
             sync_lock: Mutex::new(()),
             stop: AtomicBool::new(false),
+            workers: Mutex::new(Vec::new()),
         });
         let server_shared = Arc::clone(&shared);
         let server = thread::Builder::new()
             .name("ledgera-sync-server".into())
             .spawn(move || serve(listener, server_shared))
             .map_err(|error| error.to_string())?;
-        let mut service = Self {
+        let service = Self {
             shared,
-            server: Some(server),
-            discovery: None,
+            server: Mutex::new(Some(server)),
+            discovery: Mutex::new(None),
         };
         if config.discovery {
             let describe_shared = Arc::clone(&service.shared);
@@ -450,7 +475,7 @@ impl P2pService {
             let on_peer: OnPeer =
                 Arc::new(move |announcement, ip| peer_shared.on_announcement(announcement, ip));
             match Discovery::start(config.discovery_port, describe, on_peer) {
-                Ok(discovery) => service.discovery = Some(discovery),
+                Ok(discovery) => *lock(&service.discovery) = Some(discovery),
                 // No multicast on this network: syncing by address still works.
                 Err(error) => service.shared.set_error(Some(error)),
             }
@@ -458,17 +483,20 @@ impl P2pService {
         Ok(service)
     }
 
-    pub fn stop(mut self) {
-        self.shutdown();
-    }
-
-    fn shutdown(&mut self) {
+    /// Stop the server, discovery and background pulls, and wait for them.
+    /// Calls already running on other threads end with "sync is stopped" at
+    /// their next step; the service cannot be started again.
+    pub fn stop(&self) {
         self.shared.stop.store(true, Ordering::SeqCst);
-        if let Some(discovery) = self.discovery.take() {
+        if let Some(discovery) = lock(&self.discovery).take() {
             discovery.stop();
         }
-        if let Some(server) = self.server.take() {
+        if let Some(server) = lock(&self.server).take() {
             let _ = server.join();
+        }
+        let workers = std::mem::take(&mut *lock(&self.shared.workers));
+        for worker in workers {
+            let _ = worker.join();
         }
     }
 
@@ -484,7 +512,7 @@ impl P2pService {
         let pairing = lock(&self.shared.pairing).clone();
         let open = pairing.as_ref().filter(|window| window.is_open());
         P2pStatus {
-            running: self.server.is_some(),
+            running: lock(&self.server).is_some(),
             device_id: self.shared.device_id.clone(),
             device_name: self.shared.name.clone(),
             port: self.port(),
@@ -496,7 +524,7 @@ impl P2pService {
                     .saturating_duration_since(Instant::now())
                     .as_secs()
             }),
-            discovery_active: self.discovery.is_some(),
+            discovery_active: lock(&self.discovery).is_some(),
             last_error: lock(&self.shared.last_error).clone(),
         }
     }
@@ -516,7 +544,7 @@ impl P2pService {
             expires_at: Instant::now() + PAIRING_TTL,
             attempts: 0,
         });
-        if let Some(discovery) = &self.discovery {
+        if let Some(discovery) = lock(&self.discovery).as_ref() {
             discovery.announce();
         }
         Ok(PairingInfo {
@@ -541,7 +569,7 @@ impl P2pService {
             engine.join_existing_group()?;
             engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
         }
-        if let Some(discovery) = &self.discovery {
+        if let Some(discovery) = lock(&self.discovery).as_ref() {
             discovery.announce();
         }
         // Pairing has succeeded: the peer has spent its code and saved this
@@ -580,6 +608,9 @@ impl P2pService {
         let nearby = lock(&self.shared.nearby).clone();
         let mut results = Vec::new();
         for peer in peers {
+            if self.shared.stopping() {
+                return Err(SYNC_STOPPED.to_owned());
+            }
             let address = nearby
                 .get(&peer.device_id)
                 .map(|seen| seen.address.clone())
@@ -648,7 +679,7 @@ impl P2pService {
 
 impl Drop for P2pService {
     fn drop(&mut self) {
-        self.shutdown();
+        self.stop();
     }
 }
 

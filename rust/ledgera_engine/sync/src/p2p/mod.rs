@@ -19,7 +19,7 @@ pub mod schema;
 pub mod service;
 pub mod transport;
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub use engine::{ApplyReport, Change, ConflictRow, SyncEngine};
 pub use service::{
@@ -29,17 +29,20 @@ pub use service::{
 
 pub type P2pResult<T> = Result<T, String>;
 
-fn slot() -> &'static Mutex<Option<P2pService>> {
-    static SERVICE: OnceLock<Mutex<Option<P2pService>>> = OnceLock::new();
+fn slot() -> &'static Mutex<Option<Arc<P2pService>>> {
+    static SERVICE: OnceLock<Mutex<Option<Arc<P2pService>>>> = OnceLock::new();
     SERVICE.get_or_init(|| Mutex::new(None))
 }
 
+/// Run `f` on the current service without holding the process-wide lock, so
+/// a slow pull or pairing never blocks `status`, `stop` or another call.
 fn with_service<T>(f: impl FnOnce(&P2pService) -> P2pResult<T>) -> P2pResult<T> {
-    let guard = slot()
+    let service = slot()
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let service = guard.as_ref().ok_or("sync is not running")?;
-    f(service)
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .ok_or("sync is not running")?;
+    f(&service)
 }
 
 /// Start (or restart with a new configuration) the process-wide sync service.
@@ -52,15 +55,16 @@ pub fn start(config: P2pConfig) -> P2pResult<P2pStatus> {
     }
     let service = P2pService::start(config)?;
     let status = service.status();
-    *guard = Some(service);
+    *guard = Some(Arc::new(service));
     Ok(status)
 }
 
 pub fn stop() {
-    let mut guard = slot()
+    let service = slot()
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(service) = guard.take() {
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some(service) = service {
         service.stop();
     }
 }
@@ -70,8 +74,8 @@ pub fn status() -> Option<P2pStatus> {
     slot()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_ref()
-        .map(P2pService::status)
+        .clone()
+        .map(|service| service.status())
 }
 
 pub fn open_pairing() -> P2pResult<PairingInfo> {

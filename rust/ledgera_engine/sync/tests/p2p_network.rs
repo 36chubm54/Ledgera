@@ -295,3 +295,22 @@ fn forged_change_feed_is_refused() {
         .unwrap();
     assert_ne!(cursor, i64::MAX);
 }
+
+#[test]
+fn stopped_service_refuses_new_exchanges_from_other_threads() {
+    let (path_a, path_b) = (ledger("stop-a"), ledger("stop-b"));
+    let a = service(&path_a, "Laptop");
+    let b = std::sync::Arc::new(service(&path_b, "Desktop"));
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+
+    // Another thread still holds the service when it is stopped.
+    let other = std::sync::Arc::clone(&b);
+    b.stop();
+    let error = std::thread::spawn(move || other.sync_with(a.device_id(), &address(&a)))
+        .join()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error, "sync is stopped");
+    assert!(!b.status().running);
+}
