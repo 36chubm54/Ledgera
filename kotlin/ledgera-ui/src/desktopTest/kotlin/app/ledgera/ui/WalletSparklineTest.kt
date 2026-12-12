@@ -1,11 +1,13 @@
 package app.ledgera.ui
 
+import androidx.compose.ui.graphics.Color
 import app.ledgera.localization.RegionFormatRuntime
 import app.ledgera.model.WalletBalanceSeries
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class WalletSparklineTest {
     @Test
@@ -66,5 +68,50 @@ class WalletSparklineTest {
         assertEquals(SparklineTrend.Flat, series("0.00").trend())
         assertEquals(SparklineTrend.Flat, series("-0.00").trend())
         assertEquals(SparklineTrend.Flat, series("").trend())
+    }
+
+    @Test
+    fun saturatedKeepsGrayAndRaisesSaturationUpToFull() {
+        val gray = Color(0.5f, 0.5f, 0.5f, 0.8f)
+        assertEquals(gray, gray.saturated(1.6f), "a gray has no hue to saturate")
+
+        // hsl(140, 0.4, 0.7): a pastel green like the dark-theme income color.
+        val pastel = Color.hsl(140f, 0.4f, 0.7f, alpha = 0.9f)
+        assertHsl(pastel.saturated(1.6f), hue = 140f, saturation = 0.64f, lightness = 0.7f, alpha = 0.9f)
+        assertHsl(pastel.saturated(5f), hue = 140f, saturation = 1f, lightness = 0.7f, alpha = 0.9f)
+
+        // hsl(6, 0.7, 0.84): a light dark-theme expense color, pulled down to the lightness cap.
+        val pink = Color.hsl(6f, 0.7f, 0.84f)
+        assertHsl(pink.saturated(1.6f, maxLightness = 0.7f), hue = 6f, saturation = 1f, lightness = 0.7f, alpha = 1f)
+        assertHsl(pastel.saturated(1.6f, maxLightness = 0.8f), hue = 140f, saturation = 0.64f, lightness = 0.7f, alpha = 0.9f)
+    }
+
+    @Test
+    fun darkExpenseIsBroughtDownToTheIncomeLightness() {
+        val income = Color.hsl(140f, 0.45f, 0.70f)
+        val lightExpense = Color.hsl(6f, 0.70f, 0.84f)
+        val muted = Color(0.6f, 0.6f, 0.6f)
+
+        val down = darkTrendColor(SparklineTrend.Down, income, lightExpense, muted)
+        assertHsl(down, hue = 6f, saturation = 1f, lightness = 0.70f, alpha = 1f)
+        assertEquals(income.saturated(1.6f), darkTrendColor(SparklineTrend.Up, income, lightExpense, muted))
+        assertEquals(muted, darkTrendColor(SparklineTrend.Flat, income, lightExpense, muted))
+
+        val darkerExpense = Color.hsl(6f, 0.50f, 0.55f)
+        val kept = darkTrendColor(SparklineTrend.Down, income, darkerExpense, muted)
+        assertHsl(kept, hue = 6f, saturation = 0.80f, lightness = 0.55f, alpha = 1f)
+    }
+
+    private fun assertHsl(color: Color, hue: Float, saturation: Float, lightness: Float, alpha: Float) {
+        val expected = Color.hsl(hue, saturation, lightness, alpha)
+        val tolerance = 0.01f
+        listOf(
+            color.red to expected.red,
+            color.green to expected.green,
+            color.blue to expected.blue,
+            color.alpha to expected.alpha,
+        ).forEach { (actual, wanted) ->
+            assertTrue(kotlin.math.abs(actual - wanted) < tolerance, "expected $expected, got $color")
+        }
     }
 }

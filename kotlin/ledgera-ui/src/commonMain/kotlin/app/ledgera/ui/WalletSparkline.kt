@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -39,6 +40,9 @@ private val SparklineStroke = 1.5.dp
 private const val SparklineGlowAlphaLight = 0.35f
 private const val SparklineGlowAlphaDark = 0.45f
 
+/** Dark themes keep trend colors pastel for text; the sparkline boosts their saturation by this factor. */
+private const val DarkTrendSaturation = 1.6f
+
 /**
  * Mini balance chart for a wallet row, colored by its trend over the window: income color when the
  * balance grew, expense color when it fell, muted when it ended where it started. Without a usable
@@ -57,13 +61,22 @@ internal fun WalletSparkline(
     }
     val localization = LocalAppLocalization.current
     val label = localization.text("Change over 30 days: ${series.signedChangeLabel()}")
-    val lineColor = when (series.trend()) {
+    val trend = series.trend()
+    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val trendColor = when (trend) {
         SparklineTrend.Up -> Ledgera.colors.income
         SparklineTrend.Down -> Ledgera.colors.expense
         SparklineTrend.Flat -> Ledgera.colors.muted
     }
+    val lineColor = if (darkSurface) {
+        darkTrendColor(trend, Ledgera.colors.income, Ledgera.colors.expense, Ledgera.colors.muted)
+    } else {
+        trendColor
+    }
+    // A flat series is a plain thin line: no glow to suggest movement that is not there.
+    val glow = trend != SparklineTrend.Flat
     val zeroColor = MaterialTheme.colorScheme.outlineVariant
-    val glowAlpha = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) SparklineGlowAlphaDark else SparklineGlowAlphaLight
+    val glowAlpha = if (darkSurface) SparklineGlowAlphaDark else SparklineGlowAlphaLight
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(label) } },
@@ -86,7 +99,7 @@ internal fun WalletSparkline(
                 lineTo(last.x, size.height)
                 close()
             }
-            drawPath(
+            if (glow) drawPath(
                 area,
                 Brush.verticalGradient(
                     colors = listOf(lineColor.copy(alpha = glowAlpha), lineColor.copy(alpha = 0f)),
@@ -101,6 +114,42 @@ internal fun WalletSparkline(
         }
     }
 }
+
+/**
+ * The same hue with HSL saturation multiplied by [factor] (capped at full saturation) and lightness
+ * kept, or lowered to [maxLightness] when it is above it, so a pastel tone gets more vivid.
+ */
+internal fun Color.saturated(factor: Float, maxLightness: Float = 1f): Color {
+    val max = maxOf(red, green, blue)
+    val min = minOf(red, green, blue)
+    val lightness = hslLightness()
+    val delta = max - min
+    if (delta == 0f) return this
+    val saturation = delta / (1f - kotlin.math.abs(2f * lightness - 1f))
+    val hue = when (max) {
+        red -> 60f * (((green - blue) / delta).mod(6f))
+        green -> 60f * ((blue - red) / delta + 2f)
+        else -> 60f * ((red - green) / delta + 4f)
+    }
+    return Color.hsl(hue, (saturation * factor).coerceIn(0f, 1f), lightness.coerceIn(0f, maxLightness), alpha)
+}
+
+/**
+ * Trend color on a dark surface: income and expense saturated by [DarkTrendSaturation], and the
+ * expense color no lighter than the saturated income color. Dark themes make expense so light that
+ * it reads as pink even at full saturation; at the income color's lightness red and green match.
+ */
+internal fun darkTrendColor(trend: SparklineTrend, income: Color, expense: Color, muted: Color): Color {
+    val vividIncome = income.saturated(DarkTrendSaturation)
+    return when (trend) {
+        SparklineTrend.Up -> vividIncome
+        SparklineTrend.Down -> expense.saturated(DarkTrendSaturation, maxLightness = vividIncome.hslLightness())
+        SparklineTrend.Flat -> muted
+    }
+}
+
+/** HSL lightness of this color, `(max + min) / 2` of its channels. */
+internal fun Color.hslLightness(): Float = (maxOf(red, green, blue) + minOf(red, green, blue)) / 2f
 
 internal enum class SparklineTrend { Up, Down, Flat }
 
