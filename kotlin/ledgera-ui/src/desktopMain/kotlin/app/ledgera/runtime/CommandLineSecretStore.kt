@@ -63,11 +63,14 @@ internal class CommandLineSecretStore(
                 require('"' !in secret && '\\' !in secret) {
                     "Credential cannot contain quotes or backslashes on macOS"
                 }
-                listOf("security", "-i") to
-                    "add-generic-password -U -s \"$service\" -a \"$userName\" -w \"$secret\"\n"
+                val line = listOf("add-generic-password", "-U", "-s", quoted(service), "-a", quoted(userName), "-w", quoted(secret))
+                    .joinToString(" ")
+                listOf("security", "-i") to line + "\n"
             }
         }
     }
+
+    private fun quoted(value: String): String = "\"" + value + "\""
 
     // secret-tool exits 1 when nothing matches; `security` exits 44 (errSecItemNotFound).
     private fun isNotFound(exitCode: Int): Boolean = when (platform) {

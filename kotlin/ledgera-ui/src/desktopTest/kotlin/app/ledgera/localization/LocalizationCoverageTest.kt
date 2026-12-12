@@ -192,6 +192,8 @@ class LocalizationCoverageTest {
             "custom:{x}", "desktop-{x}-{x}", "report.{x}", "/native/{x}", ".probe", "--db-path",
             "#2acbb9", "\$.rates", "Ledgera.CurrencyProvider.", "LEDGERA_CURRENCY_PROVIDER_{x}_API_KEY",
             "Advapi32", "CredentialBlobSize", "CredentialBlob",
+            // Secure-storage service label and per-user lock directories
+            "Ledgera {x}", "Ledgera", "Library", "Application Support", "ledgera-{x}", "--label",
             // Regex and date patterns
             "\\{([A-Za-z_][A-Za-z0-9_]*)}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]",
             "^\\[transfer:\\d+]\$", "[A-Za-z]{3}", "[A-Za-z0-9_. -]+", "custom:[a-z0-9][a-z0-9_-]{1,63}",
