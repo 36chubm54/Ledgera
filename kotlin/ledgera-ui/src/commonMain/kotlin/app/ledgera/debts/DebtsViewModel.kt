@@ -8,6 +8,7 @@ import app.ledgera.model.DebtItem
 import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.RegisterDebtPaymentRequest
 import app.ledgera.model.WalletOption
+import app.ledgera.shell.LatestLoad
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,8 @@ class DebtsViewModel(
 ) {
     private val mutableState = MutableStateFlow(DebtsUiState(loading = true))
     val state: StateFlow<DebtsUiState> = mutableState.asStateFlow()
+    private val listLoads = LatestLoad(scope)
+    private val historyLoads = LatestLoad(scope)
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
@@ -59,44 +62,39 @@ class DebtsViewModel(
     }
 
     private fun refresh(notice: String?) {
-        val previous = mutableState.value
-        mutableState.value = previous.copy(loading = true, error = null, notice = notice)
-        launchSafely {
-            runCatching {
-                val baseCurrency = engine.baseCurrency()
-                val wallets = engine.listWallets()
-                val debts = engine.listDebts()
-                val selectedDebtId = previous.selectedDebtId?.takeIf { selectedId ->
-                    debts.any { it.id == selectedId }
-                } ?: debts.firstOrNull()?.id
-                val history = selectedDebtId?.let { engine.listDebtPayments(it) }.orEmpty()
-                mutableState.value = DebtsUiState(
-                    loading = false,
-                    debts = debts,
-                    selectedDebtId = selectedDebtId,
-                    selectedHistory = history,
-                    wallets = wallets,
-                    baseCurrency = baseCurrency,
-                    createDraft = previous.createDraft,
-                    actionDraft = previous.actionDraft,
-                    actionInProgress = previous.actionInProgress,
-                    deleteDebtId = previous.deleteDebtId?.takeIf { deleteId ->
-                        debts.any { it.id == deleteId }
-                    },
-                    deletePayment = previous.deletePayment?.takeIf { payment ->
-                        history.any { it.id == payment.id }
-                    },
-                    deleteLinkedRecord = previous.deleteLinkedRecord,
-                    deleteInProgress = previous.deleteInProgress,
-                    notice = notice,
-                )
-            }.onFailure { error ->
-                mutableState.value = previous.copy(
-                    loading = false,
-                    error = error.message ?: error::class.simpleName ?: "Unknown error",
-                    notice = null,
-                )
-            }
+        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice)
+        listLoads.launch(onFailure = ::showLoadError) { isCurrent ->
+            val baseCurrency = engine.baseCurrency()
+            val wallets = engine.listWallets()
+            val debts = engine.listDebts()
+            val wanted = mutableState.value.selectedDebtId?.takeIf { selectedId ->
+                debts.any { it.id == selectedId }
+            } ?: debts.firstOrNull()?.id
+            val history = wanted?.let { engine.listDebtPayments(it) }.orEmpty()
+            if (!isCurrent()) return@launch
+            // Merge into the state as it is now: a dialog opened or a debt picked during
+            // the load stays as the user left it.
+            val current = mutableState.value
+            val selectedDebtId = current.selectedDebtId?.takeIf { selectedId ->
+                debts.any { it.id == selectedId }
+            } ?: wanted
+            val selectedHistory = if (selectedDebtId == wanted) history else current.selectedHistory
+            mutableState.value = current.copy(
+                loading = false,
+                debts = debts,
+                selectedDebtId = selectedDebtId,
+                selectedHistory = selectedHistory,
+                wallets = wallets,
+                baseCurrency = baseCurrency,
+                deleteDebtId = current.deleteDebtId?.takeIf { deleteId ->
+                    debts.any { it.id == deleteId }
+                },
+                deletePayment = current.deletePayment?.takeIf { payment ->
+                    selectedHistory.any { it.id == payment.id }
+                },
+                error = null,
+                notice = notice,
+            )
         }
     }
 
@@ -113,22 +111,24 @@ class DebtsViewModel(
             error = null,
             notice = null,
         )
-        launchSafely {
-            runCatching {
-                val history = engine.listDebtPayments(debtId)
-                mutableState.value = mutableState.value.copy(
-                    loading = false,
-                    selectedDebtId = debtId,
-                    selectedHistory = history,
-                )
-            }.onFailure { error ->
-                mutableState.value = mutableState.value.copy(
-                    loading = false,
-                    error = error.message ?: error::class.simpleName ?: "Unknown error",
-                    notice = null,
-                )
-            }
+        // Fast clicks cancel older history loads, so a slow answer for the previous
+        // debt can never bring its selection (and its payment actions) back.
+        historyLoads.launch(onFailure = ::showLoadError) { isCurrent ->
+            val history = engine.listDebtPayments(debtId)
+            if (!isCurrent() || mutableState.value.selectedDebtId != debtId) return@launch
+            mutableState.value = mutableState.value.copy(
+                loading = false,
+                selectedHistory = history,
+            )
         }
+    }
+
+    private fun showLoadError(error: Throwable) {
+        mutableState.value = mutableState.value.copy(
+            loading = false,
+            error = error.message ?: error::class.simpleName ?: "Unknown error",
+            notice = null,
+        )
     }
 
     fun openCreateDialog(kind: String) {

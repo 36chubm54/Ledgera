@@ -6,6 +6,7 @@ import app.ledgera.model.BudgetResultItem
 import app.ledgera.model.CreateBudgetRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
@@ -15,6 +16,21 @@ class BudgetViewModelTest {
         assertEquals("future", budgetVisualState("future", "on_track"))
         assertEquals("expired", budgetVisualState("expired", "on_track"))
         assertEquals("overpace", budgetVisualState("active", "overpace"))
+    }
+
+    @Test
+    fun createDialogOpenedDuringRefreshSurvivesIt() {
+        val engine = FakeBudgetEngine()
+        val viewModel = BudgetViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        val gate = CompletableDeferred<Unit>()
+        engine.listGate = gate
+        viewModel.refresh()
+
+        viewModel.openCreateDialog()
+        gate.complete(Unit)
+
+        assertEquals(BudgetDraft(), viewModel.state.value.createDraft)
+        assertEquals(false, viewModel.state.value.loading)
     }
 
     @Test
@@ -88,8 +104,12 @@ class BudgetViewModelTest {
 private class FakeBudgetEngine : BudgetEngine {
     var created: CreateBudgetRequest? = null
     var suggestionCalls: Int = 0
+    var listGate: CompletableDeferred<Unit>? = null
 
-    override suspend fun listBudgets(): List<BudgetItem> = emptyList()
+    override suspend fun listBudgets(): List<BudgetItem> {
+        listGate?.await()
+        return emptyList()
+    }
     override suspend fun listBudgetResults(today: String?): List<BudgetResultItem> = emptyList()
     override suspend fun budgetScopeSuggestions(scopeType: String): List<String> {
         suggestionCalls += 1

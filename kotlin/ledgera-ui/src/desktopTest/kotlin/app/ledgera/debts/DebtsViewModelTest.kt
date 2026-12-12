@@ -9,6 +9,7 @@ import app.ledgera.model.WalletOption
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
@@ -39,6 +40,42 @@ class DebtsViewModelTest {
 
         assertEquals(2, viewModel.state.value.selectedDebtId)
         assertEquals(listOf(2L), viewModel.state.value.selectedHistory.map { it.id })
+    }
+
+    @Test
+    fun slowHistoryOfThePreviousDebtCannotTakeTheSelectionBack() {
+        val engine = FakeDebtsEngine(
+            debts = listOf(debtItem(id = 1, contactName = "Alice"), debtItem(id = 2, contactName = "Bob")),
+            historyByDebt = mapOf(
+                1L to listOf(paymentItem(id = 1, debtId = 1)),
+                2L to listOf(paymentItem(id = 2, debtId = 2)),
+            ),
+        )
+        val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        val slowAlice = CompletableDeferred<Unit>()
+        engine.historyGates[1L] = slowAlice
+
+        viewModel.selectDebt(1) // waits on Alice's history
+        viewModel.selectDebt(2)
+        slowAlice.complete(Unit) // Alice's late answer arrives after Bob was picked
+
+        assertEquals(2, viewModel.state.value.selectedDebtId)
+        assertEquals(listOf(2L), viewModel.state.value.selectedHistory.map { it.id })
+    }
+
+    @Test
+    fun dialogOpenedDuringRefreshSurvivesIt() {
+        val gate = CompletableDeferred<Unit>()
+        val engine = FakeDebtsEngine(listGate = gate)
+        val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+
+        viewModel.openCreateDialog("debt")
+        gate.complete(Unit)
+
+        assertEquals("debt", viewModel.state.value.createDraft?.kind)
+        assertEquals(listOf("Alice"), viewModel.state.value.debts.map { it.contactName })
     }
 
     @Test
@@ -284,7 +321,11 @@ private class FakeDebtsEngine(
     private val createError: Throwable? = null,
     private val actionError: Throwable? = null,
     private val deleteError: Throwable? = null,
+    /** When set, the list load waits for this gate before answering. */
+    private val listGate: CompletableDeferred<Unit>? = null,
 ) : DebtsEngine {
+    /** History loads for these debts wait for their gate before answering. */
+    val historyGates = mutableMapOf<Long, CompletableDeferred<Unit>>()
     private val mutableDebts = debts.toMutableList()
     private val mutableHistory = historyByDebt.mapValues { it.value.toMutableList() }.toMutableMap()
     var createCalls = 0
@@ -303,10 +344,15 @@ private class FakeDebtsEngine(
     override suspend fun listWallets(): List<WalletOption> =
         listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = "100.00"))
 
-    override suspend fun listDebts(): List<DebtItem> = mutableDebts.toList()
+    override suspend fun listDebts(): List<DebtItem> {
+        listGate?.await()
+        return mutableDebts.toList()
+    }
 
-    override suspend fun listDebtPayments(debtId: Long): List<DebtPaymentItem> =
-        mutableHistory[debtId].orEmpty()
+    override suspend fun listDebtPayments(debtId: Long): List<DebtPaymentItem> {
+        historyGates[debtId]?.await()
+        return mutableHistory[debtId].orEmpty()
+    }
 
     override suspend fun createDebt(request: CreateDebtRequest): DebtItem {
         createError?.let { throw it }

@@ -12,6 +12,7 @@ import app.ledgera.model.MandatoryTemplateItem
 import app.ledgera.model.UpdateMandatoryTemplateRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.operations.ImportFileSnapshotProvider
+import app.ledgera.shell.LatestLoad
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.validation.currentLedgerDate
@@ -51,6 +52,7 @@ class MandatoryViewModel(
 ) {
     private val mutableState = MutableStateFlow(MandatoryUiState(loading = true))
     val state: StateFlow<MandatoryUiState> = mutableState.asStateFlow()
+    private val loads = LatestLoad(scope)
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
@@ -67,52 +69,43 @@ class MandatoryViewModel(
     }
 
     private fun refresh(notice: String?) {
-        val previous = mutableState.value
-        mutableState.value = previous.copy(loading = true, error = null, notice = notice)
-        launchSafely {
-            runCatching {
-                val baseCurrency = engine.baseCurrency()
-                val wallets = engine.listWallets()
-                val templates = engine.listMandatoryTemplates()
-                val currencyRates = engine.currencyRates()
-                val suggestions = engine.operationSuggestions()
-                val selectedTemplateId = previous.selectedTemplateId?.takeIf { id ->
+        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice)
+        loads.launch(onFailure = { error ->
+            mutableState.value = mutableState.value.copy(
+                loading = false,
+                error = error.message ?: error::class.simpleName ?: "Unknown error",
+                notice = null,
+            )
+        }) { isCurrent ->
+            val baseCurrency = engine.baseCurrency()
+            val wallets = engine.listWallets()
+            val templates = engine.listMandatoryTemplates()
+            val currencyRates = engine.currencyRates()
+            val suggestions = engine.operationSuggestions()
+            if (!isCurrent()) return@launch
+            // Merge into the state as it is now: dialogs, drafts and imports opened
+            // while loading survive the refresh.
+            val current = mutableState.value
+            mutableState.value = current.copy(
+                loading = false,
+                templates = templates,
+                selectedTemplateId = current.selectedTemplateId?.takeIf { id ->
                     templates.any { it.id == id }
-                } ?: templates.firstOrNull()?.id
-                val latest = mutableState.value
-                mutableState.value = MandatoryUiState(
-                    loading = false,
-                    templates = templates,
-                    selectedTemplateId = selectedTemplateId,
-                    wallets = wallets,
-                    baseCurrency = baseCurrency,
-                    currencyRates = currencyRates,
-                    categorySuggestions = (suggestions.expenseCategories + templates.map { it.category })
-                        .map(String::trim)
-                        .filter(String::isNotEmpty)
-                        .distinct()
-                        .sorted(),
-                    editDraft = previous.editDraft,
-                    addToRecordsDraft = previous.addToRecordsDraft,
-                    deleteTemplateId = previous.deleteTemplateId?.takeIf { id ->
-                        templates.any { it.id == id }
-                    },
-                    confirmDeleteAll = previous.confirmDeleteAll,
-                    importPreview = previous.importPreview,
-                    importPath = previous.importPath,
-                    importFileSnapshot = previous.importFileSnapshot,
-                    inProgress = latest.inProgress,
-                    notice = notice,
-                    autoPayPopup = latest.autoPayPopup,
-                )
-            }.onFailure { error ->
-                val latest = mutableState.value
-                mutableState.value = latest.copy(
-                    loading = false,
-                    error = error.message ?: error::class.simpleName ?: "Unknown error",
-                    notice = null,
-                )
-            }
+                } ?: templates.firstOrNull()?.id,
+                wallets = wallets,
+                baseCurrency = baseCurrency,
+                currencyRates = currencyRates,
+                categorySuggestions = (suggestions.expenseCategories + templates.map { it.category })
+                    .map(String::trim)
+                    .filter(String::isNotEmpty)
+                    .distinct()
+                    .sorted(),
+                deleteTemplateId = current.deleteTemplateId?.takeIf { id ->
+                    templates.any { it.id == id }
+                },
+                error = null,
+                notice = notice,
+            )
         }
     }
 

@@ -4,6 +4,7 @@ import app.ledgera.bridge.BudgetEngine
 import app.ledgera.model.BudgetItem
 import app.ledgera.model.BudgetResultItem
 import app.ledgera.model.CreateBudgetRequest
+import app.ledgera.shell.LatestLoad
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.validation.currentLedgerDate
@@ -46,6 +47,7 @@ class BudgetViewModel(
 ) {
     private val mutableState = MutableStateFlow(BudgetUiState(loading = true))
     val state: StateFlow<BudgetUiState> = mutableState.asStateFlow()
+    private val loads = LatestLoad(scope)
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
@@ -63,29 +65,30 @@ class BudgetViewModel(
     fun refresh(reloadSuggestions: Boolean = false) {
         val previous = mutableState.value
         mutableState.value = previous.copy(loading = true, error = null)
-        scope.launch {
-            runCatching {
-                val suggestionScopeType = previous.createDraft?.scopeType ?: "category"
-                val suggestions = if (reloadSuggestions || previous.suggestions.isEmpty()) {
-                    engine.budgetScopeSuggestions(suggestionScopeType)
-                } else {
-                    previous.suggestions
-                }
-                Triple(engine.listBudgets(), engine.listBudgetResults(), suggestions)
-            }.onSuccess { (budgets, results, suggestions) ->
-                mutableState.value = mutableState.value.copy(
-                    loading = false,
-                    budgets = budgets,
-                    results = results,
-                    suggestions = suggestions,
-                    selectedBudgetId = previous.selectedBudgetId?.takeIf { id -> budgets.any { it.id == id } },
-                    createDraft = previous.createDraft,
-                    editLimitBudgetId = previous.editLimitBudgetId?.takeIf { id -> budgets.any { it.id == id } },
-                    deleteBudgetId = previous.deleteBudgetId?.takeIf { id -> budgets.any { it.id == id } },
-                )
-            }.onFailure { error ->
-                mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to load budgets")
+        loads.launch(onFailure = { error ->
+            mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to load budgets")
+        }) { isCurrent ->
+            val suggestionScopeType = previous.createDraft?.scopeType ?: "category"
+            val suggestions = if (reloadSuggestions || previous.suggestions.isEmpty()) {
+                engine.budgetScopeSuggestions(suggestionScopeType)
+            } else {
+                null
             }
+            val budgets = engine.listBudgets()
+            val results = engine.listBudgetResults()
+            if (!isCurrent()) return@launch
+            // Merge into the state as it is now: a create dialog or selection made while
+            // loading is kept, not replaced by the snapshot taken before the load.
+            val current = mutableState.value
+            mutableState.value = current.copy(
+                loading = false,
+                budgets = budgets,
+                results = results,
+                suggestions = suggestions ?: current.suggestions,
+                selectedBudgetId = current.selectedBudgetId?.takeIf { id -> budgets.any { it.id == id } },
+                editLimitBudgetId = current.editLimitBudgetId?.takeIf { id -> budgets.any { it.id == id } },
+                deleteBudgetId = current.deleteBudgetId?.takeIf { id -> budgets.any { it.id == id } },
+            )
         }
     }
 
