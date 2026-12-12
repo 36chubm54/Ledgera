@@ -14,6 +14,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -28,6 +29,9 @@ import app.ledgera.model.WalletBalanceSeries
 private val SparklineWidth = 64.dp
 private val SparklineHeight = 20.dp
 private val SparklineStroke = 1.5.dp
+
+/** Opacity of the glow under the line at its highest point; it fades to transparent at the bottom. */
+private const val SparklineGlowAlpha = 0.35f
 
 /**
  * Mini balance chart for a wallet row. Without a usable [series] it keeps the same footprint
@@ -58,13 +62,29 @@ internal fun WalletSparkline(
         Canvas(footprint.semantics { contentDescription = label }) {
             val strokePx = SparklineStroke.toPx()
             val geometry = sparklineGeometry(series.balances, size.width, size.height, strokePx / 2f)
-            geometry.zeroY?.let { y ->
-                drawLine(zeroColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-            }
             val path = Path().apply {
                 geometry.points.forEachIndexed { index, point ->
                     if (index == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y)
                 }
+            }
+            val first = geometry.points.first()
+            val last = geometry.points.last()
+            val area = Path().apply {
+                moveTo(first.x, size.height)
+                geometry.points.forEach { point -> lineTo(point.x, point.y) }
+                lineTo(last.x, size.height)
+                close()
+            }
+            drawPath(
+                area,
+                Brush.verticalGradient(
+                    colors = listOf(lineColor.copy(alpha = SparklineGlowAlpha), lineColor.copy(alpha = 0f)),
+                    startY = geometry.points.minOf { it.y },
+                    endY = size.height,
+                ),
+            )
+            geometry.zeroY?.let { y ->
+                drawLine(zeroColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
             }
             drawPath(path, lineColor, style = Stroke(strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
