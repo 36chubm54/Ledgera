@@ -42,10 +42,11 @@ class DashboardViewModel(
 
     init { refresh() }
 
-    fun refresh() {
+    /** Reloads the dashboard; [notice] is the toast to show (a mutation's result), kept through the reload. */
+    fun refresh(notice: String? = null) {
         refreshJob?.cancel()
         val requestGeneration = ++generation
-        mutableState.update { it.copy(loading = true, error = null, notice = null) }
+        mutableState.update { it.copy(loading = true, error = null, notice = notice) }
         refreshJob = workScope.launch {
             try {
                 val snapshot = engine.dashboardSnapshot()
@@ -98,8 +99,7 @@ class DashboardViewModel(
         mutationScope.launch {
             try {
                 action()
-                mutableState.update { it.copy(notice = "Dashboard updated") }
-                refresh()
+                refresh(notice = "Dashboard updated")
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {

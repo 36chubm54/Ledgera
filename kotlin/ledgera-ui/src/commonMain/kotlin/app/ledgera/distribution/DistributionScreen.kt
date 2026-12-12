@@ -127,7 +127,7 @@ fun DistributionScreen(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val narrow = maxWidth < 860.dp
         PageScaffold(loading = state.loading, scrollState = if (narrow) scrollState else null, toolbar = {
-            TextButton(onClick = viewModel::refresh) { LText("Refresh") }
+            TextButton(onClick = { viewModel.refresh() }) { LText("Refresh") }
         }) {
             LedgeraCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {

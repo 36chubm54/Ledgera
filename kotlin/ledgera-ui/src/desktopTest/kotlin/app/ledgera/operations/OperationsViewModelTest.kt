@@ -826,6 +826,32 @@ class OperationsViewModelTest {
     }
 
     @Test
+    fun selectMandatoryRowShowsReadOnlyNoticeInsteadOfAnEditDialog() {
+        val adapter = FakeEngineAdapter(
+            records = mutableListOf(operationRecord(id = 3, type = "mandatory_expense", category = "Rent"))
+        )
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.select(3)
+
+        assertEquals(MANDATORY_ROW_READ_ONLY_NOTICE, viewModel.state.value.notice)
+        assertEquals(null, viewModel.state.value.editDraft)
+    }
+
+    @Test
+    fun deleteAllStillWorksWhenTheFilterHidesEveryRow() {
+        val adapter = FakeEngineAdapter(records = mutableListOf())
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.changeFilter(OperationFilter(walletId = 5))
+
+        assertEquals(true, viewModel.state.value.filterActive)
+        viewModel.deleteAllOperations()
+
+        assertEquals(1, adapter.deleteAllOperationsCalls)
+    }
+
+    @Test
     fun selectDebtLinkedRecordShowsSelectiveDeleteNotice() {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 8, relatedDebtId = 1, category = "Debt"))

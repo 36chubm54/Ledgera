@@ -194,6 +194,7 @@ class LocalizationCoverageTest {
             "Advapi32", "CredentialBlobSize", "CredentialBlob",
             // Secure-storage service label and per-user lock directories
             "Ledgera {x}", "Ledgera", "Library", "Application Support", "ledgera-{x}", "--label",
+            "ledgera-engine-native-{x}", "SHA-256",
             // Regex and date patterns
             "\\{([A-Za-z_][A-Za-z0-9_]*)}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]",
             "^\\[transfer:\\d+]\$", "[A-Za-z]{3}", "[A-Za-z0-9_. -]+", "custom:[a-z0-9][a-z0-9_-]{1,63}",

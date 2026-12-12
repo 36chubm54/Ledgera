@@ -704,3 +704,5 @@ Secure storage refused the credential (exit {code})	Защищённое хра�
 Credential cannot contain line breaks	Ключ не может содержать переносы строк
 Credential cannot contain quotes or backslashes on macOS	На macOS ключ не может содержать кавычки и обратную косую черту
 Keychain request failed	Ошибка запроса к связке ключей
+The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Текущий фильтр не учитывается: будут удалены все операции в базе, а не только показанные. Связанные записи истории платежей по долгам тоже будут удалены. Неподдерживаемые строки сохранятся.
+Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.	Строки обязательных платежей здесь только для чтения. Измените шаблон на вкладке «Обязательные» или используйте выборочное удаление.

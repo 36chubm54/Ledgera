@@ -704,3 +704,5 @@ Secure storage refused the credential (exit {code})	Қорғалған қойм�
 Credential cannot contain line breaks	Кілтте жол ауысуы болмауы керек
 Credential cannot contain quotes or backslashes on macOS	macOS жүйесінде кілтте тырнақша мен кері қиғаш сызық болмауы керек
 Keychain request failed	Кілттер байламына сұрау сәтсіз аяқталды
+The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Ағымдағы сүзгі ескерілмейді: тек көрсетілгендер емес, базадағы барлық операция жойылады. Қарыз төлемдері тарихының сәйкес жазбалары да жойылады. Қолдау көрсетілмейтін жолдар сақталады.
+Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.	Міндетті төлем жолдарын мұнда өзгертуге болмайды. Үлгіні «Міндетті» қойындысында өзгертіңіз немесе таңдап жоюды пайдаланыңыз.

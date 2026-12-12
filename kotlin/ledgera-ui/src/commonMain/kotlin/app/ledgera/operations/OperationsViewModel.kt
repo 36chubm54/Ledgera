@@ -58,6 +58,10 @@ data class OperationsUiState(
     val error: String? = null,
     val notice: String? = null,
 ) {
+    /** True while a filter narrows the list; "Delete all" still deletes the whole ledger. */
+    val filterActive: Boolean
+        get() = filter != OperationFilter()
+
     val hasBulkDeleteCandidates: Boolean
         get() = records.any { record ->
             if (record.transferId != null) {
@@ -68,6 +72,9 @@ data class OperationsUiState(
             }
         }
 }
+
+internal const val MANDATORY_ROW_READ_ONLY_NOTICE =
+    "Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete."
 
 /** Days covered by the wallet sparklines on the Operations tab. */
 const val WALLET_SPARKLINE_DAYS = 30
@@ -221,6 +228,18 @@ class OperationsViewModel(
                 transferDraft = null,
                 error = null,
                 notice = "Transfer-linked rows are read-only in this beta.1 slice",
+            )
+            return
+        }
+        if (record?.type == "mandatory_expense") {
+            // The edit dialog only saves income/expense, which would turn the generated
+            // mandatory payment into an ordinary expense.
+            mutableState.value = mutableState.value.copy(
+                selectedRecordId = null,
+                editDraft = null,
+                transferDraft = null,
+                error = null,
+                notice = MANDATORY_ROW_READ_ONLY_NOTICE,
             )
             return
         }
@@ -775,7 +794,8 @@ class OperationsViewModel(
     }
 
     fun deleteAllOperations() {
-        if (!mutableState.value.hasBulkDeleteCandidates) {
+        // The list may be filtered: only an unfiltered empty list proves there is nothing to delete.
+        if (!mutableState.value.hasBulkDeleteCandidates && !mutableState.value.filterActive) {
             mutableState.value = mutableState.value.copy(
                 error = null,
                 notice = "No operations, transfers, mandatory, or debt-linked rows to delete",

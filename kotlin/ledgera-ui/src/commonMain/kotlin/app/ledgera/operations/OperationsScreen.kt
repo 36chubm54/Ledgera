@@ -202,7 +202,7 @@ fun OperationsScreen(
                     "Import" to { viewModel.previewImportRecords(fileActions.openImportPath()) },
                     "Export" to { confirmExport = true },
                     ("Selective delete" to viewModel::startSelectiveDelete).takeIf { state.hasBulkDeleteCandidates },
-                    ("Delete all" to { confirmDeleteAll = true }).takeIf { state.hasBulkDeleteCandidates },
+                    ("Delete all" to { confirmDeleteAll = true }).takeIf { state.hasBulkDeleteCandidates || state.filterActive },
                 ),
             )
         }
@@ -370,6 +370,7 @@ fun OperationsScreen(
     }
     if (confirmDeleteAll) {
         DeleteAllConfirmDialog(
+            filterActive = state.filterActive,
             onConfirm = {
                 confirmDeleteAll = false
                 viewModel.deleteAllOperations()
@@ -1322,10 +1323,14 @@ private fun DeleteTransferConfirmDialog(onConfirm: () -> Unit, onCancel: () -> U
 }
 
 @Composable
-private fun DeleteAllConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
+private fun DeleteAllConfirmDialog(filterActive: Boolean, onConfirm: () -> Unit, onCancel: () -> Unit) {
     ConfirmDeleteDialog(
         title = "Delete all operations",
-        message = "Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.",
+        message = if (filterActive) {
+            "The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept."
+        } else {
+            "Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept."
+        },
         confirmLabel = "Delete all",
         onConfirm = onConfirm,
         onDismiss = onCancel,

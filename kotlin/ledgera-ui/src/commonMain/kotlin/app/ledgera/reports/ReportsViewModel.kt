@@ -71,7 +71,8 @@ class ReportsViewModel(
                     categories = runCatching { engine.reportCategories() }.getOrDefault(emptyList()),
                     tags = runCatching { engine.reportTags() }.getOrDefault(emptyList()),
                     tagColors = runCatching { engine.reportTagColors() }.getOrDefault(emptyMap()),
-                    result = null,
+                    // Lookups reload after hourly rate refreshes; the generated report stays
+                    // on screen until the user generates a new one.
                 )
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to load Reports")

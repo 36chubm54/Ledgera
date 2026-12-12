@@ -704,3 +704,5 @@ Secure storage refused the credential (exit {code})	Secure storage refused the c
 Credential cannot contain line breaks	Credential cannot contain line breaks
 Credential cannot contain quotes or backslashes on macOS	Credential cannot contain quotes or backslashes on macOS
 Keychain request failed	Keychain request failed
+The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept.	The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept.
+Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.	Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.

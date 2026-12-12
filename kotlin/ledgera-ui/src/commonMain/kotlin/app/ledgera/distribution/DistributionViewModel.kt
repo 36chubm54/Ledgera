@@ -187,7 +187,8 @@ class DistributionViewModel(
         )
     }
 
-    fun refresh() {
+    /** Reloads the period; [notice] is the toast to show (a mutation's result), kept through the reload. */
+    fun refresh(notice: String? = null) {
         refreshJob?.cancel()
         val requestGeneration = ++generation
         val current = mutableState.value
@@ -195,7 +196,7 @@ class DistributionViewModel(
             mutableState.value = current.copy(error = "Period must use YYYY-MM and start must not be after end", loading = false)
             return
         }
-        mutableState.value = current.copy(loading = true, error = null, notice = null)
+        mutableState.value = current.copy(loading = true, error = null, notice = notice)
         refreshJob = scope.launch {
             runCatching {
                 if (!automaticFreezeInitialized) {
@@ -274,7 +275,7 @@ class DistributionViewModel(
                     if (engine.isDistributionMonthAutoFixed(month)) error("Month $month is auto-fixed and cannot be unfixed")
                     engine.unfreezeDistributionMonth(month)
                 } else engine.freezeDistributionMonth(month)
-            }.onSuccess { mutableState.update { it.copy(notice = "Distribution row updated") }; refresh() }
+            }.onSuccess { refresh(notice = "Distribution row updated") }
                 .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "Failed to update row") } }
         }
     }
@@ -282,7 +283,7 @@ class DistributionViewModel(
     private fun mutate(action: suspend () -> Any) {
         scope.launch {
             runCatching { action() }
-                .onSuccess { mutableState.update { it.copy(notice = "Distribution updated") }; refresh() }
+                .onSuccess { refresh(notice = "Distribution updated") }
                 .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "Distribution update failed") } }
         }
     }

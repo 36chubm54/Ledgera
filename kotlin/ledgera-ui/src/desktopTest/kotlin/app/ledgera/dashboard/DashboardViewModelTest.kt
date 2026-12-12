@@ -11,6 +11,16 @@ import kotlinx.coroutines.Dispatchers
 
 class DashboardViewModelTest {
     @Test
+    fun updateNoticeSurvivesTheReloadThatFollowsIt() {
+        val viewModel = DashboardViewModel(FakeDashboardEngine(), CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.createGoal("Emergency", "100", "KZT", null, "")
+
+        assertEquals("Dashboard updated", viewModel.state.value.notice)
+        assertEquals(false, viewModel.state.value.loading)
+    }
+
+    @Test
     fun dashboardWritesCanonicalizeLocalizedDecimalAmounts() {
         val engine = FakeDashboardEngine()
         val viewModel = DashboardViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
