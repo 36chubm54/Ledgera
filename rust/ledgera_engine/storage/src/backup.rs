@@ -1,6 +1,6 @@
+use crate::write_unit::{self, Setup};
 use crate::{
     StorageResult, export_temp_path, normalize_tag_name, replace_export_file, sqlite_err,
-    storage_clear_read_connection_cache,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, types::Value};
 use serde_json::{Map, Number, Value as JsonValue};
@@ -1020,114 +1020,117 @@ pub fn preview_full_backup_json(db_path: &str, path: &str) -> StorageResult<Full
 
 pub fn import_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullBackupResult> {
     let payload = load_json(path)?;
-    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
+    let read_conn = Connection::open(db_path).map_err(sqlite_err)?;
+    read_conn
+        .pragma_update(None, "foreign_keys", "ON")
         .map_err(sqlite_err)?;
     let checksum = verify_checksum(&payload)?;
-    let budgets = validate_payload(&conn, &payload)?;
+    let budgets = validate_payload(&read_conn, &payload)?;
     let object = sections(&payload)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    for table in [
-        "record_tags",
-        "debt_payments",
-        "records",
-        "transfers",
-        "mandatory_expenses",
-        "budgets",
-        "tags",
-        "debts",
-        "asset_snapshots",
-        "assets",
-        "goals",
-        "distribution_snapshot_values",
-        "distribution_snapshots",
-        "distribution_subitems",
-        "distribution_items",
-        "currency_provider_settings",
-        "currency_builtin_provider_settings",
-        "currency_provider_definitions",
-        "currency_rate_snapshots",
-        "currency_refresh_runs",
-        "wallets",
-        "currency_rates",
-    ] {
-        if table_exists(&tx, table)? {
-            tx.execute(&format!("DELETE FROM {table}"), [])
+    drop(read_conn);
+    let imported_rows = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        for table in [
+            "record_tags",
+            "debt_payments",
+            "records",
+            "transfers",
+            "mandatory_expenses",
+            "budgets",
+            "tags",
+            "debts",
+            "asset_snapshots",
+            "assets",
+            "goals",
+            "distribution_snapshot_values",
+            "distribution_snapshots",
+            "distribution_subitems",
+            "distribution_items",
+            "currency_provider_settings",
+            "currency_builtin_provider_settings",
+            "currency_provider_definitions",
+            "currency_rate_snapshots",
+            "currency_refresh_runs",
+            "wallets",
+            "currency_rates",
+        ] {
+            if table_exists(tx, table)? {
+                tx.execute(&format!("DELETE FROM {table}"), [])
+                    .map_err(sqlite_err)?;
+            }
+        }
+        let mut imported_rows = 0_i64;
+        for table in [
+            "wallets",
+            "debts",
+            "transfers",
+            "mandatory_expenses",
+            "records",
+            "tags",
+            "assets",
+            "asset_snapshots",
+            "goals",
+            "distribution_items",
+            "distribution_subitems",
+            "distribution_snapshots",
+            "distribution_snapshot_values",
+            "currency_rates",
+            "currency_provider_definitions",
+            "currency_provider_settings",
+            "currency_builtin_provider_settings",
+            "currency_rate_snapshots",
+            "currency_refresh_runs",
+        ] {
+            let rows = object
+                .get(table)
+                .and_then(JsonValue::as_array)
+                .map_or(&[][..], Vec::as_slice);
+            imported_rows += insert_table_rows(tx, table, rows)?;
+        }
+        imported_rows += insert_table_rows(tx, "budgets", &budgets)?;
+        for table in ["debt_payments", "record_tags"] {
+            imported_rows += insert_table_rows(tx, table, object[table].as_array().unwrap())?;
+        }
+        for table in BACKUP_TABLES {
+            if !table_columns(tx, table)?
+                .iter()
+                .any(|column| column == "id")
+            {
+                continue;
+            }
+            tx.execute("DELETE FROM sqlite_sequence WHERE name = ?", [*table])
                 .map_err(sqlite_err)?;
+            let max_id: Option<i64> = tx
+                .query_row(&format!("SELECT MAX(id) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .optional()
+                .map_err(sqlite_err)?
+                .flatten();
+            if let Some(max_id) = max_id {
+                tx.execute(
+                    "INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)",
+                    (*table, max_id),
+                )
+                .map_err(sqlite_err)?;
+            }
         }
-    }
-    let mut imported_rows = 0_i64;
-    for table in [
-        "wallets",
-        "debts",
-        "transfers",
-        "mandatory_expenses",
-        "records",
-        "tags",
-        "assets",
-        "asset_snapshots",
-        "goals",
-        "distribution_items",
-        "distribution_subitems",
-        "distribution_snapshots",
-        "distribution_snapshot_values",
-        "currency_rates",
-        "currency_provider_definitions",
-        "currency_provider_settings",
-        "currency_builtin_provider_settings",
-        "currency_rate_snapshots",
-        "currency_refresh_runs",
-    ] {
-        let rows = object
-            .get(table)
-            .and_then(JsonValue::as_array)
-            .map_or(&[][..], Vec::as_slice);
-        imported_rows += insert_table_rows(&tx, table, rows)?;
-    }
-    imported_rows += insert_table_rows(&tx, "budgets", &budgets)?;
-    for table in ["debt_payments", "record_tags"] {
-        imported_rows += insert_table_rows(&tx, table, object[table].as_array().unwrap())?;
-    }
-    for table in BACKUP_TABLES {
-        if !table_columns(&tx, table)?
-            .iter()
-            .any(|column| column == "id")
-        {
-            continue;
+        if let Some(base_currency) = object.get("base_currency").and_then(JsonValue::as_str) {
+            let normalized = base_currency.trim().to_uppercase();
+            if normalized.len() != 3 || !normalized.chars().all(|value| value.is_ascii_uppercase()) {
+                return Err("Backup base_currency must be a three-letter uppercase code".to_owned());
+            }
+            if table_exists(tx, "schema_meta")? {
+                tx.execute(
+                    "INSERT INTO schema_meta (key, value) VALUES ('base_currency', ?1)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    [normalized.as_str()],
+                )
+                .map_err(sqlite_err)?;
+            }
         }
-        tx.execute("DELETE FROM sqlite_sequence WHERE name = ?", [*table])
-            .map_err(sqlite_err)?;
-        let max_id: Option<i64> = tx
-            .query_row(&format!("SELECT MAX(id) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .optional()
-            .map_err(sqlite_err)?
-            .flatten();
-        if let Some(max_id) = max_id {
-            tx.execute(
-                "INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)",
-                (*table, max_id),
-            )
-            .map_err(sqlite_err)?;
-        }
-    }
-    if let Some(base_currency) = object.get("base_currency").and_then(JsonValue::as_str) {
-        let normalized = base_currency.trim().to_uppercase();
-        if normalized.len() != 3 || !normalized.chars().all(|value| value.is_ascii_uppercase()) {
-            return Err("Backup base_currency must be a three-letter uppercase code".to_owned());
-        }
-        if table_exists(&tx, "schema_meta")? {
-            tx.execute(
-                "INSERT INTO schema_meta (key, value) VALUES ('base_currency', ?1)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [normalized.as_str()],
-            )
-            .map_err(sqlite_err)?;
-        }
-    }
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        Ok(imported_rows)
+    })?
+    .value;
     let distribution_rows = DISTRIBUTION_RESULT_TABLES
         .iter()
         .map(|table| {

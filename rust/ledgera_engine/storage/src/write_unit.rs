@@ -1,0 +1,263 @@
+//! Write unit: the one way storage changes the database.
+//!
+//! A write unit is a single IMMEDIATE transaction. The operation body says
+//! which local id sequences it disturbed; on commit the unit renumbers them
+//! (with sync change capture paused, inside the same transaction, together
+//! with the link remap) and then drops the cached read connections. Callers
+//! get back the id maps so they can translate the ids they inserted.
+//!
+//! Nothing outside this module opens a connection for writing or calls
+//! `storage_clear_read_connection_cache` after a write: the
+//! `writes_go_through_the_write_unit` test keeps it that way.
+
+use crate::{
+    StorageResult, open_sqlite_connection, sqlite_err, storage_clear_read_connection_cache,
+};
+use rusqlite::{Connection, Transaction};
+use std::collections::HashMap;
+use std::ops::Deref;
+
+/// A table whose local integer ids are kept dense and ordered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum IdSequence {
+    Transfers,
+    MandatoryTemplates,
+    Debts,
+    Records,
+}
+
+/// Renumbering order on commit. Records go last: the other sequences remap
+/// `records` columns that point at them, and record ids depend on nothing.
+const COMMIT_ORDER: [IdSequence; 4] = [
+    IdSequence::Transfers,
+    IdSequence::MandatoryTemplates,
+    IdSequence::Debts,
+    IdSequence::Records,
+];
+
+fn renumber_in_tx(tx: &Transaction<'_>, sequence: IdSequence) -> StorageResult<HashMap<i64, i64>> {
+    match sequence {
+        IdSequence::Transfers => crate::normalize_transfer_ids_in_tx(tx),
+        IdSequence::MandatoryTemplates => crate::normalize_mandatory_template_ids_in_tx(tx),
+        IdSequence::Debts => crate::planning::normalize_debt_ids_in_tx(tx),
+        IdSequence::Records => crate::normalize_record_ids_in_tx(tx),
+    }
+}
+
+/// The transaction handed to a write unit body. It dereferences to the
+/// rusqlite transaction, so `*_in_tx` helpers take it as they are.
+pub(crate) struct WriteTx<'c> {
+    tx: Transaction<'c>,
+    on_commit: Vec<IdSequence>,
+}
+
+impl<'c> Deref for WriteTx<'c> {
+    type Target = Transaction<'c>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.tx
+    }
+}
+
+impl WriteTx<'_> {
+    /// Renumber `sequence` when the unit commits.
+    pub(crate) fn renumber_on_commit(&mut self, sequence: IdSequence) {
+        if !self.on_commit.contains(&sequence) {
+            self.on_commit.push(sequence);
+        }
+    }
+
+    /// Renumber `sequence` now, for bodies that must rewrite rows that
+    /// mention the new ids before commit (import remaps transfer markers).
+    pub(crate) fn renumber_now(&self, sequence: IdSequence) -> StorageResult<HashMap<i64, i64>> {
+        renumber_in_tx(&self.tx, sequence)
+    }
+}
+
+/// Old id to new id for every sequence renumbered on commit.
+#[derive(Debug, Default)]
+pub(crate) struct IdMaps {
+    maps: HashMap<IdSequence, HashMap<i64, i64>>,
+}
+
+impl IdMaps {
+    /// The id `id` of `sequence` has after commit (unchanged when the
+    /// sequence was not renumbered or the id did not move).
+    pub(crate) fn resolve(&self, sequence: IdSequence, id: i64) -> i64 {
+        self.maps
+            .get(&sequence)
+            .and_then(|map| map.get(&id))
+            .copied()
+            .unwrap_or(id)
+    }
+}
+
+/// Connection setup that has to happen before the transaction begins:
+/// `PRAGMA foreign_keys` is a no-op inside one, and lazy schema upgrades
+/// run on the bare connection as they did before the write unit existed.
+#[derive(Default)]
+pub(crate) struct Setup {
+    foreign_keys: bool,
+    prepare: Vec<fn(&Connection) -> StorageResult<()>>,
+}
+
+impl Setup {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// Enforce foreign keys for this unit.
+    pub(crate) fn foreign_keys(mut self) -> Self {
+        self.foreign_keys = true;
+        self
+    }
+
+    /// Run `step` on the connection before the transaction begins.
+    pub(crate) fn prepare(mut self, step: fn(&Connection) -> StorageResult<()>) -> Self {
+        self.prepare.push(step);
+        self
+    }
+}
+
+/// What a committed write unit returns.
+pub(crate) struct Committed<T> {
+    pub(crate) value: T,
+    pub(crate) ids: IdMaps,
+}
+
+/// Run `body` in one write unit on `db_path`.
+///
+/// If `body` fails, the transaction rolls back and the read cache is left
+/// alone. On success the scheduled sequences are renumbered, the transaction
+/// commits and the cached read connections are dropped.
+pub(crate) fn write<T>(
+    db_path: &str,
+    body: impl FnOnce(&mut WriteTx<'_>) -> StorageResult<T>,
+) -> StorageResult<Committed<T>> {
+    write_with(db_path, Setup::new(), body)
+}
+
+/// [`write`] with connection [`Setup`] before the transaction.
+pub(crate) fn write_with<T>(
+    db_path: &str,
+    setup: Setup,
+    body: impl FnOnce(&mut WriteTx<'_>) -> StorageResult<T>,
+) -> StorageResult<Committed<T>> {
+    let mut conn = open_sqlite_connection(db_path)?;
+    for step in &setup.prepare {
+        step(&conn)?;
+    }
+    if setup.foreign_keys {
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .map_err(sqlite_err)?;
+    }
+    let tx = conn.transaction().map_err(sqlite_err)?;
+    let mut unit = WriteTx {
+        tx,
+        on_commit: Vec::new(),
+    };
+    let value = body(&mut unit)?;
+    let WriteTx { tx, on_commit } = unit;
+    let mut ids = IdMaps::default();
+    for sequence in COMMIT_ORDER {
+        if on_commit.contains(&sequence) {
+            let map = renumber_in_tx(&tx, sequence)?;
+            ids.maps.insert(sequence, map);
+        }
+    }
+    tx.commit().map_err(sqlite_err)?;
+    storage_clear_read_connection_cache();
+    Ok(Committed { value, ids })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Transactions and read-cache invalidation belong to the write unit.
+    /// Schema migration and the read-only currency transfer quote are the
+    /// only other places that open a transaction.
+    #[test]
+    fn writes_go_through_the_write_unit() {
+        const ALLOWED_TRANSACTIONS: [(&str, &str); 2] = [
+            ("sync_metadata.rs", "ensure_sync_metadata"),
+            ("transfers.rs", "currency_transfer_quote"),
+        ];
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut offenders = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let file = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.extension().is_none_or(|ext| ext != "rs") || file == "write_unit.rs" {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut function = String::new();
+            for (index, line) in source.lines().enumerate() {
+                if line.starts_with("#[cfg(test)]") || line.starts_with("mod tests") {
+                    break;
+                }
+                let trimmed = line.trim_start();
+                for prefix in ["pub fn ", "pub(crate) fn ", "fn "] {
+                    if let Some(rest) = trimmed.strip_prefix(prefix) {
+                        function = rest.split(['(', '<']).next().unwrap_or("").to_owned();
+                    }
+                }
+                let opens_tx =
+                    line.contains(".transaction()") || line.contains(".unchecked_transaction()");
+                let allowed = ALLOWED_TRANSACTIONS
+                    .iter()
+                    .any(|(f, name)| *f == file && *name == function);
+                if (opens_tx && !allowed) || line.contains("storage_clear_read_connection_cache();")
+                {
+                    offenders.push(format!("{file}:{} in {function}", index + 1));
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "write outside the write unit: {offenders:?}"
+        );
+    }
+
+    fn temp_db() -> String {
+        let path = std::env::temp_dir().join(format!(
+            "ledgera-write-unit-{}-{}.db",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let path = path.to_string_lossy().into_owned();
+        crate::initialize_database(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn failed_body_rolls_back() {
+        let db = temp_db();
+        let result: StorageResult<()> = write(&db, |tx| {
+            tx.execute(
+                "INSERT INTO goals (title, target_amount_minor, currency, created_at, note) VALUES ('x', 100, 'KZT', '2026-01-01', '')",
+                [],
+            )
+            .map_err(sqlite_err)?;
+            Err("stop".to_owned())
+        })
+        .map(|committed| committed.value);
+        assert_eq!(result, Err("stop".to_owned()));
+        let count: i64 = open_sqlite_connection(&db)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM goals", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+        let _ = std::fs::remove_file(&db);
+    }
+
+    #[test]
+    fn id_maps_resolve_unmoved_ids_to_themselves() {
+        let ids = IdMaps::default();
+        assert_eq!(ids.resolve(IdSequence::Records, 7), 7);
+    }
+}

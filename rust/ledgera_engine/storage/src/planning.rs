@@ -1,9 +1,11 @@
 use crate::{
-    StorageResult, minor_amount_expr, normalize_record_ids_in_tx, normalize_tag_name,
-    signed_minor_amount_expr, sqlite_err, storage_clear_read_connection_cache,
+    StorageResult, minor_amount_expr, normalize_tag_name,
+    signed_minor_amount_expr, sqlite_err,
     two_phase_remap_steps, with_cached_read_connection,
 };
 use ledgera_engine_core::{minor_to_money_value, normalize_currency_code, to_minor_units};
+use crate::open_sqlite_connection;
+use crate::write_unit::{self, IdSequence};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 const FULL_PCT_MINOR: i64 = 10_000;
@@ -199,16 +201,6 @@ fn validate_distribution_pct(pct: f64, pct_minor: i64) -> StorageResult<()> {
         return Err("Distribution percentage precision is invalid".to_owned());
     }
     Ok(())
-}
-
-fn open_write_connection(db_path: &str) -> StorageResult<Connection> {
-    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
-    // Write transactions take the write lock up front, so a concurrent writer
-    // (the LAN sync server applying or journaling changes) makes them wait
-    // for the busy timeout instead of failing with "database is locked" when
-    // a read lock cannot be upgraded.
-    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
-    Ok(conn)
 }
 
 fn map_distribution_integrity_error(
@@ -1244,18 +1236,17 @@ pub fn distribution_create_item(
     pct_minor: i64,
 ) -> StorageResult<DistributionItemPayload> {
     validate_distribution_pct(pct, pct_minor)?;
-    let mut conn = open_write_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "INSERT INTO distribution_items (name, group_name, sort_order, pct, pct_minor)
-         VALUES (?, ?, ?, ?, ?)",
-        params![name, group_name, sort_order, pct, pct_minor],
-    )
-    .map_err(|err| map_distribution_integrity_error(err, name, None))?;
-    let item_id = tx.last_insert_rowid();
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    let item_id = write_unit::write(db_path, |tx| {
+        tx.execute(
+            "INSERT INTO distribution_items (name, group_name, sort_order, pct, pct_minor)
+             VALUES (?, ?, ?, ?, ?)",
+            params![name, group_name, sort_order, pct, pct_minor],
+        )
+        .map_err(|err| map_distribution_integrity_error(err, name, None))?;
+        let item_id = tx.last_insert_rowid();
+        Ok(item_id)
+    })?.value;
+    let conn = open_sqlite_connection(db_path)?;
     distribution_item_from_conn(&conn, item_id)
 }
 
@@ -1266,19 +1257,18 @@ pub fn distribution_update_item_pct(
     pct_minor: i64,
 ) -> StorageResult<DistributionItemPayload> {
     validate_distribution_pct(pct, pct_minor)?;
-    let mut conn = open_write_connection(db_path)?;
-    if !distribution_item_exists(&conn, item_id)? {
-        return Err(format!("Distribution item not found: {item_id}"));
-    }
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "UPDATE distribution_items SET pct = ?, pct_minor = ? WHERE id = ?",
-        params![pct, pct_minor, item_id],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    write_unit::write(db_path, |tx| {
+        if !distribution_item_exists(tx, item_id)? {
+            return Err(format!("Distribution item not found: {item_id}"));
+        }
+        tx.execute(
+            "UPDATE distribution_items SET pct = ?, pct_minor = ? WHERE id = ?",
+            params![pct, pct_minor, item_id],
+        )
+        .map_err(sqlite_err)?;
+        Ok(())
+    })?;
+    let conn = open_sqlite_connection(db_path)?;
     distribution_item_from_conn(&conn, item_id)
 }
 
@@ -1290,19 +1280,18 @@ pub fn distribution_update_item(
     pct_minor: i64,
 ) -> StorageResult<DistributionItemPayload> {
     validate_distribution_pct(pct, pct_minor)?;
-    let mut conn = open_write_connection(db_path)?;
-    if !distribution_item_exists(&conn, item_id)? {
-        return Err(format!("Distribution item not found: {item_id}"));
-    }
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "UPDATE distribution_items SET name = ?, pct = ?, pct_minor = ? WHERE id = ?",
-        params![name, pct, pct_minor, item_id],
-    )
-    .map_err(|err| map_distribution_integrity_error(err, name, None))?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    write_unit::write(db_path, |tx| {
+        if !distribution_item_exists(tx, item_id)? {
+            return Err(format!("Distribution item not found: {item_id}"));
+        }
+        tx.execute(
+            "UPDATE distribution_items SET name = ?, pct = ?, pct_minor = ? WHERE id = ?",
+            params![name, pct, pct_minor, item_id],
+        )
+        .map_err(|err| map_distribution_integrity_error(err, name, None))?;
+        Ok(())
+    })?;
+    let conn = open_sqlite_connection(db_path)?;
     distribution_item_from_conn(&conn, item_id)
 }
 
@@ -1311,19 +1300,18 @@ pub fn distribution_update_item_name(
     item_id: i64,
     name: &str,
 ) -> StorageResult<DistributionItemPayload> {
-    let mut conn = open_write_connection(db_path)?;
-    if !distribution_item_exists(&conn, item_id)? {
-        return Err(format!("Distribution item not found: {item_id}"));
-    }
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "UPDATE distribution_items SET name = ? WHERE id = ?",
-        params![name, item_id],
-    )
-    .map_err(|err| map_distribution_integrity_error(err, name, None))?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    write_unit::write(db_path, |tx| {
+        if !distribution_item_exists(tx, item_id)? {
+            return Err(format!("Distribution item not found: {item_id}"));
+        }
+        tx.execute(
+            "UPDATE distribution_items SET name = ? WHERE id = ?",
+            params![name, item_id],
+        )
+        .map_err(|err| map_distribution_integrity_error(err, name, None))?;
+        Ok(())
+    })?;
+    let conn = open_sqlite_connection(db_path)?;
     distribution_item_from_conn(&conn, item_id)
 }
 
@@ -1332,31 +1320,29 @@ pub fn distribution_update_item_order(
     item_id: i64,
     sort_order: i64,
 ) -> StorageResult<()> {
-    let mut conn = open_write_connection(db_path)?;
-    if !distribution_item_exists(&conn, item_id)? {
-        return Err(format!("Distribution item not found: {item_id}"));
-    }
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "UPDATE distribution_items SET sort_order = ? WHERE id = ?",
-        params![sort_order, item_id],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    write_unit::write(db_path, |tx| {
+        if !distribution_item_exists(tx, item_id)? {
+            return Err(format!("Distribution item not found: {item_id}"));
+        }
+        tx.execute(
+            "UPDATE distribution_items SET sort_order = ? WHERE id = ?",
+            params![sort_order, item_id],
+        )
+        .map_err(sqlite_err)?;
+        Ok(())
+    })?;
     Ok(())
 }
 
 pub fn distribution_delete_item(db_path: &str, item_id: i64) -> StorageResult<()> {
-    let mut conn = open_write_connection(db_path)?;
-    if !distribution_item_exists(&conn, item_id)? {
-        return Err(format!("Distribution item not found: {item_id}"));
-    }
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute("DELETE FROM distribution_items WHERE id = ?", [item_id])
-        .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    write_unit::write(db_path, |tx| {
+        if !distribution_item_exists(tx, item_id)? {
+            return Err(format!("Distribution item not found: {item_id}"));
+        }
+        tx.execute("DELETE FROM distribution_items WHERE id = ?", [item_id])
+            .map_err(sqlite_err)?;
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -1369,21 +1355,20 @@ pub fn distribution_create_subitem(
     pct_minor: i64,
 ) -> StorageResult<DistributionSubitemPayload> {
     validate_distribution_pct(pct, pct_minor)?;
-    let mut conn = open_write_connection(db_path)?;
-    if !distribution_item_exists(&conn, item_id)? {
-        return Err(format!("Distribution item not found: {item_id}"));
-    }
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "INSERT INTO distribution_subitems (item_id, name, sort_order, pct, pct_minor)
-         VALUES (?, ?, ?, ?, ?)",
-        params![item_id, name, sort_order, pct, pct_minor],
-    )
-    .map_err(|err| map_distribution_integrity_error(err, name, Some(item_id)))?;
-    let subitem_id = tx.last_insert_rowid();
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    let subitem_id = write_unit::write(db_path, |tx| {
+        if !distribution_item_exists(tx, item_id)? {
+            return Err(format!("Distribution item not found: {item_id}"));
+        }
+        tx.execute(
+            "INSERT INTO distribution_subitems (item_id, name, sort_order, pct, pct_minor)
+             VALUES (?, ?, ?, ?, ?)",
+            params![item_id, name, sort_order, pct, pct_minor],
+        )
+        .map_err(|err| map_distribution_integrity_error(err, name, Some(item_id)))?;
+        let subitem_id = tx.last_insert_rowid();
+        Ok(subitem_id)
+    })?.value;
+    let conn = open_sqlite_connection(db_path)?;
     distribution_subitem_from_conn(&conn, subitem_id)
 }
 
@@ -1394,17 +1379,16 @@ pub fn distribution_update_subitem_pct(
     pct_minor: i64,
 ) -> StorageResult<DistributionSubitemPayload> {
     validate_distribution_pct(pct, pct_minor)?;
-    let mut conn = open_write_connection(db_path)?;
-    distribution_subitem_from_conn(&conn, subitem_id)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "UPDATE distribution_subitems SET pct = ?, pct_minor = ? WHERE id = ?",
-        params![pct, pct_minor, subitem_id],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    write_unit::write(db_path, |tx| {
+        distribution_subitem_from_conn(tx, subitem_id)?;
+        tx.execute(
+            "UPDATE distribution_subitems SET pct = ?, pct_minor = ? WHERE id = ?",
+            params![pct, pct_minor, subitem_id],
+        )
+        .map_err(sqlite_err)?;
+        Ok(())
+    })?;
+    let conn = open_sqlite_connection(db_path)?;
     distribution_subitem_from_conn(&conn, subitem_id)
 }
 
@@ -1416,17 +1400,16 @@ pub fn distribution_update_subitem(
     pct_minor: i64,
 ) -> StorageResult<DistributionSubitemPayload> {
     validate_distribution_pct(pct, pct_minor)?;
-    let mut conn = open_write_connection(db_path)?;
-    let existing = distribution_subitem_from_conn(&conn, subitem_id)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "UPDATE distribution_subitems SET name = ?, pct = ?, pct_minor = ? WHERE id = ?",
-        params![name, pct, pct_minor, subitem_id],
-    )
-    .map_err(|err| map_distribution_integrity_error(err, name, Some(existing.item_id)))?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    write_unit::write(db_path, |tx| {
+        let existing = distribution_subitem_from_conn(tx, subitem_id)?;
+        tx.execute(
+            "UPDATE distribution_subitems SET name = ?, pct = ?, pct_minor = ? WHERE id = ?",
+            params![name, pct, pct_minor, subitem_id],
+        )
+        .map_err(|err| map_distribution_integrity_error(err, name, Some(existing.item_id)))?;
+        Ok(())
+    })?;
+    let conn = open_sqlite_connection(db_path)?;
     distribution_subitem_from_conn(&conn, subitem_id)
 }
 
@@ -1435,17 +1418,16 @@ pub fn distribution_update_subitem_name(
     subitem_id: i64,
     name: &str,
 ) -> StorageResult<DistributionSubitemPayload> {
-    let mut conn = open_write_connection(db_path)?;
-    let existing = distribution_subitem_from_conn(&conn, subitem_id)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "UPDATE distribution_subitems SET name = ? WHERE id = ?",
-        params![name, subitem_id],
-    )
-    .map_err(|err| map_distribution_integrity_error(err, name, Some(existing.item_id)))?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    write_unit::write(db_path, |tx| {
+        let existing = distribution_subitem_from_conn(tx, subitem_id)?;
+        tx.execute(
+            "UPDATE distribution_subitems SET name = ? WHERE id = ?",
+            params![name, subitem_id],
+        )
+        .map_err(|err| map_distribution_integrity_error(err, name, Some(existing.item_id)))?;
+        Ok(())
+    })?;
+    let conn = open_sqlite_connection(db_path)?;
     distribution_subitem_from_conn(&conn, subitem_id)
 }
 
@@ -1454,30 +1436,28 @@ pub fn distribution_update_subitem_order(
     subitem_id: i64,
     sort_order: i64,
 ) -> StorageResult<()> {
-    let mut conn = open_write_connection(db_path)?;
-    distribution_subitem_from_conn(&conn, subitem_id)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "UPDATE distribution_subitems SET sort_order = ? WHERE id = ?",
-        params![sort_order, subitem_id],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    write_unit::write(db_path, |tx| {
+        distribution_subitem_from_conn(tx, subitem_id)?;
+        tx.execute(
+            "UPDATE distribution_subitems SET sort_order = ? WHERE id = ?",
+            params![sort_order, subitem_id],
+        )
+        .map_err(sqlite_err)?;
+        Ok(())
+    })?;
     Ok(())
 }
 
 pub fn distribution_delete_subitem(db_path: &str, subitem_id: i64) -> StorageResult<()> {
-    let mut conn = open_write_connection(db_path)?;
-    distribution_subitem_from_conn(&conn, subitem_id)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "DELETE FROM distribution_subitems WHERE id = ?",
-        [subitem_id],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    write_unit::write(db_path, |tx| {
+        distribution_subitem_from_conn(tx, subitem_id)?;
+        tx.execute(
+            "DELETE FROM distribution_subitems WHERE id = ?",
+            [subitem_id],
+        )
+        .map_err(sqlite_err)?;
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -1492,88 +1472,87 @@ pub fn distribution_replace_structure(
     for subitem in subitems {
         validate_distribution_pct(subitem.pct, subitem.pct_minor)?;
     }
-    let mut conn = open_write_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute("DELETE FROM distribution_subitems", [])
-        .map_err(sqlite_err)?;
-    tx.execute("DELETE FROM distribution_items", [])
-        .map_err(sqlite_err)?;
+    write_unit::write(db_path, |tx| {
+        tx.execute("DELETE FROM distribution_subitems", [])
+            .map_err(sqlite_err)?;
+        tx.execute("DELETE FROM distribution_items", [])
+            .map_err(sqlite_err)?;
 
-    let mut sorted_items = items.to_vec();
-    sorted_items.sort_by(|left, right| {
-        left.sort_order
-            .cmp(&right.sort_order)
-            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
-            .then_with(|| left.id.cmp(&right.id))
-    });
-    for item in &sorted_items {
-        tx.execute(
-            "INSERT INTO distribution_items (
-                id, name, group_name, sort_order, pct, pct_minor, is_active
-             )
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
-            params![
-                item.id,
-                item.name,
-                item.group_name,
-                item.sort_order,
-                item.pct,
-                item.pct_minor,
-                item.is_active
-            ],
-        )
-        .map_err(|err| map_distribution_integrity_error(err, &item.name, None))?;
-    }
+        let mut sorted_items = items.to_vec();
+        sorted_items.sort_by(|left, right| {
+            left.sort_order
+                .cmp(&right.sort_order)
+                .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        for item in &sorted_items {
+            tx.execute(
+                "INSERT INTO distribution_items (
+                    id, name, group_name, sort_order, pct, pct_minor, is_active
+                 )
+                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+                params![
+                    item.id,
+                    item.name,
+                    item.group_name,
+                    item.sort_order,
+                    item.pct,
+                    item.pct_minor,
+                    item.is_active
+                ],
+            )
+            .map_err(|err| map_distribution_integrity_error(err, &item.name, None))?;
+        }
 
-    let mut sorted_subitems = subitems.to_vec();
-    sorted_subitems.sort_by(|left, right| {
-        left.sort_order
-            .cmp(&right.sort_order)
-            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
-            .then_with(|| left.id.cmp(&right.id))
-    });
-    for subitem in &sorted_subitems {
-        tx.execute(
-            "INSERT INTO distribution_subitems (
-                id, item_id, name, sort_order, pct, pct_minor, is_active
-             )
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
-            params![
-                subitem.id,
-                subitem.item_id,
-                subitem.name,
-                subitem.sort_order,
-                subitem.pct,
-                subitem.pct_minor,
-                subitem.is_active
-            ],
-        )
-        .map_err(|err| {
-            map_distribution_integrity_error(err, &subitem.name, Some(subitem.item_id))
-        })?;
-    }
+        let mut sorted_subitems = subitems.to_vec();
+        sorted_subitems.sort_by(|left, right| {
+            left.sort_order
+                .cmp(&right.sort_order)
+                .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        for subitem in &sorted_subitems {
+            tx.execute(
+                "INSERT INTO distribution_subitems (
+                    id, item_id, name, sort_order, pct, pct_minor, is_active
+                 )
+                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+                params![
+                    subitem.id,
+                    subitem.item_id,
+                    subitem.name,
+                    subitem.sort_order,
+                    subitem.pct,
+                    subitem.pct_minor,
+                    subitem.is_active
+                ],
+            )
+            .map_err(|err| {
+                map_distribution_integrity_error(err, &subitem.name, Some(subitem.item_id))
+            })?;
+        }
 
-    tx.execute(
-        "DELETE FROM sqlite_sequence WHERE name IN ('distribution_items', 'distribution_subitems')",
-        [],
-    )
-    .map_err(sqlite_err)?;
-    if let Some(max_id) = items.iter().map(|item| item.id).max() {
         tx.execute(
-            "INSERT INTO sqlite_sequence(name, seq) VALUES('distribution_items', ?)",
-            [max_id],
+            "DELETE FROM sqlite_sequence WHERE name IN ('distribution_items', 'distribution_subitems')",
+            [],
         )
         .map_err(sqlite_err)?;
-    }
-    if let Some(max_id) = subitems.iter().map(|subitem| subitem.id).max() {
-        tx.execute(
-            "INSERT INTO sqlite_sequence(name, seq) VALUES('distribution_subitems', ?)",
-            [max_id],
-        )
-        .map_err(sqlite_err)?;
-    }
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        if let Some(max_id) = items.iter().map(|item| item.id).max() {
+            tx.execute(
+                "INSERT INTO sqlite_sequence(name, seq) VALUES('distribution_items', ?)",
+                [max_id],
+            )
+            .map_err(sqlite_err)?;
+        }
+        if let Some(max_id) = subitems.iter().map(|subitem| subitem.id).max() {
+            tx.execute(
+                "INSERT INTO sqlite_sequence(name, seq) VALUES('distribution_subitems', ?)",
+                [max_id],
+            )
+            .map_err(sqlite_err)?;
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -1608,68 +1587,66 @@ pub fn distribution_write_frozen_row(
     db_path: &str,
     row: &FrozenDistributionPayload,
 ) -> StorageResult<()> {
-    let mut conn = open_write_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "INSERT OR REPLACE INTO distribution_snapshots (month, is_negative, auto_fixed)
-         VALUES (?, ?, ?)",
-        params![row.month, row.is_negative, row.auto_fixed],
-    )
-    .map_err(sqlite_err)?;
-    tx.execute(
-        "DELETE FROM distribution_snapshot_values WHERE snapshot_month = ?",
-        [row.month.as_str()],
-    )
-    .map_err(sqlite_err)?;
-    for (index, column_id) in row.column_order.iter().enumerate() {
-        let label = row
-            .headings_by_column
-            .iter()
-            .find(|(key, _)| key == column_id)
-            .map(|(_, value)| value.as_str())
-            .unwrap_or(column_id);
-        let value = row
-            .values_by_column
-            .iter()
-            .find(|(key, _)| key == column_id)
-            .map(|(_, value)| value.as_str())
-            .unwrap_or("-");
+    write_unit::write(db_path, |tx| {
         tx.execute(
-            "INSERT INTO distribution_snapshot_values (
-                snapshot_month, column_key, column_label, column_order, value_text
-             )
-             VALUES (?, ?, ?, ?, ?)",
-            params![row.month, column_id, label, index as i64, value],
+            "INSERT OR REPLACE INTO distribution_snapshots (month, is_negative, auto_fixed)
+             VALUES (?, ?, ?)",
+            params![row.month, row.is_negative, row.auto_fixed],
         )
         .map_err(sqlite_err)?;
-    }
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        tx.execute(
+            "DELETE FROM distribution_snapshot_values WHERE snapshot_month = ?",
+            [row.month.as_str()],
+        )
+        .map_err(sqlite_err)?;
+        for (index, column_id) in row.column_order.iter().enumerate() {
+            let label = row
+                .headings_by_column
+                .iter()
+                .find(|(key, _)| key == column_id)
+                .map(|(_, value)| value.as_str())
+                .unwrap_or(column_id);
+            let value = row
+                .values_by_column
+                .iter()
+                .find(|(key, _)| key == column_id)
+                .map(|(_, value)| value.as_str())
+                .unwrap_or("-");
+            tx.execute(
+                "INSERT INTO distribution_snapshot_values (
+                    snapshot_month, column_key, column_label, column_order, value_text
+                 )
+                 VALUES (?, ?, ?, ?, ?)",
+                params![row.month, column_id, label, index as i64, value],
+            )
+            .map_err(sqlite_err)?;
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 
 pub fn distribution_unfreeze_month(db_path: &str, month: &str) -> StorageResult<()> {
-    let mut conn = open_write_connection(db_path)?;
-    let auto_fixed = conn
-        .query_row(
-            "SELECT auto_fixed FROM distribution_snapshots WHERE month = ?",
+    write_unit::write(db_path, |tx| {
+        let auto_fixed = tx
+            .query_row(
+                "SELECT auto_fixed FROM distribution_snapshots WHERE month = ?",
+                [month],
+                |row| row.get::<_, bool>(0),
+            )
+            .optional()
+            .map_err(sqlite_err)?
+            .unwrap_or(false);
+        if auto_fixed {
+            return Err(format!("Month {month} is auto-fixed and cannot be unfixed"));
+        }
+        tx.execute(
+            "DELETE FROM distribution_snapshots WHERE month = ?",
             [month],
-            |row| row.get::<_, bool>(0),
         )
-        .optional()
-        .map_err(sqlite_err)?
-        .unwrap_or(false);
-    if auto_fixed {
-        return Err(format!("Month {month} is auto-fixed and cannot be unfixed"));
-    }
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "DELETE FROM distribution_snapshots WHERE month = ?",
-        [month],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        .map_err(sqlite_err)?;
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -1762,46 +1739,45 @@ pub fn distribution_replace_frozen_rows(
     db_path: &str,
     rows: &[FrozenDistributionPayload],
 ) -> StorageResult<()> {
-    let mut conn = open_write_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute("DELETE FROM distribution_snapshot_values", [])
-        .map_err(sqlite_err)?;
-    tx.execute("DELETE FROM distribution_snapshots", [])
-        .map_err(sqlite_err)?;
-    let mut sorted_rows = rows.to_vec();
-    sorted_rows.sort_by(|left, right| left.month.cmp(&right.month));
-    for row in &sorted_rows {
-        tx.execute(
-            "INSERT INTO distribution_snapshots (month, is_negative, auto_fixed)
-             VALUES (?, ?, ?)",
-            params![row.month, row.is_negative, row.auto_fixed],
-        )
-        .map_err(sqlite_err)?;
-        for (index, column_id) in row.column_order.iter().enumerate() {
-            let label = row
-                .headings_by_column
-                .iter()
-                .find(|(key, _)| key == column_id)
-                .map(|(_, value)| value.as_str())
-                .unwrap_or(column_id);
-            let value = row
-                .values_by_column
-                .iter()
-                .find(|(key, _)| key == column_id)
-                .map(|(_, value)| value.as_str())
-                .unwrap_or("-");
+    write_unit::write(db_path, |tx| {
+        tx.execute("DELETE FROM distribution_snapshot_values", [])
+            .map_err(sqlite_err)?;
+        tx.execute("DELETE FROM distribution_snapshots", [])
+            .map_err(sqlite_err)?;
+        let mut sorted_rows = rows.to_vec();
+        sorted_rows.sort_by(|left, right| left.month.cmp(&right.month));
+        for row in &sorted_rows {
             tx.execute(
-                "INSERT INTO distribution_snapshot_values (
-                    snapshot_month, column_key, column_label, column_order, value_text
-                 )
-                 VALUES (?, ?, ?, ?, ?)",
-                params![row.month, column_id, label, index as i64, value],
+                "INSERT INTO distribution_snapshots (month, is_negative, auto_fixed)
+                 VALUES (?, ?, ?)",
+                params![row.month, row.is_negative, row.auto_fixed],
             )
             .map_err(sqlite_err)?;
+            for (index, column_id) in row.column_order.iter().enumerate() {
+                let label = row
+                    .headings_by_column
+                    .iter()
+                    .find(|(key, _)| key == column_id)
+                    .map(|(_, value)| value.as_str())
+                    .unwrap_or(column_id);
+                let value = row
+                    .values_by_column
+                    .iter()
+                    .find(|(key, _)| key == column_id)
+                    .map(|(_, value)| value.as_str())
+                    .unwrap_or("-");
+                tx.execute(
+                    "INSERT INTO distribution_snapshot_values (
+                        snapshot_month, column_key, column_label, column_order, value_text
+                     )
+                     VALUES (?, ?, ?, ?, ?)",
+                    params![row.month, column_id, label, index as i64, value],
+                )
+                .map_err(sqlite_err)?;
+            }
         }
-    }
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -1867,43 +1843,41 @@ pub fn budget_create(
             payload.scope_value
         ));
     }
-    let mut conn = open_write_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "INSERT INTO budgets (
-            category, scope_type, scope_value,
-            start_date, end_date, limit_base, limit_base_minor, include_mandatory
-         )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        params![
-            category,
-            scope_type,
-            scope_value,
-            payload.start_date,
-            payload.end_date,
-            payload.limit_base,
-            payload.limit_base_minor,
-            payload.include_mandatory
-        ],
-    )
-    .map_err(sqlite_err)?;
-    let budget_id = tx.last_insert_rowid();
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    let budget_id = write_unit::write(db_path, |tx| {
+        tx.execute(
+            "INSERT INTO budgets (
+                category, scope_type, scope_value,
+                start_date, end_date, limit_base, limit_base_minor, include_mandatory
+             )
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            params![
+                category,
+                scope_type,
+                scope_value,
+                payload.start_date,
+                payload.end_date,
+                payload.limit_base,
+                payload.limit_base_minor,
+                payload.include_mandatory
+            ],
+        )
+        .map_err(sqlite_err)?;
+        let budget_id = tx.last_insert_rowid();
+        Ok(budget_id)
+    })?.value;
+    let conn = open_sqlite_connection(db_path)?;
     budget_from_conn(&conn, budget_id)
 }
 
 pub fn budget_delete(db_path: &str, budget_id: i64) -> StorageResult<()> {
-    let mut conn = open_write_connection(db_path)?;
-    if !budget_exists(&conn, budget_id)? {
-        return Err(format!("Budget not found: {budget_id}"));
-    }
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute("DELETE FROM budgets WHERE id = ?", [budget_id])
-        .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+    write_unit::write(db_path, |tx| {
+        if !budget_exists(tx, budget_id)? {
+            return Err(format!("Budget not found: {budget_id}"));
+        }
+        tx.execute("DELETE FROM budgets WHERE id = ?", [budget_id])
+            .map_err(sqlite_err)?;
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -1916,19 +1890,18 @@ pub fn budget_update_limit(
     if !limit_base.is_finite() || limit_base_minor <= 0 {
         return Err("Budget limit must be positive".to_owned());
     }
-    let mut conn = open_write_connection(db_path)?;
-    if !budget_exists(&conn, budget_id)? {
-        return Err(format!("Budget not found: {budget_id}"));
-    }
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "UPDATE budgets SET limit_base = ?, limit_base_minor = ? WHERE id = ?",
-        params![limit_base, limit_base_minor, budget_id],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    write_unit::write(db_path, |tx| {
+        if !budget_exists(tx, budget_id)? {
+            return Err(format!("Budget not found: {budget_id}"));
+        }
+        tx.execute(
+            "UPDATE budgets SET limit_base = ?, limit_base_minor = ? WHERE id = ?",
+            params![limit_base, limit_base_minor, budget_id],
+        )
+        .map_err(sqlite_err)?;
+        Ok(())
+    })?;
+    let conn = open_sqlite_connection(db_path)?;
     budget_from_conn(&conn, budget_id)
 }
 
@@ -1944,50 +1917,49 @@ pub fn budget_replace_rows(db_path: &str, budgets: &[BudgetPayload]) -> StorageR
             budget.limit_base_minor,
         )?;
     }
-    let mut conn = open_write_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute("DELETE FROM budgets", []).map_err(sqlite_err)?;
-    let mut sorted = budgets.to_vec();
-    sorted.sort_by_key(|budget| budget.id);
-    for budget in &sorted {
-        let (category, scope_type, scope_value) = normalize_budget_fields(
-            &budget.category,
-            &budget.scope_type,
-            &budget.scope_value,
-            budget.limit_base,
-            budget.limit_base_minor,
-        )?;
-        tx.execute(
-            "INSERT INTO budgets (
-                id, category, start_date, end_date,
-                limit_base, limit_base_minor, include_mandatory, scope_type, scope_value
-             )
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            params![
-                budget.id,
-                category,
-                budget.start_date,
-                budget.end_date,
+    write_unit::write(db_path, |tx| {
+        tx.execute("DELETE FROM budgets", []).map_err(sqlite_err)?;
+        let mut sorted = budgets.to_vec();
+        sorted.sort_by_key(|budget| budget.id);
+        for budget in &sorted {
+            let (category, scope_type, scope_value) = normalize_budget_fields(
+                &budget.category,
+                &budget.scope_type,
+                &budget.scope_value,
                 budget.limit_base,
                 budget.limit_base_minor,
-                budget.include_mandatory,
-                scope_type,
-                scope_value,
-            ],
-        )
-        .map_err(sqlite_err)?;
-    }
-    tx.execute("DELETE FROM sqlite_sequence WHERE name = ?", ["budgets"])
-        .map_err(sqlite_err)?;
-    if let Some(max_id) = budgets.iter().map(|budget| budget.id).max() {
-        tx.execute(
-            "INSERT INTO sqlite_sequence(name, seq) VALUES('budgets', ?)",
-            [max_id],
-        )
-        .map_err(sqlite_err)?;
-    }
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+            )?;
+            tx.execute(
+                "INSERT INTO budgets (
+                    id, category, start_date, end_date,
+                    limit_base, limit_base_minor, include_mandatory, scope_type, scope_value
+                 )
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                params![
+                    budget.id,
+                    category,
+                    budget.start_date,
+                    budget.end_date,
+                    budget.limit_base,
+                    budget.limit_base_minor,
+                    budget.include_mandatory,
+                    scope_type,
+                    scope_value,
+                ],
+            )
+            .map_err(sqlite_err)?;
+        }
+        tx.execute("DELETE FROM sqlite_sequence WHERE name = ?", ["budgets"])
+            .map_err(sqlite_err)?;
+        if let Some(max_id) = budgets.iter().map(|budget| budget.id).max() {
+            tx.execute(
+                "INSERT INTO sqlite_sequence(name, seq) VALUES('budgets', ?)",
+                [max_id],
+            )
+            .map_err(sqlite_err)?;
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -2275,16 +2247,15 @@ pub fn debt_create_obligation(
     debt: &DebtPayload,
     open_record: &DebtRecordPayload,
 ) -> StorageResult<DebtPayload> {
-    let mut conn = open_write_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let debt_id = insert_debt_row(&tx, debt, false)?;
-    insert_debt_record_row(&tx, open_record, debt_id)?;
-    let debt_id_map = normalize_debt_ids_in_tx(&tx)?;
-    let normalized_debt_id = debt_id_map.get(&debt_id).copied().unwrap_or(debt_id);
-    normalize_record_ids_in_tx(&tx)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    let committed = write_unit::write(db_path, |tx| {
+        let debt_id = insert_debt_row(tx, debt, false)?;
+        insert_debt_record_row(tx, open_record, debt_id)?;
+        tx.renumber_on_commit(IdSequence::Debts);
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(debt_id)
+    })?;
+    let normalized_debt_id = committed.ids.resolve(IdSequence::Debts, committed.value);
+    let conn = open_sqlite_connection(db_path)?;
     debt_from_conn(&conn, normalized_debt_id)
 }
 
@@ -2307,67 +2278,66 @@ pub fn debt_create(db_path: &str, payload: &DebtCreatePayload) -> StorageResult<
         return Err("Amount must be positive".to_owned());
     }
 
-    let mut conn = open_write_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let base_currency = base_currency_code_for_debt_in_tx(&tx)?;
-    let currency = normalize_currency_code(&payload.currency, &base_currency);
-    let allow_negative = active_debt_wallet_in_tx(&tx, payload.wallet_id)?;
-    if kind == "loan" && !allow_negative {
-        let balance_minor = wallet_balance_minor_for_debt_in_tx(&tx, payload.wallet_id)?;
-        if balance_minor - amount_minor < 0 {
-            return Err("Insufficient funds in wallet".to_owned());
+    let committed = write_unit::write(db_path, |tx| {
+        let base_currency = base_currency_code_for_debt_in_tx(tx)?;
+        let currency = normalize_currency_code(&payload.currency, &base_currency);
+        let allow_negative = active_debt_wallet_in_tx(tx, payload.wallet_id)?;
+        if kind == "loan" && !allow_negative {
+            let balance_minor = wallet_balance_minor_for_debt_in_tx(tx, payload.wallet_id)?;
+            if balance_minor - amount_minor < 0 {
+                return Err("Insufficient funds in wallet".to_owned());
+            }
         }
-    }
 
-    let amount_base = minor_to_money_value(amount_minor);
-    let debt = DebtPayload {
-        id: 0,
-        contact_name: contact_name.to_owned(),
-        kind: kind.clone(),
-        total_amount_minor: amount_minor,
-        remaining_amount_minor: amount_minor,
-        currency: currency.clone(),
-        interest_rate: 0.0,
-        status: "open".to_owned(),
-        created_at: created_at.to_owned(),
-        closed_at: None,
-    };
-    let debt_id = insert_debt_row(&tx, &debt, false)?;
-    let note = payload.note.trim();
-    let record = DebtRecordPayload {
-        record_type: if kind == "debt" {
-            "income".to_owned()
-        } else {
-            "expense".to_owned()
-        },
-        date: created_at.to_owned(),
-        wallet_id: payload.wallet_id,
-        amount_original: amount_base,
-        amount_original_minor: amount_minor,
-        currency,
-        rate_at_operation: 1.0,
-        rate_at_operation_text: "1.000000".to_owned(),
-        amount_base,
-        amount_base_minor: amount_minor,
-        category: if kind == "debt" {
-            "Debt".to_owned()
-        } else {
-            "Loan".to_owned()
-        },
-        note: if note.is_empty() {
-            contact_name.to_owned()
-        } else {
-            note.to_owned()
-        },
-        period: None,
-    };
-    insert_debt_record_row(&tx, &record, debt_id)?;
-    let debt_id_map = normalize_debt_ids_in_tx(&tx)?;
-    let normalized_debt_id = debt_id_map.get(&debt_id).copied().unwrap_or(debt_id);
-    normalize_record_ids_in_tx(&tx)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+        let amount_base = minor_to_money_value(amount_minor);
+        let debt = DebtPayload {
+            id: 0,
+            contact_name: contact_name.to_owned(),
+            kind: kind.clone(),
+            total_amount_minor: amount_minor,
+            remaining_amount_minor: amount_minor,
+            currency: currency.clone(),
+            interest_rate: 0.0,
+            status: "open".to_owned(),
+            created_at: created_at.to_owned(),
+            closed_at: None,
+        };
+        let debt_id = insert_debt_row(tx, &debt, false)?;
+        let note = payload.note.trim();
+        let record = DebtRecordPayload {
+            record_type: if kind == "debt" {
+                "income".to_owned()
+            } else {
+                "expense".to_owned()
+            },
+            date: created_at.to_owned(),
+            wallet_id: payload.wallet_id,
+            amount_original: amount_base,
+            amount_original_minor: amount_minor,
+            currency,
+            rate_at_operation: 1.0,
+            rate_at_operation_text: "1.000000".to_owned(),
+            amount_base,
+            amount_base_minor: amount_minor,
+            category: if kind == "debt" {
+                "Debt".to_owned()
+            } else {
+                "Loan".to_owned()
+            },
+            note: if note.is_empty() {
+                contact_name.to_owned()
+            } else {
+                note.to_owned()
+            },
+            period: None,
+        };
+        insert_debt_record_row(tx, &record, debt_id)?;
+        tx.renumber_on_commit(IdSequence::Debts);
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(debt_id)
+    })?;
+    let normalized_debt_id = committed.ids.resolve(IdSequence::Debts, committed.value);
+    let conn = open_sqlite_connection(db_path)?;
     debt_from_conn(&conn, normalized_debt_id)
 }
 
@@ -2376,75 +2346,74 @@ pub fn debt_register_payment_validated(
     payload: &DebtPaymentRequestPayload,
 ) -> StorageResult<DebtPaymentPayload> {
     let amount_minor = to_minor_units(&payload.amount)?;
-    let mut conn = open_write_connection(db_path)?;
-    let payment_date = payload.payment_date.trim();
-    validate_debt_date(payment_date)?;
-    let wallet_id = payload
-        .wallet_id
-        .filter(|wallet_id| *wallet_id > 0)
-        .ok_or_else(|| "Wallet is required".to_owned())?;
+    let payment_id = write_unit::write(db_path, |tx| {
+        let payment_date = payload.payment_date.trim();
+        validate_debt_date(payment_date)?;
+        let wallet_id = payload
+            .wallet_id
+            .filter(|wallet_id| *wallet_id > 0)
+            .ok_or_else(|| "Wallet is required".to_owned())?;
 
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let debt = debt_from_conn(&tx, payload.debt_id)?;
-    if debt.status == "closed" || debt.remaining_amount_minor <= 0 {
-        return Err("Debt is already closed".to_owned());
-    }
-    let payment_amount_minor =
-        debt_validate_payment_amount(debt.remaining_amount_minor, amount_minor)?;
-    let allow_negative = active_debt_wallet_in_tx(&tx, wallet_id)?;
-    if debt.kind == "debt" && !allow_negative {
-        let balance_minor = wallet_balance_minor_for_debt_in_tx(&tx, wallet_id)?;
-        if balance_minor - payment_amount_minor < 0 {
-            return Err("Insufficient funds in wallet".to_owned());
+        let debt = debt_from_conn(tx, payload.debt_id)?;
+        if debt.status == "closed" || debt.remaining_amount_minor <= 0 {
+            return Err("Debt is already closed".to_owned());
         }
-    }
+        let payment_amount_minor =
+            debt_validate_payment_amount(debt.remaining_amount_minor, amount_minor)?;
+        let allow_negative = active_debt_wallet_in_tx(tx, wallet_id)?;
+        if debt.kind == "debt" && !allow_negative {
+            let balance_minor = wallet_balance_minor_for_debt_in_tx(tx, wallet_id)?;
+            if balance_minor - payment_amount_minor < 0 {
+                return Err("Insufficient funds in wallet".to_owned());
+            }
+        }
 
-    let amount_base = minor_to_money_value(payment_amount_minor);
-    let payment = DebtPaymentPayload {
-        id: 0,
-        debt_id: debt.id,
-        record_id: None,
-        operation_type: if debt.kind == "loan" {
-            "loan_collect".to_owned()
-        } else {
-            "debt_repay".to_owned()
-        },
-        principal_paid_minor: payment_amount_minor,
-        is_write_off: false,
-        payment_date: payment_date.to_owned(),
-    };
-    let record = DebtRecordPayload {
-        record_type: if debt.kind == "loan" {
-            "income".to_owned()
-        } else {
-            "expense".to_owned()
-        },
-        date: payment_date.to_owned(),
-        wallet_id,
-        amount_original: amount_base,
-        amount_original_minor: payment_amount_minor,
-        currency: debt.currency.clone(),
-        rate_at_operation: 1.0,
-        rate_at_operation_text: "1".to_owned(),
-        amount_base,
-        amount_base_minor: payment_amount_minor,
-        category: if debt.kind == "loan" {
-            "Loan payment".to_owned()
-        } else {
-            "Debt payment".to_owned()
-        },
-        note: if payload.note.trim().is_empty() {
-            debt.contact_name
-        } else {
-            payload.note.trim().to_owned()
-        },
-        period: None,
-    };
-    let payment_id = debt_register_payment_in_tx(&tx, debt.id, &payment, Some(&record))?;
-    normalize_record_ids_in_tx(&tx)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+        let amount_base = minor_to_money_value(payment_amount_minor);
+        let payment = DebtPaymentPayload {
+            id: 0,
+            debt_id: debt.id,
+            record_id: None,
+            operation_type: if debt.kind == "loan" {
+                "loan_collect".to_owned()
+            } else {
+                "debt_repay".to_owned()
+            },
+            principal_paid_minor: payment_amount_minor,
+            is_write_off: false,
+            payment_date: payment_date.to_owned(),
+        };
+        let record = DebtRecordPayload {
+            record_type: if debt.kind == "loan" {
+                "income".to_owned()
+            } else {
+                "expense".to_owned()
+            },
+            date: payment_date.to_owned(),
+            wallet_id,
+            amount_original: amount_base,
+            amount_original_minor: payment_amount_minor,
+            currency: debt.currency.clone(),
+            rate_at_operation: 1.0,
+            rate_at_operation_text: "1".to_owned(),
+            amount_base,
+            amount_base_minor: payment_amount_minor,
+            category: if debt.kind == "loan" {
+                "Loan payment".to_owned()
+            } else {
+                "Debt payment".to_owned()
+            },
+            note: if payload.note.trim().is_empty() {
+                debt.contact_name
+            } else {
+                payload.note.trim().to_owned()
+            },
+            period: None,
+        };
+        let payment_id = debt_register_payment_in_tx(tx, debt.id, &payment, Some(&record))?;
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(payment_id)
+    })?.value;
+    let conn = open_sqlite_connection(db_path)?;
     debt_payment_from_conn(&conn, payment_id)
 }
 
@@ -2453,29 +2422,28 @@ pub fn debt_register_write_off_validated(
     payload: &DebtPaymentRequestPayload,
 ) -> StorageResult<DebtPaymentPayload> {
     let amount_minor = to_minor_units(&payload.amount)?;
-    let mut conn = open_write_connection(db_path)?;
-    let payment_date = payload.payment_date.trim();
-    validate_debt_date(payment_date)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let debt = debt_from_conn(&tx, payload.debt_id)?;
-    if debt.status == "closed" || debt.remaining_amount_minor <= 0 {
-        return Err("Debt is already closed".to_owned());
-    }
-    let payment_amount_minor =
-        debt_validate_payment_amount(debt.remaining_amount_minor, amount_minor)?;
-    let payment = DebtPaymentPayload {
-        id: 0,
-        debt_id: debt.id,
-        record_id: None,
-        operation_type: "debt_forgive".to_owned(),
-        principal_paid_minor: payment_amount_minor,
-        is_write_off: true,
-        payment_date: payment_date.to_owned(),
-    };
-    let payment_id = debt_register_payment_in_tx(&tx, debt.id, &payment, None)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    let payment_id = write_unit::write(db_path, |tx| {
+        let payment_date = payload.payment_date.trim();
+        validate_debt_date(payment_date)?;
+        let debt = debt_from_conn(tx, payload.debt_id)?;
+        if debt.status == "closed" || debt.remaining_amount_minor <= 0 {
+            return Err("Debt is already closed".to_owned());
+        }
+        let payment_amount_minor =
+            debt_validate_payment_amount(debt.remaining_amount_minor, amount_minor)?;
+        let payment = DebtPaymentPayload {
+            id: 0,
+            debt_id: debt.id,
+            record_id: None,
+            operation_type: "debt_forgive".to_owned(),
+            principal_paid_minor: payment_amount_minor,
+            is_write_off: true,
+            payment_date: payment_date.to_owned(),
+        };
+        let payment_id = debt_register_payment_in_tx(tx, debt.id, &payment, None)?;
+        Ok(payment_id)
+    })?.value;
+    let conn = open_sqlite_connection(db_path)?;
     debt_payment_from_conn(&conn, payment_id)
 }
 
@@ -2483,90 +2451,92 @@ pub fn debt_close_validated(
     db_path: &str,
     payload: &DebtPaymentRequestPayload,
 ) -> StorageResult<DebtPayload> {
-    let mut conn = open_write_connection(db_path)?;
-    let payment_date = payload.payment_date.trim();
-    validate_debt_date(payment_date)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let debt = debt_from_conn(&tx, payload.debt_id)?;
-    if debt.status == "closed" || debt.remaining_amount_minor <= 0 {
+    let already_closed = write_unit::write(db_path, |tx| {
+        let payment_date = payload.payment_date.trim();
+        validate_debt_date(payment_date)?;
+        let debt = debt_from_conn(tx, payload.debt_id)?;
+        if debt.status == "closed" || debt.remaining_amount_minor <= 0 {
+            return Ok(Some(debt));
+        }
+        let wallet_id = payload
+            .wallet_id
+            .filter(|wallet_id| *wallet_id > 0)
+            .ok_or_else(|| "Wallet is required".to_owned())?;
+        let allow_negative = active_debt_wallet_in_tx(tx, wallet_id)?;
+        if debt.kind == "debt" && !allow_negative {
+            let balance_minor = wallet_balance_minor_for_debt_in_tx(tx, wallet_id)?;
+            if balance_minor - debt.remaining_amount_minor < 0 {
+                return Err("Insufficient funds in wallet".to_owned());
+            }
+        }
+        let amount_base = minor_to_money_value(debt.remaining_amount_minor);
+        let payment = DebtPaymentPayload {
+            id: 0,
+            debt_id: debt.id,
+            record_id: None,
+            operation_type: if debt.kind == "loan" {
+                "loan_collect".to_owned()
+            } else {
+                "debt_repay".to_owned()
+            },
+            principal_paid_minor: debt.remaining_amount_minor,
+            is_write_off: false,
+            payment_date: payment_date.to_owned(),
+        };
+        let record = DebtRecordPayload {
+            record_type: if debt.kind == "loan" {
+                "income".to_owned()
+            } else {
+                "expense".to_owned()
+            },
+            date: payment_date.to_owned(),
+            wallet_id,
+            amount_original: amount_base,
+            amount_original_minor: debt.remaining_amount_minor,
+            currency: debt.currency.clone(),
+            rate_at_operation: 1.0,
+            rate_at_operation_text: "1".to_owned(),
+            amount_base,
+            amount_base_minor: debt.remaining_amount_minor,
+            category: if debt.kind == "loan" {
+                "Loan payment".to_owned()
+            } else {
+                "Debt payment".to_owned()
+            },
+            note: if payload.note.trim().is_empty() {
+                debt.contact_name
+            } else {
+                payload.note.trim().to_owned()
+            },
+            period: None,
+        };
+        debt_register_payment_in_tx(tx, debt.id, &payment, Some(&record))?;
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(None)
+    })?
+    .value;
+    if let Some(debt) = already_closed {
         return Ok(debt);
     }
-    let wallet_id = payload
-        .wallet_id
-        .filter(|wallet_id| *wallet_id > 0)
-        .ok_or_else(|| "Wallet is required".to_owned())?;
-    let allow_negative = active_debt_wallet_in_tx(&tx, wallet_id)?;
-    if debt.kind == "debt" && !allow_negative {
-        let balance_minor = wallet_balance_minor_for_debt_in_tx(&tx, wallet_id)?;
-        if balance_minor - debt.remaining_amount_minor < 0 {
-            return Err("Insufficient funds in wallet".to_owned());
-        }
-    }
-    let amount_base = minor_to_money_value(debt.remaining_amount_minor);
-    let payment = DebtPaymentPayload {
-        id: 0,
-        debt_id: debt.id,
-        record_id: None,
-        operation_type: if debt.kind == "loan" {
-            "loan_collect".to_owned()
-        } else {
-            "debt_repay".to_owned()
-        },
-        principal_paid_minor: debt.remaining_amount_minor,
-        is_write_off: false,
-        payment_date: payment_date.to_owned(),
-    };
-    let record = DebtRecordPayload {
-        record_type: if debt.kind == "loan" {
-            "income".to_owned()
-        } else {
-            "expense".to_owned()
-        },
-        date: payment_date.to_owned(),
-        wallet_id,
-        amount_original: amount_base,
-        amount_original_minor: debt.remaining_amount_minor,
-        currency: debt.currency.clone(),
-        rate_at_operation: 1.0,
-        rate_at_operation_text: "1".to_owned(),
-        amount_base,
-        amount_base_minor: debt.remaining_amount_minor,
-        category: if debt.kind == "loan" {
-            "Loan payment".to_owned()
-        } else {
-            "Debt payment".to_owned()
-        },
-        note: if payload.note.trim().is_empty() {
-            debt.contact_name
-        } else {
-            payload.note.trim().to_owned()
-        },
-        period: None,
-    };
-    debt_register_payment_in_tx(&tx, debt.id, &payment, Some(&record))?;
-    normalize_record_ids_in_tx(&tx)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    let conn = open_sqlite_connection(db_path)?;
     debt_from_conn(&conn, payload.debt_id)
 }
 
 pub fn debt_delete(db_path: &str, debt_id: i64) -> StorageResult<()> {
-    let mut conn = open_write_connection(db_path)?;
-    debt_from_conn(&conn, debt_id)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute(
-        "UPDATE records SET related_debt_id = NULL WHERE related_debt_id = ?",
-        [debt_id],
-    )
-    .map_err(sqlite_err)?;
-    tx.execute("DELETE FROM debt_payments WHERE debt_id = ?", [debt_id])
+    write_unit::write(db_path, |tx| {
+        debt_from_conn(tx, debt_id)?;
+        tx.execute(
+            "UPDATE records SET related_debt_id = NULL WHERE related_debt_id = ?",
+            [debt_id],
+        )
         .map_err(sqlite_err)?;
-    tx.execute("DELETE FROM debts WHERE id = ?", [debt_id])
-        .map_err(sqlite_err)?;
-    normalize_debt_ids_in_tx(&tx)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        tx.execute("DELETE FROM debt_payments WHERE debt_id = ?", [debt_id])
+            .map_err(sqlite_err)?;
+        tx.execute("DELETE FROM debts WHERE id = ?", [debt_id])
+            .map_err(sqlite_err)?;
+        tx.renumber_on_commit(IdSequence::Debts);
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -2576,15 +2546,14 @@ pub fn debt_register_payment(
     payment: &DebtPaymentPayload,
     payment_record: Option<&DebtRecordPayload>,
 ) -> StorageResult<DebtPaymentPayload> {
-    let mut conn = open_write_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    let payment_id = debt_register_payment_in_tx(&tx, debt_id, payment, payment_record)?;
-    if payment_record.is_some() {
-        normalize_record_ids_in_tx(&tx)?;
-    }
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+    let payment_id = write_unit::write(db_path, |tx| {
+        let payment_id = debt_register_payment_in_tx(tx, debt_id, payment, payment_record)?;
+        if payment_record.is_some() {
+            tx.renumber_on_commit(IdSequence::Records);
+        }
+        Ok(payment_id)
+    })?.value;
+    let conn = open_sqlite_connection(db_path)?;
     debt_payment_from_conn(&conn, payment_id)
 }
 
@@ -2636,96 +2605,95 @@ pub fn debt_delete_payment(
     payment_id: i64,
     delete_linked_record: bool,
 ) -> StorageResult<DebtPayload> {
-    let mut conn = open_write_connection(db_path)?;
-    let payment = debt_payment_from_conn(&conn, payment_id)?;
-    let debt = debt_from_conn(&conn, payment.debt_id)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    if delete_linked_record
-        && let Some(record_id) = payment.record_id {
-            let linked_record = tx
-                .query_row(
-                    "SELECT type, transfer_id, related_debt_id
-                     FROM records
-                     WHERE id = ?",
-                    [record_id],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, Option<i64>>(1)?,
-                            row.get::<_, Option<i64>>(2)?,
-                        ))
-                    },
-                )
-                .optional()
-                .map_err(sqlite_err)?;
-            let Some((record_type, transfer_id, related_debt_id)) = linked_record else {
-                return Err(format!(
-                    "Debt payment #{payment_id} linked record not found: {record_id}"
-                ));
-            };
-            if transfer_id.is_some()
-                || related_debt_id != Some(payment.debt_id)
-                || (record_type != "income" && record_type != "expense")
-            {
-                return Err(format!(
-                    "Debt payment #{payment_id} linked record {record_id} does not belong to debt {}",
-                    payment.debt_id
-                ));
+    let payment = write_unit::write(db_path, |tx| {
+        let payment = debt_payment_from_conn(tx, payment_id)?;
+        let debt = debt_from_conn(tx, payment.debt_id)?;
+        if delete_linked_record
+            && let Some(record_id) = payment.record_id {
+                let linked_record = tx
+                    .query_row(
+                        "SELECT type, transfer_id, related_debt_id
+                         FROM records
+                         WHERE id = ?",
+                        [record_id],
+                        |row| {
+                            Ok((
+                                row.get::<_, String>(0)?,
+                                row.get::<_, Option<i64>>(1)?,
+                                row.get::<_, Option<i64>>(2)?,
+                            ))
+                        },
+                    )
+                    .optional()
+                    .map_err(sqlite_err)?;
+                let Some((record_type, transfer_id, related_debt_id)) = linked_record else {
+                    return Err(format!(
+                        "Debt payment #{payment_id} linked record not found: {record_id}"
+                    ));
+                };
+                if transfer_id.is_some()
+                    || related_debt_id != Some(payment.debt_id)
+                    || (record_type != "income" && record_type != "expense")
+                {
+                    return Err(format!(
+                        "Debt payment #{payment_id} linked record {record_id} does not belong to debt {}",
+                        payment.debt_id
+                    ));
+                }
+                tx.execute("DELETE FROM record_tags WHERE record_id = ?", [record_id])
+                    .map_err(sqlite_err)?;
+                let deleted = tx
+                    .execute(
+                        "DELETE FROM records
+                         WHERE id = ?
+                           AND related_debt_id = ?
+                           AND transfer_id IS NULL
+                           AND type IN ('income', 'expense')",
+                        (record_id, payment.debt_id),
+                    )
+                    .map_err(sqlite_err)?;
+                if deleted != 1 {
+                    return Err(format!(
+                        "Debt payment #{payment_id} linked record delete failed: {record_id}"
+                    ));
+                }
+                refresh_tag_metrics_in_tx(tx)?;
+                prune_orphan_tags_in_tx(tx)?;
+                tx.renumber_now(IdSequence::Records)?;
             }
-            tx.execute("DELETE FROM record_tags WHERE record_id = ?", [record_id])
-                .map_err(sqlite_err)?;
-            let deleted = tx
-                .execute(
-                    "DELETE FROM records
-                     WHERE id = ?
-                       AND related_debt_id = ?
-                       AND transfer_id IS NULL
-                       AND type IN ('income', 'expense')",
-                    (record_id, payment.debt_id),
-                )
-                .map_err(sqlite_err)?;
-            if deleted != 1 {
-                return Err(format!(
-                    "Debt payment #{payment_id} linked record delete failed: {record_id}"
-                ));
-            }
-            refresh_tag_metrics_in_tx(&tx)?;
-            prune_orphan_tags_in_tx(&tx)?;
-            normalize_record_ids_in_tx(&tx)?;
-        }
-    tx.execute("DELETE FROM debt_payments WHERE id = ?", [payment_id])
+        tx.execute("DELETE FROM debt_payments WHERE id = ?", [payment_id])
+            .map_err(sqlite_err)?;
+        let restored_remaining =
+            (debt.remaining_amount_minor + payment.principal_paid_minor).min(debt.total_amount_minor);
+        tx.execute(
+            "UPDATE debts
+             SET remaining_amount_minor = ?, status = ?, closed_at = ?
+             WHERE id = ?",
+            params![
+                restored_remaining,
+                if restored_remaining > 0 {
+                    "open"
+                } else {
+                    debt.status.as_str()
+                },
+                if restored_remaining > 0 {
+                    None::<&str>
+                } else {
+                    debt.closed_at.as_deref()
+                },
+                payment.debt_id
+            ],
+        )
         .map_err(sqlite_err)?;
-    let restored_remaining =
-        (debt.remaining_amount_minor + payment.principal_paid_minor).min(debt.total_amount_minor);
-    tx.execute(
-        "UPDATE debts
-         SET remaining_amount_minor = ?, status = ?, closed_at = ?
-         WHERE id = ?",
-        params![
-            restored_remaining,
-            if restored_remaining > 0 {
-                "open"
-            } else {
-                debt.status.as_str()
-            },
-            if restored_remaining > 0 {
-                None::<&str>
-            } else {
-                debt.closed_at.as_deref()
-            },
-            payment.debt_id
-        ],
-    )
-    .map_err(sqlite_err)?;
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
-    let conn = open_write_connection(db_path)?;
+        Ok(payment)
+    })?.value;
+    let conn = open_sqlite_connection(db_path)?;
     debt_from_conn(&conn, payment.debt_id)
 }
 
 /// Local id renumbering is technical: peers address rows by uuid, so the
 /// rewrite runs with sync change capture paused.
-fn normalize_debt_ids_in_tx(
+pub(crate) fn normalize_debt_ids_in_tx(
     tx: &rusqlite::Transaction<'_>,
 ) -> StorageResult<std::collections::HashMap<i64, i64>> {
     let pause = crate::sync_metadata::pause_capture_in_tx(tx)?;
@@ -2838,68 +2806,67 @@ pub fn debt_replace_rows(
     debts: &[DebtPayload],
     payments: &[DebtPaymentPayload],
 ) -> StorageResult<()> {
-    let mut conn = open_write_connection(db_path)?;
-    let tx = conn.transaction().map_err(sqlite_err)?;
-    tx.execute("DELETE FROM debt_payments", [])
+    write_unit::write(db_path, |tx| {
+        tx.execute("DELETE FROM debt_payments", [])
+            .map_err(sqlite_err)?;
+        tx.execute("DELETE FROM debts", []).map_err(sqlite_err)?;
+        tx.execute(
+            "DELETE FROM sqlite_sequence WHERE name IN ('debts', 'debt_payments')",
+            [],
+        )
         .map_err(sqlite_err)?;
-    tx.execute("DELETE FROM debts", []).map_err(sqlite_err)?;
-    tx.execute(
-        "DELETE FROM sqlite_sequence WHERE name IN ('debts', 'debt_payments')",
-        [],
-    )
-    .map_err(sqlite_err)?;
 
-    let mut sorted_debts = debts.to_vec();
-    sorted_debts.sort_by_key(|debt| debt.id);
-    for debt in &sorted_debts {
-        insert_debt_row(&tx, debt, true)?;
-    }
-
-    let mut sorted_payments = payments.to_vec();
-    sorted_payments.sort_by_key(|payment| payment.id);
-    for payment in &sorted_payments {
-        if !sorted_debts.iter().any(|debt| debt.id == payment.debt_id) {
-            return Err(format!(
-                "Debt payment #{} references missing debt {}",
-                payment.id, payment.debt_id
-            ));
+        let mut sorted_debts = debts.to_vec();
+        sorted_debts.sort_by_key(|debt| debt.id);
+        for debt in &sorted_debts {
+            insert_debt_row(tx, debt, true)?;
         }
-        if let Some(record_id) = payment.record_id {
-            let exists = tx
-                .query_row(
-                    "SELECT 1 FROM records WHERE id = ?",
-                    [record_id],
-                    |_| Ok(()),
-                )
-                .optional()
-                .map_err(sqlite_err)?
-                .is_some();
-            if !exists {
+
+        let mut sorted_payments = payments.to_vec();
+        sorted_payments.sort_by_key(|payment| payment.id);
+        for payment in &sorted_payments {
+            if !sorted_debts.iter().any(|debt| debt.id == payment.debt_id) {
                 return Err(format!(
-                    "Debt payment #{} references missing record {}",
-                    payment.id, record_id
+                    "Debt payment #{} references missing debt {}",
+                    payment.id, payment.debt_id
                 ));
             }
+            if let Some(record_id) = payment.record_id {
+                let exists = tx
+                    .query_row(
+                        "SELECT 1 FROM records WHERE id = ?",
+                        [record_id],
+                        |_| Ok(()),
+                    )
+                    .optional()
+                    .map_err(sqlite_err)?
+                    .is_some();
+                if !exists {
+                    return Err(format!(
+                        "Debt payment #{} references missing record {}",
+                        payment.id, record_id
+                    ));
+                }
+            }
+            insert_debt_payment_row(tx, payment, payment.debt_id, payment.record_id, true)?;
         }
-        insert_debt_payment_row(&tx, payment, payment.debt_id, payment.record_id, true)?;
-    }
 
-    if let Some(max_id) = debts.iter().map(|debt| debt.id).max() {
-        tx.execute(
-            "INSERT INTO sqlite_sequence(name, seq) VALUES('debts', ?)",
-            [max_id],
-        )
-        .map_err(sqlite_err)?;
-    }
-    if let Some(max_id) = payments.iter().map(|payment| payment.id).max() {
-        tx.execute(
-            "INSERT INTO sqlite_sequence(name, seq) VALUES('debt_payments', ?)",
-            [max_id],
-        )
-        .map_err(sqlite_err)?;
-    }
-    tx.commit().map_err(sqlite_err)?;
-    storage_clear_read_connection_cache();
+        if let Some(max_id) = debts.iter().map(|debt| debt.id).max() {
+            tx.execute(
+                "INSERT INTO sqlite_sequence(name, seq) VALUES('debts', ?)",
+                [max_id],
+            )
+            .map_err(sqlite_err)?;
+        }
+        if let Some(max_id) = payments.iter().map(|payment| payment.id).max() {
+            tx.execute(
+                "INSERT INTO sqlite_sequence(name, seq) VALUES('debt_payments', ?)",
+                [max_id],
+            )
+            .map_err(sqlite_err)?;
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 
