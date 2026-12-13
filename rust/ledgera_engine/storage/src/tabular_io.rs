@@ -1823,3 +1823,1510 @@ pub(crate) fn money_csv_text(value: f64) -> String {
 pub(crate) fn rate_csv_text(value: f64) -> String {
     quantize_rate_text(&value.to_string()).unwrap_or_else(|_| value.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::*;
+    use rusqlite::Connection;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn import_export_mandatory_csv_replaces_templates_and_normalizes_ids() {
+        let db_path = create_balance_test_db();
+        let path = temp_test_path("ledgera_mandatory_import", "csv");
+        fs::write(
+            &path,
+            "type,date,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,period\n\
+mandatory_expense,2026-03-01,1,Rent,-100,KZT,1,100,,monthly\n\
+mandatory_expense,,2,Phone,25,KZT,1,25,Mobile,weekly\n",
+        )
+        .unwrap();
+
+        let preview = preview_import_mandatory_csv(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!(preview.imported, 2);
+        assert!(preview.errors.is_empty());
+        assert_eq!(mandatory_expense_rows(&db_path).unwrap().len(), 1);
+
+        let result = import_mandatory_csv(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!(result.imported, 2);
+        let templates = mandatory_expense_rows(&db_path).unwrap();
+        assert_eq!(
+            templates.iter().map(|row| row.id).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert_eq!(templates[0].note, "Rent");
+        assert!(templates[0].auto_pay);
+        assert_eq!(templates[0].amount_base, 100.0);
+        assert!(!templates[1].auto_pay);
+
+        let export_path = temp_test_path("ledgera_mandatory_export", "csv");
+        let export = export_mandatory_csv(&db_path, export_path.to_str().unwrap()).unwrap();
+        assert_eq!(export.exported_rows, 2);
+        let exported = fs::read_to_string(&export_path).unwrap();
+        assert!(exported.starts_with(
+            "type,date,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,period"
+        ));
+        assert!(
+            exported
+                .contains("mandatory_expense,2026-03-01,1,Rent,100.00,KZT,1,100.00,Rent,monthly")
+        );
+
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(export_path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_export_mandatory_xlsx_uses_python_style_sheet() {
+        let db_path = create_balance_test_db();
+        let import_path = temp_test_path("ledgera_mandatory_import", "xlsx");
+        write_mandatory_xlsx_fixture(
+            &import_path,
+            &[
+                vec![
+                    "mandatory_expense",
+                    "2026-04-01",
+                    "1",
+                    "Utilities",
+                    "50",
+                    "KZT",
+                    "1",
+                    "50",
+                    "Internet",
+                    "monthly",
+                ],
+                vec![
+                    "mandatory_expense",
+                    "",
+                    "2",
+                    "Gym",
+                    "30",
+                    "KZT",
+                    "1",
+                    "30",
+                    "Membership",
+                    "yearly",
+                ],
+            ],
+        );
+
+        let preview =
+            preview_import_mandatory_xlsx(&db_path, import_path.to_str().unwrap()).unwrap();
+        assert_eq!(preview.imported, 2);
+        import_mandatory_xlsx(&db_path, import_path.to_str().unwrap()).unwrap();
+        let templates = mandatory_expense_rows(&db_path).unwrap();
+        assert_eq!(templates.len(), 2);
+        assert_eq!(templates[0].category, "Utilities");
+        assert_eq!(templates[1].period, "yearly");
+
+        let export_path = temp_test_path("ledgera_mandatory_export", "xlsx");
+        let export = export_mandatory_xlsx(&db_path, export_path.to_str().unwrap()).unwrap();
+        assert_eq!(export.exported_rows, 2);
+        let sheet_xml = xlsx_entry_text(&export_path, "xl/worksheets/sheet1.xml");
+        assert!(sheet_xml.contains("<sheetViews><sheetView"));
+        assert!(sheet_xml.contains("<pane ySplit=\"1\" topLeftCell=\"A2\""));
+        assert!(sheet_xml.contains("<autoFilter ref=\"A1:J3\""));
+        let styles_xml = xlsx_entry_text(&export_path, "xl/styles.xml");
+        assert!(styles_xml.contains("1F4E78"));
+        assert!(styles_xml.contains("#,##0.00"));
+
+        let _ = fs::remove_file(import_path);
+        let _ = fs::remove_file(export_path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_mandatory_rejects_invalid_rows_without_replacing_existing_templates() {
+        let db_path = create_balance_test_db();
+        let path = temp_test_path("ledgera_mandatory_invalid", "csv");
+        fs::write(
+            &path,
+            "type,date,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,period\n\
+mandatory_expense,2026-02-30,1,Rent,100,KZT,1,100,Rent,monthly\n\
+mandatory_expense,,99,Phone,25,KZT,1,25,Mobile,weekly\n\
+expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
+        )
+        .unwrap();
+
+        let preview = preview_import_mandatory_csv(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!(preview.imported, 0);
+        assert_eq!(preview.skipped, 3);
+        assert!(preview.blocking_errors);
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("Date day"))
+        );
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("wallet not found"))
+        );
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("unsupported type"))
+        );
+        let before = mandatory_expense_rows(&db_path).unwrap();
+        let error = import_mandatory_csv(&db_path, path.to_str().unwrap()).unwrap_err();
+        assert!(error.contains("Mandatory import contains validation errors"));
+        assert_eq!(mandatory_expense_rows(&db_path).unwrap(), before);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_mandatory_rejects_empty_files_without_replacing_existing_templates() {
+        let db_path = create_balance_test_db();
+        let path = temp_test_path("ledgera_mandatory_empty", "csv");
+        fs::write(
+            &path,
+            "type,date,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,period\n",
+        )
+        .unwrap();
+
+        let before = mandatory_expense_rows(&db_path).unwrap();
+        let preview = preview_import_mandatory_csv(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!(preview.imported, 0);
+        assert_eq!(preview.skipped, 0);
+        assert!(preview.blocking_errors);
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("Mandatory import contains no templates"))
+        );
+
+        let error = import_mandatory_csv(&db_path, path.to_str().unwrap()).unwrap_err();
+        assert!(error.contains("Mandatory import contains no templates"));
+        assert_eq!(mandatory_expense_rows(&db_path).unwrap(), before);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_export_records_csv_writes_operations_owned_rows_and_aggregate_transfer() {
+        let db_path = create_balance_test_db();
+        let path = std::env::temp_dir().join(format!(
+            "ledgera_ops_export_{}.csv",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::write(&path, "stale export").unwrap();
+
+        let result = export_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(result.exported_rows, 4);
+        let contents = fs::read_to_string(&path).unwrap();
+        assert!(!contents.contains("stale export"));
+        assert!(contents.contains("date,type,wallet_id,category"));
+        assert_eq!(contents.matches(",transfer,").count(), 1);
+        assert!(contents.contains("Move to card"));
+        assert!(contents.contains("mandatory_expense"));
+        assert!(contents.contains("2026-01-03,mandatory_expense,2,Rent"));
+        assert!(contents.contains("Monthly,,monthly,3"));
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_export_records_csv_round_trips_debt_linked_rows() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt_record_payment(&conn, 1, 6, 1, "Debt opening");
+        drop(conn);
+
+        let path = temp_test_path("ledgera_ops_export_debt", "csv");
+        export_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+        let contents = fs::read_to_string(&path).unwrap();
+        assert!(contents.contains("record_id,related_debt_id,transfer_id"));
+        assert!(contents.contains("Debt opening"));
+        assert!(contents.contains(",6,1,,,"));
+
+        let result = import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(result.imported, 5);
+        assert_eq!(result.skipped, 0);
+        let records = record_list_rows(&db_path).unwrap();
+        let debt_records: Vec<_> = records
+            .iter()
+            .filter(|record| record.related_debt_id == Some(1))
+            .collect();
+        assert_eq!(debt_records.len(), 1);
+        assert_eq!(debt_records[0].note, "Debt opening");
+        let payment_record_id: i64 = Connection::open(&db_path)
+            .unwrap()
+            .query_row(
+                "SELECT record_id FROM debt_payments WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(payment_record_id, debt_records[0].id);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_remaps_debt_payment_by_semantics_when_record_id_drifted() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        conn.execute(
+            "INSERT INTO records (
+                id, type, date, wallet_id, related_debt_id,
+                amount_original, amount_original_minor, currency,
+                rate_at_operation, rate_at_operation_text,
+                amount_base, amount_base_minor, category, note
+             )
+             VALUES (
+                8, 'expense', '2026-01-06', 1, 1,
+                50.0, 5000, 'KZT', 1.0, '1.000000',
+                50.0, 5000, 'Debt payment', 'Repay Alex'
+             )",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO debt_payments (
+                id, debt_id, record_id, operation_type,
+                principal_paid_minor, is_write_off, payment_date
+             )
+             VALUES (1, 1, 99, 'debt_repay', 5000, 0, '2026-01-06')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let path = temp_test_path("ledgera_ops_import_drifted_debt_payment", "csv");
+        fs::write(
+            &path,
+            concat!(
+                "date,type,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,tags,period,record_id,related_debt_id,transfer_id,from_wallet_id,to_wallet_id\n",
+                "2026-01-06,expense,1,Debt payment,50,KZT,1,50,Repay Alex,,,8,1,,,\n"
+            ),
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!(preview.skipped, 0);
+        assert!(!preview.blocking_errors);
+        let result = import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(result.imported, 1);
+        let conn = Connection::open(&db_path).unwrap();
+        let payment_record_id: i64 = conn
+            .query_row(
+                "SELECT record_id FROM debt_payments WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let linked_record: (String, i64) = conn
+            .query_row(
+                "SELECT note, related_debt_id FROM records WHERE id = ?1",
+                [payment_record_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(linked_record, ("Repay Alex".to_owned(), 1));
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_rejects_semantic_remap_from_existing_other_record() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        conn.execute(
+            "INSERT INTO records (
+                id, type, date, wallet_id, related_debt_id,
+                amount_original, amount_original_minor, currency,
+                rate_at_operation, rate_at_operation_text,
+                amount_base, amount_base_minor, category, note
+             )
+             VALUES (
+                7, 'expense', '2026-01-06', 1, 1,
+                50.0, 5000, 'KZT', 1.0, '1.000000',
+                50.0, 5000, 'Debt payment', 'Existing repay'
+             )",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO records (
+                id, type, date, wallet_id, related_debt_id,
+                amount_original, amount_original_minor, currency,
+                rate_at_operation, rate_at_operation_text,
+                amount_base, amount_base_minor, category, note
+             )
+             VALUES (
+                8, 'expense', '2026-01-06', 1, 1,
+                50.0, 5000, 'KZT', 1.0, '1.000000',
+                50.0, 5000, 'Debt payment', 'Imported repay'
+             )",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO debt_payments (
+                id, debt_id, record_id, operation_type,
+                principal_paid_minor, is_write_off, payment_date
+             )
+             VALUES (1, 1, 7, 'debt_repay', 5000, 0, '2026-01-06')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let path = temp_test_path("ledgera_ops_import_existing_other_debt_payment", "csv");
+        fs::write(
+            &path,
+            concat!(
+                "date,type,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,tags,period,record_id,related_debt_id,transfer_id,from_wallet_id,to_wallet_id\n",
+                "2026-01-06,expense,1,Debt payment,50,KZT,1,50,Imported repay,,,8,1,,,\n"
+            ),
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert!(preview.blocking_errors);
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| { error.contains("is already linked to existing record 7") })
+        );
+        let error = import_records_csv(&db_path, path.to_str().unwrap()).unwrap_err();
+        assert!(error.contains("Operations import contains validation errors"));
+        let payment_record_id: i64 = Connection::open(&db_path)
+            .unwrap()
+            .query_row(
+                "SELECT record_id FROM debt_payments WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(payment_record_id, 7);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_rejects_existing_payment_like_orphan_debt_record() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        conn.execute(
+            "INSERT INTO records (
+                id, type, date, wallet_id, related_debt_id,
+                amount_original, amount_original_minor, currency,
+                rate_at_operation, rate_at_operation_text,
+                amount_base, amount_base_minor, category, note
+             )
+             VALUES (
+                8, 'expense', '2026-01-06', 1, 1,
+                50.0, 5000, 'KZT', 1.0, '1.000000',
+                50.0, 5000, 'Debt payment', 'Orphan repay'
+             )",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let path = temp_test_path("ledgera_ops_import_orphan_debt_payment", "csv");
+        fs::write(
+            &path,
+            concat!(
+                "date,type,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,tags,period,record_id,related_debt_id,transfer_id,from_wallet_id,to_wallet_id\n",
+                "2026-01-06,expense,1,Debt payment,50,KZT,1,50,Orphan repay,,,8,1,,,\n"
+            ),
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert!(preview.blocking_errors);
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| { error.contains("is not linked to payment history") })
+        );
+        let payment_count: i64 = Connection::open(&db_path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM debt_payments", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(payment_count, 0);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_export_records_csv_round_trips_debt_opening_rows_without_history() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt_opening_record(&conn, 1, 6, "Debt opening");
+        drop(conn);
+
+        let path = temp_test_path("ledgera_ops_export_debt_opening", "csv");
+        export_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+        let contents = fs::read_to_string(&path).unwrap();
+        assert!(contents.contains("Debt opening"));
+        assert!(contents.contains(",6,1,,,"));
+
+        let result = import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(result.imported, 5);
+        assert_eq!(result.skipped, 0);
+        let records = record_list_rows(&db_path).unwrap();
+        let debt_records: Vec<_> = records
+            .iter()
+            .filter(|record| record.related_debt_id == Some(1))
+            .collect();
+        assert_eq!(debt_records.len(), 1);
+        assert_eq!(debt_records[0].note, "Debt opening");
+        let payment_count: i64 = Connection::open(&db_path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM debt_payments", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(payment_count, 0);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_export_records_csv_round_trips_mandatory_expense_rows() {
+        let db_path = create_balance_test_db();
+        let path = temp_test_path("ledgera_ops_export_mandatory", "csv");
+        export_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+        let contents = fs::read_to_string(&path).unwrap();
+        assert!(contents.contains("mandatory_expense"));
+        assert!(contents.contains(",mandatory_expense,2,Rent"));
+        assert!(contents.contains("Monthly,,monthly,3"));
+
+        let result = import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(result.imported, 4);
+        assert_eq!(result.skipped, 0);
+        let records = record_list_rows(&db_path).unwrap();
+        let mandatory_rows: Vec<_> = records
+            .iter()
+            .filter(|record| record.record_type == "mandatory_expense")
+            .collect();
+        assert_eq!(mandatory_rows.len(), 1);
+        assert_eq!(mandatory_rows[0].period.as_deref(), Some("monthly"));
+        assert_eq!(mandatory_rows[0].category, "Rent");
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_rejects_invalid_mandatory_expense_rows() {
+        let db_path = create_balance_test_db();
+        let path = temp_test_path("ledgera_ops_import_invalid_mandatory", "csv");
+        write_csv_rows(
+            path.to_str().unwrap(),
+            &OPERATION_TABULAR_HEADERS,
+            &[
+                vec![
+                    "2026-01-05".to_owned(),
+                    "mandatory_expense".to_owned(),
+                    "1".to_owned(),
+                    "Rent".to_owned(),
+                    "100.00".to_owned(),
+                    "KZT".to_owned(),
+                    "1".to_owned(),
+                    "100.00".to_owned(),
+                    "Rent".to_owned(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ],
+                vec![
+                    "2026-01-05".to_owned(),
+                    "mandatory_expense".to_owned(),
+                    "1".to_owned(),
+                    "Rent".to_owned(),
+                    "100.00".to_owned(),
+                    "KZT".to_owned(),
+                    "1".to_owned(),
+                    "100.00".to_owned(),
+                    "Rent".to_owned(),
+                    String::new(),
+                    "quarterly".to_owned(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ],
+                vec![
+                    "2026-01-05".to_owned(),
+                    "mandatory_expense".to_owned(),
+                    "1".to_owned(),
+                    "Rent".to_owned(),
+                    "100.00".to_owned(),
+                    "KZT".to_owned(),
+                    "1".to_owned(),
+                    "100.00".to_owned(),
+                    "Rent".to_owned(),
+                    String::new(),
+                    "monthly".to_owned(),
+                    String::new(),
+                    "1".to_owned(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ],
+                vec![
+                    "2026-01-05".to_owned(),
+                    "income".to_owned(),
+                    "1".to_owned(),
+                    "Salary".to_owned(),
+                    "100.00".to_owned(),
+                    "KZT".to_owned(),
+                    "1".to_owned(),
+                    "100.00".to_owned(),
+                    "Salary".to_owned(),
+                    String::new(),
+                    "monthly".to_owned(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ],
+            ],
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(preview.imported, 0);
+        assert_eq!(preview.skipped, 4);
+        assert!(preview.blocking_errors);
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("mandatory_expense requires period"))
+        );
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("Invalid mandatory period"))
+        );
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("mandatory_expense rows cannot be debt-linked"))
+        );
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("period is only supported for mandatory_expense rows"))
+        );
+        let before = record_list_rows(&db_path).unwrap();
+        let error = import_records_csv(&db_path, path.to_str().unwrap()).unwrap_err();
+        assert!(error.contains("Operations import contains validation errors"));
+        assert_eq!(record_list_rows(&db_path).unwrap(), before);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_rejects_debt_linked_row_without_record_id() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt_opening_record(&conn, 1, 6, "Debt opening");
+        drop(conn);
+        let path = temp_test_path("ledgera_ops_import_debt_missing_record", "csv");
+        write_csv_rows(
+            path.to_str().unwrap(),
+            &OPERATION_TABULAR_HEADERS,
+            &[vec![
+                "2026-01-05".to_owned(),
+                "income".to_owned(),
+                "1".to_owned(),
+                "Debt".to_owned(),
+                "100.00".to_owned(),
+                "KZT".to_owned(),
+                "1".to_owned(),
+                "100.00".to_owned(),
+                "Debt opening".to_owned(),
+                String::new(),
+                String::new(),
+                String::new(),
+                "1".to_owned(),
+                String::new(),
+                String::new(),
+                String::new(),
+            ]],
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(preview.imported, 0);
+        assert_eq!(preview.skipped, 1);
+        assert!(preview.blocking_errors);
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("debt-linked rows require record_id"))
+        );
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_rejects_debt_linked_row_for_missing_debt() {
+        let db_path = create_balance_test_db();
+        let path = temp_test_path("ledgera_ops_import_debt_missing_debt", "csv");
+        write_csv_rows(
+            path.to_str().unwrap(),
+            &OPERATION_TABULAR_HEADERS,
+            &[vec![
+                "2026-01-05".to_owned(),
+                "income".to_owned(),
+                "1".to_owned(),
+                "Debt".to_owned(),
+                "100.00".to_owned(),
+                "KZT".to_owned(),
+                "1".to_owned(),
+                "100.00".to_owned(),
+                "Missing debt".to_owned(),
+                String::new(),
+                String::new(),
+                "6".to_owned(),
+                "99".to_owned(),
+                String::new(),
+                String::new(),
+                String::new(),
+            ]],
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(preview.imported, 0);
+        assert_eq!(preview.skipped, 1);
+        assert!(preview.blocking_errors);
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("debt not found"))
+        );
+        let error = import_records_csv(&db_path, path.to_str().unwrap()).unwrap_err();
+        assert!(error.contains("Operations import contains validation errors"));
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_rejects_duplicate_debt_linked_record_id() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt_opening_record(&conn, 1, 6, "Debt opening");
+        drop(conn);
+        let path = temp_test_path("ledgera_ops_import_debt_duplicate_record", "csv");
+        let row = vec![
+            "2026-01-05".to_owned(),
+            "income".to_owned(),
+            "1".to_owned(),
+            "Debt".to_owned(),
+            "100.00".to_owned(),
+            "KZT".to_owned(),
+            "1".to_owned(),
+            "100.00".to_owned(),
+            "Debt opening".to_owned(),
+            String::new(),
+            String::new(),
+            "6".to_owned(),
+            "1".to_owned(),
+            String::new(),
+            String::new(),
+            String::new(),
+        ];
+        write_csv_rows(
+            path.to_str().unwrap(),
+            &OPERATION_TABULAR_HEADERS,
+            &[row.clone(), row],
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(preview.imported, 1);
+        assert_eq!(preview.skipped, 1);
+        assert!(preview.blocking_errors);
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("duplicate debt-linked record_id 6"))
+        );
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_rejects_debt_payment_remap_to_wrong_debt() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt(&conn, 2, "Blair");
+        insert_test_debt_record_payment(&conn, 1, 6, 1, "Debt opening");
+        drop(conn);
+        let path = temp_test_path("ledgera_ops_import_debt_wrong_remap", "csv");
+        write_csv_rows(
+            path.to_str().unwrap(),
+            &OPERATION_TABULAR_HEADERS,
+            &[vec![
+                "2026-01-05".to_owned(),
+                "income".to_owned(),
+                "1".to_owned(),
+                "Debt".to_owned(),
+                "100.00".to_owned(),
+                "KZT".to_owned(),
+                "1".to_owned(),
+                "100.00".to_owned(),
+                "Wrong debt".to_owned(),
+                String::new(),
+                String::new(),
+                "6".to_owned(),
+                "2".to_owned(),
+                String::new(),
+                String::new(),
+                String::new(),
+            ]],
+        )
+        .unwrap();
+
+        let error = import_records_csv(&db_path, path.to_str().unwrap()).unwrap_err();
+
+        assert!(error.contains("does not belong to debt 2"));
+        let conn = Connection::open(&db_path).unwrap();
+        let payment_record_id: i64 = conn
+            .query_row(
+                "SELECT record_id FROM debt_payments WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(payment_record_id, 6);
+        let wrong_record_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM records WHERE note = 'Wrong debt'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(wrong_record_count, 0);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_rejects_debt_payment_history_mismatch() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt_record_payment(&conn, 1, 6, 1, "Debt payment");
+        drop(conn);
+        let path = temp_test_path("ledgera_ops_import_debt_history_mismatch", "csv");
+        write_csv_rows(
+            path.to_str().unwrap(),
+            &OPERATION_TABULAR_HEADERS,
+            &[vec![
+                "2026-01-05".to_owned(),
+                "income".to_owned(),
+                "1".to_owned(),
+                "Debt".to_owned(),
+                "101.00".to_owned(),
+                "KZT".to_owned(),
+                "1".to_owned(),
+                "101.00".to_owned(),
+                "Changed payment".to_owned(),
+                String::new(),
+                String::new(),
+                "6".to_owned(),
+                "1".to_owned(),
+                String::new(),
+                String::new(),
+                String::new(),
+            ]],
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(preview.imported, 0);
+        assert_eq!(preview.skipped, 1);
+        assert!(preview.blocking_errors);
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("does not match payment history"))
+        );
+        let error = import_records_csv(&db_path, path.to_str().unwrap()).unwrap_err();
+        assert!(error.contains("Operations import contains validation errors"));
+        let unchanged_count: i64 = Connection::open(&db_path)
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM records WHERE note = 'Debt payment'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(unchanged_count, 1);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_rejects_multiple_debt_payment_backlinks() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt_record_payment(&conn, 1, 6, 1, "Debt payment");
+        conn.execute(
+            "INSERT INTO debt_payments (
+                id, debt_id, record_id, operation_type,
+                principal_paid_minor, is_write_off, payment_date
+             )
+             VALUES (2, 1, 6, 'debt_repay', 10000, 0, '2026-01-05')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let path = temp_test_path("ledgera_ops_import_debt_duplicate_payment", "csv");
+        write_csv_rows(
+            path.to_str().unwrap(),
+            &OPERATION_TABULAR_HEADERS,
+            &[vec![
+                "2026-01-05".to_owned(),
+                "income".to_owned(),
+                "1".to_owned(),
+                "Debt".to_owned(),
+                "100.00".to_owned(),
+                "KZT".to_owned(),
+                "1".to_owned(),
+                "100.00".to_owned(),
+                "Debt payment".to_owned(),
+                String::new(),
+                String::new(),
+                "6".to_owned(),
+                "1".to_owned(),
+                String::new(),
+                String::new(),
+                String::new(),
+            ]],
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(preview.imported, 0);
+        assert_eq!(preview.skipped, 1);
+        assert!(preview.blocking_errors);
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("multiple matching debt payments"))
+        );
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_export_records_xlsx_round_trips_debt_linked_rows() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt_record_payment(&conn, 1, 6, 1, "Debt opening");
+        drop(conn);
+
+        let path = temp_test_path("ledgera_ops_export_debt", "xlsx");
+        export_records_xlsx(&db_path, path.to_str().unwrap()).unwrap();
+        let mut workbook = open_workbook_auto(&path).unwrap();
+        let range = workbook.worksheet_range("Data").unwrap();
+        let rows: Vec<Vec<String>> = range
+            .rows()
+            .map(|row| row.iter().map(xlsx_cell_to_string).collect())
+            .collect();
+        assert_eq!(
+            rows[0],
+            OPERATION_TABULAR_HEADERS
+                .iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>()
+        );
+        assert!(rows.iter().any(|row| {
+            row.get(8).map(String::as_str) == Some("Debt opening")
+                && row.get(11).map(String::as_str) == Some("6")
+                && row.get(12).map(String::as_str) == Some("1")
+        }));
+
+        let result = import_records_xlsx(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(result.imported, 5);
+        assert_eq!(result.skipped, 0);
+        let records = record_list_rows(&db_path).unwrap();
+        let debt_records: Vec<_> = records
+            .iter()
+            .filter(|record| record.related_debt_id == Some(1))
+            .collect();
+        assert_eq!(debt_records.len(), 1);
+        assert_eq!(debt_records[0].note, "Debt opening");
+        let payment_record_id: i64 = Connection::open(&db_path)
+            .unwrap()
+            .query_row(
+                "SELECT record_id FROM debt_payments WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(payment_record_id, debt_records[0].id);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_xlsx_recreates_debt_payment_after_delete_all() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO debts (
+                id, contact_name, kind, total_amount_minor, remaining_amount_minor,
+                currency, interest_rate, status, created_at
+             )
+             VALUES (1, 'Alex', 'debt', 10000, 5000, 'KZT', 0.0, 'open', '2026-01-01')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO records (
+                id, type, date, wallet_id, related_debt_id,
+                amount_original, amount_original_minor, currency,
+                rate_at_operation, rate_at_operation_text,
+                amount_base, amount_base_minor, category, note
+             )
+             VALUES (
+                6, 'expense', '2026-01-05', 1, 1,
+                50.0, 5000, 'KZT', 1.0, '1.000000',
+                50.0, 5000, 'Debt payment', 'Repay Alex'
+             )",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO debt_payments (
+                id, debt_id, record_id, operation_type,
+                principal_paid_minor, is_write_off, payment_date
+             )
+             VALUES (1, 1, 6, 'debt_repay', 5000, 0, '2026-01-05')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let path = temp_test_path("ledgera_ops_reimport_debt_payment", "xlsx");
+        export_records_xlsx(&db_path, path.to_str().unwrap()).unwrap();
+
+        delete_all_operations(&db_path).unwrap();
+        let conn = Connection::open(&db_path).unwrap();
+        let payment_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM debt_payments", [], |row| row.get(0))
+            .unwrap();
+        let restored_remaining: i64 = conn
+            .query_row(
+                "SELECT remaining_amount_minor FROM debts WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(payment_count, 0);
+        assert_eq!(restored_remaining, 10000);
+        drop(conn);
+
+        let preview = preview_import_records_xlsx(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!(preview.skipped, 0);
+        assert!(!preview.blocking_errors);
+        let result = import_records_xlsx(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert!(result.imported >= 1);
+        let conn = Connection::open(&db_path).unwrap();
+        let recreated_payment: (i64, i64, i64) = conn
+            .query_row(
+                "SELECT debt_id, record_id, principal_paid_minor FROM debt_payments",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(recreated_payment.0, 1);
+        assert_eq!(recreated_payment.2, 5000);
+        let linked_record_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM records WHERE id = ?1 AND related_debt_id = 1",
+                [recreated_payment.1],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let remaining: i64 = conn
+            .query_row(
+                "SELECT remaining_amount_minor FROM debts WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(linked_record_count, 1);
+        assert_eq!(remaining, 5000);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_xlsx_rejects_debt_linked_row_for_missing_debt() {
+        let db_path = create_balance_test_db();
+        let path = temp_test_path("ledgera_ops_import_debt_missing_debt", "xlsx");
+        write_operation_xlsx_fixture(
+            &path,
+            &[vec![
+                "2026-01-05",
+                "income",
+                "1",
+                "Debt",
+                "100.00",
+                "KZT",
+                "1",
+                "100.00",
+                "Missing debt",
+                "",
+                "",
+                "6",
+                "99",
+                "",
+                "",
+                "",
+            ]],
+        );
+
+        let preview = preview_import_records_xlsx(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(preview.imported, 0);
+        assert_eq!(preview.skipped, 1);
+        assert!(preview.blocking_errors);
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("debt not found"))
+        );
+        let error = import_records_xlsx(&db_path, path.to_str().unwrap()).unwrap_err();
+        assert!(error.contains("Operations import contains validation errors"));
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn export_records_xlsx_writes_python_style_data_sheet() {
+        let db_path = create_balance_test_db();
+        let path = std::env::temp_dir().join(format!(
+            "ledgera_ops_export_{}.xlsx",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+
+        let result = export_records_xlsx(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(result.exported_rows, 4);
+        let mut workbook = open_workbook_auto(&path).unwrap();
+        assert_eq!(workbook.sheet_names()[0], "Data");
+        let range = workbook.worksheet_range("Data").unwrap();
+        let raw_rows: Vec<Vec<Data>> = range.rows().map(|row| row.to_vec()).collect();
+        let rows: Vec<Vec<String>> = range
+            .rows()
+            .map(|row| row.iter().map(xlsx_cell_to_string).collect())
+            .collect();
+        assert_eq!(
+            rows[0],
+            OPERATION_TABULAR_HEADERS
+                .iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.get(1).map(String::as_str) == Some("transfer"))
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.iter().any(|cell| cell == "Move to card"))
+        );
+        let mandatory_row = rows
+            .iter()
+            .find(|row| row.get(1).map(String::as_str) == Some("mandatory_expense"))
+            .unwrap();
+        assert_eq!(mandatory_row.get(10).map(String::as_str), Some("monthly"));
+        let transfer_row = raw_rows
+            .iter()
+            .find(|row| row.get(1).map(xlsx_cell_to_string).as_deref() == Some("transfer"))
+            .unwrap();
+        assert!(matches!(
+            transfer_row.get(13),
+            Some(Data::Int(1)) | Some(Data::Float(1.0))
+        ));
+        assert!(matches!(
+            transfer_row.get(14),
+            Some(Data::Int(1)) | Some(Data::Float(1.0))
+        ));
+        assert!(matches!(
+            transfer_row.get(15),
+            Some(Data::Int(2)) | Some(Data::Float(2.0))
+        ));
+        let standalone_row = raw_rows
+            .iter()
+            .find(|row| row.iter().any(|cell| xlsx_cell_to_string(cell) == "Food"))
+            .unwrap();
+        assert!(matches!(
+            standalone_row.get(2),
+            Some(Data::Int(1)) | Some(Data::Float(1.0))
+        ));
+
+        let sheet_xml = xlsx_entry_text(&path, "xl/worksheets/sheet1.xml");
+        assert!(sheet_xml.contains("<pane ySplit=\"1\" topLeftCell=\"A2\""));
+        assert!(sheet_xml.contains("<autoFilter ref=\"A1:P5\""));
+        assert!(sheet_xml.contains("<c r=\"C2\" s=\""));
+        assert!(sheet_xml.contains("<c r=\"E2\" s=\""));
+        assert!(sheet_xml.contains("<c r=\"N2\" s=\""));
+        let styles_xml = xlsx_entry_text(&path, "xl/styles.xml");
+        assert!(styles_xml.contains("<fgColor rgb=\"FF1F4E78\""));
+        assert!(styles_xml.contains("<color rgb=\"FFFFFFFF\""));
+        assert!(styles_xml.contains("formatCode=\"#,##0.00\""));
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_xlsx_preview_then_commit_replaces_operations_owned_rows() {
+        let db_path = create_balance_test_db();
+        let path = std::env::temp_dir().join(format!(
+            "ledgera_ops_import_{}.xlsx",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        write_operation_xlsx_fixture(
+            &path,
+            &[
+                vec![
+                    "2026-02-01",
+                    "income",
+                    "1",
+                    "Salary",
+                    "100.00",
+                    "KZT",
+                    "1",
+                    "100.00",
+                    "Imported salary",
+                    "work, main",
+                    "",
+                    "",
+                    "",
+                    "",
+                ],
+                vec![
+                    "2026-02-02",
+                    "transfer",
+                    "",
+                    "Transfer",
+                    "25.00",
+                    "KZT",
+                    "1",
+                    "25.00",
+                    "Imported transfer",
+                    "",
+                    "",
+                    "7",
+                    "1",
+                    "2",
+                ],
+            ],
+        );
+
+        let preview = preview_import_records_xlsx(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!(preview.imported, 2);
+        assert!(preview.dry_run);
+        assert_eq!(record_list_rows(&db_path).unwrap().len(), 5);
+
+        let result = import_records_xlsx(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(result.imported, 2);
+        assert!(!result.dry_run);
+        let records = record_list_rows(&db_path).unwrap();
+        assert!(
+            !records
+                .iter()
+                .any(|record| record.record_type == "mandatory_expense")
+        );
+        assert!(records.iter().any(|record| {
+            record.transfer_id.is_none()
+                && record.record_type == "income"
+                && record.category == "Salary"
+                && record.tags == vec!["main".to_owned(), "work".to_owned()]
+        }));
+        let transfer_rows: Vec<_> = records
+            .iter()
+            .filter(|record| record.transfer_id.is_some())
+            .collect();
+        assert_eq!(transfer_rows.len(), 2);
+        assert!(
+            transfer_rows
+                .iter()
+                .all(|record| record.transfer_id == Some(1))
+        );
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_xlsx_preserves_file_order_for_journal_sorting() {
+        let db_path = create_balance_test_db();
+        let path = std::env::temp_dir().join(format!(
+            "ledgera_ops_import_order_{}.xlsx",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        write_operation_xlsx_fixture(
+            &path,
+            &[
+                vec![
+                    "2026-02-01",
+                    "income",
+                    "1",
+                    "Salary",
+                    "100.00",
+                    "KZT",
+                    "1",
+                    "100.00",
+                    "Oldest",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                ],
+                vec![
+                    "2026-02-02",
+                    "expense",
+                    "1",
+                    "Food",
+                    "10.00",
+                    "KZT",
+                    "1",
+                    "10.00",
+                    "Same day first",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                ],
+                vec![
+                    "2026-02-02",
+                    "expense",
+                    "1",
+                    "Food",
+                    "20.00",
+                    "KZT",
+                    "1",
+                    "20.00",
+                    "Same day second",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                ],
+                vec![
+                    "2026-02-03",
+                    "transfer",
+                    "",
+                    "Transfer",
+                    "25.00",
+                    "KZT",
+                    "1",
+                    "25.00",
+                    "Newest transfer",
+                    "",
+                    "",
+                    "9",
+                    "1",
+                    "2",
+                ],
+            ],
+        );
+
+        import_records_xlsx(&db_path, path.to_str().unwrap()).unwrap();
+
+        let journal_rows =
+            filtered_record_list_rows(&db_path, &RecordFilterPayload::default()).unwrap();
+        let notes: Vec<_> = journal_rows
+            .iter()
+            .map(|record| record.note.as_str())
+            .collect();
+        let newest_transfer_position = notes
+            .iter()
+            .position(|note| *note == "Newest transfer")
+            .unwrap();
+        let same_day_second_position = notes
+            .iter()
+            .position(|note| *note == "Same day second")
+            .unwrap();
+        let same_day_first_position = notes
+            .iter()
+            .position(|note| *note == "Same day first")
+            .unwrap();
+        let oldest_position = notes
+            .iter()
+            .position(|note| *note == "Oldest")
+            .unwrap();
+        assert!(newest_transfer_position < same_day_second_position);
+        assert!(same_day_second_position < same_day_first_position);
+        assert!(same_day_first_position < oldest_position);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_skips_invalid_rows_without_mutating_on_preview() {
+        let db_path = create_balance_test_db();
+        let path = std::env::temp_dir().join(format!(
+            "ledgera_ops_import_invalid_{}.csv",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::write(
+            &path,
+            "date,type,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,tags,period,transfer_id,from_wallet_id,to_wallet_id\n\
+             2999-01-01,income,1,Future,10.00,KZT,1,10.00,,,,,,\n\
+             2026-02-02,transfer,,Transfer,25.00,KZT,1,25.00,Bad transfer,,,1,1,1\n",
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(preview.imported, 0);
+        assert_eq!(preview.skipped, 2);
+        assert!(preview.errors.iter().any(|error| error.contains("future")));
+        assert!(
+            preview
+                .errors
+                .iter()
+                .any(|error| error.contains("different"))
+        );
+        assert_eq!(record_list_rows(&db_path).unwrap().len(), 5);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_rejects_orphan_transfer_commission_marker() {
+        let db_path = create_balance_test_db();
+        let path = std::env::temp_dir().join(format!(
+            "ledgera_ops_import_orphan_marker_{}.csv",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::write(
+            &path,
+            "date,type,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,tags,period,transfer_id,from_wallet_id,to_wallet_id\n\
+             2026-02-01,expense,1,Commission,5.00,KZT,1,5.00,[transfer:99],,,,,\n",
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(preview.imported, 0);
+        assert_eq!(preview.skipped, 1);
+        assert!(preview.errors.iter().any(|error| {
+            error.contains(
+                "transfer commission marker [transfer:99] requires an aggregate transfer row",
+            )
+        }));
+        assert_eq!(record_list_rows(&db_path).unwrap().len(), 5);
+
+        let result = import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!(result.imported, 0);
+        assert_eq!(record_list_rows(&db_path).unwrap().len(), 5);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn parse_csv_tags_preserves_whitespace_separated_hash_tags() {
+        assert_eq!(
+            parse_csv_tags("#курсач #лабсапр"),
+            vec!["#курсач".to_owned(), "#лабсапр".to_owned()]
+        );
+        assert_eq!(
+            parse_csv_tags("#one, #two; #three"),
+            vec!["#one".to_owned(), "#two".to_owned(), "#three".to_owned()]
+        );
+    }
+}

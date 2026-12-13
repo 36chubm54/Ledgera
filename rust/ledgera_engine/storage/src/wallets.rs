@@ -859,3 +859,933 @@ pub(crate) fn wallet_history_count_in_tx(
         .map_err(sqlite_err)?;
     Ok(records_count + transfer_count + mandatory_count)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::*;
+    use rusqlite::Connection;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn balance_rows_return_active_wallets_only() {
+        let db_path = create_balance_test_db();
+        let rows = wallet_balance_rows(&db_path, Some("2026-01-03")).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows[0],
+            (1, "Cash".to_owned(), "KZT".to_owned(), 1000.0, 150.0)
+        );
+        assert_eq!(
+            rows[1],
+            (2, "Card".to_owned(), "KZT".to_owned(), 500.0, -25.0)
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn full_backup_round_trips_budgets_and_supports_legacy_scope_fields() {
+        let db_path = create_balance_test_db();
+        let backup_path = temp_test_path("ledgera_budget_backup", "json");
+        update_wallet_profile(
+            &db_path,
+            &WalletProfileUpdatePayload {
+                wallet_id: 2,
+                name: "Card profile".to_owned(),
+                color: TAG_PALETTE[4].to_owned(),
+                icon: "card".to_owned(),
+            },
+        )
+        .unwrap();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO budgets (
+                id, category, start_date, end_date, limit_base, limit_base_minor,
+                include_mandatory, scope_type, scope_value
+             ) VALUES (7, 'Food', '2026-01-01', '2026-01-31', 100.0, 10000, 1, 'category', 'Food')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO mandatory_expenses (
+                id, wallet_id, amount_original, amount_original_minor, currency,
+                rate_at_operation, rate_at_operation_text, amount_base, amount_base_minor,
+                category, note, period, date, auto_pay
+             ) VALUES (
+                2, 1, 25.0, 2500, 'KZT',
+                1.0, '1.000000', 25.0, 2500,
+                'Food', 'Manual template', 'monthly', '', 0
+             )",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let conn = Connection::open(&db_path).unwrap();
+        ensure_currency_refresh_schema(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO currency_refresh_runs (
+                refresh_id, backend, requested_provider, selected_provider, status,
+                effective_date, fetched_at, fallback_chain, diagnostic
+             ) VALUES ('backup-refresh', 'rust', 'nbk', 'static', 'success',
+                       '2026-01-01', '2026-01-01T10:00:00Z', 'nbk,static', '')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO currency_rate_snapshots (
+                refresh_id, provider, base_currency, currency, rate, rate_text,
+                effective_date, fetched_at, status, diagnostic
+             ) VALUES ('backup-refresh', 'static', 'KZT', 'USD', 500.0, '500',
+                       '2026-01-01', '2026-01-01T10:00:00Z', 'success', '')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        let exported = export_full_backup_json(&db_path, backup_path.to_str().unwrap()).unwrap();
+        assert_eq!(exported.budget_rows, 1);
+        assert!(exported.checksum.starts_with("sha256:"));
+        let exported_text = fs::read_to_string(&backup_path).unwrap();
+        let exported_json: serde_json::Value = serde_json::from_str(&exported_text).unwrap();
+        for (before, after) in [
+            ("\"format\"", "\"version\""),
+            ("\"version\"", "\"base_currency\""),
+            ("\"base_currency\"", "\"wallets\""),
+            ("\"wallets\"", "\"records\""),
+            ("\"records\"", "\"transfers\""),
+            ("\"transfers\"", "\"currency_rates\""),
+            ("\"currency_refresh_runs\"", "\"checksum\""),
+        ] {
+            assert!(
+                exported_text.find(before).unwrap() < exported_text.find(after).unwrap(),
+                "backup key {before} must precede {after}"
+            );
+        }
+        assert_eq!(
+            exported_json["currency_rate_snapshots"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            exported_json["currency_refresh_runs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            preview_full_backup_json(&db_path, backup_path.to_str().unwrap())
+                .unwrap()
+                .budget_rows,
+            1
+        );
+
+        budget_replace_rows(&db_path, &[]).unwrap();
+        let imported = import_full_backup_json(&db_path, backup_path.to_str().unwrap()).unwrap();
+        assert_eq!(imported.budget_rows, 1);
+        assert_eq!(budget_rows(&db_path).unwrap()[0].id, 7);
+        let restored_wallet = wallet_list_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .find(|wallet| wallet.id == 2)
+            .unwrap();
+        assert_eq!(restored_wallet.name, "Card profile");
+        assert_eq!(restored_wallet.color, TAG_PALETTE[4]);
+        assert_eq!(restored_wallet.icon, "card");
+        assert_eq!(currency_rate_snapshot_rows(&db_path).unwrap().len(), 1);
+        assert_eq!(
+            latest_currency_refresh_status(&db_path)
+                .unwrap()
+                .selected_provider,
+            "static"
+        );
+
+        let legacy_path = temp_test_path("ledgera_legacy_budget_backup", "json");
+        let mut payload: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&backup_path).unwrap()).unwrap();
+        let budget = payload["budgets"][0].as_object_mut().unwrap();
+        budget.remove("scope_type");
+        budget.remove("scope_value");
+        payload.as_object_mut().unwrap().remove("checksum");
+        fs::write(&legacy_path, serde_json::to_vec(&payload).unwrap()).unwrap();
+        let error = preview_full_backup_json(&db_path, legacy_path.to_str().unwrap()).unwrap_err();
+        assert!(error.contains("checksum is required"));
+
+        let invalid_money_path = temp_test_path("ledgera_invalid_money_backup", "json");
+        let mut invalid_money =
+            serde_json::from_str::<serde_json::Value>(&fs::read_to_string(&backup_path).unwrap())
+                .unwrap();
+        invalid_money["budgets"][0]["limit_base_minor"] = serde_json::json!(10001);
+        invalid_money.as_object_mut().unwrap().remove("checksum");
+        fs::write(
+            &invalid_money_path,
+            serde_json::to_vec(&invalid_money).unwrap(),
+        )
+        .unwrap();
+        let error =
+            preview_full_backup_json(&db_path, invalid_money_path.to_str().unwrap()).unwrap_err();
+        assert!(error.contains("checksum is required"));
+
+        let tampered_path = temp_test_path("ledgera_tampered_backup", "json");
+        let mut tampered =
+            serde_json::from_str::<serde_json::Value>(&fs::read_to_string(&backup_path).unwrap())
+                .unwrap();
+        tampered["budgets"][0]["limit_base"] = serde_json::json!(101.0);
+        fs::write(&tampered_path, serde_json::to_vec(&tampered).unwrap()).unwrap();
+        let error =
+            preview_full_backup_json(&db_path, tampered_path.to_str().unwrap()).unwrap_err();
+        assert!(error.contains("checksum mismatch"));
+
+        fs::remove_file(backup_path).ok();
+        fs::remove_file(legacy_path).ok();
+        fs::remove_file(invalid_money_path).ok();
+        fs::remove_file(tampered_path).ok();
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn balance_row_returns_one_active_wallet() {
+        let db_path = create_balance_test_db();
+        assert_eq!(
+            wallet_balance_row(&db_path, 1).unwrap().unwrap(),
+            (1, "Cash".to_owned(), "KZT".to_owned(), 1000.0, -150.0)
+        );
+        assert!(wallet_balance_row(&db_path, 3).unwrap().is_none());
+        assert!(wallet_balance_row(&db_path, 99).unwrap().is_none());
+        assert!(wallet_balance_row(&db_path, 0).unwrap().is_none());
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn create_wallet_creates_active_non_system_wallet_with_minor_balance() {
+        let db_path = create_balance_test_db();
+        let wallet = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Savings".to_owned(),
+                currency: "kzt".to_owned(),
+                initial_balance: "10.005".to_owned(),
+                allow_negative: true,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(wallet.id, 4);
+        assert_eq!(wallet.name, "Savings");
+        assert_eq!(wallet.currency, "KZT");
+        assert_eq!(wallet.initial_balance, 10.01);
+        assert!(!wallet.system);
+        assert!(wallet.allow_negative);
+        assert!(wallet.is_active);
+        assert_eq!(
+            wallet_balance_rows(&db_path, None)
+                .unwrap()
+                .into_iter()
+                .find(|row| row.0 == wallet.id)
+                .unwrap(),
+            (4, "Savings".to_owned(), "KZT".to_owned(), 10.01, 0.0)
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn create_wallet_marks_first_wallet_as_system() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute("DELETE FROM record_tags", []).unwrap();
+        conn.execute("DELETE FROM records", []).unwrap();
+        conn.execute("DELETE FROM mandatory_expenses", []).unwrap();
+        conn.execute("DELETE FROM transfers", []).unwrap();
+        conn.execute("DELETE FROM wallets", []).unwrap();
+        conn.execute("DELETE FROM sqlite_sequence WHERE name = 'wallets'", [])
+            .unwrap();
+        drop(conn);
+
+        let first = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Main".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+        let second = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Savings".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(first.id, 1);
+        assert!(first.system);
+        assert_eq!(second.id, 2);
+        assert!(!second.system);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn create_wallet_rejects_duplicate_names_case_insensitively() {
+        let db_path = create_balance_test_db();
+
+        let first = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Savings".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+        let error = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: " savings ".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "5".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap_err();
+
+        assert_eq!(first.name, "Savings");
+        assert_eq!(error, "Wallet name already exists: savings");
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn create_wallet_rejects_invalid_inputs() {
+        let db_path = create_balance_test_db();
+        let request = WalletCreatePayload {
+            name: "Savings".to_owned(),
+            currency: "KZT".to_owned(),
+            initial_balance: "0".to_owned(),
+            allow_negative: false,
+        };
+
+        assert!(
+            create_wallet(
+                &db_path,
+                &WalletCreatePayload {
+                    name: " ".to_owned(),
+                    ..request.clone()
+                }
+            )
+            .unwrap_err()
+            .contains("Wallet name is required")
+        );
+        assert!(
+            create_wallet(
+                &db_path,
+                &WalletCreatePayload {
+                    name: "x".repeat(101),
+                    ..request.clone()
+                }
+            )
+            .unwrap_err()
+            .contains("100 characters or fewer")
+        );
+        assert!(
+            create_wallet(
+                &db_path,
+                &WalletCreatePayload {
+                    initial_balance: "-1".to_owned(),
+                    ..request.clone()
+                }
+            )
+            .unwrap_err()
+            .contains("Initial balance must be zero or a positive number")
+        );
+        assert!(
+            create_wallet(
+                &db_path,
+                &WalletCreatePayload {
+                    currency: "US".to_owned(),
+                    ..request.clone()
+                }
+            )
+            .unwrap_err()
+            .contains("3 letters")
+        );
+        let foreign_wallet = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                currency: "USD".to_owned(),
+                ..request
+            },
+        )
+        .unwrap();
+        assert_eq!(foreign_wallet.currency, "USD");
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn delete_wallet_hard_deletes_zero_wallet_without_history() {
+        let db_path = create_balance_test_db();
+        let wallet = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Mistake".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+
+        let result = delete_wallet(&db_path, wallet.id).unwrap();
+
+        assert_eq!(result.wallet_id, wallet.id);
+        assert_eq!(result.action, "hard_deleted");
+        assert!(
+            !wallet_list_rows(&db_path)
+                .unwrap()
+                .iter()
+                .any(|row| row.id == wallet.id)
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn delete_wallet_hard_delete_normalizes_wallet_autoincrement_sequence() {
+        let db_path = create_balance_test_db();
+        let mistaken = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Mistake".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(mistaken.id, 4);
+        assert_eq!(
+            delete_wallet(&db_path, mistaken.id).unwrap().action,
+            "hard_deleted"
+        );
+
+        let corrected = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Corrected".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(corrected.id, mistaken.id);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn delete_wallet_soft_deletes_zero_wallet_with_record_history() {
+        let db_path = create_balance_test_db();
+        let wallet = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Archive".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO records (type, date, wallet_id, amount_original, amount_original_minor, amount_base, amount_base_minor, category, note)
+             VALUES ('income', '2026-01-05', ?1, 10.0, 1000, 10.0, 1000, 'Test', 'In')",
+            [wallet.id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO records (type, date, wallet_id, amount_original, amount_original_minor, amount_base, amount_base_minor, category, note)
+             VALUES ('expense', '2026-01-06', ?1, 10.0, 1000, 10.0, 1000, 'Test', 'Out')",
+            [wallet.id],
+        )
+        .unwrap();
+        drop(conn);
+
+        let result = delete_wallet(&db_path, wallet.id).unwrap();
+
+        assert_eq!(result.action, "soft_deleted");
+        let wallet = wallet_list_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .find(|row| row.id == wallet.id)
+            .unwrap();
+        assert!(!wallet.is_active);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn delete_wallet_rejects_missing_system_inactive_and_non_zero_wallets() {
+        let db_path = create_balance_test_db();
+
+        assert!(
+            delete_wallet(&db_path, 99)
+                .unwrap_err()
+                .contains("Wallet not found: 99")
+        );
+        assert!(
+            delete_wallet(&db_path, 1)
+                .unwrap_err()
+                .contains("System wallet cannot be deleted")
+        );
+        assert!(
+            delete_wallet(&db_path, 3)
+                .unwrap_err()
+                .contains("Wallet already inactive: 3")
+        );
+        assert!(
+            delete_wallet(&db_path, 2)
+                .unwrap_err()
+                .contains("Wallet with non-zero balance cannot be deleted")
+        );
+
+        let wallet = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Initial".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "1".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+        assert!(
+            delete_wallet(&db_path, wallet.id)
+                .unwrap_err()
+                .contains("Wallet with non-zero balance cannot be deleted")
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn delete_wallet_treats_transfer_and_mandatory_rows_as_history() {
+        let db_path = create_balance_test_db();
+        let transfer_wallet = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "TransferArchive".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: true,
+            },
+        )
+        .unwrap();
+        let mandatory_wallet = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "MandatoryArchive".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO transfers (
+                from_wallet_id, to_wallet_id, date, amount_original, amount_original_minor,
+                currency, rate_at_operation, rate_at_operation_text, amount_base, amount_base_minor, note
+             ) VALUES (?1, 1, '2026-01-07', 0.0, 0, 'KZT', 1.0, '1.000000', 0.0, 0, 'Zero transfer')",
+            [transfer_wallet.id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO mandatory_expenses (
+                wallet_id, amount_original, amount_original_minor, currency, rate_at_operation,
+                rate_at_operation_text, amount_base, amount_base_minor, category, note,
+                period, date, auto_pay
+             ) VALUES (?1, 0.0, 0, 'KZT', 1.0, '1.000000', 0.0, 0, 'Zero', 'History', 'monthly', '2026-01-08', 0)",
+            [mandatory_wallet.id],
+        )
+        .unwrap();
+        drop(conn);
+
+        assert_eq!(
+            delete_wallet(&db_path, transfer_wallet.id).unwrap().action,
+            "soft_deleted"
+        );
+        assert_eq!(
+            delete_wallet(&db_path, mandatory_wallet.id).unwrap().action,
+            "soft_deleted"
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn cashflow_excludes_transfer_linked_records() {
+        let db_path = create_balance_test_db();
+        assert_eq!(
+            cashflow_sum(&db_path, "income", "2026-01-01", "2026-01-31").unwrap(),
+            200.0
+        );
+        assert_eq!(
+            cashflow_sum(&db_path, "expense", "2026-01-01", "2026-01-31").unwrap(),
+            75.0
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn wallet_balance_series_tracks_daily_balance_and_folds_future_records() {
+        let db_path = wallet_series_test_db("daily");
+        let base = base_currency_code(&db_path).unwrap();
+        insert_series_wallet(&db_path, 10, &base, 1000.0, true);
+        insert_series_wallet(&db_path, 11, &base, 5.0, false);
+        insert_series_record(&db_path, 10, "income", "2026-01-20", 200.0, &base);
+        insert_series_record(&db_path, 10, "expense", "2026-03-05", 50.0, &base);
+        insert_series_record(&db_path, 10, "mandatory_expense", "2026-03-10", 25.0, &base);
+        insert_series_record(&db_path, 10, "income", "2026-03-15", 30.0, &base);
+        insert_series_record(&db_path, 10, "income", "2026-03-20", 70.0, &base);
+
+        let rows = wallet_current_balance_series(&db_path, (2026, 3, 15), 30).unwrap();
+        assert!(
+            rows.iter().all(|row| row.wallet_id != 11),
+            "inactive wallets are skipped"
+        );
+        let series = series_for(&rows, 10);
+        assert_eq!(series.currency, base);
+        assert_eq!(series.points.len(), 30);
+        assert_eq!(series.points[0], ("2026-02-14".to_owned(), 1200.0));
+        let at = |date: &str| {
+            series
+                .points
+                .iter()
+                .find(|point| point.0 == date)
+                .map(|point| point.1)
+                .unwrap()
+        };
+        assert_eq!(at("2026-03-04"), 1200.0);
+        assert_eq!(at("2026-03-05"), 1150.0);
+        assert_eq!(at("2026-03-14"), 1125.0);
+        assert_eq!(
+            series.points.last().unwrap(),
+            &("2026-03-15".to_owned(), 1225.0)
+        );
+
+        let current = wallet_current_balance_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .find(|row| row.0 == 10)
+            .unwrap();
+        assert_eq!(series.points.last().unwrap().1, current.3 + current.4);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn wallet_balance_series_is_flat_without_records_in_window() {
+        let db_path = wallet_series_test_db("flat");
+        let base = base_currency_code(&db_path).unwrap();
+        insert_series_wallet(&db_path, 10, &base, 300.0, true);
+
+        let rows = wallet_current_balance_series(&db_path, (2026, 1, 1), 30).unwrap();
+        let series = series_for(&rows, 10);
+        assert_eq!(series.points.first().unwrap().0, "2025-12-03");
+        assert!(series.points.iter().all(|point| point.1 == 300.0));
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn foreign_wallet_can_start_before_rate_exists_and_provider_is_validated() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path =
+            std::env::temp_dir().join(format!("ledgera_foreign_wallet_without_rate_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        let wallet = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "USD wallet".to_owned(),
+                currency: "USD".to_owned(),
+                initial_balance: "10".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(wallet.currency, "USD");
+        let provider_error = upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "bad/provider".to_owned(),
+            },
+        )
+        .unwrap_err();
+        assert!(
+            provider_error.contains("Provider"),
+            "unexpected error: {provider_error}"
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn create_transfer_creates_transfer_and_linked_records() {
+        let db_path = create_balance_test_db();
+        let created = create_transfer(
+            &db_path,
+            &TransferCreatePayload {
+                from_wallet_id: 1,
+                to_wallet_id: 2,
+                date: "2026-02-01".to_owned(),
+                amount: "125.505".to_owned(),
+                currency: "kzt".to_owned(),
+                note: "Move funds".to_owned(),
+                commission_amount: "".to_owned(),
+                commission_currency: "".to_owned(),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(created.id, 2);
+        assert_eq!(created.from_wallet_id, 1);
+        assert_eq!(created.to_wallet_id, 2);
+        assert_eq!(created.amount_original, 125.51);
+        assert_eq!(created.currency, "KZT");
+        assert_eq!(created.note, "Move funds");
+
+        let linked: Vec<RecordRow> =
+            filtered_record_list_rows(&db_path, &RecordFilterPayload::default())
+                .unwrap()
+                .into_iter()
+                .filter(|record| record.transfer_id == Some(created.id))
+                .collect();
+        assert_eq!(linked.len(), 2);
+        assert!(
+            linked
+                .iter()
+                .any(|record| record.record_type == "expense" && record.wallet_id == 1)
+        );
+        assert!(
+            linked
+                .iter()
+                .any(|record| record.record_type == "income" && record.wallet_id == 2)
+        );
+        assert_eq!(
+            wallet_balance_rows(&db_path, None).unwrap()[0],
+            (1, "Cash".to_owned(), "KZT".to_owned(), 1000.0, -275.51)
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn currency_transfer_rejects_insufficient_funds_after_foreign_currency_record() {
+        let db_path = create_balance_test_db();
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "test".to_owned(),
+            },
+        )
+        .unwrap();
+        let usd_wallet = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "USD wallet".to_owned(),
+                currency: "USD".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+
+        // Simulate a legacy record written with the wrong operation currency.
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO records (
+                type, date, wallet_id, amount_original, amount_original_minor,
+                currency, rate_at_operation, rate_at_operation_text,
+                amount_base, amount_base_minor, category, note
+             ) VALUES ('income', '2026-01-05', ?1, 10000, 1000000,
+                       'KZT', 1, '1', 10000, 1000000, 'Legacy', 'Legacy record')",
+            [usd_wallet.id],
+        )
+        .unwrap();
+        drop(conn);
+
+        let error = currency_transfer_quote(
+            &db_path,
+            &CurrencyTransferCreatePayload {
+                from_wallet_id: usd_wallet.id,
+                to_wallet_id: 1,
+                date: "2026-01-10".to_owned(),
+                amount: "1000".to_owned(),
+                amount_currency: "USD".to_owned(),
+                note: "Should be rejected".to_owned(),
+                commission_amount: "0".to_owned(),
+                commission_currency: "USD".to_owned(),
+            },
+        )
+        .unwrap_err();
+
+        assert!(
+            error.contains("Insufficient funds"),
+            "unexpected error: {error}"
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn set_base_currency_moves_fresh_system_wallet_to_new_currency() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ledgera_base_switch_test_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+
+        set_base_currency(&db_path, "USD").unwrap();
+
+        let system_wallet = wallet_list_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .find(|wallet| wallet.system)
+            .unwrap();
+        assert_eq!(system_wallet.currency, "USD");
+        assert_eq!(wallet_current_balance_rows(&db_path).unwrap().len(), 1);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn wallet_profile_migration_preserves_ids_and_assigns_defaults() {
+        let db_path = create_balance_test_db();
+
+        let wallets = wallet_list_rows(&db_path).unwrap();
+        assert_eq!(wallets.iter().map(|wallet| wallet.id).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert!(wallets
+            .iter()
+            .all(|wallet| is_valid_tag_color(&wallet.color) && is_valid_wallet_icon(&wallet.icon)));
+        assert!(wallets.iter().all(|wallet| wallet.icon == "wallet"));
+
+        let conn = Connection::open(&db_path).unwrap();
+        let transfer_wallet_ids: (i64, i64) = conn
+            .query_row(
+                "SELECT from_wallet_id, to_wallet_id FROM transfers WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(transfer_wallet_ids, (1, 2));
+        drop(conn);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn wallet_profile_update_validates_and_preserves_wallet_identity() {
+        let db_path = create_balance_test_db();
+        let before = wallet_list_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .find(|wallet| wallet.id == 2)
+            .unwrap();
+
+        let updated = update_wallet_profile(
+            &db_path,
+            &WalletProfileUpdatePayload {
+                wallet_id: 2,
+                name: "Travel card".to_owned(),
+                color: TAG_PALETTE[3].to_owned(),
+                icon: "card".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.id, before.id);
+        assert_eq!(updated.currency, before.currency);
+        assert_eq!(updated.initial_balance, before.initial_balance);
+        assert_eq!(updated.name, "Travel card");
+        assert_eq!(updated.color, TAG_PALETTE[3]);
+        assert_eq!(updated.icon, "card");
+
+        let duplicate = update_wallet_profile(
+            &db_path,
+            &WalletProfileUpdatePayload {
+                wallet_id: 2,
+                name: " Cash ".to_owned(),
+                color: TAG_PALETTE[3].to_owned(),
+                icon: "card".to_owned(),
+            },
+        )
+        .unwrap_err();
+        assert!(duplicate.contains("already exists"));
+
+        let invalid_icon = update_wallet_profile(
+            &db_path,
+            &WalletProfileUpdatePayload {
+                wallet_id: 2,
+                name: "Travel card".to_owned(),
+                color: TAG_PALETTE[3].to_owned(),
+                icon: "unknown".to_owned(),
+            },
+        )
+        .unwrap_err();
+        assert!(invalid_icon.contains("Unsupported wallet icon"));
+
+        let invalid_color = update_wallet_profile(
+            &db_path,
+            &WalletProfileUpdatePayload {
+                wallet_id: 2,
+                name: "Travel card".to_owned(),
+                color: "#ffffff".to_owned(),
+                icon: "card".to_owned(),
+            },
+        )
+        .unwrap_err();
+        assert!(invalid_color.contains("Unsupported wallet color"));
+
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn wallet_profiles_allow_duplicate_colors_and_expose_stable_catalogs() {
+        let db_path = create_balance_test_db();
+        let color = TAG_PALETTE[5].to_owned();
+        update_wallet_profile(
+            &db_path,
+            &WalletProfileUpdatePayload {
+                wallet_id: 1,
+                name: "Cash primary".to_owned(),
+                color: color.clone(),
+                icon: "cash".to_owned(),
+            },
+        )
+        .unwrap();
+        let second = update_wallet_profile(
+            &db_path,
+            &WalletProfileUpdatePayload {
+                wallet_id: 2,
+                name: "Cash secondary".to_owned(),
+                color: color.clone(),
+                icon: "bank".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(second.color, color);
+        assert_eq!(wallet_icon_catalog(), WALLET_ICON_KEYS.iter().map(|value| (*value).to_owned()).collect::<Vec<_>>());
+        assert_eq!(wallet_color_palette(), TAG_PALETTE.iter().map(|value| (*value).to_owned()).collect::<Vec<_>>());
+        remove_test_db(&db_path);
+    }
+}

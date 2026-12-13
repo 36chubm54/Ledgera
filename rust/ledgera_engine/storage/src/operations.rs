@@ -493,3 +493,45 @@ pub(crate) fn delete_debt_linked_operation_record_in_tx(
     .map_err(sqlite_err)?;
     Ok(deleted)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::*;
+    use rusqlite::Connection;
+
+    #[test]
+    fn delete_operations_selection_removes_debt_linked_record_and_payment() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt_record_payment(&conn, 1, 6, 1, "Debt payment");
+        drop(conn);
+
+        let result = delete_operations_selection(&db_path, &[6], &[]).unwrap();
+
+        assert_eq!(
+            result,
+            OperationDeleteResult {
+                deleted_records: 0,
+                deleted_transfers: 0,
+                deleted_debt_linked_records: 1,
+                skipped_records: 0,
+            }
+        );
+        let conn = Connection::open(&db_path).unwrap();
+        let payment_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM debt_payments", [], |row| row.get(0))
+            .unwrap();
+        let remaining: i64 = conn
+            .query_row(
+                "SELECT remaining_amount_minor FROM debts WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(payment_count, 0);
+        assert_eq!(remaining, 10000);
+        remove_test_db(&db_path);
+    }
+}

@@ -227,3 +227,25 @@ pub(crate) fn reset_sqlite_sequence_to_max_id_in_tx(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_phase_remap_skips_unchanged_ids_and_never_collides() {
+        let id_map: HashMap<i64, i64> = [(1, 1), (2, 2), (4, 3), (5, 4)].into_iter().collect();
+        let steps = two_phase_remap_steps(&id_map);
+        assert_eq!(steps, vec![(4, -3), (5, -4), (-3, 3), (-4, 4)]);
+
+        let mut ids: HashSet<i64> = id_map.keys().copied().collect();
+        for (from, to) in steps {
+            assert!(ids.remove(&from), "step source {from} must exist");
+            assert!(ids.insert(to), "step target {to} must be free");
+        }
+        assert_eq!(ids, id_map.values().copied().collect());
+
+        let identity: HashMap<i64, i64> = [(1, 1), (2, 2)].into_iter().collect();
+        assert!(two_phase_remap_steps(&identity).is_empty());
+    }
+}

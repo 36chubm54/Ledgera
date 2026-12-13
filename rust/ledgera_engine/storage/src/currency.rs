@@ -403,3 +403,188 @@ pub(crate) fn validate_provider_name(value: &str) -> StorageResult<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::*;
+    use rusqlite::Connection;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn currency_rates_are_exact_and_base_currency_locks_after_user_data() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ledgera_currency_test_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        assert_eq!(set_base_currency(&db_path, "EUR").unwrap(), "EUR");
+        let rate = upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "EUR".to_owned(),
+                currency: "KZT".to_owned(),
+                rate: "542.123456789".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(rate.rate_text, "542.123456789");
+        let replacement = upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "EUR".to_owned(),
+                currency: "KZT".to_owned(),
+                rate: "543.25".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(replacement.rate_text, "543.25");
+        let same_date_rows = currency_rate_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .filter(|row| {
+                row.base_currency == "EUR"
+                    && row.currency == "KZT"
+                    && row.effective_date == "2026-01-01"
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(same_date_rows.len(), 1);
+        assert_eq!(same_date_rows[0].rate_text, "543.25");
+        assert!(
+            supported_currencies(&db_path)
+                .unwrap()
+                .contains(&"KZT".to_owned())
+        );
+        create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Foreign wallet".to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: true,
+            },
+        )
+        .unwrap();
+        let error = set_base_currency(&db_path, "USD").unwrap_err();
+        assert!(
+            error.contains("before user data exists"),
+            "unexpected error: {error}"
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn wallet_balance_series_converts_at_current_rates_and_skips_missing_rates() {
+        let db_path = wallet_series_test_db("rates");
+        let base = base_currency_code(&db_path).unwrap();
+        let foreign = if base == "USD" { "EUR" } else { "USD" };
+        let missing = if base == "CHF" { "GBP" } else { "CHF" };
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: base.clone(),
+                currency: foreign.to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+        insert_series_wallet(&db_path, 10, foreign, 10.0, true);
+        insert_series_record(&db_path, 10, "income", "2026-03-01", 2.0, foreign);
+        insert_series_wallet(&db_path, 11, missing, 10.0, true);
+        insert_series_wallet(&db_path, 12, &base, 100.0, true);
+        insert_series_record(&db_path, 12, "income", "2026-03-01", 1.0, missing);
+
+        let rows = wallet_current_balance_series(&db_path, (2026, 3, 1), 2).unwrap();
+        assert_eq!(
+            series_for(&rows, 10).points,
+            vec![
+                ("2026-02-28".to_owned(), 5000.0),
+                ("2026-03-01".to_owned(), 6000.0),
+            ]
+        );
+        assert!(
+            series_for(&rows, 11).points.is_empty(),
+            "wallet rate is missing"
+        );
+        assert!(
+            series_for(&rows, 12).points.is_empty(),
+            "record rate is missing"
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn current_currency_rates_ignore_future_dated_rows() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path =
+            std::env::temp_dir().join(format!("ledgera_currency_current_rate_test_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO currency_rates (base_currency, currency, rate, rate_text, effective_date, source)
+             VALUES ('KZT', 'USD', 999, '999', '2999-01-01', 'legacy')",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(
+            current_currency_rates(&db_path).unwrap().get("USD"),
+            Some(&500.0)
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn base_currency_cannot_change_after_rate_configuration() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path =
+            std::env::temp_dir().join(format!("ledgera_currency_rate_base_test_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500.25".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+
+        let error = set_base_currency(&db_path, "EUR").unwrap_err();
+
+        assert!(
+            error.contains("before user data exists"),
+            "unexpected error: {error}"
+        );
+        remove_test_db(&db_path);
+    }
+}

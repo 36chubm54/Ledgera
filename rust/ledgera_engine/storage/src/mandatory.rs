@@ -696,3 +696,492 @@ pub(crate) fn mandatory_generated_record_exists_in_tx(
     .map(|row| row.is_some())
     .map_err(sqlite_err)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::*;
+
+    #[test]
+    fn mandatory_template_crud_add_to_records_and_id_normalization() {
+        let db_path = create_balance_test_db();
+        let created = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 1,
+                amount_original: "25.255".to_owned(),
+                currency: "kzt".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "25.255".to_owned(),
+                category: "Utilities".to_owned(),
+                note: "Internet".to_owned(),
+                period: "monthly".to_owned(),
+                date: "2026-02-01".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(created.id, 2);
+        assert_eq!(created.amount_base, 25.26);
+        assert_eq!(created.currency, "KZT");
+        assert!(created.auto_pay);
+
+        let updated = mandatory_template_update(
+            &db_path,
+            created.id,
+            &MandatoryTemplateUpdatePayload {
+                wallet_id: 2,
+                amount_base: "30".to_owned(),
+                period: "weekly".to_owned(),
+                date: "".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.wallet_id, 2);
+        assert_eq!(updated.amount_base, 30.0);
+        assert_eq!(updated.period, "weekly");
+        assert!(!updated.auto_pay);
+
+        let record = mandatory_add_to_records(
+            &db_path,
+            &MandatoryAddToRecordsPayload {
+                template_id: updated.id,
+                date: "2026-02-10".to_owned(),
+                wallet_id: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(record.record_type, "mandatory_expense");
+        assert_eq!(record.category, "Utilities");
+        assert_eq!(record.wallet_id, 2);
+
+        assert!(mandatory_template_delete(&db_path, 1).unwrap());
+        let templates = mandatory_expense_rows(&db_path).unwrap();
+        assert_eq!(templates.len(), 1);
+        assert_eq!(templates[0].id, 1);
+
+        let recreated = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Mandatory".to_owned(),
+                note: "Recreated".to_owned(),
+                period: "daily".to_owned(),
+                date: "".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(recreated.id, 2);
+        assert_eq!(mandatory_template_delete_all(&db_path).unwrap(), 2);
+        assert!(mandatory_expense_rows(&db_path).unwrap().is_empty());
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn mandatory_template_rejects_invalid_inputs() {
+        let db_path = create_balance_test_db();
+        let request = MandatoryTemplateCreatePayload {
+            wallet_id: 1,
+            amount_original: "25".to_owned(),
+            currency: "KZT".to_owned(),
+            rate_at_operation: "1".to_owned(),
+            amount_base: "25".to_owned(),
+            category: "Mandatory".to_owned(),
+            note: "Template".to_owned(),
+            period: "monthly".to_owned(),
+            date: "".to_owned(),
+        };
+        assert!(
+            mandatory_template_create(
+                &db_path,
+                &MandatoryTemplateCreatePayload {
+                    wallet_id: 3,
+                    ..request.clone()
+                }
+            )
+            .unwrap_err()
+            .contains("inactive")
+        );
+        assert!(
+            mandatory_template_create(
+                &db_path,
+                &MandatoryTemplateCreatePayload {
+                    amount_original: "0".to_owned(),
+                    ..request.clone()
+                }
+            )
+            .unwrap_err()
+            .contains("positive")
+        );
+        let foreign_template = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                currency: "USD".to_owned(),
+                ..request.clone()
+            },
+        )
+        .unwrap();
+        assert_eq!(foreign_template.currency, "USD");
+        assert!(
+            mandatory_template_create(
+                &db_path,
+                &MandatoryTemplateCreatePayload {
+                    period: "quarterly".to_owned(),
+                    ..request.clone()
+                }
+            )
+            .unwrap_err()
+            .contains("period")
+        );
+        assert!(
+            mandatory_template_create(
+                &db_path,
+                &MandatoryTemplateCreatePayload {
+                    date: "2026-02-30".to_owned(),
+                    ..request
+                }
+            )
+            .unwrap_err()
+            .contains("Date day")
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn mandatory_add_to_records_rejects_future_date_and_insufficient_funds() {
+        let db_path = create_balance_test_db();
+        let template = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 1,
+                amount_original: "2000".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "2000".to_owned(),
+                category: "Rent".to_owned(),
+                note: "Too much".to_owned(),
+                period: "monthly".to_owned(),
+                date: "".to_owned(),
+            },
+        )
+        .unwrap();
+        assert!(
+            mandatory_add_to_records(
+                &db_path,
+                &MandatoryAddToRecordsPayload {
+                    template_id: template.id,
+                    date: "2999-01-01".to_owned(),
+                    wallet_id: 1,
+                }
+            )
+            .unwrap_err()
+            .contains("future")
+        );
+        assert!(
+            mandatory_add_to_records(
+                &db_path,
+                &MandatoryAddToRecordsPayload {
+                    template_id: template.id,
+                    date: "2026-02-01".to_owned(),
+                    wallet_id: 1,
+                }
+            )
+            .unwrap_err()
+            .contains("Insufficient funds")
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn mandatory_auto_pay_creates_due_records_and_skips_duplicates() {
+        let db_path = create_balance_test_db();
+        let daily = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 2,
+                amount_original: "5".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "5".to_owned(),
+                category: "Daily".to_owned(),
+                note: "Coffee".to_owned(),
+                period: "daily".to_owned(),
+                date: "2026-02-01".to_owned(),
+            },
+        )
+        .unwrap();
+        let monthly = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 2,
+                amount_original: "7".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "7".to_owned(),
+                category: "Monthly".to_owned(),
+                note: "Month end".to_owned(),
+                period: "monthly".to_owned(),
+                date: "2026-01-31".to_owned(),
+            },
+        )
+        .unwrap();
+        let result = mandatory_apply_auto_payments(&db_path, "2026-02-28").unwrap();
+        assert_eq!(result.created_records.len(), 3);
+        assert!(
+            result
+                .created_records
+                .iter()
+                .any(|record| record.category == daily.category && record.date == "2026-02-28")
+        );
+        assert!(
+            result.created_records.iter().any(|record| {
+                record.category == monthly.category && record.date == "2026-02-28"
+            })
+        );
+
+        let duplicate = mandatory_apply_auto_payments(&db_path, "2026-02-28").unwrap();
+        assert!(duplicate.created_records.is_empty());
+
+        let future = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 2,
+                amount_original: "9".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "9".to_owned(),
+                category: "Future".to_owned(),
+                note: "Not yet".to_owned(),
+                period: "daily".to_owned(),
+                date: "2026-03-01".to_owned(),
+            },
+        )
+        .unwrap();
+        let skipped = mandatory_apply_auto_payments(&db_path, "2026-02-28").unwrap();
+        assert!(
+            skipped
+                .created_records
+                .iter()
+                .all(|record| record.category != future.category)
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn mandatory_auto_pay_skips_future_anchors_without_error() {
+        let db_path = create_balance_test_db();
+        let future = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 2,
+                amount_original: "9".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "9".to_owned(),
+                category: "Future".to_owned(),
+                note: "Not yet".to_owned(),
+                period: "daily".to_owned(),
+                date: "2099-02-28".to_owned(),
+            },
+        )
+        .unwrap();
+
+        let result = mandatory_apply_auto_payments(&db_path, "2026-06-21").unwrap();
+
+        assert!(
+            result
+                .created_records
+                .iter()
+                .all(|record| record.category != future.category)
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn mandatory_auto_pay_monthly_waits_until_anchor_day_each_month() {
+        let db_path = create_balance_test_db();
+        let monthly = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 2,
+                amount_original: "11".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "11".to_owned(),
+                category: "Monthly".to_owned(),
+                note: "Due on 13th".to_owned(),
+                period: "monthly".to_owned(),
+                date: "2026-03-13".to_owned(),
+            },
+        )
+        .unwrap();
+
+        let before_due = mandatory_apply_auto_payments(&db_path, "2026-06-12").unwrap();
+        assert!(before_due.created_records.is_empty());
+
+        let on_due = mandatory_apply_auto_payments(&db_path, "2026-06-13").unwrap();
+        assert!(
+            on_due
+                .created_records
+                .iter()
+                .any(|record| record.category == monthly.category && record.date == "2026-06-13")
+        );
+
+        let duplicate = mandatory_apply_auto_payments(&db_path, "2026-06-21").unwrap();
+        assert!(
+            !duplicate.created_records.iter().any(|record| {
+                record.category == monthly.category && record.date == "2026-06-13"
+            })
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn mandatory_auto_pay_daily_runs_each_day_after_anchor() {
+        let db_path = create_balance_test_db();
+        let daily = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 2,
+                amount_original: "4".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "4".to_owned(),
+                category: "Daily anchor".to_owned(),
+                note: "Every day after anchor".to_owned(),
+                period: "daily".to_owned(),
+                date: "2026-06-20".to_owned(),
+            },
+        )
+        .unwrap();
+
+        let before_anchor = mandatory_apply_auto_payments(&db_path, "2026-06-19").unwrap();
+        assert!(
+            !before_anchor
+                .created_records
+                .iter()
+                .any(|record| record.category == daily.category)
+        );
+
+        let on_anchor = mandatory_apply_auto_payments(&db_path, "2026-06-20").unwrap();
+        assert!(
+            on_anchor
+                .created_records
+                .iter()
+                .any(|record| record.category == daily.category && record.date == "2026-06-20")
+        );
+
+        let next_day = mandatory_apply_auto_payments(&db_path, "2026-06-21").unwrap();
+        assert!(
+            next_day
+                .created_records
+                .iter()
+                .any(|record| record.category == daily.category && record.date == "2026-06-21")
+        );
+
+        let duplicate = mandatory_apply_auto_payments(&db_path, "2026-06-21").unwrap();
+        assert!(
+            !duplicate
+                .created_records
+                .iter()
+                .any(|record| record.category == daily.category && record.date == "2026-06-21")
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn mandatory_auto_pay_weekly_runs_on_anchor_weekday_each_week() {
+        let db_path = create_balance_test_db();
+        let weekly = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 2,
+                amount_original: "6".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "6".to_owned(),
+                category: "Weekly anchor".to_owned(),
+                note: "Every Monday".to_owned(),
+                period: "weekly".to_owned(),
+                date: "2026-06-15".to_owned(),
+            },
+        )
+        .unwrap();
+
+        let before_anchor = mandatory_apply_auto_payments(&db_path, "2026-06-14").unwrap();
+        assert!(
+            !before_anchor
+                .created_records
+                .iter()
+                .any(|record| record.category == weekly.category)
+        );
+
+        let on_anchor = mandatory_apply_auto_payments(&db_path, "2026-06-15").unwrap();
+        assert!(
+            on_anchor
+                .created_records
+                .iter()
+                .any(|record| record.category == weekly.category && record.date == "2026-06-15")
+        );
+
+        let later_same_week = mandatory_apply_auto_payments(&db_path, "2026-06-18").unwrap();
+        assert!(
+            !later_same_week
+                .created_records
+                .iter()
+                .any(|record| record.category == weekly.category && record.date == "2026-06-15")
+        );
+
+        let next_week = mandatory_apply_auto_payments(&db_path, "2026-06-22").unwrap();
+        assert!(
+            next_week
+                .created_records
+                .iter()
+                .any(|record| record.category == weekly.category && record.date == "2026-06-22")
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn mandatory_auto_pay_matches_legacy_balance_behavior() {
+        let db_path = create_balance_test_db();
+        mandatory_template_delete_all(&db_path).unwrap();
+        let template = mandatory_template_create(
+            &db_path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 1,
+                amount_original: "5000".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "5000".to_owned(),
+                category: "Large autopay".to_owned(),
+                note: "Legacy batch behavior".to_owned(),
+                period: "daily".to_owned(),
+                date: "2026-06-01".to_owned(),
+            },
+        )
+        .unwrap();
+
+        let manual = mandatory_add_to_records(
+            &db_path,
+            &MandatoryAddToRecordsPayload {
+                template_id: template.id,
+                date: "2026-06-02".to_owned(),
+                wallet_id: 1,
+            },
+        )
+        .unwrap_err();
+        assert!(manual.contains("Insufficient funds in wallet"));
+
+        let result = mandatory_apply_auto_payments(&db_path, "2026-06-02").unwrap();
+        assert!(
+            result.created_records.iter().any(|record| {
+                record.category == "Large autopay" && record.date == "2026-06-02"
+            })
+        );
+        remove_test_db(&db_path);
+    }
+}
