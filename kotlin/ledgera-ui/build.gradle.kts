@@ -96,7 +96,8 @@ val buildRustKotlinFfi by tasks.registering(Exec::class) {
 
 val generateUniffiKotlin by tasks.registering(Exec::class) {
     dependsOn(buildRustKotlinFfi)
-    workingDir = rootProject.layout.projectDirectory.asFile
+    // Library mode runs `cargo metadata`, so it must start inside the Cargo workspace.
+    workingDir = rustWorkspaceDir.asFile
     // The interface is declared with UniFFI proc-macros in kotlin_ffi, so the
     // bindings are generated from the built library (library mode).
     inputs.files(rustLibraryDir.file(nativeLibraryName), uniffiConfig)
