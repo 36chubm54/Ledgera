@@ -14,21 +14,21 @@ use ledgera_engine_storage::{
     MandatoryTemplateUpdatePayload, OperationDeleteResult, OperationExportResult,
     OperationImportResult, RecordFilterPayload, RecordRow, ReportCategoryRow, ReportDebtRow,
     ReportExportResult, ReportFilters, ReportMonthlyRow, ReportOperationRow, ReportResult,
-    ReportTagRow, ReportTransferRow, SUPPORTED_CURRENCY_PROVIDER_NAMES, StandaloneRecordCreatePayload,
-    StandaloneRecordUpdatePayload, TagColorAssignment as StorageTagColorAssignment,
-    TransferCreatePayload, TransferRow, TransferUpdatePayload, WalletBalanceRow, WalletBalanceSeriesRow,
-    WalletCreatePayload, WalletProfileUpdatePayload, WalletRow, analytics_generate,
-    analytics_list_categories, analytics_list_months, analytics_list_tags, analytics_list_years, asset_add_snapshot,
+    ReportTagRow, ReportTransferRow, SUPPORTED_CURRENCY_PROVIDER_NAMES,
+    StandaloneRecordCreatePayload, StandaloneRecordUpdatePayload,
+    TagColorAssignment as StorageTagColorAssignment, TransferCreatePayload, TransferRow,
+    TransferUpdatePayload, WalletBalanceRow, WalletBalanceSeriesRow, WalletCreatePayload,
+    WalletProfileUpdatePayload, WalletRow, analytics_generate, analytics_list_categories,
+    analytics_list_months, analytics_list_tags, analytics_list_years, asset_add_snapshot,
     asset_add_snapshots_bulk, asset_create, asset_rows, asset_set_active, asset_update,
     audit_run_for_date, base_currency_code, budget_create, budget_delete, budget_results,
     budget_rows, budget_update_limit, create_currency_transfer,
     create_standalone_record_with_tag_colors, create_transfer, create_wallet,
-    create_wallet_with_profile,
-    currency_provider_definition_rows, currency_provider_setting_rows, currency_rate_rows,
-    currency_rate_snapshot_rows, currency_transfer_quote, current_local_date, dashboard_payload,
-    debt_close_validated, debt_create, debt_delete, debt_delete_payment, debt_payment_rows,
-    debt_register_payment_validated, debt_register_write_off_validated, debt_rows,
-    delete_all_operations, delete_currency_provider_definition, delete_currency_rate,
+    create_wallet_with_profile, currency_provider_definition_rows, currency_provider_setting_rows,
+    currency_rate_rows, currency_rate_snapshot_rows, currency_transfer_quote, current_local_date,
+    dashboard_payload, debt_close_validated, debt_create, debt_delete, debt_delete_payment,
+    debt_payment_rows, debt_register_payment_validated, debt_register_write_off_validated,
+    debt_rows, delete_all_operations, delete_currency_provider_definition, delete_currency_rate,
     delete_operations_selection, delete_standalone_record, delete_transfer, delete_wallet,
     distinct_record_categories, distinct_record_notes, distribution_available_months,
     distribution_create_item, distribution_create_subitem, distribution_delete_item,
@@ -53,9 +53,10 @@ use ledgera_engine_storage::{
     set_system_wallet_details, set_system_wallet_initial_balance, standalone_record_get_row,
     supported_currencies, tag_color_palette, tag_color_rows, tag_names,
     test_currency_provider_definition, transfer_get_row, update_standalone_record_with_tag_colors,
-    update_transfer, upsert_currency_provider_definition, upsert_currency_provider_setting,
-    upsert_currency_rate, update_wallet_profile, wallet_balance_row, wallet_balance_rows,
-    wallet_color_palette, wallet_current_balance_rows, wallet_current_balance_series, wallet_icon_catalog, wallet_list_rows,
+    update_transfer, update_wallet_profile, upsert_currency_provider_definition,
+    upsert_currency_provider_setting, upsert_currency_rate, wallet_balance_row,
+    wallet_balance_rows, wallet_color_palette, wallet_current_balance_rows,
+    wallet_current_balance_series, wallet_icon_catalog, wallet_list_rows,
 };
 use std::fmt;
 use std::path::Path;
@@ -1025,6 +1026,40 @@ pub struct DashboardDto {
     pub goals: Vec<GoalDto>,
 }
 
+/// Everything the Operations screen shows, read in one call. Optional parts are
+/// `None` (or empty) when they cannot be read, so the screen keeps what it had.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct OperationsSnapshotDto {
+    pub base_currency: String,
+    pub records: Vec<RecordDto>,
+    pub wallets: Vec<WalletDto>,
+    /// Balances at the current rate, in the order wallets are listed.
+    pub wallet_balances: Vec<WalletBalanceDto>,
+    /// Sparkline series; empty when they cannot be computed.
+    pub wallet_series: Vec<WalletBalanceSeriesDto>,
+    pub suggestions: Option<OperationSuggestionsDto>,
+    pub tag_colors: Option<Vec<TagColorDto>>,
+    pub tag_palette: Vec<String>,
+}
+
+/// Everything the Settings screen reads from the engine, in one call. Credential
+/// status is not here: secrets live in the UI's secure storage, not in the engine.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SettingsSnapshotDto {
+    pub base_currency: String,
+    pub wallets: Vec<WalletDto>,
+    /// `None` when balances cannot be computed (for example a missing rate).
+    pub wallet_balances: Option<Vec<WalletBalanceDto>>,
+    pub wallet_color_palette: Vec<String>,
+    pub wallet_icon_catalog: Vec<String>,
+    pub supported_currencies: Vec<String>,
+    pub currency_rates: Vec<CurrencyRateDto>,
+    pub currency_refresh_status: Option<CurrencyRefreshStatusDto>,
+    pub currency_provider_statuses: Vec<CurrencyProviderStatusDto>,
+    pub currency_provider_definitions: Vec<CurrencyProviderDefinitionDto>,
+    pub currency_provider_settings: Vec<CurrencyProviderSettingDto>,
+}
+
 #[derive(Debug, uniffi::Error)]
 #[uniffi(flat_error)]
 pub enum LedgeraEngineError {
@@ -1116,6 +1151,41 @@ impl LedgeraEngine {
         )
         .map(analytics_to_dto)
         .map_err(storage_error)
+    }
+
+    pub fn operations_snapshot(
+        &self,
+        filter: RecordFilterDto,
+        sparkline_days: i64,
+    ) -> Result<OperationsSnapshotDto, LedgeraEngineError> {
+        Ok(OperationsSnapshotDto {
+            base_currency: self.base_currency()?,
+            records: self.list_records(filter)?,
+            wallets: self.list_wallets()?,
+            wallet_balances: self.wallet_current_balances()?,
+            wallet_series: self
+                .wallet_balance_series(sparkline_days)
+                .unwrap_or_default(),
+            suggestions: self.operation_suggestions().ok(),
+            tag_colors: self.list_tag_colors().ok(),
+            tag_palette: self.tag_color_palette(),
+        })
+    }
+
+    pub fn settings_snapshot(&self) -> Result<SettingsSnapshotDto, LedgeraEngineError> {
+        Ok(SettingsSnapshotDto {
+            base_currency: self.base_currency()?,
+            wallets: self.list_wallets()?,
+            wallet_balances: self.wallet_current_balances().ok(),
+            wallet_color_palette: self.wallet_color_palette(),
+            wallet_icon_catalog: self.wallet_icon_catalog(),
+            supported_currencies: self.supported_currencies()?,
+            currency_rates: self.currency_rates()?,
+            currency_refresh_status: self.currency_refresh_status().ok(),
+            currency_provider_statuses: self.currency_provider_statuses().unwrap_or_default(),
+            currency_provider_definitions: self.currency_provider_definitions().unwrap_or_default(),
+            currency_provider_settings: self.currency_provider_settings().unwrap_or_default(),
+        })
     }
 
     pub fn dashboard_snapshot(&self) -> Result<DashboardDto, LedgeraEngineError> {
@@ -1421,8 +1491,8 @@ impl LedgeraEngine {
             .as_ref()
             .map(|value| value.diagnostic.clone())
             .unwrap_or_default();
-        let provider_settings = currency_provider_setting_rows(&self.db_path)
-            .map_err(storage_error)?;
+        let provider_settings =
+            currency_provider_setting_rows(&self.db_path).map_err(storage_error)?;
         let mut result: Vec<CurrencyProviderStatusDto> = SUPPORTED_CURRENCY_PROVIDER_NAMES
             .iter()
             .copied()
@@ -2580,7 +2650,11 @@ impl LedgeraEngine {
             .map(|wallet| (wallet.id, (wallet.color, wallet.icon)))
             .collect::<std::collections::HashMap<_, _>>();
         wallet_balance_rows(&self.db_path, None)
-            .map(|rows| rows.into_iter().map(|row| wallet_balance_to_dto(row, &styles)).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row| wallet_balance_to_dto(row, &styles))
+                    .collect()
+            })
             .map_err(storage_error)
     }
 
@@ -2591,7 +2665,11 @@ impl LedgeraEngine {
             .map(|wallet| (wallet.id, (wallet.color, wallet.icon)))
             .collect::<std::collections::HashMap<_, _>>();
         wallet_current_balance_rows(&self.db_path)
-            .map(|rows| rows.into_iter().map(|row| wallet_balance_to_dto(row, &styles)).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row| wallet_balance_to_dto(row, &styles))
+                    .collect()
+            })
             .map_err(storage_error)
     }
 
@@ -3845,9 +3923,87 @@ mod tests {
                 ("2026-01-31".to_owned(), last),
             ],
         };
-        assert_eq!(wallet_balance_series_to_dto(row(0.3, 0.1 + 0.2)).change, "0.00");
-        assert_eq!(wallet_balance_series_to_dto(row(10.0, 9.95)).change, "-0.05");
+        assert_eq!(
+            wallet_balance_series_to_dto(row(0.3, 0.1 + 0.2)).change,
+            "0.00"
+        );
+        assert_eq!(
+            wallet_balance_series_to_dto(row(10.0, 9.95)).change,
+            "-0.05"
+        );
         assert_eq!(wallet_balance_series_to_dto(row(1.1, 2.2)).change, "1.10");
+    }
+
+    #[test]
+    fn screen_snapshots_match_the_single_calls() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ledgera_kotlin_ffi_snapshot_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        fs::remove_file(&path).ok();
+
+        let engine = LedgeraEngine::new(db_path);
+        engine
+            .set_system_wallet_initial_balance("150.25".to_owned())
+            .unwrap();
+
+        let filter = RecordFilterDto::default();
+        let operations = engine.operations_snapshot(filter.clone(), 30).unwrap();
+        assert_eq!(operations.base_currency, engine.base_currency().unwrap());
+        assert_eq!(operations.records, engine.list_records(filter).unwrap());
+        assert_eq!(operations.wallets, engine.list_wallets().unwrap());
+        assert_eq!(
+            operations.wallet_balances,
+            engine.wallet_current_balances().unwrap()
+        );
+        assert_eq!(
+            operations.wallet_series,
+            engine.wallet_balance_series(30).unwrap()
+        );
+        assert_eq!(
+            operations.suggestions,
+            Some(engine.operation_suggestions().unwrap())
+        );
+        assert_eq!(
+            operations.tag_colors,
+            Some(engine.list_tag_colors().unwrap())
+        );
+        assert_eq!(operations.tag_palette, engine.tag_color_palette());
+        // A bad sparkline length only drops the sparklines, not the screen.
+        assert!(
+            engine
+                .operations_snapshot(RecordFilterDto::default(), 0)
+                .unwrap()
+                .wallet_series
+                .is_empty()
+        );
+
+        let settings = engine.settings_snapshot().unwrap();
+        assert_eq!(settings.base_currency, engine.base_currency().unwrap());
+        assert_eq!(settings.wallets, engine.list_wallets().unwrap());
+        assert_eq!(
+            settings.wallet_balances,
+            Some(engine.wallet_current_balances().unwrap())
+        );
+        assert_eq!(
+            settings.supported_currencies,
+            engine.supported_currencies().unwrap()
+        );
+        assert_eq!(settings.currency_rates, engine.currency_rates().unwrap());
+        assert_eq!(
+            settings.currency_provider_definitions,
+            engine.currency_provider_definitions().unwrap()
+        );
+        assert_eq!(
+            settings.currency_provider_settings,
+            engine.currency_provider_settings().unwrap()
+        );
+        assert_eq!(settings.wallet_color_palette, engine.wallet_color_palette());
+        assert_eq!(settings.wallet_icon_catalog, engine.wallet_icon_catalog());
+
+        fs::remove_file(path).ok();
     }
 
     #[test]
@@ -4086,14 +4242,9 @@ mod tests {
             engine.list_categories("income".to_owned()).unwrap(),
             vec!["Bonus"]
         );
+        assert_eq!(engine.list_record_notes(None).unwrap(), vec!["Updated"]);
         assert_eq!(
-            engine.list_record_notes(None).unwrap(),
-            vec!["Updated"]
-        );
-        assert_eq!(
-            engine
-                .list_record_notes(Some("income".to_owned()))
-                .unwrap(),
+            engine.list_record_notes(Some("income".to_owned())).unwrap(),
             vec!["Updated"]
         );
         assert!(
