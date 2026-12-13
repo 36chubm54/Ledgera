@@ -71,7 +71,6 @@ val uniffiBindgenName = if (hostOs.contains("win")) {
     "uniffi-bindgen"
 }
 val uniffiOutDir = layout.buildDirectory.dir("generated/uniffi/kotlin")
-val uniffiDefinition = rootProject.layout.projectDirectory.file("rust/ledgera_engine/kotlin_ffi/src/ledgera_engine.udl")
 val uniffiConfig = rootProject.layout.projectDirectory.file("rust/ledgera_engine/kotlin_ffi/uniffi.toml")
 val skikoDataDir = rootProject.layout.projectDirectory.dir(".gradle/skiko")
 
@@ -98,12 +97,15 @@ val buildRustKotlinFfi by tasks.registering(Exec::class) {
 val generateUniffiKotlin by tasks.registering(Exec::class) {
     dependsOn(buildRustKotlinFfi)
     workingDir = rootProject.layout.projectDirectory.asFile
-    inputs.files(uniffiDefinition, uniffiConfig)
+    // The interface is declared with UniFFI proc-macros in kotlin_ffi, so the
+    // bindings are generated from the built library (library mode).
+    inputs.files(rustLibraryDir.file(nativeLibraryName), uniffiConfig)
     outputs.dir(uniffiOutDir)
     commandLine(
         rustLibraryDir.file(uniffiBindgenName).asFile.absolutePath,
         "generate",
-        uniffiDefinition.asFile.absolutePath,
+        "--library",
+        rustLibraryDir.file(nativeLibraryName).asFile.absolutePath,
         "--language",
         "kotlin",
         "--out-dir",

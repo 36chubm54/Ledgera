@@ -66,9 +66,9 @@ pub use sync_ffi::{
     SyncPeerResultDto, SyncStartRequest, SyncStatusDto,
 };
 
-uniffi::include_scaffolding!("ledgera_engine");
+uniffi::setup_scaffolding!("ledgera_engine");
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
 pub struct RecordFilterDto {
     pub start_date: Option<String>,
     pub end_date: Option<String>,
@@ -76,7 +76,7 @@ pub struct RecordFilterDto {
     pub record_type: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CreateRecordRequest {
     pub record_type: String,
     pub date: String,
@@ -90,7 +90,7 @@ pub struct CreateRecordRequest {
     pub tags: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct UpdateRecordRequest {
     pub record_type: String,
     pub date: String,
@@ -104,19 +104,19 @@ pub struct UpdateRecordRequest {
     pub tags: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TagColorAssignment {
     pub name: String,
     pub color: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TagColorDto {
     pub name: String,
     pub color: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CreateTransferRequest {
     pub from_wallet_id: i64,
     pub to_wallet_id: i64,
@@ -128,12 +128,12 @@ pub struct CreateTransferRequest {
     pub commission_currency: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CreateTransferResult {
     pub transfer_id: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct UpdateTransferRequest {
     pub from_wallet_id: i64,
     pub to_wallet_id: i64,
@@ -143,12 +143,12 @@ pub struct UpdateTransferRequest {
     pub note: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct UpdateTransferResult {
     pub transfer_id: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CreateWalletRequest {
     pub name: String,
     pub currency: String,
@@ -156,7 +156,7 @@ pub struct CreateWalletRequest {
     pub allow_negative: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CreateWalletProfileRequest {
     pub name: String,
     pub currency: String,
@@ -166,7 +166,7 @@ pub struct CreateWalletProfileRequest {
     pub icon: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct WalletProfileRequest {
     pub wallet_id: i64,
     pub name: String,
@@ -174,7 +174,7 @@ pub struct WalletProfileRequest {
     pub icon: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CreateDebtRequest {
     pub kind: String,
     pub contact_name: String,
@@ -185,7 +185,7 @@ pub struct CreateDebtRequest {
     pub note: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RegisterDebtPaymentRequest {
     pub debt_id: i64,
     pub wallet_id: Option<i64>,
@@ -194,7 +194,7 @@ pub struct RegisterDebtPaymentRequest {
     pub note: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CreateMandatoryTemplateRequest {
     pub wallet_id: i64,
     pub amount_original: String,
@@ -207,7 +207,7 @@ pub struct CreateMandatoryTemplateRequest {
     pub date: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct UpdateMandatoryTemplateRequest {
     pub wallet_id: i64,
     pub amount_base: String,
@@ -215,14 +215,14 @@ pub struct UpdateMandatoryTemplateRequest {
     pub date: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AddMandatoryToRecordsRequest {
     pub template_id: i64,
     pub date: String,
     pub wallet_id: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CreateBudgetRequest {
     pub category: String,
     pub scope_type: String,
@@ -233,7 +233,7 @@ pub struct CreateBudgetRequest {
     pub include_mandatory: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct BudgetDto {
     pub id: i64,
     pub category: String,
@@ -246,7 +246,7 @@ pub struct BudgetDto {
     pub include_mandatory: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct BudgetResultDto {
     pub budget: BudgetDto,
     pub spent_base: String,
@@ -263,7 +263,7 @@ pub struct BudgetResultDto {
     pub forecast_status_params: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FullBackupResultDto {
     pub path: String,
     pub imported_rows: i64,
@@ -276,7 +276,7 @@ pub struct FullBackupResultDto {
     pub checksum: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DistributionItemDto {
     pub id: i64,
     pub name: String,
@@ -290,7 +290,7 @@ pub struct DistributionItemDto {
     pub subitems: Vec<DistributionSubitemDto>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DistributionSubitemDto {
     pub id: i64,
     pub item_id: i64,
@@ -303,7 +303,7 @@ pub struct DistributionSubitemDto {
     pub amount_minor: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DistributionMonthlyDto {
     pub month: String,
     pub net_income_base: String,
@@ -312,14 +312,14 @@ pub struct DistributionMonthlyDto {
     pub items: Vec<DistributionItemDto>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DistributionColumnDto {
     pub key: String,
     pub label: String,
     pub value: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DistributionFrozenRowDto {
     pub month: String,
     pub columns: Vec<DistributionColumnDto>,
@@ -327,13 +327,13 @@ pub struct DistributionFrozenRowDto {
     pub auto_fixed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DistributionValidationDto {
     pub level: String,
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CreateDistributionItemRequest {
     pub name: String,
     pub group_name: String,
@@ -341,7 +341,7 @@ pub struct CreateDistributionItemRequest {
     pub pct: f64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CreateDistributionSubitemRequest {
     pub item_id: i64,
     pub name: String,
@@ -349,13 +349,13 @@ pub struct CreateDistributionSubitemRequest {
     pub pct: f64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct WalletDeleteResultDto {
     pub wallet_id: i64,
     pub action: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct OperationDeleteResultDto {
     pub deleted_records: i64,
     pub deleted_transfers: i64,
@@ -363,7 +363,7 @@ pub struct OperationDeleteResultDto {
     pub skipped_records: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct OperationImportResultDto {
     pub imported: i64,
     pub skipped: i64,
@@ -372,13 +372,13 @@ pub struct OperationImportResultDto {
     pub blocking_errors: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct OperationExportResultDto {
     pub exported_rows: i64,
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct OperationSuggestionsDto {
     pub tags: Vec<String>,
     pub income_categories: Vec<String>,
@@ -388,7 +388,7 @@ pub struct OperationSuggestionsDto {
     pub expense_notes: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct MandatoryImportResultDto {
     pub imported: i64,
     pub skipped: i64,
@@ -397,13 +397,13 @@ pub struct MandatoryImportResultDto {
     pub blocking_errors: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct MandatoryExportResultDto {
     pub exported_rows: i64,
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AuditFindingDto {
     pub check: String,
     pub severity: String,
@@ -411,7 +411,7 @@ pub struct AuditFindingDto {
     pub entity: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RecordDto {
     pub id: i64,
     pub record_type: String,
@@ -428,7 +428,7 @@ pub struct RecordDto {
     pub tags: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct WalletDto {
     pub id: i64,
     pub name: String,
@@ -441,7 +441,7 @@ pub struct WalletDto {
     pub icon: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct WalletBalanceDto {
     pub wallet_id: i64,
     pub name: String,
@@ -453,7 +453,7 @@ pub struct WalletBalanceDto {
 
 /// Daily balance series of one wallet for the sparkline; `balances` is empty when the
 /// series is unavailable (a current rate is missing).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct WalletBalanceSeriesDto {
     pub wallet_id: i64,
     pub currency: String,
@@ -463,7 +463,7 @@ pub struct WalletBalanceSeriesDto {
     pub change: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct TransferDto {
     pub id: i64,
     pub from_wallet_id: i64,
@@ -476,7 +476,7 @@ pub struct TransferDto {
     pub note: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DebtDto {
     pub id: i64,
     pub contact_name: String,
@@ -490,7 +490,7 @@ pub struct DebtDto {
     pub closed_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DebtPaymentDto {
     pub id: i64,
     pub debt_id: i64,
@@ -501,7 +501,7 @@ pub struct DebtPaymentDto {
     pub payment_date: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct MandatoryTemplateDto {
     pub id: i64,
     pub wallet_id: i64,
@@ -516,19 +516,19 @@ pub struct MandatoryTemplateDto {
     pub auto_pay: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct MandatoryAutoPayResultDto {
     pub created_records: Vec<RecordDto>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct EngineStatusDto {
     pub ok: bool,
     pub db_path: String,
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportFiltersDto {
     pub wallet_id: Option<i64>,
     pub period_start: Option<String>,
@@ -542,7 +542,7 @@ pub struct ReportFiltersDto {
     pub region: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportSummaryDto {
     pub net_worth_fixed: f64,
     pub net_worth_current: f64,
@@ -560,7 +560,7 @@ pub struct ReportSummaryDto {
     pub active_tag: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportOperationRowDto {
     pub date: String,
     pub type_label: String,
@@ -572,7 +572,7 @@ pub struct ReportOperationRowDto {
     pub note: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportTransferRowDto {
     pub transfer_id: i64,
     pub date: String,
@@ -599,7 +599,7 @@ pub struct ReportTransferRowDto {
     pub integrity_message: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportMonthlyRowDto {
     pub month: String,
     pub income: f64,
@@ -607,14 +607,14 @@ pub struct ReportMonthlyRowDto {
     pub income_current: f64,
     pub expenses_current: f64,
 }
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportCategoryRowDto {
     pub category: String,
     pub operations_count: i64,
     pub total_base: f64,
     pub total_current: f64,
 }
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportTagRowDto {
     pub tag: String,
     pub operations_count: i64,
@@ -622,7 +622,7 @@ pub struct ReportTagRowDto {
     pub total_current: f64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportDebtRowDto {
     pub contact_name: String,
     pub kind: String,
@@ -636,7 +636,7 @@ pub struct ReportDebtRowDto {
     pub progress_percent: f64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportResultDto {
     pub title: String,
     pub base_currency: String,
@@ -651,13 +651,13 @@ pub struct ReportResultDto {
     pub debts: Vec<ReportDebtRowDto>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportExportResultDto {
     pub exported_rows: i64,
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsFiltersDto {
     pub period_start: String,
     pub period_end: String,
@@ -673,7 +673,7 @@ pub struct AnalyticsFiltersDto {
     pub monthly_year: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsSummaryDto {
     pub net_worth_base: f64,
     pub savings_rate: f64,
@@ -684,13 +684,13 @@ pub struct AnalyticsSummaryDto {
     pub year_expense: f64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsCapitalPointDto {
     pub month: String,
     pub balance_base: f64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsBreakdownRowDto {
     pub label: String,
     pub amount_base: f64,
@@ -700,14 +700,14 @@ pub struct AnalyticsBreakdownRowDto {
     pub details: Vec<AnalyticsBreakdownDetailDto>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsBreakdownDetailDto {
     pub label: String,
     pub amount_base: f64,
     pub record_count: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsMonthlyRowDto {
     pub month: String,
     pub income_base: f64,
@@ -716,14 +716,14 @@ pub struct AnalyticsMonthlyRowDto {
     pub savings_rate: f64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsDailyRowDto {
     pub day: String,
     pub income_base: f64,
     pub expenses_base: f64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsSnapshotDto {
     pub summary: AnalyticsSummaryDto,
     pub capital: Vec<AnalyticsCapitalPointDto>,
@@ -741,7 +741,7 @@ pub struct AnalyticsSnapshotDto {
     pub infographic_years: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AssetDto {
     pub id: i64,
     pub name: String,
@@ -755,14 +755,14 @@ pub struct AssetDto {
     pub current_snapshot_date: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DashboardAssetSnapshotUpdate {
     pub asset_id: i64,
     pub value: String,
     pub note: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyRateDto {
     pub id: i64,
     pub base_currency: String,
@@ -773,7 +773,7 @@ pub struct CurrencyRateDto {
     pub created_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyRateRequest {
     pub base_currency: String,
     pub currency: String,
@@ -782,7 +782,7 @@ pub struct CurrencyRateRequest {
     pub source: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyProviderConfig {
     pub backend: String,
     pub primary_provider: String,
@@ -790,7 +790,7 @@ pub struct CurrencyProviderConfig {
     pub timeout_seconds: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyRefreshRequest {
     pub refresh_id: String,
     pub backend: String,
@@ -807,7 +807,7 @@ pub struct CurrencyRefreshRequest {
     pub dry_run: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyRefreshResultDto {
     pub refresh_id: String,
     pub status: String,
@@ -820,7 +820,7 @@ pub struct CurrencyRefreshResultDto {
     pub stale: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyRefreshStatusDto {
     pub refresh_id: String,
     pub backend: String,
@@ -833,7 +833,7 @@ pub struct CurrencyRefreshStatusDto {
     pub diagnostic: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyProviderStatusDto {
     pub name: String,
     pub configured: bool,
@@ -842,7 +842,7 @@ pub struct CurrencyProviderStatusDto {
     pub diagnostic: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyProviderDefinitionRequest {
     pub provider_id: String,
     pub display_name: String,
@@ -863,7 +863,7 @@ pub struct CurrencyProviderDefinitionRequest {
     pub redirect_limit: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyProviderDefinitionDto {
     pub provider_id: String,
     pub display_name: String,
@@ -889,7 +889,7 @@ pub struct CurrencyProviderDefinitionDto {
     pub updated_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyProviderSettingDto {
     pub provider_id: String,
     pub mode: String,
@@ -901,7 +901,7 @@ pub struct CurrencyProviderSettingDto {
     pub last_checked_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyProviderSettingRequest {
     pub provider_id: String,
     pub mode: String,
@@ -910,7 +910,7 @@ pub struct CurrencyProviderSettingRequest {
     pub credential_status: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyProviderTestRequest {
     pub provider_id: String,
     pub base_currency: String,
@@ -920,7 +920,7 @@ pub struct CurrencyProviderTestRequest {
     pub api_key: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyProviderTestResultDto {
     pub provider_id: String,
     pub status: String,
@@ -930,7 +930,7 @@ pub struct CurrencyProviderTestResultDto {
     pub activated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyRateSnapshotDto {
     pub id: i64,
     pub refresh_id: String,
@@ -944,7 +944,7 @@ pub struct CurrencyRateSnapshotDto {
     pub diagnostic: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyTransferRequest {
     pub from_wallet_id: i64,
     pub to_wallet_id: i64,
@@ -956,7 +956,7 @@ pub struct CurrencyTransferRequest {
     pub commission_currency: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyTransferDto {
     pub id: i64,
     pub from_wallet_id: i64,
@@ -970,7 +970,7 @@ pub struct CurrencyTransferDto {
     pub note: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyTransferQuoteDto {
     pub source_amount: String,
     pub source_currency: String,
@@ -981,7 +981,7 @@ pub struct CurrencyTransferQuoteDto {
     pub target_rate: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AssetBreakdownDto {
     pub label: String,
     pub amount_base: String,
@@ -989,13 +989,13 @@ pub struct AssetBreakdownDto {
     pub color: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CapitalPointDto {
     pub month: String,
     pub balance_base: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct GoalDto {
     pub id: i64,
     pub title: String,
@@ -1010,7 +1010,7 @@ pub struct GoalDto {
     pub current_amount_minor: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DashboardDto {
     pub base_currency: String,
     pub net_worth: String,
@@ -1025,7 +1025,8 @@ pub struct DashboardDto {
     pub goals: Vec<GoalDto>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, uniffi::Error)]
+#[uniffi(flat_error)]
 pub enum LedgeraEngineError {
     Validation { message: String },
     Storage { message: String },
@@ -1043,11 +1044,14 @@ impl fmt::Display for LedgeraEngineError {
 
 impl std::error::Error for LedgeraEngineError {}
 
+#[derive(uniffi::Object)]
 pub struct LedgeraEngine {
     db_path: String,
 }
 
+#[uniffi::export]
 impl LedgeraEngine {
+    #[uniffi::constructor]
     pub fn new(db_path: String) -> Self {
         let _ = initialize_database(&db_path);
         Self { db_path }

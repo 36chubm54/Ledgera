@@ -17,9 +17,6 @@ ledgera_engine_storage.workspace = true
 ledgera_engine_sync.workspace = true
 uniffi = { workspace = true, features = ["cli"] }
 
-[build-dependencies]
-uniffi = { workspace = true, features = ["build"] }
-
 [dev-dependencies]
 rusqlite.workspace = true
 

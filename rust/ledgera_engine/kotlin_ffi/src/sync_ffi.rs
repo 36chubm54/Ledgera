@@ -8,6 +8,7 @@ use ledgera_engine_sync::p2p;
 
 use crate::{LedgeraEngine, LedgeraEngineError};
 
+#[derive(uniffi::Record)]
 pub struct SyncStartRequest {
     pub device_name: String,
     /// 0 = default port (53319), falling back to a free one.
@@ -16,6 +17,7 @@ pub struct SyncStartRequest {
     pub group_key: Option<String>,
 }
 
+#[derive(uniffi::Record)]
 pub struct SyncStatusDto {
     pub running: bool,
     pub device_id: String,
@@ -29,12 +31,14 @@ pub struct SyncStatusDto {
     pub changes_received: i64,
 }
 
+#[derive(uniffi::Record)]
 pub struct SyncPairingDto {
     pub code: String,
     pub expires_in_s: i64,
     pub group_key: String,
 }
 
+#[derive(uniffi::Record)]
 pub struct SyncJoinResultDto {
     pub group_key: String,
     pub peer_device_id: String,
@@ -42,6 +46,7 @@ pub struct SyncJoinResultDto {
     pub received: i64,
 }
 
+#[derive(uniffi::Record)]
 pub struct SyncNearbyDeviceDto {
     pub device_id: String,
     pub name: String,
@@ -50,6 +55,7 @@ pub struct SyncNearbyDeviceDto {
     pub pairing_open: bool,
 }
 
+#[derive(uniffi::Record)]
 pub struct SyncPeerDto {
     pub device_id: String,
     pub name: String,
@@ -58,6 +64,7 @@ pub struct SyncPeerDto {
     pub online: bool,
 }
 
+#[derive(uniffi::Record)]
 pub struct SyncPeerResultDto {
     pub device_id: String,
     pub name: String,
@@ -65,6 +72,7 @@ pub struct SyncPeerResultDto {
     pub error: Option<String>,
 }
 
+#[derive(uniffi::Record)]
 pub struct SyncConflictDto {
     pub table_name: String,
     pub uuid: String,
@@ -92,6 +100,7 @@ fn status_dto(status: p2p::P2pStatus) -> SyncStatusDto {
     }
 }
 
+#[uniffi::export]
 impl LedgeraEngine {
     pub fn sync_start(
         &self,
