@@ -3,7 +3,7 @@ package app.ledgera.mandatory
 import app.ledgera.bridge.MandatoryEngine
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.CreateMandatoryTemplateRequest
-import app.ledgera.model.CurrencyRate
+import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.MandatoryAddToRecordsDraft
 import app.ledgera.model.MandatoryAutoPayPopup
 import app.ledgera.model.MandatoryImportResult
@@ -13,6 +13,7 @@ import app.ledgera.model.UpdateMandatoryTemplateRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.operations.ImportFileSnapshotProvider
 import app.ledgera.shell.LatestLoad
+import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.validation.currentLedgerDate
@@ -30,7 +31,6 @@ data class MandatoryUiState(
     val selectedTemplateId: Long? = null,
     val wallets: List<WalletOption> = emptyList(),
     val baseCurrency: String = "KZT",
-    val currencyRates: List<CurrencyRate> = emptyList(),
     val categorySuggestions: List<String> = emptyList(),
     val editDraft: MandatoryTemplateDraft? = null,
     val addToRecordsDraft: MandatoryAddToRecordsDraft? = null,
@@ -53,6 +53,7 @@ class MandatoryViewModel(
     private val mutableState = MutableStateFlow(MandatoryUiState(loading = true))
     val state: StateFlow<MandatoryUiState> = mutableState.asStateFlow()
     private val loads = LatestLoad(scope)
+    private val quoteLoads = LatestLoad(scope)
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
@@ -80,7 +81,6 @@ class MandatoryViewModel(
             val baseCurrency = engine.baseCurrency()
             val wallets = engine.listWallets()
             val templates = engine.listMandatoryTemplates()
-            val currencyRates = engine.currencyRates()
             val suggestions = engine.operationSuggestions()
             if (!isCurrent()) return@launch
             // Merge into the state as it is now: dialogs, drafts and imports opened
@@ -94,7 +94,6 @@ class MandatoryViewModel(
                 } ?: templates.firstOrNull()?.id,
                 wallets = wallets,
                 baseCurrency = baseCurrency,
-                currencyRates = currencyRates,
                 categorySuggestions = (suggestions.expenseCategories + templates.map { it.category })
                     .map(String::trim)
                     .filter(String::isNotEmpty)
@@ -143,13 +142,45 @@ class MandatoryViewModel(
     }
 
     fun updateDraft(draft: MandatoryTemplateDraft) {
-        val current = mutableState.value
-        mutableState.value = current.copy(
-            editDraft = recalculateDraft(draft, current.baseCurrency, current.currencyRates),
-            error = null,
-            notice = null,
-        )
+        mutableState.value = mutableState.value.copy(editDraft = draft, error = null, notice = null)
+        if (draft.id == null) quoteDraft(draft)
     }
+
+    /**
+     * Shows what a new template will cost in the base currency. The engine resolves the
+     * rate and the base amount, here for the preview and again when it saves the
+     * template; the shown value stays until the new quote arrives.
+     */
+    private fun quoteDraft(draft: MandatoryTemplateDraft) {
+        fun applyQuote(rateAtOperation: String, amountBase: String) {
+            val current = mutableState.value.editDraft ?: return
+            if (current.id != null || !current.hasSameQuoteInputs(draft)) return
+            mutableState.value = mutableState.value.copy(
+                editDraft = current.copy(rateAtOperation = rateAtOperation, amountBase = amountBase),
+            )
+        }
+        if (MoneyValidation.validatePositiveAmount(draft.amountOriginal) != null ||
+            CurrencyValidation.validateSupportedCurrency(draft.currency.trim()) != null
+        ) {
+            quoteLoads.cancel()
+            applyQuote(rateAtOperation = "", amountBase = "")
+            return
+        }
+        val request = MandatoryTemplateQuoteRequest(
+            amountOriginal = MoneyValidation.normalizeDecimalText(draft.amountOriginal),
+            currency = draft.currency.trim().uppercase(),
+            date = draft.date.toStorageDate(),
+        )
+        // A missing rate leaves the base amount empty; the form then says the rate is unavailable.
+        quoteLoads.launch(onFailure = { applyQuote(rateAtOperation = "", amountBase = "") }) { isCurrent ->
+            val quote = engine.quoteMandatoryTemplate(request)
+            if (!isCurrent()) return@launch
+            applyQuote(rateAtOperation = quote.rateAtOperation, amountBase = quote.amountBase)
+        }
+    }
+
+    private fun MandatoryTemplateDraft.hasSameQuoteInputs(other: MandatoryTemplateDraft): Boolean =
+        amountOriginal == other.amountOriginal && currency == other.currency && date == other.date
 
     fun saveTemplate() {
         val state = mutableState.value
@@ -172,8 +203,6 @@ class MandatoryViewModel(
                             walletId = draft.walletId,
                             amountOriginal = MoneyValidation.normalizeDecimalText(draft.amountOriginal),
                             currency = draft.currency.trim().uppercase(),
-                            rateAtOperation = MoneyValidation.normalizeDecimalText(draft.rateAtOperation).ifBlank { "1" },
-                            amountBase = MoneyValidation.normalizeDecimalText(draft.amountBase),
                             category = draft.category.trim(),
                             note = draft.note.trim(),
                             period = draft.period.trim().lowercase(),
@@ -583,39 +612,6 @@ class MandatoryViewModel(
             period = period,
             date = date.toDisplayDate(),
         )
-
-    private fun recalculateDraft(
-        draft: MandatoryTemplateDraft,
-        baseCurrency: String,
-        rates: List<CurrencyRate>,
-    ): MandatoryTemplateDraft {
-        if (draft.id != null) return draft
-        val normalizedAmount = MoneyValidation.normalizeDecimalText(draft.amountOriginal)
-        val amount = normalizedAmount.toDoubleOrNull()
-        if (MoneyValidation.validatePositiveAmount(draft.amountOriginal) != null || amount == null) {
-            return draft.copy(amountBase = "", rateAtOperation = "")
-        }
-        val currency = draft.currency.trim().uppercase()
-        val effectiveDate = draft.date.toStorageDate().ifBlank { todayStorageText() }
-        val rate = if (currency == baseCurrency.uppercase()) {
-            1.0
-        } else {
-            rates.asSequence()
-                .filter { it.baseCurrency.equals(baseCurrency, ignoreCase = true) }
-                .filter { it.currency.equals(currency, ignoreCase = true) }
-                .filter { it.effectiveDate <= effectiveDate }
-                .maxWithOrNull(compareBy<CurrencyRate> { it.effectiveDate }.thenBy { it.id })
-                ?.rate
-                ?.toDoubleOrNull()
-        }
-        if (rate == null || rate <= 0.0) {
-            return draft.copy(amountBase = "", rateAtOperation = "")
-        }
-        return draft.copy(
-            amountBase = "%.2f".format(amount * rate).replace(',', '.'),
-            rateAtOperation = "%.10f".format(rate).replace(',', '.'),
-        )
-    }
 
     private fun todayDisplayText(): String = DateValidation.todayForDisplay()
 

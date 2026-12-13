@@ -583,16 +583,28 @@ data class MandatoryAddToRecordsDraft(
     val date: String = "",
 )
 
+/** A new template; the engine resolves its rate and base amount (see [MandatoryTemplateQuote]). */
 data class CreateMandatoryTemplateRequest(
     val walletId: Long,
     val amountOriginal: String,
     val currency: String,
-    val rateAtOperation: String,
-    val amountBase: String,
     val category: String,
     val note: String,
     val period: String,
     val date: String,
+)
+
+/** Amount, currency and auto-pay date (YYYY-MM-DD, empty = rate of today) of a new template. */
+data class MandatoryTemplateQuoteRequest(
+    val amountOriginal: String,
+    val currency: String,
+    val date: String,
+)
+
+/** The rate and base amount the engine will store for a new template. */
+data class MandatoryTemplateQuote(
+    val rateAtOperation: String,
+    val amountBase: String,
 )
 
 data class UpdateMandatoryTemplateRequest(

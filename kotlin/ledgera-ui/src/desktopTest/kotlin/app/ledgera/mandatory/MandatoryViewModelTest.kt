@@ -3,6 +3,8 @@ package app.ledgera.mandatory
 import app.ledgera.bridge.MandatoryEngine
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.CreateMandatoryTemplateRequest
+import app.ledgera.model.MandatoryTemplateQuote
+import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.MandatoryAutoPayResult
 import app.ledgera.model.MandatoryExportResult
 import app.ledgera.model.MandatoryImportResult
@@ -84,8 +86,50 @@ class MandatoryViewModelTest {
 
         assertEquals(1, engine.createCalls)
         assertEquals("25.50", engine.lastCreateRequest?.amountOriginal)
-        assertEquals("25.50", engine.lastCreateRequest?.amountBase)
+        assertEquals("25.50", viewModel.state.value.templates.single().amountBase)
         assertNull(viewModel.state.value.error)
+    }
+
+    @Test
+    fun createDraftShowsTheEngineQuoteForForeignCurrency() {
+        val engine = FakeMandatoryEngine(templates = mutableListOf())
+        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.openCreateDialog()
+        viewModel.updateDraft(
+            viewModel.state.value.editDraft!!.copy(
+                amountOriginal = "2,5",
+                currency = "USD",
+                note = "Hosting",
+                date = "01.02.2026",
+            )
+        )
+
+        assertEquals(
+            MandatoryTemplateQuoteRequest(amountOriginal = "2.5", currency = "USD", date = "2026-02-01"),
+            engine.quoteRequests.last(),
+        )
+        assertEquals("1250.00", viewModel.state.value.editDraft?.amountBase)
+        assertEquals("500", viewModel.state.value.editDraft?.rateAtOperation)
+    }
+
+    @Test
+    fun createDraftWithoutRateCannotBeSaved() {
+        val engine = FakeMandatoryEngine(templates = mutableListOf())
+        engine.rates.remove("USD")
+        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.openCreateDialog()
+        viewModel.updateDraft(
+            viewModel.state.value.editDraft!!.copy(amountOriginal = "10", currency = "USD", note = "Hosting")
+        )
+        viewModel.saveTemplate()
+
+        assertEquals("", viewModel.state.value.editDraft?.amountBase)
+        assertEquals("Currency rate is unavailable for the selected currency and date", viewModel.state.value.error)
+        assertEquals(0, engine.createCalls)
     }
 
     @Test
@@ -382,6 +426,9 @@ private class FakeMandatoryEngine(
     var exportCsvCalls = 0
     var exportXlsxCalls = 0
     var lastCreateRequest: CreateMandatoryTemplateRequest? = null
+    val quoteRequests = mutableListOf<MandatoryTemplateQuoteRequest>()
+    /** Rates the fake engine knows, to the base currency KZT. */
+    val rates = mutableMapOf("KZT" to "1", "USD" to "500")
     var lastUpdateRequest: UpdateMandatoryTemplateRequest? = null
     var lastAddToRecordsRequest: AddMandatoryToRecordsRequest? = null
 
@@ -395,6 +442,19 @@ private class FakeMandatoryEngine(
     override suspend fun getMandatoryTemplate(templateId: Long): MandatoryTemplateItem? =
         templates.firstOrNull { it.id == templateId }
 
+    override suspend fun quoteMandatoryTemplate(request: MandatoryTemplateQuoteRequest): MandatoryTemplateQuote {
+        quoteRequests += request
+        return MandatoryTemplateQuote(
+            rateAtOperation = rates[request.currency] ?: error("No currency rate for ${request.currency} on ${request.date}"),
+            amountBase = quoteAmountBase(request.amountOriginal, request.currency),
+        )
+    }
+
+    private fun quoteAmountBase(amountOriginal: String, currency: String): String {
+        val rate = rates[currency] ?: error("No currency rate for $currency")
+        return "%.2f".format(java.util.Locale.ROOT, amountOriginal.toDouble() * rate.toDouble())
+    }
+
     override suspend fun createMandatoryTemplate(request: CreateMandatoryTemplateRequest): MandatoryTemplateItem {
         createCalls += 1
         createError?.let { throw it }
@@ -403,7 +463,7 @@ private class FakeMandatoryEngine(
             id = (templates.maxOfOrNull { it.id } ?: 0) + 1,
             walletId = request.walletId,
             amountOriginal = request.amountOriginal,
-            amountBase = request.amountBase,
+            amountBase = quoteAmountBase(request.amountOriginal, request.currency),
             category = request.category,
             note = request.note,
             period = request.period,

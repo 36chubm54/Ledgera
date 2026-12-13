@@ -758,3 +758,20 @@ The sync key could not be saved to secure storage	Не удалось сохра
 The device is not reachable	Устройство недоступно
 The sync port is busy: another copy of Ledgera may be running	Порт синхронизации занят: возможно, запущена другая копия Ledgera
 Sync failed	Синхронизация не удалась
+Custom provider id must match custom:<lowercase-slug>	ID провайдера должен иметь вид custom:<slug строчными буквами>
+Provider display name is required and must be at most 128 characters	Укажите название провайдера, не длиннее 128 символов
+Provider endpoint must use HTTPS	Адрес провайдера должен использовать HTTPS
+Provider endpoint must use a public HTTPS host	Адрес провайдера должен указывать на публичный HTTPS-сервер
+Provider endpoint cannot target a private or loopback address	Адрес провайдера не может быть локальным или частным
+Provider definition must not contain API keys or authorization values	Настройки провайдера не должны содержать API-ключи и данные авторизации
+Provider HTTP method must be GET or POST	HTTP-метод провайдера должен быть GET или POST
+Provider response format must be json or xml	Формат ответа провайдера должен быть json или xml
+Provider currency and rate paths are required	Укажите пути к коду валюты и к курсу
+Provider rate semantics must be quote_per_base or base_per_quote	Смысл курса должен быть quote_per_base или base_per_quote
+Provider auth mode must be none, api_key_header, api_key_query, or bearer	Режим аутентификации: none, api_key_header, api_key_query или bearer
+Credential reference is required for an authenticated provider	Для провайдера с аутентификацией нужна ссылка на ключ
+Provider aliases must be a JSON object	Псевдонимы провайдера должны быть JSON-объектом
+Provider timeout must be 1 to 120 seconds	Тайм-аут провайдера: от 1 до 120 секунд
+Provider retry count must be 0 to 3	Число повторов: от 0 до 3
+Provider redirect limit must be 0 to 5	Лимит перенаправлений: от 0 до 5
+Mandatory template quotes are unavailable	Расчёт суммы шаблона недоступен

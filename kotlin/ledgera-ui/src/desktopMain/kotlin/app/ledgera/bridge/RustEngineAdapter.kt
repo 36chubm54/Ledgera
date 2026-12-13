@@ -123,6 +123,8 @@ import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.ReportFilters
 import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.OperationsSnapshot
+import app.ledgera.model.MandatoryTemplateQuote
+import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.SettingsSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -464,30 +466,33 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun upsertCurrencyProviderDefinition(request: CurrencyProviderDefinitionRequest): CurrencyProviderDefinition = withContext(Dispatchers.IO) {
-        engine.upsertCurrencyProviderDefinition(
-            app.ledgera.engine.CurrencyProviderDefinitionRequest(
-                providerId = request.providerId,
-                displayName = request.displayName,
-                endpoint = request.endpoint,
-                httpMethod = request.httpMethod,
-                responseFormat = request.responseFormat,
-                currencyPath = request.currencyPath,
-                ratePath = request.ratePath,
-                effectiveDatePath = request.effectiveDatePath,
-                aliasesJson = request.aliasesJson,
-                responseBaseCurrency = request.responseBaseCurrency,
-                rateSemantics = request.rateSemantics,
-                authMode = request.authMode,
-                credentialRef = request.credentialRef,
-                requestBody = request.requestBody,
-                timeoutSeconds = request.timeoutSeconds,
-                retryCount = request.retryCount,
-                redirectLimit = request.redirectLimit,
-            )
-        ).let {
-            it.toModel()
-        }
+        engine.upsertCurrencyProviderDefinition(request.toNative()).toModel()
     }
+
+    override suspend fun checkCurrencyProviderDefinition(request: CurrencyProviderDefinitionRequest): List<String> =
+        withContext(Dispatchers.IO) {
+            engine.checkCurrencyProviderDefinition(request.toNative())
+        }
+
+    private fun CurrencyProviderDefinitionRequest.toNative() = app.ledgera.engine.CurrencyProviderDefinitionRequest(
+        providerId = providerId,
+        displayName = displayName,
+        endpoint = endpoint,
+        httpMethod = httpMethod,
+        responseFormat = responseFormat,
+        currencyPath = currencyPath,
+        ratePath = ratePath,
+        effectiveDatePath = effectiveDatePath,
+        aliasesJson = aliasesJson,
+        responseBaseCurrency = responseBaseCurrency,
+        rateSemantics = rateSemantics,
+        authMode = authMode,
+        credentialRef = credentialRef,
+        requestBody = requestBody,
+        timeoutSeconds = timeoutSeconds,
+        retryCount = retryCount,
+        redirectLimit = redirectLimit,
+    )
 
     override suspend fun deleteCurrencyProviderDefinition(providerId: String): Boolean = withContext(Dispatchers.IO) {
         engine.deleteCurrencyProviderDefinition(providerId)
@@ -970,8 +975,6 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 walletId = request.walletId,
                 amountOriginal = request.amountOriginal,
                 currency = request.currency,
-                rateAtOperation = request.rateAtOperation,
-                amountBase = request.amountBase,
                 category = request.category,
                 note = request.note,
                 period = request.period,
@@ -979,6 +982,17 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             )
         ).let(::toMandatoryTemplateItem)
     }
+
+    override suspend fun quoteMandatoryTemplate(request: MandatoryTemplateQuoteRequest): MandatoryTemplateQuote =
+        withContext(Dispatchers.IO) {
+            engine.quoteMandatoryTemplate(
+                app.ledgera.engine.MandatoryTemplateQuoteRequest(
+                    amountOriginal = request.amountOriginal,
+                    currency = request.currency,
+                    date = request.date,
+                )
+            ).let { MandatoryTemplateQuote(rateAtOperation = it.rateAtOperation, amountBase = it.amountBase) }
+        }
 
     override suspend fun updateMandatoryTemplate(
         templateId: Long,

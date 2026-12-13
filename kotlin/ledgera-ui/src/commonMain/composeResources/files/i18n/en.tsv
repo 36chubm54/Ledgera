@@ -758,3 +758,20 @@ The sync key could not be saved to secure storage	The sync key could not be save
 The device is not reachable	The device is not reachable
 The sync port is busy: another copy of Ledgera may be running	The sync port is busy: another copy of Ledgera may be running
 Sync failed	Sync failed
+Custom provider id must match custom:<lowercase-slug>	Custom provider id must match custom:<lowercase-slug>
+Provider display name is required and must be at most 128 characters	Provider display name is required and must be at most 128 characters
+Provider endpoint must use HTTPS	Provider endpoint must use HTTPS
+Provider endpoint must use a public HTTPS host	Provider endpoint must use a public HTTPS host
+Provider endpoint cannot target a private or loopback address	Provider endpoint cannot target a private or loopback address
+Provider definition must not contain API keys or authorization values	Provider definition must not contain API keys or authorization values
+Provider HTTP method must be GET or POST	Provider HTTP method must be GET or POST
+Provider response format must be json or xml	Provider response format must be json or xml
+Provider currency and rate paths are required	Provider currency and rate paths are required
+Provider rate semantics must be quote_per_base or base_per_quote	Provider rate semantics must be quote_per_base or base_per_quote
+Provider auth mode must be none, api_key_header, api_key_query, or bearer	Provider auth mode must be none, api_key_header, api_key_query, or bearer
+Credential reference is required for an authenticated provider	Credential reference is required for an authenticated provider
+Provider aliases must be a JSON object	Provider aliases must be a JSON object
+Provider timeout must be 1 to 120 seconds	Provider timeout must be 1 to 120 seconds
+Provider retry count must be 0 to 3	Provider retry count must be 0 to 3
+Provider redirect limit must be 0 to 5	Provider redirect limit must be 0 to 5
+Mandatory template quotes are unavailable	Mandatory template quotes are unavailable

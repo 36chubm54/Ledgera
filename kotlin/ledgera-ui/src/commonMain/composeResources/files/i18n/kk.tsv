@@ -758,3 +758,20 @@ The sync key could not be saved to secure storage	Синхрондау кілт�
 The device is not reachable	Құрылғы қолжетімсіз
 The sync port is busy: another copy of Ledgera may be running	Синхрондау порты бос емес: Ledgera-ның басқа көшірмесі іске қосылған болуы мүмкін
 Sync failed	Синхрондау сәтсіз аяқталды
+Custom provider id must match custom:<lowercase-slug>	Провайдер ID-і custom:<кіші әріптермен slug> түрінде болуы керек
+Provider display name is required and must be at most 128 characters	Провайдер атауын көрсетіңіз, 128 таңбадан аспауы керек
+Provider endpoint must use HTTPS	Провайдер мекенжайы HTTPS қолдануы керек
+Provider endpoint must use a public HTTPS host	Провайдер мекенжайы жария HTTPS серверін көрсетуі керек
+Provider endpoint cannot target a private or loopback address	Провайдер мекенжайы жергілікті немесе жеке болмауы керек
+Provider definition must not contain API keys or authorization values	Провайдер баптауларында API кілттері мен авторизация деректері болмауы керек
+Provider HTTP method must be GET or POST	Провайдердің HTTP әдісі GET немесе POST болуы керек
+Provider response format must be json or xml	Провайдер жауабының пішімі json немесе xml болуы керек
+Provider currency and rate paths are required	Валюта коды мен бағамға жолдарды көрсетіңіз
+Provider rate semantics must be quote_per_base or base_per_quote	Бағам мағынасы quote_per_base немесе base_per_quote болуы керек
+Provider auth mode must be none, api_key_header, api_key_query, or bearer	Аутентификация режимі: none, api_key_header, api_key_query немесе bearer
+Credential reference is required for an authenticated provider	Аутентификациясы бар провайдерге кілтке сілтеме қажет
+Provider aliases must be a JSON object	Провайдер бүркеншік аттары JSON нысаны болуы керек
+Provider timeout must be 1 to 120 seconds	Провайдер күту уақыты: 1-ден 120 секундқа дейін
+Provider retry count must be 0 to 3	Қайталау саны: 0-ден 3-ке дейін
+Provider redirect limit must be 0 to 5	Қайта бағыттау шегі: 0-ден 5-ке дейін
+Mandatory template quotes are unavailable	Үлгі сомасын есептеу қолжетімсіз

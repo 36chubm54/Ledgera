@@ -358,6 +358,8 @@ fun SettingsScreen(
             existingProvider = editingProvider,
             loading = state.loading,
             error = state.error,
+            check = state.providerDefinitionCheck,
+            onCheck = viewModel::checkCurrencyProvider,
             onSave = { request -> viewModel.saveCurrencyProvider(request) },
             onCancel = { showProviderDialog = false; editingProvider = null },
         )
@@ -817,6 +819,8 @@ private fun CustomProviderDialog(
     existingProvider: CurrencyProviderDefinition? = null,
     loading: Boolean,
     error: String?,
+    check: ProviderDefinitionCheck?,
+    onCheck: (CurrencyProviderDefinitionRequest) -> Unit,
     onSave: (CurrencyProviderDefinitionRequest) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -840,34 +844,34 @@ private fun CustomProviderDialog(
     var advancedMode by remember(existingProvider?.providerId) { mutableStateOf(false) }
     var showAdvancedDialog by remember(existingProvider?.providerId) { mutableStateOf(false) }
     val effectiveSlug = if (existingProvider == null && !advancedMode) slugifyProviderName(displayName) else slug
-    val valid = effectiveSlug.matches(Regex("[a-z0-9][a-z0-9_-]{1,63}")) &&
-        displayName.isNotBlank() && endpoint.startsWith("https://") &&
-        currencyPath.isNotBlank() && ratePath.isNotBlank() && responseBase.matches(Regex("[A-Za-z]{3}")) &&
-        (authMode == "none" || credentialRef.isNotBlank()) &&
-        timeoutSeconds.toLongOrNull()?.let { it in 1..120 } == true &&
-        retryCount.toLongOrNull()?.let { it in 0..3 } == true &&
-        redirectLimit.toLongOrNull()?.let { it in 0..5 } == true
+    // The engine owns the provider rules (ADR 0009): the form only builds the request and
+    // asks it. An empty number field is sent as -1 so the engine reports its range.
+    val request = CurrencyProviderDefinitionRequest(
+        providerId = "custom:$effectiveSlug",
+        displayName = displayName,
+        endpoint = endpoint,
+        responseFormat = responseFormat,
+        currencyPath = currencyPath,
+        ratePath = ratePath,
+        effectiveDatePath = effectiveDatePath,
+        aliasesJson = aliasesJson,
+        responseBaseCurrency = responseBase,
+        rateSemantics = semantics,
+        authMode = authMode,
+        credentialRef = credentialRef,
+        requestBody = requestBody,
+        timeoutSeconds = timeoutSeconds.toLongOrNull() ?: -1,
+        retryCount = retryCount.toLongOrNull() ?: -1,
+        redirectLimit = redirectLimit.toLongOrNull() ?: -1,
+    )
+    LaunchedEffect(request) { onCheck(request) }
+    val initialRequest = remember(existingProvider) { request }
+    val problems = check?.takeIf { it.request == request }?.problems
+    val valid = problems?.isEmpty() == true
+    // A new, untouched form is not scolded for being empty.
+    val shownProblems = if (existingProvider == null && request == initialRequest) emptyList() else problems.orEmpty()
     fun submit() {
-        onSave(
-            CurrencyProviderDefinitionRequest(
-                providerId = "custom:$effectiveSlug",
-                displayName = displayName,
-                endpoint = endpoint,
-                responseFormat = responseFormat,
-                currencyPath = currencyPath,
-                ratePath = ratePath,
-                effectiveDatePath = effectiveDatePath,
-                aliasesJson = aliasesJson,
-                responseBaseCurrency = responseBase,
-                rateSemantics = semantics,
-                authMode = authMode,
-                credentialRef = credentialRef,
-                requestBody = requestBody,
-                timeoutSeconds = timeoutSeconds.toLong(),
-                retryCount = retryCount.toLong(),
-                redirectLimit = redirectLimit.toLong(),
-            ),
-        )
+        onSave(request)
     }
     AlertDialog(
         onDismissRequest = { if (!loading) onCancel() },
@@ -920,6 +924,9 @@ private fun CustomProviderDialog(
                     OutlinedTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Provider base currency") }, supportingText = { LText("Example: USD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 LText("Base currency: $baseCurrency. Provider stays inactive until Test succeeds.", style = MaterialTheme.typography.bodySmall)
+                shownProblems.forEach { problem ->
+                    LErrorText(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
                 FormErrors(error)
             }
         },

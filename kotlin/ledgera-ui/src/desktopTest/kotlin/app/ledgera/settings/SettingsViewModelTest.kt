@@ -3,6 +3,7 @@ package app.ledgera.settings
 import app.ledgera.bridge.SettingsEngine
 import app.ledgera.model.AuditFinding
 import app.ledgera.model.CreateWalletRequest
+import app.ledgera.model.CurrencyProviderDefinitionRequest
 import app.ledgera.model.CurrencyProviderTestRequest
 import app.ledgera.model.CurrencyProviderTestResult
 import app.ledgera.model.WalletDeleteResult
@@ -25,6 +26,28 @@ class SettingsViewModelTest {
         assertEquals("Cash", viewModel.state.value.wallets.single().name)
         assertEquals("KZT", viewModel.state.value.baseCurrency)
         assertEquals(0, engine.auditCalls)
+    }
+
+    @Test
+    fun providerCheckKeepsTheEngineProblemsForTheCheckedForm() {
+        val engine = FakeSettingsEngine()
+        val viewModel = SettingsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        val request = CurrencyProviderDefinitionRequest(
+            providerId = "custom:lan",
+            displayName = "LAN",
+            endpoint = "https://192.168.1.10/rates",
+            currencyPath = "$.rates",
+            ratePath = "$.rates",
+            responseBaseCurrency = "USD",
+        )
+
+        viewModel.checkCurrencyProvider(request)
+
+        assertEquals(listOf(request), engine.checkedProviders)
+        assertEquals(
+            ProviderDefinitionCheck(request, listOf("Provider endpoint cannot target a private or loopback address")),
+            viewModel.state.value.providerDefinitionCheck,
+        )
     }
 
     @Test
@@ -277,6 +300,17 @@ private class FakeSettingsEngine(
     var auditCalls = 0
 
     override suspend fun baseCurrency(): String = "KZT"
+
+    val checkedProviders = mutableListOf<CurrencyProviderDefinitionRequest>()
+
+    override suspend fun checkCurrencyProviderDefinition(request: CurrencyProviderDefinitionRequest): List<String> {
+        checkedProviders += request
+        return if (request.endpoint.contains("192.168.")) {
+            listOf("Provider endpoint cannot target a private or loopback address")
+        } else {
+            emptyList()
+        }
+    }
 
     var listGate: CompletableDeferred<Unit>? = null
 

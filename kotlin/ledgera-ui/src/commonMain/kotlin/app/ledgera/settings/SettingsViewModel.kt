@@ -33,6 +33,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
+/** The engine's verdict on one version of the custom provider form; empty [problems] = can be saved. */
+data class ProviderDefinitionCheck(
+    val request: CurrencyProviderDefinitionRequest,
+    val problems: List<String>,
+)
+
 data class SettingsUiState(
     val loading: Boolean = false,
     val wallets: List<WalletSettingsItem> = emptyList(),
@@ -56,6 +62,7 @@ data class SettingsUiState(
     val backupPreview: FullBackupResult? = null,
     val backupPath: String? = null,
     val restoreVersion: Long = 0,
+    val providerDefinitionCheck: ProviderDefinitionCheck? = null,
 )
 
 class SettingsViewModel(
@@ -66,6 +73,7 @@ class SettingsViewModel(
 ) {
     private val mutableState = MutableStateFlow(SettingsUiState(loading = true))
     private val refreshLoads = LatestLoad(scope)
+    private val providerChecks = LatestLoad(scope)
     val state: StateFlow<SettingsUiState> = mutableState.asStateFlow()
     private val currencyRefreshCoordinator = CurrencyRefreshCoordinator(
         engine = engine,
@@ -101,6 +109,26 @@ class SettingsViewModel(
                 currencyProviderSettings = snapshot.currencyProviderSettings,
                 currencyProviderCredentialStatuses = snapshot.credentialStatuses,
                 exchangeRateCredentialStatus = snapshot.credentialStatuses[EXCHANGE_RATE_PROVIDER_ID] ?: "Missing",
+            )
+        }
+    }
+
+    /** Asks the engine what is wrong with the custom provider form as it is now typed. */
+    fun checkCurrencyProvider(request: CurrencyProviderDefinitionRequest) {
+        providerChecks.launch(
+            onFailure = { error ->
+                mutableState.value = mutableState.value.copy(
+                    providerDefinitionCheck = ProviderDefinitionCheck(
+                        request,
+                        listOf(error.message ?: error::class.simpleName ?: "Unknown error"),
+                    ),
+                )
+            },
+        ) { isCurrent ->
+            val problems = engine.checkCurrencyProviderDefinition(request)
+            if (!isCurrent()) return@launch
+            mutableState.value = mutableState.value.copy(
+                providerDefinitionCheck = ProviderDefinitionCheck(request, problems),
             )
         }
     }

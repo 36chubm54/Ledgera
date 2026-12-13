@@ -67,6 +67,8 @@ import app.ledgera.model.DistributionValidationError
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardGoal
 import app.ledgera.model.DashboardSnapshot
+import app.ledgera.model.MandatoryTemplateQuote
+import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.OperationsSnapshot
 import app.ledgera.model.SettingsSnapshot
 import app.ledgera.model.EXCHANGE_RATE_PROVIDER_ID
@@ -198,6 +200,8 @@ interface SettingsEngine {
     suspend fun upsertCurrencyProviderSetting(request: CurrencyProviderSettingRequest): CurrencyProviderSetting = error("Currency provider settings are unavailable")
     suspend fun upsertCurrencyProviderDefinition(request: CurrencyProviderDefinitionRequest): CurrencyProviderDefinition = error("Currency provider settings are unavailable")
     suspend fun deleteCurrencyProviderDefinition(providerId: String): Boolean = false
+    /** Every problem saving [request] would hit; empty means it can be saved. */
+    suspend fun checkCurrencyProviderDefinition(request: CurrencyProviderDefinitionRequest): List<String> = emptyList()
     suspend fun testCurrencyProvider(request: CurrencyProviderTestRequest): CurrencyProviderTestResult = error("Currency provider test is unavailable")
     suspend fun listWalletsForSettings(): List<WalletSettingsItem>
     suspend fun createWallet(request: CreateWalletRequest): WalletSettingsItem
@@ -284,12 +288,13 @@ interface DebtsEngine {
 
 interface MandatoryEngine {
     suspend fun baseCurrency(): String
-    suspend fun currencyRates(): List<CurrencyRate> = emptyList()
     suspend fun operationSuggestions(): OperationSuggestions = OperationSuggestions()
     suspend fun listWallets(): List<WalletOption>
     suspend fun listMandatoryTemplates(): List<MandatoryTemplateItem>
     suspend fun getMandatoryTemplate(templateId: Long): MandatoryTemplateItem?
     suspend fun createMandatoryTemplate(request: CreateMandatoryTemplateRequest): MandatoryTemplateItem
+    suspend fun quoteMandatoryTemplate(request: MandatoryTemplateQuoteRequest): MandatoryTemplateQuote =
+        error("Mandatory template quotes are unavailable")
     suspend fun updateMandatoryTemplate(templateId: Long, request: UpdateMandatoryTemplateRequest): MandatoryTemplateItem
     suspend fun deleteMandatoryTemplate(templateId: Long): Boolean
     suspend fun deleteAllMandatoryTemplates(): Long
