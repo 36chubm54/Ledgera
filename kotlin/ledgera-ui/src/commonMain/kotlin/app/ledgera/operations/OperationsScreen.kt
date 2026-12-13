@@ -1476,17 +1476,37 @@ private fun OperationRow(
             }
             Column(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    // The title takes what is left and ellipsizes; the amount always stays on one line.
+                    Row(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
                         item.wallet?.let { WalletBadge(it, 26.dp) }
                         if (item.transferId != null) {
-                            LText(item.title, style = MaterialTheme.typography.titleSmall)
+                            LText(
+                                item.title,
+                                modifier = Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         } else {
-                            Text(item.title.systemDisplayName(), style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                item.title.systemDisplayName(),
+                                modifier = Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         item.targetWallet?.let { WalletBadge(it, 26.dp) }
                     }
                     Text(
                         RegionFormatRuntime.localizeNumbersIn(journalAmountText(item)),
+                        modifier = Modifier.padding(start = LedgeraSpacing.sm),
+                        maxLines = 1,
+                        softWrap = false,
                         color = when (item.amountKind) {
                             "income" -> Ledgera.colors.income
                             "expense", "mandatory_expense" -> Ledgera.colors.expense
