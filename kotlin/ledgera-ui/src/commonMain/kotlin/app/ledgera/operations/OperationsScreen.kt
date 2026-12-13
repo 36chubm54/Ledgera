@@ -441,11 +441,19 @@ private fun WalletBalancesCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        // Amount before the sparkline: sparklines line up in one right-hand column,
+                        // and the unweighted amount squeezes the name into an ellipsis instead.
+                        Text(
+                            "${wallet.balance.regionNumber()} ${wallet.balanceCurrency}",
+                            modifier = Modifier.padding(start = LedgeraSpacing.sm),
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                         WalletSparkline(
                             series = walletSeries[wallet.id],
-                            modifier = Modifier.padding(horizontal = LedgeraSpacing.sm),
+                            modifier = Modifier.padding(start = LedgeraSpacing.sm),
                         )
-                        Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}", style = MaterialTheme.typography.titleSmall)
                     }
                 }
             }
