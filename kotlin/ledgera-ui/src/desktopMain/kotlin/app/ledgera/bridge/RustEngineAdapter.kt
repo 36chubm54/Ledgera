@@ -122,6 +122,8 @@ import app.ledgera.model.DashboardGoal
 import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.ReportFilters
 import app.ledgera.model.WalletBalanceSeries
+import app.ledgera.model.OperationsSnapshot
+import app.ledgera.model.SettingsSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -422,9 +424,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun currencyRefreshStatus(): CurrencyRefreshStatus = withContext(Dispatchers.IO) {
-        engine.currencyRefreshStatus().let {
-            CurrencyRefreshStatus(it.refreshId, it.backend, it.requestedProvider, it.selectedProvider, it.status, it.effectiveDate, it.fetchedAt, it.fallbackChain, it.diagnostic)
-        }
+        engine.currencyRefreshStatus().toCurrencyRefreshStatus()
     }
 
     override suspend fun currencyRateSnapshots(): List<CurrencyRateSnapshot> = withContext(Dispatchers.IO) {
@@ -434,9 +434,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun currencyProviderStatuses(): List<CurrencyProviderStatus> = withContext(Dispatchers.IO) {
-        engine.currencyProviderStatuses().map {
-            CurrencyProviderStatus(it.name, it.configured, it.selected, it.lastStatus, it.diagnostic)
-        }
+        engine.currencyProviderStatuses().map { it.toCurrencyProviderStatus() }
     }
 
     override suspend fun currencyProviderDefinitions(): List<CurrencyProviderDefinition> = withContext(Dispatchers.IO) {
@@ -510,14 +508,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
 
     override suspend fun listRecords(filter: OperationFilter): List<OperationRecord> =
         withContext(Dispatchers.IO) {
-            engine.listRecords(
-                RecordFilterDto(
-                    startDate = filter.startDate,
-                    endDate = filter.endDate,
-                    walletId = filter.walletId,
-                    recordType = filter.recordType,
-                )
-            ).map(::toOperationRecord)
+            engine.listRecords(filter.toRecordFilterDto()).map(::toOperationRecord)
         }
 
     override suspend fun getRecord(recordId: Long): OperationRecord? = withContext(Dispatchers.IO) {
@@ -671,20 +662,11 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun operationSuggestions(): OperationSuggestions = withContext(Dispatchers.IO) {
-        engine.operationSuggestions().let {
-            OperationSuggestions(
-                tags = it.tags,
-                incomeCategories = it.incomeCategories,
-                expenseCategories = it.expenseCategories,
-                notes = it.notes,
-                incomeNotes = it.incomeNotes,
-                expenseNotes = it.expenseNotes,
-            )
-        }
+        engine.operationSuggestions().toOperationSuggestions()
     }
 
     override suspend fun listTagColors(): List<TagColor> = withContext(Dispatchers.IO) {
-        engine.listTagColors().map { TagColor(name = it.name, color = it.color) }
+        engine.listTagColors().map { it.toTagColor() }
     }
 
     override suspend fun tagColorPalette(): List<String> = withContext(Dispatchers.IO) {
@@ -711,55 +693,57 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun walletCurrentBalances(): List<WalletOption> = withContext(Dispatchers.IO) {
-        val currenciesById = engine.listWallets().associate { it.id to it.currency }
-        engine.walletCurrentBalances().map {
-            WalletOption(
-                id = it.walletId,
-                name = it.name,
-                currency = currenciesById[it.walletId] ?: it.currency,
-                balance = it.balance,
-                balanceCurrency = it.currency,
-                color = it.color,
-                iconKey = it.icon,
-            )
-        }
+        currentWalletOptions(engine.listWallets(), engine.walletCurrentBalances())
     }
 
     override suspend fun walletBalanceSeries(days: Int): List<WalletBalanceSeries> = withContext(Dispatchers.IO) {
-        engine.walletBalanceSeries(days.toLong()).map {
-            WalletBalanceSeries(
-                walletId = it.walletId,
-                currency = it.currency,
-                startDate = it.startDate,
-                endDate = it.endDate,
-                balances = it.balances,
-                change = it.change,
+        engine.walletBalanceSeries(days.toLong()).map { it.toWalletBalanceSeries() }
+    }
+
+    override suspend fun operationsSnapshot(filter: OperationFilter, sparklineDays: Int): OperationsSnapshot =
+        withContext(Dispatchers.IO) {
+            val snapshot = engine.operationsSnapshot(filter.toRecordFilterDto(), sparklineDays.toLong())
+            val currentWallets = currentWalletOptions(snapshot.wallets, snapshot.walletBalances)
+            OperationsSnapshot(
+                baseCurrency = snapshot.baseCurrency,
+                records = snapshot.records.map(::toOperationRecord),
+                // Same fallback as the composed default: without current-rate balances
+                // the screen still lists wallets, but without sparklines.
+                wallets = currentWallets.ifEmpty { walletBalances().ifEmpty { listWallets() } },
+                walletSeries = if (currentWallets.isEmpty()) {
+                    emptyList()
+                } else {
+                    snapshot.walletSeries.map { it.toWalletBalanceSeries() }
+                },
+                suggestions = snapshot.suggestions?.toOperationSuggestions(),
+                tagColors = snapshot.tagColors?.map { it.toTagColor() },
+                tagPalette = snapshot.tagPalette,
             )
         }
+
+    override suspend fun settingsSnapshot(): SettingsSnapshot = withContext(Dispatchers.IO) {
+        val snapshot = engine.settingsSnapshot()
+        val definitions = snapshot.currencyProviderDefinitions.map { it.toModel() }
+        SettingsSnapshot(
+            baseCurrency = snapshot.baseCurrency,
+            wallets = settingsWalletItems(snapshot.wallets, snapshot.walletBalances),
+            walletColorPalette = snapshot.walletColorPalette,
+            walletIconCatalog = snapshot.walletIconCatalog,
+            supportedCurrencies = snapshot.supportedCurrencies,
+            currencyRates = snapshot.currencyRates.map { it.toModel() },
+            currencyRefreshStatus = snapshot.currencyRefreshStatus?.toCurrencyRefreshStatus(),
+            currencyProviderStatuses = snapshot.currencyProviderStatuses.map { it.toCurrencyProviderStatus() },
+            currencyProviderDefinitions = definitions,
+            currencyProviderSettings = snapshot.currencyProviderSettings.map { it.toModel() },
+            credentialStatuses = credentialStatuses(definitions),
+        )
     }
 
     override suspend fun listWalletsForSettings(): List<WalletSettingsItem> = withContext(Dispatchers.IO) {
         // The wallet list stays usable when balances cannot be computed (for example a missing
         // rate), but a missing balance is reported as unavailable, never as the initial balance.
-        val balancesById = runCatching { engine.walletCurrentBalances().associateBy { it.walletId } }
-            .getOrNull()
-        engine.listWallets().map { wallet ->
-            val currentBalance = balancesById?.get(wallet.id)
-            WalletSettingsItem(
-                id = wallet.id,
-                name = wallet.name,
-                currency = wallet.currency,
-                initialBalance = wallet.initialBalance,
-                balance = currentBalance?.balance ?: wallet.initialBalance,
-                system = wallet.system,
-                allowNegative = wallet.allowNegative,
-                active = wallet.isActive,
-                balanceCurrency = currentBalance?.currency ?: wallet.currency,
-                color = wallet.color,
-                iconKey = wallet.icon,
-                balanceAvailable = balancesById != null,
-            )
-        }
+        val balances = runCatching { engine.walletCurrentBalances() }.getOrNull()
+        settingsWalletItems(engine.listWallets(), balances)
     }
 
     override suspend fun createWallet(request: CreateWalletRequest): WalletSettingsItem =
@@ -1171,6 +1155,89 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         iconKey = icon,
         balanceAvailable = false,
     )
+
+    private fun OperationFilter.toRecordFilterDto(): RecordFilterDto = RecordFilterDto(
+        startDate = startDate,
+        endDate = endDate,
+        walletId = walletId,
+        recordType = recordType,
+    )
+
+    private fun app.ledgera.engine.OperationSuggestionsDto.toOperationSuggestions(): OperationSuggestions =
+        OperationSuggestions(
+            tags = tags,
+            incomeCategories = incomeCategories,
+            expenseCategories = expenseCategories,
+            notes = notes,
+            incomeNotes = incomeNotes,
+            expenseNotes = expenseNotes,
+        )
+
+    private fun app.ledgera.engine.TagColorDto.toTagColor(): TagColor = TagColor(name = name, color = color)
+
+    private fun app.ledgera.engine.WalletBalanceSeriesDto.toWalletBalanceSeries(): WalletBalanceSeries =
+        WalletBalanceSeries(
+            walletId = walletId,
+            currency = currency,
+            startDate = startDate,
+            endDate = endDate,
+            balances = balances,
+            change = change,
+        )
+
+    private fun app.ledgera.engine.CurrencyRefreshStatusDto.toCurrencyRefreshStatus(): CurrencyRefreshStatus =
+        CurrencyRefreshStatus(refreshId, backend, requestedProvider, selectedProvider, status, effectiveDate, fetchedAt, fallbackChain, diagnostic)
+
+    private fun app.ledgera.engine.CurrencyProviderStatusDto.toCurrencyProviderStatus(): CurrencyProviderStatus =
+        CurrencyProviderStatus(name, configured, selected, lastStatus, diagnostic)
+
+    /** Current-rate balances as wallet options; a wallet keeps its own currency, the balance its rate's. */
+    private fun currentWalletOptions(
+        wallets: List<app.ledgera.engine.WalletDto>,
+        balances: List<app.ledgera.engine.WalletBalanceDto>,
+    ): List<WalletOption> {
+        val currenciesById = wallets.associate { it.id to it.currency }
+        return balances.map {
+            WalletOption(
+                id = it.walletId,
+                name = it.name,
+                currency = currenciesById[it.walletId] ?: it.currency,
+                balance = it.balance,
+                balanceCurrency = it.currency,
+                color = it.color,
+                iconKey = it.icon,
+            )
+        }
+    }
+
+    /**
+     * The wallet list stays usable when balances cannot be computed (for example a missing
+     * rate, [balances] null), but a missing balance is reported as unavailable, never as
+     * the initial balance.
+     */
+    private fun settingsWalletItems(
+        wallets: List<app.ledgera.engine.WalletDto>,
+        balances: List<app.ledgera.engine.WalletBalanceDto>?,
+    ): List<WalletSettingsItem> {
+        val balancesById = balances?.associateBy { it.walletId }
+        return wallets.map { wallet ->
+            val currentBalance = balancesById?.get(wallet.id)
+            WalletSettingsItem(
+                id = wallet.id,
+                name = wallet.name,
+                currency = wallet.currency,
+                initialBalance = wallet.initialBalance,
+                balance = currentBalance?.balance ?: wallet.initialBalance,
+                system = wallet.system,
+                allowNegative = wallet.allowNegative,
+                active = wallet.isActive,
+                balanceCurrency = currentBalance?.currency ?: wallet.currency,
+                color = wallet.color,
+                iconKey = wallet.icon,
+                balanceAvailable = balancesById != null,
+            )
+        }
+    }
 
     private fun toOperationRecord(record: app.ledgera.engine.RecordDto): OperationRecord =
         OperationRecord(

@@ -143,30 +143,22 @@ class OperationsViewModel(
                 )
             },
         ) { isCurrent ->
-            val currentWallets = engine.walletCurrentBalances()
-            val wallets = currentWallets.ifEmpty {
-                engine.walletBalances().ifEmpty { engine.listWallets() }
-            }
-            // Sparklines end at the balance shown next to them, which only holds for
-            // current-rate balances; a failed series load just hides the sparklines.
-            val walletSeries = if (currentWallets.isEmpty()) {
-                emptyMap()
-            } else {
-                runCatching { engine.walletBalanceSeries(WALLET_SPARKLINE_DAYS) }
-                    .getOrDefault(emptyList())
-                    .filter { it.balances.size >= 2 }
-                    .associateBy { it.walletId }
-            }
-            val baseCurrency = engine.baseCurrency()
-            val records = engine.listRecords(engineFilter)
+            val snapshot = engine.operationsSnapshot(engineFilter, WALLET_SPARKLINE_DAYS)
+            val records = snapshot.records
+            val wallets = snapshot.wallets
+            // A series too short to draw is dropped; the row keeps its place without it.
+            val walletSeries = snapshot.walletSeries
+                .filter { it.balances.size >= 2 }
+                .associateBy { it.walletId }
+            val baseCurrency = snapshot.baseCurrency
+            // Parts the engine could not read keep what the screen already shows.
             val loadedState = mutableState.value
-            val suggestions = runCatching { engine.operationSuggestions() }
-                .getOrElse { loadedState.toOperationSuggestions() }
-            val tagColors = runCatching { engine.listTagColors() }
-                .getOrElse { loadedState.tagColors.entries.map { app.ledgera.model.TagColor(it.key, it.value) } }
-                .associate { it.name.lowercase() to it.color }
-            val tagPalette = runCatching { engine.tagColorPalette() }
-                .getOrElse { loadedState.tagPalette }
+            val suggestions = snapshot.suggestions ?: loadedState.toOperationSuggestions()
+            val tagColors = (
+                snapshot.tagColors
+                    ?: loadedState.tagColors.entries.map { app.ledgera.model.TagColor(it.key, it.value) }
+                ).associate { it.name.lowercase() to it.color }
+            val tagPalette = snapshot.tagPalette ?: loadedState.tagPalette
             val categories = when (engineFilter.recordType) {
                 "income" -> suggestions.incomeCategories
                 "expense" -> suggestions.expenseCategories

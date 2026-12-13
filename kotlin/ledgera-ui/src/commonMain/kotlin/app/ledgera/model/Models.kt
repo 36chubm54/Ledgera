@@ -877,6 +877,39 @@ data class DashboardGoal(
     val currentAmount: String,
     val currentAmountMinor: Long,
 )
+/**
+ * What the Operations screen reads from the engine, in one call. A null part could not
+ * be read; the screen then keeps what it showed before.
+ */
+data class OperationsSnapshot(
+    val baseCurrency: String,
+    val records: List<OperationRecord>,
+    val wallets: List<WalletOption>,
+    /** Sparkline series; empty unless [wallets] carry balances at the current rate. */
+    val walletSeries: List<WalletBalanceSeries> = emptyList(),
+    val suggestions: OperationSuggestions? = null,
+    val tagColors: List<TagColor>? = null,
+    val tagPalette: List<String>? = null,
+)
+
+/** What the Settings screen reads, in one call. Credential statuses come from secure storage. */
+data class SettingsSnapshot(
+    val baseCurrency: String,
+    val wallets: List<WalletSettingsItem>,
+    val walletColorPalette: List<String> = emptyList(),
+    val walletIconCatalog: List<String> = emptyList(),
+    val supportedCurrencies: List<String> = emptyList(),
+    val currencyRates: List<CurrencyRate> = emptyList(),
+    val currencyRefreshStatus: CurrencyRefreshStatus? = null,
+    val currencyProviderStatuses: List<CurrencyProviderStatus> = emptyList(),
+    val currencyProviderDefinitions: List<CurrencyProviderDefinition> = emptyList(),
+    val currencyProviderSettings: List<CurrencyProviderSetting> = emptyList(),
+    /** By provider id; always holds "exchange_rate". */
+    val credentialStatuses: Map<String, String> = mapOf(EXCHANGE_RATE_PROVIDER_ID to "Missing"),
+)
+
+const val EXCHANGE_RATE_PROVIDER_ID = "exchange_rate"
+
 data class DashboardSnapshot(
     val baseCurrency: String,
     val netWorth: String,

@@ -67,6 +67,9 @@ import app.ledgera.model.DistributionValidationError
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardGoal
 import app.ledgera.model.DashboardSnapshot
+import app.ledgera.model.OperationsSnapshot
+import app.ledgera.model.SettingsSnapshot
+import app.ledgera.model.EXCHANGE_RATE_PROVIDER_ID
 import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncJoinResult
@@ -148,6 +151,32 @@ interface OperationsEngine {
     suspend fun walletBalances(): List<WalletOption>
     suspend fun walletCurrentBalances(): List<WalletOption> = emptyList()
     suspend fun walletBalanceSeries(days: Int): List<WalletBalanceSeries> = emptyList()
+
+    /**
+     * Everything the Operations screen shows. The Rust adapter reads it in one engine
+     * call; this default composes the single calls, for adapters that only have those.
+     * Wallets carry current-rate balances when the engine has them, and only then
+     * come with sparkline series. Suggestions, tag colors and the palette are null when
+     * they cannot be read; any other failure fails the snapshot.
+     */
+    suspend fun operationsSnapshot(filter: OperationFilter, sparklineDays: Int): OperationsSnapshot {
+        val currentWallets = walletCurrentBalances()
+        val wallets = currentWallets.ifEmpty { walletBalances().ifEmpty { listWallets() } }
+        val walletSeries = if (currentWallets.isEmpty()) {
+            emptyList()
+        } else {
+            runCatching { walletBalanceSeries(sparklineDays) }.getOrDefault(emptyList())
+        }
+        return OperationsSnapshot(
+            baseCurrency = baseCurrency(),
+            records = listRecords(filter),
+            wallets = wallets,
+            walletSeries = walletSeries,
+            suggestions = runCatching { operationSuggestions() }.getOrNull(),
+            tagColors = runCatching { listTagColors() }.getOrNull(),
+            tagPalette = runCatching { tagColorPalette() }.getOrNull(),
+        )
+    }
 }
 
 interface SettingsEngine {
@@ -182,6 +211,53 @@ interface SettingsEngine {
     suspend fun previewFullBackup(path: String): FullBackupResult = error("Full backup preview is unavailable")
     suspend fun importFullBackup(path: String): FullBackupResult = error("Full backup restore is unavailable")
     suspend fun exportFullBackup(path: String): FullBackupResult = error("Full backup export is unavailable")
+
+    /**
+     * Everything the Settings screen reads. The Rust adapter reads the engine part in one
+     * call; this default composes the single calls. Base currency, wallets, currencies and
+     * rates must load; the other parts fall back to empty when they cannot be read.
+     */
+    suspend fun settingsSnapshot(): SettingsSnapshot {
+        val baseCurrency = baseCurrency()
+        val wallets = listWalletsForSettings()
+        val walletColorPalette = runCatching { walletColorPalette() }.getOrDefault(emptyList())
+        val walletIconCatalog = runCatching { walletIconCatalog() }.getOrDefault(emptyList())
+        val currencies = supportedCurrencies()
+        val rates = currencyRates()
+        val refreshStatus = runCatching { currencyRefreshStatus() }.getOrNull()
+        val providerStatuses = runCatching { currencyProviderStatuses() }.getOrDefault(emptyList())
+        val providerDefinitions = runCatching { currencyProviderDefinitions() }.getOrDefault(emptyList())
+        val providerSettings = runCatching { currencyProviderSettings() }.getOrDefault(emptyList())
+        return SettingsSnapshot(
+            baseCurrency = baseCurrency,
+            wallets = wallets,
+            walletColorPalette = walletColorPalette,
+            walletIconCatalog = walletIconCatalog,
+            supportedCurrencies = currencies,
+            currencyRates = rates,
+            currencyRefreshStatus = refreshStatus,
+            currencyProviderStatuses = providerStatuses,
+            currencyProviderDefinitions = providerDefinitions,
+            currencyProviderSettings = providerSettings,
+            credentialStatuses = credentialStatuses(providerDefinitions),
+        )
+    }
+}
+
+/** Credential status of every provider that needs one, plus the built-in exchange_rate. */
+internal suspend fun SettingsEngine.credentialStatuses(
+    definitions: List<CurrencyProviderDefinition>,
+): Map<String, String> {
+    val exchangeRate = runCatching {
+        currencyProviderCredentialStatus(EXCHANGE_RATE_PROVIDER_ID)
+    }.getOrDefault("Missing")
+    return definitions
+        .filter { it.authMode != "none" }
+        .associate { definition ->
+            definition.providerId to runCatching {
+                currencyProviderCredentialStatus(definition.providerId)
+            }.getOrDefault("Missing")
+        } + (EXCHANGE_RATE_PROVIDER_ID to exchangeRate)
 }
 
 interface BudgetEngine {

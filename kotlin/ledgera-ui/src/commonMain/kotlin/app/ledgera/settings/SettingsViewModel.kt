@@ -2,6 +2,7 @@ package app.ledgera.settings
 
 import app.ledgera.bridge.SettingsEngine
 import app.ledgera.model.AuditFinding
+import app.ledgera.model.EXCHANGE_RATE_PROVIDER_ID
 import app.ledgera.model.AuditSummary
 import app.ledgera.model.CreateWalletRequest
 import app.ledgera.model.UpdateWalletProfileRequest
@@ -81,46 +82,25 @@ class SettingsViewModel(
     fun refresh(preserveNotice: String? = null, preserveError: String? = null) {
         mutableState.value = mutableState.value.copy(loading = true, error = preserveError, notice = preserveNotice)
         refreshLoads.launch(onFailure = ::showError) { isCurrent ->
-            val baseCurrency = engine.baseCurrency()
-            val wallets = engine.listWalletsForSettings()
-            val walletColorPalette = runCatching { engine.walletColorPalette() }.getOrDefault(emptyList())
-            val walletIconCatalog = runCatching { engine.walletIconCatalog() }.getOrDefault(emptyList())
-            val currencies = engine.supportedCurrencies()
-            val rates = engine.currencyRates()
-            val refreshStatus = runCatching { engine.currencyRefreshStatus() }.getOrNull()
-            val providerStatuses = runCatching { engine.currencyProviderStatuses() }.getOrDefault(emptyList())
-            val providerDefinitions = runCatching { engine.currencyProviderDefinitions() }.getOrDefault(emptyList())
-            val providerSettings = runCatching { engine.currencyProviderSettings() }.getOrDefault(emptyList())
-            val exchangeRateCredentialStatus = runCatching {
-                engine.currencyProviderCredentialStatus("exchange_rate")
-            }.getOrDefault("Missing")
-            val credentialStatuses = providerDefinitions
-                .filter { it.authMode != "none" }
-                .associate { definition ->
-                    definition.providerId to runCatching {
-                        engine.currencyProviderCredentialStatus(definition.providerId)
-                    }.getOrDefault("Missing")
-                }
-                .toMutableMap()
-                .apply { put("exchange_rate", exchangeRateCredentialStatus) }
+            val snapshot = engine.settingsSnapshot()
             if (!isCurrent()) return@launch
             mutableState.value = mutableState.value.copy(
                 loading = false,
                 currencyProviderUpdating = false,
-                wallets = wallets,
-                walletColorPalette = walletColorPalette,
-                walletIconCatalog = walletIconCatalog.ifEmpty {
+                wallets = snapshot.wallets,
+                walletColorPalette = snapshot.walletColorPalette,
+                walletIconCatalog = snapshot.walletIconCatalog.ifEmpty {
                     listOf("wallet", "cash", "card", "bank", "savings", "investment")
                 },
-                baseCurrency = baseCurrency,
-                supportedCurrencies = currencies.ifEmpty { listOf(baseCurrency) },
-                currencyRates = rates,
-                currencyRefreshStatus = refreshStatus,
-                currencyProviderStatuses = providerStatuses,
-                currencyProviderDefinitions = providerDefinitions,
-                currencyProviderSettings = providerSettings,
-                currencyProviderCredentialStatuses = credentialStatuses,
-                exchangeRateCredentialStatus = exchangeRateCredentialStatus,
+                baseCurrency = snapshot.baseCurrency,
+                supportedCurrencies = snapshot.supportedCurrencies.ifEmpty { listOf(snapshot.baseCurrency) },
+                currencyRates = snapshot.currencyRates,
+                currencyRefreshStatus = snapshot.currencyRefreshStatus,
+                currencyProviderStatuses = snapshot.currencyProviderStatuses,
+                currencyProviderDefinitions = snapshot.currencyProviderDefinitions,
+                currencyProviderSettings = snapshot.currencyProviderSettings,
+                currencyProviderCredentialStatuses = snapshot.credentialStatuses,
+                exchangeRateCredentialStatus = snapshot.credentialStatuses[EXCHANGE_RATE_PROVIDER_ID] ?: "Missing",
             )
         }
     }
