@@ -1744,7 +1744,7 @@ private class FakeEngineAdapter(
             id = 1,
             walletId = request.walletId,
             amountOriginal = request.amountOriginal,
-            amountBase = request.amountBase,
+            amountBase = request.amountOriginal,
             category = request.category,
             note = request.note,
             period = request.period,
