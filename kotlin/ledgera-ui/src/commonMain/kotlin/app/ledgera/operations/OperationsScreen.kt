@@ -23,6 +23,7 @@ import app.ledgera.ui.dialogWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -96,6 +97,11 @@ interface OperationsFileActions {
     fun openImportPath(): String?
     fun saveExportPath(): String?
 }
+
+/** Below this width the journal moves under the wallets instead of beside them. */
+private val OperationsNarrowWidth = 760.dp
+private val OperationsNarrowWalletsMaxHeight = 480.dp
+private val OperationsNarrowJournalHeight = 640.dp
 
 object NoOperationsFileActions : OperationsFileActions {
     override fun openImportPath(): String? = null
@@ -173,105 +179,124 @@ fun OperationsScreen(
         }
     }
     val bulkSelectedCount = state.selectedBulkRecordIds.size + state.selectedBulkTransferIds.size
-    PageScaffold(modifier = modifier, loading = state.loading, toolbar = {
-        if (state.selectiveDeleteMode) {
-            LText("$bulkSelectedCount selected", style = MaterialTheme.typography.titleSmall)
-            DestructiveButton(
-                onClick = { confirmSelectiveDelete = true },
-                label = "Delete selected",
-                enabled = bulkSelectedCount > 0,
-            )
-            TextButton(onClick = viewModel::cancelSelectiveDelete) { LText("Cancel") }
-        } else {
-            Button(
-                onClick = {
-                    viewModel.clearFeedback()
-                    showCreateDialog = true
-                },
-                enabled = state.wallets.isNotEmpty(),
-            ) { LText("Add operation") }
-            OutlinedButton(
-                onClick = {
-                    viewModel.clearFeedback()
-                    showTransferDialog = true
-                },
-                enabled = state.wallets.size >= 2,
-            ) { LText("Add transfer") }
-            MoreActionsButton(
-                listOfNotNull(
-                    "Import" to { viewModel.previewImportRecords(fileActions.openImportPath()) },
-                    "Export" to { confirmExport = true },
-                    ("Selective delete" to viewModel::startSelectiveDelete).takeIf { state.hasBulkDeleteCandidates },
-                    ("Delete all" to { confirmDeleteAll = true }).takeIf { state.hasBulkDeleteCandidates || state.filterActive },
-                ),
-            )
-        }
-    }) {
-        SectionCard(null) {
-            OperationFilters(
-                filter = state.filter,
-                wallets = state.wallets,
-                categories = state.categories,
-                onFilterChanged = { filter -> viewModel.changeFilter(filter) },
-            )
-        }
+    val pageScrollState = rememberScrollState()
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        // Too narrow for wallets and journal side by side: stack the journal under the wallets
+        // and let the whole page scroll (the same layout a phone screen will need).
+        val narrow = maxWidth < OperationsNarrowWidth
+        PageScaffold(loading = state.loading, scrollState = if (narrow) pageScrollState else null, toolbar = {
+            if (state.selectiveDeleteMode) {
+                LText("$bulkSelectedCount selected", style = MaterialTheme.typography.titleSmall)
+                DestructiveButton(
+                    onClick = { confirmSelectiveDelete = true },
+                    label = "Delete selected",
+                    enabled = bulkSelectedCount > 0,
+                )
+                TextButton(onClick = viewModel::cancelSelectiveDelete) { LText("Cancel") }
+            } else {
+                Button(
+                    onClick = {
+                        viewModel.clearFeedback()
+                        showCreateDialog = true
+                    },
+                    enabled = state.wallets.isNotEmpty(),
+                ) { LText("Add operation") }
+                OutlinedButton(
+                    onClick = {
+                        viewModel.clearFeedback()
+                        showTransferDialog = true
+                    },
+                    enabled = state.wallets.size >= 2,
+                ) { LText("Add transfer") }
+                MoreActionsButton(
+                    listOfNotNull(
+                        "Import" to { viewModel.previewImportRecords(fileActions.openImportPath()) },
+                        "Export" to { confirmExport = true },
+                        ("Selective delete" to viewModel::startSelectiveDelete).takeIf { state.hasBulkDeleteCandidates },
+                        ("Delete all" to { confirmDeleteAll = true }).takeIf { state.hasBulkDeleteCandidates || state.filterActive },
+                    ),
+                )
+            }
+        }) {
+            SectionCard(null) {
+                OperationFilters(
+                    filter = state.filter,
+                    wallets = state.wallets,
+                    categories = state.categories,
+                    onFilterChanged = { filter -> viewModel.changeFilter(filter) },
+                )
+            }
 
-        Row(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
-        ) {
-            WalletBalancesCard(
-                wallets = state.wallets,
-                walletSeries = state.walletSeries,
-                modifier = Modifier.widthIn(min = 300.dp, max = 380.dp).fillMaxHeight(),
-            )
-
-            Column(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (state.records.isEmpty()) {
-                    if (state.loading) {
-                        CircularProgressIndicator()
+            val journal: @Composable (Modifier) -> Unit = { journalModifier ->
+                Column(
+                    modifier = journalModifier,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (state.records.isEmpty()) {
+                        if (state.loading) {
+                            CircularProgressIndicator()
+                        } else {
+                            EmptyState("No operations for the selected filter.")
+                        }
                     } else {
-                        EmptyState("No operations for the selected filter.")
-                    }
-                } else {
-                    val journalItems = operationJournalItems(
-                        records = state.records,
-                        wallets = state.wallets,
-                        selectedRecordId = state.selectedRecordId,
-                        selectedBulkRecordIds = state.selectedBulkRecordIds,
-                        selectedBulkTransferIds = state.selectedBulkTransferIds,
-                        tagColors = state.tagColors,
-                    )
-                    Box(Modifier.fillMaxSize()) {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            state = journalListState,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(journalItems, key = { it.key }) { item ->
-                                OperationRow(
-                                    item = item,
-                                    selectiveDeleteMode = state.selectiveDeleteMode,
-                                    onClick = {
-                                        if (state.selectiveDeleteMode) {
-                                            if (item.transferId != null) {
-                                                viewModel.toggleBulkTransfer(item.transferId)
+                        val journalItems = operationJournalItems(
+                            records = state.records,
+                            wallets = state.wallets,
+                            selectedRecordId = state.selectedRecordId,
+                            selectedBulkRecordIds = state.selectedBulkRecordIds,
+                            selectedBulkTransferIds = state.selectedBulkTransferIds,
+                            tagColors = state.tagColors,
+                        )
+                        Box(Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                state = journalListState,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(journalItems, key = { it.key }) { item ->
+                                    OperationRow(
+                                        item = item,
+                                        selectiveDeleteMode = state.selectiveDeleteMode,
+                                        onClick = {
+                                            if (state.selectiveDeleteMode) {
+                                                if (item.transferId != null) {
+                                                    viewModel.toggleBulkTransfer(item.transferId)
+                                                } else {
+                                                    item.selectableRecordId?.let(viewModel::toggleBulkRecord)
+                                                }
+                                            } else if (item.transferId != null) {
+                                                viewModel.selectTransfer(item.transferId)
                                             } else {
-                                                item.selectableRecordId?.let(viewModel::toggleBulkRecord)
+                                                item.selectableRecordId?.let(viewModel::select)
                                             }
-                                        } else if (item.transferId != null) {
-                                            viewModel.selectTransfer(item.transferId)
-                                        } else {
-                                            item.selectableRecordId?.let(viewModel::select)
-                                        }
-                                    },
-                                )
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
+                }
+            }
+
+            if (narrow) {
+                WalletBalancesCard(
+                    wallets = state.wallets,
+                    walletSeries = state.walletSeries,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = OperationsNarrowWalletsMaxHeight),
+                )
+                // The page scrolls here, so the journal's LazyColumn needs a bounded height of its own.
+                journal(Modifier.fillMaxWidth().height(OperationsNarrowJournalHeight))
+            } else {
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
+                ) {
+                    WalletBalancesCard(
+                        wallets = state.wallets,
+                        walletSeries = state.walletSeries,
+                        modifier = Modifier.widthIn(min = 300.dp, max = 380.dp).fillMaxHeight(),
+                    )
+                    journal(Modifier.weight(1f).fillMaxHeight())
                 }
             }
         }
