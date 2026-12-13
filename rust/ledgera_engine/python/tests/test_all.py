@@ -278,7 +278,7 @@ def test_metrics_refresh_snapshot_compact_smoke():
                 amount_base REAL NOT NULL,
                 amount_base_minor INTEGER,
                 category TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '',
                 period TEXT
             );
             CREATE TABLE tags (
@@ -366,7 +366,7 @@ def test_planning_parity_exports_smoke():
                 amount_base REAL NOT NULL,
                 amount_base_minor INTEGER,
                 category TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '',
                 period TEXT
             );
             CREATE TABLE distribution_items (
@@ -521,7 +521,7 @@ def test_planning_parity_exports_smoke():
             "amount_base": 50.0,
             "amount_base_minor": 5000,
             "category": "Loan",
-            "description": "Bob",
+            "note": "Bob",
             "period": None,
         },
     )
@@ -550,7 +550,7 @@ def test_planning_parity_exports_smoke():
             "amount_base": 50.0,
             "amount_base_minor": 5000,
             "category": "Loan payment",
-            "description": "Bob",
+            "note": "Bob",
             "period": None,
         },
     )
