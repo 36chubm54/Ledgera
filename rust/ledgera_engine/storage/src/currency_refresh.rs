@@ -330,17 +330,51 @@ fn validate_public_https_endpoint(endpoint: &str) -> StorageResult<()> {
 fn validate_provider_definition(
     payload: &CurrencyProviderDefinitionPayload,
 ) -> StorageResult<(String, String, String, String)> {
-    let provider_id = payload.provider_id.trim().to_lowercase();
-    if !is_custom_provider_id(&provider_id) {
-        return Err("Custom provider id must match custom:<lowercase-slug>".to_owned());
+    if let Some(problem) = provider_definition_rule_problems(payload).into_iter().next() {
+        return Err(problem);
+    }
+    Ok((
+        payload.provider_id.trim().to_lowercase(),
+        payload.http_method.trim().to_uppercase(),
+        payload.response_format.trim().to_lowercase(),
+        payload.response_base_currency.trim().to_uppercase(),
+    ))
+}
+
+/// Everything wrong with a custom provider definition, for the form that edits it.
+/// Saving rejects the same problems, except that it clamps the timeout, retry and
+/// redirect limits instead of refusing them.
+pub fn currency_provider_definition_problems(
+    payload: &CurrencyProviderDefinitionPayload,
+) -> Vec<String> {
+    let mut problems = provider_definition_rule_problems(payload);
+    if !(1..=120).contains(&payload.timeout_seconds) {
+        problems.push("Provider timeout must be 1 to 120 seconds".to_owned());
+    }
+    if !(0..=3).contains(&payload.retry_count) {
+        problems.push("Provider retry count must be 0 to 3".to_owned());
+    }
+    if !(0..=5).contains(&payload.redirect_limit) {
+        problems.push("Provider redirect limit must be 0 to 5".to_owned());
+    }
+    problems
+}
+
+/// The rules saving enforces, in the order it reports them.
+fn provider_definition_rule_problems(payload: &CurrencyProviderDefinitionPayload) -> Vec<String> {
+    let mut problems = Vec::new();
+    if !is_custom_provider_id(&payload.provider_id.trim().to_lowercase()) {
+        problems.push("Custom provider id must match custom:<lowercase-slug>".to_owned());
     }
     let display_name = payload.display_name.trim();
     if display_name.is_empty() || display_name.len() > 128 {
-        return Err(
+        problems.push(
             "Provider display name is required and must be at most 128 characters".to_owned(),
         );
     }
-    validate_public_https_endpoint(&payload.endpoint)?;
+    if let Err(problem) = validate_public_https_endpoint(&payload.endpoint) {
+        problems.push(problem);
+    }
     let endpoint_lower = payload.endpoint.to_ascii_lowercase();
     let body_lower = payload.request_body.to_ascii_lowercase();
     if endpoint_lower.contains("api_key=")
@@ -349,45 +383,43 @@ fn validate_provider_definition(
         || body_lower.contains("access_token")
         || body_lower.contains("authorization")
     {
-        return Err(
+        problems.push(
             "Provider definition must not contain API keys or authorization values".to_owned(),
         );
     }
     let method = payload.http_method.trim().to_uppercase();
     if method != "GET" && method != "POST" {
-        return Err("Provider HTTP method must be GET or POST".to_owned());
+        problems.push("Provider HTTP method must be GET or POST".to_owned());
     }
     let format = payload.response_format.trim().to_lowercase();
     if format != "json" && format != "xml" {
-        return Err("Provider response format must be json or xml".to_owned());
+        problems.push("Provider response format must be json or xml".to_owned());
     }
     if payload.currency_path.trim().is_empty() || payload.rate_path.trim().is_empty() {
-        return Err("Provider currency and rate paths are required".to_owned());
+        problems.push("Provider currency and rate paths are required".to_owned());
     }
-    let base = payload.response_base_currency.trim().to_uppercase();
-    validate_currency_code(&base)?;
+    if let Err(problem) = validate_currency_code(&payload.response_base_currency.trim().to_uppercase()) {
+        problems.push(problem);
+    }
     let semantics = payload.rate_semantics.trim().to_lowercase();
     if semantics != "quote_per_base" && semantics != "base_per_quote" {
-        return Err("Provider rate semantics must be quote_per_base or base_per_quote".to_owned());
+        problems.push("Provider rate semantics must be quote_per_base or base_per_quote".to_owned());
     }
     let auth_mode = payload.auth_mode.trim().to_lowercase();
     if !["none", "api_key_header", "api_key_query", "bearer"].contains(&auth_mode.as_str()) {
-        return Err(
+        problems.push(
             "Provider auth mode must be none, api_key_header, api_key_query, or bearer".to_owned(),
         );
     }
     if auth_mode != "none" && payload.credential_ref.trim().is_empty() {
-        return Err("Credential reference is required for an authenticated provider".to_owned());
+        problems.push("Credential reference is required for an authenticated provider".to_owned());
     }
-    if payload.aliases_json.trim().is_empty() {
-        return Err("Provider aliases must be a JSON object".to_owned());
+    let aliases_are_object = serde_json::from_str::<Value>(payload.aliases_json.trim())
+        .is_ok_and(|aliases| aliases.is_object());
+    if !aliases_are_object {
+        problems.push("Provider aliases must be a JSON object".to_owned());
     }
-    let aliases: Value = serde_json::from_str(&payload.aliases_json)
-        .map_err(|_| "Provider aliases must be a JSON object".to_owned())?;
-    if !aliases.is_object() {
-        return Err("Provider aliases must be a JSON object".to_owned());
-    }
-    Ok((provider_id, method, format, base))
+    problems
 }
 
 pub fn currency_provider_definition_rows(
@@ -2412,6 +2444,54 @@ mod tests {
             )
             .unwrap(),
             "2026-10-18"
+        );
+    }
+
+    #[test]
+    fn provider_definition_problems_lists_every_problem_saving_would_reject() {
+        let valid = CurrencyProviderDefinitionPayload {
+            provider_id: "custom:fixture".to_owned(),
+            display_name: "Fixture".to_owned(),
+            endpoint: "https://example.com/rates".to_owned(),
+            http_method: "GET".to_owned(),
+            response_format: "json".to_owned(),
+            currency_path: "$.rates".to_owned(),
+            rate_path: "$.rates".to_owned(),
+            effective_date_path: String::new(),
+            aliases_json: "{}".to_owned(),
+            response_base_currency: "USD".to_owned(),
+            rate_semantics: "quote_per_base".to_owned(),
+            auth_mode: "none".to_owned(),
+            credential_ref: String::new(),
+            request_body: String::new(),
+            timeout_seconds: 10,
+            retry_count: 0,
+            redirect_limit: 3,
+        };
+        assert!(currency_provider_definition_problems(&valid).is_empty());
+        assert!(validate_provider_definition(&valid).is_ok());
+
+        let broken = CurrencyProviderDefinitionPayload {
+            display_name: " ".to_owned(),
+            endpoint: "https://192.168.1.10/rates".to_owned(),
+            auth_mode: "bearer".to_owned(),
+            timeout_seconds: 0,
+            ..valid
+        };
+        let problems = currency_provider_definition_problems(&broken);
+        assert_eq!(
+            problems,
+            vec![
+                "Provider display name is required and must be at most 128 characters",
+                "Provider endpoint cannot target a private or loopback address",
+                "Credential reference is required for an authenticated provider",
+                "Provider timeout must be 1 to 120 seconds",
+            ]
+        );
+        // Saving reports the first rule problem and clamps the limits.
+        assert_eq!(
+            validate_provider_definition(&broken).unwrap_err(),
+            problems[0]
         );
     }
 

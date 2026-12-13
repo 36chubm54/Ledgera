@@ -158,7 +158,8 @@ pub fn set_base_currency(db_path: &str, currency: &str) -> StorageResult<String>
     Ok(normalized)
 }
 
-pub(crate) fn base_currency_code_in_tx(tx: &rusqlite::Transaction<'_>) -> StorageResult<String> {
+/// Takes a plain connection so quotes can read it outside a write unit; a transaction derefs to one.
+pub(crate) fn base_currency_code_in_tx(tx: &rusqlite::Connection) -> StorageResult<String> {
     let has_schema_meta = tx
         .query_row(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_meta'",
@@ -227,7 +228,7 @@ pub(crate) fn wallet_currency_in_tx(tx: &rusqlite::Transaction<'_>, wallet_id: i
 }
 
 pub(crate) fn resolve_currency_rate_in_tx(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     base_currency: &str,
     currency: &str,
     date: &str,

@@ -43,7 +43,8 @@ pub use currency_refresh::{
     CurrencyRefreshResultRow, CurrencyRefreshRunPayload, CurrencyRefreshStatusRow, ProviderRate,
     SUPPORTED_CURRENCY_PROVIDER_NAMES, activate_currency_provider_definition,
     currency_provider_definition_rows, currency_provider_setting_rows, currency_rate_snapshot_rows,
-    delete_currency_provider_definition, ensure_currency_refresh_schema,
+    currency_provider_definition_problems, delete_currency_provider_definition,
+    ensure_currency_refresh_schema,
     latest_currency_refresh_status, normalize_rate_text, parse_cbr_xml, parse_exchange_rate_json,
     parse_nbk_xml, provider_order, record_currency_refresh, refresh_currency_rates,
     static_provider_rates, test_currency_provider_definition, upsert_currency_provider_definition,
@@ -162,12 +163,26 @@ pub struct MandatoryTemplateCreatePayload {
     pub wallet_id: i64,
     pub amount_original: String,
     pub currency: String,
-    pub rate_at_operation: String,
-    pub amount_base: String,
     pub category: String,
     pub note: String,
     pub period: String,
     pub date: String,
+}
+
+/// What a new mandatory template costs in the base currency. Storage resolves the
+/// rate on the template's date (today when it has none), as it does for records.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MandatoryTemplateQuotePayload {
+    pub amount_original: String,
+    pub currency: String,
+    pub date: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MandatoryTemplateQuoteRow {
+    pub rate_at_operation: String,
+    pub amount_base: String,
+    pub amount_base_minor: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]

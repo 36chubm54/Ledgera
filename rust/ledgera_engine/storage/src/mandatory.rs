@@ -109,14 +109,22 @@ pub fn mandatory_template_create(
         validate_mandatory_template_create_payload_in_tx(tx, payload)?;
         let currency = payload.currency.trim().to_uppercase();
         let amount_original_minor = to_minor_units(&payload.amount_original)?;
-        let amount_base_minor = to_minor_units(&payload.amount_base)?;
         let amount_original = quantize_money_text(&payload.amount_original)?
             .parse::<f64>()
             .map_err(|_| "invalid mandatory amount_original".to_owned())?;
-        let amount_base = quantize_money_text(&payload.amount_base)?
-            .parse::<f64>()
-            .map_err(|_| "invalid mandatory amount_base".to_owned())?;
-        let rate_text = quantize_rate_text(&payload.rate_at_operation)?;
+        // The base amount is the engine's to compute, like a record's: the UI only
+        // shows the quote and never sends its own rate or base amount.
+        let quote = mandatory_template_quote_in_conn(
+            tx,
+            &MandatoryTemplateQuotePayload {
+                amount_original: payload.amount_original.clone(),
+                currency: currency.clone(),
+                date: payload.date.clone(),
+            },
+        )?;
+        let amount_base_minor = quote.amount_base_minor;
+        let amount_base = minor_to_money_value(amount_base_minor);
+        let rate_text = quote.rate_at_operation;
         let rate_value = rate_text
             .parse::<f64>()
             .map_err(|_| "invalid mandatory rate_at_operation".to_owned())?;
@@ -387,19 +395,60 @@ pub(crate) fn validate_mandatory_template_create_payload_in_tx(
     }
     let currency = payload.currency.trim().to_uppercase();
     validate_currency_code(&currency)?;
-    let amount_original_minor = to_minor_units(&payload.amount_original)?;
-    let amount_base_minor = to_minor_units(&payload.amount_base)?;
-    if amount_original_minor <= 0 || amount_base_minor <= 0 {
+    if to_minor_units(&payload.amount_original)? <= 0 {
         return Err("Mandatory amount must be positive".to_owned());
     }
-    let rate_text = quantize_rate_text(&payload.rate_at_operation)?;
+    Ok(())
+}
+
+/// The rate and base amount a new template would get, without writing anything.
+pub fn mandatory_template_quote(
+    db_path: &str,
+    payload: &MandatoryTemplateQuotePayload,
+) -> StorageResult<MandatoryTemplateQuoteRow> {
+    let conn = open_sqlite_connection(db_path)?;
+    mandatory_template_quote_in_conn(&conn, payload)
+}
+
+/// Rate on the template's date (today when it has none) and the base amount at that
+/// rate, rounded to minor units the same way record creation rounds it.
+pub(crate) fn mandatory_template_quote_in_conn(
+    conn: &Connection,
+    payload: &MandatoryTemplateQuotePayload,
+) -> StorageResult<MandatoryTemplateQuoteRow> {
+    let currency = payload.currency.trim().to_uppercase();
+    validate_currency_code(&currency)?;
+    if to_minor_units(&payload.amount_original)? <= 0 {
+        return Err("Mandatory amount must be positive".to_owned());
+    }
+    let amount_original = quantize_money_text(&payload.amount_original)?
+        .parse::<f64>()
+        .map_err(|_| "invalid mandatory amount_original".to_owned())?;
+    let date = payload.date.trim();
+    let date = if date.is_empty() {
+        let (year, month, day) = current_local_date();
+        format!("{year:04}-{month:02}-{day:02}")
+    } else {
+        validate_ymd_syntax(date)?;
+        date.to_owned()
+    };
+    let base_currency = base_currency_code_in_tx(conn)?;
+    let rate_text = resolve_currency_rate_in_tx(conn, &base_currency, &currency, &date)?;
     let rate = rate_text
         .parse::<f64>()
         .map_err(|_| "invalid mandatory rate_at_operation".to_owned())?;
     if rate <= 0.0 {
         return Err("Mandatory rate_at_operation must be positive".to_owned());
     }
-    Ok(())
+    let amount_base_minor = ((amount_original * rate) * 100.0).round() as i64;
+    if amount_base_minor <= 0 {
+        return Err("Mandatory amount must be positive".to_owned());
+    }
+    Ok(MandatoryTemplateQuoteRow {
+        rate_at_operation: rate_text,
+        amount_base: format!("{}.{:02}", amount_base_minor / 100, amount_base_minor % 100),
+        amount_base_minor,
+    })
 }
 
 pub(crate) fn validate_mandatory_template_update_payload_in_tx(
@@ -711,8 +760,6 @@ mod tests {
                 wallet_id: 1,
                 amount_original: "25.255".to_owned(),
                 currency: "kzt".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "25.255".to_owned(),
                 category: "Utilities".to_owned(),
                 note: "Internet".to_owned(),
                 period: "monthly".to_owned(),
@@ -765,8 +812,6 @@ mod tests {
                 wallet_id: 1,
                 amount_original: "10".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "10".to_owned(),
                 category: "Mandatory".to_owned(),
                 note: "Recreated".to_owned(),
                 period: "daily".to_owned(),
@@ -787,8 +832,6 @@ mod tests {
             wallet_id: 1,
             amount_original: "25".to_owned(),
             currency: "KZT".to_owned(),
-            rate_at_operation: "1".to_owned(),
-            amount_base: "25".to_owned(),
             category: "Mandatory".to_owned(),
             note: "Template".to_owned(),
             period: "monthly".to_owned(),
@@ -816,15 +859,46 @@ mod tests {
             .unwrap_err()
             .contains("positive")
         );
-        let foreign_template = mandatory_template_create(
+        let usd = MandatoryTemplateCreatePayload {
+            currency: "USD".to_owned(),
+            date: "2026-02-01".to_owned(),
+            ..request.clone()
+        };
+        assert!(
+            mandatory_template_create(&db_path, &usd)
+                .unwrap_err()
+                .contains("No currency rate for USD on 2026-02-01")
+        );
+        let base = base_currency_code(&db_path).unwrap();
+        for (rate, effective_date) in [("500", "2026-01-15"), ("510.5", "2026-03-01")] {
+            upsert_currency_rate(
+                &db_path,
+                &CurrencyRatePayload {
+                    base_currency: base.clone(),
+                    currency: "USD".to_owned(),
+                    rate: rate.to_owned(),
+                    effective_date: effective_date.to_owned(),
+                    source: "manual".to_owned(),
+                },
+            )
+            .unwrap();
+        }
+        // The rate in force on the template's date, not the latest one.
+        let quote = mandatory_template_quote(
             &db_path,
-            &MandatoryTemplateCreatePayload {
-                currency: "USD".to_owned(),
-                ..request.clone()
+            &MandatoryTemplateQuotePayload {
+                amount_original: "25.255".to_owned(),
+                currency: "usd".to_owned(),
+                date: "2026-02-01".to_owned(),
             },
         )
         .unwrap();
+        assert_eq!(quote.rate_at_operation, "500");
+        assert_eq!(quote.amount_base, "12630.00");
+        assert_eq!(quote.amount_base_minor, 1_263_000);
+        let foreign_template = mandatory_template_create(&db_path, &usd).unwrap();
         assert_eq!(foreign_template.currency, "USD");
+        assert_eq!(foreign_template.amount_base, 12500.0);
         assert!(
             mandatory_template_create(
                 &db_path,
@@ -859,8 +933,6 @@ mod tests {
                 wallet_id: 1,
                 amount_original: "2000".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "2000".to_owned(),
                 category: "Rent".to_owned(),
                 note: "Too much".to_owned(),
                 period: "monthly".to_owned(),
@@ -904,8 +976,6 @@ mod tests {
                 wallet_id: 2,
                 amount_original: "5".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "5".to_owned(),
                 category: "Daily".to_owned(),
                 note: "Coffee".to_owned(),
                 period: "daily".to_owned(),
@@ -919,8 +989,6 @@ mod tests {
                 wallet_id: 2,
                 amount_original: "7".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "7".to_owned(),
                 category: "Monthly".to_owned(),
                 note: "Month end".to_owned(),
                 period: "monthly".to_owned(),
@@ -951,8 +1019,6 @@ mod tests {
                 wallet_id: 2,
                 amount_original: "9".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "9".to_owned(),
                 category: "Future".to_owned(),
                 note: "Not yet".to_owned(),
                 period: "daily".to_owned(),
@@ -979,8 +1045,6 @@ mod tests {
                 wallet_id: 2,
                 amount_original: "9".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "9".to_owned(),
                 category: "Future".to_owned(),
                 note: "Not yet".to_owned(),
                 period: "daily".to_owned(),
@@ -1009,8 +1073,6 @@ mod tests {
                 wallet_id: 2,
                 amount_original: "11".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "11".to_owned(),
                 category: "Monthly".to_owned(),
                 note: "Due on 13th".to_owned(),
                 period: "monthly".to_owned(),
@@ -1048,8 +1110,6 @@ mod tests {
                 wallet_id: 2,
                 amount_original: "4".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "4".to_owned(),
                 category: "Daily anchor".to_owned(),
                 note: "Every day after anchor".to_owned(),
                 period: "daily".to_owned(),
@@ -1101,8 +1161,6 @@ mod tests {
                 wallet_id: 2,
                 amount_original: "6".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "6".to_owned(),
                 category: "Weekly anchor".to_owned(),
                 note: "Every Monday".to_owned(),
                 period: "weekly".to_owned(),
@@ -1155,8 +1213,6 @@ mod tests {
                 wallet_id: 1,
                 amount_original: "5000".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "5000".to_owned(),
                 category: "Large autopay".to_owned(),
                 note: "Legacy batch behavior".to_owned(),
                 period: "daily".to_owned(),

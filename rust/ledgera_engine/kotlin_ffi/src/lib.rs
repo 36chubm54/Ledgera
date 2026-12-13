@@ -11,24 +11,25 @@ use ledgera_engine_storage::{
     DistributionMonthlyPayload, DistributionSubitemPayload, FrozenDistributionPayload, GoalPayload,
     MandatoryAddToRecordsPayload, MandatoryAutoPayResult, MandatoryExpenseRow,
     MandatoryExportResult, MandatoryImportResult, MandatoryTemplateCreatePayload,
-    MandatoryTemplateUpdatePayload, OperationDeleteResult, OperationExportResult,
-    OperationImportResult, RecordFilterPayload, RecordRow, ReportCategoryRow, ReportDebtRow,
-    ReportExportResult, ReportFilters, ReportMonthlyRow, ReportOperationRow, ReportResult,
-    ReportTagRow, ReportTransferRow, SUPPORTED_CURRENCY_PROVIDER_NAMES,
-    StandaloneRecordCreatePayload, StandaloneRecordUpdatePayload,
-    TagColorAssignment as StorageTagColorAssignment, TransferCreatePayload, TransferRow,
-    TransferUpdatePayload, WalletBalanceRow, WalletBalanceSeriesRow, WalletCreatePayload,
-    WalletProfileUpdatePayload, WalletRow, analytics_generate, analytics_list_categories,
-    analytics_list_months, analytics_list_tags, analytics_list_years, asset_add_snapshot,
-    asset_add_snapshots_bulk, asset_create, asset_rows, asset_set_active, asset_update,
-    audit_run_for_date, base_currency_code, budget_create, budget_delete, budget_results,
-    budget_rows, budget_update_limit, create_currency_transfer,
+    MandatoryTemplateQuotePayload, MandatoryTemplateUpdatePayload, OperationDeleteResult,
+    OperationExportResult, OperationImportResult, RecordFilterPayload, RecordRow,
+    ReportCategoryRow, ReportDebtRow, ReportExportResult, ReportFilters, ReportMonthlyRow,
+    ReportOperationRow, ReportResult, ReportTagRow, ReportTransferRow,
+    SUPPORTED_CURRENCY_PROVIDER_NAMES, StandaloneRecordCreatePayload,
+    StandaloneRecordUpdatePayload, TagColorAssignment as StorageTagColorAssignment,
+    TransferCreatePayload, TransferRow, TransferUpdatePayload, WalletBalanceRow,
+    WalletBalanceSeriesRow, WalletCreatePayload, WalletProfileUpdatePayload, WalletRow,
+    analytics_generate, analytics_list_categories, analytics_list_months, analytics_list_tags,
+    analytics_list_years, asset_add_snapshot, asset_add_snapshots_bulk, asset_create, asset_rows,
+    asset_set_active, asset_update, audit_run_for_date, base_currency_code, budget_create,
+    budget_delete, budget_results, budget_rows, budget_update_limit, create_currency_transfer,
     create_standalone_record_with_tag_colors, create_transfer, create_wallet,
-    create_wallet_with_profile, currency_provider_definition_rows, currency_provider_setting_rows,
-    currency_rate_rows, currency_rate_snapshot_rows, currency_transfer_quote, current_local_date,
-    dashboard_payload, debt_close_validated, debt_create, debt_delete, debt_delete_payment,
-    debt_payment_rows, debt_register_payment_validated, debt_register_write_off_validated,
-    debt_rows, delete_all_operations, delete_currency_provider_definition, delete_currency_rate,
+    create_wallet_with_profile, currency_provider_definition_problems,
+    currency_provider_definition_rows, currency_provider_setting_rows, currency_rate_rows,
+    currency_rate_snapshot_rows, currency_transfer_quote, current_local_date, dashboard_payload,
+    debt_close_validated, debt_create, debt_delete, debt_delete_payment, debt_payment_rows,
+    debt_register_payment_validated, debt_register_write_off_validated, debt_rows,
+    delete_all_operations, delete_currency_provider_definition, delete_currency_rate,
     delete_operations_selection, delete_standalone_record, delete_transfer, delete_wallet,
     distinct_record_categories, distinct_record_notes, distribution_available_months,
     distribution_create_item, distribution_create_subitem, distribution_delete_item,
@@ -46,17 +47,18 @@ use ledgera_engine_storage::{
     initialize_database, latest_currency_refresh_status, mandatory_add_to_records,
     mandatory_apply_auto_payments, mandatory_expense_row, mandatory_expense_rows,
     mandatory_template_create, mandatory_template_delete, mandatory_template_delete_all,
-    mandatory_template_update, normalize_tag_colors, operation_suggestions,
-    preview_full_backup_json, preview_import_mandatory_csv, preview_import_mandatory_xlsx,
-    preview_import_records_csv, preview_import_records_xlsx, refresh_currency_rates,
-    report_export_csv, report_export_pdf, report_export_xlsx, report_generate, set_base_currency,
-    set_system_wallet_details, set_system_wallet_initial_balance, standalone_record_get_row,
-    supported_currencies, tag_color_palette, tag_color_rows, tag_names,
-    test_currency_provider_definition, transfer_get_row, update_standalone_record_with_tag_colors,
-    update_transfer, update_wallet_profile, upsert_currency_provider_definition,
-    upsert_currency_provider_setting, upsert_currency_rate, wallet_balance_row,
-    wallet_balance_rows, wallet_color_palette, wallet_current_balance_rows,
-    wallet_current_balance_series, wallet_icon_catalog, wallet_list_rows,
+    mandatory_template_quote, mandatory_template_update, normalize_tag_colors,
+    operation_suggestions, preview_full_backup_json, preview_import_mandatory_csv,
+    preview_import_mandatory_xlsx, preview_import_records_csv, preview_import_records_xlsx,
+    refresh_currency_rates, report_export_csv, report_export_pdf, report_export_xlsx,
+    report_generate, set_base_currency, set_system_wallet_details,
+    set_system_wallet_initial_balance, standalone_record_get_row, supported_currencies,
+    tag_color_palette, tag_color_rows, tag_names, test_currency_provider_definition,
+    transfer_get_row, update_standalone_record_with_tag_colors, update_transfer,
+    update_wallet_profile, upsert_currency_provider_definition, upsert_currency_provider_setting,
+    upsert_currency_rate, wallet_balance_row, wallet_balance_rows, wallet_color_palette,
+    wallet_current_balance_rows, wallet_current_balance_series, wallet_icon_catalog,
+    wallet_list_rows,
 };
 use std::fmt;
 use std::path::Path;
@@ -200,12 +202,25 @@ pub struct CreateMandatoryTemplateRequest {
     pub wallet_id: i64,
     pub amount_original: String,
     pub currency: String,
-    pub rate_at_operation: String,
-    pub amount_base: String,
     pub category: String,
     pub note: String,
     pub period: String,
     pub date: String,
+}
+
+/// A new template's amount, currency and date (empty = no auto-pay date, rate of today).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MandatoryTemplateQuoteRequest {
+    pub amount_original: String,
+    pub currency: String,
+    pub date: String,
+}
+
+/// The rate and base amount the engine will store for a new template.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MandatoryTemplateQuoteDto {
+    pub rate_at_operation: String,
+    pub amount_base: String,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -1589,29 +1604,19 @@ impl LedgeraEngine {
         let now = current_local_date_text();
         upsert_currency_provider_definition(
             &self.db_path,
-            &CurrencyProviderDefinitionPayload {
-                provider_id: request.provider_id,
-                display_name: request.display_name,
-                endpoint: request.endpoint,
-                http_method: request.http_method,
-                response_format: request.response_format,
-                currency_path: request.currency_path,
-                rate_path: request.rate_path,
-                effective_date_path: request.effective_date_path,
-                aliases_json: request.aliases_json,
-                response_base_currency: request.response_base_currency,
-                rate_semantics: request.rate_semantics,
-                auth_mode: request.auth_mode,
-                credential_ref: request.credential_ref,
-                request_body: request.request_body,
-                timeout_seconds: request.timeout_seconds,
-                retry_count: request.retry_count,
-                redirect_limit: request.redirect_limit,
-            },
+            &provider_definition_payload(request),
             &now,
         )
         .map(currency_provider_definition_to_dto)
         .map_err(storage_error)
+    }
+
+    /// Every problem the form for a custom provider should show; empty means it can be saved.
+    pub fn check_currency_provider_definition(
+        &self,
+        request: CurrencyProviderDefinitionRequest,
+    ) -> Vec<String> {
+        currency_provider_definition_problems(&provider_definition_payload(request))
     }
 
     pub fn delete_currency_provider_definition(
@@ -2524,8 +2529,6 @@ impl LedgeraEngine {
             wallet_id: request.wallet_id,
             amount_original: request.amount_original,
             currency: request.currency,
-            rate_at_operation: request.rate_at_operation,
-            amount_base: request.amount_base,
             category: request.category,
             note: request.note,
             period: request.period,
@@ -2534,6 +2537,25 @@ impl LedgeraEngine {
         mandatory_template_create(&self.db_path, &payload)
             .map(mandatory_template_to_dto)
             .map_err(storage_error)
+    }
+
+    pub fn quote_mandatory_template(
+        &self,
+        request: MandatoryTemplateQuoteRequest,
+    ) -> Result<MandatoryTemplateQuoteDto, LedgeraEngineError> {
+        mandatory_template_quote(
+            &self.db_path,
+            &MandatoryTemplateQuotePayload {
+                amount_original: request.amount_original,
+                currency: request.currency,
+                date: request.date,
+            },
+        )
+        .map(|quote| MandatoryTemplateQuoteDto {
+            rate_at_operation: quote.rate_at_operation,
+            amount_base: quote.amount_base,
+        })
+        .map_err(storage_error)
     }
 
     pub fn update_mandatory_template(
@@ -2699,6 +2721,30 @@ impl LedgeraEngine {
         wallet_current_balance_series(&self.db_path, current_local_date(), days as u32)
             .map(|rows| rows.into_iter().map(wallet_balance_series_to_dto).collect())
             .map_err(storage_error)
+    }
+}
+
+fn provider_definition_payload(
+    request: CurrencyProviderDefinitionRequest,
+) -> CurrencyProviderDefinitionPayload {
+    CurrencyProviderDefinitionPayload {
+        provider_id: request.provider_id,
+        display_name: request.display_name,
+        endpoint: request.endpoint,
+        http_method: request.http_method,
+        response_format: request.response_format,
+        currency_path: request.currency_path,
+        rate_path: request.rate_path,
+        effective_date_path: request.effective_date_path,
+        aliases_json: request.aliases_json,
+        response_base_currency: request.response_base_currency,
+        rate_semantics: request.rate_semantics,
+        auth_mode: request.auth_mode,
+        credential_ref: request.credential_ref,
+        request_body: request.request_body,
+        timeout_seconds: request.timeout_seconds,
+        retry_count: request.retry_count,
+        redirect_limit: request.redirect_limit,
     }
 }
 
@@ -5175,8 +5221,6 @@ mod tests {
                 wallet_id: 1,
                 amount_original: "25.25".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "25.25".to_owned(),
                 category: "Rent".to_owned(),
                 note: "Monthly rent".to_owned(),
                 period: "monthly".to_owned(),
@@ -5288,8 +5332,6 @@ expense,,1,Wrong,10,KZT,1,10,Wrong,monthly\n",
                 wallet_id: 1,
                 amount_original: "5".to_owned(),
                 currency: "KZT".to_owned(),
-                rate_at_operation: "1".to_owned(),
-                amount_base: "5".to_owned(),
                 category: "Daily".to_owned(),
                 note: "Coffee".to_owned(),
                 period: "daily".to_owned(),
