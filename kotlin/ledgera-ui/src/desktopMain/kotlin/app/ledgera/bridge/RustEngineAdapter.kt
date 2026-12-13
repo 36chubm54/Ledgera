@@ -261,10 +261,10 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 groupedCategories = dto.groupedCategories.map { it.toAnalyticsBreakdownRow() },
                 tags = dto.tags.map { it.toAnalyticsBreakdownRow() },
                 infographicCategories = dto.infographicCategories.map { it.toAnalyticsBreakdownRow() },
-                monthly = dto.monthly.map { AnalyticsMonthlyRow(it.month, it.incomeBase, it.expensesBase, it.cashflowBase, it.savingsRate) },
-                daily = dto.daily.map { AnalyticsDailyRow(it.day, it.incomeBase, it.expensesBase) },
-                infographicMonthly = dto.infographicMonthly.map { AnalyticsMonthlyRow(it.month, it.incomeBase, it.expensesBase, it.cashflowBase, it.savingsRate) },
-                infographicDaily = dto.infographicDaily.map { AnalyticsDailyRow(it.day, it.incomeBase, it.expensesBase) },
+                monthly = dto.monthly.map { it.toAnalyticsMonthlyRow() },
+                daily = dto.daily.map { it.toAnalyticsDailyRow() },
+                infographicMonthly = dto.infographicMonthly.map { it.toAnalyticsMonthlyRow() },
+                infographicDaily = dto.infographicDaily.map { it.toAnalyticsDailyRow() },
                 suggestedCategories = dto.suggestedCategories,
                 suggestedTags = dto.suggestedTags,
                 infographicMonths = dto.infographicMonths,
@@ -272,6 +272,12 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             )
         }
     }
+
+    private fun app.ledgera.engine.AnalyticsMonthlyRowDto.toAnalyticsMonthlyRow(): AnalyticsMonthlyRow =
+        AnalyticsMonthlyRow(month, incomeBase, expensesBase, cashflowBase, savingsRate)
+
+    private fun app.ledgera.engine.AnalyticsDailyRowDto.toAnalyticsDailyRow(): AnalyticsDailyRow =
+        AnalyticsDailyRow(day, incomeBase, expensesBase)
 
     private fun app.ledgera.engine.AnalyticsBreakdownRowDto.toAnalyticsBreakdownRow(): AnalyticsBreakdownRow =
         AnalyticsBreakdownRow(
@@ -920,20 +926,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun listDebts(): List<DebtItem> = withContext(Dispatchers.IO) {
-        engine.listDebts().map {
-            DebtItem(
-                id = it.id,
-                contactName = it.contactName,
-                kind = it.kind,
-                totalAmount = it.totalAmount,
-                remainingAmount = it.remainingAmount,
-                currency = it.currency,
-                interestRate = it.interestRate,
-                status = it.status,
-                createdAt = it.createdAt,
-                closedAt = it.closedAt,
-            )
-        }
+        engine.listDebts().map(::toDebtItem)
     }
 
     override suspend fun listDebtPayments(debtId: Long): List<DebtPaymentItem> = withContext(Dispatchers.IO) {
@@ -951,9 +944,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 createdAt = request.createdAt,
                 note = request.note,
             )
-        ).let {
-            toDebtItem(it)
-        }
+        ).let(::toDebtItem)
     }
 
     override suspend fun registerDebtPayment(request: RegisterDebtPaymentRequest): DebtPaymentItem =
