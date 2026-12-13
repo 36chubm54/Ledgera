@@ -7,13 +7,12 @@ import app.ledgera.model.DistributionFrozenRow
 import app.ledgera.model.DistributionItem
 import app.ledgera.model.DistributionMonthlyResult
 import app.ledgera.model.DistributionValidationError
+import app.ledgera.shell.LatestLoad
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.LedgerDate
 import app.ledgera.validation.currentLedgerDate
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -80,8 +79,7 @@ class DistributionViewModel(
 ) {
     private var autoFreezeGraceDays = coerceDistributionAutoFreezeGraceDays(autoFreezeGraceDays)
     private val mutableState = MutableStateFlow(DistributionUiState(loading = true))
-    private var refreshJob: Job? = null
-    private var generation = 0L
+    private val loads = LatestLoad(scope)
     private var automaticFreezeInitialized = false
     val state: StateFlow<DistributionUiState> = mutableState.asStateFlow()
 
@@ -90,8 +88,7 @@ class DistributionViewModel(
     fun updateStartMonth(value: String) = mutableState.update { it.copy(startMonth = value, error = null) }
     fun updateEndMonth(value: String) = mutableState.update { it.copy(endMonth = value, error = null) }
     fun close() {
-        refreshJob?.cancel()
-        refreshJob = null
+        loads.cancel()
     }
     /**
      * Applies a new reserve from Settings. A shorter reserve may fix months
@@ -189,63 +186,58 @@ class DistributionViewModel(
 
     /** Reloads the period; [notice] is the toast to show (a mutation's result), kept through the reload. */
     fun refresh(notice: String? = null) {
-        refreshJob?.cancel()
-        val requestGeneration = ++generation
+        loads.cancel()
         val current = mutableState.value
         if (!validMonth(current.startMonth) || !validMonth(current.endMonth) || current.startMonth > current.endMonth) {
             mutableState.value = current.copy(error = "Period must use YYYY-MM and start must not be after end", loading = false)
             return
         }
         mutableState.value = current.copy(loading = true, error = null, notice = notice)
-        refreshJob = scope.launch {
-            runCatching {
-                if (!automaticFreezeInitialized) {
-                    engine.freezeClosedDistributionMonths(
-                        distributionAutoFreezeCutoffMonth(today(), autoFreezeGraceDays),
-                    )
-                    automaticFreezeInitialized = true
-                }
-                RefreshPayload(
-                    engine.distributionItems(true),
-                    engine.distributionHistory(current.startMonth, current.endMonth),
-                    engine.frozenDistributionRows(current.startMonth, current.endMonth),
-                    engine.validateDistribution(),
+        loads.launch(
+            onFailure = { error ->
+                mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to load Distribution")
+            },
+        ) { isCurrent ->
+            if (!automaticFreezeInitialized) {
+                engine.freezeClosedDistributionMonths(
+                    distributionAutoFreezeCutoffMonth(today(), autoFreezeGraceDays),
                 )
-            }.onSuccess { payload ->
-                if (requestGeneration == generation) {
-                    val latest = mutableState.value
-                    val itemsById = payload.items.associateBy { it.id }
-                    val validExpandedIds = latest.expandedIds.filterTo(mutableSetOf()) { key ->
-                        key.removePrefix("item-").toLongOrNull()?.let(itemsById::containsKey) == true
-                    }
-                    val selectedItem = itemsById[latest.selectedItemId]
-                        ?.takeIf { it.groupKey() !in latest.collapsedGroups }
-                    val selectedSubitem = selectedItem
-                        ?.subitems
-                        ?.firstOrNull { it.id == latest.selectedSubitemId }
-                        ?.takeIf { expandedKey(selectedItem.id) in validExpandedIds }
-                    val existingGroups = payload.items.mapTo(mutableSetOf()) { it.groupKey() }
-                    mutableState.value = latest.copy(
-                        items = payload.items,
-                        history = payload.history,
-                        frozenRows = payload.frozenRows,
-                        validation = payload.validation,
-                        loading = false,
-                        error = null,
-                        expandedIds = validExpandedIds,
-                        collapsedGroups = latest.collapsedGroups.intersect(existingGroups),
-                        selectedItemId = selectedItem?.id,
-                        selectedSubitemId = selectedSubitem?.id,
-                        selectedMonth = latest.selectedMonth?.takeIf { month ->
-                            payload.history.any { it.month == month } || payload.frozenRows.any { it.month == month }
-                        },
-                    )
-                }
-            }.onFailure { error ->
-                if (requestGeneration == generation && error !is CancellationException) {
-                    mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to load Distribution")
-                }
+                automaticFreezeInitialized = true
             }
+            val payload = RefreshPayload(
+                engine.distributionItems(true),
+                engine.distributionHistory(current.startMonth, current.endMonth),
+                engine.frozenDistributionRows(current.startMonth, current.endMonth),
+                engine.validateDistribution(),
+            )
+            if (!isCurrent()) return@launch
+            val latest = mutableState.value
+            val itemsById = payload.items.associateBy { it.id }
+            val validExpandedIds = latest.expandedIds.filterTo(mutableSetOf()) { key ->
+                key.removePrefix("item-").toLongOrNull()?.let(itemsById::containsKey) == true
+            }
+            val selectedItem = itemsById[latest.selectedItemId]
+                ?.takeIf { it.groupKey() !in latest.collapsedGroups }
+            val selectedSubitem = selectedItem
+                ?.subitems
+                ?.firstOrNull { it.id == latest.selectedSubitemId }
+                ?.takeIf { expandedKey(selectedItem.id) in validExpandedIds }
+            val existingGroups = payload.items.mapTo(mutableSetOf()) { it.groupKey() }
+            mutableState.value = latest.copy(
+                items = payload.items,
+                history = payload.history,
+                frozenRows = payload.frozenRows,
+                validation = payload.validation,
+                loading = false,
+                error = null,
+                expandedIds = validExpandedIds,
+                collapsedGroups = latest.collapsedGroups.intersect(existingGroups),
+                selectedItemId = selectedItem?.id,
+                selectedSubitemId = selectedSubitem?.id,
+                selectedMonth = latest.selectedMonth?.takeIf { month ->
+                    payload.history.any { it.month == month } || payload.frozenRows.any { it.month == month }
+                },
+            )
         }
     }
 

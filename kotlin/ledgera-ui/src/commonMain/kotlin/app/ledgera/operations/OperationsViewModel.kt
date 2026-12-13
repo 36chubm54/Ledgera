@@ -19,6 +19,7 @@ import app.ledgera.model.WalletOption
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.MoneyValidation
+import app.ledgera.shell.LatestLoad
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -85,10 +86,8 @@ class OperationsViewModel(
     private val importFileSnapshotProvider: ImportFileSnapshotProvider = NoImportFileSnapshotProvider,
 ) {
     private val mutableState = MutableStateFlow(OperationsUiState(loading = true))
-    private var quoteJob: Job? = null
-    private var quoteGeneration = 0L
-    private var refreshJob: Job? = null
-    private var refreshGeneration = 0L
+    private val quoteLoads = LatestLoad(scope)
+    private val refreshLoads = LatestLoad(scope)
     val state: StateFlow<OperationsUiState> = mutableState.asStateFlow()
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
@@ -135,87 +134,82 @@ class OperationsViewModel(
         }
         val engineFilter = filter.normalizedForStorage()
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice, filter = filter)
-        refreshJob?.cancel()
-        val generation = ++refreshGeneration
-        refreshJob = launchSafely {
-            runCatching {
-                val currentWallets = engine.walletCurrentBalances()
-                val wallets = currentWallets.ifEmpty {
-                    engine.walletBalances().ifEmpty { engine.listWallets() }
-                }
-                // Sparklines end at the balance shown next to them, which only holds for
-                // current-rate balances; a failed series load just hides the sparklines.
-                val walletSeries = if (currentWallets.isEmpty()) {
-                    emptyMap()
-                } else {
-                    runCatching { engine.walletBalanceSeries(WALLET_SPARKLINE_DAYS) }
-                        .getOrDefault(emptyList())
-                        .filter { it.balances.size >= 2 }
-                        .associateBy { it.walletId }
-                }
-                val baseCurrency = engine.baseCurrency()
-                val records = engine.listRecords(engineFilter)
-                val loadedState = mutableState.value
-                val suggestions = runCatching { engine.operationSuggestions() }
-                    .getOrElse { loadedState.toOperationSuggestions() }
-                val tagColors = runCatching { engine.listTagColors() }
-                    .getOrElse { loadedState.tagColors.entries.map { app.ledgera.model.TagColor(it.key, it.value) } }
-                    .associate { it.name.lowercase() to it.color }
-                val tagPalette = runCatching { engine.tagColorPalette() }
-                    .getOrElse { loadedState.tagPalette }
-                val categories = when (engineFilter.recordType) {
-                    "income" -> suggestions.incomeCategories
-                    "expense" -> suggestions.expenseCategories
-                    else -> (suggestions.incomeCategories + suggestions.expenseCategories).distinct()
-                }
-                if (generation != refreshGeneration) return@runCatching
-                // Merge into the state as it is now: dialogs, drafts, the transfer quote
-                // and imports opened while loading must survive the refresh.
-                val currentState = mutableState.value
-                mutableState.value = currentState.copy(
-                    loading = false,
-                    records = records,
-                    wallets = wallets,
-                    walletSeries = walletSeries,
-                    baseCurrency = baseCurrency,
-                    tags = suggestions.tags,
-                    tagColors = tagColors,
-                    tagPalette = tagPalette,
-                    categories = categories,
-                    noteSuggestions = suggestions.notes,
-                    incomeCategories = suggestions.incomeCategories,
-                    expenseCategories = suggestions.expenseCategories,
-                    incomeNoteSuggestions = suggestions.incomeNotes,
-                    expenseNoteSuggestions = suggestions.expenseNotes,
-                    filter = filter,
-                    selectedRecordId = currentState.selectedRecordId?.takeIf { selectedId ->
-                        records.any { it.id == selectedId }
-                    },
-                    selectiveDeleteMode = currentState.selectiveDeleteMode,
-                    selectedBulkRecordIds = currentState.selectedBulkRecordIds
-                        .filterTo(mutableSetOf()) { selectedId ->
-                            records.any { it.id == selectedId }
-                        },
-                    selectedBulkTransferIds = currentState.selectedBulkTransferIds
-                        .filterTo(mutableSetOf()) { selectedId ->
-                            records.any { it.transferId == selectedId }
-                        },
-                    editDraft = currentState.editDraft?.takeIf { draft ->
-                        draft.id != null && records.any { it.id == draft.id }
-                    },
-                    error = null,
-                    notice = notice,
-                )
-            }.onFailure { error ->
-                if (error is kotlinx.coroutines.CancellationException || generation != refreshGeneration) {
-                    return@onFailure
-                }
+        refreshLoads.launch(
+            onFailure = { error ->
                 mutableState.value = mutableState.value.copy(
                     loading = false,
                     error = error.message ?: error::class.simpleName ?: "Unknown error",
                     notice = null,
                 )
+            },
+        ) { isCurrent ->
+            val currentWallets = engine.walletCurrentBalances()
+            val wallets = currentWallets.ifEmpty {
+                engine.walletBalances().ifEmpty { engine.listWallets() }
             }
+            // Sparklines end at the balance shown next to them, which only holds for
+            // current-rate balances; a failed series load just hides the sparklines.
+            val walletSeries = if (currentWallets.isEmpty()) {
+                emptyMap()
+            } else {
+                runCatching { engine.walletBalanceSeries(WALLET_SPARKLINE_DAYS) }
+                    .getOrDefault(emptyList())
+                    .filter { it.balances.size >= 2 }
+                    .associateBy { it.walletId }
+            }
+            val baseCurrency = engine.baseCurrency()
+            val records = engine.listRecords(engineFilter)
+            val loadedState = mutableState.value
+            val suggestions = runCatching { engine.operationSuggestions() }
+                .getOrElse { loadedState.toOperationSuggestions() }
+            val tagColors = runCatching { engine.listTagColors() }
+                .getOrElse { loadedState.tagColors.entries.map { app.ledgera.model.TagColor(it.key, it.value) } }
+                .associate { it.name.lowercase() to it.color }
+            val tagPalette = runCatching { engine.tagColorPalette() }
+                .getOrElse { loadedState.tagPalette }
+            val categories = when (engineFilter.recordType) {
+                "income" -> suggestions.incomeCategories
+                "expense" -> suggestions.expenseCategories
+                else -> (suggestions.incomeCategories + suggestions.expenseCategories).distinct()
+            }
+            if (!isCurrent()) return@launch
+            // Merge into the state as it is now: dialogs, drafts, the transfer quote
+            // and imports opened while loading must survive the refresh.
+            val currentState = mutableState.value
+            mutableState.value = currentState.copy(
+                loading = false,
+                records = records,
+                wallets = wallets,
+                walletSeries = walletSeries,
+                baseCurrency = baseCurrency,
+                tags = suggestions.tags,
+                tagColors = tagColors,
+                tagPalette = tagPalette,
+                categories = categories,
+                noteSuggestions = suggestions.notes,
+                incomeCategories = suggestions.incomeCategories,
+                expenseCategories = suggestions.expenseCategories,
+                incomeNoteSuggestions = suggestions.incomeNotes,
+                expenseNoteSuggestions = suggestions.expenseNotes,
+                filter = filter,
+                selectedRecordId = currentState.selectedRecordId?.takeIf { selectedId ->
+                    records.any { it.id == selectedId }
+                },
+                selectiveDeleteMode = currentState.selectiveDeleteMode,
+                selectedBulkRecordIds = currentState.selectedBulkRecordIds
+                    .filterTo(mutableSetOf()) { selectedId ->
+                        records.any { it.id == selectedId }
+                    },
+                selectedBulkTransferIds = currentState.selectedBulkTransferIds
+                    .filterTo(mutableSetOf()) { selectedId ->
+                        records.any { it.transferId == selectedId }
+                    },
+                editDraft = currentState.editDraft?.takeIf { draft ->
+                    draft.id != null && records.any { it.id == draft.id }
+                },
+                error = null,
+                notice = notice,
+            )
         }
     }
 
@@ -666,29 +660,22 @@ class OperationsViewModel(
             .toSet()
 
     fun quoteCurrencyTransfer(request: CurrencyTransferRequest) {
-        quoteJob?.cancel()
-        val generation = ++quoteGeneration
         mutableState.value = mutableState.value.copy(error = null, currencyTransferQuote = null)
-        quoteJob = scope.launch {
-            runCatching {
-                engine.quoteCurrencyTransfer(
-                    request.copy(
-                        date = request.date.toStorageDate(),
-                        amount = MoneyValidation.normalizeDecimalText(request.amount),
-                        commissionAmount = MoneyValidation.normalizeDecimalText(request.commissionAmount),
-                    )
+        quoteLoads.launch(
+            onFailure = { failure ->
+                mutableState.value = mutableState.value.copy(error = failure.message ?: "Unable to calculate transfer")
+            },
+        ) { isCurrent ->
+            val quote = engine.quoteCurrencyTransfer(
+                request.copy(
+                    date = request.date.toStorageDate(),
+                    amount = MoneyValidation.normalizeDecimalText(request.amount),
+                    commissionAmount = MoneyValidation.normalizeDecimalText(request.commissionAmount),
                 )
+            )
+            if (isCurrent()) {
+                mutableState.value = mutableState.value.copy(currencyTransferQuote = quote)
             }
-                .onSuccess { quote ->
-                    if (generation == quoteGeneration) {
-                        mutableState.value = mutableState.value.copy(currencyTransferQuote = quote)
-                    }
-                }
-                .onFailure { failure ->
-                    if (generation == quoteGeneration && failure !is kotlinx.coroutines.CancellationException) {
-                        mutableState.value = mutableState.value.copy(error = failure.message ?: "Unable to calculate transfer")
-                    }
-                }
         }
     }
 

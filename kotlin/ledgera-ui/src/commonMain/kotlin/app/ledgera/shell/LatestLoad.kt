@@ -41,4 +41,11 @@ class LatestLoad(private val scope: CoroutineScope) {
             null
         }
     }
+
+    /** Cancels the running load and makes any result it still produces stale. */
+    fun cancel() {
+        job?.cancel()
+        job = null
+        generation++
+    }
 }

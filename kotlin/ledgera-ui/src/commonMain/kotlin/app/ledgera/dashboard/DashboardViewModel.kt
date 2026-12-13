@@ -4,6 +4,7 @@ import app.ledgera.bridge.DashboardEngine
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.DashboardAssetSnapshotUpdate
+import app.ledgera.shell.LatestLoad
 import app.ledgera.validation.MoneyValidation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -36,33 +37,27 @@ class DashboardViewModel(
     private val mutationSupervisor = SupervisorJob(workScope.coroutineContext[Job])
     private val mutationScope = CoroutineScope(workScope.coroutineContext + mutationSupervisor)
     private val mutableState = MutableStateFlow(DashboardUiState(loading = true))
-    private var refreshJob: Job? = null
-    private var generation = 0L
+    private val loads = LatestLoad(workScope)
     val state: StateFlow<DashboardUiState> = mutableState.asStateFlow()
 
     init { refresh() }
 
     /** Reloads the dashboard; [notice] is the toast to show (a mutation's result), kept through the reload. */
     fun refresh(notice: String? = null) {
-        refreshJob?.cancel()
-        val requestGeneration = ++generation
         mutableState.update { it.copy(loading = true, error = null, notice = notice) }
-        refreshJob = workScope.launch {
-            try {
-                val snapshot = engine.dashboardSnapshot()
-                if (requestGeneration == generation) mutableState.update { current ->
-                    current.copy(
-                        snapshot = snapshot,
-                        selectedAssetId = current.selectedAssetId?.takeIf { id -> snapshot.assets.any { it.id == id } },
-                        selectedGoalId = current.selectedGoalId?.takeIf { id -> snapshot.goals.any { it.id == id } },
-                        loading = false,
-                        error = null,
-                    )
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                if (requestGeneration == generation) mutableState.update { it.copy(loading = false, error = error.message ?: "Dashboard loading failed") }
+        loads.launch(
+            onFailure = { error -> mutableState.update { it.copy(loading = false, error = error.message ?: "Dashboard loading failed") } },
+        ) { isCurrent ->
+            val snapshot = engine.dashboardSnapshot()
+            if (!isCurrent()) return@launch
+            mutableState.update { current ->
+                current.copy(
+                    snapshot = snapshot,
+                    selectedAssetId = current.selectedAssetId?.takeIf { id -> snapshot.assets.any { it.id == id } },
+                    selectedGoalId = current.selectedGoalId?.takeIf { id -> snapshot.goals.any { it.id == id } },
+                    loading = false,
+                    error = null,
+                )
             }
         }
     }
@@ -109,7 +104,7 @@ class DashboardViewModel(
     }
 
     fun close() {
-        refreshJob?.cancel()
+        loads.cancel()
         mutationSupervisor.cancel()
         if (ownsScope) workScope.cancel()
     }

@@ -63,6 +63,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Settings no longer lets an older reload overwrite a newer one (for example after saving a wallet while the screen was still loading). Dashboard, Analytics, Distribution and the Operations list and currency-transfer quote now use the same `LatestLoad` helper as Debts, Mandatory and Budget instead of their own job/generation counters.
 - Fixed local-network sync dropping a peer's "pull now" notice that arrived within 5 seconds of the previous pull from that peer, which left a fresh edit unsynced until the next announcement; only multicast announcements are throttled now.
 - Silenced the two Kotlin Desktop compiler warnings: the deprecated `Locale(String, String)` constructor is replaced with `Locale.of`, and `REDUNDANT_CALL_OF_CONVERSION_METHOD` is suppressed in the UniFFI-generated bindings (patched after generation, since the generator owns that code).
 - Kotlin UI polish: Distribution and Dashboard "updated" toasts now appear (the following reload no longer erases them), a generated mandatory payment row in Operations shows a read-only notice instead of an edit dialog that would turn it into an ordinary expense, "Delete all" stays available under a filter and warns that it deletes the whole ledger, a generated report survives the hourly rate refresh, and the native engine library is extracted once per build instead of leaving a new temp copy on every launch.

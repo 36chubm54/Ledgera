@@ -3,18 +3,16 @@ package app.ledgera.analytics
 import app.ledgera.bridge.AnalyticsEngine
 import app.ledgera.model.AnalyticsFilters
 import app.ledgera.model.AnalyticsSnapshot
+import app.ledgera.shell.LatestLoad
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentLedgerDate
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 data class AnalyticsUiState(
     val periodStart: String = DateValidation.formatDmy(currentLedgerDate().copy(month = 1, day = 1)),
@@ -50,8 +48,7 @@ class AnalyticsViewModel(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) {
     private val mutableState = MutableStateFlow(AnalyticsUiState())
-    private var refreshJob: Job? = null
-    private var refreshGeneration = 0L
+    private val loads = LatestLoad(scope)
     val state: StateFlow<AnalyticsUiState> = mutableState.asStateFlow()
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
@@ -78,8 +75,7 @@ class AnalyticsViewModel(
     fun generate() {
         // Cancelling the previous load means it will not clear `loading`; every early
         // return below must do that itself.
-        refreshJob?.cancel()
-        val generation = ++refreshGeneration
+        loads.cancel()
         val current = mutableState.value
         val startError = DateValidation.validateGuiNotFuture(current.periodStart)
         val endError = DateValidation.validateGuiNotFuture(current.periodEnd)
@@ -98,49 +94,45 @@ class AnalyticsViewModel(
             return
         }
         mutableState.value = current.copy(loading = true, error = null)
-        refreshJob = scope.launch {
-            runCatching {
-                val filters = AnalyticsFilters(
-                    periodStart = start,
-                    periodEnd = end,
-                    category = current.category,
-                    tag = current.tag,
-                    tagMode = current.tagMode,
-                    totalsMode = current.totalsMode,
-                    groupByCategory = current.groupByCategory,
-                    breakdownMode = current.breakdownMode,
-                    piePeriod = current.piePeriod,
-                    dailyMonth = current.dailyMonth,
-                    monthlyYear = current.monthlyYear,
+        loads.launch(
+            onFailure = { error ->
+                mutableState.value = mutableState.value.copy(
+                    loading = false,
+                    error = error.message ?: "Failed to generate Analytics",
                 )
-                val snapshot = engine.generateAnalyticsSnapshot(filters)
-                AnalyticsRefreshPayload(
-                    snapshot,
-                    snapshot.suggestedCategories,
-                    snapshot.suggestedTags,
-                    snapshot.infographicMonths,
-                    snapshot.infographicYears,
-                )
-            }.onSuccess { payload ->
-                if (generation == refreshGeneration) {
-                    mutableState.value = mutableState.value.copy(
-                        loading = false,
-                        snapshot = payload.snapshot,
-                        categories = payload.categories,
-                        tags = payload.tags,
-                        infographicMonths = payload.months,
-                        infographicYears = payload.years,
-                        error = null,
-                    )
-                }
-            }.onFailure { error ->
-                if (generation == refreshGeneration && error !is CancellationException) {
-                    mutableState.value = mutableState.value.copy(
-                        loading = false,
-                        error = error.message ?: "Failed to generate Analytics",
-                    )
-                }
-            }
+            },
+        ) { isCurrent ->
+            val filters = AnalyticsFilters(
+                periodStart = start,
+                periodEnd = end,
+                category = current.category,
+                tag = current.tag,
+                tagMode = current.tagMode,
+                totalsMode = current.totalsMode,
+                groupByCategory = current.groupByCategory,
+                breakdownMode = current.breakdownMode,
+                piePeriod = current.piePeriod,
+                dailyMonth = current.dailyMonth,
+                monthlyYear = current.monthlyYear,
+            )
+            val snapshot = engine.generateAnalyticsSnapshot(filters)
+            val payload = AnalyticsRefreshPayload(
+                snapshot,
+                snapshot.suggestedCategories,
+                snapshot.suggestedTags,
+                snapshot.infographicMonths,
+                snapshot.infographicYears,
+            )
+            if (!isCurrent()) return@launch
+            mutableState.value = mutableState.value.copy(
+                loading = false,
+                snapshot = payload.snapshot,
+                categories = payload.categories,
+                tags = payload.tags,
+                infographicMonths = payload.months,
+                infographicYears = payload.years,
+                error = null,
+            )
         }
     }
 }

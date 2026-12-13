@@ -9,6 +9,7 @@ import app.ledgera.model.WalletDeleteResult
 import app.ledgera.model.WalletSettingsItem
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
@@ -24,6 +25,30 @@ class SettingsViewModelTest {
         assertEquals("Cash", viewModel.state.value.wallets.single().name)
         assertEquals("KZT", viewModel.state.value.baseCurrency)
         assertEquals(0, engine.auditCalls)
+    }
+
+    @Test
+    fun olderRefreshDoesNotOverwriteNewerOne() {
+        val engine = FakeSettingsEngine()
+        val viewModel = SettingsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        val gate = CompletableDeferred<Unit>()
+        engine.listGate = gate
+        viewModel.refresh()
+        engine.listGate = null
+        engine.wallets += walletSettingsItem(
+            id = 2,
+            name = "Card",
+            initialBalance = "0",
+            balance = "0",
+            system = false,
+        )
+
+        viewModel.refresh()
+        gate.complete(Unit)
+
+        assertEquals(listOf("Cash", "Card"), viewModel.state.value.wallets.map { it.name })
+        assertEquals(false, viewModel.state.value.loading)
     }
 
     @Test
@@ -223,7 +248,7 @@ class SettingsViewModelTest {
 }
 
 private class FakeSettingsEngine(
-    private val wallets: MutableList<WalletSettingsItem> = mutableListOf(walletSettingsItem()),
+    val wallets: MutableList<WalletSettingsItem> = mutableListOf(walletSettingsItem()),
     private val createError: Throwable? = null,
     private val deleteError: Throwable? = null,
     private val deleteAction: String = "hard_deleted",
@@ -253,7 +278,13 @@ private class FakeSettingsEngine(
 
     override suspend fun baseCurrency(): String = "KZT"
 
-    override suspend fun listWalletsForSettings(): List<WalletSettingsItem> = wallets.toList()
+    var listGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun listWalletsForSettings(): List<WalletSettingsItem> {
+        val snapshot = wallets.toList()
+        listGate?.await()
+        return snapshot
+    }
 
     override suspend fun createWallet(request: CreateWalletRequest): WalletSettingsItem {
         createError?.let { throw it }

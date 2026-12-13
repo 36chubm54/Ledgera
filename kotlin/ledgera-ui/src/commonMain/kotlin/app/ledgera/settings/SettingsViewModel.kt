@@ -22,6 +22,7 @@ import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentLedgerDate
 import app.ledgera.validation.currentUtcTimestamp
 import kotlinx.coroutines.CancellationException
+import app.ledgera.shell.LatestLoad
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -63,6 +64,7 @@ class SettingsViewModel(
     private val onWalletProfileChanged: suspend () -> Unit = {},
 ) {
     private val mutableState = MutableStateFlow(SettingsUiState(loading = true))
+    private val refreshLoads = LatestLoad(scope)
     val state: StateFlow<SettingsUiState> = mutableState.asStateFlow()
     private val currencyRefreshCoordinator = CurrencyRefreshCoordinator(
         engine = engine,
@@ -78,49 +80,48 @@ class SettingsViewModel(
      */
     fun refresh(preserveNotice: String? = null, preserveError: String? = null) {
         mutableState.value = mutableState.value.copy(loading = true, error = preserveError, notice = preserveNotice)
-        launchSafely {
-            runCatching {
-                val baseCurrency = engine.baseCurrency()
-                val wallets = engine.listWalletsForSettings()
-                val walletColorPalette = runCatching { engine.walletColorPalette() }.getOrDefault(emptyList())
-                val walletIconCatalog = runCatching { engine.walletIconCatalog() }.getOrDefault(emptyList())
-                val currencies = engine.supportedCurrencies()
-                val rates = engine.currencyRates()
-                val refreshStatus = runCatching { engine.currencyRefreshStatus() }.getOrNull()
-                val providerStatuses = runCatching { engine.currencyProviderStatuses() }.getOrDefault(emptyList())
-                val providerDefinitions = runCatching { engine.currencyProviderDefinitions() }.getOrDefault(emptyList())
-                val providerSettings = runCatching { engine.currencyProviderSettings() }.getOrDefault(emptyList())
-                val exchangeRateCredentialStatus = runCatching {
-                    engine.currencyProviderCredentialStatus("exchange_rate")
-                }.getOrDefault("Missing")
-                val credentialStatuses = providerDefinitions
-                    .filter { it.authMode != "none" }
-                    .associate { definition ->
-                        definition.providerId to runCatching {
-                            engine.currencyProviderCredentialStatus(definition.providerId)
-                        }.getOrDefault("Missing")
-                    }
-                    .toMutableMap()
-                    .apply { put("exchange_rate", exchangeRateCredentialStatus) }
-                mutableState.value = mutableState.value.copy(
-                    loading = false,
-                    currencyProviderUpdating = false,
-                    wallets = wallets,
-                    walletColorPalette = walletColorPalette,
-                    walletIconCatalog = walletIconCatalog.ifEmpty {
-                        listOf("wallet", "cash", "card", "bank", "savings", "investment")
-                    },
-                    baseCurrency = baseCurrency,
-                    supportedCurrencies = currencies.ifEmpty { listOf(baseCurrency) },
-                    currencyRates = rates,
-                    currencyRefreshStatus = refreshStatus,
-                    currencyProviderStatuses = providerStatuses,
-                    currencyProviderDefinitions = providerDefinitions,
-                    currencyProviderSettings = providerSettings,
-                    currencyProviderCredentialStatuses = credentialStatuses,
-                    exchangeRateCredentialStatus = exchangeRateCredentialStatus,
-                )
-            }.onFailure(::showError)
+        refreshLoads.launch(onFailure = ::showError) { isCurrent ->
+            val baseCurrency = engine.baseCurrency()
+            val wallets = engine.listWalletsForSettings()
+            val walletColorPalette = runCatching { engine.walletColorPalette() }.getOrDefault(emptyList())
+            val walletIconCatalog = runCatching { engine.walletIconCatalog() }.getOrDefault(emptyList())
+            val currencies = engine.supportedCurrencies()
+            val rates = engine.currencyRates()
+            val refreshStatus = runCatching { engine.currencyRefreshStatus() }.getOrNull()
+            val providerStatuses = runCatching { engine.currencyProviderStatuses() }.getOrDefault(emptyList())
+            val providerDefinitions = runCatching { engine.currencyProviderDefinitions() }.getOrDefault(emptyList())
+            val providerSettings = runCatching { engine.currencyProviderSettings() }.getOrDefault(emptyList())
+            val exchangeRateCredentialStatus = runCatching {
+                engine.currencyProviderCredentialStatus("exchange_rate")
+            }.getOrDefault("Missing")
+            val credentialStatuses = providerDefinitions
+                .filter { it.authMode != "none" }
+                .associate { definition ->
+                    definition.providerId to runCatching {
+                        engine.currencyProviderCredentialStatus(definition.providerId)
+                    }.getOrDefault("Missing")
+                }
+                .toMutableMap()
+                .apply { put("exchange_rate", exchangeRateCredentialStatus) }
+            if (!isCurrent()) return@launch
+            mutableState.value = mutableState.value.copy(
+                loading = false,
+                currencyProviderUpdating = false,
+                wallets = wallets,
+                walletColorPalette = walletColorPalette,
+                walletIconCatalog = walletIconCatalog.ifEmpty {
+                    listOf("wallet", "cash", "card", "bank", "savings", "investment")
+                },
+                baseCurrency = baseCurrency,
+                supportedCurrencies = currencies.ifEmpty { listOf(baseCurrency) },
+                currencyRates = rates,
+                currencyRefreshStatus = refreshStatus,
+                currencyProviderStatuses = providerStatuses,
+                currencyProviderDefinitions = providerDefinitions,
+                currencyProviderSettings = providerSettings,
+                currencyProviderCredentialStatuses = credentialStatuses,
+                exchangeRateCredentialStatus = exchangeRateCredentialStatus,
+            )
         }
     }
 
