@@ -2936,18 +2936,18 @@ fn report_to_dto(result: ReportResult) -> ReportResultDto {
             region: result.filters.region.clone(),
         },
         summary: ReportSummaryDto {
-            net_worth_fixed: money(result.summary.net_worth_fixed, base),
-            net_worth_current: money(result.summary.net_worth_current, base),
-            initial_balance: money(result.summary.initial_balance, base),
-            records_total_fixed: money(result.summary.records_total_fixed, base),
-            records_total_current: money(result.summary.records_total_current, base),
-            final_balance_fixed: money(result.summary.final_balance_fixed, base),
-            final_balance_current: money(result.summary.final_balance_current, base),
-            fx_difference: money(result.summary.fx_difference, base),
+            net_worth_fixed: minor_money(result.summary.net_worth_fixed, base),
+            net_worth_current: minor_money(result.summary.net_worth_current, base),
+            initial_balance: minor_money(result.summary.initial_balance, base),
+            records_total_fixed: minor_money(result.summary.records_total_fixed, base),
+            records_total_current: minor_money(result.summary.records_total_current, base),
+            final_balance_fixed: minor_money(result.summary.final_balance_fixed, base),
+            final_balance_current: minor_money(result.summary.final_balance_current, base),
+            fx_difference: minor_money(result.summary.fx_difference, base),
             records_count: result.summary.records_count,
             transfers_count: result.summary.transfers_count,
-            transfer_net_fixed: money(result.summary.transfer_net_fixed, base),
-            transfer_net_current: money(result.summary.transfer_net_current, base),
+            transfer_net_fixed: minor_money(result.summary.transfer_net_fixed, base),
+            transfer_net_current: minor_money(result.summary.transfer_net_current, base),
             balance_label: result.summary.balance_label,
             active_tag: result.summary.active_tag,
         },
@@ -3116,8 +3116,8 @@ fn report_operation_to_dto(row: ReportOperationRow, base: &str) -> ReportOperati
         kind: row.kind,
         category: row.category,
         tags_text: row.tags_text,
-        amount_base: money(row.amount_base, base),
-        amount_current: money(row.amount_current, base),
+        amount_base: minor_money(row.amount_base, base),
+        amount_current: minor_money(row.amount_current, base),
         note: row.note,
     }
 }
@@ -3130,19 +3130,19 @@ fn report_transfer_to_dto(row: ReportTransferRow, base: &str) -> ReportTransferR
         from_wallet_name: row.from_wallet_name,
         to_wallet_id: row.to_wallet_id,
         to_wallet_name: row.to_wallet_name,
-        source_amount: money(row.source_amount, &row.source_currency),
+        source_amount: minor_money(row.source_amount, &row.source_currency),
         source_currency: row.source_currency,
-        target_amount: money(row.target_amount, &row.target_currency),
+        target_amount: minor_money(row.target_amount, &row.target_currency),
         target_currency: row.target_currency,
         historical_rate: row.historical_rate,
-        source_amount_base: money(row.source_amount_base, base),
-        target_amount_base: money(row.target_amount_base, base),
-        source_amount_current: money(row.source_amount_current, base),
-        target_amount_current: money(row.target_amount_current, base),
-        commission_amount: money(row.commission_amount, &row.commission_currency),
+        source_amount_base: minor_money(row.source_amount_base, base),
+        target_amount_base: minor_money(row.target_amount_base, base),
+        source_amount_current: minor_money(row.source_amount_current, base),
+        target_amount_current: minor_money(row.target_amount_current, base),
+        commission_amount: minor_money(row.commission_amount, &row.commission_currency),
         commission_currency: row.commission_currency,
-        commission_amount_base: money(row.commission_amount_base, base),
-        commission_amount_current: money(row.commission_amount_current, base),
+        commission_amount_base: minor_money(row.commission_amount_base, base),
+        commission_amount_current: minor_money(row.commission_amount_current, base),
         tags_text: row.tags_text,
         note: row.note,
         integrity_status: row.integrity_status,
@@ -3153,10 +3153,10 @@ fn report_transfer_to_dto(row: ReportTransferRow, base: &str) -> ReportTransferR
 fn report_monthly_to_dto(row: ReportMonthlyRow, base: &str) -> ReportMonthlyRowDto {
     ReportMonthlyRowDto {
         month: row.month,
-        income: money(row.income, base),
-        expenses: money(row.expenses, base),
-        income_current: money(row.income_current, base),
-        expenses_current: money(row.expenses_current, base),
+        income: minor_money(row.income, base),
+        expenses: minor_money(row.expenses, base),
+        income_current: minor_money(row.income_current, base),
+        expenses_current: minor_money(row.expenses_current, base),
     }
 }
 
@@ -3164,8 +3164,8 @@ fn report_category_to_dto(row: ReportCategoryRow, base: &str) -> ReportCategoryR
     ReportCategoryRowDto {
         category: row.category,
         operations_count: row.operations_count,
-        total_base: money(row.total_base, base),
-        total_current: money(row.total_current, base),
+        total_base: minor_money(row.total_base, base),
+        total_current: minor_money(row.total_current, base),
     }
 }
 
@@ -3173,8 +3173,8 @@ fn report_tag_to_dto(row: ReportTagRow, base: &str) -> ReportTagRowDto {
     ReportTagRowDto {
         tag: row.tag,
         operations_count: row.operations_count,
-        total_base: money(row.total_base, base),
-        total_current: money(row.total_current, base),
+        total_base: minor_money(row.total_base, base),
+        total_current: minor_money(row.total_current, base),
     }
 }
 
@@ -3185,9 +3185,9 @@ fn report_debt_to_dto(row: ReportDebtRow) -> ReportDebtRowDto {
         status: row.status,
         created_at: row.created_at,
         closed_at: row.closed_at,
-        total_amount: money(row.total_amount, &row.currency),
-        remaining_amount: money(row.remaining_amount, &row.currency),
-        settled_amount: money(row.settled_amount, &row.currency),
+        total_amount: minor_money(row.total_amount, &row.currency),
+        remaining_amount: minor_money(row.remaining_amount, &row.currency),
+        settled_amount: minor_money(row.settled_amount, &row.currency),
         currency: row.currency,
         progress_percent: row.progress_percent,
     }

@@ -17,6 +17,7 @@ mod currency;
 mod tags;
 mod renumber;
 mod dates;
+mod money;
 
 pub use wallets::*;
 pub use transfers::*;
