@@ -377,10 +377,10 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                         val frozenValues = frozenRow?.columns?.associateBy { it.key }.orEmpty()
                         val liveValues = buildMap {
                             result?.items?.forEach { item ->
-                                put("item_${item.id}", item.amountBase)
-                                item.subitems.forEach { put("sub_${it.id}", it.amountBase) }
+                                put("item_${item.id}", item.amountBase.toDecimalText())
+                                item.subitems.forEach { put("sub_${it.id}", it.amountBase.toDecimalText()) }
                             }
-                            put("net_income", result?.netIncomeBase ?: "-")
+                            put("net_income", result?.netIncomeBase?.toDecimalText() ?: "-")
                         }
                         val rowShape = MaterialTheme.shapes.small
                         Row(

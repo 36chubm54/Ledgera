@@ -220,7 +220,7 @@ pub struct MandatoryTemplateQuoteRequest {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct MandatoryTemplateQuoteDto {
     pub rate_at_operation: String,
-    pub amount_base: String,
+    pub amount_base: MoneyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -257,23 +257,21 @@ pub struct BudgetDto {
     pub scope_value: String,
     pub start_date: String,
     pub end_date: String,
-    pub limit_base: String,
-    pub limit_base_minor: i64,
+    pub limit_base: MoneyDto,
     pub include_mandatory: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct BudgetResultDto {
     pub budget: BudgetDto,
-    pub spent_base: String,
-    pub spent_minor: i64,
-    pub remaining_base: String,
+    pub spent_base: MoneyDto,
+    pub remaining_base: MoneyDto,
     pub usage_pct: f64,
     pub time_pct: f64,
     pub status: String,
     pub pace_status: String,
-    pub forecast_remaining_base: Option<String>,
-    pub forecast_delta_base: Option<String>,
+    pub forecast_remaining_base: Option<MoneyDto>,
+    pub forecast_delta_base: Option<MoneyDto>,
     pub forecast_days_left: Option<i64>,
     pub forecast_status_key: Option<String>,
     pub forecast_status_params: Option<String>,
@@ -301,8 +299,7 @@ pub struct DistributionItemDto {
     pub pct: f64,
     pub pct_minor: i64,
     pub is_active: bool,
-    pub amount_base: String,
-    pub amount_minor: i64,
+    pub amount_base: MoneyDto,
     pub subitems: Vec<DistributionSubitemDto>,
 }
 
@@ -315,15 +312,13 @@ pub struct DistributionSubitemDto {
     pub pct: f64,
     pub pct_minor: i64,
     pub is_active: bool,
-    pub amount_base: String,
-    pub amount_minor: i64,
+    pub amount_base: MoneyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DistributionMonthlyDto {
     pub month: String,
-    pub net_income_base: String,
-    pub net_income_minor: i64,
+    pub net_income_base: MoneyDto,
     pub is_negative: bool,
     pub items: Vec<DistributionItemDto>,
 }
@@ -498,8 +493,8 @@ pub struct DebtDto {
     pub id: i64,
     pub contact_name: String,
     pub kind: String,
-    pub total_amount: String,
-    pub remaining_amount: String,
+    pub total_amount: MoneyDto,
+    pub remaining_amount: MoneyDto,
     pub currency: String,
     pub interest_rate: String,
     pub status: String,
@@ -513,7 +508,7 @@ pub struct DebtPaymentDto {
     pub debt_id: i64,
     pub record_id: Option<i64>,
     pub operation_type: String,
-    pub principal_paid: String,
+    pub principal_paid: MoneyDto,
     pub is_write_off: bool,
     pub payment_date: String,
 }
@@ -522,10 +517,10 @@ pub struct DebtPaymentDto {
 pub struct MandatoryTemplateDto {
     pub id: i64,
     pub wallet_id: i64,
-    pub amount_original: String,
+    pub amount_original: MoneyDto,
     pub currency: String,
     pub rate_at_operation: String,
-    pub amount_base: String,
+    pub amount_base: MoneyDto,
     pub category: String,
     pub note: String,
     pub period: String,
@@ -775,8 +770,7 @@ pub struct AssetDto {
     pub is_active: bool,
     pub created_at: String,
     pub note: String,
-    pub current_value: String,
-    pub current_value_minor: i64,
+    pub current_value: MoneyDto,
     pub current_snapshot_date: Option<String>,
 }
 
@@ -1009,7 +1003,7 @@ pub struct CurrencyTransferQuoteDto {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AssetBreakdownDto {
     pub label: String,
-    pub amount_base: String,
+    pub amount_base: MoneyDto,
     pub asset_count: i64,
     pub color: String,
 }
@@ -1017,29 +1011,27 @@ pub struct AssetBreakdownDto {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CapitalPointDto {
     pub month: String,
-    pub balance_base: String,
+    pub balance_base: MoneyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct GoalDto {
     pub id: i64,
     pub title: String,
-    pub target_amount: String,
-    pub target_amount_minor: i64,
+    pub target_amount: MoneyDto,
     pub currency: String,
     pub target_date: Option<String>,
     pub is_completed: bool,
     pub created_at: String,
     pub note: String,
-    pub current_amount: String,
-    pub current_amount_minor: i64,
+    pub current_amount: MoneyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DashboardDto {
     pub base_currency: String,
-    pub net_worth: String,
-    pub total_assets: String,
+    pub net_worth: MoneyDto,
+    pub total_assets: MoneyDto,
     pub active_asset_count: i64,
     pub total_asset_count: i64,
     pub completed_goal_count: i64,
@@ -2071,8 +2063,13 @@ impl LedgeraEngine {
     }
 
     pub fn list_budgets(&self) -> Result<Vec<BudgetDto>, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         budget_rows(&self.db_path)
-            .map(|rows| rows.into_iter().map(budget_to_dto).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row| budget_to_dto(row, &base))
+                    .collect()
+            })
             .map_err(storage_error)
     }
 
@@ -2080,8 +2077,13 @@ impl LedgeraEngine {
         &self,
         today: Option<String>,
     ) -> Result<Vec<BudgetResultDto>, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         budget_results(&self.db_path, today.as_deref())
-            .map(|rows| rows.into_iter().map(budget_result_to_dto).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row| budget_result_to_dto(row, &base))
+                    .collect()
+            })
             .map_err(storage_error)
     }
 
@@ -2090,6 +2092,7 @@ impl LedgeraEngine {
         request: CreateBudgetRequest,
     ) -> Result<BudgetDto, LedgeraEngineError> {
         let (limit_value, limit_base_minor) = budget_limit_values(&request.limit_base)?;
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         budget_create(
             &self.db_path,
             BudgetCreatePayload {
@@ -2103,7 +2106,7 @@ impl LedgeraEngine {
                 include_mandatory: request.include_mandatory,
             },
         )
-        .map(budget_to_dto)
+        .map(|row| budget_to_dto(row, &base))
         .map_err(storage_error)
     }
 
@@ -2113,8 +2116,9 @@ impl LedgeraEngine {
         limit_base: String,
     ) -> Result<BudgetDto, LedgeraEngineError> {
         let (limit_value, limit_base_minor) = budget_limit_values(&limit_base)?;
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         budget_update_limit(&self.db_path, budget_id, limit_value, limit_base_minor)
-            .map(budget_to_dto)
+            .map(|row| budget_to_dto(row, &base))
             .map_err(storage_error)
     }
 
@@ -2128,8 +2132,13 @@ impl LedgeraEngine {
         &self,
         active_only: bool,
     ) -> Result<Vec<DistributionItemDto>, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         distribution_item_rows(&self.db_path, active_only)
-            .map(|rows| rows.into_iter().map(distribution_item_to_dto).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row| distribution_item_to_dto(row, &base))
+                    .collect()
+            })
             .map_err(storage_error)
     }
 
@@ -2138,8 +2147,13 @@ impl LedgeraEngine {
         item_id: i64,
         active_only: bool,
     ) -> Result<Vec<DistributionSubitemDto>, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         distribution_subitem_rows(&self.db_path, item_id, active_only)
-            .map(|rows| rows.into_iter().map(distribution_subitem_to_dto).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row| distribution_subitem_to_dto(row, &base))
+                    .collect()
+            })
             .map_err(storage_error)
     }
 
@@ -2147,6 +2161,7 @@ impl LedgeraEngine {
         &self,
         request: CreateDistributionItemRequest,
     ) -> Result<DistributionItemDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         let pct_minor = (request.pct * 100.0).round() as i64;
         distribution_create_item(
             &self.db_path,
@@ -2156,7 +2171,7 @@ impl LedgeraEngine {
             request.pct,
             pct_minor,
         )
-        .map(distribution_item_to_dto)
+        .map(|row| distribution_item_to_dto(row, &base))
         .map_err(storage_error)
     }
 
@@ -2164,6 +2179,7 @@ impl LedgeraEngine {
         &self,
         request: CreateDistributionSubitemRequest,
     ) -> Result<DistributionSubitemDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         let pct_minor = (request.pct * 100.0).round() as i64;
         distribution_create_subitem(
             &self.db_path,
@@ -2173,7 +2189,7 @@ impl LedgeraEngine {
             request.pct,
             pct_minor,
         )
-        .map(distribution_subitem_to_dto)
+        .map(|row| distribution_subitem_to_dto(row, &base))
         .map_err(storage_error)
     }
 
@@ -2182,8 +2198,9 @@ impl LedgeraEngine {
         item_id: i64,
         pct: f64,
     ) -> Result<DistributionItemDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         distribution_update_item_pct(&self.db_path, item_id, pct, (pct * 100.0).round() as i64)
-            .map(distribution_item_to_dto)
+            .map(|row| distribution_item_to_dto(row, &base))
             .map_err(storage_error)
     }
 
@@ -2192,13 +2209,14 @@ impl LedgeraEngine {
         subitem_id: i64,
         pct: f64,
     ) -> Result<DistributionSubitemDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         distribution_update_subitem_pct(
             &self.db_path,
             subitem_id,
             pct,
             (pct * 100.0).round() as i64,
         )
-        .map(distribution_subitem_to_dto)
+        .map(|row| distribution_subitem_to_dto(row, &base))
         .map_err(storage_error)
     }
 
@@ -2208,6 +2226,7 @@ impl LedgeraEngine {
         name: String,
         pct: f64,
     ) -> Result<DistributionItemDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         distribution_update_item(
             &self.db_path,
             item_id,
@@ -2215,7 +2234,7 @@ impl LedgeraEngine {
             pct,
             (pct * 100.0).round() as i64,
         )
-        .map(distribution_item_to_dto)
+        .map(|row| distribution_item_to_dto(row, &base))
         .map_err(storage_error)
     }
 
@@ -2224,8 +2243,9 @@ impl LedgeraEngine {
         item_id: i64,
         name: String,
     ) -> Result<DistributionItemDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         distribution_update_item_name(&self.db_path, item_id, &name)
-            .map(distribution_item_to_dto)
+            .map(|row| distribution_item_to_dto(row, &base))
             .map_err(storage_error)
     }
 
@@ -2235,6 +2255,7 @@ impl LedgeraEngine {
         name: String,
         pct: f64,
     ) -> Result<DistributionSubitemDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         distribution_update_subitem(
             &self.db_path,
             subitem_id,
@@ -2242,7 +2263,7 @@ impl LedgeraEngine {
             pct,
             (pct * 100.0).round() as i64,
         )
-        .map(distribution_subitem_to_dto)
+        .map(|row| distribution_subitem_to_dto(row, &base))
         .map_err(storage_error)
     }
 
@@ -2251,8 +2272,9 @@ impl LedgeraEngine {
         subitem_id: i64,
         name: String,
     ) -> Result<DistributionSubitemDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         distribution_update_subitem_name(&self.db_path, subitem_id, &name)
-            .map(distribution_subitem_to_dto)
+            .map(|row| distribution_subitem_to_dto(row, &base))
             .map_err(storage_error)
     }
 
@@ -2301,8 +2323,9 @@ impl LedgeraEngine {
         month: String,
     ) -> Result<DistributionMonthlyDto, LedgeraEngineError> {
         let (start, end) = distribution_month_bounds(&month)?;
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         distribution_monthly_payload(&self.db_path, &month, &start, &end)
-            .map(distribution_monthly_to_dto)
+            .map(|row| distribution_monthly_to_dto(row, &base))
             .map_err(storage_error)
     }
 
@@ -2360,20 +2383,20 @@ impl LedgeraEngine {
             DistributionColumnDto {
                 key: "net_income".to_owned(),
                 label: "Net income".to_owned(),
-                value: distribution.net_income_base.clone(),
+                value: format_money_minor(distribution.net_income_base.minor),
             },
         ];
         for item in &distribution.items {
             columns.push(DistributionColumnDto {
                 key: format!("item_{}", item.id),
                 label: item.name.clone(),
-                value: item.amount_base.clone(),
+                value: format_money_minor(item.amount_base.minor),
             });
             for subitem in &item.subitems {
                 columns.push(DistributionColumnDto {
                     key: format!("sub_{}", subitem.id),
                     label: subitem.name.clone(),
-                    value: subitem.amount_base.clone(),
+                    value: format_money_minor(subitem.amount_base.minor),
                 });
             }
         }
@@ -2460,8 +2483,13 @@ impl LedgeraEngine {
         &self,
         debt_id: i64,
     ) -> Result<Vec<DebtPaymentDto>, LedgeraEngineError> {
+        let currency = debt_currency(&self.db_path, debt_id)?;
         debt_payment_rows(&self.db_path, Some(debt_id))
-            .map(|rows| rows.into_iter().map(debt_payment_to_dto).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row| debt_payment_to_dto(row, &currency))
+                    .collect()
+            })
             .map_err(storage_error)
     }
 
@@ -2484,8 +2512,9 @@ impl LedgeraEngine {
         &self,
         request: RegisterDebtPaymentRequest,
     ) -> Result<DebtPaymentDto, LedgeraEngineError> {
+        let currency = debt_currency(&self.db_path, request.debt_id)?;
         debt_register_payment_validated(&self.db_path, &debt_payment_request_payload(request))
-            .map(debt_payment_to_dto)
+            .map(|row| debt_payment_to_dto(row, &currency))
             .map_err(storage_error)
     }
 
@@ -2493,8 +2522,9 @@ impl LedgeraEngine {
         &self,
         request: RegisterDebtPaymentRequest,
     ) -> Result<DebtPaymentDto, LedgeraEngineError> {
+        let currency = debt_currency(&self.db_path, request.debt_id)?;
         debt_register_write_off_validated(&self.db_path, &debt_payment_request_payload(request))
-            .map(debt_payment_to_dto)
+            .map(|row| debt_payment_to_dto(row, &currency))
             .map_err(storage_error)
     }
 
@@ -2526,8 +2556,13 @@ impl LedgeraEngine {
     pub fn list_mandatory_templates(
         &self,
     ) -> Result<Vec<MandatoryTemplateDto>, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         mandatory_expense_rows(&self.db_path)
-            .map(|rows| rows.into_iter().map(mandatory_template_to_dto).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row| mandatory_template_to_dto(row, &base))
+                    .collect()
+            })
             .map_err(storage_error)
     }
 
@@ -2535,8 +2570,9 @@ impl LedgeraEngine {
         &self,
         template_id: i64,
     ) -> Result<Option<MandatoryTemplateDto>, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         mandatory_expense_row(&self.db_path, template_id)
-            .map(|row| row.map(mandatory_template_to_dto))
+            .map(|row| row.map(|row| mandatory_template_to_dto(row, &base)))
             .map_err(storage_error)
     }
 
@@ -2553,8 +2589,9 @@ impl LedgeraEngine {
             period: request.period,
             date: request.date,
         };
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         mandatory_template_create(&self.db_path, &payload)
-            .map(mandatory_template_to_dto)
+            .map(|row| mandatory_template_to_dto(row, &base))
             .map_err(storage_error)
     }
 
@@ -2562,6 +2599,7 @@ impl LedgeraEngine {
         &self,
         request: MandatoryTemplateQuoteRequest,
     ) -> Result<MandatoryTemplateQuoteDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         mandatory_template_quote(
             &self.db_path,
             &MandatoryTemplateQuotePayload {
@@ -2572,7 +2610,7 @@ impl LedgeraEngine {
         )
         .map(|quote| MandatoryTemplateQuoteDto {
             rate_at_operation: quote.rate_at_operation,
-            amount_base: quote.amount_base,
+            amount_base: minor_money(quote.amount_base_minor, &base),
         })
         .map_err(storage_error)
     }
@@ -2588,8 +2626,9 @@ impl LedgeraEngine {
             period: request.period,
             date: request.date,
         };
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         mandatory_template_update(&self.db_path, template_id, &payload)
-            .map(mandatory_template_to_dto)
+            .map(|row| mandatory_template_to_dto(row, &base))
             .map_err(storage_error)
     }
 
@@ -3422,14 +3461,14 @@ fn audit_finding_to_dto(row: AuditFindingRow) -> AuditFindingDto {
     }
 }
 
-fn mandatory_template_to_dto(row: MandatoryExpenseRow) -> MandatoryTemplateDto {
+fn mandatory_template_to_dto(row: MandatoryExpenseRow, base: &str) -> MandatoryTemplateDto {
     MandatoryTemplateDto {
         id: row.id,
         wallet_id: row.wallet_id,
-        amount_original: format_money(row.amount_original),
-        currency: row.currency,
+        amount_original: money(row.amount_original, &row.currency),
         rate_at_operation: format_rate(row.rate_at_operation),
-        amount_base: format_money(row.amount_base),
+        amount_base: money(row.amount_base, base),
+        currency: row.currency,
         category: row.category,
         note: row.note,
         period: row.period,
@@ -3465,7 +3504,7 @@ fn transfer_to_dto(row: TransferRow, base: &str) -> TransferDto {
     }
 }
 
-fn budget_to_dto(row: BudgetPayload) -> BudgetDto {
+fn budget_to_dto(row: BudgetPayload, base: &str) -> BudgetDto {
     BudgetDto {
         id: row.id,
         category: row.category,
@@ -3473,24 +3512,22 @@ fn budget_to_dto(row: BudgetPayload) -> BudgetDto {
         scope_value: row.scope_value,
         start_date: row.start_date,
         end_date: row.end_date,
-        limit_base: format_money(row.limit_base),
-        limit_base_minor: row.limit_base_minor,
+        limit_base: minor_money(row.limit_base_minor, base),
         include_mandatory: row.include_mandatory,
     }
 }
 
-fn budget_result_to_dto(row: BudgetResultPayload) -> BudgetResultDto {
+fn budget_result_to_dto(row: BudgetResultPayload, base: &str) -> BudgetResultDto {
     BudgetResultDto {
-        budget: budget_to_dto(row.budget),
-        spent_base: format_money(row.spent_base),
-        spent_minor: row.spent_minor,
-        remaining_base: format_money(row.remaining_base),
+        budget: budget_to_dto(row.budget, base),
+        spent_base: minor_money(row.spent_minor, base),
+        remaining_base: money(row.remaining_base, base),
         usage_pct: row.usage_pct,
         time_pct: row.time_pct,
         status: row.status,
         pace_status: row.pace_status,
-        forecast_remaining_base: row.forecast_remaining_base.map(format_money),
-        forecast_delta_base: row.forecast_delta_base.map(format_money),
+        forecast_remaining_base: row.forecast_remaining_base.map(|value| money(value, base)),
+        forecast_delta_base: row.forecast_delta_base.map(|value| money(value, base)),
         forecast_days_left: row.forecast_days_left,
         forecast_status_key: row.forecast_status_key,
         forecast_status_params: row.forecast_status_params,
@@ -3516,12 +3553,11 @@ fn asset_to_dto(row: AssetPayload) -> AssetDto {
         id: row.id,
         name: row.name,
         category: row.category,
+        current_value: minor_money(row.current_value_minor, &row.currency),
         currency: row.currency,
         is_active: row.is_active,
         created_at: row.created_at,
         note: row.note,
-        current_value: format_money(row.current_value_base),
-        current_value_minor: row.current_value_minor,
         current_snapshot_date: row.current_snapshot_date,
     }
 }
@@ -3530,23 +3566,20 @@ fn goal_to_dto(row: GoalPayload) -> GoalDto {
     GoalDto {
         id: row.id,
         title: row.title,
-        target_amount: format_money(row.target_amount_minor as f64 / 100.0),
-        target_amount_minor: row.target_amount_minor,
+        target_amount: minor_money(row.target_amount_minor, &row.currency),
+        current_amount: minor_money(row.current_amount_minor, &row.currency),
         currency: row.currency,
         target_date: row.target_date,
         is_completed: row.is_completed,
         created_at: row.created_at,
         note: row.note,
-        current_amount: format_money(row.current_amount_minor as f64 / 100.0),
-        current_amount_minor: row.current_amount_minor,
     }
 }
 
 fn dashboard_to_dto(row: DashboardPayload) -> DashboardDto {
     DashboardDto {
-        base_currency: row.base_currency,
-        net_worth: format_money(row.net_worth_base),
-        total_assets: format_money(row.total_assets_base),
+        net_worth: money(row.net_worth_base, &row.base_currency),
+        total_assets: money(row.total_assets_base, &row.base_currency),
         active_asset_count: row.active_asset_count,
         total_asset_count: row.total_asset_count,
         completed_goal_count: row.completed_goal_count,
@@ -3556,7 +3589,7 @@ fn dashboard_to_dto(row: DashboardPayload) -> DashboardDto {
             .into_iter()
             .map(|point| CapitalPointDto {
                 month: point.month,
-                balance_base: format_money(point.balance_base),
+                balance_base: money(point.balance_base, &row.base_currency),
             })
             .collect(),
         asset_breakdown: row
@@ -3564,13 +3597,14 @@ fn dashboard_to_dto(row: DashboardPayload) -> DashboardDto {
             .into_iter()
             .map(|item| AssetBreakdownDto {
                 label: item.label,
-                amount_base: format_money(item.amount_base),
+                amount_base: money(item.amount_base, &row.base_currency),
                 asset_count: item.asset_count,
                 color: item.color,
             })
             .collect(),
         assets: row.assets.into_iter().map(asset_to_dto).collect(),
         goals: row.goals.into_iter().map(goal_to_dto).collect(),
+        base_currency: row.base_currency,
     }
 }
 
@@ -3612,7 +3646,10 @@ fn distribution_month_bounds(month: &str) -> Result<(String, String), LedgeraEng
     ))
 }
 
-fn distribution_subitem_to_dto(row: DistributionSubitemPayload) -> DistributionSubitemDto {
+fn distribution_subitem_to_dto(
+    row: DistributionSubitemPayload,
+    base: &str,
+) -> DistributionSubitemDto {
     DistributionSubitemDto {
         id: row.id,
         item_id: row.item_id,
@@ -3621,12 +3658,11 @@ fn distribution_subitem_to_dto(row: DistributionSubitemPayload) -> DistributionS
         pct: row.pct,
         pct_minor: row.pct_minor,
         is_active: row.is_active,
-        amount_base: format_money(row.amount_base),
-        amount_minor: row.amount_minor,
+        amount_base: minor_money(row.amount_minor, base),
     }
 }
 
-fn distribution_item_to_dto(row: DistributionItemPayload) -> DistributionItemDto {
+fn distribution_item_to_dto(row: DistributionItemPayload, base: &str) -> DistributionItemDto {
     DistributionItemDto {
         id: row.id,
         name: row.name,
@@ -3635,26 +3671,27 @@ fn distribution_item_to_dto(row: DistributionItemPayload) -> DistributionItemDto
         pct: row.pct,
         pct_minor: row.pct_minor,
         is_active: row.is_active,
-        amount_base: format_money(row.amount_base),
-        amount_minor: row.amount_minor,
+        amount_base: minor_money(row.amount_minor, base),
         subitems: row
             .subitems
             .into_iter()
-            .map(distribution_subitem_to_dto)
+            .map(|subitem| distribution_subitem_to_dto(subitem, base))
             .collect(),
     }
 }
 
-fn distribution_monthly_to_dto(row: DistributionMonthlyPayload) -> DistributionMonthlyDto {
+fn distribution_monthly_to_dto(
+    row: DistributionMonthlyPayload,
+    base: &str,
+) -> DistributionMonthlyDto {
     DistributionMonthlyDto {
         month: row.month,
-        net_income_base: format_money(row.net_income_base),
-        net_income_minor: row.net_income_minor,
+        net_income_base: minor_money(row.net_income_minor, base),
         is_negative: row.is_negative,
         items: row
             .items
             .into_iter()
-            .map(distribution_item_to_dto)
+            .map(|item| distribution_item_to_dto(item, base))
             .collect(),
     }
 }
@@ -3689,8 +3726,8 @@ fn debt_to_dto(row: DebtPayload) -> DebtDto {
         id: row.id,
         contact_name: row.contact_name,
         kind: row.kind,
-        total_amount: format_money_minor(row.total_amount_minor),
-        remaining_amount: format_money_minor(row.remaining_amount_minor),
+        total_amount: minor_money(row.total_amount_minor, &row.currency),
+        remaining_amount: minor_money(row.remaining_amount_minor, &row.currency),
         currency: row.currency,
         interest_rate: format_rate(row.interest_rate),
         status: row.status,
@@ -3699,13 +3736,23 @@ fn debt_to_dto(row: DebtPayload) -> DebtDto {
     }
 }
 
-fn debt_payment_to_dto(row: DebtPaymentPayload) -> DebtPaymentDto {
+/// A debt's payments are in the debt's currency; an unknown debt has no payments to label.
+fn debt_currency(db_path: &str, debt_id: i64) -> Result<String, LedgeraEngineError> {
+    Ok(debt_rows(db_path)
+        .map_err(storage_error)?
+        .into_iter()
+        .find(|debt| debt.id == debt_id)
+        .map(|debt| debt.currency)
+        .unwrap_or_default())
+}
+
+fn debt_payment_to_dto(row: DebtPaymentPayload, currency: &str) -> DebtPaymentDto {
     DebtPaymentDto {
         id: row.id,
         debt_id: row.debt_id,
         record_id: row.record_id,
         operation_type: row.operation_type,
-        principal_paid: format_money_minor(row.principal_paid_minor),
+        principal_paid: minor_money(row.principal_paid_minor, currency),
         is_write_off: row.is_write_off,
         payment_date: row.payment_date,
     }
@@ -3744,6 +3791,13 @@ fn format_money_minor(value: i64) -> String {
 
 /// Money for the bridge from a storage amount in major units, rounded exactly as
 /// `format_money` showed it before.
+fn minor_money(minor: i64, currency: &str) -> MoneyDto {
+    MoneyDto {
+        minor,
+        currency: currency.to_owned(),
+    }
+}
+
 fn money(value: f64, currency: &str) -> MoneyDto {
     let text = format_money(value);
     let negative = text.starts_with('-');
@@ -4287,7 +4341,7 @@ mod tests {
             .list_budget_results(Some("2026-01-05".to_owned()))
             .unwrap();
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].spent_base, "20.00");
+        assert_eq!(money_text(&results[0].spent_base), "20.00");
         assert_eq!(results[0].status, "active");
         assert_eq!(results[0].pace_status, "overpace");
 
@@ -4312,11 +4366,11 @@ mod tests {
         let updated = engine
             .update_budget_limit(created.id, "100".to_owned())
             .unwrap();
-        assert_eq!(updated.limit_base, "100.00");
+        assert_eq!(money_text(&updated.limit_base), "100.00");
         let precise = engine
             .update_budget_limit(created.id, "100000000000000.01".to_owned())
             .unwrap();
-        assert_eq!(precise.limit_base_minor, 10_000_000_000_000_001_i64);
+        assert_eq!(precise.limit_base.minor, 10_000_000_000_000_001_i64);
         assert!(engine.delete_budget(created.id).unwrap());
         assert!(engine.list_budgets().unwrap().is_empty());
         std::fs::remove_file(backup_path).ok();
@@ -5014,8 +5068,8 @@ mod tests {
         assert_eq!(debt.id, 1);
         assert_eq!(debt.contact_name, "Alice");
         assert_eq!(debt.kind, "debt");
-        assert_eq!(debt.total_amount, "25.50");
-        assert_eq!(debt.remaining_amount, "25.50");
+        assert_eq!(money_text(&debt.total_amount), "25.50");
+        assert_eq!(money_text(&debt.remaining_amount), "25.50");
         assert_eq!(debt.status, "open");
 
         let debts = engine.list_debts().expect("list debts");
@@ -5137,7 +5191,7 @@ mod tests {
             .expect("payment");
         assert_eq!(payment.debt_id, debt.id);
         assert_eq!(payment.operation_type, "debt_repay");
-        assert_eq!(payment.principal_paid, "20.00");
+        assert_eq!(money_text(&payment.principal_paid), "20.00");
         assert!(payment.record_id.is_some());
         assert!(
             engine
@@ -5234,7 +5288,7 @@ mod tests {
             .expect("delete payment");
         assert_eq!(reopened.id, debt.id);
         assert_eq!(reopened.status, "open");
-        assert_eq!(reopened.remaining_amount, "50.00");
+        assert_eq!(money_text(&reopened.remaining_amount), "50.00");
         let conn = Connection::open(&db_path).expect("open");
         let linked_record_count: i64 = conn
             .query_row(
@@ -5290,7 +5344,7 @@ mod tests {
         let payments = engine.list_debt_payments(1).expect("payments");
         assert_eq!(payments.len(), 1);
         assert_eq!(payments[0].debt_id, 1);
-        assert_eq!(payments[0].principal_paid, "20.00");
+        assert_eq!(money_text(&payments[0].principal_paid), "20.00");
         assert_eq!(payments[0].operation_type, "debt_repay");
         fs::remove_file(db_path).ok();
     }
@@ -5329,8 +5383,8 @@ mod tests {
         assert_eq!(updated.wallet_id, 1);
         assert_eq!(updated.period, "weekly");
         assert!(!updated.auto_pay);
-        assert_eq!(updated.amount_original, "20.00");
-        assert_eq!(updated.amount_base, "20.00");
+        assert_eq!(money_text(&updated.amount_original), "20.00");
+        assert_eq!(money_text(&updated.amount_base), "20.00");
 
         let record = engine
             .add_mandatory_to_records(AddMandatoryToRecordsRequest {

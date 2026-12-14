@@ -1,6 +1,7 @@
 package app.ledgera.dashboard
 
 import app.ledgera.bridge.DashboardEngine
+import app.ledgera.model.money
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.model.DashboardSnapshot
@@ -51,8 +52,8 @@ private class FakeDashboardEngine : DashboardEngine {
 
     override suspend fun dashboardSnapshot(): DashboardSnapshot = DashboardSnapshot(
         baseCurrency = "KZT",
-        netWorth = "0.00",
-        totalAssets = "0.00",
+        netWorth = money("0.00"),
+        totalAssets = money("0.00"),
         activeAssetCount = 0,
         totalAssetCount = 0,
         completedGoalCount = 0,
@@ -115,15 +116,13 @@ private class FakeDashboardEngine : DashboardEngine {
     ) = app.ledgera.model.DashboardGoal(
         id = 1,
         title = title,
-        targetAmount = targetAmount.also { createdGoalTarget = it },
-        targetAmountMinor = 10025,
+        targetAmount = money(targetAmount.also { createdGoalTarget = it }, currency),
         currency = currency,
         targetDate = targetDate,
         isCompleted = false,
         createdAt = "2026-01-01",
         note = note,
-        currentAmount = "0.00",
-        currentAmountMinor = 0,
+        currentAmount = money("0.00", currency),
     )
 
     private fun asset() = DashboardAsset(
@@ -134,8 +133,7 @@ private class FakeDashboardEngine : DashboardEngine {
         isActive = true,
         createdAt = "2026-01-01",
         note = "",
-        currentValue = "0.00",
-        currentValueMinor = 0,
+        currentValue = money("0.00"),
         currentSnapshotDate = null,
     )
 }

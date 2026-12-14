@@ -821,15 +821,14 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         engine.listBudgetResults(today).map { result ->
             BudgetResultItem(
                 budget = toBudgetItem(result.budget),
-                spentBase = result.spentBase,
-                spentMinor = result.spentMinor,
-                remainingBase = result.remainingBase,
+                spentBase = result.spentBase.toMoney(),
+                remainingBase = result.remainingBase.toMoney(),
                 usagePct = result.usagePct,
                 timePct = result.timePct,
                 status = result.status,
                 paceStatus = result.paceStatus,
-                forecastRemainingBase = result.forecastRemainingBase,
-                forecastDeltaBase = result.forecastDeltaBase,
+                forecastRemainingBase = result.forecastRemainingBase?.toMoney(),
+                forecastDeltaBase = result.forecastDeltaBase?.toMoney(),
                 forecastDaysLeft = result.forecastDaysLeft,
                 forecastStatusKey = result.forecastStatusKey,
                 forecastStatusParams = result.forecastStatusParams,
@@ -994,7 +993,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                     currency = request.currency,
                     date = request.date,
                 )
-            ).let { MandatoryTemplateQuote(rateAtOperation = it.rateAtOperation, amountBase = it.amountBase) }
+            ).let { MandatoryTemplateQuote(rateAtOperation = it.rateAtOperation, amountBase = it.amountBase.toMoney()) }
         }
 
     override suspend fun updateMandatoryTemplate(
@@ -1292,8 +1291,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             scopeValue = budget.scopeValue,
             startDate = budget.startDate,
             endDate = budget.endDate,
-            limitBase = budget.limitBase,
-            limitBaseMinor = budget.limitBaseMinor,
+            limitBase = budget.limitBase.toMoney(),
             includeMandatory = budget.includeMandatory,
         )
 
@@ -1302,8 +1300,8 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             id = debt.id,
             contactName = debt.contactName,
             kind = debt.kind,
-            totalAmount = debt.totalAmount,
-            remainingAmount = debt.remainingAmount,
+            totalAmount = debt.totalAmount.toMoney(),
+            remainingAmount = debt.remainingAmount.toMoney(),
             currency = debt.currency,
             interestRate = debt.interestRate,
             status = debt.status,
@@ -1317,7 +1315,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             debtId = payment.debtId,
             recordId = payment.recordId,
             operationType = payment.operationType,
-            principalPaid = payment.principalPaid,
+            principalPaid = payment.principalPaid.toMoney(),
             isWriteOff = payment.isWriteOff,
             paymentDate = payment.paymentDate,
         )
@@ -1326,10 +1324,10 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         MandatoryTemplateItem(
             id = template.id,
             walletId = template.walletId,
-            amountOriginal = template.amountOriginal,
+            amountOriginal = template.amountOriginal.toMoney(),
             currency = template.currency,
             rateAtOperation = template.rateAtOperation,
-            amountBase = template.amountBase,
+            amountBase = template.amountBase.toMoney(),
             category = template.category,
             note = template.note,
             period = template.period,
@@ -1373,22 +1371,22 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     private fun FullBackupResultDto.toModel(): FullBackupResult =
         FullBackupResult(path = path, importedRows = importedRows, budgetRows = budgetRows, distributionRows = distributionRows, assetRows = assetRows, assetSnapshotRows = assetSnapshotRows, goalRows = goalRows, currencyRateRows = currencyRateRows, checksum = checksum)
 
-    private fun toDistributionSubitem(value: app.ledgera.engine.DistributionSubitemDto) = DistributionSubitem(value.id, value.itemId, value.name, value.sortOrder, value.pct, value.pctMinor, value.isActive, value.amountBase, value.amountMinor)
-    private fun toDistributionItem(value: app.ledgera.engine.DistributionItemDto) = DistributionItem(value.id, value.name, value.groupName, value.sortOrder, value.pct, value.pctMinor, value.isActive, value.amountBase, value.amountMinor, value.subitems.map(::toDistributionSubitem))
-    private fun toDistributionMonthly(value: app.ledgera.engine.DistributionMonthlyDto) = DistributionMonthlyResult(value.month, value.netIncomeBase, value.netIncomeMinor, value.isNegative, value.items.map(::toDistributionItem))
+    private fun toDistributionSubitem(value: app.ledgera.engine.DistributionSubitemDto) = DistributionSubitem(value.id, value.itemId, value.name, value.sortOrder, value.pct, value.pctMinor, value.isActive, value.amountBase.toMoney())
+    private fun toDistributionItem(value: app.ledgera.engine.DistributionItemDto) = DistributionItem(value.id, value.name, value.groupName, value.sortOrder, value.pct, value.pctMinor, value.isActive, value.amountBase.toMoney(), value.subitems.map(::toDistributionSubitem))
+    private fun toDistributionMonthly(value: app.ledgera.engine.DistributionMonthlyDto) = DistributionMonthlyResult(value.month, value.netIncomeBase.toMoney(), value.isNegative, value.items.map(::toDistributionItem))
     private fun toDistributionFrozenRow(value: app.ledgera.engine.DistributionFrozenRowDto) = DistributionFrozenRow(value.month, value.columns.map { DistributionColumn(it.key, it.label, it.value) }, value.isNegative, value.autoFixed)
-    private fun toDashboardAsset(value: app.ledgera.engine.AssetDto) = DashboardAsset(value.id, value.name, value.category, value.currency, value.isActive, value.createdAt, value.note, value.currentValue, value.currentValueMinor, value.currentSnapshotDate)
-    private fun toDashboardGoal(value: app.ledgera.engine.GoalDto) = DashboardGoal(value.id, value.title, value.targetAmount, value.targetAmountMinor, value.currency, value.targetDate, value.isCompleted, value.createdAt, value.note, value.currentAmount, value.currentAmountMinor)
+    private fun toDashboardAsset(value: app.ledgera.engine.AssetDto) = DashboardAsset(value.id, value.name, value.category, value.currency, value.isActive, value.createdAt, value.note, value.currentValue.toMoney(), value.currentSnapshotDate)
+    private fun toDashboardGoal(value: app.ledgera.engine.GoalDto) = DashboardGoal(value.id, value.title, value.targetAmount.toMoney(), value.currency, value.targetDate, value.isCompleted, value.createdAt, value.note, value.currentAmount.toMoney())
     private fun app.ledgera.engine.DashboardDto.toDashboardSnapshot() = DashboardSnapshot(
         baseCurrency = baseCurrency,
-        netWorth = netWorth,
-        totalAssets = totalAssets,
+        netWorth = netWorth.toMoney(),
+        totalAssets = totalAssets.toMoney(),
         activeAssetCount = activeAssetCount,
         totalAssetCount = totalAssetCount,
         completedGoalCount = completedGoalCount,
         totalGoalCount = totalGoalCount,
-        capital = capital.map { DashboardCapitalPoint(it.month, it.balanceBase) },
-        assetBreakdown = assetBreakdown.map { DashboardAssetBreakdown(it.label, it.amountBase, it.assetCount, it.color) },
+        capital = capital.map { DashboardCapitalPoint(it.month, it.balanceBase.toMoney()) },
+        assetBreakdown = assetBreakdown.map { DashboardAssetBreakdown(it.label, it.amountBase.toMoney(), it.assetCount, it.color) },
         assets = assets.map(::toDashboardAsset),
         goals = goals.map(::toDashboardGoal),
     )

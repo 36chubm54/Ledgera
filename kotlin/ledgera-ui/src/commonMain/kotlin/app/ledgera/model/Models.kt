@@ -440,8 +440,7 @@ data class DistributionSubitem(
     val pct: Double,
     val pctMinor: Long,
     val isActive: Boolean,
-    val amountBase: String,
-    val amountMinor: Long,
+    val amountBase: Money,
 )
 
 data class DistributionItem(
@@ -452,15 +451,13 @@ data class DistributionItem(
     val pct: Double,
     val pctMinor: Long,
     val isActive: Boolean,
-    val amountBase: String,
-    val amountMinor: Long,
+    val amountBase: Money,
     val subitems: List<DistributionSubitem>,
 )
 
 data class DistributionMonthlyResult(
     val month: String,
-    val netIncomeBase: String,
-    val netIncomeMinor: Long,
+    val netIncomeBase: Money,
     val isNegative: Boolean,
     val items: List<DistributionItem>,
 )
@@ -494,8 +491,8 @@ data class DebtItem(
     val id: Long,
     val contactName: String,
     val kind: String,
-    val totalAmount: String,
-    val remainingAmount: String,
+    val totalAmount: Money,
+    val remainingAmount: Money,
     val currency: String,
     val interestRate: String,
     val status: String,
@@ -508,7 +505,7 @@ data class DebtPaymentItem(
     val debtId: Long,
     val recordId: Long? = null,
     val operationType: String,
-    val principalPaid: String,
+    val principalPaid: Money,
     val isWriteOff: Boolean,
     val paymentDate: String,
 )
@@ -553,10 +550,10 @@ data class RegisterDebtPaymentRequest(
 data class MandatoryTemplateItem(
     val id: Long,
     val walletId: Long,
-    val amountOriginal: String,
+    val amountOriginal: Money,
     val currency: String,
     val rateAtOperation: String,
-    val amountBase: String,
+    val amountBase: Money,
     val category: String,
     val note: String,
     val period: String,
@@ -604,7 +601,7 @@ data class MandatoryTemplateQuoteRequest(
 /** The rate and base amount the engine will store for a new template. */
 data class MandatoryTemplateQuote(
     val rateAtOperation: String,
-    val amountBase: String,
+    val amountBase: Money,
 )
 
 data class UpdateMandatoryTemplateRequest(
@@ -666,22 +663,20 @@ data class BudgetItem(
     val scopeValue: String,
     val startDate: String,
     val endDate: String,
-    val limitBase: String,
-    val limitBaseMinor: Long,
+    val limitBase: Money,
     val includeMandatory: Boolean,
 )
 
 data class BudgetResultItem(
     val budget: BudgetItem,
-    val spentBase: String,
-    val spentMinor: Long,
-    val remainingBase: String,
+    val spentBase: Money,
+    val remainingBase: Money,
     val usagePct: Double,
     val timePct: Double,
     val status: String,
     val paceStatus: String,
-    val forecastRemainingBase: String?,
-    val forecastDeltaBase: String?,
+    val forecastRemainingBase: Money?,
+    val forecastDeltaBase: Money?,
     val forecastDaysLeft: Long?,
     val forecastStatusKey: String?,
     val forecastStatusParams: String?,
@@ -867,27 +862,24 @@ data class DashboardAsset(
     val isActive: Boolean,
     val createdAt: String,
     val note: String,
-    val currentValue: String,
-    val currentValueMinor: Long,
+    val currentValue: Money,
     val currentSnapshotDate: String?,
 )
 
 data class DashboardAssetSnapshotUpdate(val assetId: Long, val value: String, val note: String)
 
-data class DashboardAssetBreakdown(val label: String, val amountBase: String, val assetCount: Long, val color: String)
-data class DashboardCapitalPoint(val month: String, val balanceBase: String)
+data class DashboardAssetBreakdown(val label: String, val amountBase: Money, val assetCount: Long, val color: String)
+data class DashboardCapitalPoint(val month: String, val balanceBase: Money)
 data class DashboardGoal(
     val id: Long,
     val title: String,
-    val targetAmount: String,
-    val targetAmountMinor: Long,
+    val targetAmount: Money,
     val currency: String,
     val targetDate: String?,
     val isCompleted: Boolean,
     val createdAt: String,
     val note: String,
-    val currentAmount: String,
-    val currentAmountMinor: Long,
+    val currentAmount: Money,
 )
 /**
  * What the Operations screen reads from the engine, in one call. A null part could not
@@ -924,8 +916,8 @@ const val EXCHANGE_RATE_PROVIDER_ID = "exchange_rate"
 
 data class DashboardSnapshot(
     val baseCurrency: String,
-    val netWorth: String,
-    val totalAssets: String,
+    val netWorth: Money,
+    val totalAssets: Money,
     val activeAssetCount: Long,
     val totalAssetCount: Long,
     val completedGoalCount: Long,

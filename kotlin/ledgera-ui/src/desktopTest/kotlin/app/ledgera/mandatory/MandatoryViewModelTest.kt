@@ -87,7 +87,7 @@ class MandatoryViewModelTest {
 
         assertEquals(1, engine.createCalls)
         assertEquals("25.50", engine.lastCreateRequest?.amountOriginal)
-        assertEquals("25.50", viewModel.state.value.templates.single().amountBase)
+        assertEquals("25.50", viewModel.state.value.templates.single().amountBase.toDecimalText())
         assertNull(viewModel.state.value.error)
     }
 
@@ -447,7 +447,7 @@ private class FakeMandatoryEngine(
         quoteRequests += request
         return MandatoryTemplateQuote(
             rateAtOperation = rates[request.currency] ?: error("No currency rate for ${request.currency} on ${request.date}"),
-            amountBase = quoteAmountBase(request.amountOriginal, request.currency),
+            amountBase = money(quoteAmountBase(request.amountOriginal, request.currency)),
         )
     }
 
@@ -482,7 +482,7 @@ private class FakeMandatoryEngine(
         lastUpdateRequest = request
         val updated = templates.first { it.id == templateId }.copy(
             walletId = request.walletId,
-            amountBase = request.amountBase,
+            amountBase = money(request.amountBase),
             period = request.period,
             date = request.date,
             autoPay = request.date.isNotBlank(),
@@ -566,10 +566,10 @@ private fun mandatoryTemplate(
 ) = MandatoryTemplateItem(
     id = id,
     walletId = walletId,
-    amountOriginal = amountOriginal,
+    amountOriginal = money(amountOriginal),
     currency = "KZT",
     rateAtOperation = "1.000000",
-    amountBase = amountBase,
+    amountBase = money(amountBase),
     category = category,
     note = note,
     period = period,

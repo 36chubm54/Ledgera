@@ -175,7 +175,7 @@ class MandatoryViewModel(
         quoteLoads.launch(onFailure = { applyQuote(rateAtOperation = "", amountBase = "") }) { isCurrent ->
             val quote = engine.quoteMandatoryTemplate(request)
             if (!isCurrent()) return@launch
-            applyQuote(rateAtOperation = quote.rateAtOperation, amountBase = quote.amountBase)
+            applyQuote(rateAtOperation = quote.rateAtOperation, amountBase = quote.amountBase.toDecimalText())
         }
     }
 
@@ -603,10 +603,10 @@ class MandatoryViewModel(
         MandatoryTemplateDraft(
             id = id,
             walletId = walletId,
-            amountOriginal = amountOriginal,
+            amountOriginal = amountOriginal.toDecimalText(),
             currency = currency,
             rateAtOperation = rateAtOperation,
-            amountBase = amountBase,
+            amountBase = amountBase.toDecimalText(),
             category = category,
             note = note,
             period = period,

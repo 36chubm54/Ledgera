@@ -398,7 +398,7 @@ private class FakeDebtsEngine(
         closeCalls += 1
         lastCloseRequest = request
         val index = mutableDebts.indexOfFirst { it.id == request.debtId }
-        val closed = mutableDebts[index].copy(status = "closed", remainingAmount = "0.00", closedAt = request.paymentDate)
+        val closed = mutableDebts[index].copy(status = "closed", remainingAmount = money("0.00"), closedAt = request.paymentDate)
         mutableDebts[index] = closed
         mutableHistory.getOrPut(request.debtId) { mutableListOf() } += paymentItem(
             id = nextPaymentId(request.debtId),
@@ -423,7 +423,7 @@ private class FakeDebtsEngine(
             id.takeIf { payments.any { payment -> payment.id == paymentId } }
         }
         mutableHistory[debtId]?.removeAll { it.id == paymentId }
-        return mutableDebts.first { it.id == debtId }.copy(status = "open", remainingAmount = "50.00", closedAt = null)
+        return mutableDebts.first { it.id == debtId }.copy(status = "open", remainingAmount = money("50.00"), closedAt = null)
     }
 
     private fun nextPaymentId(debtId: Long): Long =
@@ -442,8 +442,8 @@ private fun debtItem(
         id = id,
         contactName = contactName,
         kind = kind,
-        totalAmount = totalAmount,
-        remainingAmount = remainingAmount,
+        totalAmount = money(totalAmount),
+        remainingAmount = money(remainingAmount),
         currency = "KZT",
         interestRate = "0.000000",
         status = "open",
@@ -462,7 +462,7 @@ private fun paymentItem(
         debtId = debtId,
         recordId = recordId,
         operationType = operationType,
-        principalPaid = "20.00",
+        principalPaid = money("20.00"),
         isWriteOff = isWriteOff,
         paymentDate = "2026-03-05",
     )

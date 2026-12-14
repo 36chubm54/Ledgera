@@ -1,6 +1,6 @@
 package app.ledgera.budget
 
-import app.ledgera.localization.regionNumber
+import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.regionDecimal
 
@@ -153,14 +153,14 @@ private fun BudgetRow(result: BudgetResultItem, selected: Boolean, onClick: () -
         Column(Modifier.padding(LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 LText("${localization.text(result.budget.scopeType)}: ${result.budget.scopeValue}", style = MaterialTheme.typography.titleSmall)
-                Text(result.budget.limitBase.regionNumber(), style = MaterialTheme.typography.titleSmall)
+                Text(result.budget.limitBase.regionAmount(), style = MaterialTheme.typography.titleSmall)
             }
             Text(
                 "${DateValidation.formatForDisplay(result.budget.startDate)} → ${DateValidation.formatForDisplay(result.budget.endDate)}",
                 color = Ledgera.colors.muted,
                 style = MaterialTheme.typography.bodySmall,
             )
-            LText("Spent ${result.spentBase.regionNumber()} · Remaining ${result.remainingBase.regionNumber()}")
+            LText("Spent ${result.spentBase.regionAmount()} · Remaining ${result.remainingBase.regionAmount()}")
             LinearProgressIndicator(
                 { (result.usagePct / 100.0).coerceIn(0.0, 1.0).toFloat() },
                 Modifier.fillMaxWidth(),
@@ -182,7 +182,7 @@ internal fun budgetVisualState(status: String, paceStatus: String): String = whe
 private fun forecastText(key: String, result: BudgetResultItem): String = when (key) {
     "budget.forecast.overspend_in_days" -> "Forecast: overspend in ${result.forecastDaysLeft ?: 0} days"
     "budget.forecast.overspend" -> "Forecast: overspend"
-    else -> "Forecast remaining: ${result.forecastRemainingBase?.regionNumber() ?: "-"}"
+    else -> "Forecast remaining: ${result.forecastRemainingBase?.regionAmount() ?: "-"}"
 }
 
 private fun Double.formatOne(): String = this.regionDecimal(1)

@@ -1,6 +1,7 @@
 package app.ledgera.distribution
 
 import app.ledgera.bridge.DistributionEngine
+import app.ledgera.model.money
 import app.ledgera.model.DistributionItem
 import app.ledgera.model.DistributionSubitem
 import app.ledgera.validation.LedgerDate
@@ -256,8 +257,7 @@ private fun item(id: Long, group: String, subitems: List<DistributionSubitem> = 
         pct = 0.0,
         pctMinor = 0,
         isActive = true,
-        amountBase = "0",
-        amountMinor = 0,
+        amountBase = money("0"),
         subitems = subitems,
     )
 
@@ -270,6 +270,5 @@ private fun subitem(id: Long, itemId: Long): DistributionSubitem =
         pct = 0.0,
         pctMinor = 0,
         isActive = true,
-        amountBase = "0",
-        amountMinor = 0,
+        amountBase = money("0"),
     )

@@ -1,6 +1,7 @@
 package app.ledgera.budget
 
 import app.ledgera.bridge.BudgetEngine
+import app.ledgera.model.money
 import app.ledgera.model.BudgetItem
 import app.ledgera.model.BudgetResultItem
 import app.ledgera.model.CreateBudgetRequest
@@ -117,7 +118,7 @@ private class FakeBudgetEngine : BudgetEngine {
     }
     override suspend fun createBudget(request: CreateBudgetRequest): BudgetItem {
         created = request
-        return BudgetItem(1, request.category, request.scopeType, request.scopeValue, request.startDate, request.endDate, request.limitBase, 100000, request.includeMandatory)
+        return BudgetItem(1, request.category, request.scopeType, request.scopeValue, request.startDate, request.endDate, money(request.limitBase), request.includeMandatory)
     }
     override suspend fun updateBudgetLimit(budgetId: Long, limitBase: String): BudgetItem = error("unused")
     override suspend fun deleteBudget(budgetId: Long): Boolean = true

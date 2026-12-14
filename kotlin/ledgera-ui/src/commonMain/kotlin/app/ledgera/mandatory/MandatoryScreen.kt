@@ -1,6 +1,6 @@
 package app.ledgera.mandatory
 
-import app.ledgera.localization.regionNumber
+import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.LText
 import app.ledgera.localization.systemDisplayName
@@ -267,7 +267,7 @@ private fun MandatoryTemplateRow(
                 }
                 Caption(if (template.autoPay) "Auto-pay anchor ${DateValidation.formatForDisplay(template.date)}" else "Manual template")
             }
-            Text("${template.amountBase.regionNumber()} ${template.currency}", style = MaterialTheme.typography.titleSmall)
+            Text("${template.amountBase.regionAmount()} ${template.amountBase.currency}", style = MaterialTheme.typography.titleSmall)
         }
     }
 }

@@ -1,6 +1,6 @@
 package app.ledgera.dashboard
 
-import app.ledgera.localization.regionNumber
+import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
@@ -188,8 +188,8 @@ fun DashboardScreen(
 private fun SummaryCard(snapshot: app.ledgera.model.DashboardSnapshot) {
     SectionCard("Overview") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
-                Metric("Net worth", "${snapshot.netWorth.regionNumber()} ${snapshot.baseCurrency}", Modifier.weight(1f))
-                Metric("Total assets", "${snapshot.totalAssets.regionNumber()} ${snapshot.baseCurrency}", Modifier.weight(1f))
+                Metric("Net worth", "${snapshot.netWorth.regionAmount()} ${snapshot.baseCurrency}", Modifier.weight(1f))
+                Metric("Total assets", "${snapshot.totalAssets.regionAmount()} ${snapshot.baseCurrency}", Modifier.weight(1f))
                 Metric("Goals", "${snapshot.completedGoalCount} / ${snapshot.totalGoalCount} completed", Modifier.weight(1f))
             }
             Caption("Assets: ${snapshot.activeAssetCount} active / ${snapshot.totalAssetCount} total")
@@ -215,7 +215,7 @@ private fun CapitalCard(points: List<DashboardCapitalPoint>) {
                 Box(Modifier.fillMaxWidth().height(28.dp)) {
                     hoveredIndex?.let { index -> points.getOrNull(index)?.let { point ->
                         Surface(color = Color.Transparent) {
-                            Text("${DateValidation.formatYearMonthForDisplay(point.month)}: ${point.balanceBase.regionNumber()}", Modifier.padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs))
+                            Text("${DateValidation.formatYearMonthForDisplay(point.month)}: ${point.balanceBase.regionAmount()}", Modifier.padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs))
                         }
                     } }
                 }
@@ -225,7 +225,7 @@ private fun CapitalCard(points: List<DashboardCapitalPoint>) {
 
 @Composable
 private fun CapitalChart(points: List<DashboardCapitalPoint>, onHover: (Int?) -> Unit, modifier: Modifier) {
-    val values = points.map { it.balanceBase.toDoubleOrNull() ?: 0.0 }
+    val values = points.map { it.balanceBase.toDouble() }
     val dataMin = values.minOrNull() ?: 0.0
     val dataMax = values.maxOrNull() ?: 0.0
     val padding = maxOf((dataMax - dataMin) * .12, kotlin.math.abs(dataMin) * .02, kotlin.math.abs(dataMax) * .02, 1.0)
@@ -328,7 +328,7 @@ private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: St
                             horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                         ) {
                             Box(Modifier.size(12.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), MaterialTheme.shapes.extraSmall))
-                            Text("${LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() }}  ${row.amountBase.regionNumber()}")
+                            Text("${LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() }}  ${row.amountBase.regionAmount()}")
                         }
                     }
                 }
@@ -339,7 +339,7 @@ private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: St
 @Composable
 private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, onSelected: (String?) -> Unit, modifier: Modifier) {
     val fallbackColor = MaterialTheme.colorScheme.outline
-    val total = rows.sumOf { it.amountBase.toDoubleOrNull() ?: 0.0 }.coerceAtLeast(1.0)
+    val total = rows.sumOf { it.amountBase.toDouble() }.coerceAtLeast(1.0)
     Canvas(modifier.pointerInput(rows, selected) {
         detectTapGestures { position ->
             val center = Offset(size.width / 2f, size.height / 2f)
@@ -351,7 +351,7 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
             val angle = (Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 450.0) % 360.0
             var cursor = 0.0
             rows.firstOrNull { row ->
-                val sweep = (row.amountBase.toDoubleOrNull() ?: 0.0) / total * 360.0
+                val sweep = row.amountBase.toDouble() / total * 360.0
                 val match = angle >= cursor && angle < cursor + sweep
                 cursor += sweep
                 match
@@ -360,7 +360,7 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
     }) {
         var start = -90f
         rows.forEach { row ->
-            val sweep = ((row.amountBase.toDoubleOrNull() ?: 0.0) / total * 360.0).toFloat()
+            val sweep = (row.amountBase.toDouble() / total * 360.0).toFloat()
             val offset = if (selected == row.label) 7f else 0f
             val radians = Math.toRadians((start + sweep / 2f).toDouble())
             val shift = Offset(cos(radians).toFloat() * offset, sin(radians).toFloat() * offset)
@@ -383,13 +383,13 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
     SectionCard("Goals", modifier, contentSpacing = LedgeraSpacing.xs) {
             if (goals.isEmpty()) EmptyState("Goals have not been added")
             goals.forEach { goal ->
-                val target = goal.targetAmountMinor.toDouble().coerceAtLeast(1.0)
-                val progress = (goal.currentAmountMinor / target).toFloat().coerceIn(0f, 1f)
+                val target = goal.targetAmount.minor.toDouble().coerceAtLeast(1.0)
+                val progress = (goal.currentAmount.minor / target).toFloat().coerceIn(0f, 1f)
                 Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (selectedId == goal.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(goal.title, style = MaterialTheme.typography.titleSmall)
                         LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.xs))
-                        Text("${goal.currentAmount.regionNumber()} / ${goal.targetAmount.regionNumber()} ${goal.currency} (${(progress * 100).toInt()}%)", color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
+                        Text("${goal.currentAmount.regionAmount()} / ${goal.targetAmount.regionAmount()} ${goal.currency} (${(progress * 100).toInt()}%)", color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
                     }
                     LText(if (goal.isCompleted) "Completed" else goal.targetDate?.let(DateValidation::formatForDisplay) ?: "No date")
                     if (!goal.isCompleted) TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }) { LText("Complete") }
@@ -425,7 +425,7 @@ private fun AssetsCard(
             visibleAssets.forEach { asset ->
                 Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     Text(asset.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    Text("${asset.currentValue.regionNumber()} ${asset.currency}")
+                    Text("${asset.currentValue.regionAmount()} ${asset.currency}")
                     LText(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = LedgeraSpacing.md), color = if (asset.isActive) Ledgera.colors.success else Ledgera.colors.muted)
                 }
                 if (selectedId == asset.id) {
@@ -460,7 +460,7 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
     var name by remember(asset) { mutableStateOf(asset?.name ?: "") }
     var category by remember(asset) { mutableStateOf(asset?.category ?: "bank") }
     var currency by remember(asset) { mutableStateOf(asset?.currency ?: "KZT") }
-    var value by remember(asset) { mutableStateOf(asset?.currentValue ?: "0") }
+    var value by remember(asset) { mutableStateOf(asset?.currentValue?.toDecimalText() ?: "0") }
     var date by remember(asset) { mutableStateOf(asset?.currentSnapshotDate ?: "") }
     var note by remember(asset) { mutableStateOf(asset?.note ?: "") }
     val validValue = MoneyValidation.isNonNegativeMoneyAmount(value)
@@ -591,7 +591,7 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
     val assets = state.snapshot?.assets.orEmpty().filter { it.isActive }
     var date by remember { mutableStateOf(DateValidation.formatYmd(currentLedgerDate())) }
     var rows by remember(assets) {
-        mutableStateOf(assets.map { asset -> AssetRefreshRow(asset, asset.currentValue, "") })
+        mutableStateOf(assets.map { asset -> AssetRefreshRow(asset, asset.currentValue.toDecimalText(), "") })
     }
     val dateError = DateValidation.validateGuiNotFuture(date)
     val validDate = dateError == null
@@ -640,7 +640,7 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
                 rows.forEachIndexed { index, row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(row.asset.name, Modifier.weight(1.1f))
-                        Text(row.asset.currentValue.regionNumber(), Modifier.weight(.9f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(row.asset.currentValue.regionAmount(), Modifier.weight(.9f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(row.asset.currency, Modifier.weight(.55f))
                         OutlinedTextField(
                             value = row.value,

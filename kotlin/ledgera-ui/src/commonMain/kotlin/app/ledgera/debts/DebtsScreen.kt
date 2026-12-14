@@ -1,6 +1,6 @@
 package app.ledgera.debts
 
-import app.ledgera.localization.regionNumber
+import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.LText
 import app.ledgera.localization.systemDisplayName
@@ -223,7 +223,7 @@ private fun DebtRow(debt: DebtItem, selected: Boolean, onClick: () -> Unit) {
         Column(Modifier.padding(LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(debt.contactName, style = MaterialTheme.typography.titleSmall)
-                Text("${debt.remainingAmount.regionNumber()} / ${debt.totalAmount.regionNumber()} ${debt.currency}", style = MaterialTheme.typography.titleSmall)
+                Text("${debt.remainingAmount.regionAmount()} / ${debt.totalAmount.regionAmount()} ${debt.currency}", style = MaterialTheme.typography.titleSmall)
             }
             LText("${localization.text(debt.kindLabel())} · ${localization.text(debt.status)} · created ${DateValidation.formatForDisplay(debt.createdAt)}")
             debt.closedAt?.let {
@@ -293,7 +293,7 @@ private fun PaymentRow(payment: DebtPaymentItem, currency: String, onDelete: () 
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md), verticalAlignment = Alignment.CenterVertically) {
-                Text("${payment.principalPaid.regionNumber()} $currency", style = MaterialTheme.typography.titleSmall)
+                Text("${payment.principalPaid.regionAmount()} $currency", style = MaterialTheme.typography.titleSmall)
                 TextButton(
                     onClick = onDelete,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -321,7 +321,7 @@ private fun DeleteDebtConfirmDialog(
         submitting = submitting,
         error = engineError,
     ) {
-        Text("${debt.contactName} · ${debt.remainingAmount.regionNumber()} / ${debt.totalAmount.regionNumber()} ${debt.currency}")
+        Text("${debt.contactName} · ${debt.remainingAmount.regionAmount()} / ${debt.totalAmount.regionAmount()} ${debt.currency}")
     }
 }
 
@@ -343,7 +343,7 @@ private fun DeletePaymentConfirmDialog(
         submitting = submitting,
         error = engineError,
     ) {
-        Text("${DateValidation.formatForDisplay(payment.paymentDate)} · ${payment.principalPaid.regionNumber()}")
+        Text("${DateValidation.formatForDisplay(payment.paymentDate)} · ${payment.principalPaid.regionAmount()}")
         if (payment.recordId != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
@@ -486,7 +486,7 @@ private fun DebtActionDialog(
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 selectedDebt?.let {
-                    LText("${it.contactName} · ${it.remainingAmount.regionNumber()} ${it.currency} remaining")
+                    LText("${it.contactName} · ${it.remainingAmount.regionAmount()} ${it.currency} remaining")
                 }
                 if (requiresWallet) {
                     LText("Wallet", fontWeight = FontWeight.SemiBold)

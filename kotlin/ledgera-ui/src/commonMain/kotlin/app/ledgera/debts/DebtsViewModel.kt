@@ -211,7 +211,7 @@ class DebtsViewModel(
                 action = action,
                 debtId = debt.id,
                 walletId = state.wallets.firstOrNull()?.id ?: 0,
-                amount = if (action == "close") debt.remainingAmount else "",
+                amount = if (action == "close") debt.remainingAmount.toDecimalText() else "",
                 paymentDate = todayDisplayText(),
             ),
             error = null,
