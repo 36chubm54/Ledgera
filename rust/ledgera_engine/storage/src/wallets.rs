@@ -1,6 +1,7 @@
 //! Wallets: profile, balances, balance series, create/update/delete.
 
 use super::*;
+use crate::money::{CurrentAmount, CurrentSum};
 
 pub(crate) fn ensure_wallet_profile_schema(conn: &Connection) -> StorageResult<()> {
     if !table_has_column(conn, "wallets", "color")? {
@@ -173,15 +174,7 @@ pub fn wallet_balance_rows(
 
     let mut stmt = conn.prepare(&sql).map_err(sqlite_err)?;
     let mapper = |row: &rusqlite::Row<'_>| -> rusqlite::Result<WalletBalanceRow> {
-        let initial_minor: i64 = row.get(3)?;
-        let delta_minor: i64 = row.get(4)?;
-        Ok((
-            row.get(0)?,
-            row.get(1)?,
-            row.get(2)?,
-            minor_to_money_value(initial_minor),
-            minor_to_money_value(delta_minor),
-        ))
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
     };
     let mapped = if let Some(date) = up_to_date {
         stmt.query_map([date], mapper).map_err(sqlite_err)?
@@ -218,15 +211,7 @@ pub fn wallet_balance_row(
          GROUP BY w.id, w.name, w.currency, initial_minor"
     );
     conn.query_row(&sql, [wallet_id], |row| {
-        let initial_minor: i64 = row.get(3)?;
-        let delta_minor: i64 = row.get(4)?;
-        Ok((
-            row.get(0)?,
-            row.get(1)?,
-            row.get(2)?,
-            minor_to_money_value(initial_minor),
-            minor_to_money_value(delta_minor),
-        ))
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
     })
     .optional()
     .map_err(sqlite_err)
@@ -567,66 +552,92 @@ pub fn delete_wallet(db_path: &str, wallet_id: i64) -> StorageResult<WalletDelet
     })
 }
 
-pub fn wallet_current_balance_rows(db_path: &str) -> StorageResult<Vec<WalletBalanceRow>> {
+/// A wallet's balance at the current rates, before rounding to minor units.
+pub(crate) struct WalletCurrentBalance {
+    pub(crate) id: i64,
+    pub(crate) name: String,
+    pub(crate) initial: CurrentAmount,
+    pub(crate) total: CurrentSum,
+}
+
+fn current_rate_of(rates: &HashMap<String, f64>, currency: &str) -> Option<f64> {
+    rates.get(&currency.trim().to_uppercase()).copied()
+}
+
+fn signed_current_amount(record_type: &str, amount_minor: i64, rate: f64) -> CurrentAmount {
+    let amount = CurrentAmount::at_rate(amount_minor, rate);
+    if record_type == "expense" || record_type == "mandatory_expense" {
+        amount.negated()
+    } else {
+        amount
+    }
+}
+
+/// Active wallets' balances in the base currency at the current rates, unrounded, so
+/// callers that add several wallets round only the total.
+pub(crate) fn wallet_current_balances(db_path: &str) -> StorageResult<Vec<WalletCurrentBalance>> {
     let rates = current_currency_rates(db_path)?;
-    let base = base_currency_code(db_path)?;
     let conn = open_sqlite_connection(db_path)?;
     let wallets = wallet_list_rows(db_path)?
         .into_iter()
         .filter(|wallet| wallet.is_active)
         .collect::<Vec<_>>();
+    let unavailable =
+        |currency: &str| format!("Current wallet rate is unavailable for currency {currency}");
+    let mut stmt = conn
+        .prepare(
+            "SELECT type, amount_original, amount_original_minor, currency FROM records WHERE wallet_id = ?1",
+        )
+        .map_err(sqlite_err)?;
     let mut result = Vec::with_capacity(wallets.len());
     for wallet in wallets {
-        let wallet_rate = rates
-            .get(&wallet.currency.trim().to_uppercase())
-            .copied()
-            .ok_or_else(|| {
-                format!(
-                    "Current wallet rate is unavailable for currency {}",
-                    wallet.currency
-                )
-            })?;
-        let initial_base = wallet.initial_balance * wallet_rate;
-        let mut stmt = conn.prepare(
-            "SELECT type, amount_original, amount_original_minor, currency FROM records WHERE wallet_id = ?1",
-        ).map_err(sqlite_err)?;
+        let wallet_rate =
+            current_rate_of(&rates, &wallet.currency).ok_or_else(|| unavailable(&wallet.currency))?;
+        let initial = CurrentAmount::at_rate(money::to_minor(wallet.initial_balance), wallet_rate);
+        let mut total = CurrentSum::default();
+        total.add(initial);
         let rows = stmt
             .query_map([wallet.id], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
-                    money_value_from_sql_row(row, 1, 2)?,
+                    money_minor_from_sql_row(row, 1, 2)?,
                     row.get::<_, String>(3)?,
                 ))
             })
             .map_err(sqlite_err)?;
-        let mut delta_base = 0.0;
         for row in rows {
             let (record_type, amount, currency) = row.map_err(sqlite_err)?;
-            let rate = rates
-                .get(&currency.trim().to_uppercase())
-                .copied()
-                .ok_or_else(|| {
-                    format!(
-                        "Current wallet rate is unavailable for currency {}",
-                        currency
-                    )
-                })?;
-            let signed = if record_type == "expense" || record_type == "mandatory_expense" {
-                -amount
-            } else {
-                amount
-            };
-            delta_base += signed * rate;
+            let rate = current_rate_of(&rates, &currency).ok_or_else(|| unavailable(&currency))?;
+            total.add(signed_current_amount(&record_type, amount, rate));
         }
-        result.push((
-            wallet.id,
-            wallet.name,
-            base.clone(),
-            initial_base,
-            delta_base,
-        ));
+        result.push(WalletCurrentBalance {
+            id: wallet.id,
+            name: wallet.name,
+            initial,
+            total,
+        });
     }
     Ok(result)
+}
+
+/// Active wallets in the base currency at the current rates. The balance (initial plus
+/// change) is the exact total rounded once; the change is that balance minus the
+/// rounded initial balance.
+pub fn wallet_current_balance_rows(db_path: &str) -> StorageResult<Vec<WalletBalanceRow>> {
+    let base = base_currency_code(db_path)?;
+    Ok(wallet_current_balances(db_path)?
+        .into_iter()
+        .map(|wallet| {
+            let initial = wallet.initial.minor();
+            (
+                wallet.id,
+                wallet.name,
+                base.clone(),
+                initial,
+                wallet.total.minor() - initial,
+            )
+        })
+        .collect())
 }
 
 pub fn wallet_current_balance_series(
@@ -653,7 +664,7 @@ pub fn wallet_current_balance_series(
         .into_iter()
         .filter(|wallet| wallet.is_active)
         .collect::<Vec<_>>();
-    let rate_of = |currency: &str| rates.get(&currency.trim().to_uppercase()).copied();
+    let rate_of = |currency: &str| current_rate_of(&rates, currency);
     let mut stmt = conn
         .prepare(
             "SELECT date, type, amount_original, amount_original_minor, currency \
@@ -667,7 +678,7 @@ pub fn wallet_current_balance_series(
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
-                    money_value_from_sql_row(row, 2, 3)?,
+                    money_minor_from_sql_row(row, 2, 3)?,
                     row.get::<_, String>(4)?,
                 ))
             })
@@ -682,9 +693,8 @@ pub fn wallet_current_balance_series(
             });
             continue;
         };
-        // Same arithmetic and summation order as `wallet_current_balance_rows`, so the
-        // last point matches the balance shown next to the sparkline exactly.
-        let mut total_delta = 0.0;
+        // Integer arithmetic, so the last point is exactly the balance shown next to the
+        // sparkline whatever order the records are added in.
         let mut dated = Vec::with_capacity(rows.len());
         let mut missing_rate = false;
         for (date, record_type, amount, currency) in rows {
@@ -692,13 +702,7 @@ pub fn wallet_current_balance_series(
                 missing_rate = true;
                 break;
             };
-            let signed = if record_type == "expense" || record_type == "mandatory_expense" {
-                -amount
-            } else {
-                amount
-            };
-            total_delta += signed * rate;
-            dated.push((date, signed * rate));
+            dated.push((date, signed_current_amount(&record_type, amount, rate)));
         }
         if missing_rate {
             result.push(WalletBalanceSeriesRow {
@@ -708,24 +712,32 @@ pub fn wallet_current_balance_series(
             });
             continue;
         }
-        let initial_base = wallet.initial_balance * wallet_rate;
         dated.sort_by(|left, right| left.0.cmp(&right.0));
-        let mut running = initial_base;
+        let mut running = CurrentSum::default();
+        running.add(CurrentAmount::at_rate(
+            money::to_minor(wallet.initial_balance),
+            wallet_rate,
+        ));
         let mut next = 0;
         while next < dated.len() && dated[next].0 < start_text {
-            running += dated[next].1;
+            running.add(dated[next].1);
             next += 1;
         }
         let mut points = Vec::with_capacity(window.len());
         for day in &window {
             while next < dated.len() && dated[next].0.as_str() <= day.as_str() {
-                running += dated[next].1;
+                running.add(dated[next].1);
                 next += 1;
             }
-            points.push((day.clone(), running));
+            points.push((day.clone(), running.minor()));
+        }
+        // The last day also takes records dated after it, as the balance does.
+        while next < dated.len() {
+            running.add(dated[next].1);
+            next += 1;
         }
         if let Some(last) = points.last_mut() {
-            last.1 = initial_base + total_delta;
+            last.1 = running.minor();
         }
         result.push(WalletBalanceSeriesRow {
             wallet_id: wallet.id,
@@ -875,11 +887,11 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(
             rows[0],
-            (1, "Cash".to_owned(), "KZT".to_owned(), 1000.0, 150.0)
+            (1, "Cash".to_owned(), "KZT".to_owned(), 100000, 15000)
         );
         assert_eq!(
             rows[1],
-            (2, "Card".to_owned(), "KZT".to_owned(), 500.0, -25.0)
+            (2, "Card".to_owned(), "KZT".to_owned(), 50000, -2500)
         );
         remove_test_db(&db_path);
     }
@@ -1051,7 +1063,7 @@ mod tests {
         let db_path = create_balance_test_db();
         assert_eq!(
             wallet_balance_row(&db_path, 1).unwrap().unwrap(),
-            (1, "Cash".to_owned(), "KZT".to_owned(), 1000.0, -150.0)
+            (1, "Cash".to_owned(), "KZT".to_owned(), 100000, -15000)
         );
         assert!(wallet_balance_row(&db_path, 3).unwrap().is_none());
         assert!(wallet_balance_row(&db_path, 99).unwrap().is_none());
@@ -1086,7 +1098,7 @@ mod tests {
                 .into_iter()
                 .find(|row| row.0 == wallet.id)
                 .unwrap(),
-            (4, "Savings".to_owned(), "KZT".to_owned(), 10.01, 0.0)
+            (4, "Savings".to_owned(), "KZT".to_owned(), 1001, 0)
         );
         remove_test_db(&db_path);
     }
@@ -1460,7 +1472,7 @@ mod tests {
         let series = series_for(&rows, 10);
         assert_eq!(series.currency, base);
         assert_eq!(series.points.len(), 30);
-        assert_eq!(series.points[0], ("2026-02-14".to_owned(), 1200.0));
+        assert_eq!(series.points[0], ("2026-02-14".to_owned(), 120000));
         let at = |date: &str| {
             series
                 .points
@@ -1469,12 +1481,12 @@ mod tests {
                 .map(|point| point.1)
                 .unwrap()
         };
-        assert_eq!(at("2026-03-04"), 1200.0);
-        assert_eq!(at("2026-03-05"), 1150.0);
-        assert_eq!(at("2026-03-14"), 1125.0);
+        assert_eq!(at("2026-03-04"), 120000);
+        assert_eq!(at("2026-03-05"), 115000);
+        assert_eq!(at("2026-03-14"), 112500);
         assert_eq!(
             series.points.last().unwrap(),
-            &("2026-03-15".to_owned(), 1225.0)
+            &("2026-03-15".to_owned(), 122500)
         );
 
         let current = wallet_current_balance_rows(&db_path)
@@ -1495,7 +1507,7 @@ mod tests {
         let rows = wallet_current_balance_series(&db_path, (2026, 1, 1), 30).unwrap();
         let series = series_for(&rows, 10);
         assert_eq!(series.points.first().unwrap().0, "2025-12-03");
-        assert!(series.points.iter().all(|point| point.1 == 300.0));
+        assert!(series.points.iter().all(|point| point.1 == 30000));
         remove_test_db(&db_path);
     }
 
@@ -1582,7 +1594,7 @@ mod tests {
         );
         assert_eq!(
             wallet_balance_rows(&db_path, None).unwrap()[0],
-            (1, "Cash".to_owned(), "KZT".to_owned(), 1000.0, -275.51)
+            (1, "Cash".to_owned(), "KZT".to_owned(), 100000, -27551)
         );
         remove_test_db(&db_path);
     }
@@ -1786,6 +1798,41 @@ mod tests {
         assert_eq!(second.color, color);
         assert_eq!(wallet_icon_catalog(), WALLET_ICON_KEYS.iter().map(|value| (*value).to_owned()).collect::<Vec<_>>());
         assert_eq!(wallet_color_palette(), TAG_PALETTE.iter().map(|value| (*value).to_owned()).collect::<Vec<_>>());
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn current_balance_rounds_the_wallet_total_once() {
+        let db_path = wallet_series_test_db("current_rounding");
+        let base = base_currency_code(&db_path).unwrap();
+        insert_series_wallet(&db_path, 10, "USD", 0.0, true);
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: base,
+                currency: "USD".to_owned(),
+                rate: "0.4".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+        for day in ["2026-01-02", "2026-01-03", "2026-01-04"] {
+            insert_series_record(&db_path, 10, "income", day, 0.01, "USD");
+        }
+
+        // Each income is 0.004 in the base currency; the balance is 0.012, shown as 0.01.
+        let row = wallet_current_balance_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .find(|row| row.0 == 10)
+            .unwrap();
+        assert_eq!(row.3 + row.4, 1);
+        let rows = wallet_current_balance_series(&db_path, (2026, 1, 4), 3).unwrap();
+        assert_eq!(
+            series_for(&rows, 10).points.last(),
+            Some(&("2026-01-04".to_owned(), 1))
+        );
         remove_test_db(&db_path);
     }
 }

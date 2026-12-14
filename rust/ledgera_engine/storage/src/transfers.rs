@@ -1907,7 +1907,7 @@ mod tests {
                 .into_iter()
                 .find(|row| row.0 == 1)
                 .unwrap(),
-            (1, "Cash".to_owned(), "KZT".to_owned(), 1000.0, -150.0)
+            (1, "Cash".to_owned(), "KZT".to_owned(), 100000, -15000)
         );
         remove_test_db(&db_path);
     }

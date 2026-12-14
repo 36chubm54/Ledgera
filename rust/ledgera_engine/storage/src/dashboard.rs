@@ -1,6 +1,7 @@
 use crate::write_unit;
 use crate::{StorageResult, sqlite_err, with_cached_read_connection};
-use ledgera_engine_core::{minor_to_money_value, to_minor_units};
+use crate::money::{CurrentAmount, CurrentSum};
+use ledgera_engine_core::to_minor_units;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 
@@ -14,14 +15,13 @@ pub struct AssetPayload {
     pub created_at: String,
     pub note: String,
     pub current_value_minor: i64,
-    pub current_value_base: f64,
     pub current_snapshot_date: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssetBreakdownPayload {
     pub label: String,
-    pub amount_base: f64,
+    pub amount_base: i64,
     pub asset_count: i64,
     pub color: String,
 }
@@ -29,7 +29,7 @@ pub struct AssetBreakdownPayload {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CapitalPointPayload {
     pub month: String,
-    pub balance_base: f64,
+    pub balance_base: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,11 +45,13 @@ pub struct GoalPayload {
     pub current_amount_minor: i64,
 }
 
+/// Base-currency totals are minor units at the current rates, each rounded once from the
+/// exact sum.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DashboardPayload {
     pub base_currency: String,
-    pub net_worth_base: f64,
-    pub total_assets_base: f64,
+    pub net_worth_base: i64,
+    pub total_assets_base: i64,
     pub active_asset_count: i64,
     pub total_asset_count: i64,
     pub completed_goal_count: i64,
@@ -115,7 +117,6 @@ fn asset_from_conn(conn: &Connection, asset_id: i64) -> StorageResult<AssetPaylo
                 id: row.get(0)?,
                 name: row.get(1)?,
                 category: row.get(2)?,
-                current_value_base: minor_to_money_value(value_minor),
                 currency,
                 is_active: row.get(4)?,
                 created_at: row.get(5)?,
@@ -392,17 +393,11 @@ fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f64>> 
     crate::current_currency_rates(db_path)
 }
 
-/// Adds two base-currency amounts. Folding from `0.0` instead of `Iterator::sum` keeps an
-/// empty total at `+0.0`: `f64::sum` starts from `-0.0`, which the UI rendered as "-0.00".
-fn add_money(total: f64, value: f64) -> f64 {
-    total + value
-}
-
 fn convert_minor(
     value_minor: i64,
     currency: &str,
     rates: &HashMap<String, f64>,
-) -> StorageResult<f64> {
+) -> StorageResult<CurrentAmount> {
     let rate = rates
         .get(&currency.trim().to_uppercase())
         .copied()
@@ -412,37 +407,44 @@ fn convert_minor(
                 currency.trim().to_uppercase()
             )
         })?;
-    Ok(minor_to_money_value(value_minor) * rate)
+    Ok(CurrentAmount::at_rate(value_minor, rate))
+}
+
+fn sum_amounts(amounts: impl IntoIterator<Item = StorageResult<CurrentAmount>>) -> StorageResult<CurrentSum> {
+    let mut sum = CurrentSum::default();
+    for amount in amounts {
+        sum.add(amount?);
+    }
+    Ok(sum)
 }
 
 fn wallet_total_base(
     db_path: &str,
     rates: &HashMap<String, f64>,
     up_to_date: Option<&str>,
-) -> StorageResult<f64> {
+) -> StorageResult<CurrentSum> {
+    let mut total = CurrentSum::default();
     if up_to_date.is_none() {
-        return Ok(crate::wallet_current_balance_rows(db_path)?
-            .iter()
-            .map(|row| row.3 + row.4)
-            .fold(0.0, add_money));
+        for wallet in crate::wallets::wallet_current_balances(db_path)? {
+            total.add_sum(wallet.total);
+        }
+        return Ok(total);
     }
 
-    Ok(crate::wallet_balance_rows(db_path, up_to_date)?
-        .iter()
-        .map(|row| {
-            convert_minor((row.3 * 100.0).round() as i64, &row.2, rates)
-                .map(|initial_base| initial_base + row.4)
-        })
-        .collect::<StorageResult<Vec<_>>>()?
-        .into_iter()
-        .fold(0.0, add_money))
+    // Records count at their operation rate (`amount_base`); the opening balance at the
+    // current rate, as the current balance does.
+    for row in crate::wallet_balance_rows(db_path, up_to_date)? {
+        total.add(convert_minor(row.3, &row.2, rates)?);
+        total.add(CurrentAmount::base(row.4));
+    }
+    Ok(total)
 }
 
 fn asset_total_base_at(
     db_path: &str,
     rates: &HashMap<String, f64>,
     up_to_date: &str,
-) -> StorageResult<f64> {
+) -> StorageResult<CurrentSum> {
     with_cached_read_connection(db_path, |conn| {
         let mut stmt = conn
             .prepare(
@@ -460,37 +462,35 @@ fn asset_total_base_at(
                 Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
             })
             .map_err(sqlite_err)?;
-        rows.map(|row| {
+        sum_amounts(rows.map(|row| {
             row.map_err(sqlite_err)
                 .and_then(|(minor, currency)| convert_minor(minor, &currency, rates))
-        })
-        .collect::<StorageResult<Vec<_>>>()
-        .map(|values| values.into_iter().fold(0.0, add_money))
+        }))
     })
 }
 
 fn current_asset_total_base(
     db_path: &str,
     rates: &HashMap<String, f64>,
-) -> StorageResult<f64> {
-    asset_rows(db_path, true)?
-        .iter()
-        .map(|asset| convert_minor(asset.current_value_minor, &asset.currency, rates))
-        .collect::<StorageResult<Vec<_>>>()
-        .map(|values| values.into_iter().fold(0.0, add_money))
+) -> StorageResult<CurrentSum> {
+    sum_amounts(
+        asset_rows(db_path, true)?
+            .iter()
+            .map(|asset| convert_minor(asset.current_value_minor, &asset.currency, rates)),
+    )
 }
 
 fn net_worth_base_at(
     db_path: &str,
     rates: &HashMap<String, f64>,
     up_to_date: Option<&str>,
-) -> StorageResult<f64> {
-    let wallet_total = wallet_total_base(db_path, rates, up_to_date)?;
-    let asset_total = match up_to_date {
+) -> StorageResult<i64> {
+    let mut total = wallet_total_base(db_path, rates, up_to_date)?;
+    total.add_sum(match up_to_date {
         Some(date) => asset_total_base_at(db_path, rates, date)?,
         None => current_asset_total_base(db_path, rates)?,
-    };
-    Ok(wallet_total + asset_total)
+    });
+    Ok(total.minor())
 }
 
 fn capital_points(
@@ -543,19 +543,18 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
     let rates = current_currency_rates(db_path)?;
     let assets = asset_rows(db_path, false)?;
     let active_assets: Vec<_> = assets.iter().filter(|asset| asset.is_active).collect();
-    let total_assets_base = current_asset_total_base(db_path, &rates)?;
+    let total_assets_base = current_asset_total_base(db_path, &rates)?.minor();
     let mut breakdown = Vec::new();
     for category in ["bank", "crypto", "cash", "other"] {
         let rows: Vec<_> = active_assets
             .iter()
             .filter(|asset| asset.category == category)
             .collect();
-        let amount = rows
-            .iter()
-            .map(|asset| convert_minor(asset.current_value_minor, &asset.currency, &rates))
-            .collect::<StorageResult<Vec<_>>>()?
-            .into_iter()
-            .fold(0.0, add_money);
+        let amount = sum_amounts(
+            rows.iter()
+                .map(|asset| convert_minor(asset.current_value_minor, &asset.currency, &rates)),
+        )?
+        .minor();
         if !rows.is_empty() {
             breakdown.push(AssetBreakdownPayload {
                 label: category.to_owned(),
@@ -576,7 +575,7 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
         let wallet_minor = wallet_rows
             .iter()
             .filter(|row| row.2 == goal.currency)
-            .map(|row| ((row.3 + row.4) * 100.0).round() as i64)
+            .map(|row| row.3 + row.4)
             .sum::<i64>();
         goal.current_amount_minor = asset_minor + wallet_minor;
     }
@@ -628,14 +627,14 @@ mod tests {
 
         let snapshot = dashboard_payload(&db_path).expect("dashboard snapshot");
 
-        assert_eq!(snapshot.total_assets_base, 1250.0);
-        assert_eq!(snapshot.net_worth_base, 1250.0);
+        assert_eq!(snapshot.total_assets_base, 125000);
+        assert_eq!(snapshot.net_worth_base, 125000);
         assert_eq!(snapshot.assets[0].current_value_minor, 125000);
         assert!(snapshot.capital.len() >= 2);
         assert_eq!(snapshot.capital[0].month, "2026-01");
-        assert_eq!(snapshot.capital[0].balance_base, 1000.0);
+        assert_eq!(snapshot.capital[0].balance_base, 100000);
         assert_eq!(snapshot.capital[1].month, "2026-02");
-        assert_eq!(snapshot.capital[1].balance_base, 1250.0);
+        assert_eq!(snapshot.capital[1].balance_base, 125000);
 
         let goal = goal_create(
             &db_path,
@@ -730,7 +729,7 @@ mod tests {
         .expect("record creation");
 
         let snapshot = dashboard_payload(&db_path).expect("dashboard snapshot");
-        assert!((snapshot.net_worth_base - 11226.31).abs() < 0.01);
+        assert_eq!(snapshot.net_worth_base, 1122631);
 
         let _ = std::fs::remove_file(db_path);
     }
@@ -740,18 +739,17 @@ mod tests {
         let db_path = test_db_path();
         initialize_database(&db_path).expect("database initialization");
         let empty = dashboard_payload(&db_path).expect("empty dashboard");
-        assert!(empty.total_assets_base.is_sign_positive());
-        assert!(empty.net_worth_base.is_sign_positive());
+        assert_eq!(empty.total_assets_base, 0);
+        assert_eq!(empty.net_worth_base, 0);
 
         set_system_wallet_details(&db_path, "Main Wallet", "150000").expect("initial balance");
 
         let snapshot = dashboard_payload(&db_path).expect("dashboard snapshot");
-        assert_eq!(snapshot.net_worth_base, 150000.0);
-        assert_eq!(snapshot.total_assets_base, 0.0);
-        assert!(snapshot.total_assets_base.is_sign_positive());
+        assert_eq!(snapshot.net_worth_base, 15000000);
+        assert_eq!(snapshot.total_assets_base, 0);
         assert_eq!(
             snapshot.capital.last().map(|p| p.balance_base),
-            Some(150000.0)
+            Some(15000000)
         );
 
         let _ = std::fs::remove_file(db_path);

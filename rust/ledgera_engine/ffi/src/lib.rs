@@ -71,6 +71,8 @@ use pyo3::types::PyDict;
 
 type CompactCategoryRows = Vec<(String, f64, i64)>;
 type CompactTagRows = Vec<(String, String, f64, i64)>;
+/// `WalletBalanceRow` with amounts as the money values Python expects.
+type PyWalletBalanceRow = (i64, String, String, f64, f64);
 type CompactMonthlySummaryRows = Vec<(String, f64, f64, f64, f64)>;
 type CompactMonthlyCashflowRows = Vec<(String, f64, f64, f64)>;
 type BudgetRowPayload = (i64, String, String, String, f64, i64, bool, String, String);
@@ -227,8 +229,24 @@ fn wallet_balance_parts(
 }
 
 #[pyfunction]
-fn wallet_balance_rows(db_path: &str, up_to_date: Option<&str>) -> PyResult<Vec<WalletBalanceRow>> {
-    storage_wallet_balance_rows(db_path, up_to_date).map_err(core_err)
+fn wallet_balance_rows(
+    db_path: &str,
+    up_to_date: Option<&str>,
+) -> PyResult<Vec<PyWalletBalanceRow>> {
+    let rows: Vec<WalletBalanceRow> =
+        storage_wallet_balance_rows(db_path, up_to_date).map_err(core_err)?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, currency, initial, delta)| {
+            (
+                id,
+                name,
+                currency,
+                ledgera_engine_core::minor_to_money_value(initial),
+                ledgera_engine_core::minor_to_money_value(delta),
+            )
+        })
+        .collect())
 }
 
 #[pyfunction]

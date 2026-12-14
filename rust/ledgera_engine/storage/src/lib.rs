@@ -72,7 +72,9 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocalTime};
 
 pub type StorageResult<T> = Result<T, String>;
-pub type WalletBalanceRow = (i64, String, String, f64, f64);
+/// `(wallet id, name, currency, initial balance, change)`, amounts in minor units of
+/// `currency`; the balance is their sum.
+pub type WalletBalanceRow = (i64, String, String, i64, i64);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct WalletRow {
@@ -724,6 +726,20 @@ fn money_value_from_sql_row(
     }
 }
 
+/// Like [`money_value_from_sql_row`], in minor units: the `_minor` column when it is set,
+/// otherwise the stored two-decimal value.
+fn money_minor_from_sql_row(
+    row: &rusqlite::Row<'_>,
+    real_index: usize,
+    minor_index: usize,
+) -> rusqlite::Result<i64> {
+    let minor_value: Option<i64> = row.get(minor_index)?;
+    match minor_value {
+        Some(minor) => Ok(minor),
+        None => row.get::<_, f64>(real_index).map(money::to_minor),
+    }
+}
+
 fn rate_value_from_sql_row(
     row: &rusqlite::Row<'_>,
     real_index: usize,
@@ -920,7 +936,8 @@ const RECORD_SELECT: &str = "SELECT
 pub struct WalletBalanceSeriesRow {
     pub wallet_id: i64,
     pub currency: String,
-    pub points: Vec<(String, f64)>,
+    /// Daily balances in minor units of `currency`.
+    pub points: Vec<(String, i64)>,
 }
 
 struct ResolvedCurrencyTransfer {

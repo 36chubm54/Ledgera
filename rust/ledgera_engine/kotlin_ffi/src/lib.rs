@@ -3374,9 +3374,8 @@ fn wallet_balance_series_to_dto(row: WalletBalanceSeriesRow) -> WalletBalanceSer
         .map(|point| point.0.clone())
         .unwrap_or_default();
     let change = match (row.points.first(), row.points.last()) {
-        // Subtract in minor units so float noise cannot show up as "-0.00" or an off-by-a-cent change.
         (Some(first), Some(last)) => Some(MoneyDto {
-            minor: (last.1 * 100.0).round() as i64 - (first.1 * 100.0).round() as i64,
+            minor: last.1 - first.1,
             currency: row.currency.clone(),
         }),
         _ => None,
@@ -3386,7 +3385,12 @@ fn wallet_balance_series_to_dto(row: WalletBalanceSeriesRow) -> WalletBalanceSer
         currency: row.currency,
         start_date,
         end_date,
-        balances: row.points.into_iter().map(|point| point.1).collect(),
+        // Chart coordinates, not displayed amounts.
+        balances: row
+            .points
+            .into_iter()
+            .map(|point| minor_to_money_value(point.1))
+            .collect(),
         change,
     }
 }
@@ -3402,7 +3406,7 @@ fn wallet_balance_to_dto(
     WalletBalanceDto {
         wallet_id: row.0,
         name: row.1,
-        balance: money(row.3 + row.4, &row.2),
+        balance: minor_money(row.3 + row.4, &row.2),
         currency: row.2,
         color,
         icon,
@@ -3578,8 +3582,8 @@ fn goal_to_dto(row: GoalPayload) -> GoalDto {
 
 fn dashboard_to_dto(row: DashboardPayload) -> DashboardDto {
     DashboardDto {
-        net_worth: money(row.net_worth_base, &row.base_currency),
-        total_assets: money(row.total_assets_base, &row.base_currency),
+        net_worth: minor_money(row.net_worth_base, &row.base_currency),
+        total_assets: minor_money(row.total_assets_base, &row.base_currency),
         active_asset_count: row.active_asset_count,
         total_asset_count: row.total_asset_count,
         completed_goal_count: row.completed_goal_count,
@@ -3589,7 +3593,7 @@ fn dashboard_to_dto(row: DashboardPayload) -> DashboardDto {
             .into_iter()
             .map(|point| CapitalPointDto {
                 month: point.month,
-                balance_base: money(point.balance_base, &row.base_currency),
+                balance_base: minor_money(point.balance_base, &row.base_currency),
             })
             .collect(),
         asset_breakdown: row
@@ -3597,7 +3601,7 @@ fn dashboard_to_dto(row: DashboardPayload) -> DashboardDto {
             .into_iter()
             .map(|item| AssetBreakdownDto {
                 label: item.label,
-                amount_base: money(item.amount_base, &row.base_currency),
+                amount_base: minor_money(item.amount_base, &row.base_currency),
                 asset_count: item.asset_count,
                 color: item.color,
             })
@@ -4086,8 +4090,8 @@ mod tests {
     }
 
     #[test]
-    fn wallet_balance_series_change_is_exact_in_minor_units() {
-        let row = |first: f64, last: f64| ledgera_engine_storage::WalletBalanceSeriesRow {
+    fn wallet_balance_series_change_is_last_minus_first() {
+        let row = |first: i64, last: i64| ledgera_engine_storage::WalletBalanceSeriesRow {
             wallet_id: 1,
             currency: "KZT".to_owned(),
             points: vec![
@@ -4096,17 +4100,16 @@ mod tests {
             ],
         };
         assert_eq!(
-            wallet_balance_series_to_dto(row(0.3, 0.1 + 0.2)).change,
+            wallet_balance_series_to_dto(row(30, 30)).change,
             Some(money_of(0, "KZT"))
         );
         assert_eq!(
-            wallet_balance_series_to_dto(row(10.0, 9.95)).change,
+            wallet_balance_series_to_dto(row(1000, 995)).change,
             Some(money_of(-5, "KZT"))
         );
-        assert_eq!(
-            wallet_balance_series_to_dto(row(1.1, 2.2)).change,
-            Some(money_of(110, "KZT"))
-        );
+        let dto = wallet_balance_series_to_dto(row(110, 220));
+        assert_eq!(dto.change, Some(money_of(110, "KZT")));
+        assert_eq!(dto.balances, vec![1.1, 2.2]);
     }
 
     #[test]

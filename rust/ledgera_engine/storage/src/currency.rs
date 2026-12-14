@@ -507,8 +507,8 @@ mod tests {
         assert_eq!(
             series_for(&rows, 10).points,
             vec![
-                ("2026-02-28".to_owned(), 5000.0),
-                ("2026-03-01".to_owned(), 6000.0),
+                ("2026-02-28".to_owned(), 500000),
+                ("2026-03-01".to_owned(), 600000),
             ]
         );
         assert!(
