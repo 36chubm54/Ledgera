@@ -1,6 +1,7 @@
 package app.ledgera.debts
 
 import app.ledgera.bridge.DebtsEngine
+import app.ledgera.model.money
 import app.ledgera.model.CreateDebtRequest
 import app.ledgera.model.DebtItem
 import app.ledgera.model.DebtPaymentItem
@@ -342,7 +343,7 @@ private class FakeDebtsEngine(
     override suspend fun baseCurrency(): String = "KZT"
 
     override suspend fun listWallets(): List<WalletOption> =
-        listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = "100.00"))
+        listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = money("100.00")))
 
     override suspend fun listDebts(): List<DebtItem> {
         listGate?.await()

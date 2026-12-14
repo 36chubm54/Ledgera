@@ -1,6 +1,7 @@
 package app.ledgera.settings
 
 import app.ledgera.bridge.SettingsEngine
+import app.ledgera.model.money
 import app.ledgera.model.AuditFinding
 import app.ledgera.model.CreateWalletRequest
 import app.ledgera.model.CurrencyProviderDefinitionRequest
@@ -386,8 +387,8 @@ private fun walletSettingsItem(
     id = id,
     name = name,
     currency = currency,
-    initialBalance = initialBalance,
-    balance = balance,
+    initialBalance = money(initialBalance, currency),
+    balance = money(balance, currency),
     system = system,
     allowNegative = allowNegative,
     active = active,

@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import app.ledgera.localization.regionAmount
 import app.ledgera.localization.regionNumber
 
 import app.ledgera.distribution.DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS
@@ -1188,12 +1189,12 @@ private fun WalletRow(
                     Text(wallet.name.systemDisplayName(), fontWeight = FontWeight.SemiBold)
                 }
                 if (wallet.balanceAvailable) {
-                    Text("${wallet.balance.regionNumber()} ${wallet.balanceCurrency}")
+                    Text("${wallet.balance.regionAmount()} ${wallet.balance.currency}")
                 } else {
                     LText("Balance unavailable", color = MaterialTheme.colorScheme.error)
                 }
             }
-            LText("Initial ${wallet.initialBalance.regionNumber()} ${wallet.currency}")
+            LText("Initial ${wallet.initialBalance.regionAmount()} ${wallet.initialBalance.currency}")
             LText(
                 listOfNotNull(
                     if (wallet.system) localization.text("System") else null,

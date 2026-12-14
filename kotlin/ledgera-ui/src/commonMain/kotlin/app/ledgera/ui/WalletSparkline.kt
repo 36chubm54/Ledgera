@@ -25,7 +25,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.ledgera.localization.LocalAppLocalization
-import app.ledgera.localization.regionNumber
+import app.ledgera.localization.regionAmount
+import app.ledgera.model.Money
 import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.theme.Ledgera
 
@@ -155,21 +156,19 @@ internal enum class SparklineTrend { Up, Down, Flat }
 
 /** Direction of the balance over the window, read from the engine's exact `last - first` change. */
 internal fun WalletBalanceSeries.trend(): SparklineTrend {
-    val trimmed = change.trim()
-    val value = trimmed.toDoubleOrNull() ?: 0.0
+    val change = change ?: return SparklineTrend.Flat
     return when {
-        value == 0.0 -> SparklineTrend.Flat
-        trimmed.startsWith("-") -> SparklineTrend.Down
-        else -> SparklineTrend.Up
+        change.isPositive -> SparklineTrend.Up
+        change.isNegative -> SparklineTrend.Down
+        else -> SparklineTrend.Flat
     }
 }
 
-/** `+1 234.50 KZT` style label: engine-formatted change with an explicit sign and region digits. */
+/** `+1 234.50 KZT` style label: the change with an explicit sign and region digits. */
 internal fun WalletBalanceSeries.signedChangeLabel(): String {
-    val trimmed = change.trim()
-    val positive = trimmed.isNotEmpty() && !trimmed.startsWith("-") && (trimmed.toDoubleOrNull() ?: 0.0) != 0.0
-    val signed = if (positive) "+$trimmed" else trimmed
-    return "${signed.regionNumber()} $currency"
+    val change = change ?: Money.zero(currency)
+    val sign = if (change.isPositive) "+" else ""
+    return "$sign${change.regionAmount()} ${change.currency}"
 }
 
 internal data class SparklineGeometry(val points: List<Offset>, val zeroY: Float?)

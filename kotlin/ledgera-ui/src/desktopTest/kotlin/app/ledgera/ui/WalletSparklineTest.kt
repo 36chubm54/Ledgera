@@ -3,6 +3,7 @@ package app.ledgera.ui
 import androidx.compose.ui.graphics.Color
 import app.ledgera.localization.RegionFormatRuntime
 import app.ledgera.model.WalletBalanceSeries
+import app.ledgera.model.money
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -56,18 +57,19 @@ class WalletSparklineTest {
         startDate = "2026-11-10",
         endDate = "2026-12-09",
         balances = listOf(0.0, 1.0),
-        change = change,
+        change = money(change),
     )
 
     @Test
     fun trendFollowsTheSignOfTheChange() {
-        fun series(change: String) = WalletBalanceSeries(1, "KZT", "2026-11-13", "2026-12-12", listOf(1.0, 2.0), change)
+        fun series(change: String?) =
+            WalletBalanceSeries(1, "KZT", "2026-11-13", "2026-12-12", listOf(1.0, 2.0), change?.let { money(it) })
 
         assertEquals(SparklineTrend.Up, series("92000.00").trend())
         assertEquals(SparklineTrend.Down, series("-49000.00").trend())
         assertEquals(SparklineTrend.Flat, series("0.00").trend())
         assertEquals(SparklineTrend.Flat, series("-0.00").trend())
-        assertEquals(SparklineTrend.Flat, series("").trend())
+        assertEquals(SparklineTrend.Flat, series(null).trend())
     }
 
     @Test

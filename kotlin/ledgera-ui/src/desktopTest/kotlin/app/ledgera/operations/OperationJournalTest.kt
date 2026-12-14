@@ -2,6 +2,7 @@ package app.ledgera.operations
 
 import app.ledgera.model.OperationRecord
 import app.ledgera.model.WalletOption
+import app.ledgera.model.money
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -112,10 +113,10 @@ private fun operationRecord(
     walletId = walletId,
     transferId = transferId,
     relatedDebtId = relatedDebtId,
-    amountOriginal = amount,
+    amountOriginal = money(amount),
     currency = "KZT",
     rateAtOperation = "1.000000",
-    amountBase = "10.00",
+    amountBase = money("10.00"),
     category = category,
     note = "",
     tags = tags,

@@ -581,14 +581,14 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         engine.createCurrencyTransfer(
             request.toNative()
         ).let {
-            CurrencyTransferResult(it.id, it.fromWalletId, it.toWalletId, it.date, it.sourceAmount, it.sourceCurrency, it.targetAmount, it.targetCurrency, it.conversionRate, it.note)
+            CurrencyTransferResult(it.id, it.fromWalletId, it.toWalletId, it.date, it.sourceAmount.toMoney(), it.sourceCurrency, it.targetAmount.toMoney(), it.targetCurrency, it.conversionRate, it.note)
         }
     }
 
     override suspend fun quoteCurrencyTransfer(request: CurrencyTransferRequest): CurrencyTransferQuote = withContext(Dispatchers.IO) {
         engine.quoteCurrencyTransfer(
             request.toNative()
-        ).let { CurrencyTransferQuote(it.sourceAmount, it.sourceCurrency, it.targetAmount, it.targetCurrency, it.conversionRate, it.sourceRate, it.targetRate) }
+        ).let { CurrencyTransferQuote(it.sourceAmount.toMoney(), it.sourceCurrency, it.targetAmount.toMoney(), it.targetCurrency, it.conversionRate, it.sourceRate, it.targetRate) }
     }
 
     override suspend fun getTransfer(transferId: Long): TransferDetails? = withContext(Dispatchers.IO) {
@@ -693,7 +693,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 id = it.walletId,
                 name = it.name,
                 currency = it.currency,
-                balance = it.balance,
+                balance = it.balance.toMoney(),
                 color = it.color,
                 iconKey = it.icon,
             )
@@ -1163,8 +1163,8 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         id = id,
         name = name,
         currency = currency,
-        initialBalance = initialBalance,
-        balance = initialBalance,
+        initialBalance = initialBalance.toMoney(),
+        balance = initialBalance.toMoney(),
         system = system,
         allowNegative = allowNegative,
         active = isActive,
@@ -1199,7 +1199,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             startDate = startDate,
             endDate = endDate,
             balances = balances,
-            change = change,
+            change = change?.toMoney(),
         )
 
     private fun app.ledgera.engine.CurrencyRefreshStatusDto.toCurrencyRefreshStatus(): CurrencyRefreshStatus =
@@ -1219,8 +1219,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 id = it.walletId,
                 name = it.name,
                 currency = currenciesById[it.walletId] ?: it.currency,
-                balance = it.balance,
-                balanceCurrency = it.currency,
+                balance = it.balance.toMoney(),
                 color = it.color,
                 iconKey = it.icon,
             )
@@ -1243,12 +1242,11 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 id = wallet.id,
                 name = wallet.name,
                 currency = wallet.currency,
-                initialBalance = wallet.initialBalance,
-                balance = currentBalance?.balance ?: wallet.initialBalance,
+                initialBalance = wallet.initialBalance.toMoney(),
+                balance = (currentBalance?.balance ?: wallet.initialBalance).toMoney(),
                 system = wallet.system,
                 allowNegative = wallet.allowNegative,
                 active = wallet.isActive,
-                balanceCurrency = currentBalance?.currency ?: wallet.currency,
                 color = wallet.color,
                 iconKey = wallet.icon,
                 balanceAvailable = balancesById != null,
@@ -1264,10 +1262,10 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             walletId = record.walletId,
             transferId = record.transferId,
             relatedDebtId = record.relatedDebtId,
-            amountOriginal = record.amountOriginal,
+            amountOriginal = record.amountOriginal.toMoney(),
             currency = record.currency,
             rateAtOperation = record.rateAtOperation,
-            amountBase = record.amountBase,
+            amountBase = record.amountBase.toMoney(),
             category = record.category,
             note = record.note,
             tags = record.tags,
@@ -1279,10 +1277,10 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             fromWalletId = transfer.fromWalletId,
             toWalletId = transfer.toWalletId,
             date = transfer.date,
-            amountOriginal = transfer.amountOriginal,
+            amountOriginal = transfer.amountOriginal.toMoney(),
             currency = transfer.currency,
             rateAtOperation = transfer.rateAtOperation,
-            amountBase = transfer.amountBase,
+            amountBase = transfer.amountBase.toMoney(),
             note = transfer.note,
         )
 

@@ -435,10 +435,10 @@ pub struct RecordDto {
     pub wallet_id: i64,
     pub transfer_id: Option<i64>,
     pub related_debt_id: Option<i64>,
-    pub amount_original: String,
+    pub amount_original: MoneyDto,
     pub currency: String,
     pub rate_at_operation: String,
-    pub amount_base: String,
+    pub amount_base: MoneyDto,
     pub category: String,
     pub note: String,
     pub tags: Vec<String>,
@@ -449,7 +449,7 @@ pub struct WalletDto {
     pub id: i64,
     pub name: String,
     pub currency: String,
-    pub initial_balance: String,
+    pub initial_balance: MoneyDto,
     pub system: bool,
     pub allow_negative: bool,
     pub is_active: bool,
@@ -462,7 +462,7 @@ pub struct WalletBalanceDto {
     pub wallet_id: i64,
     pub name: String,
     pub currency: String,
-    pub balance: String,
+    pub balance: MoneyDto,
     pub color: String,
     pub icon: String,
 }
@@ -476,7 +476,8 @@ pub struct WalletBalanceSeriesDto {
     pub start_date: String,
     pub end_date: String,
     pub balances: Vec<f64>,
-    pub change: String,
+    /// `None` when the series is empty.
+    pub change: Option<MoneyDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -485,10 +486,10 @@ pub struct TransferDto {
     pub from_wallet_id: i64,
     pub to_wallet_id: i64,
     pub date: String,
-    pub amount_original: String,
+    pub amount_original: MoneyDto,
     pub currency: String,
     pub rate_at_operation: String,
-    pub amount_base: String,
+    pub amount_base: MoneyDto,
     pub note: String,
 }
 
@@ -986,9 +987,9 @@ pub struct CurrencyTransferDto {
     pub from_wallet_id: i64,
     pub to_wallet_id: i64,
     pub date: String,
-    pub source_amount: String,
+    pub source_amount: MoneyDto,
     pub source_currency: String,
-    pub target_amount: String,
+    pub target_amount: MoneyDto,
     pub target_currency: String,
     pub conversion_rate: String,
     pub note: String,
@@ -996,9 +997,9 @@ pub struct CurrencyTransferDto {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CurrencyTransferQuoteDto {
-    pub source_amount: String,
+    pub source_amount: MoneyDto,
     pub source_currency: String,
-    pub target_amount: String,
+    pub target_amount: MoneyDto,
     pub target_currency: String,
     pub conversion_rate: String,
     pub source_rate: String,
@@ -1662,14 +1663,20 @@ impl LedgeraEngine {
             wallet_id: filter.wallet_id,
             record_type: filter.record_type,
         };
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         filtered_record_list_rows(&self.db_path, &payload)
-            .map(|rows| rows.into_iter().map(record_to_dto).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row| record_to_dto(row, &base))
+                    .collect()
+            })
             .map_err(storage_error)
     }
 
     pub fn get_record(&self, record_id: i64) -> Result<Option<RecordDto>, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         standalone_record_get_row(&self.db_path, record_id)
-            .map(|row| row.map(record_to_dto))
+            .map(|row| row.map(|row| record_to_dto(row, &base)))
             .map_err(storage_error)
     }
 
@@ -1705,8 +1712,9 @@ impl LedgeraEngine {
                 color: assignment.color,
             })
             .collect::<Vec<_>>();
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         create_standalone_record_with_tag_colors(&self.db_path, &payload, &assignments)
-            .map(record_to_dto)
+            .map(|row| record_to_dto(row, &base))
             .map_err(storage_error)
     }
 
@@ -1744,8 +1752,9 @@ impl LedgeraEngine {
                 color: assignment.color,
             })
             .collect::<Vec<_>>();
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         update_standalone_record_with_tag_colors(&self.db_path, record_id, &payload, &assignments)
-            .map(record_to_dto)
+            .map(|row| record_to_dto(row, &base))
             .map_err(storage_error)
     }
 
@@ -1820,8 +1829,9 @@ impl LedgeraEngine {
         &self,
         transfer_id: i64,
     ) -> Result<Option<TransferDto>, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         transfer_get_row(&self.db_path, transfer_id)
-            .map(|row| row.map(transfer_to_dto))
+            .map(|row| row.map(|row| transfer_to_dto(row, &base)))
             .map_err(storage_error)
     }
 
@@ -2600,8 +2610,9 @@ impl LedgeraEngine {
             date: request.date,
             wallet_id: request.wallet_id,
         };
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         mandatory_add_to_records(&self.db_path, &payload)
-            .map(record_to_dto)
+            .map(|row| record_to_dto(row, &base))
             .map_err(storage_error)
     }
 
@@ -2609,8 +2620,9 @@ impl LedgeraEngine {
         &self,
         today: String,
     ) -> Result<MandatoryAutoPayResultDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         mandatory_apply_auto_payments(&self.db_path, &today)
-            .map(mandatory_auto_pay_to_dto)
+            .map(|result| mandatory_auto_pay_to_dto(result, &base))
             .map_err(storage_error)
     }
 
@@ -3142,7 +3154,7 @@ fn report_debt_to_dto(row: ReportDebtRow) -> ReportDebtRowDto {
     }
 }
 
-fn record_to_dto(row: RecordRow) -> RecordDto {
+fn record_to_dto(row: RecordRow, base: &str) -> RecordDto {
     RecordDto {
         id: row.id,
         record_type: row.record_type,
@@ -3150,10 +3162,10 @@ fn record_to_dto(row: RecordRow) -> RecordDto {
         wallet_id: row.wallet_id,
         transfer_id: row.transfer_id,
         related_debt_id: row.related_debt_id,
-        amount_original: format_money(row.amount_original),
-        currency: row.currency,
+        amount_original: money(row.amount_original, &row.currency),
         rate_at_operation: format_rate(row.rate_at_operation),
-        amount_base: format_money(row.amount_base),
+        amount_base: money(row.amount_base, base),
+        currency: row.currency,
         category: row.category,
         note: row.note,
         tags: row.tags,
@@ -3164,8 +3176,8 @@ fn wallet_to_dto(row: WalletRow) -> WalletDto {
     WalletDto {
         id: row.id,
         name: row.name,
+        initial_balance: money(row.initial_balance, &row.currency),
         currency: row.currency,
-        initial_balance: format_money(row.initial_balance),
         system: row.system,
         allow_negative: row.allow_negative,
         is_active: row.is_active,
@@ -3290,9 +3302,9 @@ fn currency_transfer_to_dto(row: CurrencyTransferRow) -> CurrencyTransferDto {
         from_wallet_id: row.from_wallet_id,
         to_wallet_id: row.to_wallet_id,
         date: row.date,
-        source_amount: format_money(row.source_amount),
+        source_amount: money(row.source_amount, &row.source_currency),
         source_currency: row.source_currency,
-        target_amount: format_money(row.target_amount),
+        target_amount: money(row.target_amount, &row.target_currency),
         target_currency: row.target_currency,
         conversion_rate: row.conversion_rate,
         note: row.note,
@@ -3301,9 +3313,9 @@ fn currency_transfer_to_dto(row: CurrencyTransferRow) -> CurrencyTransferDto {
 
 fn currency_transfer_quote_to_dto(row: CurrencyTransferQuoteRow) -> CurrencyTransferQuoteDto {
     CurrencyTransferQuoteDto {
-        source_amount: format_money(row.source_amount),
+        source_amount: money(row.source_amount, &row.source_currency),
         source_currency: row.source_currency,
-        target_amount: format_money(row.target_amount),
+        target_amount: money(row.target_amount, &row.target_currency),
         target_currency: row.target_currency,
         conversion_rate: row.conversion_rate,
         source_rate: row.source_rate,
@@ -3324,10 +3336,11 @@ fn wallet_balance_series_to_dto(row: WalletBalanceSeriesRow) -> WalletBalanceSer
         .unwrap_or_default();
     let change = match (row.points.first(), row.points.last()) {
         // Subtract in minor units so float noise cannot show up as "-0.00" or an off-by-a-cent change.
-        (Some(first), Some(last)) => {
-            format_money_minor((last.1 * 100.0).round() as i64 - (first.1 * 100.0).round() as i64)
-        }
-        _ => String::new(),
+        (Some(first), Some(last)) => Some(MoneyDto {
+            minor: (last.1 * 100.0).round() as i64 - (first.1 * 100.0).round() as i64,
+            currency: row.currency.clone(),
+        }),
+        _ => None,
     };
     WalletBalanceSeriesDto {
         wallet_id: row.wallet_id,
@@ -3350,8 +3363,8 @@ fn wallet_balance_to_dto(
     WalletBalanceDto {
         wallet_id: row.0,
         name: row.1,
+        balance: money(row.3 + row.4, &row.2),
         currency: row.2,
-        balance: format_money(row.3 + row.4),
         color,
         icon,
     }
@@ -3425,26 +3438,29 @@ fn mandatory_template_to_dto(row: MandatoryExpenseRow) -> MandatoryTemplateDto {
     }
 }
 
-fn mandatory_auto_pay_to_dto(result: MandatoryAutoPayResult) -> MandatoryAutoPayResultDto {
+fn mandatory_auto_pay_to_dto(
+    result: MandatoryAutoPayResult,
+    base: &str,
+) -> MandatoryAutoPayResultDto {
     MandatoryAutoPayResultDto {
         created_records: result
             .created_records
             .into_iter()
-            .map(record_to_dto)
+            .map(|row| record_to_dto(row, base))
             .collect(),
     }
 }
 
-fn transfer_to_dto(row: TransferRow) -> TransferDto {
+fn transfer_to_dto(row: TransferRow, base: &str) -> TransferDto {
     TransferDto {
         id: row.id,
         from_wallet_id: row.from_wallet_id,
         to_wallet_id: row.to_wallet_id,
         date: row.date,
-        amount_original: format_money(row.amount_original),
-        currency: row.currency,
+        amount_original: money(row.amount_original, &row.currency),
         rate_at_operation: format_rate(row.rate_at_operation),
-        amount_base: format_money(row.amount_base),
+        amount_base: money(row.amount_base, base),
+        currency: row.currency,
         note: row.note,
     }
 }
@@ -3765,6 +3781,17 @@ mod tests {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    fn money_text(value: &MoneyDto) -> String {
+        format_money_minor(value.minor)
+    }
+
+    fn money_of(minor: i64, currency: &str) -> MoneyDto {
+        MoneyDto {
+            minor,
+            currency: currency.to_owned(),
+        }
+    }
+
     #[test]
     fn money_keeps_the_cents_format_money_showed() {
         let usd = |minor| MoneyDto {
@@ -3998,7 +4025,7 @@ mod tests {
                 .set_system_wallet_initial_balance("123.45".to_owned())
                 .unwrap()
                 .initial_balance,
-            "123.45"
+            money_of(12345, "KZT")
         );
 
         fs::remove_file(path).ok();
@@ -4016,13 +4043,16 @@ mod tests {
         };
         assert_eq!(
             wallet_balance_series_to_dto(row(0.3, 0.1 + 0.2)).change,
-            "0.00"
+            Some(money_of(0, "KZT"))
         );
         assert_eq!(
             wallet_balance_series_to_dto(row(10.0, 9.95)).change,
-            "-0.05"
+            Some(money_of(-5, "KZT"))
         );
-        assert_eq!(wallet_balance_series_to_dto(row(1.1, 2.2)).change, "1.10");
+        assert_eq!(
+            wallet_balance_series_to_dto(row(1.1, 2.2)).change,
+            Some(money_of(110, "KZT"))
+        );
     }
 
     #[test]
@@ -4116,11 +4146,11 @@ mod tests {
         let wallet = &series[0];
         assert_eq!(wallet.balances.len(), 30);
         assert_eq!(wallet.end_date, current_local_date_text());
-        assert_eq!(wallet.change, "0.00");
+        assert_eq!(wallet.change.as_ref().map(|change| change.minor), Some(0));
         let current = engine.wallet_current_balances().unwrap();
         assert_eq!(
             format_money(*wallet.balances.last().unwrap()),
-            current[0].balance
+            money_text(&current[0].balance)
         );
         assert_eq!(wallet.currency, current[0].currency);
         assert!(engine.wallet_balance_series(0).is_err());
@@ -4181,7 +4211,10 @@ mod tests {
     fn engine_creates_and_lists_standalone_record() {
         let db_path = fixture_db();
         let engine = LedgeraEngine::new(db_path.clone());
-        assert_eq!(engine.wallet_balances().unwrap()[0].balance, "100.00");
+        assert_eq!(
+            money_text(&engine.wallet_balances().unwrap()[0].balance),
+            "100.00"
+        );
 
         let created = engine
             .create_record(CreateRecordRequest {
@@ -4197,7 +4230,7 @@ mod tests {
                 tags: vec!["Work".to_owned(), "123tag".to_owned()],
             })
             .unwrap();
-        assert_eq!(created.amount_base, "10.01");
+        assert_eq!(money_text(&created.amount_base), "10.01");
         assert_eq!(created.tags, vec!["123tag", "work"]);
 
         let rows = engine
@@ -4209,7 +4242,10 @@ mod tests {
             })
             .unwrap();
         assert_eq!(rows, vec![created]);
-        assert_eq!(engine.wallet_balance(1).unwrap().unwrap().balance, "110.01");
+        assert_eq!(
+            money_text(&engine.wallet_balance(1).unwrap().unwrap().balance),
+            "110.01"
+        );
         assert!(engine.wallet_balance(3).unwrap().is_none());
         assert!(engine.wallet_balance(99).unwrap().is_none());
         fs::remove_file(db_path).ok();
@@ -4323,8 +4359,8 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(updated.amount_base, "30.13");
-        assert_eq!(updated.amount_original, "30.13");
+        assert_eq!(money_text(&updated.amount_base), "30.13");
+        assert_eq!(money_text(&updated.amount_original), "30.13");
         assert_eq!(updated.category, "Bonus");
         assert_eq!(updated.tags, vec!["food", "work"]);
         assert_eq!(engine.get_record(created.id).unwrap(), Some(updated));
@@ -4612,7 +4648,10 @@ mod tests {
             .unwrap();
 
         assert_eq!(result.transfer_id, 1);
-        assert_eq!(engine.wallet_balance(1).unwrap().unwrap().balance, "80.00");
+        assert_eq!(
+            money_text(&engine.wallet_balance(1).unwrap().unwrap().balance),
+            "80.00"
+        );
         let records = engine.list_records(RecordFilterDto::default()).unwrap();
         assert_eq!(records.len(), 2);
         assert!(records.iter().any(|record| {
@@ -4644,7 +4683,7 @@ mod tests {
         let transfer = engine.get_transfer(result.transfer_id).unwrap().unwrap();
         assert_eq!(transfer.from_wallet_id, 1);
         assert_eq!(transfer.to_wallet_id, 2);
-        assert_eq!(transfer.amount_original, "20.00");
+        assert_eq!(money_text(&transfer.amount_original), "20.00");
 
         let updated = engine
             .update_transfer(
@@ -4664,7 +4703,7 @@ mod tests {
         let transfer = engine.get_transfer(result.transfer_id).unwrap().unwrap();
         assert_eq!(transfer.from_wallet_id, 1);
         assert_eq!(transfer.to_wallet_id, 2);
-        assert_eq!(transfer.amount_original, "5.25");
+        assert_eq!(money_text(&transfer.amount_original), "5.25");
         assert_eq!(transfer.note, "Return");
         let records = engine.list_records(RecordFilterDto::default()).unwrap();
         assert!(records.iter().any(|record| {
@@ -4948,7 +4987,7 @@ mod tests {
         assert_eq!(wallet.id, 3);
         assert_eq!(wallet.name, "Emergency");
         assert_eq!(wallet.currency, "KZT");
-        assert_eq!(wallet.initial_balance, "12.35");
+        assert_eq!(money_text(&wallet.initial_balance), "12.35");
         assert!(!wallet.system);
         assert!(wallet.allow_negative);
         assert!(wallet.is_active);

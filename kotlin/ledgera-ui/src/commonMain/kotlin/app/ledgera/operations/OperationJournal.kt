@@ -66,7 +66,7 @@ private fun standaloneJournalItem(
     return OperationJournalItem(
         key = "record:${record.id}",
         title = record.category,
-        amount = "${record.amountOriginal} ${record.currency}",
+        amount = "${record.amountOriginal.toDecimalText()} ${record.currency}",
         metaDate = record.date,
         metaType = record.type,
         metaWallet = walletLabel(record.walletId, wallets),
@@ -100,7 +100,7 @@ private fun transferJournalItem(
     return OperationJournalItem(
         key = "transfer:$transferId",
         title = "Transfer · transfer #$transferId",
-        amount = "${primary.amountOriginal} ${primary.currency}",
+        amount = "${primary.amountOriginal.toDecimalText()} ${primary.currency}",
         metaDate = primary.date,
         metaType = "transfer",
         metaWallet = direction,

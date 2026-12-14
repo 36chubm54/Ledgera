@@ -7,10 +7,10 @@ data class OperationRecord(
     val walletId: Long,
     val transferId: Long? = null,
     val relatedDebtId: Long? = null,
-    val amountOriginal: String,
+    val amountOriginal: Money,
     val currency: String,
     val rateAtOperation: String,
-    val amountBase: String,
+    val amountBase: Money,
     val category: String,
     val note: String,
     val tags: List<String>,
@@ -99,18 +99,18 @@ data class CurrencyTransferResult(
     val fromWalletId: Long,
     val toWalletId: Long,
     val date: String,
-    val sourceAmount: String,
+    val sourceAmount: Money,
     val sourceCurrency: String,
-    val targetAmount: String,
+    val targetAmount: Money,
     val targetCurrency: String,
     val conversionRate: String,
     val note: String,
 )
 
 data class CurrencyTransferQuote(
-    val sourceAmount: String,
+    val sourceAmount: Money,
     val sourceCurrency: String,
-    val targetAmount: String,
+    val targetAmount: Money,
     val targetCurrency: String,
     val conversionRate: String,
     val sourceRate: String,
@@ -122,10 +122,10 @@ data class TransferDetails(
     val fromWalletId: Long,
     val toWalletId: Long,
     val date: String,
-    val amountOriginal: String,
+    val amountOriginal: Money,
     val currency: String,
     val rateAtOperation: String,
-    val amountBase: String,
+    val amountBase: Money,
     val note: String,
 )
 
@@ -203,8 +203,8 @@ data class WalletOption(
     val id: Long,
     val name: String,
     val currency: String,
-    val balance: String = "0.00",
-    val balanceCurrency: String = currency,
+    /** In the wallet's currency, or in the base currency for current-rate balances. */
+    val balance: Money = Money.zero(currency),
     val color: String = "#2acbb9",
     val iconKey: String = "wallet",
 )
@@ -219,20 +219,20 @@ data class WalletBalanceSeries(
     val startDate: String,
     val endDate: String,
     val balances: List<Double>,
-    /** Engine-formatted `last - first`, without a leading plus sign. */
-    val change: String,
+    /** `last - first`; `null` when the series is empty. */
+    val change: Money?,
 )
 
 data class WalletSettingsItem(
     val id: Long,
     val name: String,
     val currency: String,
-    val initialBalance: String,
-    val balance: String,
+    val initialBalance: Money,
+    /** In the wallet's currency, or in the base currency for current-rate balances. */
+    val balance: Money,
     val system: Boolean,
     val allowNegative: Boolean,
     val active: Boolean,
-    val balanceCurrency: String = currency,
     val color: String = "#2acbb9",
     val iconKey: String = "wallet",
     /** `false` when the engine could not compute the current balance; [balance] must not be shown. */

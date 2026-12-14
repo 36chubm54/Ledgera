@@ -1,6 +1,7 @@
 package app.ledgera.mandatory
 
 import app.ledgera.bridge.MandatoryEngine
+import app.ledgera.model.money
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.CreateMandatoryTemplateRequest
 import app.ledgera.model.MandatoryTemplateQuote
@@ -435,7 +436,7 @@ private class FakeMandatoryEngine(
     override suspend fun baseCurrency(): String = "KZT"
 
     override suspend fun listWallets(): List<WalletOption> =
-        listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = "100.00"))
+        listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = money("100.00")))
 
     override suspend fun listMandatoryTemplates(): List<MandatoryTemplateItem> = templates.toList()
 
@@ -585,10 +586,10 @@ private fun operationRecord(
     type = "mandatory_expense",
     date = date,
     walletId = walletId,
-    amountOriginal = "10.00",
+    amountOriginal = money("10.00"),
     currency = "KZT",
     rateAtOperation = "1.000000",
-    amountBase = "10.00",
+    amountBase = money("10.00"),
     category = "Rent",
     note = "Monthly rent",
     tags = emptyList(),

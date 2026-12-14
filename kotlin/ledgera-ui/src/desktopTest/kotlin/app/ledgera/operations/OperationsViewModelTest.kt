@@ -1,6 +1,7 @@
 package app.ledgera.operations
 
 import app.ledgera.bridge.EngineAdapter
+import app.ledgera.model.money
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.AuditFinding
 import app.ledgera.model.CreateDebtRequest
@@ -46,7 +47,7 @@ class OperationsViewModelTest {
     @Test
     fun refreshLoadsSparklineSeriesForCurrentRateBalances() {
         val adapter = FakeEngineAdapter(
-            currentWallets = listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = "120.00")),
+            currentWallets = listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = money("120.00"))),
             series = listOf(
                 walletSeries(walletId = 1, balances = listOf(100.0, 120.0)),
                 walletSeries(walletId = 2, balances = emptyList()),
@@ -64,7 +65,7 @@ class OperationsViewModelTest {
     @Test
     fun refreshHidesSparklinesWhenSeriesLoadFails() {
         val adapter = FakeEngineAdapter(
-            currentWallets = listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = "120.00")),
+            currentWallets = listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = money("120.00"))),
             seriesError = IllegalStateException("series failed"),
         )
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
@@ -386,12 +387,12 @@ class OperationsViewModelTest {
                 note = "",
             ),
         )
-        assertEquals("10.00", viewModel.state.value.currencyTransferQuote?.sourceAmount)
+        assertEquals("10.00", viewModel.state.value.currencyTransferQuote?.sourceAmount?.toDecimalText())
 
         // Rates refresh at startup and hourly; the open dialog must keep its quote.
         viewModel.refresh()
 
-        assertEquals("10.00", viewModel.state.value.currencyTransferQuote?.sourceAmount)
+        assertEquals("10.00", viewModel.state.value.currencyTransferQuote?.sourceAmount?.toDecimalText())
     }
 
     @Test
@@ -790,7 +791,7 @@ class OperationsViewModelTest {
         assertEquals("Transfer created (id=42): Cash -> Card, 10 KZT", viewModel.state.value.notice)
         assertEquals(
             listOf("90.00", "10.00"),
-            viewModel.state.value.wallets.map { it.balance },
+            viewModel.state.value.wallets.map { it.balance.toDecimalText() },
         )
         assertEquals(
             listOf("expense:42", "income:42"),
@@ -924,7 +925,7 @@ class OperationsViewModelTest {
         assertEquals("Transfer updated (id=42)", viewModel.state.value.notice)
         assertEquals(
             listOf("income:42:1:5.25", "expense:42:2:5.25"),
-            viewModel.state.value.records.map { "${it.type}:${it.transferId}:${it.walletId}:${it.amountOriginal}" },
+            viewModel.state.value.records.map { "${it.type}:${it.transferId}:${it.walletId}:${it.amountOriginal.toDecimalText()}" },
         )
         assertEquals(2, adapter.refreshCalls)
     }
@@ -1317,8 +1318,8 @@ private class FakeEngineAdapter(
         dryRun = false,
     ),
     private val wallets: MutableList<WalletOption> = mutableListOf(
-        WalletOption(id = 1, name = "Cash", currency = "KZT", balance = "100.00"),
-        WalletOption(id = 2, name = "Card", currency = "KZT", balance = "0.00"),
+        WalletOption(id = 1, name = "Cash", currency = "KZT", balance = money("100.00")),
+        WalletOption(id = 2, name = "Card", currency = "KZT", balance = money("0.00")),
     ),
     private val currentWallets: List<WalletOption> = emptyList(),
     private val series: List<WalletBalanceSeries> = emptyList(),
@@ -1356,9 +1357,9 @@ private class FakeEngineAdapter(
 
     override suspend fun quoteCurrencyTransfer(request: CurrencyTransferRequest): CurrencyTransferQuote =
         CurrencyTransferQuote(
-            sourceAmount = "${request.amount}.00",
+            sourceAmount = money(request.amount, request.amountCurrency),
             sourceCurrency = request.amountCurrency,
-            targetAmount = "${request.amount}.00",
+            targetAmount = money(request.amount, request.amountCurrency),
             targetCurrency = request.amountCurrency,
             conversionRate = "1",
             sourceRate = "1",
@@ -1382,10 +1383,10 @@ private class FakeEngineAdapter(
             type = request.type,
             date = request.date,
             walletId = request.walletId,
-            amountOriginal = request.amountOriginal,
+            amountOriginal = money(request.amountOriginal, request.currency),
             currency = request.currency,
             rateAtOperation = request.rateAtOperation,
-            amountBase = request.amountBase,
+            amountBase = money(request.amountBase),
             category = request.category,
             note = request.note,
             tags = request.tags,
@@ -1470,9 +1471,9 @@ private class FakeEngineAdapter(
             fromWalletId = request.fromWalletId,
             toWalletId = request.toWalletId,
             date = request.date,
-            sourceAmount = request.amount,
+            sourceAmount = money(request.amount, request.amountCurrency),
             sourceCurrency = request.amountCurrency,
-            targetAmount = request.amount,
+            targetAmount = money(request.amount, request.amountCurrency),
             targetCurrency = request.amountCurrency,
             conversionRate = "1",
             note = request.note,
@@ -1486,10 +1487,10 @@ private class FakeEngineAdapter(
             fromWalletId = 1,
             toWalletId = 2,
             date = "2026-01-01",
-            amountOriginal = "10.00",
+            amountOriginal = money("10.00"),
             currency = "KZT",
             rateAtOperation = "1.000000",
-            amountBase = "10.00",
+            amountBase = money("10.00"),
             note = "Move",
         )
     }
@@ -1507,8 +1508,8 @@ private class FakeEngineAdapter(
                 record.copy(
                     walletId = request.fromWalletId,
                     date = request.date,
-                    amountOriginal = request.amount,
-                    amountBase = request.amount,
+                    amountOriginal = money(request.amount, request.currency),
+                    amountBase = money(request.amount),
                     currency = request.currency,
                     note = request.note,
                 )
@@ -1516,8 +1517,8 @@ private class FakeEngineAdapter(
                 record.copy(
                     walletId = request.toWalletId,
                     date = request.date,
-                    amountOriginal = request.amount,
-                    amountBase = request.amount,
+                    amountOriginal = money(request.amount, request.currency),
+                    amountBase = money(request.amount),
                     currency = request.currency,
                     note = request.note,
                 )
@@ -1671,8 +1672,8 @@ private class FakeEngineAdapter(
             id = 1,
             name = request.name,
             currency = request.currency,
-            initialBalance = request.initialBalance,
-            balance = request.initialBalance,
+            initialBalance = money(request.initialBalance.ifBlank { "0" }, request.currency),
+            balance = money(request.initialBalance.ifBlank { "0" }, request.currency),
             system = false,
             allowNegative = request.allowNegative,
             active = true,
@@ -1797,7 +1798,7 @@ private class FakeEngineAdapter(
             return
         }
         val wallet = wallets[index]
-        wallets[index] = wallet.copy(balance = String.format(Locale.US, "%.2f", update(wallet.balance.toDouble())))
+        wallets[index] = wallet.copy(balance = money(String.format(Locale.US, "%.2f", update(wallet.balance.toDouble())), wallet.balance.currency))
     }
 }
 
@@ -1845,10 +1846,10 @@ private fun operationRecord(
     walletId = walletId,
     transferId = transferId,
     relatedDebtId = relatedDebtId,
-    amountOriginal = amountOriginal,
+    amountOriginal = money(amountOriginal, currency),
     currency = currency,
     rateAtOperation = rateAtOperation,
-    amountBase = amountBase,
+    amountBase = money(amountBase),
     category = category,
     note = note,
     tags = tags,
@@ -1894,5 +1895,5 @@ private fun walletSeries(walletId: Long, balances: List<Double>) = WalletBalance
     startDate = "2026-11-10",
     endDate = "2026-12-09",
     balances = balances,
-    change = "20.00",
+    change = money("20.00"),
 )

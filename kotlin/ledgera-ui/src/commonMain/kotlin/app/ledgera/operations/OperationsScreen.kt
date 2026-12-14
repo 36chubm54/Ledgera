@@ -1,6 +1,6 @@
 package app.ledgera.operations
 
-import app.ledgera.localization.regionNumber
+import app.ledgera.localization.regionAmount
 import app.ledgera.localization.RegionFormatRuntime
 
 import app.ledgera.localization.LText
@@ -469,7 +469,7 @@ private fun WalletBalancesCard(
                         // Amount before the sparkline: sparklines line up in one right-hand column,
                         // and the unweighted amount squeezes the name into an ellipsis instead.
                         Text(
-                            "${wallet.balance.regionNumber()} ${wallet.balanceCurrency}",
+                            "${wallet.balance.regionAmount()} ${wallet.balance.currency}",
                             modifier = Modifier.padding(start = LedgeraSpacing.sm),
                             style = MaterialTheme.typography.titleSmall,
                             maxLines = 1,
@@ -720,7 +720,7 @@ private fun CreateTransferDialog(
                         }
                     }
                     quote?.let {
-                        LText("Will debit ${it.sourceAmount} ${it.sourceCurrency} and credit ${it.targetAmount} ${it.targetCurrency} (rate ${it.conversionRate})")
+                        LText("Will debit ${it.sourceAmount.toDecimalText()} ${it.sourceCurrency} and credit ${it.targetAmount.toDecimalText()} ${it.targetCurrency} (rate ${it.conversionRate})")
                     }
                 } else {
                     OutlinedTextField(
