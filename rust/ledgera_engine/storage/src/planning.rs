@@ -89,17 +89,17 @@ pub struct BudgetCreatePayload<'a> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+/// Amounts are minor units of the base currency.
 pub struct BudgetResultPayload {
     pub budget: BudgetPayload,
-    pub spent_base: f64,
     pub spent_minor: i64,
-    pub remaining_base: f64,
+    pub remaining_base: i64,
     pub usage_pct: f64,
     pub time_pct: f64,
     pub status: String,
     pub pace_status: String,
-    pub forecast_remaining_base: Option<f64>,
-    pub forecast_delta_base: Option<f64>,
+    pub forecast_remaining_base: Option<i64>,
+    pub forecast_delta_base: Option<i64>,
     pub forecast_days_left: Option<i64>,
     pub forecast_status_key: Option<String>,
     pub forecast_status_params: Option<String>,
@@ -473,8 +473,8 @@ fn budget_status(start_date: &str, end_date: &str, today: &str) -> StorageResult
 
 /// Projected spend, projected remaining, days left, forecast message key and its JSON params.
 type BudgetForecast = (
-    Option<f64>,
-    Option<f64>,
+    Option<i64>,
+    Option<i64>,
     Option<i64>,
     Option<String>,
     Option<String>,
@@ -528,8 +528,8 @@ fn budget_forecast(
         )
     };
     Ok((
-        Some(remaining),
-        Some(remaining),
+        Some(projected_remaining),
+        Some(projected_remaining),
         days_left,
         Some(key.to_owned()),
         params,
@@ -2058,7 +2058,6 @@ pub fn budget_results(
                 &budget.end_date,
                 budget.include_mandatory,
             )?;
-            let spent_base = minor_to_money_value(spent_minor);
             let limit_minor = budget.limit_base_minor;
             let usage_pct = if limit_minor > 0 {
                 spent_minor as f64 / limit_minor as f64 * 100.0
@@ -2098,9 +2097,8 @@ pub fn budget_results(
                 forecast_status_params,
             ) = budget_forecast(&budget, spent_minor, &today)?;
             Ok(BudgetResultPayload {
-                remaining_base: minor_to_money_value(limit_minor - spent_minor),
+                remaining_base: limit_minor - spent_minor,
                 budget,
-                spent_base,
                 spent_minor,
                 usage_pct: (usage_pct * 10.0).round() / 10.0,
                 time_pct,

@@ -3525,13 +3525,17 @@ fn budget_result_to_dto(row: BudgetResultPayload, base: &str) -> BudgetResultDto
     BudgetResultDto {
         budget: budget_to_dto(row.budget, base),
         spent_base: minor_money(row.spent_minor, base),
-        remaining_base: money(row.remaining_base, base),
+        remaining_base: minor_money(row.remaining_base, base),
         usage_pct: row.usage_pct,
         time_pct: row.time_pct,
         status: row.status,
         pace_status: row.pace_status,
-        forecast_remaining_base: row.forecast_remaining_base.map(|value| money(value, base)),
-        forecast_delta_base: row.forecast_delta_base.map(|value| money(value, base)),
+        forecast_remaining_base: row
+            .forecast_remaining_base
+            .map(|value| minor_money(value, base)),
+        forecast_delta_base: row
+            .forecast_delta_base
+            .map(|value| minor_money(value, base)),
         forecast_days_left: row.forecast_days_left,
         forecast_status_key: row.forecast_status_key,
         forecast_status_params: row.forecast_status_params,
@@ -3777,38 +3781,16 @@ fn budget_limit_values(text: &str) -> Result<(f64, i64), LedgeraEngineError> {
     Ok((minor_to_money_value(minor), minor))
 }
 
-fn format_money(value: f64) -> String {
-    let text = format!("{value:.2}");
-    // -0.0 and tiny negatives such as -0.004 round to "-0.00"; show them as zero.
-    if text == "-0.00" {
-        "0.00".to_owned()
-    } else {
-        text
-    }
-}
-
 fn format_money_minor(value: i64) -> String {
     let sign = if value < 0 { "-" } else { "" };
     let abs = value.abs();
     format!("{sign}{}.{:02}", abs / 100, abs % 100)
 }
 
-/// Money for the bridge from a storage amount in major units, rounded exactly as
-/// `format_money` showed it before.
+/// Money for the bridge from a storage amount in minor units.
 fn minor_money(minor: i64, currency: &str) -> MoneyDto {
     MoneyDto {
         minor,
-        currency: currency.to_owned(),
-    }
-}
-
-fn money(value: f64, currency: &str) -> MoneyDto {
-    let text = format_money(value);
-    let negative = text.starts_with('-');
-    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
-    let magnitude = digits.parse::<i64>().unwrap_or(0);
-    MoneyDto {
-        minor: if negative { -magnitude } else { magnitude },
         currency: currency.to_owned(),
     }
 }
@@ -3848,27 +3830,6 @@ mod tests {
             minor,
             currency: currency.to_owned(),
         }
-    }
-
-    #[test]
-    fn money_keeps_the_cents_format_money_showed() {
-        let usd = |minor| MoneyDto {
-            minor,
-            currency: "USD".to_owned(),
-        };
-        assert_eq!(money(0.1 + 0.2, "USD"), usd(30));
-        assert_eq!(money(-0.004, "USD"), usd(0));
-        assert_eq!(money(-0.005, "USD"), usd(-1));
-        assert_eq!(money(-12.5, "USD"), usd(-1250));
-        assert_eq!(money(150000.0, "USD"), usd(15_000_000));
-    }
-
-    #[test]
-    fn format_money_never_shows_negative_zero() {
-        assert_eq!(format_money(-0.0), "0.00");
-        assert_eq!(format_money(-0.004), "0.00");
-        assert_eq!(format_money(-0.005), "-0.01");
-        assert_eq!(format_money(150000.0), "150000.00");
     }
 
     fn fixture_db() -> String {
@@ -4205,10 +4166,8 @@ mod tests {
         assert_eq!(wallet.end_date, current_local_date_text());
         assert_eq!(wallet.change.as_ref().map(|change| change.minor), Some(0));
         let current = engine.wallet_current_balances().unwrap();
-        assert_eq!(
-            format_money(*wallet.balances.last().unwrap()),
-            money_text(&current[0].balance)
-        );
+        assert_eq!(*wallet.balances.last().unwrap(), 150.25);
+        assert_eq!(money_text(&current[0].balance), "150.25");
         assert_eq!(wallet.currency, current[0].currency);
         assert!(engine.wallet_balance_series(0).is_err());
         assert!(engine.wallet_balance_series(367).is_err());
