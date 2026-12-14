@@ -210,6 +210,10 @@ interface SettingsEngine {
     suspend fun walletIconCatalog(): List<String> = listOf("wallet", "cash", "card", "bank", "savings", "investment")
     suspend fun setSystemWalletInitialBalance(initialBalance: String): WalletSettingsItem = error("Initial balance setup is unavailable")
     suspend fun setSystemWalletDetails(name: String, initialBalance: String): WalletSettingsItem = error("Initial system wallet setup is unavailable")
+    /** True on the first launch of a ledger the engine just created (no base currency chosen yet). */
+    suspend fun initialSetupPending(): Boolean = false
+    /** Base currency plus the system wallet's name and starting balance, in one engine transaction. */
+    suspend fun completeInitialSetup(input: app.ledgera.settings.InitialSetupInput): WalletSettingsItem = error("Initial setup is unavailable")
     suspend fun deleteWallet(walletId: Long): WalletDeleteResult
     suspend fun runAudit(): List<AuditFinding>
     suspend fun previewFullBackup(path: String): FullBackupResult = error("Full backup preview is unavailable")

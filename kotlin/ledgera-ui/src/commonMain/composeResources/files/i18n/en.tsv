@@ -775,3 +775,8 @@ Provider timeout must be 1 to 120 seconds	Provider timeout must be 1 to 120 seco
 Provider retry count must be 0 to 3	Provider retry count must be 0 to 3
 Provider redirect limit must be 0 to 5	Provider redirect limit must be 0 to 5
 Mandatory template quotes are unavailable	Mandatory template quotes are unavailable
+Welcome to Ledgera	Welcome to Ledgera
+Choose the base currency of this ledger. All totals are kept in it, and it cannot be changed after the first entry.	Choose the base currency of this ledger. All totals are kept in it, and it cannot be changed after the first entry.
+Initial setup saved	Initial setup saved
+Initial setup can only run before user data exists	Initial setup can only run before user data exists
+Initial setup is unavailable	Initial setup is unavailable

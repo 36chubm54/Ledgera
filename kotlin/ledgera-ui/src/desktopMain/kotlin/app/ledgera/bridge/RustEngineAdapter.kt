@@ -795,6 +795,14 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             engine.setSystemWalletInitialBalance(initialBalance).toSettingsItemWithoutBalance()
         }
 
+    override suspend fun initialSetupPending(): Boolean = withContext(Dispatchers.IO) { engine.initialSetupPending() }
+
+    override suspend fun completeInitialSetup(input: app.ledgera.settings.InitialSetupInput): WalletSettingsItem =
+        withContext(Dispatchers.IO) {
+            engine.completeInitialSetup(input.baseCurrency, input.walletName, input.initialBalance)
+                .toSettingsItemWithoutBalance()
+        }
+
     override suspend fun setSystemWalletDetails(name: String, initialBalance: String): WalletSettingsItem =
         withContext(Dispatchers.IO) {
             engine.setSystemWalletDetails(name, initialBalance).toSettingsItemWithoutBalance()

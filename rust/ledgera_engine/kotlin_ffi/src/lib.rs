@@ -52,6 +52,7 @@ use ledgera_engine_storage::{
     preview_import_mandatory_xlsx, preview_import_records_csv, preview_import_records_xlsx,
     refresh_currency_rates, report_export_csv, report_export_pdf, report_export_xlsx,
     report_generate, set_base_currency, set_system_wallet_details,
+    complete_initial_setup, initial_setup_pending,
     set_system_wallet_initial_balance, standalone_record_get_row, supported_currencies,
     tag_color_palette, tag_color_rows, tag_names, test_currency_provider_definition,
     transfer_get_row, update_standalone_record_with_tag_colors, update_transfer,
@@ -1981,6 +1982,23 @@ impl LedgeraEngine {
         initial_balance: String,
     ) -> Result<WalletDto, LedgeraEngineError> {
         set_system_wallet_initial_balance(&self.db_path, &initial_balance)
+            .map(wallet_to_dto)
+            .map_err(storage_error)
+    }
+
+    /// True on the first launch of a ledger this engine just created: the UI must ask for the
+    /// base currency before anything is recorded.
+    pub fn initial_setup_pending(&self) -> Result<bool, LedgeraEngineError> {
+        initial_setup_pending(&self.db_path).map_err(storage_error)
+    }
+
+    pub fn complete_initial_setup(
+        &self,
+        base_currency: String,
+        wallet_name: String,
+        initial_balance: String,
+    ) -> Result<WalletDto, LedgeraEngineError> {
+        complete_initial_setup(&self.db_path, &base_currency, &wallet_name, &initial_balance)
             .map(wallet_to_dto)
             .map_err(storage_error)
     }

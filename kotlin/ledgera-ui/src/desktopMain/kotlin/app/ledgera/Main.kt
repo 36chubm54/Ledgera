@@ -1,17 +1,9 @@
 package app.ledgera
 
-import app.ledgera.localization.LText
-import app.ledgera.localization.LErrorText
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -20,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -29,6 +20,7 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.ledgera.bridge.RustEngineAdapter
+import app.ledgera.settings.InitialSetupDialog
 import app.ledgera.analytics.AnalyticsViewModel
 import app.ledgera.budget.BudgetViewModel
 import app.ledgera.distribution.DesktopDistributionPreferences
@@ -42,7 +34,6 @@ import app.ledgera.operations.OperationsViewModel
 import app.ledgera.operations.OperationsFileActions
 import app.ledgera.settings.SettingsViewModel
 import app.ledgera.settings.SettingsFileActions
-import app.ledgera.bridge.SettingsEngine
 import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.DesktopLocalizationPreferences
@@ -53,7 +44,6 @@ import app.ledgera.localization.buildLocalizationCatalogs
 import app.ledgera.localization.parseLocalizationCatalog
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.ToastHost
-import app.ledgera.validation.MoneyValidation
 import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
 import app.ledgera.shell.AppShell
@@ -73,7 +63,6 @@ import java.util.Locale
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 fun main(args: Array<String>) {
@@ -156,7 +145,6 @@ private fun runApplication(args: Array<String>) = application {
                         return@Surface
                     }
                     val engine = opening.engine
-                    val newDatabase = opening.newDatabase
                     val operationsViewModel = remember(engine) {
                         OperationsViewModel(
                             engine,
@@ -223,14 +211,18 @@ private fun runApplication(args: Array<String>) = application {
                         onDispose { syncViewModel.close() }
                     }
                     val appShellViewModel = remember(engine) { AppShellViewModel(engine) }
-                    DisposableEffect(settingsViewModel) {
-                        settingsViewModel.startCurrencyRefresh(autoUpdate = true, intervalMinutes = 60)
-                        onDispose { settingsViewModel.stopCurrencyRefresh() }
+                    var showInitialSetup by remember { mutableStateOf(opening.initialSetupPending) }
+                    // Rates are fetched against the base currency, so the refresh waits until the
+                    // first-launch setup has chosen it.
+                    if (!showInitialSetup) {
+                        DisposableEffect(settingsViewModel) {
+                            settingsViewModel.startCurrencyRefresh(autoUpdate = true, intervalMinutes = 60)
+                            onDispose { settingsViewModel.stopCurrencyRefresh() }
+                        }
                     }
                     DisposableEffect(dashboardViewModel) {
                         onDispose { dashboardViewModel.close() }
                     }
-                    var showInitialBalanceDialog by remember { mutableStateOf(newDatabase) }
                     var startupNotice by remember { mutableStateOf<String?>(null) }
                     ToastHost(
                         message = startupNotice,
@@ -295,13 +287,17 @@ private fun runApplication(args: Array<String>) = application {
                             shortcutTrace = DesktopShortcutTrace.sink(),
                             shortcutRuntime = shortcutRuntime,
                             )
-                            if (showInitialBalanceDialog) {
-                                InitialBalanceDialog(engine) {
-                                    showInitialBalanceDialog = false
-                                    startupNotice = "Initial balance saved"
+                            if (showInitialSetup) {
+                                InitialSetupDialog(
+                                    engine = engine,
+                                    suggestedCurrency = regionCurrency(localizationPreferences.region),
+                                ) {
+                                    showInitialSetup = false
+                                    startupNotice = "Initial setup saved"
                                     // Every screen loaded its first snapshot from the empty database
-                                    // while this dialog was open; reload them so the dashboard and
-                                    // wallet totals include the starting balance.
+                                    // while this dialog was open; reload them so the base currency,
+                                    // dashboard and wallet totals reflect the setup.
+                                    settingsViewModel.refresh()
                                     operationsViewModel.refresh()
                                     debtsViewModel.refresh()
                                     mandatoryViewModel.refresh()
@@ -324,7 +320,7 @@ private fun runApplication(args: Array<String>) = application {
 private sealed interface EngineOpening {
     data object Pending : EngineOpening
     data object Failed : EngineOpening
-    class Ready(val engine: RustEngineAdapter, val newDatabase: Boolean) : EngineOpening
+    class Ready(val engine: RustEngineAdapter, val initialSetupPending: Boolean) : EngineOpening
 }
 
 /**
@@ -337,11 +333,11 @@ private fun rememberEngineOpening(dbPath: String): EngineOpening =
     produceState<EngineOpening>(EngineOpening.Pending, dbPath) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val file = File(dbPath)
-                file.parentFile?.mkdirs()
-                // Checked before the engine creates the file.
-                val newDatabase = !file.exists()
-                EngineOpening.Ready(RustEngineAdapter(dbPath), newDatabase)
+                File(dbPath).parentFile?.mkdirs()
+                val engine = RustEngineAdapter(dbPath)
+                // The engine marks a ledger it creates; the mark stays until setup completes, so
+                // closing the app during the first launch asks again next time.
+                EngineOpening.Ready(engine, engine.initialSetupPending())
             }.getOrElse { failure ->
                 // Seam log: the exception type only, never the message (it may carry the DB path).
                 System.err.println("Ledgera: engine failed to open: ${failure::class.simpleName}")
@@ -350,67 +346,10 @@ private fun rememberEngineOpening(dbPath: String): EngineOpening =
         }
     }.value
 
-@Composable
-private fun InitialBalanceDialog(engine: SettingsEngine, onCompleted: () -> Unit) {
-    val localization = LocalAppLocalization.current
-    // The catalog may still be loading when the dialog first composes, so the default name
-    // follows the current translation until the user types their own.
-    var customName by remember { mutableStateOf<String?>(null) }
-    val name = customName ?: localization.text("Main Wallet")
-    var value by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var submitting by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = {},
-        title = { LText("Initial system wallet balance") },
-        text = {
-            Column {
-                LText("Enter the starting balance for the system wallet.")
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { customName = it; error = null },
-                    label = { LText("Wallet name") },
-                    singleLine = true,
-                    isError = error != null && name.trim().isEmpty(),
-                )
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = it; error = null },
-                    label = { LText("Balance") },
-                    singleLine = true,
-                    isError = error != null,
-                    supportingText = { error?.let { LErrorText(it) } },
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = !submitting,
-                onClick = {
-                    if (name.trim().isEmpty()) {
-                        error = "Enter a wallet name"
-                        return@Button
-                    }
-                    if (!MoneyValidation.isNonNegativeMoneyAmount(value)) {
-                        error = "Enter a valid non-negative number"
-                        return@Button
-                    }
-                    val canonicalValue = MoneyValidation.normalizeDecimalText(value).removePrefix("+")
-                    submitting = true
-                    scope.launch {
-                        runCatching { engine.setSystemWalletDetails(name.trim(), canonicalValue) }
-                            .onSuccess { onCompleted() }
-                            .onFailure { failure ->
-                                submitting = false
-                                error = failure.message ?: "Unable to save balance"
-                            }
-                    }
-                },
-            ) { LText("Continue") }
-        },
-    )
-}
+/** The region's currency, offered as the default base currency on first launch. */
+private fun regionCurrency(region: String): String? = runCatching {
+    java.util.Currency.getInstance(Locale.Builder().setRegion(region).build()).currencyCode
+}.getOrNull()
 
 private class DesktopOperationsFileActions(
     private val owner: AwtWindow,

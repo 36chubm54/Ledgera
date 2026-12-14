@@ -613,6 +613,7 @@ pub fn initialize_database(db_path: &str) -> StorageResult<()> {
             )
         })?;
     }
+    let created = !Path::new(db_path).exists();
     let conn = open_sqlite_connection(db_path)?;
     conn.execute_batch(INITIAL_SCHEMA).map_err(sqlite_err)?;
     ensure_currency_refresh_schema(&conn)?;
@@ -637,6 +638,9 @@ pub fn initialize_database(db_path: &str) -> StorageResult<()> {
             [],
         )
         .map_err(sqlite_err)?;
+    }
+    if created {
+        mark_initial_setup_pending(&conn)?;
     }
     Ok(())
 }

@@ -775,3 +775,8 @@ Provider timeout must be 1 to 120 seconds	Тайм-аут провайдера: 
 Provider retry count must be 0 to 3	Число повторов: от 0 до 3
 Provider redirect limit must be 0 to 5	Лимит перенаправлений: от 0 до 5
 Mandatory template quotes are unavailable	Расчёт суммы шаблона недоступен
+Welcome to Ledgera	Добро пожаловать в Ledgera
+Choose the base currency of this ledger. All totals are kept in it, and it cannot be changed after the first entry.	Выберите базовую валюту учёта. В ней хранятся все итоги, и после первой записи её нельзя изменить.
+Initial setup saved	Начальная настройка сохранена
+Initial setup can only run before user data exists	Начальную настройку можно выполнить только до появления данных
+Initial setup is unavailable	Начальная настройка недоступна

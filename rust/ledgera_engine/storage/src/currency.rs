@@ -128,20 +128,9 @@ pub fn set_base_currency(db_path: &str, currency: &str) -> StorageResult<String>
     let normalized = currency.trim().to_uppercase();
     validate_currency_code(&normalized)?;
     write_unit::write(db_path, |tx| {
-        let data_count: i64 = tx
-            .query_row(
-                "SELECT
-                (SELECT COUNT(*) FROM wallets WHERE system = 0) +
-                (SELECT COUNT(*) FROM records) + (SELECT COUNT(*) FROM transfers) +
-                (SELECT COUNT(*) FROM mandatory_expenses) + (SELECT COUNT(*) FROM debts) +
-                (SELECT COUNT(*) FROM debt_payments) + (SELECT COUNT(*) FROM assets) +
-                (SELECT COUNT(*) FROM goals) + (SELECT COUNT(*) FROM budgets) +
-                (SELECT COUNT(*) FROM distribution_items) +
-                (SELECT COUNT(*) FROM currency_rates)",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(sqlite_err)?;
+        let data_count = user_data_count(tx)?
+            + tx.query_row("SELECT COUNT(*) FROM currency_rates", [], |row| row.get::<_, i64>(0))
+                .map_err(sqlite_err)?;
         if data_count > 0 {
             return Err("Base currency can only be changed before user data exists".to_owned());
         }
@@ -156,6 +145,118 @@ pub fn set_base_currency(db_path: &str, currency: &str) -> StorageResult<String>
         Ok(())
     })?;
     Ok(normalized)
+}
+
+/// Ledger rows a user created (rates excluded): while there are none, the ledger can still pick
+/// its base currency.
+fn user_data_count(conn: &Connection) -> StorageResult<i64> {
+    conn.query_row(
+        "SELECT
+        (SELECT COUNT(*) FROM wallets WHERE system = 0) +
+        (SELECT COUNT(*) FROM records) + (SELECT COUNT(*) FROM transfers) +
+        (SELECT COUNT(*) FROM mandatory_expenses) + (SELECT COUNT(*) FROM debts) +
+        (SELECT COUNT(*) FROM debt_payments) + (SELECT COUNT(*) FROM assets) +
+        (SELECT COUNT(*) FROM goals) + (SELECT COUNT(*) FROM budgets) +
+        (SELECT COUNT(*) FROM distribution_items)",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(sqlite_err)
+}
+
+const INITIAL_SETUP_META_KEY: &str = "initial_setup";
+
+/// Marks a just-created ledger: the first launch has to ask for its base currency.
+pub(crate) fn mark_initial_setup_pending(conn: &Connection) -> StorageResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, 'pending')",
+        [INITIAL_SETUP_META_KEY],
+    )
+    .map_err(sqlite_err)?;
+    Ok(())
+}
+
+/// True while a ledger created by this engine has not been through first-launch setup. A ledger
+/// that already holds user data (restored from a backup, received by sync) never asks.
+pub fn initial_setup_pending(db_path: &str) -> StorageResult<bool> {
+    let conn = open_sqlite_connection(db_path)?;
+    let pending = conn
+        .query_row(
+            "SELECT value FROM schema_meta WHERE key = ?1 LIMIT 1",
+            [INITIAL_SETUP_META_KEY],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(sqlite_err)?
+        .is_some_and(|value| value == "pending");
+    Ok(pending && user_data_count(&conn)? == 0)
+}
+
+/// First-launch setup in one transaction: base currency, then the system wallet's name and
+/// starting balance in that currency. Rates fetched against the default base before the user
+/// answered are dropped: they cannot convert into the chosen one.
+pub fn complete_initial_setup(
+    db_path: &str,
+    base_currency: &str,
+    wallet_name: &str,
+    initial_balance_text: &str,
+) -> StorageResult<WalletRow> {
+    let base = base_currency.trim().to_uppercase();
+    validate_currency_code(&base)?;
+    let wallet_name = wallet_name.trim();
+    if wallet_name.is_empty() {
+        return Err("System wallet name is required".to_owned());
+    }
+    if wallet_name.chars().count() > 100 {
+        return Err("System wallet name must be 100 characters or fewer".to_owned());
+    }
+    let initial_balance_minor = to_minor_units(initial_balance_text)?;
+    if initial_balance_minor < 0 {
+        return Err("Initial balance must be zero or a positive number".to_owned());
+    }
+    let initial_balance = quantize_money_text(initial_balance_text)?
+        .parse::<f64>()
+        .map_err(|_| "invalid initial_balance".to_owned())?;
+    let wallet_id = write_unit::write(db_path, |tx| {
+        if user_data_count(tx)? > 0 {
+            return Err("Initial setup can only run before user data exists".to_owned());
+        }
+        tx.execute(
+            "DELETE FROM currency_rates WHERE base_currency <> ?1",
+            [base.as_str()],
+        )
+        .map_err(sqlite_err)?;
+        tx.execute(
+            "INSERT INTO schema_meta (key, value) VALUES ('base_currency', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [base.as_str()],
+        )
+        .map_err(sqlite_err)?;
+        let wallet_id: i64 = tx
+            .query_row(
+                "SELECT id FROM wallets WHERE system = 1 OR id = 1 ORDER BY system DESC, id LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(sqlite_err)?;
+        tx.execute(
+            "UPDATE wallets SET name = ?1, currency = ?2, initial_balance = ?3,
+                initial_balance_minor = ?4 WHERE id = ?5",
+            rusqlite::params![wallet_name, base, initial_balance, initial_balance_minor, wallet_id],
+        )
+        .map_err(sqlite_err)?;
+        tx.execute(
+            "DELETE FROM schema_meta WHERE key = ?1",
+            [INITIAL_SETUP_META_KEY],
+        )
+        .map_err(sqlite_err)?;
+        Ok(wallet_id)
+    })?
+    .value;
+    wallet_list_rows(db_path)?
+        .into_iter()
+        .find(|row| row.id == wallet_id)
+        .ok_or_else(|| format!("Wallet not found: {wallet_id}"))
 }
 
 /// Takes a plain connection so quotes can read it outside a write unit; a transaction derefs to one.
@@ -586,6 +687,68 @@ mod tests {
             error.contains("before user data exists"),
             "unexpected error: {error}"
         );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn initial_setup_picks_base_currency_and_system_wallet_once() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ledgera_initial_setup_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        assert!(initial_setup_pending(&db_path).unwrap());
+        // The startup rate refresh can land before the user answers.
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+
+        let wallet = complete_initial_setup(&db_path, " usd ", "Cash", "12.34").unwrap();
+
+        assert_eq!(wallet.currency, "USD");
+        assert_eq!(wallet.name, "Cash");
+        assert_eq!(base_currency_code(&db_path).unwrap(), "USD");
+        assert!(currency_rate_rows(&db_path).unwrap().is_empty());
+        assert!(!initial_setup_pending(&db_path).unwrap());
+        // Reopening an existing ledger never asks again.
+        initialize_database(&db_path).unwrap();
+        assert!(!initial_setup_pending(&db_path).unwrap());
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn initial_setup_is_not_pending_once_user_data_exists() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ledgera_initial_setup_data_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO wallets (name, currency, initial_balance, initial_balance_minor, system, allow_negative, is_active)
+             VALUES ('Card', 'KZT', 0, 0, 0, 0, 1)",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        assert!(!initial_setup_pending(&db_path).unwrap());
+        let error = complete_initial_setup(&db_path, "EUR", "Main", "0").unwrap_err();
+        assert!(error.contains("before user data exists"), "unexpected error: {error}");
+        assert!(complete_initial_setup(&db_path, "bad!", "Main", "0").is_err());
+        assert_eq!(base_currency_code(&db_path).unwrap(), "KZT");
         remove_test_db(&db_path);
     }
 }
