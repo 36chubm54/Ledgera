@@ -458,27 +458,28 @@ pub struct AnalyticsFilters {
     pub monthly_year: String,
 }
 
+/// Analytics money fields are base-currency minor units; `burn_rate` is minor units per day.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyticsSummary {
-    pub net_worth_base: f64,
+    pub net_worth_base: i64,
     pub savings_rate: f64,
-    pub burn_rate: f64,
-    pub average_monthly_income: f64,
-    pub average_monthly_expenses: f64,
-    pub year_income: f64,
-    pub year_expense: f64,
+    pub burn_rate: i64,
+    pub average_monthly_income: i64,
+    pub average_monthly_expenses: i64,
+    pub year_income: i64,
+    pub year_expense: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyticsCapitalPoint {
     pub month: String,
-    pub balance_base: f64,
+    pub balance_base: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyticsBreakdownRow {
     pub label: String,
-    pub amount_base: f64,
+    pub amount_base: i64,
     pub record_count: i64,
     pub color: String,
     pub is_other: bool,
@@ -488,24 +489,24 @@ pub struct AnalyticsBreakdownRow {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyticsBreakdownDetail {
     pub label: String,
-    pub amount_base: f64,
+    pub amount_base: i64,
     pub record_count: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyticsMonthlyRow {
     pub month: String,
-    pub income_base: f64,
-    pub expenses_base: f64,
-    pub cashflow_base: f64,
+    pub income_base: i64,
+    pub expenses_base: i64,
+    pub cashflow_base: i64,
     pub savings_rate: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyticsDailyRow {
     pub day: String,
-    pub income_base: f64,
-    pub expenses_base: f64,
+    pub income_base: i64,
+    pub expenses_base: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]

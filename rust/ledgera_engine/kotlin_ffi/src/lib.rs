@@ -2984,20 +2984,20 @@ fn report_to_dto(result: ReportResult) -> ReportResultDto {
 fn analytics_to_dto(result: AnalyticsSnapshot, base: &str) -> AnalyticsSnapshotDto {
     AnalyticsSnapshotDto {
         summary: AnalyticsSummaryDto {
-            net_worth_base: money(result.summary.net_worth_base, base),
+            net_worth_base: minor_money(result.summary.net_worth_base, base),
             savings_rate: result.summary.savings_rate,
-            burn_rate: money(result.summary.burn_rate, base),
-            average_monthly_income: money(result.summary.average_monthly_income, base),
-            average_monthly_expenses: money(result.summary.average_monthly_expenses, base),
-            year_income: money(result.summary.year_income, base),
-            year_expense: money(result.summary.year_expense, base),
+            burn_rate: minor_money(result.summary.burn_rate, base),
+            average_monthly_income: minor_money(result.summary.average_monthly_income, base),
+            average_monthly_expenses: minor_money(result.summary.average_monthly_expenses, base),
+            year_income: minor_money(result.summary.year_income, base),
+            year_expense: minor_money(result.summary.year_expense, base),
         },
         capital: result
             .capital
             .into_iter()
             .map(|row| AnalyticsCapitalPointDto {
                 month: row.month,
-                balance_base: money(row.balance_base, base),
+                balance_base: minor_money(row.balance_base, base),
             })
             .collect(),
         categories: result
@@ -3030,8 +3030,8 @@ fn analytics_to_dto(result: AnalyticsSnapshot, base: &str) -> AnalyticsSnapshotD
             .into_iter()
             .map(|row| AnalyticsDailyRowDto {
                 day: row.day,
-                income_base: money(row.income_base, base),
-                expenses_base: money(row.expenses_base, base),
+                income_base: minor_money(row.income_base, base),
+                expenses_base: minor_money(row.expenses_base, base),
             })
             .collect(),
         infographic_monthly: result
@@ -3044,8 +3044,8 @@ fn analytics_to_dto(result: AnalyticsSnapshot, base: &str) -> AnalyticsSnapshotD
             .into_iter()
             .map(|row| AnalyticsDailyRowDto {
                 day: row.day,
-                income_base: money(row.income_base, base),
-                expenses_base: money(row.expenses_base, base),
+                income_base: minor_money(row.income_base, base),
+                expenses_base: minor_money(row.expenses_base, base),
             })
             .collect(),
         suggested_categories: result.suggested_categories,
@@ -3058,7 +3058,7 @@ fn analytics_to_dto(result: AnalyticsSnapshot, base: &str) -> AnalyticsSnapshotD
 fn analytics_breakdown_to_dto(row: AnalyticsBreakdownRow, base: &str) -> AnalyticsBreakdownRowDto {
     AnalyticsBreakdownRowDto {
         label: row.label,
-        amount_base: money(row.amount_base, base),
+        amount_base: minor_money(row.amount_base, base),
         record_count: row.record_count,
         color: row.color,
         is_other: row.is_other,
@@ -3067,7 +3067,7 @@ fn analytics_breakdown_to_dto(row: AnalyticsBreakdownRow, base: &str) -> Analyti
             .into_iter()
             .map(|detail| AnalyticsBreakdownDetailDto {
                 label: detail.label,
-                amount_base: money(detail.amount_base, base),
+                amount_base: minor_money(detail.amount_base, base),
                 record_count: detail.record_count,
             })
             .collect(),
@@ -3080,9 +3080,9 @@ fn analytics_monthly_to_dto(
 ) -> AnalyticsMonthlyRowDto {
     AnalyticsMonthlyRowDto {
         month: row.month,
-        income_base: money(row.income_base, base),
-        expenses_base: money(row.expenses_base, base),
-        cashflow_base: money(row.cashflow_base, base),
+        income_base: minor_money(row.income_base, base),
+        expenses_base: minor_money(row.expenses_base, base),
+        cashflow_base: minor_money(row.cashflow_base, base),
         savings_rate: row.savings_rate,
     }
 }

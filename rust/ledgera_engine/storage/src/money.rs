@@ -67,6 +67,10 @@ impl CurrentSum {
         self.0 += other.0;
     }
 
+    pub(crate) fn negated(self) -> Self {
+        Self(-self.0)
+    }
+
     pub(crate) fn minor(self) -> i64 {
         round_scaled(self.0)
     }

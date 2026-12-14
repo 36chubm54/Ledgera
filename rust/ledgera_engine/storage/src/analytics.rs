@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
+use std::collections::BTreeMap;
+
+use crate::money::{CurrentAmount, CurrentSum};
 use crate::{
-    minor_amount_expr, minor_to_money_value, round_money, sqlite_err, with_cached_read_connection,
+    minor_amount_expr, round_money, sqlite_err, with_cached_read_connection,
     AnalyticsBreakdownDetail, AnalyticsBreakdownRow, AnalyticsCapitalPoint, AnalyticsDailyRow,
     AnalyticsFilters, AnalyticsMonthlyRow, AnalyticsSnapshot, AnalyticsSummary, StorageResult,
 };
@@ -54,7 +57,7 @@ fn group_other(mut rows: Vec<AnalyticsBreakdownRow>) -> Vec<AnalyticsBreakdownRo
         return rows;
     }
     let tail = rows.split_off(MAX_SLICES - 1);
-    let amount_base = tail.iter().map(|row| row.amount_base).sum();
+    let amount_base: i64 = tail.iter().map(|row| row.amount_base).sum();
     let record_count = tail.iter().map(|row| row.record_count).sum();
     let details = tail
         .iter()
@@ -66,7 +69,7 @@ fn group_other(mut rows: Vec<AnalyticsBreakdownRow>) -> Vec<AnalyticsBreakdownRo
         .collect();
     rows.push(AnalyticsBreakdownRow {
         label: "Other".to_owned(),
-        amount_base: round_money(amount_base),
+        amount_base,
         record_count,
         color: String::new(),
         is_other: true,
@@ -75,41 +78,63 @@ fn group_other(mut rows: Vec<AnalyticsBreakdownRow>) -> Vec<AnalyticsBreakdownRo
     rows
 }
 
-fn current_rate_case(column: &str, rates: &HashMap<String, f64>) -> String {
-    let mut cases = String::new();
-    for (currency, rate) in rates {
-        cases.push_str(&format!(
-            " WHEN '{}' THEN {rate:.12}",
-            currency.replace('\'', "''")
-        ));
-    }
-    format!("CASE UPPER({column}){cases} ELSE NULL END")
+/// Current-rate totals keep the Python contract: each amount is multiplied by today's rate
+/// without rounding, the products are added and only the total is rounded. SQL adds the
+/// original amounts of each currency exactly; [`current_totals`] multiplies each sum by its
+/// rate, which gives the same total as multiplying row by row.
+struct CurrentTotal {
+    sum: CurrentSum,
+    count: i64,
 }
 
-fn amount_expression(
-    filters: &AnalyticsFilters,
-    prefix: &str,
-    current_rates: Option<&HashMap<String, f64>>,
-) -> String {
-    if filters.totals_mode == "current" {
-        format!(
-            "CAST(ROUND({prefix}amount_original * 100.0 * {}) AS INTEGER)",
-            current_rate_case(
-                &format!("{prefix}currency"),
-                current_rates.expect("current rates are validated before analytics queries"),
-            )
-        )
-    } else {
-        minor_amount_expr(&format!("{prefix}amount_base"))
+/// Runs `sql`, which selects `(key TEXT, currency TEXT, original_minor INTEGER, count INTEGER)`
+/// grouped by key and currency, and folds the currencies of each key at today's rates.
+fn current_totals(
+    conn: &Connection,
+    sql: &str,
+    params: &[Value],
+    rates: &HashMap<String, f64>,
+) -> StorageResult<BTreeMap<String, CurrentTotal>> {
+    let mut statement = conn.prepare(sql).map_err(sqlite_err)?;
+    let rows = statement
+        .query_map(params_from_iter(params.iter()), |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })
+        .map_err(sqlite_err)?;
+    let mut totals = BTreeMap::<String, CurrentTotal>::new();
+    for row in rows {
+        let (key, currency, minor, count) = row.map_err(sqlite_err)?;
+        let rate = rates.get(&currency).copied().ok_or_else(|| {
+            format!("Current-rate analytics has no usable rate for currency {currency}")
+        })?;
+        let total = totals.entry(key).or_insert(CurrentTotal {
+            sum: CurrentSum::default(),
+            count: 0,
+        });
+        total.sum.add(CurrentAmount::at_rate(minor, rate));
+        total.count += count;
     }
+    Ok(totals)
 }
 
-fn signed_amount_expression(
-    filters: &AnalyticsFilters,
-    prefix: &str,
-    current_rates: Option<&HashMap<String, f64>>,
-) -> String {
-    let amount = amount_expression(filters, prefix, current_rates);
+fn original_amount(prefix: &str) -> String {
+    minor_amount_expr(&format!("{prefix}amount_original"))
+}
+
+const KEY_SEPARATOR: char = '\u{1f}';
+
+/// Fixed-mode amount of one record in base minor units.
+fn amount_expression(prefix: &str) -> String {
+    minor_amount_expr(&format!("{prefix}amount_base"))
+}
+
+fn signed_amount_expression(prefix: &str) -> String {
+    let amount = amount_expression(prefix);
     format!("CASE WHEN {prefix}type = 'income' THEN {amount} ELSE -{amount} END")
 }
 
@@ -286,21 +311,46 @@ fn breakdown_rows(
     record_type: &str,
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<Vec<AnalyticsBreakdownRow>> {
-    let amount = amount_expression(filters, "", current_rates);
     let (predicate, params) = record_predicate(filters, "");
+    let filter = format!(
+        "FROM records WHERE {record_type} AND transfer_id IS NULL \
+         AND category <> 'Transfer' AND {predicate}"
+    );
+    if let Some(rates) = current_rates {
+        let original = original_amount("");
+        let totals = current_totals(
+            conn,
+            &format!(
+                "SELECT category, UPPER(currency), COALESCE(SUM({original}), 0), COUNT(*) \
+                 {filter} GROUP BY category, UPPER(currency)"
+            ),
+            &params,
+            rates,
+        )?;
+        let rows = totals
+            .into_iter()
+            .map(|(label, total)| AnalyticsBreakdownRow {
+                label,
+                amount_base: total.sum.minor(),
+                record_count: total.count,
+                color: String::new(),
+                is_other: false,
+                details: Vec::new(),
+            })
+            .collect();
+        return Ok(sorted_breakdown(rows));
+    }
+    let amount = amount_expression("");
     let sql = format!(
-        "SELECT category, COALESCE(SUM({amount}), 0), COUNT(*) \
-         FROM records WHERE {record_type} AND transfer_id IS NULL \
-         AND category <> 'Transfer' AND {predicate} \
+        "SELECT category, COALESCE(SUM({amount}), 0), COUNT(*) {filter} \
          GROUP BY category ORDER BY 2 DESC, category COLLATE NOCASE, category"
     );
     let mut statement = conn.prepare(&sql).map_err(sqlite_err)?;
     let rows = statement
         .query_map(params_from_iter(params.iter()), |row| {
-            let minor: i64 = row.get(1)?;
             Ok(AnalyticsBreakdownRow {
                 label: row.get(0)?,
-                amount_base: minor_to_money_value(minor),
+                amount_base: row.get(1)?,
                 record_count: row.get(2)?,
                 color: String::new(),
                 is_other: false,
@@ -311,27 +361,72 @@ fn breakdown_rows(
     rows.map(|row| row.map_err(sqlite_err)).collect()
 }
 
+/// The SQL order of the fixed-mode queries: amount descending, then label `COLLATE NOCASE`.
+fn sorted_breakdown(mut rows: Vec<AnalyticsBreakdownRow>) -> Vec<AnalyticsBreakdownRow> {
+    rows.sort_by(|left, right| {
+        right
+            .amount_base
+            .cmp(&left.amount_base)
+            .then_with(|| {
+                left.label
+                    .to_ascii_lowercase()
+                    .cmp(&right.label.to_ascii_lowercase())
+            })
+            .then_with(|| left.label.cmp(&right.label))
+    });
+    rows
+}
+
 fn tag_rows(
     conn: &Connection,
     filters: &AnalyticsFilters,
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<Vec<AnalyticsBreakdownRow>> {
-    let amount = amount_expression(filters, "r.", current_rates);
     let (predicate, params) = record_predicate(filters, "r.");
+    let filter = format!(
+        "FROM records r JOIN record_tags rt ON rt.record_id = r.id JOIN tags t ON t.id = rt.tag_id \
+         WHERE r.type IN ('expense', 'mandatory_expense') AND r.transfer_id IS NULL \
+         AND r.category <> 'Transfer' AND {predicate}"
+    );
+    if let Some(rates) = current_rates {
+        let original = original_amount("r.");
+        let totals = current_totals(
+            conn,
+            &format!(
+                "SELECT t.name || char(31) || COALESCE(t.color, ''), UPPER(r.currency), \
+                 COALESCE(SUM({original}), 0), COUNT(DISTINCT r.id) \
+                 {filter} GROUP BY t.id, t.name, t.color, UPPER(r.currency)"
+            ),
+            &params,
+            rates,
+        )?;
+        let rows = totals
+            .into_iter()
+            .map(|(key, total)| {
+                let (label, color) = key.split_once(KEY_SEPARATOR).unwrap_or((&key, ""));
+                AnalyticsBreakdownRow {
+                    label: label.to_owned(),
+                    amount_base: total.sum.minor(),
+                    record_count: total.count,
+                    color: color.to_owned(),
+                    is_other: false,
+                    details: Vec::new(),
+                }
+            })
+            .collect();
+        return Ok(sorted_breakdown(rows));
+    }
+    let amount = amount_expression("r.");
     let sql = format!(
         "SELECT t.name, COALESCE(t.color, ''), COALESCE(SUM({amount}), 0), COUNT(DISTINCT r.id) \
-         FROM records r JOIN record_tags rt ON rt.record_id = r.id JOIN tags t ON t.id = rt.tag_id \
-         WHERE r.type IN ('expense', 'mandatory_expense') AND r.transfer_id IS NULL \
-         AND r.category <> 'Transfer' AND {predicate} \
-         GROUP BY t.id, t.name, t.color ORDER BY 3 DESC, t.name COLLATE NOCASE, t.name"
+         {filter} GROUP BY t.id, t.name, t.color ORDER BY 3 DESC, t.name COLLATE NOCASE, t.name"
     );
     let mut statement = conn.prepare(&sql).map_err(sqlite_err)?;
     let rows = statement
         .query_map(params_from_iter(params.iter()), |row| {
-            let minor: i64 = row.get(2)?;
             Ok(AnalyticsBreakdownRow {
                 label: row.get(0)?,
-                amount_base: minor_to_money_value(minor),
+                amount_base: row.get(2)?,
                 record_count: row.get(3)?,
                 color: row.get(1)?,
                 is_other: false,
@@ -347,48 +442,110 @@ fn monthly_rows(
     filters: &AnalyticsFilters,
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<Vec<AnalyticsMonthlyRow>> {
-    let amount = amount_expression(filters, "", current_rates);
     let (predicate, params) = record_predicate(filters, "");
-    let sql = format!(
+    let months = calendar(
+        conn,
         r#"WITH RECURSIVE months(month_start) AS (
              SELECT date(?1, 'start of month')
              UNION ALL
              SELECT date(month_start, '+1 month') FROM months
              WHERE month_start < date(?2, 'start of month')
-         ), aggregated AS (
-             SELECT substr(date, 1, 7) AS month,
-             COALESCE(SUM(CASE WHEN type = 'income' THEN {amount} ELSE 0 END), 0) AS income,
-             COALESCE(SUM(CASE WHEN type IN ('expense', 'mandatory_expense') THEN {amount} ELSE 0 END), 0) AS expenses
-             FROM records WHERE transfer_id IS NULL AND category <> 'Transfer'
-             AND type IN ('income', 'expense', 'mandatory_expense')
-             AND {predicate} GROUP BY substr(date, 1, 7)
-         )
-         SELECT strftime('%Y-%m', months.month_start),
-         COALESCE(aggregated.income, 0), COALESCE(aggregated.expenses, 0)
-         FROM months LEFT JOIN aggregated
-         ON aggregated.month = strftime('%Y-%m', months.month_start)
-         ORDER BY months.month_start"#
+         ) SELECT strftime('%Y-%m', month_start) FROM months ORDER BY month_start"#,
+        filters,
+    )?;
+    let totals = income_expense_by(conn, "substr(date, 1, 7)", &predicate, &params, current_rates)?;
+    Ok(months
+        .into_iter()
+        .map(|month| {
+            let (income, expenses) = totals.get(&month).copied().unwrap_or_default();
+            monthly_row(month, income, expenses)
+        })
+        .collect())
+}
+
+fn monthly_row(month: String, income: i64, expenses: i64) -> AnalyticsMonthlyRow {
+    let cashflow = income - expenses;
+    AnalyticsMonthlyRow {
+        month,
+        income_base: income,
+        expenses_base: expenses,
+        cashflow_base: cashflow,
+        savings_rate: if income > 0 {
+            round_money(cashflow as f64 / income as f64 * 100.0)
+        } else {
+            0.0
+        },
+    }
+}
+
+/// The dates or months of a period, from a recursive CTE over `?1` and `?2`.
+fn calendar(conn: &Connection, sql: &str, filters: &AnalyticsFilters) -> StorageResult<Vec<String>> {
+    let mut statement = conn.prepare(sql).map_err(sqlite_err)?;
+    let rows = statement
+        .query_map(
+            (filters.period_start.as_str(), filters.period_end.as_str()),
+            |row| row.get(0),
+        )
+        .map_err(sqlite_err)?;
+    rows.map(|row| row.map_err(sqlite_err)).collect()
+}
+
+/// Income and expense totals of the filtered records, in base minor units, per `key`.
+fn income_expense_by(
+    conn: &Connection,
+    key: &str,
+    predicate: &str,
+    params: &[Value],
+    current_rates: Option<&HashMap<String, f64>>,
+) -> StorageResult<HashMap<String, (i64, i64)>> {
+    let filter = format!(
+        "FROM records WHERE transfer_id IS NULL AND category <> 'Transfer' \
+         AND type IN ('income', 'expense', 'mandatory_expense') AND {predicate}"
+    );
+    let mut result = HashMap::<String, (i64, i64)>::new();
+    if let Some(rates) = current_rates {
+        let original = original_amount("");
+        let totals = current_totals(
+            conn,
+            &format!(
+                "SELECT {key} || char(31) || CASE WHEN type = 'income' THEN 'i' ELSE 'e' END, \
+                 UPPER(currency), COALESCE(SUM({original}), 0), COUNT(*) \
+                 {filter} GROUP BY 1, UPPER(currency)"
+            ),
+            params,
+            rates,
+        )?;
+        for (composite, total) in totals {
+            let Some((key, side)) = composite.rsplit_once(KEY_SEPARATOR) else {
+                continue;
+            };
+            let entry = result.entry(key.to_owned()).or_default();
+            if side == "i" {
+                entry.0 = total.sum.minor();
+            } else {
+                entry.1 = total.sum.minor();
+            }
+        }
+        return Ok(result);
+    }
+    let amount = amount_expression("");
+    let sql = format!(
+        "SELECT {key}, \
+         COALESCE(SUM(CASE WHEN type = 'income' THEN {amount} ELSE 0 END), 0), \
+         COALESCE(SUM(CASE WHEN type IN ('expense', 'mandatory_expense') THEN {amount} ELSE 0 END), 0) \
+         {filter} GROUP BY {key}"
     );
     let mut statement = conn.prepare(&sql).map_err(sqlite_err)?;
     let rows = statement
         .query_map(params_from_iter(params.iter()), |row| {
-            let income = minor_to_money_value(row.get::<_, i64>(1)?);
-            let expenses = minor_to_money_value(row.get::<_, i64>(2)?);
-            let cashflow = round_money(income - expenses);
-            Ok(AnalyticsMonthlyRow {
-                month: row.get(0)?,
-                income_base: income,
-                expenses_base: expenses,
-                cashflow_base: cashflow,
-                savings_rate: if income > 0.0 {
-                    round_money(cashflow / income * 100.0)
-                } else {
-                    0.0
-                },
-            })
+            Ok((row.get::<_, String>(0)?, (row.get(1)?, row.get(2)?)))
         })
         .map_err(sqlite_err)?;
-    rows.map(|row| row.map_err(sqlite_err)).collect()
+    for row in rows {
+        let (key, totals) = row.map_err(sqlite_err)?;
+        result.insert(key, totals);
+    }
+    Ok(result)
 }
 
 fn daily_rows(
@@ -396,36 +553,28 @@ fn daily_rows(
     filters: &AnalyticsFilters,
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<Vec<AnalyticsDailyRow>> {
-    let amount = amount_expression(filters, "", current_rates);
     let (predicate, params) = record_predicate(filters, "");
-    let sql = format!(
+    let days = calendar(
+        conn,
         r#"WITH RECURSIVE days(day) AS (
              SELECT ?1
              UNION ALL
              SELECT date(day, '+1 day') FROM days WHERE day < ?2
-         ), aggregated AS (
-             SELECT date,
-             COALESCE(SUM(CASE WHEN type = 'income' THEN {amount} ELSE 0 END), 0) AS income,
-             COALESCE(SUM(CASE WHEN type IN ('expense', 'mandatory_expense') THEN {amount} ELSE 0 END), 0) AS expenses
-             FROM records WHERE transfer_id IS NULL AND category <> 'Transfer'
-             AND type IN ('income', 'expense', 'mandatory_expense')
-             AND {predicate} GROUP BY date
-         )
-         SELECT days.day, COALESCE(aggregated.income, 0), COALESCE(aggregated.expenses, 0)
-         FROM days LEFT JOIN aggregated ON aggregated.date = days.day
-         ORDER BY days.day"#
-    );
-    let mut statement = conn.prepare(&sql).map_err(sqlite_err)?;
-    let rows = statement
-        .query_map(params_from_iter(params.iter()), |row| {
-            Ok(AnalyticsDailyRow {
-                day: row.get(0)?,
-                income_base: minor_to_money_value(row.get::<_, i64>(1)?),
-                expenses_base: minor_to_money_value(row.get::<_, i64>(2)?),
-            })
+         ) SELECT day FROM days ORDER BY day"#,
+        filters,
+    )?;
+    let totals = income_expense_by(conn, "date", &predicate, &params, current_rates)?;
+    Ok(days
+        .into_iter()
+        .map(|day| {
+            let (income, expenses) = totals.get(&day).copied().unwrap_or_default();
+            AnalyticsDailyRow {
+                day,
+                income_base: income,
+                expenses_base: expenses,
+            }
         })
-        .map_err(sqlite_err)?;
-    rows.map(|row| row.map_err(sqlite_err)).collect()
+        .collect())
 }
 
 fn capital_rows(
@@ -433,7 +582,46 @@ fn capital_rows(
     filters: &AnalyticsFilters,
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<Vec<(String, i64)>> {
-    let signed = signed_amount_expression(filters, "", current_rates);
+    if let Some(rates) = current_rates {
+        // The running balance is the unrounded sum up to each month, rounded per point.
+        let original = original_amount("");
+        let totals = current_totals(
+            conn,
+            &format!(
+                "SELECT substr(date, 1, 7) || char(31) || CASE WHEN type = 'income' THEN '+' ELSE '-' END, \
+                 UPPER(currency), COALESCE(SUM({original}), 0), COUNT(*) \
+                 FROM records WHERE date <= ?2 GROUP BY 1, UPPER(currency)"
+            ),
+            &[
+                Value::Text(filters.period_start.clone()),
+                Value::Text(filters.period_end.clone()),
+            ],
+            rates,
+        )?;
+        let mut by_month = BTreeMap::<String, CurrentSum>::new();
+        for (composite, total) in totals {
+            let Some((month, sign)) = composite.rsplit_once(KEY_SEPARATOR) else {
+                continue;
+            };
+            let month_sum = by_month.entry(month.to_owned()).or_default();
+            let mut signed = total.sum;
+            if sign == "-" {
+                signed = signed.negated();
+            }
+            month_sum.add_sum(signed);
+        }
+        let first_month = filters.period_start.get(0..7).unwrap_or("");
+        let mut running = CurrentSum::default();
+        let mut points = Vec::new();
+        for (month, delta) in by_month {
+            running.add_sum(delta);
+            if month.as_str() >= first_month {
+                points.push((month, running.minor()));
+            }
+        }
+        return Ok(points);
+    }
+    let signed = signed_amount_expression("");
     let sql = format!(
         "SELECT month, SUM(monthly_delta) OVER (ORDER BY month ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) \
          FROM (SELECT substr(date, 1, 7) AS month, COALESCE(SUM({signed}), 0) AS monthly_delta \
@@ -456,17 +644,10 @@ fn summary(
     monthly: &[AnalyticsMonthlyRow],
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<AnalyticsSummary> {
-    let amount = amount_expression(filters, "", current_rates);
     let (predicate, params) = record_predicate(filters, "");
-    let (income_minor, expense_minor): (i64, i64) = conn
-        .query_row(
-            &format!("SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN {amount} ELSE 0 END), 0), COALESCE(SUM(CASE WHEN type IN ('expense', 'mandatory_expense') THEN {amount} ELSE 0 END), 0) FROM records WHERE transfer_id IS NULL AND category <> 'Transfer' AND type IN ('income', 'expense', 'mandatory_expense') AND {predicate}"),
-            params_from_iter(params.iter()),
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .map_err(sqlite_err)?;
-    let income = minor_to_money_value(income_minor);
-    let expenses = minor_to_money_value(expense_minor);
+    let (income, expenses) = income_expense_by(conn, "'all'", &predicate, &params, current_rates)?
+        .remove("all")
+        .unwrap_or_default();
     let days: f64 = conn
         .query_row(
             "SELECT julianday(?2) - julianday(?1) + 1",
@@ -477,45 +658,50 @@ fn summary(
     let initial_minor: i64 = conn
         .query_row("SELECT COALESCE(SUM(COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0)), 0) FROM wallets WHERE is_active = 1", [], |row| row.get(0))
         .map_err(sqlite_err)?;
-    let signed = signed_amount_expression(filters, "r.", current_rates);
-    let delta_minor: i64 = conn
-        .query_row(
-            &format!("SELECT COALESCE(SUM({signed}), 0) FROM records r WHERE r.date <= ?1"),
-            [filters.period_end.as_str()],
-            |row| row.get(0),
-        )
-        .map_err(sqlite_err)?;
+    // Net worth at the period end is the last point of the running balance.
+    let mut through_end = filters.clone();
+    through_end.period_start = "0000-01-01".to_owned();
+    let delta_minor = capital_rows(conn, &through_end, current_rates)?
+        .last()
+        .map(|point| point.1)
+        .unwrap_or(0);
     let year = filters.period_end.get(0..4).unwrap_or("");
-    let year_income: i64 = conn.query_row(&format!("SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN {amount} ELSE 0 END), 0) FROM records WHERE transfer_id IS NULL AND category <> 'Transfer' AND substr(date,1,4)=?1 AND date <= ?2"), (year, filters.period_end.as_str()), |row| row.get(0)).map_err(sqlite_err)?;
-    let year_expense: i64 = conn.query_row(&format!("SELECT COALESCE(SUM(CASE WHEN type IN ('expense','mandatory_expense') THEN {amount} ELSE 0 END), 0) FROM records WHERE transfer_id IS NULL AND category <> 'Transfer' AND substr(date,1,4)=?1 AND date <= ?2"), (year, filters.period_end.as_str()), |row| row.get(0)).map_err(sqlite_err)?;
+    let year_params = [
+        Value::Text(year.to_owned()),
+        Value::Text(filters.period_end.clone()),
+    ];
+    let (year_income, year_expense) = income_expense_by(
+        conn,
+        "'year'",
+        "substr(date,1,4)=?1 AND date <= ?2",
+        &year_params,
+        current_rates,
+    )?
+    .remove("year")
+    .unwrap_or_default();
+    let average = |values: Vec<i64>| -> i64 {
+        if values.is_empty() {
+            0
+        } else {
+            (values.iter().sum::<i64>() as f64 / values.len() as f64).round() as i64
+        }
+    };
     Ok(AnalyticsSummary {
-        net_worth_base: minor_to_money_value(initial_minor + delta_minor),
-        savings_rate: if income > 0.0 {
-            round_money((income - expenses) / income * 100.0)
+        net_worth_base: initial_minor + delta_minor,
+        savings_rate: if income > 0 {
+            round_money((income - expenses) as f64 / income as f64 * 100.0)
         } else {
             0.0
         },
         burn_rate: if days > 0.0 {
-            round_money(expenses / days)
+            (expenses as f64 / days).round() as i64
         } else {
-            0.0
+            0
         },
-        average_monthly_income: if monthly.is_empty() {
-            0.0
-        } else {
-            round_money(
-                monthly.iter().map(|row| row.income_base).sum::<f64>() / monthly.len() as f64,
-            )
-        },
-        average_monthly_expenses: if monthly.is_empty() {
-            0.0
-        } else {
-            round_money(
-                monthly.iter().map(|row| row.expenses_base).sum::<f64>() / monthly.len() as f64,
-            )
-        },
-        year_income: minor_to_money_value(year_income),
-        year_expense: minor_to_money_value(year_expense),
+        average_monthly_income: average(monthly.iter().map(|row| row.income_base).collect()),
+        average_monthly_expenses: average(monthly.iter().map(|row| row.expenses_base).collect()),
+        year_income,
+        year_expense,
     })
 }
 
@@ -586,7 +772,7 @@ pub fn analytics_generate(
             .into_iter()
             .map(|row| AnalyticsCapitalPoint {
                 month: row.0,
-                balance_base: minor_to_money_value(initial_minor + row.1),
+                balance_base: initial_minor + row.1,
             })
             .collect();
         let suggested_categories =
@@ -659,7 +845,7 @@ mod tests {
         let rows = (0..11)
             .map(|index| AnalyticsBreakdownRow {
                 label: format!("Category {index}"),
-                amount_base: 1.0,
+                amount_base: 100,
                 record_count: 1,
                 color: String::new(),
                 is_other: false,
@@ -670,7 +856,7 @@ mod tests {
         assert_eq!(grouped.len(), 10);
         assert_eq!(grouped[9].label, "Other");
         assert!(grouped[9].is_other);
-        assert_eq!(grouped[9].amount_base, 2.0);
+        assert_eq!(grouped[9].amount_base, 200);
         assert_eq!(grouped[9].details.len(), 2);
         assert_eq!(grouped[9].details[0].label, "Category 9");
     }
@@ -728,8 +914,8 @@ mod tests {
 
         assert_eq!(snapshot.categories.len(), 1);
         assert_eq!(snapshot.categories[0].label, "Food");
-        assert_eq!(snapshot.categories[0].amount_base, 12.34);
-        assert_eq!(snapshot.summary.year_expense, 12.34);
+        assert_eq!(snapshot.categories[0].amount_base, 1234);
+        assert_eq!(snapshot.summary.year_expense, 1234);
         storage_clear_read_connection_cache();
         let connection = Connection::open(&path).expect("reopen test database");
         connection
@@ -765,5 +951,58 @@ mod tests {
         assert!(current_error.contains("no usable rate for currency USD"));
         storage_clear_read_connection_cache();
         std::fs::remove_file(path).expect("remove test database");
+    }
+
+    #[test]
+    fn current_totals_round_the_sum_like_reports() {
+        let db_path = crate::test_support::wallet_series_test_db("analytics_current_rounding");
+        crate::test_support::insert_series_wallet(&db_path, 2, "USD", 0.0, true);
+        crate::upsert_currency_rate(
+            &db_path,
+            &crate::CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "0.4".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .expect("save USD rate");
+        for day in ["2026-01-02", "2026-01-03", "2026-01-04"] {
+            crate::test_support::insert_series_record(&db_path, 2, "expense", day, 0.01, "USD");
+        }
+
+        let snapshot = analytics_generate(
+            &db_path,
+            &AnalyticsFilters {
+                period_start: "2026-01-01".to_owned(),
+                period_end: "2026-01-31".to_owned(),
+                wallet_id: Some(2),
+                category: String::new(),
+                tag: String::new(),
+                tag_mode: "or".to_owned(),
+                totals_mode: "current".to_owned(),
+                group_by_category: false,
+                breakdown_mode: "category".to_owned(),
+                pie_period: "all_time".to_owned(),
+                daily_month: "2026-01".to_owned(),
+                monthly_year: "2026".to_owned(),
+            },
+        )
+        .expect("generate analytics snapshot");
+
+        // Each expense is 0.004 KZT; the sum is 0.012 and rounds to 0.01 once, as reports do.
+        assert_eq!(snapshot.categories[0].amount_base, 1);
+        assert_eq!(snapshot.summary.year_expense, 1);
+        let january = snapshot
+            .monthly
+            .iter()
+            .find(|row| row.month == "2026-01")
+            .expect("January row");
+        assert_eq!(january.expenses_base, 1);
+        assert!(snapshot.daily.iter().all(|row| row.expenses_base == 0));
+        assert_eq!(snapshot.capital.last().map(|point| point.balance_base), Some(-1));
+
+        crate::test_support::remove_test_db(&db_path);
     }
 }
