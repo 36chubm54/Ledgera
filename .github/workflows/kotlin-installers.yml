@@ -1,0 +1,85 @@
+name: Kotlin Installers
+
+# Test installers of the Kotlin Compose Desktop client (v3 beta) with a bundled
+# JRE and the Rust engine, so a second machine needs no JDK, Gradle or Git.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - v3.0.0-beta.1
+      - claude/project-thread-c6s888
+    tags:
+      - "v3.*"
+    paths:
+      - "kotlin/**"
+      - "rust/ledgera_engine/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/kotlin-installers.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kotlin-installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: package-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04: the .deb and the Rust library then run on older glibc too.
+          - os: ubuntu-22.04
+            tasks: ":ledgera-ui:suggestRuntimeModules :ledgera-ui:desktopTest :ledgera-ui:packageDeb"
+            artifact: Ledgera-beta-linux-deb
+            path: kotlin/ledgera-ui/build/compose/binaries/main/deb/*.deb
+          - os: windows-latest
+            tasks: ":ledgera-ui:packageMsi :ledgera-ui:packageExe"
+            artifact: Ledgera-beta-windows
+            path: |
+              kotlin/ledgera-ui/build/compose/binaries/main/msi/*.msi
+              kotlin/ledgera-ui/build/compose/binaries/main/exe/*.exe
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/ledgera_engine
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.1"
+
+      - name: Build installers
+        shell: bash
+        run: >
+          ./gradlew ${{ matrix.tasks }}
+          -Pledgera.packageVersion=3.0.${{ github.run_number }}
+          --no-daemon
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-3.0.${{ github.run_number }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+          retention-days: 30
