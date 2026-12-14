@@ -274,7 +274,7 @@ compose.desktop {
             vendor = "Ledgera"
             // The jlink runtime holds only these modules (checked with suggestRuntimeModules);
             // jdk.unsupported is for JNA and Skiko.
-            modules("java.desktop", "java.prefs", "java.naming", "jdk.unsupported")
+            modules("java.desktop", "java.instrument", "java.prefs", "jdk.unsupported")
             val icons = rootProject.layout.projectDirectory.dir("gui/assets/icons")
             windows {
                 iconFile.set(icons.file("app.ico"))
