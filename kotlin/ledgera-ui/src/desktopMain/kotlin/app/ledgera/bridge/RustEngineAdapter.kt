@@ -123,6 +123,7 @@ import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.ReportFilters
 import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.OperationsSnapshot
+import app.ledgera.model.Money
 import app.ledgera.model.MandatoryTemplateQuote
 import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.SettingsSnapshot
@@ -179,27 +180,27 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 },
                 summary = dto.summary.let { value ->
                     ReportSummary(
-                        netWorthFixed = value.netWorthFixed,
-                        netWorthCurrent = value.netWorthCurrent,
-                        initialBalance = value.initialBalance,
-                        recordsTotalFixed = value.recordsTotalFixed,
-                        recordsTotalCurrent = value.recordsTotalCurrent,
-                        finalBalanceFixed = value.finalBalanceFixed,
-                        finalBalanceCurrent = value.finalBalanceCurrent,
-                        fxDifference = value.fxDifference,
+                        netWorthFixed = value.netWorthFixed.toMoney(),
+                        netWorthCurrent = value.netWorthCurrent.toMoney(),
+                        initialBalance = value.initialBalance.toMoney(),
+                        recordsTotalFixed = value.recordsTotalFixed.toMoney(),
+                        recordsTotalCurrent = value.recordsTotalCurrent.toMoney(),
+                        finalBalanceFixed = value.finalBalanceFixed.toMoney(),
+                        finalBalanceCurrent = value.finalBalanceCurrent.toMoney(),
+                        fxDifference = value.fxDifference.toMoney(),
                         recordsCount = value.recordsCount,
                         balanceLabel = value.balanceLabel,
                         activeTag = value.activeTag,
                         transfersCount = value.transfersCount,
-                        transferNetFixed = value.transferNetFixed,
-                        transferNetCurrent = value.transferNetCurrent,
+                        transferNetFixed = value.transferNetFixed.toMoney(),
+                        transferNetCurrent = value.transferNetCurrent.toMoney(),
                     )
                 },
-                operations = dto.operations.map { value -> ReportOperationRow(value.date, value.typeLabel, value.kind, value.category, value.tagsText, value.amountBase, value.amountCurrent, value.note) },
-                monthly = dto.monthly.map { value -> ReportMonthlyRow(value.month, value.income, value.expenses, value.incomeCurrent, value.expensesCurrent) },
-                categories = dto.categories.map { value -> ReportCategoryRow(value.category, value.operationsCount, value.totalBase, value.totalCurrent) },
-                tags = dto.tags.map { value -> ReportTagRow(value.tag, value.operationsCount, value.totalBase, value.totalCurrent) },
-                debts = dto.debts.map { value -> ReportDebtRow(value.contactName, value.kind, value.status, value.createdAt, value.closedAt, value.currency, value.totalAmount, value.remainingAmount, value.settledAmount, value.progressPercent) },
+                operations = dto.operations.map { value -> ReportOperationRow(value.date, value.typeLabel, value.kind, value.category, value.tagsText, value.amountBase.toMoney(), value.amountCurrent.toMoney(), value.note) },
+                monthly = dto.monthly.map { value -> ReportMonthlyRow(value.month, value.income.toMoney(), value.expenses.toMoney(), value.incomeCurrent.toMoney(), value.expensesCurrent.toMoney()) },
+                categories = dto.categories.map { value -> ReportCategoryRow(value.category, value.operationsCount, value.totalBase.toMoney(), value.totalCurrent.toMoney()) },
+                tags = dto.tags.map { value -> ReportTagRow(value.tag, value.operationsCount, value.totalBase.toMoney(), value.totalCurrent.toMoney()) },
+                debts = dto.debts.map { value -> ReportDebtRow(value.contactName, value.kind, value.status, value.createdAt, value.closedAt, value.currency, value.totalAmount.toMoney(), value.remainingAmount.toMoney(), value.settledAmount.toMoney(), value.progressPercent) },
                 transfers = dto.transfers.map { value ->
                     ReportTransferRow(
                         transferId = value.transferId,
@@ -208,19 +209,19 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                         fromWalletName = value.fromWalletName,
                         toWalletId = value.toWalletId,
                         toWalletName = value.toWalletName,
-                        sourceAmount = value.sourceAmount,
+                        sourceAmount = value.sourceAmount.toMoney(),
                         sourceCurrency = value.sourceCurrency,
-                        targetAmount = value.targetAmount,
+                        targetAmount = value.targetAmount.toMoney(),
                         targetCurrency = value.targetCurrency,
                         historicalRate = value.historicalRate,
-                        sourceAmountBase = value.sourceAmountBase,
-                        targetAmountBase = value.targetAmountBase,
-                        sourceAmountCurrent = value.sourceAmountCurrent,
-                        targetAmountCurrent = value.targetAmountCurrent,
-                        commissionAmount = value.commissionAmount,
+                        sourceAmountBase = value.sourceAmountBase.toMoney(),
+                        targetAmountBase = value.targetAmountBase.toMoney(),
+                        sourceAmountCurrent = value.sourceAmountCurrent.toMoney(),
+                        targetAmountCurrent = value.targetAmountCurrent.toMoney(),
+                        commissionAmount = value.commissionAmount.toMoney(),
                         commissionCurrency = value.commissionCurrency,
-                        commissionAmountBase = value.commissionAmountBase,
-                        commissionAmountCurrent = value.commissionAmountCurrent,
+                        commissionAmountBase = value.commissionAmountBase.toMoney(),
+                        commissionAmountCurrent = value.commissionAmountCurrent.toMoney(),
                         tagsText = value.tagsText,
                         note = value.note,
                         integrityStatus = value.integrityStatus,
@@ -251,16 +252,16 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             AnalyticsSnapshot(
                 summary = dto.summary.let { value ->
                     AnalyticsSummary(
-                        netWorthBase = value.netWorthBase,
+                        netWorthBase = value.netWorthBase.toMoney(),
                         savingsRate = value.savingsRate,
-                        burnRate = value.burnRate,
-                        averageMonthlyIncome = value.averageMonthlyIncome,
-                        averageMonthlyExpenses = value.averageMonthlyExpenses,
-                        yearIncome = value.yearIncome,
-                        yearExpense = value.yearExpense,
+                        burnRate = value.burnRate.toMoney(),
+                        averageMonthlyIncome = value.averageMonthlyIncome.toMoney(),
+                        averageMonthlyExpenses = value.averageMonthlyExpenses.toMoney(),
+                        yearIncome = value.yearIncome.toMoney(),
+                        yearExpense = value.yearExpense.toMoney(),
                     )
                 },
-                capital = dto.capital.map { AnalyticsCapitalPoint(it.month, it.balanceBase) },
+                capital = dto.capital.map { AnalyticsCapitalPoint(it.month, it.balanceBase.toMoney()) },
                 categories = dto.categories.map { it.toAnalyticsBreakdownRow() },
                 groupedCategories = dto.groupedCategories.map { it.toAnalyticsBreakdownRow() },
                 tags = dto.tags.map { it.toAnalyticsBreakdownRow() },
@@ -277,20 +278,22 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
     }
 
+    private fun app.ledgera.engine.MoneyDto.toMoney(): Money = Money(minor = minor, currency = currency)
+
     private fun app.ledgera.engine.AnalyticsMonthlyRowDto.toAnalyticsMonthlyRow(): AnalyticsMonthlyRow =
-        AnalyticsMonthlyRow(month, incomeBase, expensesBase, cashflowBase, savingsRate)
+        AnalyticsMonthlyRow(month, incomeBase.toMoney(), expensesBase.toMoney(), cashflowBase.toMoney(), savingsRate)
 
     private fun app.ledgera.engine.AnalyticsDailyRowDto.toAnalyticsDailyRow(): AnalyticsDailyRow =
-        AnalyticsDailyRow(day, incomeBase, expensesBase)
+        AnalyticsDailyRow(day, incomeBase.toMoney(), expensesBase.toMoney())
 
     private fun app.ledgera.engine.AnalyticsBreakdownRowDto.toAnalyticsBreakdownRow(): AnalyticsBreakdownRow =
         AnalyticsBreakdownRow(
             label = label,
-            amountBase = amountBase,
+            amountBase = amountBase.toMoney(),
             recordCount = recordCount,
             color = color,
             isOther = isOther,
-            details = details.map { app.ledgera.model.AnalyticsBreakdownDetail(it.label, it.amountBase, it.recordCount) },
+            details = details.map { app.ledgera.model.AnalyticsBreakdownDetail(it.label, it.amountBase.toMoney(), it.recordCount) },
         )
 
     override suspend fun listAnalyticsCategories(periodStart: String, periodEnd: String): List<String> = withContext(Dispatchers.IO) {

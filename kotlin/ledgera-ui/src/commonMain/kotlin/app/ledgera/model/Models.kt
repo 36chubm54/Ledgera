@@ -701,20 +701,20 @@ data class ReportFilters(
 )
 
 data class ReportSummary(
-    val netWorthFixed: Double,
-    val netWorthCurrent: Double,
-    val initialBalance: Double,
-    val recordsTotalFixed: Double,
-    val recordsTotalCurrent: Double,
-    val finalBalanceFixed: Double,
-    val finalBalanceCurrent: Double,
-    val fxDifference: Double,
+    val netWorthFixed: Money,
+    val netWorthCurrent: Money,
+    val initialBalance: Money,
+    val recordsTotalFixed: Money,
+    val recordsTotalCurrent: Money,
+    val finalBalanceFixed: Money,
+    val finalBalanceCurrent: Money,
+    val fxDifference: Money,
     val recordsCount: Long,
     val balanceLabel: String,
     val activeTag: String,
     val transfersCount: Long = 0,
-    val transferNetFixed: Double = 0.0,
-    val transferNetCurrent: Double = 0.0,
+    val transferNetFixed: Money,
+    val transferNetCurrent: Money,
 )
 
 data class ReportOperationRow(
@@ -723,8 +723,8 @@ data class ReportOperationRow(
     val kind: String,
     val category: String,
     val tagsText: String,
-    val amountBase: Double,
-    val amountCurrent: Double,
+    val amountBase: Money,
+    val amountCurrent: Money,
     val note: String,
 )
 
@@ -735,28 +735,28 @@ data class ReportTransferRow(
     val fromWalletName: String,
     val toWalletId: Long,
     val toWalletName: String,
-    val sourceAmount: Double,
+    val sourceAmount: Money,
     val sourceCurrency: String,
-    val targetAmount: Double,
+    val targetAmount: Money,
     val targetCurrency: String,
     val historicalRate: String,
-    val sourceAmountBase: Double,
-    val targetAmountBase: Double,
-    val sourceAmountCurrent: Double,
-    val targetAmountCurrent: Double,
-    val commissionAmount: Double,
+    val sourceAmountBase: Money,
+    val targetAmountBase: Money,
+    val sourceAmountCurrent: Money,
+    val targetAmountCurrent: Money,
+    val commissionAmount: Money,
     val commissionCurrency: String,
-    val commissionAmountBase: Double,
-    val commissionAmountCurrent: Double,
+    val commissionAmountBase: Money,
+    val commissionAmountCurrent: Money,
     val tagsText: String,
     val note: String,
     val integrityStatus: String,
     val integrityMessage: String,
 )
 
-data class ReportMonthlyRow(val month: String, val income: Double, val expenses: Double, val incomeCurrent: Double, val expensesCurrent: Double)
-data class ReportCategoryRow(val category: String, val operationsCount: Long, val totalBase: Double, val totalCurrent: Double)
-data class ReportTagRow(val tag: String, val operationsCount: Long, val totalBase: Double, val totalCurrent: Double)
+data class ReportMonthlyRow(val month: String, val income: Money, val expenses: Money, val incomeCurrent: Money, val expensesCurrent: Money)
+data class ReportCategoryRow(val category: String, val operationsCount: Long, val totalBase: Money, val totalCurrent: Money)
+data class ReportTagRow(val tag: String, val operationsCount: Long, val totalBase: Money, val totalCurrent: Money)
 data class ReportDebtRow(
     val contactName: String,
     val kind: String,
@@ -764,9 +764,9 @@ data class ReportDebtRow(
     val createdAt: String,
     val closedAt: String?,
     val currency: String,
-    val totalAmount: Double,
-    val remainingAmount: Double,
-    val settledAmount: Double,
+    val totalAmount: Money,
+    val remainingAmount: Money,
+    val settledAmount: Money,
     val progressPercent: Double,
 )
 
@@ -802,20 +802,20 @@ data class AnalyticsFilters(
 )
 
 data class AnalyticsSummary(
-    val netWorthBase: Double,
+    val netWorthBase: Money,
     val savingsRate: Double,
-    val burnRate: Double,
-    val averageMonthlyIncome: Double,
-    val averageMonthlyExpenses: Double,
-    val yearIncome: Double,
-    val yearExpense: Double,
+    val burnRate: Money,
+    val averageMonthlyIncome: Money,
+    val averageMonthlyExpenses: Money,
+    val yearIncome: Money,
+    val yearExpense: Money,
 )
 
-data class AnalyticsCapitalPoint(val month: String, val balanceBase: Double)
+data class AnalyticsCapitalPoint(val month: String, val balanceBase: Money)
 
 data class AnalyticsBreakdownRow(
     val label: String,
-    val amountBase: Double,
+    val amountBase: Money,
     val recordCount: Long,
     val color: String,
     val isOther: Boolean,
@@ -824,22 +824,22 @@ data class AnalyticsBreakdownRow(
 
 data class AnalyticsBreakdownDetail(
     val label: String,
-    val amountBase: Double,
+    val amountBase: Money,
     val recordCount: Long,
 )
 
 data class AnalyticsMonthlyRow(
     val month: String,
-    val incomeBase: Double,
-    val expensesBase: Double,
-    val cashflowBase: Double,
+    val incomeBase: Money,
+    val expensesBase: Money,
+    val cashflowBase: Money,
     val savingsRate: Double,
 )
 
 data class AnalyticsDailyRow(
     val day: String,
-    val incomeBase: Double,
-    val expensesBase: Double,
+    val incomeBase: Money,
+    val expensesBase: Money,
 )
 
 data class AnalyticsSnapshot(

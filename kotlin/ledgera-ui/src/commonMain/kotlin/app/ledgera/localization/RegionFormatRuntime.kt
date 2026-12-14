@@ -88,3 +88,6 @@ fun Double.regionDecimal(fractionDigits: Int = 2): String =
 
 /** Engine decimal string rendered with the selected region's decimal separator. */
 fun String.regionNumber(): String = RegionFormatRuntime.localizeNumber(this)
+
+/** An amount for display: its decimal text with the selected region's separators, without the currency. */
+fun app.ledgera.model.Money.regionAmount(): String = RegionFormatRuntime.localizeNumber(toDecimalText())

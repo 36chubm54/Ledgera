@@ -1,6 +1,7 @@
 package app.ledgera.reports
 
 import app.ledgera.bridge.ReportsEngine
+import app.ledgera.model.Money
 import app.ledgera.model.ReportCategoryRow
 import app.ledgera.model.ReportDebtRow
 import app.ledgera.model.ReportExportResult
@@ -63,7 +64,23 @@ private fun reportResult(filters: ReportFilters) = ReportResult(
     baseCurrency = "KZT",
     displayCurrency = "KZT",
     filters = filters,
-    summary = ReportSummary(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, "Initial balance", ""),
+    summary = Money.zero("KZT").let { zero ->
+        ReportSummary(
+            netWorthFixed = zero,
+            netWorthCurrent = zero,
+            initialBalance = zero,
+            recordsTotalFixed = zero,
+            recordsTotalCurrent = zero,
+            finalBalanceFixed = zero,
+            finalBalanceCurrent = zero,
+            fxDifference = zero,
+            recordsCount = 0,
+            balanceLabel = "Initial balance",
+            activeTag = "",
+            transferNetFixed = zero,
+            transferNetCurrent = zero,
+        )
+    },
     operations = emptyList<ReportOperationRow>(),
     monthly = emptyList<ReportMonthlyRow>(),
     categories = emptyList<ReportCategoryRow>(),

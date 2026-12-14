@@ -2,7 +2,8 @@ package app.ledgera.reports
 
 import app.ledgera.localization.regionNumber
 
-import app.ledgera.localization.regionDecimal
+import app.ledgera.localization.regionAmount
+import app.ledgera.model.Money
 
 import app.ledgera.localization.LText
 import app.ledgera.localization.systemDisplayName
@@ -228,8 +229,8 @@ fun ReportsScreen(
                             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                                 ReportTableCell(row.contactName, widths[0])
                                 ReportTableCell(row.kind, widths[1])
-                                ReportTableCell(row.remainingAmount.regionDecimal(), widths[2], alignEnd = true)
-                                ReportTableCell(row.totalAmount.regionDecimal(), widths[3], alignEnd = true)
+                                ReportTableCell(row.remainingAmount.regionAmount(), widths[2], alignEnd = true)
+                                ReportTableCell(row.totalAmount.regionAmount(), widths[3], alignEnd = true)
                                 ReportTableCell(row.currency, widths[4])
                             }
                             HorizontalDivider(Modifier.fillMaxWidth())
@@ -247,18 +248,18 @@ private fun ReportSummaryCard(result: app.ledgera.model.ReportResult) {
     val operationsTotal = if (currentMode) result.summary.recordsTotalCurrent else result.summary.recordsTotalFixed
     val finalBalance = if (currentMode) result.summary.finalBalanceCurrent else result.summary.finalBalanceFixed
     SectionCard(result.title, contentSpacing = LedgeraSpacing.xs) {
-            LText("Initial: ${result.summary.initialBalance.regionDecimal()} ${result.displayCurrency}")
-            LText("Operations: ${operationsTotal.regionDecimal()} ${result.baseCurrency}")
-            LText("Final: ${finalBalance.regionDecimal()} ${result.baseCurrency}")
+            LText("Initial: ${result.summary.initialBalance.regionAmount()} ${result.displayCurrency}")
+            LText("Operations: ${operationsTotal.regionAmount()} ${result.baseCurrency}")
+            LText("Final: ${finalBalance.regionAmount()} ${result.baseCurrency}")
             LText("Count: ${result.summary.recordsCount}")
             if (result.summary.transfersCount > 0) {
                 LText("Transfers: ${result.summary.transfersCount}")
                 val transferNet = if (currentMode) result.summary.transferNetCurrent else result.summary.transferNetFixed
-                if (transferNet != 0.0) {
-                    LText("Transfer net: ${transferNet.regionDecimal()} ${result.baseCurrency}")
+                if (!transferNet.isZero) {
+                    LText("Transfer net: ${transferNet.regionAmount()} ${result.baseCurrency}")
                 }
             }
-            if (result.summary.fxDifference != 0.0) LText("FX difference: ${result.summary.fxDifference.regionDecimal()}")
+            if (!result.summary.fxDifference.isZero) LText("FX difference: ${result.summary.fxDifference.regionAmount()}")
     }
 }
 
@@ -407,19 +408,19 @@ private fun ReportTransfersTable(result: app.ledgera.model.ReportResult) {
                                     ReportTableCell("#${row.transferId}", widths[1])
                                     ReportTableCell("${row.fromWalletName}", widths[2])
                                     ReportTableCell(
-                                        "${row.sourceAmount.regionDecimal()} ${row.sourceCurrency} -> ${row.targetAmount.regionDecimal()} ${row.targetCurrency}",
+                                        "${row.sourceAmount.regionAmount()} ${row.sourceCurrency} -> ${row.targetAmount.regionAmount()} ${row.targetCurrency}",
                                         widths[3],
                                         textColor = MaterialTheme.colorScheme.primary,
                                     )
                                     ReportTableCell("${row.toWalletName}", widths[4])
                                     ReportTableCell(row.historicalRate.regionNumber(), widths[5])
                                     ReportTableCell(
-                                        if (row.commissionAmount > 0.0) "-${row.commissionAmount.regionDecimal()} ${row.commissionCurrency}" else "-",
+                                        if (row.commissionAmount.isPositive) "-${row.commissionAmount.regionAmount()} ${row.commissionCurrency}" else "-",
                                         widths[6],
-                                        textColor = if (row.commissionAmount > 0.0) Ledgera.colors.expense else null,
+                                        textColor = if (row.commissionAmount.isPositive) Ledgera.colors.expense else null,
                                     )
                                     ReportTableCell(
-                                        "${sourceBase.regionDecimal()} ${result.baseCurrency}",
+                                        "${sourceBase.regionAmount()} ${result.baseCurrency}",
                                         widths[7],
                                         textColor = MaterialTheme.colorScheme.primary,
                                     )
@@ -466,20 +467,20 @@ private fun ReportTableCell(
     }
 }
 
-private fun reportSignedAmount(value: Double): String = when {
-    value > 0.0 -> reportPositiveAmount(value)
-    value < 0.0 -> reportNegativeAmount(value)
-    else -> "0.00"
+private fun reportSignedAmount(value: Money): String = when {
+    value.isPositive -> reportPositiveAmount(value)
+    value.isNegative -> reportNegativeAmount(value)
+    else -> value.regionAmount()
 }
 
-private fun reportPositiveAmount(value: Double): String = "+${kotlin.math.abs(value).regionDecimal()}"
+private fun reportPositiveAmount(value: Money): String = "+${value.abs().regionAmount()}"
 
-private fun reportNegativeAmount(value: Double): String = "-${kotlin.math.abs(value).regionDecimal()}"
+private fun reportNegativeAmount(value: Money): String = "-${value.abs().regionAmount()}"
 
 @Composable
-private fun reportAmountColor(value: Double): Color = when {
-    value > 0.0 -> Ledgera.colors.income
-    value < 0.0 -> Ledgera.colors.expense
+private fun reportAmountColor(value: Money): Color = when {
+    value.isPositive -> Ledgera.colors.income
+    value.isNegative -> Ledgera.colors.expense
     else -> MaterialTheme.colorScheme.onSurface
 }
 

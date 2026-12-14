@@ -544,6 +544,14 @@ pub struct EngineStatusDto {
     pub message: String,
 }
 
+/// An amount of money: minor units (cents) of `currency`. Read DTOs carry money this
+/// way, so the UI never does arithmetic on floating-point amounts.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MoneyDto {
+    pub minor: i64,
+    pub currency: String,
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportFiltersDto {
     pub wallet_id: Option<i64>,
@@ -560,18 +568,18 @@ pub struct ReportFiltersDto {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportSummaryDto {
-    pub net_worth_fixed: f64,
-    pub net_worth_current: f64,
-    pub initial_balance: f64,
-    pub records_total_fixed: f64,
-    pub records_total_current: f64,
-    pub final_balance_fixed: f64,
-    pub final_balance_current: f64,
-    pub fx_difference: f64,
+    pub net_worth_fixed: MoneyDto,
+    pub net_worth_current: MoneyDto,
+    pub initial_balance: MoneyDto,
+    pub records_total_fixed: MoneyDto,
+    pub records_total_current: MoneyDto,
+    pub final_balance_fixed: MoneyDto,
+    pub final_balance_current: MoneyDto,
+    pub fx_difference: MoneyDto,
     pub records_count: i64,
     pub transfers_count: i64,
-    pub transfer_net_fixed: f64,
-    pub transfer_net_current: f64,
+    pub transfer_net_fixed: MoneyDto,
+    pub transfer_net_current: MoneyDto,
     pub balance_label: String,
     pub active_tag: String,
 }
@@ -583,8 +591,8 @@ pub struct ReportOperationRowDto {
     pub kind: String,
     pub category: String,
     pub tags_text: String,
-    pub amount_base: f64,
-    pub amount_current: f64,
+    pub amount_base: MoneyDto,
+    pub amount_current: MoneyDto,
     pub note: String,
 }
 
@@ -596,19 +604,19 @@ pub struct ReportTransferRowDto {
     pub from_wallet_name: String,
     pub to_wallet_id: i64,
     pub to_wallet_name: String,
-    pub source_amount: f64,
+    pub source_amount: MoneyDto,
     pub source_currency: String,
-    pub target_amount: f64,
+    pub target_amount: MoneyDto,
     pub target_currency: String,
     pub historical_rate: String,
-    pub source_amount_base: f64,
-    pub target_amount_base: f64,
-    pub source_amount_current: f64,
-    pub target_amount_current: f64,
-    pub commission_amount: f64,
+    pub source_amount_base: MoneyDto,
+    pub target_amount_base: MoneyDto,
+    pub source_amount_current: MoneyDto,
+    pub target_amount_current: MoneyDto,
+    pub commission_amount: MoneyDto,
     pub commission_currency: String,
-    pub commission_amount_base: f64,
-    pub commission_amount_current: f64,
+    pub commission_amount_base: MoneyDto,
+    pub commission_amount_current: MoneyDto,
     pub tags_text: String,
     pub note: String,
     pub integrity_status: String,
@@ -618,24 +626,24 @@ pub struct ReportTransferRowDto {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportMonthlyRowDto {
     pub month: String,
-    pub income: f64,
-    pub expenses: f64,
-    pub income_current: f64,
-    pub expenses_current: f64,
+    pub income: MoneyDto,
+    pub expenses: MoneyDto,
+    pub income_current: MoneyDto,
+    pub expenses_current: MoneyDto,
 }
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportCategoryRowDto {
     pub category: String,
     pub operations_count: i64,
-    pub total_base: f64,
-    pub total_current: f64,
+    pub total_base: MoneyDto,
+    pub total_current: MoneyDto,
 }
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportTagRowDto {
     pub tag: String,
     pub operations_count: i64,
-    pub total_base: f64,
-    pub total_current: f64,
+    pub total_base: MoneyDto,
+    pub total_current: MoneyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -646,9 +654,9 @@ pub struct ReportDebtRowDto {
     pub created_at: String,
     pub closed_at: Option<String>,
     pub currency: String,
-    pub total_amount: f64,
-    pub remaining_amount: f64,
-    pub settled_amount: f64,
+    pub total_amount: MoneyDto,
+    pub remaining_amount: MoneyDto,
+    pub settled_amount: MoneyDto,
     pub progress_percent: f64,
 }
 
@@ -691,25 +699,25 @@ pub struct AnalyticsFiltersDto {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsSummaryDto {
-    pub net_worth_base: f64,
+    pub net_worth_base: MoneyDto,
     pub savings_rate: f64,
-    pub burn_rate: f64,
-    pub average_monthly_income: f64,
-    pub average_monthly_expenses: f64,
-    pub year_income: f64,
-    pub year_expense: f64,
+    pub burn_rate: MoneyDto,
+    pub average_monthly_income: MoneyDto,
+    pub average_monthly_expenses: MoneyDto,
+    pub year_income: MoneyDto,
+    pub year_expense: MoneyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsCapitalPointDto {
     pub month: String,
-    pub balance_base: f64,
+    pub balance_base: MoneyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsBreakdownRowDto {
     pub label: String,
-    pub amount_base: f64,
+    pub amount_base: MoneyDto,
     pub record_count: i64,
     pub color: String,
     pub is_other: bool,
@@ -719,24 +727,24 @@ pub struct AnalyticsBreakdownRowDto {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsBreakdownDetailDto {
     pub label: String,
-    pub amount_base: f64,
+    pub amount_base: MoneyDto,
     pub record_count: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsMonthlyRowDto {
     pub month: String,
-    pub income_base: f64,
-    pub expenses_base: f64,
-    pub cashflow_base: f64,
+    pub income_base: MoneyDto,
+    pub expenses_base: MoneyDto,
+    pub cashflow_base: MoneyDto,
     pub savings_rate: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsDailyRowDto {
     pub day: String,
-    pub income_base: f64,
-    pub expenses_base: f64,
+    pub income_base: MoneyDto,
+    pub expenses_base: MoneyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -1147,6 +1155,7 @@ impl LedgeraEngine {
         &self,
         filters: AnalyticsFiltersDto,
     ) -> Result<AnalyticsSnapshotDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
         analytics_generate(
             &self.db_path,
             &AnalyticsFilters {
@@ -1164,7 +1173,7 @@ impl LedgeraEngine {
                 monthly_year: filters.monthly_year,
             },
         )
-        .map(analytics_to_dto)
+        .map(|result| analytics_to_dto(result, &base))
         .map_err(storage_error)
     }
 
@@ -2855,6 +2864,10 @@ fn validate_currency_code(value: &str) -> Result<(), LedgeraEngineError> {
 }
 
 fn report_to_dto(result: ReportResult) -> ReportResultDto {
+    // Report amounts are in the base currency: "fixed" at the operation's rate,
+    // "current" revalued at today's rate.
+    let base = result.base_currency.clone();
+    let base = base.as_str();
     ReportResultDto {
         title: result.title,
         base_currency: result.base_currency,
@@ -2872,111 +2885,116 @@ fn report_to_dto(result: ReportResult) -> ReportResultDto {
             region: result.filters.region.clone(),
         },
         summary: ReportSummaryDto {
-            net_worth_fixed: result.summary.net_worth_fixed,
-            net_worth_current: result.summary.net_worth_current,
-            initial_balance: result.summary.initial_balance,
-            records_total_fixed: result.summary.records_total_fixed,
-            records_total_current: result.summary.records_total_current,
-            final_balance_fixed: result.summary.final_balance_fixed,
-            final_balance_current: result.summary.final_balance_current,
-            fx_difference: result.summary.fx_difference,
+            net_worth_fixed: money(result.summary.net_worth_fixed, base),
+            net_worth_current: money(result.summary.net_worth_current, base),
+            initial_balance: money(result.summary.initial_balance, base),
+            records_total_fixed: money(result.summary.records_total_fixed, base),
+            records_total_current: money(result.summary.records_total_current, base),
+            final_balance_fixed: money(result.summary.final_balance_fixed, base),
+            final_balance_current: money(result.summary.final_balance_current, base),
+            fx_difference: money(result.summary.fx_difference, base),
             records_count: result.summary.records_count,
             transfers_count: result.summary.transfers_count,
-            transfer_net_fixed: result.summary.transfer_net_fixed,
-            transfer_net_current: result.summary.transfer_net_current,
+            transfer_net_fixed: money(result.summary.transfer_net_fixed, base),
+            transfer_net_current: money(result.summary.transfer_net_current, base),
             balance_label: result.summary.balance_label,
             active_tag: result.summary.active_tag,
         },
         operations: result
             .operations
             .into_iter()
-            .map(report_operation_to_dto)
+            .map(|row| report_operation_to_dto(row, base))
             .collect(),
         transfers: result
             .transfers
             .into_iter()
-            .map(report_transfer_to_dto)
+            .map(|row| report_transfer_to_dto(row, base))
             .collect(),
         monthly: result
             .monthly
             .into_iter()
-            .map(report_monthly_to_dto)
+            .map(|row| report_monthly_to_dto(row, base))
             .collect(),
         categories: result
             .categories
             .into_iter()
-            .map(report_category_to_dto)
+            .map(|row| report_category_to_dto(row, base))
             .collect(),
-        tags: result.tags.into_iter().map(report_tag_to_dto).collect(),
+        tags: result
+            .tags
+            .into_iter()
+            .map(|row| report_tag_to_dto(row, base))
+            .collect(),
         debts: result.debts.into_iter().map(report_debt_to_dto).collect(),
     }
 }
 
-fn analytics_to_dto(result: AnalyticsSnapshot) -> AnalyticsSnapshotDto {
+/// Analytics amounts are all in the base currency.
+fn analytics_to_dto(result: AnalyticsSnapshot, base: &str) -> AnalyticsSnapshotDto {
     AnalyticsSnapshotDto {
         summary: AnalyticsSummaryDto {
-            net_worth_base: result.summary.net_worth_base,
+            net_worth_base: money(result.summary.net_worth_base, base),
             savings_rate: result.summary.savings_rate,
-            burn_rate: result.summary.burn_rate,
-            average_monthly_income: result.summary.average_monthly_income,
-            average_monthly_expenses: result.summary.average_monthly_expenses,
-            year_income: result.summary.year_income,
-            year_expense: result.summary.year_expense,
+            burn_rate: money(result.summary.burn_rate, base),
+            average_monthly_income: money(result.summary.average_monthly_income, base),
+            average_monthly_expenses: money(result.summary.average_monthly_expenses, base),
+            year_income: money(result.summary.year_income, base),
+            year_expense: money(result.summary.year_expense, base),
         },
         capital: result
             .capital
             .into_iter()
             .map(|row| AnalyticsCapitalPointDto {
                 month: row.month,
-                balance_base: row.balance_base,
+                balance_base: money(row.balance_base, base),
             })
             .collect(),
         categories: result
             .categories
             .into_iter()
-            .map(analytics_breakdown_to_dto)
+            .map(|row| analytics_breakdown_to_dto(row, base))
             .collect(),
         grouped_categories: result
             .grouped_categories
             .into_iter()
-            .map(analytics_breakdown_to_dto)
+            .map(|row| analytics_breakdown_to_dto(row, base))
             .collect(),
         tags: result
             .tags
             .into_iter()
-            .map(analytics_breakdown_to_dto)
+            .map(|row| analytics_breakdown_to_dto(row, base))
             .collect(),
         infographic_categories: result
             .infographic_categories
             .into_iter()
-            .map(analytics_breakdown_to_dto)
+            .map(|row| analytics_breakdown_to_dto(row, base))
             .collect(),
         monthly: result
             .monthly
             .into_iter()
-            .map(analytics_monthly_to_dto)
+            .map(|row| analytics_monthly_to_dto(row, base))
             .collect(),
         daily: result
             .daily
             .into_iter()
             .map(|row| AnalyticsDailyRowDto {
                 day: row.day,
-                income_base: row.income_base,
-                expenses_base: row.expenses_base,
+                income_base: money(row.income_base, base),
+                expenses_base: money(row.expenses_base, base),
             })
             .collect(),
         infographic_monthly: result
             .infographic_monthly
             .into_iter()
-            .map(analytics_monthly_to_dto)
+            .map(|row| analytics_monthly_to_dto(row, base))
             .collect(),
         infographic_daily: result
             .infographic_daily
             .into_iter()
             .map(|row| AnalyticsDailyRowDto {
                 day: row.day,
-                income_base: row.income_base,
-                expenses_base: row.expenses_base,
+                income_base: money(row.income_base, base),
+                expenses_base: money(row.expenses_base, base),
             })
             .collect(),
         suggested_categories: result.suggested_categories,
@@ -2986,10 +3004,10 @@ fn analytics_to_dto(result: AnalyticsSnapshot) -> AnalyticsSnapshotDto {
     }
 }
 
-fn analytics_breakdown_to_dto(row: AnalyticsBreakdownRow) -> AnalyticsBreakdownRowDto {
+fn analytics_breakdown_to_dto(row: AnalyticsBreakdownRow, base: &str) -> AnalyticsBreakdownRowDto {
     AnalyticsBreakdownRowDto {
         label: row.label,
-        amount_base: row.amount_base,
+        amount_base: money(row.amount_base, base),
         record_count: row.record_count,
         color: row.color,
         is_other: row.is_other,
@@ -2998,7 +3016,7 @@ fn analytics_breakdown_to_dto(row: AnalyticsBreakdownRow) -> AnalyticsBreakdownR
             .into_iter()
             .map(|detail| AnalyticsBreakdownDetailDto {
                 label: detail.label,
-                amount_base: detail.amount_base,
+                amount_base: money(detail.amount_base, base),
                 record_count: detail.record_count,
             })
             .collect(),
@@ -3007,12 +3025,13 @@ fn analytics_breakdown_to_dto(row: AnalyticsBreakdownRow) -> AnalyticsBreakdownR
 
 fn analytics_monthly_to_dto(
     row: ledgera_engine_storage::AnalyticsMonthlyRow,
+    base: &str,
 ) -> AnalyticsMonthlyRowDto {
     AnalyticsMonthlyRowDto {
         month: row.month,
-        income_base: row.income_base,
-        expenses_base: row.expenses_base,
-        cashflow_base: row.cashflow_base,
+        income_base: money(row.income_base, base),
+        expenses_base: money(row.expenses_base, base),
+        cashflow_base: money(row.cashflow_base, base),
         savings_rate: row.savings_rate,
     }
 }
@@ -3039,20 +3058,20 @@ fn report_export_to_dto(result: ReportExportResult) -> ReportExportResultDto {
     }
 }
 
-fn report_operation_to_dto(row: ReportOperationRow) -> ReportOperationRowDto {
+fn report_operation_to_dto(row: ReportOperationRow, base: &str) -> ReportOperationRowDto {
     ReportOperationRowDto {
         date: row.date,
         type_label: row.type_label,
         kind: row.kind,
         category: row.category,
         tags_text: row.tags_text,
-        amount_base: row.amount_base,
-        amount_current: row.amount_current,
+        amount_base: money(row.amount_base, base),
+        amount_current: money(row.amount_current, base),
         note: row.note,
     }
 }
 
-fn report_transfer_to_dto(row: ReportTransferRow) -> ReportTransferRowDto {
+fn report_transfer_to_dto(row: ReportTransferRow, base: &str) -> ReportTransferRowDto {
     ReportTransferRowDto {
         transfer_id: row.transfer_id,
         date: row.date,
@@ -3060,19 +3079,19 @@ fn report_transfer_to_dto(row: ReportTransferRow) -> ReportTransferRowDto {
         from_wallet_name: row.from_wallet_name,
         to_wallet_id: row.to_wallet_id,
         to_wallet_name: row.to_wallet_name,
-        source_amount: row.source_amount,
+        source_amount: money(row.source_amount, &row.source_currency),
         source_currency: row.source_currency,
-        target_amount: row.target_amount,
+        target_amount: money(row.target_amount, &row.target_currency),
         target_currency: row.target_currency,
         historical_rate: row.historical_rate,
-        source_amount_base: row.source_amount_base,
-        target_amount_base: row.target_amount_base,
-        source_amount_current: row.source_amount_current,
-        target_amount_current: row.target_amount_current,
-        commission_amount: row.commission_amount,
+        source_amount_base: money(row.source_amount_base, base),
+        target_amount_base: money(row.target_amount_base, base),
+        source_amount_current: money(row.source_amount_current, base),
+        target_amount_current: money(row.target_amount_current, base),
+        commission_amount: money(row.commission_amount, &row.commission_currency),
         commission_currency: row.commission_currency,
-        commission_amount_base: row.commission_amount_base,
-        commission_amount_current: row.commission_amount_current,
+        commission_amount_base: money(row.commission_amount_base, base),
+        commission_amount_current: money(row.commission_amount_current, base),
         tags_text: row.tags_text,
         note: row.note,
         integrity_status: row.integrity_status,
@@ -3080,31 +3099,31 @@ fn report_transfer_to_dto(row: ReportTransferRow) -> ReportTransferRowDto {
     }
 }
 
-fn report_monthly_to_dto(row: ReportMonthlyRow) -> ReportMonthlyRowDto {
+fn report_monthly_to_dto(row: ReportMonthlyRow, base: &str) -> ReportMonthlyRowDto {
     ReportMonthlyRowDto {
         month: row.month,
-        income: row.income,
-        expenses: row.expenses,
-        income_current: row.income_current,
-        expenses_current: row.expenses_current,
+        income: money(row.income, base),
+        expenses: money(row.expenses, base),
+        income_current: money(row.income_current, base),
+        expenses_current: money(row.expenses_current, base),
     }
 }
 
-fn report_category_to_dto(row: ReportCategoryRow) -> ReportCategoryRowDto {
+fn report_category_to_dto(row: ReportCategoryRow, base: &str) -> ReportCategoryRowDto {
     ReportCategoryRowDto {
         category: row.category,
         operations_count: row.operations_count,
-        total_base: row.total_base,
-        total_current: row.total_current,
+        total_base: money(row.total_base, base),
+        total_current: money(row.total_current, base),
     }
 }
 
-fn report_tag_to_dto(row: ReportTagRow) -> ReportTagRowDto {
+fn report_tag_to_dto(row: ReportTagRow, base: &str) -> ReportTagRowDto {
     ReportTagRowDto {
         tag: row.tag,
         operations_count: row.operations_count,
-        total_base: row.total_base,
-        total_current: row.total_current,
+        total_base: money(row.total_base, base),
+        total_current: money(row.total_current, base),
     }
 }
 
@@ -3115,10 +3134,10 @@ fn report_debt_to_dto(row: ReportDebtRow) -> ReportDebtRowDto {
         status: row.status,
         created_at: row.created_at,
         closed_at: row.closed_at,
+        total_amount: money(row.total_amount, &row.currency),
+        remaining_amount: money(row.remaining_amount, &row.currency),
+        settled_amount: money(row.settled_amount, &row.currency),
         currency: row.currency,
-        total_amount: row.total_amount,
-        remaining_amount: row.remaining_amount,
-        settled_amount: row.settled_amount,
         progress_percent: row.progress_percent,
     }
 }
@@ -3707,6 +3726,19 @@ fn format_money_minor(value: i64) -> String {
     format!("{sign}{}.{:02}", abs / 100, abs % 100)
 }
 
+/// Money for the bridge from a storage amount in major units, rounded exactly as
+/// `format_money` showed it before.
+fn money(value: f64, currency: &str) -> MoneyDto {
+    let text = format_money(value);
+    let negative = text.starts_with('-');
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    let magnitude = digits.parse::<i64>().unwrap_or(0);
+    MoneyDto {
+        minor: if negative { -magnitude } else { magnitude },
+        currency: currency.to_owned(),
+    }
+}
+
 fn format_rate(value: f64) -> String {
     format!("{value:.6}")
 }
@@ -3732,6 +3764,19 @@ mod tests {
     use rusqlite::Connection;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn money_keeps_the_cents_format_money_showed() {
+        let usd = |minor| MoneyDto {
+            minor,
+            currency: "USD".to_owned(),
+        };
+        assert_eq!(money(0.1 + 0.2, "USD"), usd(30));
+        assert_eq!(money(-0.004, "USD"), usd(0));
+        assert_eq!(money(-0.005, "USD"), usd(-1));
+        assert_eq!(money(-12.5, "USD"), usd(-1250));
+        assert_eq!(money(150000.0, "USD"), usd(15_000_000));
+    }
 
     #[test]
     fn format_money_never_shows_negative_zero() {

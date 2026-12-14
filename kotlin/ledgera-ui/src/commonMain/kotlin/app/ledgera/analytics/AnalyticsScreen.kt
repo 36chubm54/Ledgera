@@ -1,5 +1,6 @@
 package app.ledgera.analytics
 
+import app.ledgera.localization.regionAmount
 import app.ledgera.localization.regionDecimal
 
 import app.ledgera.localization.LText
@@ -97,7 +98,7 @@ fun AnalyticsScreen(
             ChartCard("Capital dynamics") {
                 Column(Modifier.fillMaxSize()) {
                     LineChart(
-                        points = snapshot.capital.map { DateValidation.formatYearMonthForDisplay(it.month) to it.balanceBase },
+                        points = snapshot.capital.map { DateValidation.formatYearMonthForDisplay(it.month) to it.balanceBase.toDouble() },
                         onHover = { hoveredCapitalIndex = it },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
@@ -106,7 +107,7 @@ fun AnalyticsScreen(
                             snapshot.capital.getOrNull(index)?.let { point ->
                                 Surface(color = Color.Transparent) {
                                     Text(
-                                        "${point.month}: ${point.balanceBase.regionDecimal()}",
+                                        "${point.month}: ${point.balanceBase.regionAmount()}",
                                         Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     )
                                 }
@@ -128,8 +129,8 @@ fun AnalyticsScreen(
             MonthlyCard(snapshot.monthly)
             InfographicsSection(
                 breakdown = snapshot.infographicCategories,
-                daily = snapshot.infographicDaily.map { it.day to (it.incomeBase to it.expensesBase) },
-                monthly = snapshot.infographicMonthly.map { DateValidation.formatYearMonthForDisplay(it.month) to (it.incomeBase to it.expensesBase) },
+                daily = snapshot.infographicDaily.map { it.day to (it.incomeBase.toDouble() to it.expensesBase.toDouble()) },
+                monthly = snapshot.infographicMonthly.map { DateValidation.formatYearMonthForDisplay(it.month) to (it.incomeBase.toDouble() to it.expensesBase.toDouble()) },
                 piePeriod = state.piePeriod,
                 dailyMonth = state.dailyMonth,
                 monthlyYear = state.monthlyYear,
@@ -161,7 +162,7 @@ private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(row.label, maxLines = 1)
                                 Text(
-                                    "${row.amountBase.regionDecimal()} (${row.recordCount})",
+                                    "${row.amountBase.regionAmount()} (${row.recordCount})",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Ledgera.colors.muted,
                                 )
@@ -182,18 +183,18 @@ private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
             LText("Summary", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LText("Net worth: ${summary.netWorthBase.regionDecimal()}")
+                    LText("Net worth: ${summary.netWorthBase.regionAmount()}")
                     LText("Savings rate: ${summary.savingsRate.regionDecimal()}%")
-                    LText("Burn rate: ${summary.burnRate.regionDecimal()}")
-                    LText("Average monthly income: ${summary.averageMonthlyIncome.regionDecimal()}")
-                    LText("Average monthly expenses: ${summary.averageMonthlyExpenses.regionDecimal()}")
-                    LText("Year income: ${summary.yearIncome.regionDecimal()}")
-                    LText("Year expenses: ${summary.yearExpense.regionDecimal()}")
+                    LText("Burn rate: ${summary.burnRate.regionAmount()}")
+                    LText("Average monthly income: ${summary.averageMonthlyIncome.regionAmount()}")
+                    LText("Average monthly expenses: ${summary.averageMonthlyExpenses.regionAmount()}")
+                    LText("Year income: ${summary.yearIncome.regionAmount()}")
+                    LText("Year expenses: ${summary.yearExpense.regionAmount()}")
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LText("Day cost: ${summary.burnRate.regionDecimal()}")
-                    LText("Hour cost: ${(summary.burnRate / 24.0).regionDecimal()}")
-                    LText("Minute cost: ${(summary.burnRate / 1440.0).regionDecimal()}")
+                    LText("Day cost: ${summary.burnRate.regionAmount()}")
+                    LText("Hour cost: ${(summary.burnRate.toDouble() / 24.0).regionDecimal()}")
+                    LText("Minute cost: ${(summary.burnRate.toDouble() / 1440.0).regionDecimal()}")
                 }
             }
         }
@@ -217,8 +218,8 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
         ) {
             rows.forEach { row ->
                 val rowColor = when {
-                    row.cashflowBase > 0.0 -> Ledgera.colors.income
-                    row.cashflowBase < 0.0 -> Ledgera.colors.expense
+                    row.cashflowBase.isPositive -> Ledgera.colors.income
+                    row.cashflowBase.isNegative -> Ledgera.colors.expense
                     else -> Color.Transparent
                 }
                 Row(
@@ -229,9 +230,9 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
                         .padding(horizontal = 8.dp, vertical = 5.dp),
                 ) {
                     Text(DateValidation.formatYearMonthForDisplay(row.month), Modifier.weight(1f))
-                    Text(row.incomeBase.regionDecimal(), Modifier.weight(1f))
-                    Text(row.expensesBase.regionDecimal(), Modifier.weight(1f))
-                    Text(row.cashflowBase.regionDecimal(), Modifier.weight(1f))
+                    Text(row.incomeBase.regionAmount(), Modifier.weight(1f))
+                    Text(row.expensesBase.regionAmount(), Modifier.weight(1f))
+                    Text(row.cashflowBase.regionAmount(), Modifier.weight(1f))
                     Text("${row.savingsRate.regionDecimal(1)}%", Modifier.weight(1f))
                 }
             }
@@ -349,7 +350,7 @@ private fun InfographicCard(
 
 @Composable
 private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
-    val total = rows.sumOf { it.amountBase }
+    val total = rows.sumOf { it.amountBase.toDouble() }
     if (rows.isEmpty() || total <= 0.0) {
         LText("No category data", color = Ledgera.colors.muted)
         return
@@ -369,8 +370,8 @@ private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
                     } else {
                         Text(row.label, style = MaterialTheme.typography.labelLarge, maxLines = 2)
                     }
-                    Text(row.amountBase.regionDecimal())
-                    Text("${(row.amountBase / total * 100.0).regionDecimal(1)}%", style = MaterialTheme.typography.bodySmall)
+                    Text(row.amountBase.regionAmount())
+                    Text("${(row.amountBase.toDouble() / total * 100.0).regionDecimal(1)}%", style = MaterialTheme.typography.bodySmall)
                     if (row.isOther && row.details.isNotEmpty()) {
                         Button(onClick = { showOtherDialog = true }) { LText("More...") }
                     }
@@ -392,7 +393,7 @@ private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     selected?.details?.forEach { detail ->
-                        LText("${detail.label}: ${detail.amountBase.regionDecimal()} (${detail.recordCount})")
+                        LText("${detail.label}: ${detail.amountBase.regionAmount()} (${detail.recordCount})")
                     }
                 }
             },
@@ -483,9 +484,9 @@ private fun InteractiveDonutChart(
     onSelected: (AnalyticsBreakdownRow?) -> Unit,
 ) {
     val otherColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val total = rows.sumOf { it.amountBase }
+    val total = rows.sumOf { it.amountBase.toDouble() }
     val sweeps = rows.mapIndexed { index, row ->
-        val targetSweep = (row.amountBase / total * 360.0).toFloat()
+        val targetSweep = (row.amountBase.toDouble() / total * 360.0).toFloat()
         animateFloatAsState(targetSweep, label = "pie-sweep-$index").value
     }
     val offsets = rows.mapIndexed { index, row ->
@@ -509,7 +510,7 @@ private fun InteractiveDonutChart(
                     val angle = (Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())) + 450.0) % 360.0
                     var cursor = 0.0
                     rows.firstOrNull { row ->
-                        val next = cursor + row.amountBase / total * 360.0
+                        val next = cursor + row.amountBase.toDouble() / total * 360.0
                         val match = angle >= cursor && angle < next
                         cursor = next
                         match
@@ -522,7 +523,7 @@ private fun InteractiveDonutChart(
         val strokeWidth = 16f
         var start = -90f
         rows.forEachIndexed { index, row ->
-            val targetSweep = (row.amountBase / total * 360.0).toFloat()
+            val targetSweep = (row.amountBase.toDouble() / total * 360.0).toFloat()
             // Round caps extend past the arc endpoints, so leave enough angular room for a visible background gap.
             val sweep = (sweeps[index] - 8f).coerceAtLeast(0f)
             val color = if (row.isOther) otherColor else parseHexColor(row.color) ?: paletteColor(index)
