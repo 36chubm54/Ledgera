@@ -345,12 +345,13 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                         .forEach(::addColumn)
                 }
                 val cellWidth = 145.dp
-                val tableWidth = 190.dp + cellWidth * columns.size.toFloat()
+                val statusWidth = 150.dp
+                val tableWidth = 90.dp + statusWidth + cellWidth * columns.size.toFloat()
                 val tableScrollState = rememberScrollState()
                 Row(Modifier.fillMaxWidth().horizontalScroll(tableScrollState).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.width(tableWidth), verticalAlignment = Alignment.CenterVertically) {
                         LText("Month", Modifier.width(90.dp))
-                        LText("Status", Modifier.width(200.dp), maxLines = 1, softWrap = false)
+                        LText("Status", Modifier.width(statusWidth), maxLines = 1, softWrap = false)
                         columns.forEach { column ->
                             if (column.key == "net_income") {
                                 LText(column.label, Modifier.width(cellWidth))
@@ -395,8 +396,8 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                             Text(DateValidation.formatYearMonthForDisplay(month), Modifier.width(90.dp))
                             LText(
                                 if (isAuto) "Auto-fixed" else if (frozenRow != null) "Fixed" else "Live",
-                                Modifier.width(200.dp).padding(end = LedgeraSpacing.md),
-                                maxLines = 1,
+                                Modifier.width(statusWidth).padding(end = LedgeraSpacing.md),
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             columns.forEach { column -> Text((frozenValues[column.key]?.value ?: liveValues[column.key] ?: "-").regionNumber(), Modifier.width(cellWidth)) }
