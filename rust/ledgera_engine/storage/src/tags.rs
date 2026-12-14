@@ -486,7 +486,7 @@ mod tests {
 
         assert_eq!(updated.date, "2026-02-10");
         assert_eq!(updated.wallet_id, 2);
-        assert_eq!(updated.amount_original, 75.25);
+        assert_eq!(updated.amount_original, 7525);
         assert_eq!(updated.category, "Dining");
         assert_eq!(updated.note, "Updated dinner");
         assert_eq!(updated.tags, vec!["dining".to_owned(), "work".to_owned()]);

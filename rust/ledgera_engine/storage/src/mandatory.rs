@@ -64,10 +64,10 @@ pub(crate) fn mandatory_expense_row_dicts(
             Ok(MandatoryExpenseRow {
                 id: row.get(0)?,
                 wallet_id: row.get(1)?,
-                amount_original: money_value_from_sql_row(row, 2, 3)?,
+                amount_original: money_minor_from_sql_row(row, 2, 3)?,
                 currency: row.get(4)?,
                 rate_at_operation: rate_value_from_sql_row(row, 5, 6)?,
-                amount_base: money_value_from_sql_row(row, 7, 8)?,
+                amount_base: money_minor_from_sql_row(row, 7, 8)?,
                 category: row.get(9)?,
                 note: row.get(10)?,
                 period: row.get(11)?,
@@ -582,10 +582,10 @@ pub(crate) fn mandatory_template_in_tx(
             Ok(MandatoryExpenseRow {
                 id: row.get(0)?,
                 wallet_id: row.get(1)?,
-                amount_original: money_value_from_sql_row(row, 2, 3)?,
+                amount_original: money_minor_from_sql_row(row, 2, 3)?,
                 currency: row.get(4)?,
                 rate_at_operation: rate_value_from_sql_row(row, 5, 6)?,
-                amount_base: money_value_from_sql_row(row, 7, 8)?,
+                amount_base: money_minor_from_sql_row(row, 7, 8)?,
                 category: row.get(9)?,
                 note: row.get(10)?,
                 period: row.get(11)?,
@@ -628,10 +628,10 @@ pub(crate) fn mandatory_templates_in_tx(
             Ok(MandatoryExpenseRow {
                 id: row.get(0)?,
                 wallet_id: row.get(1)?,
-                amount_original: money_value_from_sql_row(row, 2, 3)?,
+                amount_original: money_minor_from_sql_row(row, 2, 3)?,
                 currency: row.get(4)?,
                 rate_at_operation: rate_value_from_sql_row(row, 5, 6)?,
-                amount_base: money_value_from_sql_row(row, 7, 8)?,
+                amount_base: money_minor_from_sql_row(row, 7, 8)?,
                 category: row.get(9)?,
                 note: row.get(10)?,
                 period: row.get(11)?,
@@ -663,11 +663,11 @@ pub(crate) fn insert_mandatory_record_from_template_in_tx(
     }
     validate_ymd_date(date)?;
     let wallet = validate_active_wallet_for_mandatory_in_tx(tx, wallet_id)?;
-    let amount_minor = to_minor_units(&template.amount_base.to_string())?;
+    let amount_minor = template.amount_base;
     if amount_minor <= 0 {
         return Err("Mandatory amount must be positive".to_owned());
     }
-    let amount_original_minor = to_minor_units(&template.amount_original.to_string())?;
+    let amount_original_minor = template.amount_original;
     if enforce_balance && !wallet.allow_negative {
         // Compare in the wallet's own currency, as the wallet balance is kept.
         let balance_minor = wallet_native_balance_minor_in_tx(tx, wallet.id)?;
@@ -701,12 +701,12 @@ pub(crate) fn insert_mandatory_record_from_template_in_tx(
         (
             date,
             wallet_id,
-            template.amount_original,
+            minor_to_money_value(amount_original_minor),
             amount_original_minor,
             template.currency.as_str(),
             rate_value,
             rate_text.as_str(),
-            template.amount_base,
+            minor_to_money_value(amount_minor),
             amount_minor,
             template.category.as_str(),
             template.note.as_str(),
@@ -768,7 +768,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(created.id, 2);
-        assert_eq!(created.amount_base, 25.26);
+        assert_eq!(created.amount_base, 2526);
         assert_eq!(created.currency, "KZT");
         assert!(created.auto_pay);
 
@@ -784,7 +784,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(updated.wallet_id, 2);
-        assert_eq!(updated.amount_base, 30.0);
+        assert_eq!(updated.amount_base, 3000);
         assert_eq!(updated.period, "weekly");
         assert!(!updated.auto_pay);
 
@@ -898,7 +898,7 @@ mod tests {
         assert_eq!(quote.amount_base_minor, 1_263_000);
         let foreign_template = mandatory_template_create(&db_path, &usd).unwrap();
         assert_eq!(foreign_template.currency, "USD");
-        assert_eq!(foreign_template.amount_base, 12500.0);
+        assert_eq!(foreign_template.amount_base, 1250000);
         assert!(
             mandatory_template_create(
                 &db_path,

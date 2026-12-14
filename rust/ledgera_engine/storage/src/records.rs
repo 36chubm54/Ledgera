@@ -39,10 +39,10 @@ pub(crate) fn record_row_dicts(
                 wallet_id: row.get(3)?,
                 transfer_id: row.get(4)?,
                 related_debt_id: row.get(5)?,
-                amount_original: money_value_from_sql_row(row, 6, 7)?,
+                amount_original: money_minor_from_sql_row(row, 6, 7)?,
                 currency: row.get(8)?,
                 rate_at_operation: rate_value_from_sql_row(row, 9, 10)?,
-                amount_base: money_value_from_sql_row(row, 11, 12)?,
+                amount_base: money_minor_from_sql_row(row, 11, 12)?,
                 category: row.get(13)?,
                 note: row.get(14)?,
                 period: row.get(15)?,
@@ -702,7 +702,7 @@ mod tests {
         .unwrap();
         assert_eq!(created.currency, "USD");
         assert_eq!(created.rate_at_operation, 500.123456);
-        assert_eq!(created.amount_base, 5001.23);
+        assert_eq!(created.amount_base, 500123);
 
         let updated = update_standalone_record(
             &db_path,
@@ -722,7 +722,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(updated.currency, "USD");
-        assert_eq!(updated.amount_base, 5001.23);
+        assert_eq!(updated.amount_base, 500123);
         remove_test_db(&db_path);
     }
 
@@ -885,7 +885,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(updated.amount_base, 7.25);
+        assert_eq!(updated.amount_base, 725);
         assert_eq!(updated.note, marker);
 
         assert!(delete_transfer(&db_path, created.id).unwrap());

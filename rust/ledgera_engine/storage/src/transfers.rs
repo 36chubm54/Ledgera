@@ -30,10 +30,10 @@ pub fn transfer_list_rows(db_path: &str) -> StorageResult<Vec<TransferRow>> {
                 from_wallet_id: row.get(1)?,
                 to_wallet_id: row.get(2)?,
                 date: row.get(3)?,
-                amount_original: money_value_from_sql_row(row, 4, 5)?,
+                amount_original: money_minor_from_sql_row(row, 4, 5)?,
                 currency: row.get(6)?,
                 rate_at_operation: rate_value_from_sql_row(row, 7, 8)?,
-                amount_base: money_value_from_sql_row(row, 9, 10)?,
+                amount_base: money_minor_from_sql_row(row, 9, 10)?,
                 note: row.get(11)?,
             })
         })
@@ -696,7 +696,25 @@ pub fn create_currency_transfer(
         Ok(transfer_id)
     })?.value;
     let conn = open_sqlite_connection(db_path)?;
-    conn.query_row("SELECT id, from_wallet_id, to_wallet_id, date, source_amount_original, source_currency, target_amount_original, target_currency, conversion_rate_text, note FROM transfers WHERE id = ?1", [transfer_id], |row| Ok(CurrencyTransferRow { id: row.get(0)?, from_wallet_id: row.get(1)?, to_wallet_id: row.get(2)?, date: row.get(3)?, source_amount: row.get(4)?, source_currency: row.get(5)?, target_amount: row.get(6)?, target_currency: row.get(7)?, conversion_rate: row.get(8)?, note: row.get(9)? })).map_err(sqlite_err)
+    conn.query_row(
+        "SELECT id, from_wallet_id, to_wallet_id, date, source_amount_original, source_amount_original_minor, source_currency, target_amount_original, target_amount_original_minor, target_currency, conversion_rate_text, note FROM transfers WHERE id = ?1",
+        [transfer_id],
+        |row| {
+            Ok(CurrencyTransferRow {
+                id: row.get(0)?,
+                from_wallet_id: row.get(1)?,
+                to_wallet_id: row.get(2)?,
+                date: row.get(3)?,
+                source_amount: money_minor_from_sql_row(row, 4, 5)?,
+                source_currency: row.get(6)?,
+                target_amount: money_minor_from_sql_row(row, 7, 8)?,
+                target_currency: row.get(9)?,
+                conversion_rate: row.get(10)?,
+                note: row.get(11)?,
+            })
+        },
+    )
+    .map_err(sqlite_err)
 }
 
 pub(crate) fn validate_currency_transfer_in_tx(
@@ -829,9 +847,9 @@ pub fn currency_transfer_quote(
     let resolved = resolve_currency_transfer_in_tx(&tx, payload, &from_wallet, &to_wallet)?;
     validate_currency_transfer_in_tx(&tx, payload, &resolved, &from_wallet)?;
     Ok(CurrencyTransferQuoteRow {
-        source_amount: resolved.source_amount_minor as f64 / 100.0,
+        source_amount: resolved.source_amount_minor,
         source_currency: resolved.source_currency,
-        target_amount: resolved.target_amount_minor as f64 / 100.0,
+        target_amount: resolved.target_amount_minor,
         target_currency: resolved.target_currency,
         conversion_rate: resolved.conversion_rate,
         source_rate: resolved.source_rate,
@@ -1119,7 +1137,7 @@ mod tests {
             .unwrap();
         assert_eq!(commission.record_type, "expense");
         assert_eq!(commission.wallet_id, 1);
-        assert_eq!(commission.amount_base, 3.5);
+        assert_eq!(commission.amount_base, 350);
         assert_eq!(commission.category, "Commission");
         remove_test_db(&db_path);
     }
@@ -1162,8 +1180,8 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(transfer.source_amount, 100.0);
-        assert_eq!(transfer.target_amount, 0.2);
+        assert_eq!(transfer.source_amount, 10000);
+        assert_eq!(transfer.target_amount, 20);
         assert_eq!(transfer.source_currency, "KZT");
         assert_eq!(transfer.target_currency, "USD");
         assert_eq!(transfer.conversion_rate, "0.002");
@@ -1181,8 +1199,8 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(reverse_quote.source_amount, 0.1);
-        assert_eq!(reverse_quote.target_amount, 50.0);
+        assert_eq!(reverse_quote.source_amount, 10);
+        assert_eq!(reverse_quote.target_amount, 5000);
         assert_eq!(reverse_quote.conversion_rate, "500");
         let insufficient_quote = currency_transfer_quote(
             &db_path,
@@ -1280,7 +1298,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(transfer.amount_base, 50_000.0);
+        assert_eq!(transfer.amount_base, 5000000);
         assert_eq!(transfer.rate_at_operation, 500.0);
         let bases = transfer_record_base_minors(&db_path, transfer.id);
         assert_eq!(bases.len(), 2);
@@ -1310,7 +1328,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(updated.amount_base, 499_000.0);
+        assert_eq!(updated.amount_base, 49900000);
         let error = update_transfer(
             &db_path,
             transfer.id,
@@ -1429,7 +1447,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(transfer.id, 3);
-        assert_eq!(transfer.target_amount, 0.2);
+        assert_eq!(transfer.target_amount, 20);
         remove_test_db(&db_path);
     }
 
@@ -1572,7 +1590,7 @@ mod tests {
         assert_eq!(updated.from_wallet_id, 2);
         assert_eq!(updated.to_wallet_id, 1);
         assert_eq!(updated.date, "2026-02-10");
-        assert_eq!(updated.amount_original, 80.26);
+        assert_eq!(updated.amount_original, 8026);
         assert_eq!(updated.currency, "KZT");
         assert_eq!(updated.note, "Back to cash");
 
@@ -1594,7 +1612,7 @@ mod tests {
         assert_eq!(expense.wallet_id, 2);
         assert_eq!(income.wallet_id, 1);
         assert_eq!(expense.date, "2026-02-10");
-        assert_eq!(income.amount_base, 80.26);
+        assert_eq!(income.amount_base, 8026);
         assert_eq!(expense.note, "Back to cash");
         remove_test_db(&db_path);
     }
@@ -1641,7 +1659,7 @@ mod tests {
             .unwrap();
         assert_eq!(commission.wallet_id, 2);
         assert_eq!(commission.date, "2026-02-09");
-        assert_eq!(commission.amount_base, 3.5);
+        assert_eq!(commission.amount_base, 350);
         remove_test_db(&db_path);
     }
 
@@ -2121,11 +2139,11 @@ mod tests {
         let db_path = create_balance_test_db();
         assert_eq!(
             wallet_list_rows(&db_path).unwrap()[0].initial_balance,
-            1000.0
+            100000
         );
         assert_eq!(
             transfer_list_rows(&db_path).unwrap()[0].amount_original,
-            300.0
+            30000
         );
         assert_eq!(transfer_id_by_record_index(&db_path, 3).unwrap(), Some(1));
         assert_eq!(

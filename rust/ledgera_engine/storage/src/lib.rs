@@ -81,7 +81,7 @@ pub struct WalletRow {
     pub id: i64,
     pub name: String,
     pub currency: String,
-    pub initial_balance: f64,
+    pub initial_balance: i64,
     pub system: bool,
     pub allow_negative: bool,
     pub is_active: bool,
@@ -139,10 +139,10 @@ pub struct TransferRow {
     pub from_wallet_id: i64,
     pub to_wallet_id: i64,
     pub date: String,
-    pub amount_original: f64,
+    pub amount_original: i64,
     pub currency: String,
     pub rate_at_operation: f64,
-    pub amount_base: f64,
+    pub amount_base: i64,
     pub note: String,
 }
 
@@ -150,10 +150,10 @@ pub struct TransferRow {
 pub struct MandatoryExpenseRow {
     pub id: i64,
     pub wallet_id: i64,
-    pub amount_original: f64,
+    pub amount_original: i64,
     pub currency: String,
     pub rate_at_operation: f64,
-    pub amount_base: f64,
+    pub amount_base: i64,
     pub category: String,
     pub note: String,
     pub period: String,
@@ -216,10 +216,10 @@ pub struct RecordRow {
     pub wallet_id: i64,
     pub transfer_id: Option<i64>,
     pub related_debt_id: Option<i64>,
-    pub amount_original: f64,
+    pub amount_original: i64,
     pub currency: String,
     pub rate_at_operation: f64,
-    pub amount_base: f64,
+    pub amount_base: i64,
     pub category: String,
     pub note: String,
     pub period: Option<String>,
@@ -330,9 +330,9 @@ pub struct CurrencyTransferRow {
     pub from_wallet_id: i64,
     pub to_wallet_id: i64,
     pub date: String,
-    pub source_amount: f64,
+    pub source_amount: i64,
     pub source_currency: String,
-    pub target_amount: f64,
+    pub target_amount: i64,
     pub target_currency: String,
     pub conversion_rate: String,
     pub note: String,
@@ -361,9 +361,9 @@ pub struct CurrencyRateRow {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurrencyTransferQuoteRow {
-    pub source_amount: f64,
+    pub source_amount: i64,
     pub source_currency: String,
-    pub target_amount: f64,
+    pub target_amount: i64,
     pub target_currency: String,
     pub conversion_rate: String,
     pub source_rate: String,
@@ -713,21 +713,8 @@ pub(crate) fn table_has_column(
     Ok(false)
 }
 
-fn money_value_from_sql_row(
-    row: &rusqlite::Row<'_>,
-    real_index: usize,
-    minor_index: usize,
-) -> rusqlite::Result<f64> {
-    let minor_value: Option<i64> = row.get(minor_index)?;
-    if let Some(minor) = minor_value {
-        Ok(minor_to_money_value(minor))
-    } else {
-        row.get::<_, f64>(real_index)
-    }
-}
-
-/// Like [`money_value_from_sql_row`], in minor units: the `_minor` column when it is set,
-/// otherwise the stored two-decimal value.
+/// A stored amount in minor units: the `_minor` column when it is set, otherwise the
+/// stored two-decimal value.
 fn money_minor_from_sql_row(
     row: &rusqlite::Row<'_>,
     real_index: usize,
@@ -1028,6 +1015,13 @@ mod tests {
         assert!(rows[..transfer_section].iter().all(|row| row.len() == 13));
         assert_eq!(rows[transfer_section + 1].len(), 13);
         assert_eq!(rows[1].get(4), Some("Tags"));
+        // Amounts are written in major units with two decimals, not as minor units.
+        assert_eq!(rows[3].get(3), Some("1500.00"));
+        assert_eq!(rows[4].get(3), Some("-25.00"));
+        assert_eq!(rows[8].get(3), Some("1625.00"));
+        let transfer_row = &rows[transfer_section + 2];
+        assert_eq!(transfer_row.get(3), Some("300.00 KZT"));
+        assert_eq!(transfer_row.get(8), Some("300.00"));
 
         report_export_xlsx(&db_path, &filters, xlsx_path.to_str().unwrap()).unwrap();
         let mut workbook = open_workbook_auto(&xlsx_path).unwrap();

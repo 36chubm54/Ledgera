@@ -277,7 +277,7 @@ pub fn wallet_list_rows(db_path: &str) -> StorageResult<Vec<WalletRow>> {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 currency: row.get(2)?,
-                initial_balance: money_value_from_sql_row(row, 3, 4)?,
+                initial_balance: money_minor_from_sql_row(row, 3, 4)?,
                 system: row.get::<_, i64>(5)? != 0,
                 allow_negative: row.get::<_, i64>(6)? != 0,
                 is_active: row.get::<_, i64>(7)? != 0,
@@ -593,7 +593,7 @@ pub(crate) fn wallet_current_balances(db_path: &str) -> StorageResult<Vec<Wallet
     for wallet in wallets {
         let wallet_rate =
             current_rate_of(&rates, &wallet.currency).ok_or_else(|| unavailable(&wallet.currency))?;
-        let initial = CurrentAmount::at_rate(money::to_minor(wallet.initial_balance), wallet_rate);
+        let initial = CurrentAmount::at_rate(wallet.initial_balance, wallet_rate);
         let mut total = CurrentSum::default();
         total.add(initial);
         let rows = stmt
@@ -715,7 +715,7 @@ pub fn wallet_current_balance_series(
         dated.sort_by(|left, right| left.0.cmp(&right.0));
         let mut running = CurrentSum::default();
         running.add(CurrentAmount::at_rate(
-            money::to_minor(wallet.initial_balance),
+            wallet.initial_balance,
             wallet_rate,
         ));
         let mut next = 0;
@@ -1088,7 +1088,7 @@ mod tests {
         assert_eq!(wallet.id, 4);
         assert_eq!(wallet.name, "Savings");
         assert_eq!(wallet.currency, "KZT");
-        assert_eq!(wallet.initial_balance, 10.01);
+        assert_eq!(wallet.initial_balance, 1001);
         assert!(!wallet.system);
         assert!(wallet.allow_negative);
         assert!(wallet.is_active);
@@ -1571,7 +1571,7 @@ mod tests {
         assert_eq!(created.id, 2);
         assert_eq!(created.from_wallet_id, 1);
         assert_eq!(created.to_wallet_id, 2);
-        assert_eq!(created.amount_original, 125.51);
+        assert_eq!(created.amount_original, 12551);
         assert_eq!(created.currency, "KZT");
         assert_eq!(created.note, "Move funds");
 

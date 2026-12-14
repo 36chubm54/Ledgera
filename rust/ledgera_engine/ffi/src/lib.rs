@@ -242,8 +242,8 @@ fn wallet_balance_rows(
                 id,
                 name,
                 currency,
-                ledgera_engine_core::minor_to_money_value(initial),
-                ledgera_engine_core::minor_to_money_value(delta),
+                money_value(initial),
+                money_value(delta),
             )
         })
         .collect())
@@ -259,12 +259,17 @@ fn cashflow_sum(
     storage_cashflow_sum(db_path, record_type, start_date, end_date).map_err(core_err)
 }
 
+/// A stored amount (minor units) as the money float Python reads.
+fn money_value(minor: i64) -> f64 {
+    ledgera_engine_core::minor_to_money_value(minor)
+}
+
 fn wallet_to_dict(py: Python<'_>, row: WalletRow) -> PyResult<Py<PyAny>> {
     let payload = PyDict::new(py);
     payload.set_item("id", row.id)?;
     payload.set_item("name", row.name)?;
     payload.set_item("currency", row.currency)?;
-    payload.set_item("initial_balance", row.initial_balance)?;
+    payload.set_item("initial_balance", money_value(row.initial_balance))?;
     payload.set_item("system", row.system)?;
     payload.set_item("allow_negative", row.allow_negative)?;
     payload.set_item("is_active", row.is_active)?;
@@ -279,10 +284,10 @@ fn transfer_to_dict(py: Python<'_>, row: TransferRow) -> PyResult<Py<PyAny>> {
     payload.set_item("from_wallet_id", row.from_wallet_id)?;
     payload.set_item("to_wallet_id", row.to_wallet_id)?;
     payload.set_item("date", row.date)?;
-    payload.set_item("amount_original", row.amount_original)?;
+    payload.set_item("amount_original", money_value(row.amount_original))?;
     payload.set_item("currency", row.currency)?;
     payload.set_item("rate_at_operation", row.rate_at_operation)?;
-    payload.set_item("amount_base", row.amount_base)?;
+    payload.set_item("amount_base", money_value(row.amount_base))?;
     payload.set_item("note", row.note)?;
     Ok(payload.into_any().unbind())
 }
@@ -291,10 +296,10 @@ fn mandatory_expense_to_dict(py: Python<'_>, row: MandatoryExpenseRow) -> PyResu
     let payload = PyDict::new(py);
     payload.set_item("id", row.id)?;
     payload.set_item("wallet_id", row.wallet_id)?;
-    payload.set_item("amount_original", row.amount_original)?;
+    payload.set_item("amount_original", money_value(row.amount_original))?;
     payload.set_item("currency", row.currency)?;
     payload.set_item("rate_at_operation", row.rate_at_operation)?;
-    payload.set_item("amount_base", row.amount_base)?;
+    payload.set_item("amount_base", money_value(row.amount_base))?;
     payload.set_item("category", row.category)?;
     payload.set_item("note", row.note)?;
     payload.set_item("period", row.period)?;
@@ -311,10 +316,10 @@ fn record_to_dict(py: Python<'_>, row: RecordRow) -> PyResult<Py<PyAny>> {
     payload.set_item("wallet_id", row.wallet_id)?;
     payload.set_item("transfer_id", row.transfer_id)?;
     payload.set_item("related_debt_id", row.related_debt_id)?;
-    payload.set_item("amount_original", row.amount_original)?;
+    payload.set_item("amount_original", money_value(row.amount_original))?;
     payload.set_item("currency", row.currency)?;
     payload.set_item("rate_at_operation", row.rate_at_operation)?;
-    payload.set_item("amount_base", row.amount_base)?;
+    payload.set_item("amount_base", money_value(row.amount_base))?;
     payload.set_item("category", row.category)?;
     payload.set_item("note", row.note)?;
     payload.set_item("period", row.period)?;

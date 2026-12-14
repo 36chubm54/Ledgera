@@ -466,10 +466,10 @@ pub(crate) fn mandatory_export_rows(conn: &Connection) -> StorageResult<Vec<Vec<
             Ok(MandatoryExpenseRow {
                 id: 0,
                 wallet_id: row.get(0)?,
-                amount_original: money_value_from_sql_row(row, 1, 2)?,
+                amount_original: money_minor_from_sql_row(row, 1, 2)?,
                 currency: row.get(3)?,
                 rate_at_operation: rate_value_from_sql_row(row, 4, 5)?,
-                amount_base: money_value_from_sql_row(row, 6, 7)?,
+                amount_base: money_minor_from_sql_row(row, 6, 7)?,
                 category: row.get(8)?,
                 note: row.get(9)?,
                 period: row.get(10)?,
@@ -488,10 +488,10 @@ pub(crate) fn mandatory_export_rows(conn: &Connection) -> StorageResult<Vec<Vec<
                 row.date,
                 row.wallet_id.to_string(),
                 row.category,
-                format_money_export(row.amount_original),
+                format_money_export(minor_to_money_value(row.amount_original)),
                 row.currency,
                 format_rate_export(row.rate_at_operation),
-                format_money_export(row.amount_base),
+                format_money_export(minor_to_money_value(row.amount_base)),
                 row.note,
                 row.period,
             ]
@@ -1752,10 +1752,10 @@ pub(crate) fn transfer_list_rows_from_conn(conn: &Connection) -> StorageResult<V
                 from_wallet_id: row.get(1)?,
                 to_wallet_id: row.get(2)?,
                 date: row.get(3)?,
-                amount_original: money_value_from_sql_row(row, 4, 5)?,
+                amount_original: money_minor_from_sql_row(row, 4, 5)?,
                 currency: row.get(6)?,
                 rate_at_operation: rate_value_from_sql_row(row, 7, 8)?,
-                amount_base: money_value_from_sql_row(row, 9, 10)?,
+                amount_base: money_minor_from_sql_row(row, 9, 10)?,
                 note: row.get(11)?,
             })
         })
@@ -1769,10 +1769,10 @@ pub(crate) fn operation_record_csv_row(record: &RecordRow) -> Vec<String> {
         record.record_type.clone(),
         record.wallet_id.to_string(),
         record.category.clone(),
-        money_csv_text(record.amount_original),
+        money_csv_text(minor_to_money_value(record.amount_original)),
         record.currency.clone(),
         rate_csv_text(record.rate_at_operation),
-        money_csv_text(record.amount_base),
+        money_csv_text(minor_to_money_value(record.amount_base)),
         record.note.clone(),
         record.tags.join(", "),
         if record.record_type == "mandatory_expense" {
@@ -1801,10 +1801,10 @@ pub(crate) fn operation_transfer_csv_row(transfer: &TransferRow) -> Vec<String> 
         "transfer".to_owned(),
         String::new(),
         "Transfer".to_owned(),
-        money_csv_text(transfer.amount_original),
+        money_csv_text(minor_to_money_value(transfer.amount_original)),
         transfer.currency.clone(),
         rate_csv_text(transfer.rate_at_operation),
-        money_csv_text(transfer.amount_base),
+        money_csv_text(minor_to_money_value(transfer.amount_base)),
         transfer.note.clone(),
         String::new(),
         String::new(),
@@ -1858,7 +1858,7 @@ mandatory_expense,,2,Phone,25,KZT,1,25,Mobile,weekly\n",
         );
         assert_eq!(templates[0].note, "Rent");
         assert!(templates[0].auto_pay);
-        assert_eq!(templates[0].amount_base, 100.0);
+        assert_eq!(templates[0].amount_base, 10000);
         assert!(!templates[1].auto_pay);
 
         let export_path = temp_test_path("ledgera_mandatory_export", "csv");
