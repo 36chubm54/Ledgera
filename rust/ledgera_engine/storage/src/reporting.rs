@@ -117,6 +117,28 @@ fn localized_report_title(title: &str, language: &str) -> String {
     }
 }
 
+/// Localized statement title for the CSV/XLSX exports, with the period dates in the region's
+/// format (as in the PDF and the UI) instead of ISO `YYYY-MM-DD`.
+fn regional_report_title(title: &str, language: &str, region: &str) -> String {
+    let localized = localized_report_title(title, language);
+    let source = "Transaction statement";
+    let Some(period) = title
+        .strip_prefix(&format!("{source} ("))
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return localized;
+    };
+    let Some((start, end)) = period.split_once(" - ") else {
+        return localized;
+    };
+    format!(
+        "{} ({} - {})",
+        report_label(language, source),
+        pdf_date(start, region),
+        pdf_date(end, region)
+    )
+}
+
 #[cfg(feature = "typst-pdf")]
 #[path = "typst_renderer.rs"]
 mod typst_renderer;
@@ -1232,7 +1254,7 @@ pub fn report_export_csv(
 ) -> StorageResult<ReportExportResult> {
     let report = report_generate(db_path, filters)?;
     let language = report.filters.language.as_str();
-    let title = localized_report_title(&report.title, language);
+    let title = regional_report_title(&report.title, language, &report.filters.region);
     let use_current = report.filters.totals_mode.eq_ignore_ascii_case("current");
     if report.filters.group_by_category {
         let mut writer = csv::Writer::from_writer(Vec::new());
@@ -1401,7 +1423,7 @@ pub fn report_export_xlsx(
 ) -> StorageResult<ReportExportResult> {
     let report = report_generate(db_path, filters)?;
     let language = report.filters.language.as_str();
-    let title_text = localized_report_title(&report.title, language);
+    let title_text = regional_report_title(&report.title, language, &report.filters.region);
     let use_current = report.filters.totals_mode.eq_ignore_ascii_case("current");
     if report.filters.group_by_category {
         return report_export_grouped_xlsx(&report, path, use_current);
@@ -1742,7 +1764,7 @@ fn report_export_grouped_xlsx(
 ) -> StorageResult<ReportExportResult> {
     let mut workbook = Workbook::new();
     let language = report.filters.language.as_str();
-    let report_title = localized_report_title(&report.title, language);
+    let report_title = regional_report_title(&report.title, language, &report.filters.region);
     let worksheet = workbook
         .add_worksheet()
         .set_name(report_label(language, "Report"))
@@ -2075,12 +2097,19 @@ fn write_report_debt_sheet(
     }
     for (index, row) in report.debts.iter().enumerate() {
         let line = (index + 1) as u32;
+        let region = report.filters.region.as_str();
+        let created_at = pdf_date(&row.created_at, region);
+        let closed_at = row
+            .closed_at
+            .as_deref()
+            .map(|value| pdf_date(value, region))
+            .unwrap_or_else(|| "-".to_owned());
         let values = [
             &row.contact_name,
             &report_label(&report.filters.language, &row.kind),
             &report_label(&report.filters.language, &row.status),
-            &row.created_at,
-            row.closed_at.as_deref().unwrap_or("-"),
+            &created_at,
+            &closed_at,
             &row.currency,
         ];
         for (column, value) in values.into_iter().enumerate() {
@@ -4162,6 +4191,59 @@ mod tests {
         assert_eq!(pdf_month("2026-12", "KZ"), "2026-12");
         assert_eq!(pdf_month("2026-12", "US"), "12/2026");
         assert_eq!(report_label("ru", "Opening"), "Начало");
+    }
+
+    #[test]
+    fn export_title_uses_the_region_date_format() {
+        let title = "Transaction statement (2026-01-01 - 2026-12-31)";
+        assert_eq!(
+            regional_report_title(title, "ru", "KZ"),
+            "Выписка по операциям (01.01.2026 - 31.12.2026)"
+        );
+        assert_eq!(
+            regional_report_title(title, "en", "US"),
+            "Transaction statement (01/01/2026 - 12/31/2026)"
+        );
+        assert_eq!(
+            regional_report_title("Transaction statement", "ru", "KZ"),
+            "Выписка по операциям"
+        );
+    }
+
+    #[test]
+    fn xlsx_and_csv_exports_show_title_and_debt_dates_in_the_region_format() {
+        let db_path = crate::test_support::create_balance_test_db();
+        {
+            let conn = rusqlite::Connection::open(&db_path).expect("open test db");
+            crate::test_support::insert_test_debt(&conn, 1, "Contact");
+            conn.execute("UPDATE debts SET closed_at = '2026-01-20' WHERE id = 1", [])
+                .expect("close debt");
+        }
+        let filters = ReportFilters {
+            period_start: Some("2026-01-01".to_owned()),
+            period_end: Some("2026-01-31".to_owned()),
+            language: "ru".to_owned(),
+            region: "KZ".to_owned(),
+            ..ReportFilters::default()
+        };
+
+        let xlsx = crate::test_support::temp_test_path("ledgera_report_dates", "xlsx");
+        report_export_xlsx(&db_path, &filters, xlsx.to_str().unwrap()).expect("export xlsx");
+        let strings = crate::test_support::xlsx_entry_text(&xlsx, "xl/sharedStrings.xml");
+        assert!(strings.contains("Выписка по операциям (01.01.2026 - 31.01.2026)"));
+        assert!(strings.contains("05.01.2026"));
+        assert!(strings.contains("20.01.2026"));
+        assert!(!strings.contains("2026-01-05"));
+        assert!(!strings.contains("2026-01-20"));
+
+        let csv = crate::test_support::temp_test_path("ledgera_report_dates", "csv");
+        report_export_csv(&db_path, &filters, csv.to_str().unwrap()).expect("export csv");
+        let text = std::fs::read_to_string(&csv).expect("read csv");
+        assert!(text.contains("Выписка по операциям (01.01.2026 - 31.01.2026)"));
+
+        std::fs::remove_file(xlsx).ok();
+        std::fs::remove_file(csv).ok();
+        crate::test_support::remove_test_db(&db_path);
     }
 
     #[test]
