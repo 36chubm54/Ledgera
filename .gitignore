@@ -41,3 +41,7 @@ artifacts/
 *.db
 *.db-shm
 *.db-wal
+
+# Claude Code: share only project skills; keep local settings/credentials out
+.claude/*
+!.claude/skills/
