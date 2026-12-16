@@ -405,9 +405,20 @@ pub fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f6
     }
     let mut stmt = conn
         .prepare(
+            // Only the newest snapshot of each currency can win, and every rate refresh adds a
+            // row per currency, so rank inside each currency (the lookup index already orders
+            // them) instead of handing the whole history over.
             "SELECT currency, rate_text
-         FROM currency_rate_snapshots
-         WHERE base_currency = ?1 AND effective_date <= ?2 AND status = 'success'
+         FROM (
+             SELECT currency, rate_text, effective_date, fetched_at, id,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY currency
+                        ORDER BY effective_date DESC, fetched_at DESC, id DESC
+                    ) AS newest
+             FROM currency_rate_snapshots
+             WHERE base_currency = ?1 AND effective_date <= ?2 AND status = 'success'
+         )
+         WHERE newest = 1
          ORDER BY effective_date DESC, fetched_at DESC, id DESC",
         )
         .map_err(sqlite_err)?;
@@ -656,6 +667,52 @@ mod tests {
             current_currency_rates(&db_path).unwrap().get("USD"),
             Some(&500.0)
         );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn current_currency_rates_take_the_newest_snapshot_of_each_currency() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path =
+            std::env::temp_dir().join(format!("ledgera_currency_snapshot_rate_test_{unique}.db"));
+        let db_path = path.to_string_lossy().into_owned();
+        initialize_database(&db_path).unwrap();
+        let conn = Connection::open(&db_path).unwrap();
+        // (currency, rate, effective_date, fetched_at, status)
+        let snapshots = [
+            ("USD", "400", "2026-01-01", "2026-01-01T09:00:00Z", "success"),
+            ("USD", "450", "2026-02-01", "2026-02-01T09:00:00Z", "success"),
+            ("USD", "460", "2026-02-01", "2026-02-01T10:00:00Z", "success"),
+            ("USD", "999", "2026-03-01", "2026-03-01T09:00:00Z", "failed"),
+            ("USD", "777", "2999-01-01", "2999-01-01T09:00:00Z", "success"),
+            ("usd", "300", "2025-12-01", "2025-12-01T09:00:00Z", "success"),
+            ("EUR", "520", "2026-01-15", "2026-01-15T09:00:00Z", "success"),
+            ("EUR", "510", "2026-01-10", "2026-01-10T09:00:00Z", "success"),
+            ("rub", "5", "2026-01-20", "2026-01-20T09:00:00Z", "success"),
+            ("RUB", "6", "2026-01-05", "2026-01-05T09:00:00Z", "success"),
+        ];
+        for (currency, rate, effective_date, fetched_at, status) in snapshots {
+            conn.execute(
+                "INSERT INTO currency_rate_snapshots
+                 (refresh_id, provider, base_currency, currency, rate, rate_text, effective_date, fetched_at, status)
+                 VALUES (?4, 'test', 'KZT', ?1, CAST(?2 AS REAL), ?2, ?3, ?4, ?5)",
+                (currency, rate, effective_date, fetched_at, status),
+            )
+            .unwrap();
+        }
+
+        let rates = current_currency_rates(&db_path).unwrap();
+        assert_eq!(rates.get("USD"), Some(&460.0), "newest success up to today");
+        assert_eq!(rates.get("EUR"), Some(&520.0));
+        assert_eq!(
+            rates.get("RUB"),
+            Some(&5.0),
+            "spellings of one code share a history"
+        );
+        assert_eq!(rates.get("KZT"), Some(&1.0));
         remove_test_db(&db_path);
     }
 

@@ -1,4 +1,5 @@
 mod backup;
+mod connection_pool;
 mod csv;
 mod currency_refresh;
 mod dashboard;
@@ -584,18 +585,21 @@ pub use timeline::{
     timeline_net_worth_monthly_deltas,
 };
 
+use connection_pool::StorageConnection;
+pub use connection_pool::{storage_close_idle_connections, storage_set_connection_pooling};
+
 pub(crate) fn sqlite_err(err: rusqlite::Error) -> String {
     format!("sqlite error: {err}")
 }
 
-fn open_sqlite_connection(db_path: &str) -> StorageResult<Connection> {
-    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
-    // Write transactions take the write lock up front, so a concurrent writer
-    // (the LAN sync server applying or journaling changes) makes them wait
-    // for the busy timeout instead of failing with "database is locked" when
-    // a read lock cannot be upgraded.
-    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
-    Ok(conn)
+fn open_sqlite_connection(db_path: &str) -> StorageResult<StorageConnection> {
+    connection_pool::connect(db_path, |conn| {
+        // Write transactions take the write lock up front, so a concurrent writer
+        // (the LAN sync server applying or journaling changes) makes them wait
+        // for the busy timeout instead of failing with "database is locked" when
+        // a read lock cannot be upgraded.
+        conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
+    })
 }
 
 const INITIAL_SCHEMA: &str = include_str!("../../../../db/schema.sql");
@@ -646,7 +650,7 @@ pub fn initialize_database(db_path: &str) -> StorageResult<()> {
 }
 
 thread_local! {
-    static READ_CONNECTIONS: RefCell<HashMap<String, Connection>> = RefCell::new(HashMap::new());
+    static READ_CONNECTIONS: RefCell<HashMap<String, StorageConnection>> = RefCell::new(HashMap::new());
 }
 
 pub(crate) fn with_cached_read_connection<T>(
