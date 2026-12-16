@@ -53,7 +53,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.ledgera.model.MandatoryImportResult
@@ -67,6 +66,7 @@ import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
+import app.ledgera.shortcuts.focusOnOpen
 import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.ui.WalletBadge
 import app.ledgera.validation.DateValidation
@@ -313,7 +313,7 @@ private fun MandatoryTemplateDialog(
                         value = draft.amountOriginal,
                         onValueChange = { onDraftChange(draft.copy(amountOriginal = it)) },
                         label = "Amount",
-                        modifier = Modifier.focusRequester(initialFocus),
+                        modifier = Modifier.focusOnOpen(initialFocus),
                     )
                     SingleLineField(
                         value = draft.currency,
@@ -326,7 +326,7 @@ private fun MandatoryTemplateDialog(
                     onValueChange = { if (draft.id != null) onDraftChange(draft.copy(amountBase = it)) },
                     label = "Amount in base currency",
                     enabled = draft.id != null,
-                    modifier = if (draft.id != null) Modifier.focusRequester(initialFocus) else Modifier,
+                    modifier = if (draft.id != null) Modifier.focusOnOpen(initialFocus) else Modifier,
                 )
                 AutocompleteTextField(
                     value = draft.category,
@@ -416,7 +416,7 @@ private fun AddMandatoryToRecordsDialog(
                     onSelected = { onDraftChange(draft.copy(walletId = it)) },
                 )
                 LedgerDateField(
-                    modifier = Modifier.focusRequester(initialFocus),
+                    modifier = Modifier.focusOnOpen(initialFocus),
                     value = draft.date,
                     onValueChange = { onDraftChange(draft.copy(date = it)) },
                     label = "Date",

@@ -15,7 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -38,7 +37,7 @@ fun ShortcutHelpDialog(
                 ShortcutRows(rows.filter { it.section == context.section })
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.focusRequester(initialFocus)) { LText("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.focusOnOpen(initialFocus)) { LText("Close") } },
     )
 }
 

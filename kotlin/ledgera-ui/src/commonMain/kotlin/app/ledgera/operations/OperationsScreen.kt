@@ -62,8 +62,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,6 +90,8 @@ import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.confirmationKeyboardNavigation
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
+import app.ledgera.shortcuts.focusOnOpen
+import app.ledgera.shortcuts.InitialFocusRequester
 
 interface OperationsFileActions {
     fun openImportPath(): String?
@@ -693,7 +693,7 @@ private fun CreateTransferDialog(
                     }
                 }
                 LedgerDateField(
-                    modifier = dialogFieldModifier().focusRequester(initialFocus),
+                    modifier = dialogFieldModifier().focusOnOpen(initialFocus),
                     value = date,
                     onValueChange = { date = it },
                     label = "Date",
@@ -995,7 +995,7 @@ private fun CreateOperationForm(
             }
         }
         LedgerDateField(
-            modifier = dialogFieldModifier().focusRequester(initialFocus),
+            modifier = dialogFieldModifier().focusOnOpen(initialFocus),
             value = date,
             onValueChange = onDateChanged,
             label = "Date",
@@ -1134,7 +1134,7 @@ private fun EditOperationFields(
     tagSuggestions: List<String>,
     tagColors: Map<String, String>,
     tagPalette: List<String>,
-    initialFocus: FocusRequester,
+    initialFocus: InitialFocusRequester,
     onDraftChanged: (OperationDraft) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1162,7 +1162,7 @@ private fun EditOperationFields(
             }
         }
         LedgerDateField(
-            modifier = dialogFieldModifier().focusRequester(initialFocus),
+            modifier = dialogFieldModifier().focusOnOpen(initialFocus),
             value = draft.date,
             onValueChange = { onDraftChanged(draft.copy(date = it)) },
             label = "Date",
@@ -1266,7 +1266,7 @@ private fun EditTransferDialog(
                     onDraftChanged(draft.copy(toWalletId = wallet.id))
                 }
                 LedgerDateField(
-                    modifier = dialogFieldModifier().focusRequester(initialFocus),
+                    modifier = dialogFieldModifier().focusOnOpen(initialFocus),
                     value = draft.date,
                     onValueChange = { onDraftChanged(draft.copy(date = it)) },
                     label = "Date",

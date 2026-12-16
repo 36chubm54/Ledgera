@@ -88,6 +88,7 @@ import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.RegionOption
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
+import app.ledgera.shortcuts.focusOnOpen
 import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.WalletBadge
@@ -441,11 +442,7 @@ private fun LocalizationSection(
     val regionName = regionOptions.firstOrNull { it.code == region }?.displayName ?: region
 
     LaunchedEffect(regionMenuExpanded) {
-        if (regionMenuExpanded) {
-            regionSearchFocusRequester.requestFocus()
-        } else {
-            regionSearchQuery = ""
-        }
+        if (!regionMenuExpanded) regionSearchQuery = ""
     }
 
     LedgeraCard(modifier = Modifier.fillMaxWidth()) {
@@ -507,6 +504,9 @@ private fun LocalizationSection(
                                     .focusRequester(regionSearchFocusRequester)
                                     .shortcutTextInput(),
                             )
+                            // The menu composes in its own popup after the caller; request focus from
+                            // inside it, once the field above is attached, so the requester is ready.
+                            LaunchedEffect(Unit) { regionSearchFocusRequester.requestFocus() }
                             val filteredRegions = regionOptions.filter { option ->
                                 regionSearchQuery.isBlank() ||
                                     option.code.contains(regionSearchQuery.trim(), ignoreCase = true) ||
@@ -801,7 +801,7 @@ private fun ExchangeRateCredentialDialog(
                     label = { LText("API key") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
+                    modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                 )
                 LText("The key is stored in Windows Credential Manager and is not included in backups.", style = MaterialTheme.typography.bodySmall)
                 FormErrors(error)
@@ -909,7 +909,7 @@ private fun CustomProviderDialog(
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedTextField(displayName, { displayName = it }, label = { LText("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(initialFocus))
+                OutlinedTextField(displayName, { displayName = it }, label = { LText("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
                 OutlinedTextField(endpoint, { endpoint = it }, label = { LText("HTTPS endpoint") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (advancedMode) {
                     OutlinedTextField(slug, { slug = it.lowercase() }, label = { LText("Provider slug") }, placeholder = { LText("my-provider") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = existingProvider == null)
@@ -1104,7 +1104,7 @@ private fun CurrencyRateDialog(
         title = { LText(if (existingRate == null) "Add currency rate" else "Update currency rate") },
         text = {
         Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onCancel, { if (valid && !submitting) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { LText("Currency") }, modifier = Modifier.fillMaxWidth().focusRequester(initialFocus), singleLine = true)
+                OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { LText("Currency") }, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus), singleLine = true)
                 OutlinedTextField(rate, { rate = it }, label = { LText("Rate to $baseCurrency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 LedgerDateField(
                     value = date,
@@ -1394,7 +1394,7 @@ private fun CreateWalletDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
-                    modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
+                    modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                     value = name,
                     onValueChange = { name = it },
                     label = { LText("Name") },
@@ -1481,7 +1481,7 @@ private fun WalletProfileDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { LText("Name") },
-                    modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
+                    modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                     singleLine = true,
                     isError = nameError != null,
                 )

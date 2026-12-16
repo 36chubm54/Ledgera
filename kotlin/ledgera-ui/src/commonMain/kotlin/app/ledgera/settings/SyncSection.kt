@@ -24,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,6 +35,7 @@ import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPeer
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
+import app.ledgera.shortcuts.focusOnOpen
 import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
@@ -278,7 +278,7 @@ private fun JoinSyncGroupDialog(
                     { code = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == ' ' }.take(12) },
                     label = { LText("Pairing code") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusRequester(initialFocus).shortcutTextInput(),
+                    modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus).shortcutTextInput(),
                 )
                 FormErrors(error)
             }

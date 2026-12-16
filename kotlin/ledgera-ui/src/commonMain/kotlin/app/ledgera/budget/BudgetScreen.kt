@@ -39,7 +39,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import app.ledgera.model.BudgetResultItem
 import app.ledgera.theme.Ledgera
@@ -59,6 +58,7 @@ import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
+import app.ledgera.shortcuts.focusOnOpen
 
 @Composable
 fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
@@ -104,7 +104,7 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
                         viewModel::updateEditLimit,
                         label = { LText("Limit") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
+                        modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                     )
                     FormErrors(state.error)
                 }
@@ -208,7 +208,7 @@ private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMod
                     if (draft.scopeType == "tag") "Tag" else "Category",
                     state.suggestions,
                     Modifier.fillMaxWidth(),
-                    textFieldModifier = Modifier.focusRequester(initialFocus),
+                    textFieldModifier = Modifier.focusOnOpen(initialFocus),
                     showSuggestionsOnBlank = false,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {

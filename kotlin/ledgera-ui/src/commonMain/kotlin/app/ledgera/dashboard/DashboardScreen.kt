@@ -56,7 +56,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -79,6 +78,7 @@ import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
+import app.ledgera.shortcuts.focusOnOpen
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.MoneyValidation
@@ -489,7 +489,7 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
                 modifier = Modifier.formKeyboardNavigation(close, { if (!invalid) submitAsset() }),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                OutlinedTextField(name, { name = it }, label = { LText("Name") }, singleLine = true, modifier = Modifier.focusRequester(initialFocus))
+                OutlinedTextField(name, { name = it }, label = { LText("Name") }, singleLine = true, modifier = Modifier.focusOnOpen(initialFocus))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -690,7 +690,7 @@ private fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
         close()
     }
     AlertDialog(onDismissRequest = close, title = { LText("Create goal") }, text = { Column(Modifier.formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        OutlinedTextField(title, { title = it }, label = { LText("Title") }, singleLine = true, modifier = Modifier.focusRequester(initialFocus))
+        OutlinedTextField(title, { title = it }, label = { LText("Title") }, singleLine = true, modifier = Modifier.focusOnOpen(initialFocus))
         OutlinedTextField(target, { target = it }, label = { LText("Target amount") }, singleLine = true)
         OutlinedTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true)
         LedgerDateField(

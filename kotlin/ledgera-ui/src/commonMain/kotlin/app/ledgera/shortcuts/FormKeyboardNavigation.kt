@@ -8,11 +8,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.Key
@@ -26,6 +30,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun Modifier.formKeyboardNavigation(
@@ -135,26 +140,45 @@ fun Modifier.confirmationKeyboardNavigation(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ): Modifier {
-    val focusRequester = rememberInitialFocusRequester()
-    return focusRequester(focusRequester)
+    val initialFocus = rememberInitialFocusRequester()
+    return focusOnOpen(initialFocus)
         .focusable()
         .formKeyboardNavigation(onCancel, onConfirm)
 }
 
+/**
+ * The field a dialog or form focuses when it opens. Attach it with [focusOnOpen]; the request
+ * waits until that field is placed.
+ */
+@Stable
+class InitialFocusRequester internal constructor() {
+    val requester = FocusRequester()
+    internal var placed by mutableStateOf(false)
+}
+
+/** Marks the field that [rememberInitialFocusRequester] focuses once it is on screen. */
+fun Modifier.focusOnOpen(target: InitialFocusRequester): Modifier =
+    focusRequester(target.requester).onPlaced { target.placed = true }
+
 @Composable
-fun rememberInitialFocusRequester(): FocusRequester {
-    val requester = remember { FocusRequester() }
-    LaunchedEffect(requester) {
+fun rememberInitialFocusRequester(): InitialFocusRequester {
+    val target = remember { InitialFocusRequester() }
+    LaunchedEffect(target) {
+        // Since Compose 1.8, requestFocus() on a requester that no Modifier.focusRequester has
+        // attached yet no longer throws: it prints "FocusRequester is not initialized" to stdout.
+        // A dialog composes its content in its own window a frame or more after the caller, so
+        // wait until the target is placed instead of polling it.
+        snapshotFlow { target.placed }.first { it }
         repeat(40) { attempt ->
-            androidx.compose.runtime.withFrameNanos { }
-            val focused = runCatching { requester.requestFocus() }.getOrDefault(false)
+            withFrameNanos { }
+            val focused = runCatching { target.requester.requestFocus() }.getOrDefault(false)
             if (focused) {
-                androidx.compose.runtime.withFrameNanos { }
-                runCatching { requester.requestFocus() }
+                withFrameNanos { }
+                runCatching { target.requester.requestFocus() }
                 return@LaunchedEffect
             }
             if (attempt >= 5) delay(50)
         }
     }
-    return requester
+    return target
 }

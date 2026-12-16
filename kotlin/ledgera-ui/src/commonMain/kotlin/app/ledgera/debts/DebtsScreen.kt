@@ -62,7 +62,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.ledgera.shortcuts.LocalShortcutController
@@ -75,6 +74,7 @@ import app.ledgera.model.WalletOption
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
+import app.ledgera.shortcuts.focusOnOpen
 
 @Composable
 fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
@@ -407,7 +407,7 @@ private fun CreateDebtDialog(
                     onValueChange = { onDraftChange(draft.copy(contactName = it.lineSafe())) },
                     label = { LText("Contact") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusRequester(initialFocus),
+                    modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                 )
                 LedgerDateField(
                     value = draft.createdAt,
@@ -527,7 +527,7 @@ private fun DebtActionDialog(
                     label = { LText(if (draft.action == "close") "Remaining amount" else "Amount") },
                     singleLine = true,
                     readOnly = draft.action == "close",
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                 )
                 if (draft.action != "write_off") {
                     OutlinedTextField(
