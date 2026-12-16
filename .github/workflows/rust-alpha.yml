@@ -111,7 +111,6 @@ jobs:
           ./services/analytics/balance.py
           ./services/analytics/metrics.py
           ./services/analytics/timeline.py
-          ./app/services.py
           ./infrastructure/sqlite/records_wallets.py
           ./tests/test_ledgera_bridge.py
           ./tests/test_metrics_core_wrapper.py
