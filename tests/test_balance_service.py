@@ -48,7 +48,7 @@ def build_test_db(
                 """
                 INSERT INTO transfers (
                     id, from_wallet_id, to_wallet_id, date, amount_original, currency,
-                    rate_at_operation, amount_base, description
+                    rate_at_operation, amount_base, note
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -69,7 +69,7 @@ def build_test_db(
                 """
                 INSERT INTO records (
                     id, type, date, wallet_id, transfer_id, amount_original, currency,
-                    rate_at_operation, amount_base, category, description, period
+                    rate_at_operation, amount_base, category, note, period
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
