@@ -25,6 +25,7 @@ import app.ledgera.engine.RecordFilterDto
 import app.ledgera.engine.ReportFiltersDto as NativeReportFiltersDto
 import app.ledgera.engine.AnalyticsFiltersDto as NativeAnalyticsFiltersDto
 import app.ledgera.engine.ReportExportResultDto
+import app.ledgera.engine.ReportPdfThemeDto
 import app.ledgera.engine.RegisterDebtPaymentRequest as NativeRegisterDebtPaymentRequest
 import app.ledgera.engine.UpdateMandatoryTemplateRequest as NativeUpdateMandatoryTemplateRequest
 import app.ledgera.engine.UpdateRecordRequest as NativeUpdateRecordRequest
@@ -103,6 +104,7 @@ import app.ledgera.model.ReportMonthlyRow
 import app.ledgera.model.ReportOperationRow
 import app.ledgera.model.ReportResult
 import app.ledgera.model.ReportExportResult
+import app.ledgera.model.ReportPdfPalette
 import app.ledgera.model.ReportSummary
 import app.ledgera.model.ReportTagRow
 import app.ledgera.model.ReportTransferRow
@@ -380,8 +382,8 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         withContext(Dispatchers.IO) { engine.exportReportCsv(filters.toNative(), path).toModel() }
     override suspend fun exportReportXlsx(filters: ReportFilters, path: String): ReportExportResult =
         withContext(Dispatchers.IO) { engine.exportReportXlsx(filters.toNative(), path).toModel() }
-    override suspend fun exportReportPdf(filters: ReportFilters, path: String): ReportExportResult =
-        withContext(Dispatchers.IO) { engine.exportReportPdf(filters.toNative(), path).toModel() }
+    override suspend fun exportReportPdf(filters: ReportFilters, path: String, palette: ReportPdfPalette?): ReportExportResult =
+        withContext(Dispatchers.IO) { engine.exportReportPdf(filters.toNative(), path, palette?.toNative()).toModel() }
 
     override suspend fun baseCurrency(): String = withContext(Dispatchers.IO) {
         engine.baseCurrency()
@@ -1414,6 +1416,21 @@ private fun ReportFilters.toNative() = NativeReportFiltersDto(
 )
 
 private fun ReportExportResultDto.toModel() = ReportExportResult(exportedRows, path)
+
+private fun ReportPdfPalette.toNative() = ReportPdfThemeDto(
+    primary = primary,
+    onPrimary = onPrimary,
+    primaryContainer = primaryContainer,
+    onPrimaryContainer = onPrimaryContainer,
+    surface = surface,
+    surfaceVariant = surfaceVariant,
+    onSurface = onSurface,
+    onSurfaceVariant = onSurfaceVariant,
+    outline = outline,
+    outlineVariant = outlineVariant,
+    income = income,
+    expense = expense,
+)
 
 private fun SyncStatusDto.toModel() = SyncStatus(
     running = running,

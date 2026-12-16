@@ -8,7 +8,9 @@ use typst_layout::PagedDocument;
 
 use std::collections::HashMap;
 
-use super::{ReportResult, StorageResult, build_pdf_presentation_data, load_report_font};
+use super::{
+    ReportPdfTheme, ReportResult, StorageResult, build_pdf_presentation_data, load_report_font,
+};
 
 const TEMPLATE: &str = include_str!("typst_statement.typ");
 
@@ -16,8 +18,10 @@ pub(super) fn render(
     report: &ReportResult,
     use_current: bool,
     tag_colors: &HashMap<String, String>,
+    theme: &ReportPdfTheme,
 ) -> StorageResult<Vec<u8>> {
-    let presentation = build_pdf_presentation_data(report, use_current, tag_colors);
+    let mut presentation = build_pdf_presentation_data(report, use_current, tag_colors);
+    presentation.theme = theme.sanitized();
     let data = serde_json::to_string(&presentation)
         .map_err(|error| format!("failed to serialize Typst report data: {error}"))?;
     let font_data = load_report_font()?;
@@ -45,7 +49,7 @@ pub(super) fn render(
         .output
         .map_err(|errors| format!("Typst compilation failed: {errors:?}"))?;
     typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
-        .map_err(|errors| format!("Typst PDF export failed: {errors:?}").into())
+        .map_err(|errors| format!("Typst PDF export failed: {errors:?}"))
 }
 
 fn virtual_file(path: &str) -> StorageResult<FileId> {

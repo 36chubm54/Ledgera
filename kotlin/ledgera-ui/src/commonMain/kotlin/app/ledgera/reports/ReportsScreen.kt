@@ -4,6 +4,7 @@ import app.ledgera.localization.regionNumber
 
 import app.ledgera.localization.regionAmount
 import app.ledgera.model.Money
+import app.ledgera.model.ReportPdfPalette
 
 import app.ledgera.localization.LText
 import app.ledgera.localization.systemDisplayName
@@ -62,6 +63,7 @@ fun ReportsScreen(
     viewModel: ReportsViewModel,
     scrollState: ScrollState,
     fileActions: ReportsFileActions = NoReportsFileActions,
+    pdfPalette: ReportPdfPalette? = null,
 ) {
     val state by viewModel.state.collectAsState()
     val reportLanguage = LocalAppLocalization.current.language.code
@@ -70,7 +72,7 @@ fun ReportsScreen(
         Button(onClick = viewModel::generate, enabled = !state.loading) { LText("Generate") }
         OutlinedButton(onClick = { viewModel.export("csv", fileActions, reportLanguage, reportRegion) }, enabled = state.result != null && !state.loading) { LText("CSV") }
         OutlinedButton(onClick = { viewModel.export("xlsx", fileActions, reportLanguage, reportRegion) }, enabled = state.result != null && !state.loading) { LText("XLSX") }
-        OutlinedButton(onClick = { viewModel.export("pdf", fileActions, reportLanguage, reportRegion) }, enabled = state.result != null && !state.loading) { LText("PDF") }
+        OutlinedButton(onClick = { viewModel.export("pdf", fileActions, reportLanguage, reportRegion, pdfPalette) }, enabled = state.result != null && !state.loading) { LText("PDF") }
     }) {
         SectionCard(null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
