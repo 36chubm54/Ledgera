@@ -419,7 +419,12 @@ def test_planning_parity_exports_smoke():
                 is_write_off INTEGER NOT NULL,
                 payment_date TEXT NOT NULL
             );
-            CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+            CREATE TABLE tags (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                usage_count INTEGER NOT NULL DEFAULT 0,
+                last_used_at TEXT NOT NULL DEFAULT ''
+            );
             CREATE TABLE record_tags (record_id INTEGER NOT NULL, tag_id INTEGER NOT NULL);
             """
         )
