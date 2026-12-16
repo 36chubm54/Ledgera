@@ -242,12 +242,24 @@ fun ReportsScreen(
     }
 }
 
+private val STATEMENT_TITLE = Regex("""^Transaction statement \((\d{4}-\d{2}-\d{2}) - (\d{4}-\d{2}-\d{2})\)$""")
+
+/**
+ * The engine's statement title with the period in the region's date format, as in the CSV/XLSX
+ * exports. The `Transaction statement ({period})` catalog template still translates it.
+ */
+internal fun reportTitleForDisplay(title: String): String {
+    val match = STATEMENT_TITLE.matchEntire(title) ?: return title
+    val (start, end) = match.destructured
+    return "Transaction statement (${DateValidation.formatForDisplay(start)} - ${DateValidation.formatForDisplay(end)})"
+}
+
 @Composable
 private fun ReportSummaryCard(result: app.ledgera.model.ReportResult) {
     val currentMode = result.filters.totalsMode.equals("current", ignoreCase = true)
     val operationsTotal = if (currentMode) result.summary.recordsTotalCurrent else result.summary.recordsTotalFixed
     val finalBalance = if (currentMode) result.summary.finalBalanceCurrent else result.summary.finalBalanceFixed
-    SectionCard(result.title, contentSpacing = LedgeraSpacing.xs) {
+    SectionCard(reportTitleForDisplay(result.title), contentSpacing = LedgeraSpacing.xs) {
             LText("Initial: ${result.summary.initialBalance.regionAmount()} ${result.displayCurrency}")
             LText("Operations: ${operationsTotal.regionAmount()} ${result.baseCurrency}")
             LText("Final: ${finalBalance.regionAmount()} ${result.baseCurrency}")
