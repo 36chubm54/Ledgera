@@ -29,6 +29,8 @@ pub struct SyncStatusDto {
     pub discovery_active: bool,
     pub last_error: Option<String>,
     pub changes_received: i64,
+    /// Short TLS fingerprint of this device (`7F3A-91C2`), to compare by eye.
+    pub fingerprint: String,
 }
 
 #[derive(uniffi::Record)]
@@ -36,6 +38,8 @@ pub struct SyncPairingDto {
     pub code: String,
     pub expires_in_s: i64,
     pub group_key: String,
+    /// Short TLS fingerprint of this device (`7F3A-91C2`), shown next to the code.
+    pub fingerprint: String,
 }
 
 #[derive(uniffi::Record)]
@@ -44,6 +48,8 @@ pub struct SyncJoinResultDto {
     pub peer_device_id: String,
     pub peer_name: String,
     pub received: i64,
+    /// Short TLS fingerprint of the peer; must match the one it showed. Empty for an older build.
+    pub peer_fingerprint: String,
 }
 
 #[derive(uniffi::Record)]
@@ -97,6 +103,7 @@ fn status_dto(status: p2p::P2pStatus) -> SyncStatusDto {
         discovery_active: status.discovery_active,
         last_error: status.last_error,
         changes_received: count(status.changes_received),
+        fingerprint: p2p::tls::short_fingerprint(&status.cert_fingerprint),
     }
 }
 
@@ -140,6 +147,7 @@ impl LedgeraEngine {
                 code: pairing.code,
                 expires_in_s: count(pairing.expires_in_s),
                 group_key: pairing.group_key,
+                fingerprint: pairing.fingerprint,
             })
             .map_err(sync_error)
     }
@@ -163,6 +171,7 @@ impl LedgeraEngine {
                 peer_device_id: result.peer_device_id,
                 peer_name: result.peer_name,
                 received: count(result.received),
+                peer_fingerprint: result.peer_fingerprint,
             })
             .map_err(sync_error)
     }

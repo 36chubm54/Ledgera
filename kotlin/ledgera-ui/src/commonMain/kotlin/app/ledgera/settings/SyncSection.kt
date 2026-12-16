@@ -79,6 +79,9 @@ fun SyncSection(viewModel: SyncViewModel) {
             val status = state.status
             if (state.enabled && status != null) {
                 LText("This device: ${status.deviceName}", style = MaterialTheme.typography.bodySmall)
+                if (status.fingerprint.isNotBlank()) {
+                    LText("Certificate fingerprint: ${status.fingerprint}", style = MaterialTheme.typography.bodySmall)
+                }
                 LText(
                     when {
                         state.peers.isNotEmpty() -> "Paired devices: ${state.peers.size}"
@@ -111,6 +114,12 @@ fun SyncSection(viewModel: SyncViewModel) {
                         "On the other device choose Join a group and enter this code. Expires in ${state.pairingSecondsLeft} s",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    if (pairing.fingerprint.isNotBlank()) {
+                        LText(
+                            "Fingerprint of this device: ${pairing.fingerprint}. The other device shows the same one after joining.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     TextButton(onClick = viewModel::closePairing) { LText("Cancel") }
                 }
             } else if (state.enabled) {
@@ -124,6 +133,13 @@ fun SyncSection(viewModel: SyncViewModel) {
                 )
             }
             state.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
+            state.joinedFingerprint?.let { (name, fingerprint) ->
+                LText(
+                    "Fingerprint of $name: $fingerprint. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(onClick = viewModel::dismissJoinedFingerprint) { LText("Fingerprints match") }
+            }
             (state.error ?: status?.lastError?.let(::friendlySyncError))?.let {
                 LErrorText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }

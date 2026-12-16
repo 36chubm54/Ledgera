@@ -23,7 +23,10 @@ class RustSyncAdapterTest {
             val pairing = adapter.openSyncPairing()
             assertEquals(10, pairing.code.length)
             assertTrue(pairing.groupKey.isNotBlank())
+            // The short TLS fingerprint shown next to the code is this device's own.
+            assertEquals(9, pairing.fingerprint.length)
             val status = adapter.syncStatus()!!
+            assertEquals(pairing.fingerprint, status.fingerprint)
             // Showing a code is not pairing: no device has joined yet.
             assertFalse(status.paired)
             assertTrue(status.pairingOpen)

@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS sync_peers (
     name TEXT NOT NULL DEFAULT '',
     cursor INTEGER NOT NULL DEFAULT 0,
     address TEXT NOT NULL DEFAULT '',
-    last_sync_at TEXT DEFAULT NULL
+    last_sync_at TEXT DEFAULT NULL,
+    cert TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS sync_pending (
@@ -118,6 +119,8 @@ pub struct PeerRow {
     pub cursor: i64,
     pub address: String,
     pub last_sync_at: Option<String>,
+    /// Pinned TLS fingerprint, empty while unknown.
+    pub cert: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +195,14 @@ impl SyncEngine {
             ensure_sync_metadata(&mut conn)?;
         }
         conn.execute_batch(ENGINE_DDL).map_err(sql_err)?;
+        // `cert` (pinned TLS fingerprint) came after the first beta.1 builds.
+        if !column_names(&conn, "sync_peers")?
+            .iter()
+            .any(|column| column == "cert")
+        {
+            conn.execute_batch("ALTER TABLE sync_peers ADD COLUMN cert TEXT NOT NULL DEFAULT ''")
+                .map_err(sql_err)?;
+        }
         let device_id = hlc::device_id(&conn)?;
         let mut columns = HashMap::new();
         let mut child_columns = HashMap::new();
@@ -1583,6 +1594,39 @@ impl SyncEngine {
         Ok(())
     }
 
+    /// The TLS fingerprint pinned for a peer, `None` while it has spoken
+    /// only plain HTTP (an older build) or has never been reached.
+    pub fn peer_cert(&self, device_id: &str) -> P2pResult<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT cert FROM sync_peers WHERE device_id = ?1",
+                [device_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(sql_err)?
+            .filter(|cert| !cert.is_empty()))
+    }
+
+    /// Pin a peer's TLS fingerprint. From then on this device talks to it only
+    /// over TLS with this certificate, or one the group signature vouches for.
+    pub fn save_peer_cert(&self, device_id: &str, cert: &str) -> P2pResult<()> {
+        self.conn
+            .execute(
+                "INSERT OR IGNORE INTO sync_peers (device_id) VALUES (?1)",
+                [device_id],
+            )
+            .map_err(sql_err)?;
+        self.conn
+            .execute(
+                "UPDATE sync_peers SET cert = ?1 WHERE device_id = ?2",
+                (cert, device_id),
+            )
+            .map(|_| ())
+            .map_err(sql_err)
+    }
+
     pub fn forget_peer(&self, device_id: &str) -> P2pResult<()> {
         self.conn
             .execute("DELETE FROM sync_peers WHERE device_id = ?1", [device_id])
@@ -1594,7 +1638,8 @@ impl SyncEngine {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT device_id, name, cursor, address, last_sync_at FROM sync_peers ORDER BY name",
+                "SELECT device_id, name, cursor, address, last_sync_at, cert
+                 FROM sync_peers ORDER BY name",
             )
             .map_err(sql_err)?;
         stmt.query_map([], |row| {
@@ -1604,6 +1649,7 @@ impl SyncEngine {
                 cursor: row.get(2)?,
                 address: row.get(3)?,
                 last_sync_at: row.get(4)?,
+                cert: row.get(5)?,
             })
         })
         .map_err(sql_err)?

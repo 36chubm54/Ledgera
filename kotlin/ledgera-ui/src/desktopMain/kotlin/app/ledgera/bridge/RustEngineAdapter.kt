@@ -349,11 +349,11 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     override suspend fun stopSync() = withContext(Dispatchers.IO) { engine.syncStop() }
     override suspend fun syncStatus(): SyncStatus? = withContext(Dispatchers.IO) { engine.syncStatus()?.toModel() }
     override suspend fun openSyncPairing(): SyncPairing = withContext(Dispatchers.IO) {
-        engine.syncOpenPairing().let { SyncPairing(it.code, it.expiresInS, it.groupKey) }
+        engine.syncOpenPairing().let { SyncPairing(it.code, it.expiresInS, it.groupKey, it.fingerprint) }
     }
     override suspend fun closeSyncPairing() = withContext(Dispatchers.IO) { engine.syncClosePairing() }
     override suspend fun joinSyncGroup(address: String, code: String): SyncJoinResult = withContext(Dispatchers.IO) {
-        engine.syncJoin(address, code).let { SyncJoinResult(it.groupKey, it.peerDeviceId, it.peerName, it.received) }
+        engine.syncJoin(address, code).let { SyncJoinResult(it.groupKey, it.peerDeviceId, it.peerName, it.received, it.peerFingerprint) }
     }
     override suspend fun syncNow(): List<SyncPeerResult> = withContext(Dispatchers.IO) {
         engine.syncNow().map { SyncPeerResult(it.deviceId, it.name, it.received, it.error) }
@@ -1426,4 +1426,5 @@ private fun SyncStatusDto.toModel() = SyncStatus(
     discoveryActive = discoveryActive,
     lastError = lastError,
     changesReceived = changesReceived,
+    fingerprint = fingerprint,
 )

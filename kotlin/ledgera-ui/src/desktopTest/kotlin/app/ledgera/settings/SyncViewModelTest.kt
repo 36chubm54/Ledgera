@@ -78,6 +78,10 @@ class SyncViewModelTest {
         assertEquals("192.168.1.20:53319", engine.joinedAddress)
         assertEquals("joined-key", store.loadGroupKey())
         assertEquals("Joined the group of Laptop", vm.state.value.notice)
+        // Pairing by code shows the other device's fingerprint to compare by eye.
+        assertEquals("Laptop" to "7F3A-91C2", vm.state.value.joinedFingerprint)
+        vm.dismissJoinedFingerprint()
+        assertEquals(null, vm.state.value.joinedFingerprint)
     }
 
     @Test
@@ -89,6 +93,8 @@ class SyncViewModelTest {
         assertEquals("127.0.0.1:53320", engine.joinedAddress)
         assertEquals("", engine.joinedCode)
         assertEquals("Connected to Laptop", vm.state.value.notice)
+        // Already paired: nothing to compare.
+        assertEquals(null, vm.state.value.joinedFingerprint)
     }
 
     @Test
@@ -149,6 +155,14 @@ class SyncViewModelTest {
         assertEquals("The device is not reachable", friendlySyncError("cannot resolve 10.0.0.9:53319: timed out"))
         assertEquals("Sync failed", friendlySyncError("SqliteError: disk I/O error"))
         assertEquals(
+            "The device's certificate is not confirmed by your sync group: it may not be your device",
+            friendlySyncError("127.0.0.1:53319: the device's certificate is not confirmed by this sync group"),
+        )
+        assertEquals(
+            "No secure connection to the device: update Ledgera on both devices",
+            friendlySyncError("10.0.0.2:53319: no secure connection: received corrupt message"),
+        )
+        assertEquals(
             "That device is not paired yet: enter its pairing code",
             friendlySyncError("the device at this address is not paired yet: enter the pairing code"),
         )
@@ -194,7 +208,7 @@ private class FakeSyncEngine(
         joinError?.let { throw it }
         joinedAddress = address
         joinedCode = code
-        return SyncJoinResult("joined-key", "p1", "Laptop", 0)
+        return SyncJoinResult("joined-key", "p1", "Laptop", 0, peerFingerprint = "7F3A-91C2")
     }
     override suspend fun syncNow(): List<SyncPeerResult> = results
     override suspend fun syncPeers(): List<SyncPeer> = peers.toList()

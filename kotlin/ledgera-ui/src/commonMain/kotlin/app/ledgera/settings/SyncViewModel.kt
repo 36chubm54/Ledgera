@@ -64,6 +64,8 @@ data class SyncUiState(
     val keyNotStored: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
+    /** After joining by code: the other device's name and short TLS fingerprint, to compare by eye. */
+    val joinedFingerprint: Pair<String, String>? = null,
 )
 
 /**
@@ -136,7 +138,8 @@ class SyncViewModel(
         val result = engine.joinSyncGroup(target, if (paired) "" else code)
         rememberKey(result.groupKey)
         val notice = if (paired) "Connected to ${result.peerName}" else "Joined the group of ${result.peerName}"
-        mutableState.update { it.copy(notice = notice) }
+        val fingerprint = result.peerFingerprint.takeIf { !paired && it.isNotBlank() }
+        mutableState.update { it.copy(notice = notice, joinedFingerprint = fingerprint?.let { result.peerName to it }) }
         refreshNow()
     }
 
@@ -182,6 +185,10 @@ class SyncViewModel(
 
     fun clearFeedback() {
         mutableState.update { it.copy(error = null, notice = null) }
+    }
+
+    fun dismissJoinedFingerprint() {
+        mutableState.update { it.copy(joinedFingerprint = null) }
     }
 
     /** Polls status, nearby devices, peers and conflicts once. */
@@ -305,6 +312,8 @@ internal fun friendlySyncError(message: String): String {
         "enter the pairing code" in text -> "That device is not paired yet: enter its pairing code"
         "pairing is not open" in text || "not open" in text -> "The other device is not showing a pairing code"
         "clocks differ" in text -> "Device clocks differ: check the date and time on both devices"
+        "certificate" in text -> "The device's certificate is not confirmed by your sync group: it may not be your device"
+        "no secure connection" in text || "over tls" in text -> "No secure connection to the device: update Ledgera on both devices"
         "not paired" in text -> "This device is not paired yet"
         "secure storage" in text || "keychain" in text || "credential" in text -> "The sync key could not be saved to secure storage"
         "cannot resolve" in text || "connect" in text || "timed out" in text || "refused" in text ||

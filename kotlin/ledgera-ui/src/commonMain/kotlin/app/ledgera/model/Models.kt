@@ -947,9 +947,20 @@ data class SyncStatus(
     val lastError: String?,
     /** Changes received from peers since the service started, background pulls included. */
     val changesReceived: Long = 0,
+    /** Short TLS fingerprint of this device (`7F3A-91C2`), to compare by eye when pairing. */
+    val fingerprint: String = "",
 )
-data class SyncPairing(val code: String, val expiresInSeconds: Long, val groupKey: String)
-data class SyncJoinResult(val groupKey: String, val peerDeviceId: String, val peerName: String, val received: Long)
+/** [fingerprint] is this device's short TLS fingerprint (`7F3A-91C2`), shown next to the code. */
+data class SyncPairing(val code: String, val expiresInSeconds: Long, val groupKey: String, val fingerprint: String = "")
+
+/** [peerFingerprint] must match the one the other device shows; empty for a build before TLS. */
+data class SyncJoinResult(
+    val groupKey: String,
+    val peerDeviceId: String,
+    val peerName: String,
+    val received: Long,
+    val peerFingerprint: String = "",
+)
 data class SyncNearbyDevice(val deviceId: String, val name: String, val address: String, val sameGroup: Boolean, val pairingOpen: Boolean)
 data class SyncPeer(val deviceId: String, val name: String, val address: String, val lastSyncAt: String?, val online: Boolean)
 data class SyncPeerResult(val deviceId: String, val name: String, val received: Long, val error: String?)

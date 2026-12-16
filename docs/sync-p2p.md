@@ -3,7 +3,8 @@
 Ledgera syncs the ledger between one person's devices directly over the local
 network, without a cloud, the way LocalSend moves files: devices find each
 other with multicast announcements, pair once with a short code and exchange
-end-to-end encrypted changes over HTTP. A relay server may come later; the
+end-to-end encrypted changes over HTTPS with pinned self-signed certificates.
+A relay server may come later; the
 change format already suits it (the server would store only encrypted rows).
 
 Status: beta.1. Rust engine, network layer, the UniFFI / Kotlin adapter
@@ -24,7 +25,8 @@ ones included) tells it when to reload the other screens.
 | Tables | `sync/src/p2p/schema.rs` | what syncs, foreign keys, natural keys |
 | Engine | `sync/src/p2p/engine.rs` | `sync_entities` journal, serving and applying changes (LWW) |
 | Crypto | `sync/src/p2p/crypto.rs` | group key, XChaCha20-Poly1305, request signing, pairing |
-| Transport | `sync/src/p2p/http.rs`, `transport.rs` | minimal HTTP/1.1, wire format, client |
+| Transport | `sync/src/p2p/http.rs`, `transport.rs` | minimal HTTP/1.1 over TCP or TLS, wire format, client |
+| TLS | `sync/src/p2p/tls.rs` | self-signed certificate, fingerprint pinning (rustls, TLS 1.3) |
 | Discovery | `sync/src/p2p/discovery.rs` | UDP multicast `239.255.76.67:53318` |
 | Service | `sync/src/p2p/service.rs`, `mod.rs` | server, pairing, background sync, process-wide service |
 | FFI | `kotlin_ffi/src/sync_ffi.rs` | `LedgeraEngine.sync_*` for Kotlin |
@@ -116,11 +118,47 @@ entered as `127.0.0.1:53320`.
   Announcements say when a device accepts pairing, so the new device can
   list it.
 
+## TLS (like LocalSend)
+
+Payloads were already end-to-end encrypted; TLS hides the metadata (device
+ids, entity ids, stamps, the pairing exchange) from the rest of the LAN.
+
+- **Certificate.** Each device makes a self-signed ECDSA P-256 certificate
+  the first time sync starts and keeps it in the ledger's `sync_state`
+  (`tls_cert`, `tls_key`), next to the device id: the same on every
+  platform, and the key protects only metadata. TLS 1.3 only, rustls with
+  the `ring` provider (no cmake/NASM on Windows).
+- **Pins.** `sync_peers.cert` holds each peer's SHA-256 fingerprint. A pinned
+  peer is reached only over TLS with that certificate; a signed request in
+  plain HTTP from a pinned peer is refused (`403`).
+- **Pairing.** The guest binds the fingerprint it saw into its proof of the
+  code (`pairing_proof_tls`: device id, host fingerprint, guest
+  fingerprint) and sends its own fingerprint; the host checks the proof
+  against its real certificate, so a machine in the middle fails it and
+  spends one of the 5 attempts. Both sides pin each other. As an extra
+  check the user compares a short fingerprint (`7F3A-91C2`, its first 32
+  bits) shown next to the code on the host with the one the guest shows
+  after joining; the host's is also always shown on the sync card.
+- **Changed certificate** (reinstall, restored ledger, damaged key) or a peer
+  with no pin yet (paired before TLS): before anything else the client asks
+  signed `GET /v1/cert`; the answer, signed with the group key, must name
+  the fingerprint this connection saw. Then it is pinned without asking the
+  user. A stranger cannot sign it and is refused; the old pin stays.
+- **One port.** The server peeks at the first byte of each connection:
+  `0x16` (TLS handshake) goes to rustls, anything else is the plain HTTP of
+  builds before TLS. The VM port forward (`127.0.0.1:53320`) keeps working.
+- **Older builds.** A client that has no pin for a peer first asks the
+  public `GET /v1/info` in plain HTTP; a new build answers `"tls": true`.
+  Without it the peer is an older build and is talked to in plain HTTP,
+  as before; pairing with it uses the original proof. Once a peer has been
+  pinned there is no fallback.
+
 ## Limits
 
-- Transport is plain HTTP with encrypted payloads; metadata (entity ids,
-  stamps) is visible on the LAN. Next: TLS with the certificate fingerprint
-  pinned at pairing.
+- Until a peer has been reached over TLS once, someone on the LAN could hide
+  its `"tls": true` and keep the exchange in plain HTTP (payloads stay
+  encrypted and signed). Planned for beta.2: refuse plain HTTP entirely once
+  every device has updated.
 - One sync service per process (one open ledger).
 - Forgetting a peer or leaving the group does not rotate the group key, so
   a removed device that kept the key could still read new changes. Planned
@@ -138,6 +176,6 @@ entered as `127.0.0.1:53320`.
 ```
 cd rust/ledgera_engine
 cargo test -p ledgera_engine_storage sync_metadata
-cargo test -p ledgera_engine_sync --test p2p_engine --test p2p_network
+cargo test -p ledgera_engine_sync --lib --test p2p_engine --test p2p_network
 ./gradlew :ledgera-ui:desktopTest --tests 'app.ledgera.bridge.RustSyncAdapterTest'
 ```

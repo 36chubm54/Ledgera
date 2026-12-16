@@ -1,7 +1,8 @@
 //! Peer-to-peer sync over the local network (protocol v1, beta).
 //!
 //! Devices of one person find each other with UDP multicast, pair once with a
-//! one-time code, and exchange end-to-end encrypted changes over HTTP, the
+//! one-time code, and exchange end-to-end encrypted changes over HTTPS with
+//! pinned self-signed certificates (plain HTTP for older builds), the
 //! way LocalSend moves files, but for ledger rows: every row has a UUID and a
 //! hybrid-logical-clock stamp (`ledgera_engine_storage::sync_metadata`), the
 //! newest stamp wins per row, and deletions travel as tombstones from the
@@ -17,6 +18,7 @@ pub mod hlc;
 pub mod http;
 pub mod schema;
 pub mod service;
+pub mod tls;
 pub mod transport;
 
 use std::sync::{Arc, Mutex, OnceLock};

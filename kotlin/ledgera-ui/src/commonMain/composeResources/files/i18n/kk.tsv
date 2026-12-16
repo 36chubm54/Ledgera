@@ -746,6 +746,10 @@ Pairing code is required	Жұптау кодын енгізіңіз
 Joined the group of {name}	{name} тобына қосылды
 Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.	Мысалы: 192.168.1.20 немесе 127.0.0.1:53320. Жұпталған құрылғы үшін кодты бос қалдырыңыз.
 Connected to {name}	{name} құрылғысына қосылды
+Certificate fingerprint: {fingerprint}	Сертификат таңбасы: {fingerprint}
+Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.	Осы құрылғының таңбасы: {fingerprint}. Қосылғаннан кейін басқа құрылғы дәл осындайды көрсетеді.
+Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.	{name} таңбасы: {fingerprint}. Ол сол құрылғыдағы код жанындағы таңбамен сәйкес келуі керек; әйтпесе құрылғыны ұмытып, қайта жұптаңыз.
+Fingerprints match	Таңбалар сәйкес
 This address leads to this device	Бұл мекенжай осы құрылғының өзіне апарады
 That device is not paired yet: enter its pairing code	Ол құрылғы әлі жұпталмаған: оның жұптау кодын енгізіңіз
 No paired devices are reachable	Байланысқан құрылғылардың ешқайсысы қолжетімсіз
@@ -756,6 +760,8 @@ Device paired	Құрылғы байланысты
 Wrong pairing code	Жұптау коды қате
 The other device is not showing a pairing code	Басқа құрылғы жұптау кодын көрсетпей тұр
 Device clocks differ: check the date and time on both devices	Құрылғылардың сағаты сәйкес емес: екеуінде де күн мен уақытты тексеріңіз
+The device's certificate is not confirmed by your sync group: it may not be your device	Құрылғы сертификатын синхрондау тобыңыз растамады: бұл сіздің құрылғыңыз болмауы мүмкін
+No secure connection to the device: update Ledgera on both devices	Құрылғымен қорғалған байланыс орнатылмады: Ledgera-ны екі құрылғыда да жаңартыңыз
 This device is not paired yet	Бұл құрылғы әлі байланыспаған
 The sync key could not be saved to secure storage	Синхрондау кілтін қорғалған қоймаға сақтау мүмкін болмады
 The device is not reachable	Құрылғы қолжетімсіз

@@ -746,6 +746,10 @@ Pairing code is required	Pairing code is required
 Joined the group of {name}	Joined the group of {name}
 Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.	Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.
 Connected to {name}	Connected to {name}
+Certificate fingerprint: {fingerprint}	Certificate fingerprint: {fingerprint}
+Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.	Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.
+Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.	Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.
+Fingerprints match	Fingerprints match
 This address leads to this device	This address leads to this device
 That device is not paired yet: enter its pairing code	That device is not paired yet: enter its pairing code
 No paired devices are reachable	No paired devices are reachable
@@ -756,6 +760,8 @@ Device paired	Device paired
 Wrong pairing code	Wrong pairing code
 The other device is not showing a pairing code	The other device is not showing a pairing code
 Device clocks differ: check the date and time on both devices	Device clocks differ: check the date and time on both devices
+The device's certificate is not confirmed by your sync group: it may not be your device	The device's certificate is not confirmed by your sync group: it may not be your device
+No secure connection to the device: update Ledgera on both devices	No secure connection to the device: update Ledgera on both devices
 This device is not paired yet	This device is not paired yet
 The sync key could not be saved to secure storage	The sync key could not be saved to secure storage
 The device is not reachable	The device is not reachable

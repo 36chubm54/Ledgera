@@ -253,6 +253,35 @@ pub fn pairing_proof(pair_key: &[u8], device_id: &str) -> String {
     ))
 }
 
+/// Proof of the pairing code that also binds both devices' TLS certificates:
+/// the host's as the guest saw it, and the guest's own. A machine in the
+/// middle presents its own certificate, so the host computes a different
+/// proof and refuses (spending one of the code's attempts).
+pub fn pairing_proof_tls(
+    pair_key: &[u8],
+    device_id: &str,
+    host_cert: &str,
+    guest_cert: &str,
+) -> String {
+    b64e(&hmac(
+        pair_key,
+        format!("pair-request-tls\0{device_id}\0{host_cert}\0{guest_cert}").as_bytes(),
+    ))
+}
+
+pub fn verify_pairing_proof_tls(
+    pair_key: &[u8],
+    device_id: &str,
+    host_cert: &str,
+    guest_cert: &str,
+    proof: &str,
+) -> bool {
+    constant_time_eq(
+        pairing_proof_tls(pair_key, device_id, host_cert, guest_cert).as_bytes(),
+        proof.as_bytes(),
+    )
+}
+
 pub fn verify_pairing_proof(pair_key: &[u8], device_id: &str, proof: &str) -> bool {
     constant_time_eq(
         pairing_proof(pair_key, device_id).as_bytes(),

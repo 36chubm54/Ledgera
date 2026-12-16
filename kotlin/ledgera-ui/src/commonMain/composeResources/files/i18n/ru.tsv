@@ -746,6 +746,10 @@ Pairing code is required	Введите код сопряжения
 Joined the group of {name}	Устройство присоединилось к группе {name}
 Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.	Например: 192.168.1.20 или 127.0.0.1:53320. Для уже связанного устройства оставьте код пустым.
 Connected to {name}	Подключено к {name}
+Certificate fingerprint: {fingerprint}	Отпечаток сертификата: {fingerprint}
+Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.	Отпечаток этого устройства: {fingerprint}. После присоединения другое устройство покажет такой же.
+Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.	Отпечаток устройства {name}: {fingerprint}. Он должен совпадать с отпечатком рядом с кодом на том устройстве; если нет, забудьте устройство и выполните сопряжение заново.
+Fingerprints match	Отпечатки совпадают
 This address leads to this device	Этот адрес ведёт на это же устройство
 That device is not paired yet: enter its pairing code	Это устройство ещё не связано: введите его код сопряжения
 No paired devices are reachable	Ни одно связанное устройство не доступно
@@ -756,6 +760,8 @@ Device paired	Устройство связано
 Wrong pairing code	Неверный код сопряжения
 The other device is not showing a pairing code	Другое устройство не показывает код сопряжения
 Device clocks differ: check the date and time on both devices	Часы устройств расходятся: проверьте дату и время на обоих
+The device's certificate is not confirmed by your sync group: it may not be your device	Сертификат устройства не подтверждён вашей группой синхронизации: возможно, это не ваше устройство
+No secure connection to the device: update Ledgera on both devices	Не удалось установить защищённое соединение: обновите Ledgera на обоих устройствах
 This device is not paired yet	Это устройство ещё не связано
 The sync key could not be saved to secure storage	Не удалось сохранить ключ синхронизации в защищённом хранилище
 The device is not reachable	Устройство недоступно

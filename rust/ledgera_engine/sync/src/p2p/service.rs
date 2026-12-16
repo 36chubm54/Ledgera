@@ -8,12 +8,18 @@
 //! the same group triggers the same exchange in the background, so devices
 //! on one Wi-Fi converge on their own.
 //!
+//! The server takes TLS and plain HTTP on one port (the first byte of a TLS
+//! handshake tells them apart), so builds before TLS and a single forwarded
+//! port of a virtual machine keep working. A peer with a pinned certificate
+//! must use TLS: its signed requests in plain HTTP are refused.
+//!
 //! The group key is not stored here: the caller keeps it in the platform's
 //! secure storage and passes it in on start; pairing returns the key to store.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -25,6 +31,7 @@ use super::crypto::{self, GroupKeys, KEY_BYTES};
 use super::discovery::{Announcement, Describe, Discovery, MULTICAST_PORT, OnPeer};
 use super::engine::SyncEngine;
 use super::http;
+use super::tls::{self, Identity};
 use super::transport::{
     self, DEFAULT_PORT, MAX_CLOCK_SKEW_S, PAGE_LIMIT, PROTOCOL_VERSION, PeerClient, PushPage,
     decrypt_change, encrypt_change,
@@ -79,6 +86,8 @@ pub struct P2pStatus {
     /// Changes received from peers since this service started, including
     /// background pulls. The UI reloads its screens when this grows.
     pub changes_received: u64,
+    /// SHA-256 of this device's TLS certificate (lower-case hex).
+    pub cert_fingerprint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +108,9 @@ pub struct PeerInfo {
     pub address: String,
     pub last_sync_at: Option<String>,
     pub online: bool,
+    /// Its TLS certificate is pinned: exchanges with it are encrypted in
+    /// transit as well. False for a peer of a build before TLS.
+    pub secure: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +119,9 @@ pub struct PairingInfo {
     pub expires_in_s: u64,
     /// The group key to keep in secure storage (new when this device was alone).
     pub group_key: String,
+    /// This device's short TLS fingerprint, shown next to the code: the
+    /// joining device shows the same one after pairing.
+    pub fingerprint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +130,9 @@ pub struct JoinResult {
     pub peer_device_id: String,
     pub peer_name: String,
     pub received: u64,
+    /// The peer's short TLS fingerprint as this device pinned it; empty for a
+    /// peer of a build before TLS.
+    pub peer_fingerprint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +179,10 @@ struct Shared {
     db_path: String,
     device_id: String,
     name: String,
+    identity: Identity,
+    tls: Arc<rustls::ServerConfig>,
+    /// Pinned TLS fingerprints by device id, mirrored from `sync_peers.cert`.
+    pins: Mutex<HashMap<String, String>>,
     port: AtomicU16,
     fast_kdf: bool,
     group_key: Mutex<Option<Vec<u8>>>,
@@ -217,6 +239,30 @@ impl Shared {
         *lock(&self.last_error) = error;
     }
 
+    fn pin(&self, device_id: &str) -> Option<String> {
+        lock(&self.pins).get(device_id).cloned()
+    }
+
+    /// Remember a peer's fingerprint, in memory and in the ledger.
+    fn save_pin(&self, engine: &SyncEngine, device_id: &str, cert: &str) -> P2pResult<()> {
+        if self.pin(device_id).as_deref() == Some(cert) {
+            return Ok(());
+        }
+        engine.save_peer_cert(device_id, cert)?;
+        lock(&self.pins).insert(device_id.to_owned(), cert.to_owned());
+        Ok(())
+    }
+
+    /// `authorized`, and a peer known to speak TLS must not come in plain
+    /// HTTP: that would be someone replaying or downgrading it.
+    fn signed(&self, request: &http::Request) -> Result<String, (u16, Value)> {
+        let peer = self.authorized(request)?;
+        if !request.tls && self.pin(&peer).is_some() {
+            return Err((403, json!({"error": "this device must connect over TLS"})));
+        }
+        Ok(peer)
+    }
+
     /// The signing device, if the request is signed with this group's key;
     /// otherwise the 401 answer. A correctly signed request from a device whose
     /// clock is off says so, because "unauthorized" alone gives no hint.
@@ -256,8 +302,19 @@ impl Shared {
         match (request.method.as_str(), request.path()) {
             ("GET", "/v1/info") => (
                 200,
-                json!({"protocol": PROTOCOL_VERSION, "device_id": self.device_id, "name": self.name}),
+                json!({
+                    "protocol": PROTOCOL_VERSION,
+                    "device_id": self.device_id,
+                    "name": self.name,
+                    "tls": true,
+                }),
             ),
+            // Signed, so a peer can tell its own connection's certificate is
+            // this device's and not an interceptor's (see `tls.rs`).
+            ("GET", "/v1/cert") => match self.signed(request) {
+                Ok(_) => (200, json!({"cert": self.identity.fingerprint()})),
+                Err(answer) => answer,
+            },
             ("GET", "/v1/pair") => match lock(&self.pairing)
                 .as_ref()
                 .filter(|window| window.is_open())
@@ -267,7 +324,7 @@ impl Shared {
             },
             ("POST", "/v1/pair") => self.pair(request),
             ("GET", "/v1/changes") => {
-                if let Err(answer) = self.authorized(request) {
+                if let Err(answer) = self.signed(request) {
                     return answer;
                 }
                 let since = request
@@ -285,7 +342,7 @@ impl Shared {
                 }
             }
             ("POST", "/v1/notify") => {
-                let peer = match self.authorized(request) {
+                let peer = match self.signed(request) {
                     Ok(peer) => peer,
                     Err(answer) => return answer,
                 };
@@ -307,7 +364,7 @@ impl Shared {
                 (200, json!({"ok": true}))
             }
             ("GET", "/v1/push") => {
-                let peer = match self.authorized(request) {
+                let peer = match self.signed(request) {
                     Ok(peer) => peer,
                     Err(answer) => return answer,
                 };
@@ -318,7 +375,7 @@ impl Shared {
                 }
             }
             ("POST", "/v1/push") => {
-                let peer = match self.authorized(request) {
+                let peer = match self.signed(request) {
                     Ok(peer) => peer,
                     Err(answer) => return answer,
                 };
@@ -416,11 +473,28 @@ impl Shared {
         if peer_id.is_empty() || proof.is_empty() {
             return (400, json!({"error": "device_id and proof are required"}));
         }
+        // Over TLS the proof must bind both certificates: this device's as the
+        // guest saw it, and the guest's own, which is pinned on success.
+        let guest_cert = body.get("cert").and_then(Value::as_str).unwrap_or("");
+        if request.tls && guest_cert.is_empty() {
+            return (400, json!({"error": "cert is required"}));
+        }
         window.attempts += 1;
         let Ok(key) = crypto::pairing_key(&window.code, &window.salt, self.fast_kdf) else {
             return (500, json!({"error": "pairing failed"}));
         };
-        if !crypto::verify_pairing_proof(&key, peer_id, proof) {
+        let valid = if request.tls {
+            crypto::verify_pairing_proof_tls(
+                &key,
+                peer_id,
+                self.identity.fingerprint(),
+                guest_cert,
+                proof,
+            )
+        } else {
+            crypto::verify_pairing_proof(&key, peer_id, proof)
+        };
+        if !valid {
             return (
                 403,
                 json!({"error": "wrong code", "attempts_left": PAIRING_MAX_ATTEMPTS.saturating_sub(window.attempts)}),
@@ -434,6 +508,9 @@ impl Shared {
         let name = body.get("name").and_then(Value::as_str).unwrap_or("");
         if let Ok(engine) = SyncEngine::attach(&self.db_path) {
             let _ = engine.save_peer(peer_id, Some(name), None, None);
+            if request.tls {
+                let _ = self.save_pin(&engine, peer_id, guest_cert);
+            }
         }
         (
             200,
@@ -516,7 +593,8 @@ impl Shared {
             return Err(SYNC_STOPPED.to_owned());
         }
         let keys = self.keys().ok_or("this device is not paired yet")?;
-        let client = PeerClient::new(address, &self.device_id, Some(keys.clone()));
+        let client = PeerClient::new(address, &self.device_id, Some(keys.clone()))
+            .with_cert(self.pin(device_id));
         let received = {
             let _guard = lock(&self.sync_lock);
             if self.stopping() {
@@ -529,8 +607,12 @@ impl Shared {
                 Ordering::SeqCst,
             );
             // Only an address that answered with this group's signature is
-            // remembered: a forged announcement cannot redirect a peer.
+            // remembered: a forged announcement cannot redirect a peer. The
+            // same goes for its certificate, vouched for by the group.
             engine.save_peer(device_id, name, None, Some(address))?;
+            if let Some(cert) = client.cert() {
+                self.save_pin(&engine, device_id, &cert)?;
+            }
             received
         };
         if exchange == Exchange::Pull || self.stopping() {
@@ -578,7 +660,17 @@ fn decode_group_key(value: Option<&str>) -> P2pResult<Option<Vec<u8>>> {
 impl P2pService {
     pub fn start(config: P2pConfig) -> P2pResult<Self> {
         let group_key = decode_group_key(config.group_key.as_deref())?;
-        let device_id = SyncEngine::open(&config.db_path)?.device_id().to_owned();
+        let engine = SyncEngine::open(&config.db_path)?;
+        let device_id = engine.device_id().to_owned();
+        let identity = Identity::load_or_create(engine.connection())?;
+        let tls = identity.server_config()?;
+        let pins: HashMap<String, String> = engine
+            .peers()?
+            .into_iter()
+            .filter(|peer| !peer.cert.is_empty())
+            .map(|peer| (peer.device_id, peer.cert))
+            .collect();
+        drop(engine);
         let listener = TcpListener::bind(("0.0.0.0", config.port))
             .or_else(|_| TcpListener::bind(("0.0.0.0", 0)))
             .map_err(|error| format!("cannot start the sync server: {error}"))?;
@@ -593,6 +685,9 @@ impl P2pService {
             db_path: config.db_path,
             device_id,
             name: config.device_name,
+            identity,
+            tls,
+            pins: Mutex::new(pins),
             port: AtomicU16::new(port),
             fast_kdf: config.fast_pairing_kdf,
             group_key: Mutex::new(group_key),
@@ -683,6 +778,7 @@ impl P2pService {
             discovery_active: lock(&self.discovery).is_some(),
             last_error: lock(&self.shared.last_error).clone(),
             changes_received: self.shared.changes_received.load(Ordering::SeqCst),
+            cert_fingerprint: self.shared.identity.fingerprint().to_owned(),
         }
     }
 
@@ -708,6 +804,7 @@ impl P2pService {
             code,
             expires_in_s: PAIRING_TTL.as_secs(),
             group_key: crypto::b64e(&group_key),
+            fingerprint: tls::short_fingerprint(self.shared.identity.fingerprint()),
         })
     }
 
@@ -726,13 +823,21 @@ impl P2pService {
             return self.connect_paired(address);
         }
         let client = PeerClient::new(address, &self.shared.device_id, None);
-        let answer = client.pair(code, &self.shared.name, self.shared.fast_kdf)?;
+        let answer = client.pair(
+            code,
+            &self.shared.name,
+            self.shared.identity.fingerprint(),
+            self.shared.fast_kdf,
+        )?;
         *lock(&self.shared.group_key) = Some(answer.group_key.clone());
         {
             let _guard = lock(&self.shared.sync_lock);
             let engine = SyncEngine::attach(&self.shared.db_path)?;
             engine.join_existing_group()?;
             engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
+            if let Some(cert) = &answer.cert {
+                self.shared.save_pin(&engine, &answer.device_id, cert)?;
+            }
         }
         if let Some(discovery) = lock(&self.discovery).as_ref() {
             discovery.announce();
@@ -755,6 +860,11 @@ impl P2pService {
         };
         Ok(JoinResult {
             group_key: crypto::b64e(&answer.group_key),
+            peer_fingerprint: answer
+                .cert
+                .as_deref()
+                .map(tls::short_fingerprint)
+                .unwrap_or_default(),
             peer_device_id: answer.device_id,
             peer_name: answer.name,
             received,
@@ -785,11 +895,18 @@ impl P2pService {
             .shared
             .sync_with(&device_id, address, None, Exchange::Manual);
         self.shared.set_error(result.as_ref().err().cloned());
+        let received = result?;
         Ok(JoinResult {
             group_key: crypto::b64e(&group_key),
+            peer_fingerprint: self
+                .shared
+                .pin(&device_id)
+                .as_deref()
+                .map(tls::short_fingerprint)
+                .unwrap_or_default(),
             peer_device_id: device_id,
             peer_name: peer.name,
-            received: result?,
+            received,
         })
     }
 
@@ -864,6 +981,7 @@ impl P2pService {
                     .get(&peer.device_id)
                     .filter(|seen| seen.at.elapsed() < NEARBY_TTL);
                 PeerInfo {
+                    secure: !peer.cert.is_empty(),
                     online: seen.is_some(),
                     address: seen.map_or(peer.address, |seen| seen.address.clone()),
                     device_id: peer.device_id,
@@ -875,7 +993,9 @@ impl P2pService {
     }
 
     pub fn forget_peer(&self, device_id: &str) -> P2pResult<()> {
-        SyncEngine::attach(&self.shared.db_path)?.forget_peer(device_id)
+        SyncEngine::attach(&self.shared.db_path)?.forget_peer(device_id)?;
+        lock(&self.shared.pins).remove(device_id);
+        Ok(())
     }
 }
 
@@ -892,7 +1012,7 @@ fn serve(listener: TcpListener, shared: Arc<Shared>) {
                 let shared = Arc::clone(&shared);
                 let _ = thread::Builder::new()
                     .name("ledgera-sync-conn".into())
-                    .spawn(move || handle_connection(&stream, &peer.ip().to_string(), &shared));
+                    .spawn(move || handle_connection(stream, &peer.ip().to_string(), &shared));
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(50));
@@ -902,7 +1022,7 @@ fn serve(listener: TcpListener, shared: Arc<Shared>) {
     }
 }
 
-fn handle_connection(stream: &TcpStream, peer_ip: &str, shared: &Arc<Shared>) {
+fn handle_connection(stream: TcpStream, peer_ip: &str, shared: &Arc<Shared>) {
     let timeout = Some(Duration::from_secs(15));
     if stream.set_nonblocking(false).is_err()
         || stream.set_read_timeout(timeout).is_err()
@@ -910,11 +1030,39 @@ fn handle_connection(stream: &TcpStream, peer_ip: &str, shared: &Arc<Shared>) {
     {
         return;
     }
+    // TLS and the plain HTTP of older builds share the port.
+    let mut first = [0_u8; 1];
+    if !matches!(stream.peek(&mut first), Ok(1)) {
+        return;
+    }
+    if first[0] == tls::TLS_HANDSHAKE_BYTE {
+        let Ok(connection) = rustls::ServerConnection::new(Arc::clone(&shared.tls)) else {
+            return;
+        };
+        let mut stream = rustls::StreamOwned::new(connection, stream);
+        respond(&mut stream, true, peer_ip, shared);
+        stream.conn.send_close_notify();
+        let _ = stream.flush();
+    } else {
+        let mut stream = stream;
+        respond(&mut stream, false, peer_ip, shared);
+    }
+}
+
+fn respond(
+    stream: &mut (impl std::io::Read + Write),
+    tls: bool,
+    peer_ip: &str,
+    shared: &Arc<Shared>,
+) {
     let (status, body, nonce) = match http::read_request(stream) {
-        Ok(request) => {
+        Ok(mut request) => {
+            request.tls = tls;
             let (status, body) = shared.handle(&request, peer_ip);
             (status, body, request.header("x-ledgera-nonce").to_owned())
         }
+        // A failed TLS handshake (wrong certificate on the other side) ends
+        // here too; there is nobody to answer.
         Err(error) => (400, json!({"error": error}), String::new()),
     };
     let body = body.to_string().into_bytes();

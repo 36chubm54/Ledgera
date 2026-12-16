@@ -275,8 +275,13 @@ fn forged_change_feed_is_refused() {
         }
     });
 
+    // A's certificate is pinned since pairing, so B does not even fall back
+    // to plain HTTP for the imitator.
     let error = b.sync_with(a.device_id(), &fake_address).unwrap_err();
-    assert!(error.contains("not signed"), "unexpected error: {error}");
+    assert!(
+        error.contains("no secure connection") || error.contains("not signed"),
+        "unexpected error: {error}"
+    );
     let peer = b
         .peers()
         .unwrap()
@@ -471,4 +476,186 @@ fn joining_a_paired_device_without_a_code_remembers_its_address() {
     assert!(error.contains("enter the pairing code"), "{error}");
     let error = host.join(&address(&host), "").unwrap_err();
     assert!(error.contains("this device itself"), "{error}");
+}
+
+fn pinned_cert(path: &str, device_id: &str) -> String {
+    Connection::open(path)
+        .unwrap()
+        .query_row(
+            "SELECT cert FROM sync_peers WHERE device_id = ?1",
+            [device_id],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Pairing pins each device's certificate on the other, bound into the proof
+/// of the code, and the exchange afterwards runs over TLS.
+#[test]
+fn pairing_pins_both_certificates() {
+    let (path_a, path_b) = (ledger("pin-a"), ledger("pin-b"));
+    add_record(&path_a, "Groceries");
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    let joined = b.join(&address(&a), &pairing.code).unwrap();
+    assert_eq!(
+        pinned_cert(&path_b, a.device_id()),
+        a.status().cert_fingerprint
+    );
+    assert_eq!(
+        pinned_cert(&path_a, b.device_id()),
+        b.status().cert_fingerprint
+    );
+    // The user compares these by eye: the code screen and the join result.
+    assert_eq!(joined.peer_fingerprint, pairing.fingerprint);
+    assert_eq!(pairing.fingerprint.len(), 9);
+    assert!(a.peers().unwrap().iter().all(|peer| peer.secure));
+    assert!(b.peers().unwrap().iter().all(|peer| peer.secure));
+    assert_eq!(categories(&path_b), vec!["Groceries"]);
+}
+
+/// Another device (not in the group) answers at a paired peer's address:
+/// its certificate differs, it cannot sign `/v1/cert`, so nothing is sent
+/// to it and the pin stays.
+#[test]
+fn a_stranger_with_another_certificate_is_refused() {
+    let (path_a, path_b) = (ledger("mitm-a"), ledger("mitm-b"));
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    let stranger = service(&ledger("mitm-c"), "Stranger");
+    let pin = pinned_cert(&path_b, a.device_id());
+
+    let error = b.sync_with(a.device_id(), &address(&stranger)).unwrap_err();
+    assert!(error.contains("/v1/cert"), "unexpected error: {error}");
+    assert_eq!(pinned_cert(&path_b, a.device_id()), pin);
+    let peer = b
+        .peers()
+        .unwrap()
+        .into_iter()
+        .find(|peer| peer.device_id == a.device_id())
+        .unwrap();
+    assert_eq!(peer.address, address(&a));
+}
+
+/// A device that lost its certificate (reinstall, restored ledger) gets a new
+/// one; its peers accept it because the group signature vouches for it.
+#[test]
+fn a_new_certificate_vouched_for_by_the_group_is_accepted() {
+    let (path_a, path_b) = (ledger("renew-a"), ledger("renew-b"));
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    let joined = b.join(&address(&a), &pairing.code).unwrap();
+    let old_pin = pinned_cert(&path_b, a.device_id());
+    a.stop();
+    drop(a);
+    Connection::open(&path_a)
+        .unwrap()
+        .execute(
+            "DELETE FROM sync_state WHERE key IN ('tls_cert', 'tls_key')",
+            [],
+        )
+        .unwrap();
+    let a = P2pService::start(P2pConfig {
+        port: 0,
+        discovery: false,
+        fast_pairing_kdf: true,
+        group_key: Some(joined.group_key.clone()),
+        ..P2pConfig::new(&path_a, "Laptop")
+    })
+    .unwrap();
+    assert_ne!(a.status().cert_fingerprint, old_pin);
+
+    add_record(&path_a, "Taxi");
+    b.sync_with(a.device_id(), &address(&a)).unwrap();
+    assert_eq!(categories(&path_b), vec!["Taxi"]);
+    assert_eq!(
+        pinned_cert(&path_b, a.device_id()),
+        a.status().cert_fingerprint
+    );
+}
+
+/// Builds before TLS keep working: they sign requests in plain HTTP on the
+/// same port. A peer whose certificate is pinned may not, though.
+#[test]
+fn plain_http_is_served_to_old_builds_but_not_to_pinned_peers() {
+    use ledgera_engine_sync::p2p::crypto::{GroupKeys, b64d, b64e, random_bytes};
+    use ledgera_engine_sync::p2p::transport::now_s;
+
+    let (path_a, path_b) = (ledger("plain-a"), ledger("plain-b"));
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    let keys = GroupKeys::from_group_key(&b64d(&pairing.group_key).unwrap()).unwrap();
+    let signed = |device: &str| {
+        let ts = now_s();
+        let nonce = b64e(&random_bytes::<16>());
+        let sig = keys.sign_request("GET", "/v1/push", ts, &nonce, b"");
+        http::send(
+            &address(&a),
+            "GET",
+            "/v1/push",
+            &[
+                ("X-Ledgera-Device", device.to_owned()),
+                ("X-Ledgera-Ts", ts.to_string()),
+                ("X-Ledgera-Nonce", nonce),
+                ("X-Ledgera-Sig", sig),
+            ],
+            b"",
+            Duration::from_secs(5),
+        )
+        .unwrap()
+    };
+    // An old build that paired before TLS: no pin, plain HTTP is fine.
+    assert_eq!(signed("old-build-device").status, 200);
+    // B's certificate is pinned on A: plain HTTP in its name is refused.
+    assert_eq!(signed(b.device_id()).status, 403);
+    // And the public info tells new builds to use TLS.
+    let info = http::send(
+        &address(&a),
+        "GET",
+        "/v1/info",
+        &[],
+        b"",
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert!(String::from_utf8_lossy(&info.body).contains("\"tls\":true"));
+}
+
+/// Devices paired before TLS have no pins: the first exchange after the
+/// update pins the peer's certificate once the group has vouched for it.
+#[test]
+fn peers_paired_before_tls_get_pinned_on_the_next_exchange() {
+    let (path_a, path_b) = (ledger("upgrade-a"), ledger("upgrade-b"));
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    let joined = b.join(&address(&a), &pairing.code).unwrap();
+    b.stop();
+    drop(b);
+    Connection::open(&path_b)
+        .unwrap()
+        .execute("UPDATE sync_peers SET cert = ''", [])
+        .unwrap();
+    let b = P2pService::start(P2pConfig {
+        port: 0,
+        discovery: false,
+        fast_pairing_kdf: true,
+        group_key: Some(joined.group_key),
+        ..P2pConfig::new(&path_b, "Desktop")
+    })
+    .unwrap();
+    assert!(b.peers().unwrap().iter().all(|peer| !peer.secure));
+    add_record(&path_a, "Rent");
+    b.sync_with(a.device_id(), &address(&a)).unwrap();
+    assert_eq!(categories(&path_b), vec!["Rent"]);
+    assert_eq!(
+        pinned_cert(&path_b, a.device_id()),
+        a.status().cert_fingerprint
+    );
 }
