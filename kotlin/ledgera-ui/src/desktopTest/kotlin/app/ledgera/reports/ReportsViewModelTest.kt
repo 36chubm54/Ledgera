@@ -6,11 +6,14 @@ import app.ledgera.model.ReportCategoryRow
 import app.ledgera.model.ReportDebtRow
 import app.ledgera.model.ReportExportResult
 import app.ledgera.model.ReportFilters
+import app.ledgera.model.ReportPdfPalette
 import app.ledgera.model.ReportMonthlyRow
 import app.ledgera.model.ReportOperationRow
 import app.ledgera.model.ReportResult
 import app.ledgera.model.ReportSummary
 import app.ledgera.model.ReportTagRow
+import app.ledgera.theme.LedgeraThemes
+import app.ledgera.theme.reportPdfPalette
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -46,15 +49,36 @@ class ReportsViewModelTest {
         assertEquals("2026-01-01", engine.exportedFilters?.periodStart)
         assertEquals("2026-01-02", engine.exportedFilters?.periodEnd)
     }
+
+    @Test
+    fun pdfExportPassesTheThemePalette() {
+        val engine = FakeReportsEngine()
+        val viewModel = ReportsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.generate()
+        val palette = LedgeraThemes.Ocean.reportPdfPalette()
+
+        viewModel.export("pdf", object : ReportsFileActions {
+            override fun saveReportPath(extension: String): String = "report.$extension"
+        }, pdfPalette = palette)
+
+        assertEquals(palette, engine.exportedPalette)
+    }
 }
 
 private class FakeReportsEngine : ReportsEngine {
     var exportedFilters: ReportFilters? = null
+    var exportedPalette: ReportPdfPalette? = null
 
     override suspend fun generateReport(filters: ReportFilters): ReportResult = reportResult(filters)
 
     override suspend fun exportReportCsv(filters: ReportFilters, path: String): ReportExportResult {
         exportedFilters = filters
+        return ReportExportResult(0, path)
+    }
+
+    override suspend fun exportReportPdf(filters: ReportFilters, path: String, palette: ReportPdfPalette?): ReportExportResult {
+        exportedFilters = filters
+        exportedPalette = palette
         return ReportExportResult(0, path)
     }
 }

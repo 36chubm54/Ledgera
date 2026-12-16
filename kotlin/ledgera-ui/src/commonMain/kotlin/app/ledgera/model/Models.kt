@@ -781,6 +781,25 @@ data class ReportResult(
 
 data class ReportExportResult(val exportedRows: Long, val path: String)
 
+/**
+ * Colors of the PDF statement as `#RRGGBB`, taken from the light palette of the active theme:
+ * paper stays white even when the app shows a dark palette.
+ */
+data class ReportPdfPalette(
+    val primary: String,
+    val onPrimary: String,
+    val primaryContainer: String,
+    val onPrimaryContainer: String,
+    val surface: String,
+    val surfaceVariant: String,
+    val onSurface: String,
+    val onSurfaceVariant: String,
+    val outline: String,
+    val outlineVariant: String,
+    val income: String,
+    val expense: String,
+)
+
 data class AnalyticsFilters(
     val periodStart: String,
     val periodEnd: String,

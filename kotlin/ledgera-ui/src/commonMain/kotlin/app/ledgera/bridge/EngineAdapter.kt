@@ -1,6 +1,7 @@
 package app.ledgera.bridge
 
 import app.ledgera.model.CreateOperationRequest
+import app.ledgera.model.ReportPdfPalette
 import app.ledgera.model.CreateDebtRequest
 import app.ledgera.model.CreateBudgetRequest
 import app.ledgera.model.BudgetItem
@@ -94,7 +95,8 @@ interface ReportsEngine {
     suspend fun reportTagColors(): Map<String, String> = emptyMap()
     suspend fun exportReportCsv(filters: ReportFilters, path: String): ReportExportResult = error("Reports export is unavailable")
     suspend fun exportReportXlsx(filters: ReportFilters, path: String): ReportExportResult = error("Reports export is unavailable")
-    suspend fun exportReportPdf(filters: ReportFilters, path: String): ReportExportResult = error("Reports export is unavailable")
+    suspend fun exportReportPdf(filters: ReportFilters, path: String, palette: ReportPdfPalette? = null): ReportExportResult =
+        error("Reports export is unavailable")
 }
 
 interface AnalyticsEngine {
