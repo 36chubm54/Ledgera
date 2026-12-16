@@ -52,6 +52,7 @@ import app.ledgera.shortcuts.ShortcutRuntime
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
 import app.ledgera.resources.Res
+import app.ledgera.runtime.DefaultDatabasePath
 import app.ledgera.runtime.DesktopShortcutTrace
 import java.awt.Window as AwtWindow
 import java.awt.FileDialog
@@ -86,6 +87,8 @@ private fun runApplication(args: Array<String>) = application {
     val dbPath = args.asList().windowed(2, 1)
         .firstOrNull { it.first() == "--db-path" }
         ?.last()
+        // Installer shortcuts pass no arguments: fall back to the per-user data directory.
+        ?: DefaultDatabasePath.resolve().toString()
     val windowState = rememberWindowState(placement = WindowPlacement.Maximized)
     val shortcutRuntime = remember { ShortcutRuntime() }
 

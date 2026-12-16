@@ -197,7 +197,7 @@ tasks.named("check") {
     dependsOn(verifyLocalizationCatalogs)
 }
 
-tasks.matching { it.name in setOf("desktopJar", "packageMsi", "packageDeb", "packageDmg") }.configureEach {
+tasks.matching { it.name in setOf("desktopJar", "packageMsi", "packageExe", "packageDeb", "packageDmg") }.configureEach {
     dependsOn(verifyLocalizationCatalogs)
 }
 
@@ -264,9 +264,34 @@ compose.desktop {
     application {
         mainClass = "app.ledgera.MainKt"
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "Ledgera"
-            packageVersion = "3.0.0"
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
+            // A name of its own, so the beta installs next to the Tkinter build instead of over it.
+            packageName = "LedgeraBeta"
+            // MSI needs MAJOR.MINOR.BUILD; CI passes the run number as BUILD so every test
+            // installer upgrades the previous one in place.
+            packageVersion = providers.gradleProperty("ledgera.packageVersion").orElse("3.0.0").get()
+            description = "Ledgera personal finance (v3 beta)"
+            vendor = "Ledgera"
+            // The jlink runtime holds only these modules (checked with suggestRuntimeModules);
+            // jdk.unsupported is for JNA and Skiko.
+            modules("java.desktop", "java.instrument", "java.prefs", "jdk.unsupported")
+            val icons = rootProject.layout.projectDirectory.dir("gui/assets/icons")
+            windows {
+                iconFile.set(icons.file("app.ico"))
+                menuGroup = "Ledgera"
+                shortcut = true
+                menu = true
+                // Per-user install: no administrator rights needed on the test machine.
+                perUserInstall = true
+                dirChooser = true
+                upgradeUuid = "6f0c8f1e-3b8a-4d4e-9a57-1c2f5b7d9e31"
+            }
+            linux {
+                iconFile.set(icons.file("app.png"))
+                packageName = "ledgera-beta"
+                menuGroup = "Office;Finance"
+                shortcut = true
+            }
         }
     }
 }
