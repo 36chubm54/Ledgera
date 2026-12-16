@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -18,11 +18,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import app.ledgera.bridge.SettingsEngine
-import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.FormErrors
+import app.ledgera.ui.dialogWidth
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.MoneyValidation
 import kotlinx.coroutines.launch
@@ -100,11 +101,11 @@ fun InitialSetupDialog(
         title = { LText("Welcome to Ledgera") },
         text = {
             Column(
-                modifier = Modifier.widthIn(max = 480.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.dialogWidth(),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
                 LText("Choose the base currency of this ledger. All totals are kept in it, and it cannot be changed after the first entry.")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     quickCurrencies.forEach { code ->
                         FilterChip(
                             selected = CurrencyValidation.normalizeCurrencyCode(currency) == code,
@@ -118,6 +119,7 @@ fun InitialSetupDialog(
                     onValueChange = { currency = it.filter(Char::isLetter).uppercase().take(3); error = null },
                     label = { LText("Base currency") },
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                     isError = error != null && !CurrencyValidation.isValidCurrencyCode(currency),
                 )
                 LText(
@@ -129,6 +131,7 @@ fun InitialSetupDialog(
                     onValueChange = { customName = it; error = null },
                     label = { LText("Wallet name") },
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                     isError = error != null && name.isBlank(),
                 )
                 OutlinedTextField(
@@ -138,9 +141,10 @@ fun InitialSetupDialog(
                     suffix = { Text(CurrencyValidation.normalizeCurrencyCode(currency)) },
                     placeholder = { Text("0") },
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                     isError = error != null,
-                    supportingText = { error?.let { LErrorText(it) } },
                 )
+                FormErrors(error)
             }
         },
         confirmButton = {
