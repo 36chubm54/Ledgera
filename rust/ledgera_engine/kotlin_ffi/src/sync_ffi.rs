@@ -153,10 +153,9 @@ impl LedgeraEngine {
         address: String,
         code: String,
     ) -> Result<SyncJoinResultDto, LedgeraEngineError> {
-        if address.trim().is_empty() || code.trim().is_empty() {
-            return Err(crate::validation_error(
-                "Device address and pairing code are required",
-            ));
+        // An empty code connects to an already paired device at this address.
+        if address.trim().is_empty() {
+            return Err(crate::validation_error("Device address is required"));
         }
         p2p::join(address.trim(), &code)
             .map(|result| SyncJoinResultDto {
@@ -242,8 +241,10 @@ impl LedgeraEngine {
 /// Problems the user can fix (wrong code, closed pairing window, clocks, sync off)
 /// reach Kotlin as `Validation`; everything else stays a `Storage` failure.
 fn sync_error(message: String) -> LedgeraEngineError {
-    const USER_FIXABLE: [&str; 7] = [
+    const USER_FIXABLE: [&str; 9] = [
         "wrong code",
+        "enter the pairing code",
+        "leads to this device itself",
         "pairing is not open",
         "not paired",
         "sync is not running",

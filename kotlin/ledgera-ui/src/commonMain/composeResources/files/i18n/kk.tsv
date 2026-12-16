@@ -740,11 +740,14 @@ It stops receiving your changes until you pair it again.	Қайта жұптағ
 Join {name}	{name} тобына қосылу
 On the device that already syncs, choose Add a device and type the code it shows.	Синхрондалып тұрған құрылғыда «Құрылғы қосу» таңдап, көрсетілген кодты енгізіңіз.
 Device address	Құрылғы мекенжайы
-Example: 192.168.1.20	Мысалы: 192.168.1.20
 Joining…	Қосылуда…
 Device address is required	Құрылғы мекенжайын көрсетіңіз
 Pairing code is required	Жұптау кодын енгізіңіз
 Joined the group of {name}	{name} тобына қосылды
+Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.	Мысалы: 192.168.1.20 немесе 127.0.0.1:53320. Жұпталған құрылғы үшін кодты бос қалдырыңыз.
+Connected to {name}	{name} құрылғысына қосылды
+This address leads to this device	Бұл мекенжай осы құрылғының өзіне апарады
+That device is not paired yet: enter its pairing code	Ол құрылғы әлі жұпталмаған: оның жұптау кодын енгізіңіз
 No paired devices are reachable	Байланысқан құрылғылардың ешқайсысы қолжетімсіз
 Sync finished: {count} changes received	Синхрондау аяқталды: {count} өзгеріс алынды
 Everything is up to date	Барлығы өзекті

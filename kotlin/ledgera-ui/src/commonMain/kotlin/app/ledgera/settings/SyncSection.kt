@@ -212,7 +212,8 @@ fun SyncSection(viewModel: SyncViewModel) {
         )
         // Close the dialog once the join has succeeded.
         LaunchedEffect(state.busy, state.notice) {
-            if (!state.busy && state.notice?.startsWith("Joined the group") == true) {
+            val notice = state.notice
+            if (!state.busy && notice != null && (notice.startsWith("Joined the group") || notice.startsWith("Connected to"))) {
                 showJoinDialog = false
                 joinTarget = null
             }
@@ -249,7 +250,9 @@ private fun JoinSyncGroupDialog(
     var address by remember(device) { mutableStateOf(device?.address.orEmpty()) }
     var code by remember { mutableStateOf("") }
     val initialFocus = rememberInitialFocusRequester()
-    val valid = address.isNotBlank() && code.count { it.isLetterOrDigit() } == PAIRING_CODE_LENGTH
+    // No code: connect to an already paired device at a typed address (VM with a forwarded port).
+    val codeLength = code.count { it.isLetterOrDigit() }
+    val valid = address.isNotBlank() && (codeLength == PAIRING_CODE_LENGTH || (device == null && codeLength == 0))
     val submit: () -> Unit = { if (valid && !busy) onJoin(address, code) }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -268,7 +271,7 @@ private fun JoinSyncGroupDialog(
                         address,
                         { address = it.trim() },
                         label = { LText("Device address") },
-                        supportingText = { LText("Example: 192.168.1.20") },
+                        supportingText = { LText("Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().shortcutTextInput(),
                     )

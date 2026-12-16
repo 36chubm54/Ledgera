@@ -81,6 +81,17 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun joinWithoutCodeConnectsToAPairedDeviceByAddress() {
+        val engine = FakeSyncEngine()
+        val vm = viewModel(engine, InMemorySyncSettingsStore())
+        vm.enable()
+        vm.join("127.0.0.1:53320", "")
+        assertEquals("127.0.0.1:53320", engine.joinedAddress)
+        assertEquals("", engine.joinedCode)
+        assertEquals("Connected to Laptop", vm.state.value.notice)
+    }
+
+    @Test
     fun backgroundChangesReloadTheOtherScreens() = runBlocking {
         val engine = FakeSyncEngine()
         var reloads = 0
@@ -137,6 +148,11 @@ class SyncViewModelTest {
         assertEquals("[fe80::1]:53319", normalizeSyncAddress("fe80::1"))
         assertEquals("The device is not reachable", friendlySyncError("cannot resolve 10.0.0.9:53319: timed out"))
         assertEquals("Sync failed", friendlySyncError("SqliteError: disk I/O error"))
+        assertEquals(
+            "That device is not paired yet: enter its pairing code",
+            friendlySyncError("the device at this address is not paired yet: enter the pairing code"),
+        )
+        assertEquals("This device is not paired yet", friendlySyncError("this device is not paired yet: enter the pairing code"))
         assertEquals("ABCDE-12345", formatPairingCode("ABCDE12345"))
     }
 }
@@ -151,6 +167,7 @@ private class FakeSyncEngine(
     var pairingOpen = false
     var changesReceived = 0L
     var joinedAddress: String? = null
+    var joinedCode: String? = null
     val peers = mutableListOf<SyncPeer>()
     val forgotten = mutableListOf<String>()
 
@@ -176,6 +193,7 @@ private class FakeSyncEngine(
     override suspend fun joinSyncGroup(address: String, code: String): SyncJoinResult {
         joinError?.let { throw it }
         joinedAddress = address
+        joinedCode = code
         return SyncJoinResult("joined-key", "p1", "Laptop", 0)
     }
     override suspend fun syncNow(): List<SyncPeerResult> = results

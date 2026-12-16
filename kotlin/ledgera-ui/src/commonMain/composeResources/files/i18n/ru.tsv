@@ -740,11 +740,14 @@ It stops receiving your changes until you pair it again.	Оно перестан
 Join {name}	Присоединиться к {name}
 On the device that already syncs, choose Add a device and type the code it shows.	На устройстве, которое уже синхронизируется, выберите «Добавить устройство» и введите показанный код.
 Device address	Адрес устройства
-Example: 192.168.1.20	Например: 192.168.1.20
 Joining…	Подключение…
 Device address is required	Укажите адрес устройства
 Pairing code is required	Введите код сопряжения
 Joined the group of {name}	Устройство присоединилось к группе {name}
+Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.	Например: 192.168.1.20 или 127.0.0.1:53320. Для уже связанного устройства оставьте код пустым.
+Connected to {name}	Подключено к {name}
+This address leads to this device	Этот адрес ведёт на это же устройство
+That device is not paired yet: enter its pairing code	Это устройство ещё не связано: введите его код сопряжения
 No paired devices are reachable	Ни одно связанное устройство не доступно
 Sync finished: {count} changes received	Синхронизация завершена: получено изменений — {count}
 Everything is up to date	Всё актуально

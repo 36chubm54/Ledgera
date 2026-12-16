@@ -124,14 +124,19 @@ class SyncViewModel(
         mutableState.update { it.copy(pairing = null, pairingSecondsLeft = 0) }
     }
 
-    /** Joins the group of the device at [address] that shows [code]. A missing port means the default. */
+    /**
+     * Joins the group of the device at [address] that shows [code]. A missing port means the default.
+     * Without a code it connects to an already paired device at [address] (for example a virtual
+     * machine behind NAT with a forwarded port), remembers that address and syncs with it.
+     */
     fun join(address: String, code: String) = launchSafely(busy = true) {
         val target = normalizeSyncAddress(address)
         require(target.isNotEmpty()) { "Device address is required" }
-        require(code.any { it.isLetterOrDigit() }) { "Pairing code is required" }
-        val result = engine.joinSyncGroup(target, code)
+        val paired = code.none { it.isLetterOrDigit() }
+        val result = engine.joinSyncGroup(target, if (paired) "" else code)
         rememberKey(result.groupKey)
-        mutableState.update { it.copy(notice = "Joined the group of ${result.peerName}") }
+        val notice = if (paired) "Connected to ${result.peerName}" else "Joined the group of ${result.peerName}"
+        mutableState.update { it.copy(notice = notice) }
         refreshNow()
     }
 
@@ -295,6 +300,9 @@ internal fun friendlySyncError(message: String): String {
         "address is required" in text -> "Device address is required"
         "pairing code is required" in text -> "Pairing code is required"
         "wrong code" in text -> "Wrong pairing code"
+        "this device itself" in text -> "This address leads to this device"
+        "this device is not paired" in text -> "This device is not paired yet"
+        "enter the pairing code" in text -> "That device is not paired yet: enter its pairing code"
         "pairing is not open" in text || "not open" in text -> "The other device is not showing a pairing code"
         "clocks differ" in text -> "Device clocks differ: check the date and time on both devices"
         "not paired" in text -> "This device is not paired yet"

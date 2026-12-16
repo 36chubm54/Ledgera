@@ -73,6 +73,17 @@ schema and the frozen Tkinter app sees no change.
    newer HLC wins per row, deletions included. A change that references a row
    not yet received waits in `sync_pending`.
 
+## Joining by address
+
+"Join a group" takes an address (`192.168.1.20`, or `host:port`) and the
+code. Discovery fills the address in when multicast reaches the device.
+With the code left empty, the address must belong to an already paired
+device: it is checked by its signed answer, remembered and synced at once,
+and "Sync now" uses it from then on. This is how a host reaches a guest it
+cannot discover, such as a VirtualBox VM behind NAT with a forwarded port
+(host `53320` → guest `53319`; the host's own Ledgera already holds `53319`),
+entered as `127.0.0.1:53320`.
+
 ## Special cases
 
 - **Natural keys** get deterministic UUIDv5: the system wallet, tags and

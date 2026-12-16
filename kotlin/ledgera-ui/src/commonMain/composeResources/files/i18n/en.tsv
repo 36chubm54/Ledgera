@@ -740,11 +740,14 @@ It stops receiving your changes until you pair it again.	It stops receiving your
 Join {name}	Join {name}
 On the device that already syncs, choose Add a device and type the code it shows.	On the device that already syncs, choose Add a device and type the code it shows.
 Device address	Device address
-Example: 192.168.1.20	Example: 192.168.1.20
 Joining…	Joining…
 Device address is required	Device address is required
 Pairing code is required	Pairing code is required
 Joined the group of {name}	Joined the group of {name}
+Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.	Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.
+Connected to {name}	Connected to {name}
+This address leads to this device	This address leads to this device
+That device is not paired yet: enter its pairing code	That device is not paired yet: enter its pairing code
 No paired devices are reachable	No paired devices are reachable
 Sync finished: {count} changes received	Sync finished: {count} changes received
 Everything is up to date	Everything is up to date

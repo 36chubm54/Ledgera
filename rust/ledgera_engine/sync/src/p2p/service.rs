@@ -716,7 +716,15 @@ impl P2pService {
     }
 
     /// On the new device: join the group of the device at `address`.
+    ///
+    /// An empty code means the device at `address` is already paired: its
+    /// address is checked and remembered, and the two exchange changes. This
+    /// is how a device reaches a peer that cannot be found by discovery, such
+    /// as a virtual machine behind NAT with a forwarded port (`127.0.0.1:53320`).
     pub fn join(&self, address: &str, code: &str) -> P2pResult<JoinResult> {
+        if code.trim().is_empty() {
+            return self.connect_paired(address);
+        }
         let client = PeerClient::new(address, &self.shared.device_id, None);
         let answer = client.pair(code, &self.shared.name, self.shared.fast_kdf)?;
         *lock(&self.shared.group_key) = Some(answer.group_key.clone());
@@ -750,6 +758,38 @@ impl P2pService {
             peer_device_id: answer.device_id,
             peer_name: answer.name,
             received,
+        })
+    }
+
+    fn connect_paired(&self, address: &str) -> P2pResult<JoinResult> {
+        let group_key = lock(&self.shared.group_key)
+            .clone()
+            .ok_or("this device is not paired yet: enter the pairing code")?;
+        let info = PeerClient::new(address, &self.shared.device_id, None).info()?;
+        let device_id = info
+            .get("device_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if device_id == self.shared.device_id {
+            return Err("this address leads to this device itself".to_owned());
+        }
+        let peer = SyncEngine::attach(&self.shared.db_path)?
+            .peers()?
+            .into_iter()
+            .find(|peer| peer.device_id == device_id)
+            .ok_or("the device at this address is not paired yet: enter the pairing code")?;
+        // The address is saved only after the device answers with this
+        // group's signature (inside the exchange), like a discovered one.
+        let result = self
+            .shared
+            .sync_with(&device_id, address, None, Exchange::Manual);
+        self.shared.set_error(result.as_ref().err().cloned());
+        Ok(JoinResult {
+            group_key: crypto::b64e(&group_key),
+            peer_device_id: device_id,
+            peer_name: peer.name,
+            received: result?,
         })
     }
 

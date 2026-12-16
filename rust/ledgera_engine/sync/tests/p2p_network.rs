@@ -427,3 +427,48 @@ fn unsigned_push_is_refused() {
     .unwrap();
     assert_eq!(response.status, 401);
 }
+
+/// The host learns where a guest is only when the user types its address
+/// (a VM behind NAT with a forwarded port): joining without a code connects
+/// to the already paired device, remembers the address and syncs.
+#[test]
+fn joining_a_paired_device_without_a_code_remembers_its_address() {
+    let (path_host, path_guest, path_other) = (
+        ledger("addr-host"),
+        ledger("addr-guest"),
+        ledger("addr-other"),
+    );
+    let host = service(&path_host, "Windows");
+    let guest = service(&path_guest, "Linux VM");
+    let pairing = host.open_pairing().unwrap();
+    guest.join(&address(&host), &pairing.code).unwrap();
+    add_record(&path_guest, "Taxi");
+
+    let connected = host.join(&address(&guest), "").unwrap();
+    assert_eq!(connected.peer_device_id, guest.device_id());
+    assert_eq!(connected.group_key, pairing.group_key);
+    assert!(categories(&path_host).contains(&"Taxi".to_owned()));
+    let peer = host
+        .peers()
+        .unwrap()
+        .into_iter()
+        .find(|peer| peer.device_id == guest.device_id())
+        .unwrap();
+    assert_eq!(peer.address, address(&guest));
+
+    // "Sync now" on the host now reaches the guest by that address.
+    add_record(&path_guest, "Cinema");
+    let results = host.sync_all().unwrap();
+    assert!(
+        results.iter().all(|result| result.error.is_none()),
+        "{results:?}"
+    );
+    assert!(categories(&path_host).contains(&"Cinema".to_owned()));
+
+    // A device outside the group still needs its code.
+    let other = service(&path_other, "Stranger");
+    let error = host.join(&address(&other), "").unwrap_err();
+    assert!(error.contains("enter the pairing code"), "{error}");
+    let error = host.join(&address(&host), "").unwrap_err();
+    assert!(error.contains("this device itself"), "{error}");
+}
