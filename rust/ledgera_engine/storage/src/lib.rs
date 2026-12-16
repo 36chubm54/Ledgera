@@ -576,8 +576,9 @@ pub use planning::{
 };
 pub use reporting::{
     ReportCategoryRow, ReportDebtRow, ReportExportResult, ReportFilters, ReportMonthlyRow,
-    ReportOperationRow, ReportResult, ReportSummary, ReportTagRow, ReportTransferRow,
-    report_export_csv, report_export_pdf, report_export_xlsx, report_generate,
+    ReportOperationRow, ReportPdfTheme, ReportResult, ReportSummary, ReportTagRow,
+    ReportTransferRow, report_export_csv, report_export_pdf, report_export_pdf_themed,
+    report_export_xlsx, report_generate,
 };
 pub use timeline::{
     timeline_cumulative_income_expense, timeline_monthly_cashflow,
@@ -1043,6 +1044,17 @@ mod tests {
         let pdf = fs::read(&pdf_path).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(String::from_utf8_lossy(&pdf).contains("/Type0"));
+
+        // A themed export (any palette, malformed colors fall back) still yields a valid PDF.
+        let themed = ReportPdfTheme {
+            primary: "#5E4B8B".to_owned(),
+            primary_container: "e8deff".to_owned(),
+            outline: "not-a-color".to_owned(),
+            ..ReportPdfTheme::default()
+        };
+        report_export_pdf_themed(&db_path, &filters, pdf_path.to_str().unwrap(), &themed)
+            .unwrap();
+        assert!(fs::read(&pdf_path).unwrap().starts_with(b"%PDF-"));
 
         let grouped_csv_path = temp_test_path("ledgera_grouped_report", "csv");
         let grouped_xlsx_path = temp_test_path("ledgera_grouped_report", "xlsx");

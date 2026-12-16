@@ -99,6 +99,11 @@ fn report_label(language: &str, source: &str) -> String {
         "Open" => ("Открыт", "Ашық"),
         "Closed" => ("Закрыт", "Жабық"),
         "Opening" => ("Начало", "Басы"),
+        "Generated" => ("Сформировано", "Жасалды"),
+        "Page" => ("Стр.", "Бет"),
+        "Operations:" => ("Операций:", "Операциялар:"),
+        "Rates: operation date" => ("Курс: на дату операции", "Бағам: операция күні"),
+        "Rates: export date" => ("Курс: на дату экспорта", "Бағам: экспорт күні"),
         _ => return source.to_owned(),
     };
     match language.split('-').next().unwrap_or(language).to_ascii_lowercase().as_str() {
@@ -235,17 +240,93 @@ pub struct ReportExportResult {
     pub path: String,
 }
 
+/// Colors of the PDF statement, taken from the light half of the app's active color theme.
+///
+/// Every field is a `#RRGGBB` hex string. Paper is always white, so callers pass the light palette
+/// even when the app shows a dark one. Invalid values fall back to [`ReportPdfTheme::default`]
+/// field by field, see [`ReportPdfTheme::sanitized`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReportPdfTheme {
+    pub primary: String,
+    pub on_primary: String,
+    pub primary_container: String,
+    pub on_primary_container: String,
+    /// Fill of cards and alternate table rows.
+    pub surface: String,
+    pub surface_variant: String,
+    pub on_surface: String,
+    pub on_surface_variant: String,
+    pub outline: String,
+    pub outline_variant: String,
+    pub income: String,
+    pub expense: String,
+}
+
+impl Default for ReportPdfTheme {
+    /// The light palette of the default "Ledgera" theme.
+    fn default() -> Self {
+        Self {
+            primary: "#285C52".to_owned(),
+            on_primary: "#FFFFFF".to_owned(),
+            primary_container: "#D3ECE5".to_owned(),
+            on_primary_container: "#002019".to_owned(),
+            surface: "#FBF7F0".to_owned(),
+            surface_variant: "#E9E3D8".to_owned(),
+            on_surface: "#1D1B19".to_owned(),
+            on_surface_variant: "#4B4841".to_owned(),
+            outline: "#7B776F".to_owned(),
+            outline_variant: "#D5CFC4".to_owned(),
+            income: "#2E7D4F".to_owned(),
+            expense: "#B3261E".to_owned(),
+        }
+    }
+}
+
+impl ReportPdfTheme {
+    /// Normalizes every color to `#RRGGBB`, replacing malformed ones with the default color.
+    pub fn sanitized(&self) -> Self {
+        let fallback = Self::default();
+        let pick = |value: &str, default: &str| -> String {
+            let hex = value.trim().trim_start_matches('#');
+            if hex.len() == 6 && hex.chars().all(|character| character.is_ascii_hexdigit()) {
+                format!("#{}", hex.to_ascii_uppercase())
+            } else {
+                default.to_owned()
+            }
+        };
+        Self {
+            primary: pick(&self.primary, &fallback.primary),
+            on_primary: pick(&self.on_primary, &fallback.on_primary),
+            primary_container: pick(&self.primary_container, &fallback.primary_container),
+            on_primary_container: pick(&self.on_primary_container, &fallback.on_primary_container),
+            surface: pick(&self.surface, &fallback.surface),
+            surface_variant: pick(&self.surface_variant, &fallback.surface_variant),
+            on_surface: pick(&self.on_surface, &fallback.on_surface),
+            on_surface_variant: pick(&self.on_surface_variant, &fallback.on_surface_variant),
+            outline: pick(&self.outline, &fallback.outline),
+            outline_variant: pick(&self.outline_variant, &fallback.outline_variant),
+            income: pick(&self.income, &fallback.income),
+            expense: pick(&self.expense, &fallback.expense),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct PdfPresentationData {
     pub labels: HashMap<String, String>,
     pub title: String,
+    /// Report title without the ISO period suffix; the period is shown once, in `period`.
+    pub heading: String,
     pub period: String,
     pub period_start: Option<String>,
     pub period_end: Option<String>,
     pub generated_at: String,
     pub base_currency: String,
     pub mode: String,
+    /// Plain-language rate mode for the header chip, e.g. "Rates: operation date".
+    pub rates_label: String,
     pub grouped: bool,
+    pub theme: ReportPdfTheme,
     pub kpis: PdfPresentationKpis,
     pub capital_dynamics: Vec<PdfPresentationCapitalPoint>,
     pub capital_axis_ticks: Vec<PdfPresentationAxisTick>,
@@ -280,6 +361,8 @@ pub(crate) struct PdfPresentationKpis {
     pub final_balance: String,
     pub balance_delta: String,
     pub balance_delta_positive: bool,
+    pub income_count: usize,
+    pub expense_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -322,6 +405,7 @@ pub(crate) struct PdfPresentationMonthly {
     pub income: String,
     pub expenses: String,
     pub net: String,
+    pub net_positive: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2261,13 +2345,43 @@ fn nice_axis_step(span: f64) -> f64 {
     multiplier * base
 }
 
+/// Debt kinds and statuses are stored lowercase ("debt", "open"); labels are keyed capitalized.
+fn capitalized(value: &str) -> String {
+    let mut characters = value.chars();
+    characters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(characters).collect()
+    })
+}
+
+/// Axis tick with the same thin-space thousands grouping and minus sign as [`pdf_money`].
 fn axis_tick_label(value: f64) -> String {
     if value.abs() < 0.000_001 {
-        "0".to_owned()
-    } else if value.fract().abs() < 0.000_001 {
-        format!("{value:.0}")
+        return "0".to_owned();
+    }
+    let text = if value.fract().abs() < 0.000_001 {
+        format!("{:.0}", value.abs())
     } else {
-        format!("{value:.2}")
+        format!("{:.2}", value.abs())
+    };
+    let (integer, decimal) = match text.split_once('.') {
+        Some((integer, decimal)) => (integer, Some(decimal)),
+        None => (text.as_str(), None),
+    };
+    let mut grouped = String::new();
+    for (index, character) in integer.chars().enumerate() {
+        if index > 0 && (integer.len() - index) % 3 == 0 {
+            grouped.push('\u{202f}');
+        }
+        grouped.push(character);
+    }
+    if let Some(decimal) = decimal {
+        grouped.push('.');
+        grouped.push_str(decimal);
+    }
+    if value < 0.0 {
+        format!("\u{2212}{grouped}")
+    } else {
+        grouped
     }
 }
 
@@ -2412,6 +2526,9 @@ fn build_pdf_presentation_data(
             ("commission", "Commission"),
             ("note", "Note"),
             ("generated", "Generated in Ledgera"),
+            ("generated_at", "Generated"),
+            ("page", "Page"),
+            ("operations_count", "Operations:"),
             ("current", "Current"),
             ("fixed", "Fixed"),
             ("sum", "Sum"),
@@ -2431,6 +2548,13 @@ fn build_pdf_presentation_data(
     PdfPresentationData {
         labels,
         title: localized_report_title(&report.title, language),
+        heading: report_label(
+            language,
+            report
+                .title
+                .split_once(" (")
+                .map_or(report.title.as_str(), |(heading, _)| heading),
+        ),
         period: match (&report.filters.period_start, &report.filters.period_end) {
             (Some(start), Some(end)) if start == end => pdf_date(start, &report.filters.region),
             (Some(start), Some(end)) => format!("{} - {}", pdf_date(start, &report.filters.region), pdf_date(end, &report.filters.region)),
@@ -2443,7 +2567,16 @@ fn build_pdf_presentation_data(
         generated_at: current_local_timestamp_text(),
         base_currency: report.base_currency.clone(),
         mode: report_label(language, if use_current { "Current" } else { "Fixed" }),
+        rates_label: report_label(
+            language,
+            if use_current {
+                "Rates: export date"
+            } else {
+                "Rates: operation date"
+            },
+        ),
         grouped: report.filters.group_by_category,
+        theme: ReportPdfTheme::default(),
         kpis: PdfPresentationKpis {
             opening_balance: pdf_money(money_value(opening_balance), &report.base_currency, true),
             income: pdf_money(money_value(income), &report.base_currency, true),
@@ -2451,6 +2584,16 @@ fn build_pdf_presentation_data(
             final_balance: pdf_money(money_value(final_balance), &report.base_currency, true),
             balance_delta: pdf_money(money_value(balance_delta), &report.base_currency, true),
             balance_delta_positive: balance_delta >= 0,
+            income_count: report
+                .operations
+                .iter()
+                .filter(|operation| operation.kind == "income")
+                .count(),
+            expense_count: report
+                .operations
+                .iter()
+                .filter(|operation| operation.kind != "income")
+                .count(),
         },
         capital_dynamics,
         capital_axis_ticks,
@@ -2564,6 +2707,7 @@ fn build_pdf_presentation_data(
                     income: pdf_money(money_value(income), &report.base_currency, true),
                     expenses: pdf_money(money_value(-expenses), &report.base_currency, true),
                     net: pdf_money(money_value(income - expenses), &report.base_currency, true),
+                    net_positive: income >= expenses,
                 }
             })
             .collect(),
@@ -2598,8 +2742,8 @@ fn build_pdf_presentation_data(
             .iter()
             .map(|debt| PdfPresentationDebt {
                 contact: debt.contact_name.clone(),
-                kind: report_label(language, &debt.kind),
-                status: report_label(language, &debt.status),
+                kind: report_label(language, &capitalized(&debt.kind)),
+                status: report_label(language, &capitalized(&debt.status)),
                 currency: debt.currency.clone(),
                 total: pdf_money(money_value(debt.total_amount), &debt.currency, false),
                 remaining: pdf_money(money_value(debt.remaining_amount), &debt.currency, false),
@@ -3312,12 +3456,24 @@ fn wrap_pdf_lines(value: &str, max_chars: usize) -> Vec<String> {
     lines
 }
 
-#[allow(unreachable_code)]
 pub fn report_export_pdf(
     db_path: &str,
     filters: &ReportFilters,
     path: &str,
 ) -> StorageResult<ReportExportResult> {
+    report_export_pdf_themed(db_path, filters, path, &ReportPdfTheme::default())
+}
+
+/// Same as [`report_export_pdf`], drawn in the given theme colors (Typst renderer only).
+#[allow(unreachable_code)]
+pub fn report_export_pdf_themed(
+    db_path: &str,
+    filters: &ReportFilters,
+    path: &str,
+    theme: &ReportPdfTheme,
+) -> StorageResult<ReportExportResult> {
+    #[cfg(not(feature = "typst-pdf"))]
+    let _ = theme;
     let report = report_generate(db_path, filters)?;
     let use_current = report.filters.totals_mode.eq_ignore_ascii_case("current");
     #[cfg(not(feature = "typst-pdf"))]
@@ -3329,7 +3485,7 @@ pub fn report_export_pdf(
     #[cfg(feature = "typst-pdf")]
     let tag_colors = load_report_tag_colors(db_path)?;
     #[cfg(feature = "typst-pdf")]
-    let pdf = typst_renderer::render(&report, use_current, &tag_colors)?;
+    let pdf = typst_renderer::render(&report, use_current, &tag_colors, theme)?;
     #[cfg(not(feature = "typst-pdf"))]
     let pdf = render_pdf_document(&report.title, &sections)?;
     atomic_replace(Path::new(path), &pdf)?;
@@ -4162,6 +4318,54 @@ mod tests {
         assert_eq!(pdf_month("2026-12", "KZ"), "2026-12");
         assert_eq!(pdf_month("2026-12", "US"), "12/2026");
         assert_eq!(report_label("ru", "Opening"), "Начало");
+    }
+
+    #[test]
+    fn pdf_theme_normalizes_colors_and_falls_back_per_field() {
+        let theme = ReportPdfTheme {
+            primary: " 5e4b8b ".to_owned(),
+            surface: "#FFF".to_owned(),
+            income: "#12345G".to_owned(),
+            ..ReportPdfTheme::default()
+        }
+        .sanitized();
+        let default = ReportPdfTheme::default();
+        assert_eq!(theme.primary, "#5E4B8B");
+        assert_eq!(theme.surface, default.surface);
+        assert_eq!(theme.income, default.income);
+        assert_eq!(theme.expense, default.expense);
+    }
+
+    #[test]
+    fn pdf_axis_ticks_group_thousands() {
+        assert_eq!(axis_tick_label(0.0), "0");
+        assert_eq!(axis_tick_label(250000.0), "250\u{202f}000");
+        assert_eq!(axis_tick_label(-1500.5), "\u{2212}1\u{202f}500.50");
+        assert_eq!(axis_tick_label(500.0), "500");
+    }
+
+    #[test]
+    fn pdf_presentation_shows_the_period_once_and_names_the_rate_mode() {
+        let db_path = crate::test_support::create_balance_test_db();
+        let filters = ReportFilters {
+            period_start: Some("2026-01-01".to_owned()),
+            period_end: Some("2026-01-04".to_owned()),
+            language: "ru".to_owned(),
+            ..ReportFilters::default()
+        };
+        let report = report_generate(&db_path, &filters).expect("report");
+        let presentation = build_pdf_presentation_data(&report, false, &HashMap::new());
+        assert_eq!(presentation.heading, "Выписка по операциям");
+        assert_eq!(presentation.rates_label, "Курс: на дату операции");
+        assert_eq!(presentation.theme, ReportPdfTheme::default());
+        assert!(presentation.kpis.income_count > 0);
+        assert!(
+            presentation
+                .monthly
+                .iter()
+                .all(|month| month.net_positive == !month.net.starts_with('\u{2212}'))
+        );
+        crate::test_support::remove_test_db(&db_path);
     }
 
     #[test]
