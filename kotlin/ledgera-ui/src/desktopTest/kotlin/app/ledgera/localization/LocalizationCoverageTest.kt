@@ -209,6 +209,7 @@ class LocalizationCoverageTest {
             "clocks differ", "not paired", "secure storage", "cannot resolve", "timed out", "connection closed",
             "already in use", "address in use", "Ledgera.Sync.GroupKey",
             "this device itself", "this device is not paired", "enter the pairing code",
+            "no secure connection", "over tls",
             "Secure storage refused to remove the credential (exit {x})",
             // Fragments of notices assembled from catalog templates
             "{x}. Skipped {x} rows", "{x}. Skipped {x} rows. First error: {x}",
