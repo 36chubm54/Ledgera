@@ -71,6 +71,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Fixed one-way local-network sync: a device that joined another (the guest) now pushes its own changes to the host right after pulling (`GET`/`POST /v1/push`, same per-peer cursor as pulls), so its edits arrive even when the host cannot connect back to it, as with a virtual machine behind NAT or a firewall. Background exchanges on announcements push too; peers of an older build still get `/v1/notify`.
 - Kotlin Settings no longer lets an older reload overwrite a newer one (for example after saving a wallet while the screen was still loading). Dashboard, Analytics, Distribution and the Operations list and currency-transfer quote now use the same `LatestLoad` helper as Debts, Mandatory and Budget instead of their own job/generation counters.
 - Fixed local-network sync dropping a peer's "pull now" notice that arrived within 5 seconds of the previous pull from that peer, which left a fresh edit unsynced until the next announcement; only multicast announcements are throttled now.
 - Silenced the two Kotlin Desktop compiler warnings: the deprecated `Locale(String, String)` constructor is replaced with `Locale.of`, and `REDUNDANT_CALL_OF_CONVERSION_METHOD` is suppressed in the UniFFI-generated bindings (patched after generation, since the generator owns that code).

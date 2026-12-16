@@ -85,20 +85,15 @@ fn pair_and_sync_both_ways() {
     assert_eq!(b.status().changes_received, joined.received);
     let a_before = a.status().changes_received;
 
-    // B's change reaches A: the notify after B's pull makes A pull in the background.
+    // B's change reaches A within B's own exchange: B pushes it after pulling.
     add_record(&path_b, "Taxi");
     let results = b.sync_all().unwrap();
     assert!(
         results.iter().all(|result| result.error.is_none()),
         "{results:?}"
     );
-    let mut waited = 0;
-    while categories(&path_a) != vec!["Groceries", "Taxi"] && waited < 100 {
-        std::thread::sleep(Duration::from_millis(100));
-        waited += 1;
-    }
     assert_eq!(categories(&path_a), vec!["Groceries", "Taxi"]);
-    // The background pull is counted, so the UI knows to reload.
+    // The pushed change is counted, so the UI knows to reload.
     assert!(a.status().changes_received > a_before);
     assert!(a.status().paired && b.status().paired);
     assert_eq!(a.peers().unwrap().len(), 1);
@@ -341,4 +336,94 @@ fn empty_pairing_requests_do_not_close_the_window_or_mark_paired() {
     // The window is still open for the real device.
     b.join(&address(&a), &pairing.code).unwrap();
     assert!(a.status().paired && b.status().paired);
+}
+
+/// The joining device sits behind NAT (a virtual machine): the host cannot
+/// connect to it at all. Its edits still arrive, because the guest pushes
+/// them over its own connection; the host never has to connect back.
+#[test]
+fn guest_behind_nat_pushes_its_changes_to_the_host() {
+    use ledgera_engine_sync::p2p::SyncEngine;
+    use ledgera_engine_sync::p2p::crypto::{GroupKeys, b64d};
+    use ledgera_engine_sync::p2p::transport::{self, PeerClient};
+
+    let (path_host, path_guest) = (ledger("nat-host"), ledger("nat-guest"));
+    add_record(&path_host, "Groceries");
+    let host = service(&path_host, "Windows");
+    let guest = service(&path_guest, "Linux VM");
+    let pairing = host.open_pairing().unwrap();
+    let joined = guest.join(&address(&host), &pairing.code).unwrap();
+    let guest_id = guest.device_id().to_owned();
+    // The guest's server goes away: nothing can reach it any more.
+    guest.stop();
+    let host_before = host.status().changes_received;
+
+    add_record(&path_guest, "Taxi");
+    add_record(&path_host, "Rent");
+    let keys = GroupKeys::from_group_key(&b64d(&joined.group_key).unwrap()).unwrap();
+    let engine = SyncEngine::attach(&path_guest).unwrap();
+    let client = PeerClient::new(&address(&host), &guest_id, Some(keys.clone()));
+    let received = transport::pull(&engine, &client, host.device_id(), &keys).unwrap();
+    assert!(received >= 1);
+    let sent = transport::push(&engine, &client, &keys).unwrap().unwrap();
+    assert!(sent >= 1);
+
+    assert_eq!(categories(&path_host), vec!["Groceries", "Rent", "Taxi"]);
+    assert_eq!(categories(&path_guest), vec!["Groceries", "Rent", "Taxi"]);
+    assert!(host.status().changes_received > host_before);
+    assert!(host.status().last_error.is_none());
+    // Nothing new: a second push sends nothing and the host keeps its cursor.
+    assert_eq!(transport::push(&engine, &client, &keys).unwrap(), Some(0));
+}
+
+/// A push that starts after the host's cursor (the host forgot this device)
+/// is refused with the host's cursor, and the guest resends from there.
+#[test]
+fn push_resends_from_the_hosts_cursor_after_a_gap() {
+    use ledgera_engine_sync::p2p::SyncEngine;
+    use ledgera_engine_sync::p2p::crypto::{GroupKeys, b64d};
+    use ledgera_engine_sync::p2p::transport::{self, PeerClient, PushAnswer, PushPage};
+
+    let (path_host, path_guest) = (ledger("gap-host"), ledger("gap-guest"));
+    let host = service(&path_host, "Windows");
+    let guest = service(&path_guest, "Linux VM");
+    let pairing = host.open_pairing().unwrap();
+    let joined = guest.join(&address(&host), &pairing.code).unwrap();
+    let guest_id = guest.device_id().to_owned();
+    guest.stop();
+    add_record(&path_guest, "Taxi");
+
+    let keys = GroupKeys::from_group_key(&b64d(&joined.group_key).unwrap()).unwrap();
+    let client = PeerClient::new(&address(&host), &guest_id, Some(keys.clone()));
+    let cursor = client.push_cursor().unwrap().unwrap();
+    let answer = client
+        .push(&PushPage {
+            since: cursor + 1_000,
+            next: cursor + 1_000,
+            changes: Vec::new(),
+        })
+        .unwrap();
+    assert_eq!(answer, PushAnswer::Gap { cursor });
+
+    host.forget_peer(&guest_id).unwrap();
+    let engine = SyncEngine::attach(&path_guest).unwrap();
+    assert!(transport::push(&engine, &client, &keys).unwrap().unwrap() >= 1);
+    assert!(categories(&path_host).contains(&"Taxi".to_owned()));
+}
+
+#[test]
+fn unsigned_push_is_refused() {
+    let path = ledger("push-unsigned");
+    let a = service(&path, "A");
+    a.open_pairing().unwrap();
+    let response = http::send(
+        &address(&a),
+        "POST",
+        "/v1/push",
+        &[],
+        br#"{"since":0,"next":1,"changes":[]}"#,
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(response.status, 401);
 }

@@ -59,9 +59,17 @@ schema and the frozen Tkinter app sees no change.
    changes, so a device relays what it got from a third device.
 2. **Pull.** `GET /v1/changes?since=<cursor>` returns encrypted changes with
    `lseq > cursor`, 500 per page; the cursor per peer lives in `sync_peers`.
-   After pulling, a device sends `POST /v1/notify` and the peer pulls back.
-   Hearing a same-group announcement triggers the same exchange.
-3. **Apply.** A page is applied in one transaction with capture paused. The
+2. **Push.** After pulling, the same device sends its own changes over its
+   own connection: `GET /v1/push` returns how far the peer has this device's
+   feed (the same per-peer cursor pulls use), then `POST /v1/push` sends
+   pages of up to 200 changes (under 768 KiB) from there. The peer never has
+   to connect back, so a device behind NAT (a virtual machine) or a firewall
+   still delivers its edits. A page that starts after the peer's cursor (the
+   peer forgot this device) gets `409` with the cursor and is resent from it.
+   A peer of an older build without `/v1/push` gets `POST /v1/notify` and
+   pulls back. Hearing a same-group announcement triggers the same exchange
+   (pull, then push).
+4. **Apply.** A page is applied in one transaction with capture paused. The
    newer HLC wins per row, deletions included. A change that references a row
    not yet received waits in `sync_pending`.
 

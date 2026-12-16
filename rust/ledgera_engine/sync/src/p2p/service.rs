@@ -1,9 +1,12 @@
 //! Ties the pieces together for the app: server, discovery, pairing, sync.
 //!
 //! Every device is both a server and a client: there is no central node. A
-//! device pulls a peer's changes, then asks the peer (`/v1/notify`) to pull
-//! its own. Discovery hearing a device of the same group triggers the same
-//! exchange in the background, so devices on one Wi-Fi converge on their own.
+//! device pulls a peer's changes, then pushes its own (`/v1/push`) over the
+//! same direction of connection, so it works even when the peer cannot reach
+//! this device (NAT of a virtual machine, a firewall). Peers of an older
+//! build get a `/v1/notify` instead and pull. Discovery hearing a device of
+//! the same group triggers the same exchange in the background, so devices
+//! on one Wi-Fi converge on their own.
 //!
 //! The group key is not stored here: the caller keeps it in the platform's
 //! secure storage and passes it in on start; pairing returns the key to store.
@@ -23,7 +26,8 @@ use super::discovery::{Announcement, Describe, Discovery, MULTICAST_PORT, OnPeer
 use super::engine::SyncEngine;
 use super::http;
 use super::transport::{
-    self, DEFAULT_PORT, MAX_CLOCK_SKEW_S, PAGE_LIMIT, PROTOCOL_VERSION, PeerClient, encrypt_change,
+    self, DEFAULT_PORT, MAX_CLOCK_SKEW_S, PAGE_LIMIT, PROTOCOL_VERSION, PeerClient, PushPage,
+    decrypt_change, encrypt_change,
 };
 
 pub const PAIRING_TTL: Duration = Duration::from_secs(120);
@@ -119,6 +123,17 @@ pub struct PeerSyncResult {
     pub name: String,
     pub received: u64,
     pub error: Option<String>,
+}
+
+/// What one exchange with a peer does after pulling its changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Exchange {
+    /// The peer asked us to pull (it has just pushed or notified): pull only.
+    Pull,
+    /// Background exchange on an announcement: pull, then push our changes.
+    Background,
+    /// Exchange the user started: pull, push, and notify a peer without push.
+    Manual,
 }
 
 #[derive(Debug, Clone)]
@@ -282,8 +297,32 @@ impl Shared {
                 // A signed notify means the peer has new changes: never drop it,
                 // or an edit made within the throttle window would wait for
                 // the next announcement.
-                self.background_pull(peer, format!("{peer_ip}:{port}"), None, true);
+                self.background_pull(
+                    peer,
+                    format!("{peer_ip}:{port}"),
+                    None,
+                    true,
+                    Exchange::Pull,
+                );
                 (200, json!({"ok": true}))
+            }
+            ("GET", "/v1/push") => {
+                let peer = match self.authorized(request) {
+                    Ok(peer) => peer,
+                    Err(answer) => return answer,
+                };
+                match SyncEngine::attach(&self.db_path).and_then(|engine| engine.peer_cursor(&peer))
+                {
+                    Ok(cursor) => (200, json!({"cursor": cursor})),
+                    Err(error) => (500, json!({"error": error})),
+                }
+            }
+            ("POST", "/v1/push") => {
+                let peer = match self.authorized(request) {
+                    Ok(peer) => peer,
+                    Err(answer) => return answer,
+                };
+                self.receive_push(&peer, &request.body)
             }
             _ => (404, json!({"error": "not found"})),
         }
@@ -300,6 +339,65 @@ impl Shared {
             .map(|change| encrypt_change(&keys, change))
             .collect::<P2pResult<Vec<_>>>()?;
         Ok(json!({"changes": wire, "has_more": has_more, "next": next}))
+    }
+
+    /// Apply a page of changes a peer pushed from its own feed. The peer's
+    /// cursor is the same one pulls use, so pushing and pulling never resend
+    /// or skip anything between them.
+    fn receive_push(&self, peer: &str, body: &[u8]) -> (u16, Value) {
+        let Ok(page) = serde_json::from_slice::<PushPage>(body) else {
+            return (400, json!({"error": "bad push page"}));
+        };
+        if page.next < page.since
+            || page
+                .changes
+                .iter()
+                .any(|item| item.seq <= page.since || item.seq > page.next)
+        {
+            return (400, json!({"error": "bad push page"}));
+        }
+        let Some(keys) = self.keys() else {
+            return (401, json!({"error": "unauthorized"}));
+        };
+        let changes = match page
+            .changes
+            .iter()
+            .map(|item| decrypt_change(&keys, item))
+            .collect::<P2pResult<Vec<_>>>()
+        {
+            Ok(changes) => changes,
+            Err(error) => return (400, json!({"error": error})),
+        };
+        let _guard = lock(&self.sync_lock);
+        if self.stopping() {
+            return (503, json!({"error": SYNC_STOPPED}));
+        }
+        let result = (|| -> P2pResult<(u16, Value)> {
+            let engine = SyncEngine::attach(&self.db_path)?;
+            let cursor = engine.peer_cursor(peer)?;
+            if page.since > cursor {
+                return Ok((
+                    409,
+                    json!({"error": "push starts after the cursor", "cursor": cursor}),
+                ));
+            }
+            engine.ingest()?;
+            if !changes.is_empty() {
+                engine.apply(&changes)?;
+            }
+            let received = changes
+                .iter()
+                .filter(|change| !change.hlc.ends_with("-skip"))
+                .count();
+            self.changes_received.fetch_add(
+                u64::try_from(received).unwrap_or(u64::MAX),
+                Ordering::SeqCst,
+            );
+            let cursor = cursor.max(page.next);
+            engine.save_peer(peer, None, Some(cursor), None)?;
+            Ok((200, json!({"cursor": cursor})))
+        })();
+        result.unwrap_or_else(|error| (500, json!({"error": error})))
     }
 
     fn pair(&self, request: &http::Request) -> (u16, Value) {
@@ -359,11 +457,11 @@ impl Shared {
             },
         );
         if same_group {
-            self.background_pull(device_id, address, Some(name), false);
+            self.background_pull(device_id, address, Some(name), false, Exchange::Background);
         }
     }
 
-    /// Pulls from a peer on a worker thread. Multicast announcements are
+    /// Exchanges with a peer on a worker thread. Multicast announcements are
     /// throttled per peer; `force` (a signed notify) skips the throttle.
     fn background_pull(
         self: &Arc<Self>,
@@ -371,6 +469,7 @@ impl Shared {
         address: String,
         name: Option<String>,
         force: bool,
+        exchange: Exchange,
     ) {
         {
             let mut last = lock(&self.last_pull);
@@ -390,7 +489,7 @@ impl Shared {
         let spawned = thread::Builder::new()
             .name("ledgera-sync-pull".into())
             .spawn(move || {
-                let result = shared.sync_with(&device_id, &address, name.as_deref(), false);
+                let result = shared.sync_with(&device_id, &address, name.as_deref(), exchange);
                 if !shared.stopping() {
                     shared.set_error(result.err());
                 }
@@ -411,7 +510,7 @@ impl Shared {
         device_id: &str,
         address: &str,
         name: Option<&str>,
-        notify: bool,
+        exchange: Exchange,
     ) -> P2pResult<u64> {
         if self.stopping() {
             return Err(SYNC_STOPPED.to_owned());
@@ -434,7 +533,18 @@ impl Shared {
             engine.save_peer(device_id, name, None, Some(address))?;
             received
         };
-        if notify && !self.stopping() {
+        if exchange == Exchange::Pull || self.stopping() {
+            return Ok(u64::try_from(received).unwrap_or(u64::MAX));
+        }
+        let pushed = {
+            let _guard = lock(&self.sync_lock);
+            if self.stopping() {
+                return Err(SYNC_STOPPED.to_owned());
+            }
+            let engine = SyncEngine::attach(&self.db_path)?;
+            transport::push(&engine, &client, &keys)?
+        };
+        if pushed.is_none() && exchange == Exchange::Manual {
             client.notify(self.port.load(Ordering::SeqCst))?;
         }
         Ok(u64::try_from(received).unwrap_or(u64::MAX))
@@ -622,18 +732,19 @@ impl P2pService {
         // Pairing has succeeded: the peer has spent its code and saved this
         // device. A failed first exchange must not lose the group key, so it
         // is reported through the status and retried by the next sync.
-        let received =
-            match self
-                .shared
-                .sync_with(&answer.device_id, address, Some(&answer.name), true)
-            {
-                Ok(received) => received,
-                Err(error) => {
-                    self.shared
-                        .set_error(Some(format!("paired, but the first sync failed: {error}")));
-                    0
-                }
-            };
+        let received = match self.shared.sync_with(
+            &answer.device_id,
+            address,
+            Some(&answer.name),
+            Exchange::Manual,
+        ) {
+            Ok(received) => received,
+            Err(error) => {
+                self.shared
+                    .set_error(Some(format!("paired, but the first sync failed: {error}")));
+                0
+            }
+        };
         Ok(JoinResult {
             group_key: crypto::b64e(&answer.group_key),
             peer_device_id: answer.device_id,
@@ -642,9 +753,11 @@ impl P2pService {
         })
     }
 
-    /// Exchange changes with one peer now (pull, then ask it to pull from us).
+    /// Exchange changes with one peer now: pull its changes, then push ours.
     pub fn sync_with(&self, device_id: &str, address: &str) -> P2pResult<u64> {
-        let result = self.shared.sync_with(device_id, address, None, true);
+        let result = self
+            .shared
+            .sync_with(device_id, address, None, Exchange::Manual);
         self.shared.set_error(result.as_ref().err().cloned());
         result
     }
@@ -665,7 +778,9 @@ impl P2pService {
             if address.is_empty() {
                 continue;
             }
-            let outcome = self.shared.sync_with(&peer.device_id, &address, None, true);
+            let outcome = self
+                .shared
+                .sync_with(&peer.device_id, &address, None, Exchange::Manual);
             results.push(PeerSyncResult {
                 device_id: peer.device_id,
                 name: peer.name,

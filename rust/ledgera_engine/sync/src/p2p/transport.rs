@@ -4,6 +4,8 @@
 //!
 //! * `GET  /v1/info`                   public: device id, name, protocol version
 //! * `GET  /v1/changes?since=&limit=`  signed: encrypted changes after a cursor
+//! * `GET  /v1/push`                   signed: how far this device has the caller's feed
+//! * `POST /v1/push`                   signed: the caller sends its own changes
 //! * `POST /v1/notify`                 signed: "I have changes, pull from me"
 //! * `GET  /v1/pair`                   public while pairing is open: Argon2 salt
 //! * `POST /v1/pair`                   public while pairing is open: proof -> wrapped group key
@@ -11,6 +13,12 @@
 //! Requests between paired devices are signed with the group's auth key and
 //! change payloads are encrypted end to end, so a device that is not paired
 //! learns nothing but opaque ids and timestamps.
+//!
+//! An exchange is started by one device and runs both ways over its own
+//! connections: it pulls the peer's changes, then pushes its own. The peer
+//! never has to connect back, so a device behind NAT (a virtual machine, a
+//! guest Wi-Fi) or a firewall still delivers its edits. `notify` remains
+//! for peers of an older build that have no `/v1/push`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -25,6 +33,10 @@ pub const PROTOCOL_VERSION: i64 = 1;
 pub const DEFAULT_PORT: u16 = 53319;
 pub const MAX_CLOCK_SKEW_S: i64 = 300;
 pub const PAGE_LIMIT: usize = 500;
+/// Changes per pushed page; the body is also kept under [`PUSH_BODY_BUDGET`].
+pub const PUSH_PAGE_LIMIT: usize = 200;
+/// Pushed pages stay well below the server's request limit (1 MiB).
+pub const PUSH_BODY_BUDGET: usize = 768 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,6 +53,29 @@ pub struct ChangesPage {
     pub changes: Vec<WireChange>,
     pub has_more: bool,
     pub next: i64,
+}
+
+/// A page of the caller's own changes, sent with `POST /v1/push`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushPage {
+    /// The cursor the page starts after; must not be ahead of the receiver's.
+    pub since: i64,
+    /// The cursor after this page.
+    pub next: i64,
+    pub changes: Vec<WireChange>,
+}
+
+/// What a receiver answers to a push: how far it now has the caller's feed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushAnswer {
+    Accepted {
+        cursor: i64,
+    },
+    /// The page starts after the receiver's cursor (it forgot this device or
+    /// lost its data): send again from this cursor.
+    Gap {
+        cursor: i64,
+    },
 }
 
 pub fn encrypt_change(keys: &GroupKeys, change: &Change) -> P2pResult<WireChange> {
@@ -111,6 +146,27 @@ impl PeerClient {
         body: Option<&Value>,
         signed: bool,
     ) -> P2pResult<Value> {
+        let (status, value) = self.request_status(method, target, body, signed)?;
+        if status != 200 {
+            let detail = value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("request failed");
+            return Err(format!("{method} {target} -> {status}: {detail}"));
+        }
+        Ok(value)
+    }
+
+    /// Like `request`, but a non-200 answer with a JSON body is returned with
+    /// its status instead of as an error. Only 200 answers are signed, so the
+    /// caller must not trust anything else in a non-200 body.
+    fn request_status(
+        &self,
+        method: &str,
+        target: &str,
+        body: Option<&Value>,
+        signed: bool,
+    ) -> P2pResult<(u16, Value)> {
         let raw = body.map(Value::to_string).unwrap_or_default().into_bytes();
         let mut headers = Vec::new();
         let mut request_nonce = None;
@@ -143,17 +199,7 @@ impl PeerClient {
         }
         let value: Value = serde_json::from_slice(&response.body)
             .map_err(|_| format!("{method} {target} -> {}: bad response", response.status))?;
-        if response.status != 200 {
-            let detail = value
-                .get("error")
-                .and_then(Value::as_str)
-                .unwrap_or("request failed");
-            return Err(format!(
-                "{method} {target} -> {}: {detail}",
-                response.status
-            ));
-        }
-        Ok(value)
+        Ok((response.status, value))
     }
 
     pub fn info(&self) -> P2pResult<Value> {
@@ -168,6 +214,48 @@ impl PeerClient {
             true,
         )?;
         serde_json::from_value(value).map_err(|error| error.to_string())
+    }
+
+    /// How far the peer has this device's changes; `None` when the peer runs
+    /// an older build without push (it then has to pull after a notify).
+    pub fn push_cursor(&self) -> P2pResult<Option<i64>> {
+        let (status, value) = self.request_status("GET", "/v1/push", None, true)?;
+        match status {
+            200 => value
+                .get("cursor")
+                .and_then(Value::as_i64)
+                .map(Some)
+                .ok_or_else(|| "GET /v1/push: answer has no cursor".to_owned()),
+            404 if value.get("error").and_then(Value::as_str) == Some("not found") => Ok(None),
+            _ => Err(format!(
+                "GET /v1/push -> {status}: {}",
+                value
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("request failed")
+            )),
+        }
+    }
+
+    pub fn push(&self, page: &PushPage) -> P2pResult<PushAnswer> {
+        let body = serde_json::to_value(page).map_err(|error| error.to_string())?;
+        let (status, value) = self.request_status("POST", "/v1/push", Some(&body), true)?;
+        let cursor = value.get("cursor").and_then(Value::as_i64);
+        match (status, cursor) {
+            (200, Some(cursor)) => Ok(PushAnswer::Accepted { cursor }),
+            // Unsigned, so only used as a hint to resend from an earlier point:
+            // a forged gap can make this device resend, never skip changes.
+            (409, Some(cursor)) if cursor >= 0 && cursor < page.since => {
+                Ok(PushAnswer::Gap { cursor })
+            }
+            _ => Err(format!(
+                "POST /v1/push -> {status}: {}",
+                value
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("request failed")
+            )),
+        }
     }
 
     pub fn notify(&self, port: u16) -> P2pResult<()> {
@@ -245,6 +333,73 @@ pub fn pull(
         engine.save_peer(peer_id, None, Some(cursor), None)?;
         if !page.has_more {
             return Ok(total);
+        }
+    }
+}
+
+/// Send everything the peer does not have yet from this device. Returns the
+/// number of changes sent, or `None` when the peer has no push (older build).
+pub fn push(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    keys: &GroupKeys,
+) -> P2pResult<Option<usize>> {
+    engine.ingest()?;
+    let Some(mut cursor) = client.push_cursor()? else {
+        return Ok(None);
+    };
+    let mut total = 0;
+    let mut gaps = 0;
+    loop {
+        let (changes, _) = engine.changes_since(cursor, PUSH_PAGE_LIMIT)?;
+        if changes.is_empty() {
+            return Ok(Some(total));
+        }
+        let mut wire = Vec::with_capacity(changes.len());
+        let mut size = 0;
+        for change in &changes {
+            let item = encrypt_change(keys, change)?;
+            let item_size = serde_json::to_string(&item)
+                .map_err(|error| error.to_string())?
+                .len();
+            if item_size > PUSH_BODY_BUDGET {
+                return Err("a change is too large to send to a peer".to_owned());
+            }
+            if size + item_size > PUSH_BODY_BUDGET {
+                break;
+            }
+            size += item_size;
+            wire.push(item);
+        }
+        let next = wire.last().map_or(cursor, |item| item.seq);
+        let sent = wire
+            .iter()
+            .filter(|item| !item.hlc.ends_with("-skip"))
+            .count();
+        let page = PushPage {
+            since: cursor,
+            next,
+            changes: wire,
+        };
+        match client.push(&page)? {
+            PushAnswer::Accepted { cursor: accepted } => {
+                if accepted < next {
+                    return Err(
+                        "a peer does not accept this device's changes; try again later".to_owned(),
+                    );
+                }
+                total += sent;
+                cursor = accepted;
+            }
+            PushAnswer::Gap { cursor: from } => {
+                gaps += 1;
+                if gaps > 2 {
+                    return Err(
+                        "a peer keeps losing this device's changes; try again later".to_owned()
+                    );
+                }
+                cursor = from;
+            }
         }
     }
 }
