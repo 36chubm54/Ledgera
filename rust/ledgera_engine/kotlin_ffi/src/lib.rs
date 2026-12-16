@@ -53,7 +53,8 @@ use ledgera_engine_storage::{
     refresh_currency_rates, report_export_csv, report_export_pdf, report_export_xlsx,
     report_generate, set_base_currency, set_system_wallet_details,
     complete_initial_setup, initial_setup_pending,
-    set_system_wallet_initial_balance, standalone_record_get_row, supported_currencies,
+    set_system_wallet_initial_balance, standalone_record_get_row, storage_set_connection_pooling,
+    supported_currencies,
     tag_color_palette, tag_color_rows, tag_names, test_currency_provider_definition,
     transfer_get_row, update_standalone_record_with_tag_colors, update_transfer,
     update_wallet_profile, upsert_currency_provider_definition, upsert_currency_provider_setting,
@@ -1105,6 +1106,9 @@ pub struct LedgeraEngine {
 impl LedgeraEngine {
     #[uniffi::constructor]
     pub fn new(db_path: String) -> Self {
+        // The desktop app makes many short storage calls; reusing connections spares each one
+        // a fresh schema parse, which the sync triggers make several milliseconds long.
+        storage_set_connection_pooling(true);
         let _ = initialize_database(&db_path);
         Self { db_path }
     }
