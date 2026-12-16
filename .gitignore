@@ -35,6 +35,7 @@ artifacts/
 *.json
 !pyrightconfig.json
 !appstream_metadata.json
+!.specify/**/*.json
 
 # Database files
 *.db
