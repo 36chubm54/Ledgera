@@ -1,5 +1,9 @@
 package app.ledgera.analytics
 
+import androidx.compose.ui.graphics.luminance
+import app.ledgera.ui.categoryPaletteColor
+import app.ledgera.ui.ledgerExpenseColor
+import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.LedgerRow
 import app.ledgera.localization.regionAmount
 import app.ledgera.localization.regionDecimal
@@ -220,8 +224,8 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
         ) {
             rows.forEach { row ->
                 val cashflowColor = when {
-                    row.cashflowBase.isPositive -> Ledgera.colors.income
-                    row.cashflowBase.isNegative -> Ledgera.colors.expense
+                    row.cashflowBase.isPositive -> ledgerIncomeColor()
+                    row.cashflowBase.isNegative -> ledgerExpenseColor()
                     else -> Color.Unspecified
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs)) {
@@ -480,6 +484,8 @@ private fun InteractiveDonutChart(
     onSelected: (AnalyticsBreakdownRow?) -> Unit,
 ) {
     val otherColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val accent = MaterialTheme.colorScheme.primary
+    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val total = rows.sumOf { it.amountBase.toDouble() }
     val sweeps = rows.mapIndexed { index, row ->
         val targetSweep = (row.amountBase.toDouble() / total * 360.0).toFloat()
@@ -523,7 +529,7 @@ private fun InteractiveDonutChart(
             val targetSweep = (row.amountBase.toDouble() / total * 360.0).toFloat()
             // A thin angular gap keeps neighbouring categories apart; butt caps end exactly at the gap.
             val sweep = (sweeps[index] - 1.5f).coerceAtLeast(0f)
-            val color = if (row.isOther) otherColor else parseHexColor(row.color) ?: paletteColor(index)
+            val color = if (row.isOther) otherColor else parseHexColor(row.color) ?: categoryPaletteColor(index, accent, darkSurface)
             val midAngle = Math.toRadians((start + targetSweep / 2f).toDouble())
             val offset = Offset(
                 kotlin.math.cos(midAngle).toFloat() * offsets[index],
@@ -544,15 +550,6 @@ private fun InteractiveDonutChart(
 }
 
 
-/**
- * Fallback for categories without a stored color: hues spread by the golden angle, toned down so the
- * slices sit inside the theme instead of reading as neon next to the user's own tag colors.
- */
-private fun paletteColor(index: Int): Color = Color.hsv(
-    hue = (index * 137.5f) % 360f,
-    saturation = 0.42f,
-    value = 0.78f,
-)
 
 @Composable
 private fun CashflowChart(
@@ -569,8 +566,8 @@ private fun CashflowChart(
         max(kotlin.math.abs(it.second.first), kotlin.math.abs(it.second.second))
     }.coerceAtLeast(1.0)
     val axisColor = MaterialTheme.colorScheme.outlineVariant
-    val incomeColor = Ledgera.colors.income
-    val expenseColor = Ledgera.colors.expense
+    val incomeColor = ledgerIncomeColor()
+    val expenseColor = ledgerExpenseColor()
     var selectedIndex by remember(rows) { mutableStateOf<Int?>(null) }
     val incomeHeights = rows.mapIndexed { index, row ->
         animateFloatAsState(

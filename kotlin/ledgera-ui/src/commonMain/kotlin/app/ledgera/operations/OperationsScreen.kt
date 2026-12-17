@@ -16,6 +16,8 @@ import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.DestructiveButton
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.FormErrors
+import app.ledgera.ui.ledgerExpenseColor
+import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.MoreActionsButton
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
@@ -1508,8 +1510,8 @@ private fun OperationRow(
                         maxLines = 1,
                         softWrap = false,
                         color = when (item.amountKind) {
-                            "income" -> Ledgera.colors.income
-                            "expense", "mandatory_expense" -> Ledgera.colors.expense
+                            "income" -> ledgerIncomeColor()
+                            "expense", "mandatory_expense" -> ledgerExpenseColor()
                             "transfer" -> MaterialTheme.colorScheme.primary
                             else -> MaterialTheme.colorScheme.onSurface
                         },

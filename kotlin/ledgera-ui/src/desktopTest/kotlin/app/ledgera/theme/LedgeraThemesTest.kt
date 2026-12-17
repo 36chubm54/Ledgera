@@ -81,6 +81,14 @@ class LedgeraThemesTest {
     }
 
     @Test
+    fun incomeAndExpenseAreThemeIndependent() {
+        val light = LedgeraThemes.all.map { it.light.ledgera.income to it.light.ledgera.expense }.toSet()
+        val dark = LedgeraThemes.all.map { it.dark.ledgera.income to it.dark.ledgera.expense }.toSet()
+        assertEquals(1, light.size, "income/expense must not vary across light themes")
+        assertEquals(1, dark.size, "income/expense must not vary across dark themes")
+    }
+
+    @Test
     fun incomeIsGreenAndExpenseIsRedInEveryPalette() {
         LedgeraThemes.all.forEach { theme ->
             listOf(theme.light, theme.dark).forEach { palette ->

@@ -16,6 +16,8 @@ import app.ledgera.validation.DateValidation
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.Caption
+import app.ledgera.ui.ledgerExpenseColor
+import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.LedgeraCard
@@ -175,13 +177,13 @@ fun ReportsScreen(
                                     reportPositiveAmount(income),
                                     widths[1],
                                     alignEnd = true,
-                                    textColor = Ledgera.colors.income,
+                                    textColor = ledgerIncomeColor(),
                                 )
                                 ReportTableCell(
                                     reportNegativeAmount(expenses),
                                     widths[2],
                                     alignEnd = true,
-                                    textColor = Ledgera.colors.expense,
+                                    textColor = ledgerExpenseColor(),
                                 )
                             }
                             HorizontalDivider(Modifier.fillMaxWidth())
@@ -421,7 +423,7 @@ private fun ReportTransfersTable(result: app.ledgera.model.ReportResult) {
                                     ReportTableCell(
                                         if (row.commissionAmount.isPositive) "-${row.commissionAmount.regionAmount()} ${row.commissionCurrency}" else "-",
                                         widths[6],
-                                        textColor = if (row.commissionAmount.isPositive) Ledgera.colors.expense else null,
+                                        textColor = if (row.commissionAmount.isPositive) ledgerExpenseColor() else null,
                                     )
                                     ReportTableCell(
                                         "${sourceBase.regionAmount()} ${result.baseCurrency}",
@@ -483,8 +485,8 @@ private fun reportNegativeAmount(value: Money): String = "-${value.abs().regionA
 
 @Composable
 private fun reportAmountColor(value: Money): Color = when {
-    value.isPositive -> Ledgera.colors.income
-    value.isNegative -> Ledgera.colors.expense
+    value.isPositive -> ledgerIncomeColor()
+    value.isNegative -> ledgerExpenseColor()
     else -> MaterialTheme.colorScheme.onSurface
 }
 

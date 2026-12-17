@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,8 @@ import app.ledgera.theme.ThemeMode
 import app.ledgera.theme.ThemePalette
 import app.ledgera.theme.localizedLabel
 import app.ledgera.theme.palette
+import app.ledgera.ui.vividExpense
+import app.ledgera.ui.vividIncome
 
 private val ThemeCardWidth = 208.dp
 private val ThemePreviewHeight = 92.dp
@@ -179,6 +182,9 @@ private fun ThemeCard(
 @Composable
 private fun MiniWindow(palette: ThemePalette, modifier: Modifier = Modifier) {
     val scheme = palette.material
+    val darkSurface = scheme.surface.luminance() < 0.5f
+    val incomeColor = vividIncome(palette.ledgera.income, darkSurface)
+    val expenseColor = vividExpense(palette.ledgera.expense, palette.ledgera.income, darkSurface)
     Row(modifier.background(scheme.background)) {
         Column(
             modifier = Modifier.width(16.dp).fillMaxHeight().background(scheme.surfaceContainer).padding(top = 8.dp),
@@ -203,12 +209,12 @@ private fun MiniWindow(palette: ThemePalette, modifier: Modifier = Modifier) {
                 Box(Modifier.fillMaxWidth(0.7f).height(4.dp).background(scheme.onSurface, CircleShape))
                 Box(Modifier.fillMaxWidth(0.45f).height(3.dp).background(palette.ledgera.muted, CircleShape))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).background(palette.ledgera.income, CircleShape))
-                    Box(Modifier.width(14.dp).height(3.dp).background(palette.ledgera.income, CircleShape))
+                    Box(Modifier.size(6.dp).background(incomeColor, CircleShape))
+                    Box(Modifier.width(14.dp).height(3.dp).background(incomeColor, CircleShape))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).background(palette.ledgera.expense, CircleShape))
-                    Box(Modifier.width(14.dp).height(3.dp).background(palette.ledgera.expense, CircleShape))
+                    Box(Modifier.size(6.dp).background(expenseColor, CircleShape))
+                    Box(Modifier.width(14.dp).height(3.dp).background(expenseColor, CircleShape))
                 }
             }
             Box(

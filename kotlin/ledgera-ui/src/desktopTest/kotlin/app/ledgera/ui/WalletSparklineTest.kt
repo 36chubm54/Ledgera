@@ -89,19 +89,26 @@ class WalletSparklineTest {
     }
 
     @Test
-    fun darkExpenseIsBroughtDownToTheIncomeLightness() {
+    fun vividTrendColorsApplyTheSparklineRuleOnDarkSurfaces() {
         val income = Color.hsl(140f, 0.45f, 0.70f)
         val lightExpense = Color.hsl(6f, 0.70f, 0.84f)
-        val muted = Color(0.6f, 0.6f, 0.6f)
 
-        val down = darkTrendColor(SparklineTrend.Down, income, lightExpense, muted)
+        assertHsl(vividIncome(income, darkSurface = true), hue = 140f, saturation = 0.72f, lightness = 0.70f, alpha = 1f)
+        val down = vividExpense(lightExpense, income, darkSurface = true)
         assertHsl(down, hue = 6f, saturation = 1f, lightness = 0.70f, alpha = 1f)
-        assertEquals(income.saturated(1.6f), darkTrendColor(SparklineTrend.Up, income, lightExpense, muted))
-        assertEquals(muted, darkTrendColor(SparklineTrend.Flat, income, lightExpense, muted))
 
         val darkerExpense = Color.hsl(6f, 0.50f, 0.55f)
-        val kept = darkTrendColor(SparklineTrend.Down, income, darkerExpense, muted)
+        val kept = vividExpense(darkerExpense, income, darkSurface = true)
         assertHsl(kept, hue = 6f, saturation = 0.80f, lightness = 0.55f, alpha = 1f)
+    }
+
+    @Test
+    fun vividTrendColorsStayUnchangedOnLightSurfaces() {
+        val income = Color.hsl(140f, 0.45f, 0.70f)
+        val expense = Color.hsl(6f, 0.70f, 0.84f)
+
+        assertEquals(income, vividIncome(income, darkSurface = false))
+        assertEquals(expense, vividExpense(expense, income, darkSurface = false))
     }
 
     private fun assertHsl(color: Color, hue: Float, saturation: Float, lightness: Float, alpha: Float) {

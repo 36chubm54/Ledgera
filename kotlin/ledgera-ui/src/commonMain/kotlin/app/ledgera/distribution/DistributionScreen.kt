@@ -9,6 +9,8 @@ import app.ledgera.localization.LErrorText
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.EmptyState
+import app.ledgera.ui.ledgerExpenseColor
+import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.LedgeraCard
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -374,7 +376,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                         val result = live[month]
                         val negative = frozenRow?.isNegative ?: result?.isNegative ?: false
                         val isAuto = frozenRow?.autoFixed == true
-                        val rowColor = (if (negative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary).copy(alpha = .30f)
+                        val rowColor = (if (negative) ledgerExpenseColor() else ledgerIncomeColor()).copy(alpha = .30f)
                         val frozenValues = frozenRow?.columns?.associateBy { it.key }.orEmpty()
                         val liveValues = buildMap {
                             result?.items?.forEach { item ->
