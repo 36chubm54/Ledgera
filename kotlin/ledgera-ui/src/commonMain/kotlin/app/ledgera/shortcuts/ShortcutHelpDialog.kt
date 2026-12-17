@@ -45,7 +45,7 @@ fun ShortcutHelpDialog(
 private fun ShortcutRows(rows: List<ShortcutBinding>) {
     LazyColumn(
         modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(rows, key = { "${it.id}-${it.stroke}" }) { binding ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {

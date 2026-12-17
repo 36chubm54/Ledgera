@@ -65,7 +65,7 @@ internal fun AppearanceSection(
         ) {
             LText("Appearance", style = MaterialTheme.typography.titleMedium)
             LText(
-                "Choose how Ledgera should display its colors.",
+                "Choose how Ledgera should display its colors",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ledgera.colors.muted,
             )
@@ -169,7 +169,7 @@ private fun ThemeCard(
             Text(
                 theme.localizedLabel(localization),
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             )
         }
     }

@@ -239,7 +239,7 @@ fun TagAutocompleteField(
         ) {
             Box(
                 Modifier
-                    .size(22.dp)
+                    .size(24.dp)
                     .background(currentColor.toComposeTagColor() ?: Color.Transparent, CircleShape)
                     .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
             )
@@ -294,14 +294,14 @@ private fun TagColorPickerDialog(
                     .heightIn(max = 360.dp)
                     .fillMaxWidth()
                     .formKeyboardNavigation(onDismiss),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 items(palette + "") { color ->
                     val occupied = color.isNotEmpty() && color in usedColors
                     Box(
                         modifier = Modifier
-                            .size(58.dp)
+                            .size(56.dp)
                             .background(
                                 if (color.isEmpty()) MaterialTheme.colorScheme.surfaceVariant
                                 else color.toComposeTagColor() ?: MaterialTheme.colorScheme.surfaceVariant,

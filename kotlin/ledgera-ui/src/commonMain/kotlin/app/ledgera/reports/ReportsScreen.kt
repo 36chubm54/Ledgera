@@ -1,5 +1,7 @@
 package app.ledgera.reports
 
+import app.ledgera.ui.LedgerRow
+import androidx.compose.foundation.layout.widthIn
 import app.ledgera.localization.regionNumber
 
 import app.ledgera.localization.regionAmount
@@ -133,7 +135,7 @@ fun ReportsScreen(
                         items(result.categories) { row ->
                             val amount = if (currentMode) row.totalCurrent else row.totalBase
                             Column(Modifier.fillMaxWidth()) {
-                                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                                Row(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm)) {
                                     ReportTableCell(row.category, widths[0])
                                     ReportTableCell(row.operationsCount.toString(), widths[1], alignEnd = true)
                                     ReportTableCell(
@@ -167,7 +169,7 @@ fun ReportsScreen(
                         val income = if (currentMode) row.incomeCurrent else row.income
                         val expenses = if (currentMode) row.expensesCurrent else row.expenses
                         Column(Modifier.fillMaxWidth()) {
-                            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm)) {
                                 ReportTableCell(row.month, widths[0])
                                 ReportTableCell(
                                     reportPositiveAmount(income),
@@ -199,7 +201,7 @@ fun ReportsScreen(
                     items(result.tags) { row ->
                         val amount = if (currentMode) row.totalCurrent else row.totalBase
                         Column(Modifier.fillMaxWidth()) {
-                            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm)) {
                                 ReportTableCell("#${row.tag}", widths[0])
                                 ReportTableCell(row.operationsCount.toString(), widths[1], alignEnd = true)
                                 ReportTableCell(
@@ -226,7 +228,7 @@ fun ReportsScreen(
                 ) { widths ->
                     items(result.debts) { row ->
                         Column(Modifier.fillMaxWidth()) {
-                            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm)) {
                                 ReportTableCell(row.contactName, widths[0])
                                 ReportTableCell(row.kind, widths[1])
                                 ReportTableCell(row.remainingAmount.regionAmount(), widths[2], alignEnd = true)
@@ -248,18 +250,20 @@ private fun ReportSummaryCard(result: app.ledgera.model.ReportResult) {
     val operationsTotal = if (currentMode) result.summary.recordsTotalCurrent else result.summary.recordsTotalFixed
     val finalBalance = if (currentMode) result.summary.finalBalanceCurrent else result.summary.finalBalanceFixed
     SectionCard(result.title, contentSpacing = LedgeraSpacing.xs) {
-            LText("Initial: ${result.summary.initialBalance.regionAmount()} ${result.displayCurrency}")
-            LText("Operations: ${operationsTotal.regionAmount()} ${result.baseCurrency}")
-            LText("Final: ${finalBalance.regionAmount()} ${result.baseCurrency}")
-            LText("Count: ${result.summary.recordsCount}")
+            Column(Modifier.widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+                LedgerRow("Initial balance", "${result.summary.initialBalance.regionAmount()} ${result.displayCurrency}")
+                LedgerRow("Operations", "${operationsTotal.regionAmount()} ${result.baseCurrency}")
+                LedgerRow("Final balance", "${finalBalance.regionAmount()} ${result.baseCurrency}", total = true)
+            }
+            Caption("Count: ${result.summary.recordsCount}")
             if (result.summary.transfersCount > 0) {
-                LText("Transfers: ${result.summary.transfersCount}")
+                Caption("Transfers: ${result.summary.transfersCount}")
                 val transferNet = if (currentMode) result.summary.transferNetCurrent else result.summary.transferNetFixed
                 if (!transferNet.isZero) {
-                    LText("Transfer net: ${transferNet.regionAmount()} ${result.baseCurrency}")
+                    Caption("Transfer net: ${transferNet.regionAmount()} ${result.baseCurrency}")
                 }
             }
-            if (!result.summary.fxDifference.isZero) LText("FX difference: ${result.summary.fxDifference.regionAmount()}")
+            if (!result.summary.fxDifference.isZero) Caption("FX difference: ${result.summary.fxDifference.regionAmount()}")
     }
 }
 
@@ -297,7 +301,7 @@ private fun ReportDataTable(
                 Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = LedgeraSpacing.sm),
             ) {
                 columns.forEachIndexed { index, column ->
                     ReportTableCell(column.title, widths[index], isHeader = true, alignEnd = column.alignEnd)
@@ -330,7 +334,7 @@ private fun ReportOperationsTable(result: app.ledgera.model.ReportResult, tagCol
                         Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = LedgeraSpacing.sm),
                     ) {
                         ReportTableCell("Date", dateWidth, isHeader = true)
                         ReportTableCell("Type", typeWidth, isHeader = true)
@@ -344,7 +348,7 @@ private fun ReportOperationsTable(result: app.ledgera.model.ReportResult, tagCol
                             val amount = if (currentMode) row.amountCurrent else row.amountBase
                             Column(Modifier.fillMaxWidth()) {
                                 Row(
-                                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                    Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     ReportTableCell(DateValidation.formatForDisplay(row.date), dateWidth)
@@ -401,7 +405,7 @@ private fun ReportTransfersTable(result: app.ledgera.model.ReportResult) {
                             val commission = if (currentMode) row.commissionAmountCurrent else row.commissionAmountBase
                             Column(Modifier.fillMaxWidth()) {
                                 Row(
-                                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                    Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     ReportTableCell(DateValidation.formatForDisplay(row.date), widths[0])
@@ -458,7 +462,7 @@ private fun ReportTableCell(
         if (isHeader) {
             LText(
                 value,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                 color = textColor ?: Ledgera.colors.muted,
             )
         } else {
@@ -504,7 +508,7 @@ private fun ReportTagChips(
                         tagColors[tag.lowercase()]?.toComposeTagColor()
                             ?: MaterialTheme.colorScheme.outline,
                     )
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                    .padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xxs),
             ) {
                 Text(
                     "#$tag",

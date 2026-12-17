@@ -229,7 +229,7 @@ class MandatoryViewModelTest {
         assertEquals(1, engine.autoPayCalls)
         assertNull(viewModel.state.value.notice)
         assertEquals("Auto-pay applied", viewModel.state.value.autoPayPopup?.title)
-        assertEquals("Created 2 mandatory operation records.", viewModel.state.value.autoPayPopup?.message)
+        assertEquals("Created 2 mandatory operation records", viewModel.state.value.autoPayPopup?.message)
     }
 
     @Test
@@ -249,7 +249,7 @@ class MandatoryViewModelTest {
         assertNull(viewModel.state.value.error)
         assertNull(viewModel.state.value.notice)
         assertEquals("Auto-pay applied", viewModel.state.value.autoPayPopup?.title)
-        assertEquals("Created 0 mandatory operation records.", viewModel.state.value.autoPayPopup?.message)
+        assertEquals("Created 0 mandatory operation records", viewModel.state.value.autoPayPopup?.message)
     }
 
     @Test
@@ -277,7 +277,7 @@ class MandatoryViewModelTest {
         assertEquals(1, engine.autoPayCalls)
         assertNull(viewModel.state.value.notice)
         assertEquals("Auto-pay applied", viewModel.state.value.autoPayPopup?.title)
-        assertEquals("Created 1 mandatory operation record.", viewModel.state.value.autoPayPopup?.message)
+        assertEquals("Created 1 mandatory operation record", viewModel.state.value.autoPayPopup?.message)
     }
 
     @Test

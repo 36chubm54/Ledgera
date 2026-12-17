@@ -1,5 +1,6 @@
 package app.ledgera.analytics
 
+import app.ledgera.ui.LedgerRow
 import app.ledgera.localization.regionAmount
 import app.ledgera.localization.regionDecimal
 
@@ -8,6 +9,7 @@ import app.ledgera.localization.LErrorText
 import app.ledgera.validation.DateValidation
 
 import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraMotion
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.PageScaffold
@@ -15,7 +17,6 @@ import app.ledgera.ui.SectionCard
 import app.ledgera.ui.parseHexColor
 import app.ledgera.ui.LedgeraCard
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,7 +53,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -63,8 +63,8 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.animateFloatAsState
 import app.ledgera.model.AnalyticsBreakdownRow
 import app.ledgera.model.AnalyticsMonthlyRow
@@ -157,7 +157,7 @@ private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow
                 LText("No breakdown data", color = Ledgera.colors.muted)
             } else {
                 rows.chunked(4).forEach { rowGroup ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg)) {
                         rowGroup.forEach { row ->
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(row.label, maxLines = 1)
@@ -179,22 +179,23 @@ private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow
 @Composable
 private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
     LedgeraCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Summary", style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LText("Net worth: ${summary.netWorthBase.regionAmount()}")
-                    LText("Savings rate: ${summary.savingsRate.regionDecimal()}%")
-                    LText("Burn rate: ${summary.burnRate.regionAmount()}")
-                    LText("Average monthly income: ${summary.averageMonthlyIncome.regionAmount()}")
-                    LText("Average monthly expenses: ${summary.averageMonthlyExpenses.regionAmount()}")
-                    LText("Year income: ${summary.yearIncome.regionAmount()}")
-                    LText("Year expenses: ${summary.yearExpense.regionAmount()}")
+            // Two ledger columns: labels on the left, figures aligned to the right edge of each column.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxl)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+                    LedgerRow("Net worth", summary.netWorthBase.regionAmount())
+                    LedgerRow("Savings rate", "${summary.savingsRate.regionDecimal()}%")
+                    LedgerRow("Burn rate", summary.burnRate.regionAmount())
+                    LedgerRow("Average monthly income", summary.averageMonthlyIncome.regionAmount())
+                    LedgerRow("Average monthly expenses", summary.averageMonthlyExpenses.regionAmount())
+                    LedgerRow("Year income", summary.yearIncome.regionAmount())
+                    LedgerRow("Year expenses", summary.yearExpense.regionAmount())
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LText("Day cost: ${summary.burnRate.regionAmount()}")
-                    LText("Hour cost: ${(summary.burnRate.toDouble() / 24.0).regionDecimal()}")
-                    LText("Minute cost: ${(summary.burnRate.toDouble() / 1440.0).regionDecimal()}")
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+                    LedgerRow("Day cost", summary.burnRate.regionAmount())
+                    LedgerRow("Hour cost", (summary.burnRate.toDouble() / 24.0).regionDecimal())
+                    LedgerRow("Minute cost", (summary.burnRate.toDouble() / 1440.0).regionDecimal())
                 }
             }
         }
@@ -205,35 +206,30 @@ private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
 private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
     LedgeraCard(Modifier.fillMaxWidth().height(400.dp)) { Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         LText("Monthly report", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            LText("Month", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            LText("Income", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            LText("Expenses", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            LText("Cashflow", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            LText("Savings %", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm)) {
+            val header = MaterialTheme.typography.labelLarge
+            LText("Month", Modifier.weight(1f), color = Ledgera.colors.muted, style = header)
+            LText("Income", Modifier.weight(1f), color = Ledgera.colors.muted, style = header, textAlign = TextAlign.End)
+            LText("Expenses", Modifier.weight(1f), color = Ledgera.colors.muted, style = header, textAlign = TextAlign.End)
+            LText("Cashflow", Modifier.weight(1f), color = Ledgera.colors.muted, style = header, textAlign = TextAlign.End)
+            LText("Savings %", Modifier.weight(1f), color = Ledgera.colors.muted, style = header, textAlign = TextAlign.End)
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             rows.forEach { row ->
-                val rowColor = when {
+                val cashflowColor = when {
                     row.cashflowBase.isPositive -> Ledgera.colors.income
                     row.cashflowBase.isNegative -> Ledgera.colors.expense
-                    else -> Color.Transparent
+                    else -> Color.Unspecified
                 }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(rowColor.copy(alpha = if (rowColor == Color.Transparent) 0f else 0.3f))
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs)) {
                     Text(DateValidation.formatYearMonthForDisplay(row.month), Modifier.weight(1f))
-                    Text(row.incomeBase.regionAmount(), Modifier.weight(1f))
-                    Text(row.expensesBase.regionAmount(), Modifier.weight(1f))
-                    Text(row.cashflowBase.regionAmount(), Modifier.weight(1f))
-                    Text("${row.savingsRate.regionDecimal(1)}%", Modifier.weight(1f))
+                    Text(row.incomeBase.regionAmount(), Modifier.weight(1f), textAlign = TextAlign.End)
+                    Text(row.expensesBase.regionAmount(), Modifier.weight(1f), textAlign = TextAlign.End)
+                    Text(row.cashflowBase.regionAmount(), Modifier.weight(1f), color = cashflowColor, textAlign = TextAlign.End)
+                    Text("${row.savingsRate.regionDecimal(1)}%", Modifier.weight(1f), textAlign = TextAlign.End)
                 }
             }
         }
@@ -242,7 +238,7 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
 
 @Composable
 private fun ChartCard(title: String, content: @Composable () -> Unit) {
-    LedgeraCard { Column(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    LedgeraCard { Column(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
         LText(title, style = MaterialTheme.typography.titleMedium)
         Box(Modifier.fillMaxWidth().height(340.dp)) { content() }
     } }
@@ -340,7 +336,7 @@ private fun InfographicCard(
     LedgeraCard(modifier) {
         Column(
             Modifier.padding(LedgeraSpacing.card),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
         ) {
             LText(title, style = MaterialTheme.typography.titleMedium)
             content()
@@ -487,11 +483,12 @@ private fun InteractiveDonutChart(
     val total = rows.sumOf { it.amountBase.toDouble() }
     val sweeps = rows.mapIndexed { index, row ->
         val targetSweep = (row.amountBase.toDouble() / total * 360.0).toFloat()
-        animateFloatAsState(targetSweep, label = "pie-sweep-$index").value
+        animateFloatAsState(targetSweep, LedgeraMotion.enter(), label = "pie-sweep-$index").value
     }
     val offsets = rows.mapIndexed { index, row ->
         animateFloatAsState(
-            if (row.label == selectedLabel) 10f else 0f,
+            if (row.label == selectedLabel) 8f else 0f,
+            LedgeraMotion.feedback(),
             label = "donut-offset-$index",
         ).value
     }
@@ -520,12 +517,12 @@ private fun InteractiveDonutChart(
         },
     ) {
         val diameter = minOf(size.width, size.height)
-        val strokeWidth = 16f
+        val strokeWidth = 16.dp.toPx()
         var start = -90f
         rows.forEachIndexed { index, row ->
             val targetSweep = (row.amountBase.toDouble() / total * 360.0).toFloat()
-            // Round caps extend past the arc endpoints, so leave enough angular room for a visible background gap.
-            val sweep = (sweeps[index] - 8f).coerceAtLeast(0f)
+            // A thin angular gap keeps neighbouring categories apart; butt caps end exactly at the gap.
+            val sweep = (sweeps[index] - 1.5f).coerceAtLeast(0f)
             val color = if (row.isOther) otherColor else parseHexColor(row.color) ?: paletteColor(index)
             val midAngle = Math.toRadians((start + targetSweep / 2f).toDouble())
             val offset = Offset(
@@ -537,7 +534,7 @@ private fun InteractiveDonutChart(
                 start,
                 sweep,
                 false,
-                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
                 size = Size(diameter, diameter),
                 topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f) + offset,
             )
@@ -547,10 +544,14 @@ private fun InteractiveDonutChart(
 }
 
 
+/**
+ * Fallback for categories without a stored color: hues spread by the golden angle, toned down so the
+ * slices sit inside the theme instead of reading as neon next to the user's own tag colors.
+ */
 private fun paletteColor(index: Int): Color = Color.hsv(
-    hue = (index * 53f) % 360f,
-    saturation = 0.82f,
-    value = 0.96f,
+    hue = (index * 137.5f) % 360f,
+    saturation = 0.42f,
+    value = 0.78f,
 )
 
 @Composable
@@ -567,24 +568,26 @@ private fun CashflowChart(
     val maxValue = rows.maxOf {
         max(kotlin.math.abs(it.second.first), kotlin.math.abs(it.second.second))
     }.coerceAtLeast(1.0)
-    val axisColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    val axisColor = MaterialTheme.colorScheme.outlineVariant
     val incomeColor = Ledgera.colors.income
     val expenseColor = Ledgera.colors.expense
     var selectedIndex by remember(rows) { mutableStateOf<Int?>(null) }
     val incomeHeights = rows.mapIndexed { index, row ->
         animateFloatAsState(
             (kotlin.math.abs(row.second.first) / maxValue).toFloat(),
+            LedgeraMotion.enter(),
             label = "income-bar-$index",
         ).value
     }
     val expenseHeights = rows.mapIndexed { index, row ->
         animateFloatAsState(
             (kotlin.math.abs(row.second.second) / maxValue).toFloat(),
+            LedgeraMotion.enter(),
             label = "expense-bar-$index",
         ).value
     }
     Column(Modifier.fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg)) {
             LegendDot(incomeColor, "Income")
             LegendDot(expenseColor, "Expenses")
         }
@@ -613,7 +616,7 @@ private fun CashflowChart(
                         axisColor,
                         Offset(0f, baseline),
                         Offset(size.width, baseline),
-                        strokeWidth = 2f,
+                        strokeWidth = 1f,
                     )
                     val group = size.width / rows.size
                     rows.forEachIndexed { index, row ->
@@ -636,7 +639,7 @@ private fun CashflowChart(
                 rows.getOrNull(index)?.let { row ->
                     LText(
                         "${row.first}: income ${row.second.first.regionDecimal()}, expenses ${row.second.second.regionDecimal()}",
-                        Modifier.fillMaxWidth().padding(top = 6.dp),
+                        Modifier.fillMaxWidth().padding(top = LedgeraSpacing.sm),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -714,8 +717,8 @@ private fun ChartLabels(
 
 @Composable
 private fun LegendDot(color: Color, label: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(10.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+        Box(Modifier.size(8.dp)) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawCircle(color) }
         }
         LText(label, style = MaterialTheme.typography.bodySmall)

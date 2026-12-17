@@ -127,7 +127,7 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
 private fun BudgetList(state: BudgetUiState, viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
     SectionCard("Budgets", modifier) {
         if (state.loading && state.results.isEmpty()) CircularProgressIndicator()
-        else if (state.results.isEmpty()) EmptyState("No budgets found.")
+        else if (state.results.isEmpty()) EmptyState("No budgets found")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             items(state.results, key = { it.budget.id }) { result ->
                 BudgetRow(result, state.selectedBudgetId == result.budget.id) { viewModel.selectBudget(result.budget.id) }

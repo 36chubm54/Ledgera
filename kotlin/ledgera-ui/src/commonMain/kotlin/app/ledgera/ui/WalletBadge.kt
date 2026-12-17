@@ -35,7 +35,7 @@ internal fun WalletBadge(
     name: String,
     color: String,
     iconKey: String,
-    size: Dp = 30.dp,
+    size: Dp = 32.dp,
 ) {
     val badgeColor = color.toComposeTagColor() ?: MaterialTheme.colorScheme.primary
     val iconColor = if (badgeColor.luminance() > 0.55f) Color.Black else Color.White
@@ -67,11 +67,11 @@ private fun walletIconPainter(iconKey: String): Painter = when (iconKey) {
 }
 
 @Composable
-internal fun WalletBadge(wallet: WalletOption, size: Dp = 30.dp) {
+internal fun WalletBadge(wallet: WalletOption, size: Dp = 32.dp) {
     WalletBadge(wallet.name, wallet.color, wallet.iconKey, size)
 }
 
 @Composable
-internal fun WalletBadge(wallet: WalletSettingsItem, size: Dp = 30.dp) {
+internal fun WalletBadge(wallet: WalletSettingsItem, size: Dp = 32.dp) {
     WalletBadge(wallet.name, wallet.color, wallet.iconKey, size)
 }

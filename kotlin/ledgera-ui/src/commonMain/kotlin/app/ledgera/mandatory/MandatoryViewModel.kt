@@ -589,9 +589,9 @@ class MandatoryViewModel(
         MandatoryAutoPayPopup(
             title = "Auto-pay applied",
             message = if (createdCount == 1) {
-                "Created 1 mandatory operation record."
+                "Created 1 mandatory operation record"
             } else {
-                "Created $createdCount mandatory operation records."
+                "Created $createdCount mandatory operation records"
             },
         )
 

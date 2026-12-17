@@ -62,8 +62,8 @@ Auto-pay failed	Автотөлем орындалмады
 Automatic refresh: {status} · {provider} · {date}	Автоматты жаңарту: {status} · {provider} · {date}
 Available providers: {providers}	Қолжетімді провайдерлер: {providers}
 Available wallets: {count}	Қолжетімді әмияндар: {count}
-Average monthly expenses: {amount}	Айлық орташа шығыс: {amount}
-Average monthly income: {amount}	Айлық орташа кіріс: {amount}
+Average monthly expenses	Айлық орташа шығыс
+Average monthly income	Айлық орташа кіріс
 Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме экспортталды: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
 Backup file is required	Сақтық көшірме файлын таңдаңыз
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме қалпына келтірілді: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
@@ -75,7 +75,6 @@ Base currency	Базалық валюта
 Base currency is not loaded yet	Негізгі валюта әлі жүктелмеді
 Base currency: {currency}. Provider stays inactive until Test succeeds.	Негізгі валюта: {currency}. Тексеру сәтті өтпейінше провайдер белсенді болмайды.
 Beta.1	Beta.1
-Beta.1 surface pending Rust UniFFI capability wiring.	Beta.1 интерфейсі Rust UniFFI мүмкіндіктерінің қосылуын күтуде.
 Budget	Бюджет
 Budget created	Бюджет құрылды
 Budget deleted	Бюджет жойылды
@@ -84,7 +83,7 @@ Budget limit updated	Бюджет шегі жаңартылды
 Budgets	Бюджеттер
 Budgets are unavailable	Бюджеттер қолжетімсіз
 Built-in: {items}	Кірістірілген: {items}
-Burn rate: {amount}	Шығын қарқыны: {amount}
+Burn rate	Шығын қарқыны
 Calculating transfer	Аударым есептелуде…
 Cancel	Болдырмау
 Capital dynamics	Капитал динамикасы
@@ -98,13 +97,14 @@ Category breakdown	Санаттар бойынша бөлу
 Category is required	Санатты көрсетіңіз
 Category or tag is required	Санатты немесе тегті көрсетіңіз
 Checking engine	Қозғалтқыш тексерілуде…
-Choose how Ledgera should display its colors.	Ledgera түстерінің көрсетілуін таңдаңыз.
-Choose interface language and number/date formats separately.	Интерфейс тілін және сан мен күн пішімдерін бөлек таңдаңыз.
+Choose how Ledgera should display its colors	Ledgera түстерінің көрсетілуін таңдаңыз
+Choose interface language and number/date formats separately	Интерфейс тілін және сан мен күн пішімдерін бөлек таңдаңыз
 Close	Жабу
 Close debt	Қарызды жабу
 Closed	Жабық
 Debt payment	Қарыз бойынша төлем
 Initial balance saved	Бастапқы қалдық сақталды
+Final balance	Соңғы қалдық
 Loan payment	Заём бойынша төлем
 Scroll sideways to see more columns	Басқа бағандарды көру үшін көлденеңінен айналдырыңыз
 closed {date}	жабылған күні {date}
@@ -117,7 +117,7 @@ Commission must be zero or a positive number	Комиссия нөл немес�
 Complete	Аяқтау
 Completed	Аяқталды
 Configure key	Кілтті баптау
-Configure response mapping, authentication, and network policies.	Жауап сәйкестігін, аутентификацияны және желі саясатын баптаңыз.
+Configure response mapping, authentication, and network policies	Жауап сәйкестігін, аутентификацияны және желі саясатын баптаңыз
 Configured	Бапталған
 Contact	Байланыс
 Contact name is required	Байланыс атауын енгізіңіз
@@ -134,8 +134,8 @@ Create income	Кіріс жасау
 Create mandatory template	Міндетті үлгі жасау
 Create transfer	Аударым жасау
 Created	Жасалды
-Created 1 mandatory operation record.	1 міндетті операция жазбасы жасалды.
-Created {count} mandatory operation records.	Міндетті операция жазбалары жасалды: {count}.
+Created 1 mandatory operation record	1 міндетті операция жазбасы жасалды
+Created {count} mandatory operation records	Міндетті операция жазбалары жасалды: {count}
 Creating...	Жасалуда...
 Credential cannot be blank	Тіркелгі деректері бос болмауы керек
 Credential reference	Тіркелгі деректеріне сілтеме
@@ -188,7 +188,7 @@ Date must use a valid date	Дұрыс күнді енгізіңіз
 Date must use a valid YYYY-MM-DD value	Күн дұрыс пішімде болуы керек: ЖЖЖЖ-АА-КК
 Date must use the selected regional date format	Күн таңдалған аймақ пішіміне сай болуы керек
 Dates must use the selected regional date format	Күндер таңдалған аймақ пішіміне сай болуы керек
-Day cost: {amount}	Күндік шығын: {amount}
+Day cost	Күндік шығын
 Deactivate	Белсенділіктен шығару
 Debt	Қарыз
 Debt action must be payment, write_off, or close	Қарыз әрекеті төлем, есептен шығару немесе жабу болуы керек
@@ -267,7 +267,7 @@ Engine unavailable	Қозғалтқыш қолжетімсіз
 Enter a number from 0 to 100	0 мен 100 аралығындағы санды енгізіңіз
 Enter a valid non-negative number	Дұрыс теріс емес санды енгізіңіз
 Enter a wallet name	Әмиян атауын енгізіңіз
-Enter the starting balance for the system wallet.	Жүйелік әмиянның бастапқы қалдығын енгізіңіз.
+Enter the starting balance for the system wallet	Жүйелік әмиянның бастапқы қалдығын енгізіңіз
 Environment override	Орта айнымалысымен берілген
 Error: {message}	Қате: {message}
 Errors	Қателер
@@ -287,7 +287,7 @@ Export full backup	Толық сақтық көшірмені экспортта
 Export JSON	JSON экспорттау
 Export mandatory templates	Міндетті үлгілерді экспорттау
 Export operations	Операцияларды экспорттау
-Export or restore the complete JSON database snapshot, including budgets.	Дерекқордың толық JSON көшірмесін экспорттау немесе қалпына келтіру.
+Export or restore the complete JSON database snapshot, including budgets	Дерекқордың толық JSON көшірмесін экспорттау немесе қалпына келтіру
 Export PDF	PDF экспорттау
 Export report	Есепті экспорттау
 Export XLSX	XLSX экспорттау
@@ -307,7 +307,6 @@ Failed to update row	Жолды жаңарту сәтсіз аяқталды
 Fallback	Қосалқы
 Fallback provider	Қосалқы провайдер
 Fill only assets that need updating. Empty rows will be skipped.	Тек жаңартылатын активтерді толтырыңыз. Бос жолдар өткізіледі.
-Final: {amount} {currency}	Соңғы қалдық: {amount} {currency}
 First errors	Алдымен қателер
 Fix row	Жолды бекіту
 Fixed	Бекітілген
@@ -336,7 +335,7 @@ Group	Топ
 Group by category	Санат бойынша топтау
 Grouped category breakdown	Санат топтары бойынша бөлу
 History	Тарих
-Hour cost: {amount}	Сағаттық шығын: {amount}
+Hour cost	Сағаттық шығын
 HTTPS endpoint	HTTPS мекенжайы
 Icon	Белгіше
 Import	Импорттау
@@ -356,7 +355,6 @@ Infographics	Инфографика
 Initial balance	Бастапқы қалдық
 Initial system wallet balance	Жүйелік әмиянның бастапқы қалдығы
 Initial {amount} {currency}	Бастапқы қалдық: {amount} {currency}
-Initial: {amount} {currency}	Бастапқы қалдық: {amount} {currency}
 Interface language	Интерфейс тілі
 Invalid mandatory period	Міндетті төлем кезеңі жарамсыз
 Invalid tag: tags must not contain numbers only ({tag})	Жарамсыз тег: тег тек сандардан тұрмауы керек ({tag})
@@ -395,7 +393,7 @@ Manual source label is required	Дереккөз атауын енгізіңіз
 Manual source label must be 64 characters or fewer	Дереккөз атауы 64 таңбадан аспауы керек
 Manual template	Қолмен басқарылатын үлгі
 Manual-only	Тек қолмен
-Minute cost: {amount}	Минуттық шығын: {amount}
+Minute cost	Минуттық шығын
 Missing	Берілмеген
 Mode	Режим
 Month	Ай
@@ -414,7 +412,6 @@ Name is required	Атауын енгізіңіз
 No matching regions	Сәйкес өңірлер табылмады
 Net income	Таза кіріс
 Net worth	Таза капитал
-Net worth: {amount}	Таза капитал: {amount}
 New budget	Жаңа бюджет
 New item	Жаңа элемент
 New subitem	Жаңа ішкі элемент
@@ -423,25 +420,25 @@ New wallet	Жаңа әмиян
 No active wallets found in the selected database. Create or copy a ledger DB with at least one wallet.	Таңдалған дерекқорда белсенді әмияндар жоқ. Кемінде бір әмияны бар есеп дерекқорын жасаңыз немесе көшіріңіз.
 No analytics data for the selected period	Таңдалған кезең бойынша талдау деректері жоқ
 No breakdown data	Топтастыру деректері жоқ
-No budgets found.	Бюджеттер табылмады.
+No budgets found	Бюджеттер табылмады
 No capital data	Капитал деректері жоқ
 No cashflow data	Ақша ағыны туралы дерек жоқ
 No category data	Санат деректері жоқ
-No custom providers configured.	Теңшелетін провайдерлер бапталмаған.
+No custom providers configured	Теңшелетін провайдерлер бапталмаған
 No data	Дерек жоқ
 No date	Күн жоқ
-No debts or loans found in the selected database.	Таңдалған дерекқорда қарыздар мен несиелер табылмады.
+No debts or loans found in the selected database	Таңдалған дерекқорда қарыздар мен несиелер табылмады
 No distribution data for the selected period	Таңдалған кезеңде үлестіру деректері жоқ
-No mandatory templates found in the selected database.	Таңдалған дерекқорда міндетті үлгілер табылмады.
+No mandatory templates found in the selected database	Таңдалған дерекқорда міндетті үлгілер табылмады
 No negative	Теріс қалдыққа тыйым салынған
 No note	Ескертпе жоқ
-No operations for the selected filter.	Таңдалған сүзгі бойынша операция жоқ.
+No operations for the selected filter	Таңдалған сүзгі бойынша операция жоқ
 No operations, transfers, mandatory, or debt-linked rows to delete	Жойылатын операциялар, аударымдар, міндетті немесе қарызға қатысты жолдар жоқ
-No payments registered for {contact}.	«{contact}» байланысы бойынша төлемдер тіркелмеген.
 No payments registered for {name}.	«{name}» үшін төлемдер тіркелмеген.
-No saved currency rates.	Сақталған валюта бағамдары жоқ.
+No payments registered for {contact}	«{contact}» байланысы бойынша төлемдер тіркелмеген
+No saved currency rates	Сақталған валюта бағамдары жоқ
 No snapshot	Күй дерегі жоқ
-No wallets found in the selected database.	Таңдалған дерекқорда әмияндар табылмады.
+No wallets found in the selected database	Таңдалған дерекқорда әмияндар табылмады
 none, api_key_header, api_key_query, or bearer	none, api_key_header, api_key_query немесе bearer
 Note	Ескертпе
 Note is required	Ескертпені енгізіңіз
@@ -457,7 +454,6 @@ Operation added	Операция қосылды
 Operation deleted	Операция жойылды
 Operation updated	Операция жаңартылды
 Operations	Операциялар
-Operations: {amount} {currency}	Операциялар: {amount} {currency}
 Other	Басқа
 Other categories	Басқа санаттар
 Over pace	Шығын қарқыны жоғары
@@ -518,24 +514,24 @@ Restore backup?	Сақтық көшірме қалпына келтірілсі�
 Restore full backup	Толық сақтық көшірмені қалпына келтіру
 Restore JSON	JSON файлын қалпына келтіру
 Retries (0-3)	Қайталау саны (0–3)
-Review current values, status, and snapshot details for tracked assets.	Бақыланатын активтердің ағымдағы мәндерін, күйін және сурет мәліметтерін қараңыз.
+Review current values, status, and snapshot details for tracked assets	Бақыланатын активтердің ағымдағы мәндерін, күйін және сурет мәліметтерін қараңыз
 Rows skipped: {count}	Өткізілген жолдар: {count}
 Rows to import: {count}	Импортталатын жолдар: {count}
 Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Жазбалар: {rows} · Активтер: {assets} · Күйлер: {snapshots} · Мақсаттар: {goals} · Бөлу: {distribution} · Бағамдар: {rates}
-Run a read-only Rust AuditEngine v2 report for the selected database.	Таңдалған дерекқор үшін тек оқуға арналған Rust AuditEngine v2 есебін іске қосу.
+Run a read-only Rust AuditEngine v2 report for the selected database	Таңдалған дерекқор үшін тек оқуға арналған Rust AuditEngine v2 есебін іске қосу
 Run audit	Аудитті іске қосу
 Running...	Орындалуда...
 Save	Сақтау
 Save snapshots	Суреттерді сақтау
 Saving...	Сақталуда...
 Savings %	Жинақ пайызы
-Savings rate: {amount}%	Жинақтау үлесі: {amount}%
+Savings rate	Жинақтау үлесі
 Secure storage error: {error}	Қорғалған қойма қатесі: {error}
 Secure storage unavailable	Қорғалған қойма қолжетімсіз
 Search by code or country	Код немесе ел бойынша іздеу
 Select a budget first	Алдымен бюджетті таңдаңыз
 Select a debt or loan first	Алдымен берешекті немесе қарызды таңдаңыз
-Select a debt or loan to view history.	Тарихын көру үшін қарызды немесе несиені таңдаңыз.
+Select a debt or loan to view history	Тарихын көру үшін қарызды немесе несиені таңдаңыз
 Select a distribution item first	Алдымен бөлу элементін таңдаңыз
 Select a mandatory template first	Алдымен міндетті шығыс үлгісін таңдаңыз
 Select a mandatory template to add it.	Қосу үшін міндетті үлгіні таңдаңыз.
@@ -603,7 +599,7 @@ The key is stored in Windows Credential Manager and is not included in backups.	
 The ledger database could not be opened	Деректер қорын ашу мүмкін болмады
 The selected budget and its tracking result will be removed.	Таңдалған бюджет пен оның бақылау нәтижесі жойылады.
 These settings are kept in the provider draft until you save it.	Бұл параметрлер сақтағанша провайдер нобайында қалады.
-This payment has no linked operation row.	Бұл төлемге байланыстырылған операция жоқ.
+This payment has no linked operation row	Бұл төлемге байланыстырылған операция жоқ
 This preview has blocking validation errors. Fix the file and run preview again.	Алдын ала тексеруде бөгет болатын қателер бар. Файлды түзетіп, тексеруді қайта бастаңыз.
 This record cannot be selected for bulk delete	Бұл жазбаны жаппай жою үшін таңдауға болмайды
 Timeout seconds (1-120)	Күту уақыты (секунд, 1–120)
@@ -675,8 +671,8 @@ Write off debt	Қарызды есептен шығару
 Write-off registered (id={id})	Есептен шығару тіркелді (id={id})
 XLSX	XLSX
 Year	Жыл
-Year expenses: {amount}	Жылдық шығыс: {amount}
-Year income: {amount}	Жылдық кіріс: {amount}
+Year expenses	Жылдық шығыс
+Year income	Жылдық кіріс
 yearly	Жыл сайын
 {completed} / {total} completed	Орындалды: {completed} / {total}
 {count} selected	Таңдалды: {count}

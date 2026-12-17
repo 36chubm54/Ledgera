@@ -2,6 +2,7 @@ package app.ledgera.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import app.ledgera.theme.LedgeraMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -51,10 +52,10 @@ fun ToastHost(
             ) {
                 AnimatedVisibility(
                     visible = visible,
-                    enter = fadeIn(animationSpec = tween(180)) +
-                        slideInVertically(animationSpec = tween(180)) { height -> height / 2 },
-                    exit = fadeOut(animationSpec = tween(140)) +
-                        slideOutVertically(animationSpec = tween(140)) { height -> height / 2 },
+                    enter = fadeIn(animationSpec = tween(LedgeraMotion.FEEDBACK_MILLIS, easing = LedgeraMotion.easing)) +
+                        slideInVertically(animationSpec = tween(LedgeraMotion.FEEDBACK_MILLIS, easing = LedgeraMotion.easing)) { height -> height / 4 },
+                    exit = fadeOut(animationSpec = tween(LedgeraMotion.FEEDBACK_MILLIS, easing = LedgeraMotion.easing)) +
+                        slideOutVertically(animationSpec = tween(LedgeraMotion.FEEDBACK_MILLIS, easing = LedgeraMotion.easing)) { height -> height / 4 },
                 ) {
                     ToastNotification(
                         message = text,
@@ -78,7 +79,7 @@ private fun ToastNotification(message: String, modifier: Modifier = Modifier) {
     ) {
         LText(
             text = message,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             style = MaterialTheme.typography.bodyMedium,
         )
     }

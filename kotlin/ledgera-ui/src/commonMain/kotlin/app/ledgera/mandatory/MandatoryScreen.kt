@@ -217,7 +217,7 @@ private fun MandatoryListCard(
             if (loading && templates.isEmpty()) {
                 CircularProgressIndicator()
             } else if (templates.isEmpty()) {
-                EmptyState("No mandatory templates found in the selected database.")
+                EmptyState("No mandatory templates found in the selected database")
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -262,7 +262,7 @@ private fun MandatoryTemplateRow(
             Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
                 Text(template.note, style = MaterialTheme.typography.titleSmall)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                    wallet?.let { WalletBadge(it, 26.dp) }
+                    wallet?.let { WalletBadge(it, 24.dp) }
                     Text("${template.category} · ${localization.text(template.period)} · ${wallet?.name ?: localization.text("Unknown wallet")}")
                 }
                 Caption(if (template.autoPay) "Auto-pay anchor ${DateValidation.formatForDisplay(template.date)}" else "Manual template")
@@ -517,7 +517,7 @@ private fun ImportMandatoryPreviewDialog(
                 LText("Templates to import: ${preview.imported}")
                 LText("Rows skipped: ${preview.skipped}")
                 if (preview.errors.isNotEmpty()) {
-                    LText("First errors", fontWeight = FontWeight.SemiBold)
+                    LText("First errors", fontWeight = FontWeight.Medium)
                     preview.errors.take(5).forEach { error ->
                         LErrorText(error, color = MaterialTheme.colorScheme.error)
                     }
@@ -565,15 +565,15 @@ private fun WalletChips(
                 val selected = wallet.id == selectedWalletId
                 if (selected) {
                     Button(onClick = { onSelected(wallet.id) }) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            WalletBadge(wallet, 22.dp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                            WalletBadge(wallet, 20.dp)
                             Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                         }
                     }
                 } else {
                     OutlinedButton(onClick = { onSelected(wallet.id) }) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            WalletBadge(wallet, 22.dp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                            WalletBadge(wallet, 20.dp)
                             Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                         }
                     }

@@ -3,9 +3,10 @@ package app.ledgera.shell
 import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraMotion
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -548,11 +548,14 @@ fun AppShell(
                 ),
         ) {
             NavigationRail(
-                modifier = Modifier.fillMaxHeight().width(110.dp),
+                modifier = Modifier.fillMaxHeight().width(112.dp),
                 header = {
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        LText("Ledgera", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        LText("Beta.1", style = MaterialTheme.typography.labelMedium)
+                    Column(
+                        Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        LText("Ledgera", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                        LText("Beta.1", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
                     }
                 },
             ) {
@@ -672,19 +675,19 @@ private fun DesktopSection.iconResources(): NavigationIconResources = when (this
 private fun NavigationIcon(icons: NavigationIconResources, selected: Boolean) {
     val solidAlpha by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = LedgeraMotion.feedback(),
         label = "navigation-icon-solid-alpha",
     )
-    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
         Icon(
             painter = painterResource(icons.outline),
             contentDescription = null,
-            modifier = Modifier.size(22.dp).alpha(1f - solidAlpha),
+            modifier = Modifier.size(24.dp).alpha(1f - solidAlpha),
         )
         Icon(
             painter = painterResource(icons.solid),
             contentDescription = null,
-            modifier = Modifier.size(22.dp).alpha(solidAlpha),
+            modifier = Modifier.size(24.dp).alpha(solidAlpha),
         )
     }
 }
@@ -702,28 +705,11 @@ private fun StatusBanner(message: String, error: String?) {
         MaterialTheme.colorScheme.onErrorContainer
     }
     Row(
-        Modifier.fillMaxWidth().background(containerColor).padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(containerColor).padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LText(message, color = textColor, style = MaterialTheme.typography.bodyMedium)
         error?.let { LErrorText(it, color = textColor, style = MaterialTheme.typography.bodyMedium) }
-    }
-}
-
-@Composable
-private fun PendingSection(section: DesktopSection) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.TopStart) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(min = 160.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            LText(section.label, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            LText(
-                "Beta.1 surface pending Rust UniFFI capability wiring.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }

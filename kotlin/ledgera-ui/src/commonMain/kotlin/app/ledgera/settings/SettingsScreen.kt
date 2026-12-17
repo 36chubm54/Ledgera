@@ -452,7 +452,7 @@ private fun LocalizationSection(
         ) {
             LText("Language and region", style = MaterialTheme.typography.titleMedium)
             LText(
-                "Choose interface language and number/date formats separately.",
+                "Choose interface language and number/date formats separately",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ledgera.colors.muted,
             )
@@ -575,7 +575,7 @@ private fun BackupSection(loading: Boolean, onRestore: () -> Unit, onExport: () 
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Full backup", style = MaterialTheme.typography.titleMedium)
-            LText("Export or restore the complete JSON database snapshot, including budgets.")
+            LText("Export or restore the complete JSON database snapshot, including budgets")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onExport, enabled = !loading) { LText("Export JSON") }
                 TextButton(onClick = onRestore, enabled = !loading) { LText("Restore JSON") }
@@ -729,7 +729,7 @@ private fun OnlineProvidersSection(
                 TextButton(onClick = onConfigureExchangeRate, enabled = !loading) { LText("Configure key") }
             }
             if (definitions.isEmpty()) {
-                LText("No custom providers configured.", style = MaterialTheme.typography.bodySmall)
+                LText("No custom providers configured", style = MaterialTheme.typography.bodySmall)
             } else {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
@@ -903,7 +903,7 @@ private fun CustomProviderDialog(
                 }
                 LText(
                     if (advancedMode) {
-                        "Configure response mapping, authentication, and network policies."
+                        "Configure response mapping, authentication, and network policies"
                     } else {
                         "For a standard JSON API with rates in $.rates. Technical mapping stays hidden."
                     },
@@ -1029,7 +1029,7 @@ private fun CurrencyRateHistoryDialog(
         text = {
             Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onClose), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (history.isEmpty()) {
-                    LText("No saved currency rates.")
+                    LText("No saved currency rates")
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
@@ -1156,7 +1156,7 @@ private fun WalletsSection(
             if (loading) {
                 CircularProgressIndicator()
             } else if (wallets.isEmpty()) {
-                LText("No wallets found in the selected database.")
+                LText("No wallets found in the selected database")
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 450.dp),
@@ -1182,11 +1182,11 @@ private fun WalletRow(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(LedgeraSpacing.lg), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     WalletBadge(wallet)
-                    Text(wallet.name.systemDisplayName(), fontWeight = FontWeight.SemiBold)
+                    Text(wallet.name.systemDisplayName(), fontWeight = FontWeight.Medium)
                 }
                 if (wallet.balanceAvailable) {
                     Text("${wallet.balance.regionAmount()} ${wallet.balance.currency}")
@@ -1247,7 +1247,7 @@ private fun AuditSection(
                     color = Ledgera.colors.muted,
                 )
             } ?: LText(
-                "Run a read-only Rust AuditEngine v2 report for the selected database.",
+                "Run a read-only Rust AuditEngine v2 report for the selected database",
                 color = Ledgera.colors.muted,
             )
             if (hasFindings) {
@@ -1270,7 +1270,7 @@ private fun AuditReportDialog(findings: List<AuditFinding>, onClose: () -> Unit)
                     .width(DialogContentWidth)
                     .heightIn(max = 520.dp)
                     .formKeyboardNavigation(onClose),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 auditGroup("Errors", findings, "error")?.let { group ->
                     item { AuditFindingGroup(group.title, group.findings) }
@@ -1292,7 +1292,7 @@ private fun AuditReportDialog(findings: List<AuditFinding>, onClose: () -> Unit)
 @Composable
 private fun AuditFindingGroup(title: String, findings: List<AuditFinding>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LText(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        LText(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
         findings.forEach { finding ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(finding.check, fontWeight = FontWeight.Medium)
@@ -1391,7 +1391,7 @@ private fun CreateWalletDialog(
                 modifier = Modifier.width(DialogContentWidth).heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) submit() }),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 OutlinedTextField(
                     modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
@@ -1474,7 +1474,7 @@ private fun WalletProfileDialog(
                 Modifier.width(DialogContentWidth).heightIn(max = 520.dp)
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(onCancel, { if (nameError == null && !submitting) submit() }),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 WalletBadge(name.ifBlank { wallet.name }, selectedColor, selectedIcon, 48.dp)
                 OutlinedTextField(
@@ -1521,10 +1521,10 @@ private fun WalletAppearanceControls(
     onIconSelected: (String) -> Unit,
     showPreview: Boolean = true,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
         if (showPreview) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WalletBadge(previewName, color, iconKey, 38.dp)
+                WalletBadge(previewName, color, iconKey, 40.dp)
                 Text(previewName, style = MaterialTheme.typography.bodyMedium)
             }
         }
@@ -1565,7 +1565,7 @@ private fun WalletAppearanceControls(
                         .clickable { onIconSelected(key) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    WalletBadge(previewName, color, key, 30.dp)
+                    WalletBadge(previewName, color, key, 32.dp)
                 }
             }
         }

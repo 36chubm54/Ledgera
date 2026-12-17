@@ -104,7 +104,7 @@ fun SyncSection(viewModel: SyncViewModel) {
                     Text(
                         formatPairingCode(pairing.code),
                         fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 28.sp,
                     )
                     LText(

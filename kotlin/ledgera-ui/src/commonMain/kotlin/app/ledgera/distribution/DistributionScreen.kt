@@ -289,11 +289,11 @@ private fun DistributionItemRow(
     ) {
         if (item.subitems.isNotEmpty()) {
             Box(
-                Modifier.width(34.dp).clickable { viewModel.toggleExpanded(id) },
+                Modifier.width(32.dp).clickable { viewModel.toggleExpanded(id) },
                 contentAlignment = Alignment.Center,
             ) { Text(if (expanded) "▾" else "▸") }
         } else {
-            Spacer(Modifier.width(34.dp))
+            Spacer(Modifier.width(32.dp))
         }
         Text(item.name, Modifier.weight(1f))
         Text("${item.pct.regionDecimal()}%")
@@ -308,7 +308,7 @@ private fun DistributionSubitemRow(
     viewModel: DistributionViewModel,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 34.dp).clip(MaterialTheme.shapes.small)
+        Modifier.fillMaxWidth().padding(start = 32.dp).clip(MaterialTheme.shapes.small)
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
             .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier)
             .clickable { viewModel.selectSubitem(itemId, subitem.id) }
@@ -367,7 +367,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                         .heightIn(max = 500.dp)
                         .weight(1f, fill = false)
                         .horizontalScroll(tableScrollState),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs),
                 ) {
                     items(months, key = { it }) { month ->
                         val frozenRow = frozen[month]

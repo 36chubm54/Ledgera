@@ -123,7 +123,7 @@ fun InitialSetupDialog(
                     isError = error != null && !CurrencyValidation.isValidCurrencyCode(currency),
                 )
                 LText(
-                    "Enter the starting balance for the system wallet.",
+                    "Enter the starting balance for the system wallet",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(

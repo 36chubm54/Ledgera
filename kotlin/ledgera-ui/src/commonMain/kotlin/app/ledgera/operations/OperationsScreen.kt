@@ -236,7 +236,7 @@ fun OperationsScreen(
                         if (state.loading) {
                             CircularProgressIndicator()
                         } else {
-                            EmptyState("No operations for the selected filter.")
+                            EmptyState("No operations for the selected filter")
                         }
                     } else {
                         val journalItems = operationJournalItems(
@@ -442,7 +442,7 @@ private fun WalletBalancesCard(
 ) {
     SectionCard("Wallets", modifier) {
         if (wallets.isEmpty()) {
-            EmptyState("No wallets found in the selected database.")
+            EmptyState("No wallets found in the selected database")
         } else {
             Column(
                 modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -543,7 +543,7 @@ private fun OperationFilters(
                     selected = filter.walletId == wallet.id,
                     onClick = { onFilterChanged(filter.copy(walletId = wallet.id)) },
                     label = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             WalletBadge(wallet, 20.dp)
                             Text(wallet.name.systemDisplayName())
                         }
@@ -669,7 +669,7 @@ private fun CreateTransferDialog(
                 modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
                     if (validationError == null && !submitting) submitTransfer()
                 }),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 if (wallets.size < 2) {
                     LErrorText(
@@ -792,7 +792,7 @@ private fun WalletChips(
                 selected = wallet.id == selectedWalletId,
                 onClick = { onWalletChanged(wallet) },
                 label = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         WalletBadge(wallet, 20.dp)
                         Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                     }
@@ -963,7 +963,7 @@ private fun CreateOperationForm(
         modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
             if (validationError == null) onSubmit()
         }),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
     ) {
         if (wallets.isEmpty()) {
             LErrorText(
@@ -985,7 +985,7 @@ private fun CreateOperationForm(
                         selected = wallet.id == walletId,
                         onClick = { onWalletChanged(wallet) },
                         label = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 WalletBadge(wallet, 20.dp)
                                 Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                             }
@@ -1087,7 +1087,7 @@ private fun EditOperationDialog(
                 modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
                     if (validationError == null) onSave()
                 }, onDelete),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 EditOperationFields(
                     draft = draft,
@@ -1137,7 +1137,7 @@ private fun EditOperationFields(
     initialFocus: InitialFocusRequester,
     onDraftChanged: (OperationDraft) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(draft.type == "income", { onDraftChanged(draft.copy(type = "income")) }, label = { LText("Income") })
             FilterChip(draft.type == "expense", { onDraftChanged(draft.copy(type = "expense")) }, label = { LText("Expense") })
@@ -1153,7 +1153,7 @@ private fun EditOperationFields(
                         onDraftChanged(draft.copy(walletId = wallet.id))
                     },
                     label = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             WalletBadge(wallet, 20.dp)
                             Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
                         }
@@ -1250,7 +1250,7 @@ private fun EditTransferDialog(
                 modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
                     if (validationError == null && !submitting) onSave()
                 }, onDelete),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 LText("From wallet", style = MaterialTheme.typography.labelLarge)
                 WalletChips(wallets, draft.fromWalletId) { wallet ->
@@ -1428,7 +1428,7 @@ private fun ImportPreviewDialog(
                 LText("Rows to import: ${preview.imported}")
                 LText("Rows skipped: ${preview.skipped}")
                 if (preview.errors.isNotEmpty()) {
-                    LText("First errors", fontWeight = FontWeight.SemiBold)
+                    LText("First errors", fontWeight = FontWeight.Medium)
                     preview.errors.take(5).forEach { error ->
                         LErrorText(error, color = MaterialTheme.colorScheme.error)
                     }
@@ -1482,7 +1482,7 @@ private fun OperationRow(
                         horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     ) {
-                        item.wallet?.let { WalletBadge(it, 26.dp) }
+                        item.wallet?.let { WalletBadge(it, 24.dp) }
                         if (item.transferId != null) {
                             LText(
                                 item.title,
@@ -1500,7 +1500,7 @@ private fun OperationRow(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        item.targetWallet?.let { WalletBadge(it, 26.dp) }
+                        item.targetWallet?.let { WalletBadge(it, 24.dp) }
                     }
                     Text(
                         RegionFormatRuntime.localizeNumbersIn(journalAmountText(item)),

@@ -62,8 +62,8 @@ Auto-pay failed	Auto-pay failed
 Automatic refresh: {status} · {provider} · {date}	Automatic refresh: {status} · {provider} · {date}
 Available providers: {providers}	Available providers: {providers}
 Available wallets: {count}	Available wallets: {count}
-Average monthly expenses: {amount}	Average monthly expenses: {amount}
-Average monthly income: {amount}	Average monthly income: {amount}
+Average monthly expenses	Average monthly expenses
+Average monthly income	Average monthly income
 Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries
 Backup file is required	Backup file is required
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries
@@ -75,7 +75,6 @@ Base currency	Base currency
 Base currency is not loaded yet	Base currency is not loaded yet
 Base currency: {currency}. Provider stays inactive until Test succeeds.	Base currency: {currency}. Provider stays inactive until Test succeeds.
 Beta.1	Beta.1
-Beta.1 surface pending Rust UniFFI capability wiring.	Beta.1 surface pending Rust UniFFI capability wiring.
 Budget	Budget
 Budget created	Budget created
 Budget deleted	Budget deleted
@@ -84,7 +83,7 @@ Budget limit updated	Budget limit updated
 Budgets	Budgets
 Budgets are unavailable	Budgets are unavailable
 Built-in: {items}	Built-in: {items}
-Burn rate: {amount}	Burn rate: {amount}
+Burn rate	Burn rate
 Calculating transfer	Calculating transfer
 Cancel	Cancel
 Capital dynamics	Capital dynamics
@@ -98,13 +97,14 @@ Category breakdown	Category breakdown
 Category is required	Category is required
 Category or tag is required	Category or tag is required
 Checking engine	Checking engine
-Choose how Ledgera should display its colors.	Choose how Ledgera should display its colors.
-Choose interface language and number/date formats separately.	Choose interface language and number/date formats separately.
+Choose how Ledgera should display its colors	Choose how Ledgera should display its colors
+Choose interface language and number/date formats separately	Choose interface language and number/date formats separately
 Close	Close
 Close debt	Close debt
 Closed	Closed
 Debt payment	Debt payment
 Initial balance saved	Initial balance saved
+Final balance	Final balance
 Loan payment	Loan payment
 Scroll sideways to see more columns	Scroll sideways to see more columns
 closed {date}	closed {date}
@@ -117,7 +117,7 @@ Commission must be zero or a positive number	Commission must be zero or a positi
 Complete	Complete
 Completed	Completed
 Configure key	Configure key
-Configure response mapping, authentication, and network policies.	Configure response mapping, authentication, and network policies.
+Configure response mapping, authentication, and network policies	Configure response mapping, authentication, and network policies
 Configured	Configured
 Contact	Contact
 Contact name is required	Contact name is required
@@ -134,8 +134,8 @@ Create income	Create income
 Create mandatory template	Create mandatory template
 Create transfer	Create transfer
 Created	Created
-Created 1 mandatory operation record.	Created 1 mandatory operation record.
-Created {count} mandatory operation records.	Created {count} mandatory operation records.
+Created 1 mandatory operation record	Created 1 mandatory operation record
+Created {count} mandatory operation records	Created {count} mandatory operation records
 Creating...	Creating...
 Credential cannot be blank	Credential cannot be blank
 Credential reference	Credential reference
@@ -188,7 +188,7 @@ Date must use a valid date	Date must use a valid date
 Date must use a valid YYYY-MM-DD value	Date must use a valid YYYY-MM-DD value
 Date must use the selected regional date format	Date must use the selected regional date format
 Dates must use the selected regional date format	Dates must use the selected regional date format
-Day cost: {amount}	Day cost: {amount}
+Day cost	Day cost
 Deactivate	Deactivate
 Debt	Debt
 Debt action must be payment, write_off, or close	Debt action must be payment, write_off, or close
@@ -267,7 +267,7 @@ Engine unavailable	Engine unavailable
 Enter a number from 0 to 100	Enter a number from 0 to 100
 Enter a valid non-negative number	Enter a valid non-negative number
 Enter a wallet name	Enter a wallet name
-Enter the starting balance for the system wallet.	Enter the starting balance for the system wallet.
+Enter the starting balance for the system wallet	Enter the starting balance for the system wallet
 Environment override	Environment override
 Error: {message}	Error: {message}
 Errors	Errors
@@ -287,7 +287,7 @@ Export full backup	Export full backup
 Export JSON	Export JSON
 Export mandatory templates	Export mandatory templates
 Export operations	Export operations
-Export or restore the complete JSON database snapshot, including budgets.	Export or restore the complete JSON database snapshot.
+Export or restore the complete JSON database snapshot, including budgets	Export or restore the complete JSON database snapshot
 Export PDF	Export PDF
 Export report	Export report
 Export XLSX	Export XLSX
@@ -307,7 +307,6 @@ Failed to update row	Failed to update row
 Fallback	Fallback
 Fallback provider	Fallback provider
 Fill only assets that need updating. Empty rows will be skipped.	Fill only assets that need updating. Empty rows will be skipped.
-Final: {amount} {currency}	Final: {amount} {currency}
 First errors	First errors
 Fix row	Fix row
 Fixed	Fixed
@@ -336,7 +335,7 @@ Group	Group
 Group by category	Group by category
 Grouped category breakdown	Grouped category breakdown
 History	History
-Hour cost: {amount}	Hour cost: {amount}
+Hour cost	Hour cost
 HTTPS endpoint	HTTPS endpoint
 Icon	Icon
 Import	Import
@@ -356,7 +355,6 @@ Infographics	Infographics
 Initial balance	Initial balance
 Initial system wallet balance	Initial system wallet balance
 Initial {amount} {currency}	Initial {amount} {currency}
-Initial: {amount} {currency}	Initial: {amount} {currency}
 Interface language	Interface language
 Invalid mandatory period	Invalid mandatory period
 Invalid tag: tags must not contain numbers only ({tag})	Invalid tag: tags must not contain numbers only ({tag})
@@ -395,7 +393,7 @@ Manual source label is required	Manual source label is required
 Manual source label must be 64 characters or fewer	Manual source label must be 64 characters or fewer
 Manual template	Manual template
 Manual-only	Manual-only
-Minute cost: {amount}	Minute cost: {amount}
+Minute cost	Minute cost
 Missing	Missing
 Mode	Mode
 Month	Month
@@ -414,7 +412,6 @@ Name is required	Name is required
 No matching regions	No matching regions
 Net income	Net income
 Net worth	Net worth
-Net worth: {amount}	Net worth: {amount}
 New budget	New budget
 New item	New item
 New subitem	New subitem
@@ -423,25 +420,25 @@ New wallet	New wallet
 No active wallets found in the selected database. Create or copy a ledger DB with at least one wallet.	No active wallets found in the selected database. Create or copy a ledger DB with at least one wallet.
 No analytics data for the selected period	No analytics data for the selected period
 No breakdown data	No breakdown data
-No budgets found.	No budgets found.
+No budgets found	No budgets found
 No capital data	No capital data
 No cashflow data	No cashflow data
 No category data	No category data
-No custom providers configured.	No custom providers configured.
+No custom providers configured	No custom providers configured
 No data	No data
 No date	No date
-No debts or loans found in the selected database.	No debts or loans found in the selected database.
+No debts or loans found in the selected database	No debts or loans found in the selected database
 No distribution data for the selected period	No distribution data for the selected period
-No mandatory templates found in the selected database.	No mandatory templates found in the selected database.
+No mandatory templates found in the selected database	No mandatory templates found in the selected database
 No negative	No negative
 No note	No note
-No operations for the selected filter.	No operations for the selected filter.
+No operations for the selected filter	No operations for the selected filter
 No operations, transfers, mandatory, or debt-linked rows to delete	No operations, transfers, mandatory, or debt-linked rows to delete
-No payments registered for {contact}.	No payments registered for {contact}.
 No payments registered for {name}.	No payments registered for {name}.
-No saved currency rates.	No saved currency rates.
+No payments registered for {contact}	No payments registered for {contact}
+No saved currency rates	No saved currency rates
 No snapshot	No snapshot
-No wallets found in the selected database.	No wallets found in the selected database.
+No wallets found in the selected database	No wallets found in the selected database
 none, api_key_header, api_key_query, or bearer	none, api_key_header, api_key_query, or bearer
 Note	Note
 Note is required	Note is required
@@ -457,7 +454,6 @@ Operation added	Operation added
 Operation deleted	Operation deleted
 Operation updated	Operation updated
 Operations	Operations
-Operations: {amount} {currency}	Operations: {amount} {currency}
 Other	Other
 Other categories	Other categories
 Over pace	Over pace
@@ -518,24 +514,24 @@ Restore backup?	Restore backup?
 Restore full backup	Restore full backup
 Restore JSON	Restore JSON
 Retries (0-3)	Retries (0-3)
-Review current values, status, and snapshot details for tracked assets.	Review current values, status, and snapshot details for tracked assets.
+Review current values, status, and snapshot details for tracked assets	Review current values, status, and snapshot details for tracked assets
 Rows skipped: {count}	Rows skipped: {count}
 Rows to import: {count}	Rows to import: {count}
 Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}
-Run a read-only Rust AuditEngine v2 report for the selected database.	Run a read-only Rust AuditEngine v2 report for the selected database.
+Run a read-only Rust AuditEngine v2 report for the selected database	Run a read-only Rust AuditEngine v2 report for the selected database
 Run audit	Run audit
 Running...	Running...
 Save	Save
 Save snapshots	Save snapshots
 Saving...	Saving...
 Savings %	Savings %
-Savings rate: {amount}%	Savings rate: {amount}%
+Savings rate	Savings rate
 Secure storage error: {error}	Secure storage error: {error}
 Secure storage unavailable	Secure storage unavailable
 Search by code or country	Search by code or country
 Select a budget first	Select a budget first
 Select a debt or loan first	Select a debt or loan first
-Select a debt or loan to view history.	Select a debt or loan to view history.
+Select a debt or loan to view history	Select a debt or loan to view history
 Select a distribution item first	Select a distribution item first
 Select a mandatory template first	Select a mandatory template first
 Select a mandatory template to add it.	Select a mandatory template to add it.
@@ -603,7 +599,7 @@ The key is stored in Windows Credential Manager and is not included in backups.	
 The ledger database could not be opened	The ledger database could not be opened
 The selected budget and its tracking result will be removed.	The selected budget and its tracking result will be removed.
 These settings are kept in the provider draft until you save it.	These settings are kept in the provider draft until you save it.
-This payment has no linked operation row.	This payment has no linked operation row.
+This payment has no linked operation row	This payment has no linked operation row
 This preview has blocking validation errors. Fix the file and run preview again.	This preview has blocking validation errors. Fix the file and run preview again.
 This record cannot be selected for bulk delete	This record cannot be selected for bulk delete
 Timeout seconds (1-120)	Timeout seconds (1-120)
@@ -675,8 +671,8 @@ Write off debt	Write off debt
 Write-off registered (id={id})	Write-off registered (id={id})
 XLSX	XLSX
 Year	Year
-Year expenses: {amount}	Year expenses: {amount}
-Year income: {amount}	Year income: {amount}
+Year expenses	Year expenses
+Year income	Year income
 yearly	yearly
 {completed} / {total} completed	{completed} / {total} completed
 {count} selected	{count} selected

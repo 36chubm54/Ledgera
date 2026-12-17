@@ -189,7 +189,7 @@ private fun DebtsListCard(
             if (loading && debts.isEmpty()) {
                 CircularProgressIndicator()
             } else if (debts.isEmpty()) {
-                EmptyState("No debts or loans found in the selected database.")
+                EmptyState("No debts or loans found in the selected database")
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -252,9 +252,9 @@ private fun DebtHistoryCard(
         DestructiveOutlinedButton(onClick = onDeleteDebt, label = "Delete debt", enabled = selectedDebt != null)
     }) {
         if (selectedDebt == null) {
-            EmptyState("Select a debt or loan to view history.")
+            EmptyState("Select a debt or loan to view history")
         } else if (history.isEmpty()) {
-            EmptyState("No payments registered for ${selectedDebt.contactName}.")
+            EmptyState("No payments registered for ${selectedDebt.contactName}")
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -354,7 +354,7 @@ private fun DeletePaymentConfirmDialog(
                 LText("Delete linked operation row too")
             }
         } else {
-            Caption("This payment has no linked operation row.")
+            Caption("This payment has no linked operation row")
         }
     }
 }
@@ -383,7 +383,7 @@ private fun CreateDebtDialog(
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
-                LText("Wallet", fontWeight = FontWeight.SemiBold)
+                LText("Wallet", fontWeight = FontWeight.Medium)
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
@@ -489,7 +489,7 @@ private fun DebtActionDialog(
                     LText("${it.contactName} · ${it.remainingAmount.regionAmount()} ${it.currency} remaining")
                 }
                 if (requiresWallet) {
-                    LText("Wallet", fontWeight = FontWeight.SemiBold)
+                    LText("Wallet", fontWeight = FontWeight.Medium)
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
