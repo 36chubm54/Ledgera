@@ -14,7 +14,9 @@ import app.ledgera.engine.CreateWalletProfileRequest as NativeCreateWalletProfil
 import app.ledgera.engine.WalletProfileRequest as NativeWalletProfileRequest
 import app.ledgera.engine.LedgeraEngine
 import app.ledgera.engine.SyncStartRequest as NativeSyncStartRequest
+import app.ledgera.engine.SyncPeerResultDto
 import app.ledgera.engine.SyncStatusDto
+import app.ledgera.engine.SyncTableCountDto
 import app.ledgera.engine.DashboardAssetSnapshotUpdate as NativeDashboardAssetSnapshotUpdate
 import app.ledgera.engine.FullBackupResultDto
 import app.ledgera.engine.MandatoryExportResultDto
@@ -39,8 +41,10 @@ import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
 import app.ledgera.model.SyncPeer
 import app.ledgera.model.SyncPeerResult
+import app.ledgera.model.SyncReach
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
+import app.ledgera.model.SyncTableCount
 import app.ledgera.model.CreateDebtRequest
 import app.ledgera.model.CreateBudgetRequest
 import app.ledgera.model.BudgetItem
@@ -358,17 +362,50 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         engine.syncJoin(address, code).let { SyncJoinResult(it.groupKey, it.peerDeviceId, it.peerName, it.received, it.peerFingerprint) }
     }
     override suspend fun syncNow(): List<SyncPeerResult> = withContext(Dispatchers.IO) {
-        engine.syncNow().map { SyncPeerResult(it.deviceId, it.name, it.received, it.error) }
+        engine.syncNow().map { it.toModel() }
     }
+    override suspend fun syncWithPeer(deviceId: String): SyncPeerResult = withContext(Dispatchers.IO) {
+        engine.syncWithPeer(deviceId).toModel()
+    }
+    override suspend fun restoreSyncConflict(id: Long) = withContext(Dispatchers.IO) { engine.syncRestoreConflict(id) }
+    override suspend fun dismissSyncConflict(id: Long) = withContext(Dispatchers.IO) { engine.syncDismissConflict(id) }
     override suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = withContext(Dispatchers.IO) {
         engine.syncNearbyDevices().map { SyncNearbyDevice(it.deviceId, it.name, it.address, it.sameGroup, it.pairingOpen) }
     }
     override suspend fun syncPeers(): List<SyncPeer> = withContext(Dispatchers.IO) {
-        engine.syncPeers().map { SyncPeer(it.deviceId, it.name, it.address, it.lastSyncAt, it.online) }
+        engine.syncPeers().map {
+            SyncPeer(
+                deviceId = it.deviceId,
+                name = it.name,
+                address = it.address,
+                lastSyncAt = it.lastSyncAt,
+                online = it.online,
+                reach = SyncReach.parse(it.reach),
+                pending = it.pending,
+                lastExchangeAt = it.lastExchangeAt,
+                lastReceived = it.lastReceived,
+                lastSent = it.lastSent,
+                lastReceivedByTable = it.lastReceivedByTable.toModel(),
+                lastSentByTable = it.lastSentByTable.toModel(),
+            )
+        }
     }
     override suspend fun forgetSyncPeer(deviceId: String) = withContext(Dispatchers.IO) { engine.syncForgetPeer(deviceId) }
     override suspend fun syncConflicts(): List<SyncConflict> = withContext(Dispatchers.IO) {
-        engine.syncConflicts().map { SyncConflict(it.tableName, it.uuid, it.lostHlc, it.wonHlc, it.recordedAt) }
+        engine.syncConflicts().map {
+            SyncConflict(
+                tableName = it.tableName,
+                uuid = it.uuid,
+                lostHlc = it.lostHlc,
+                wonHlc = it.wonHlc,
+                recordedAt = it.recordedAt,
+                id = it.id,
+                wonBy = it.wonBy,
+                wonByName = it.wonByName,
+                lostLabel = it.lostLabel,
+                wonLabel = it.wonLabel,
+            )
+        }
     }
 
     override suspend fun reportWallets(): List<WalletOption> = listWallets()
@@ -1430,6 +1467,19 @@ private fun ReportPdfPalette.toNative() = ReportPdfThemeDto(
     outlineVariant = outlineVariant,
     income = income,
     expense = expense,
+)
+
+private fun List<SyncTableCountDto>.toModel() = map { SyncTableCount(it.tableName, it.count) }
+
+private fun SyncPeerResultDto.toModel() = SyncPeerResult(
+    deviceId = deviceId,
+    name = name,
+    received = received,
+    error = error,
+    sent = sent,
+    receivedByTable = receivedByTable.toModel(),
+    sentByTable = sentByTable.toModel(),
+    waitsForPeer = waitsForPeer,
 )
 
 private fun SyncStatusDto.toModel() = SyncStatus(

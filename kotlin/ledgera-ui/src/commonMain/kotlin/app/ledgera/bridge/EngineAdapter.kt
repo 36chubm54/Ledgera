@@ -353,6 +353,9 @@ interface LocalSyncEngine {
     suspend fun closeSyncPairing() = Unit
     suspend fun joinSyncGroup(address: String, code: String): SyncJoinResult = error("Sync is unavailable")
     suspend fun syncNow(): List<SyncPeerResult> = emptyList()
+    suspend fun syncWithPeer(deviceId: String): SyncPeerResult = error("Sync is unavailable")
+    suspend fun restoreSyncConflict(id: Long): Unit = error("Sync is unavailable")
+    suspend fun dismissSyncConflict(id: Long) = Unit
     suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = emptyList()
     suspend fun syncPeers(): List<SyncPeer> = emptyList()
     suspend fun forgetSyncPeer(deviceId: String) = Unit

@@ -767,6 +767,34 @@ The sync key could not be saved to secure storage	Не удалось сохра
 The device is not reachable	Устройство недоступно
 The sync port is busy: another copy of Ledgera may be running	Порт синхронизации занят: возможно, запущена другая копия Ledgera
 Sync failed	Синхронизация не удалась
+Exchange with all devices	Обменяться со всеми
+Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.	Получает изменения с ваших устройств и отправляет им ваши. Устройства в одной сети обмениваются и сами.
+Waiting to be sent: {count}	К отправке: {count}
+Exchange	Обменяться
+Exchanges from its side	Обмен идёт с его стороны
+Last exchange: {time} · ↓ {received} · ↑ {sent}	Последний обмен: {time} · ↓ {received} · ↑ {sent}
+Show details	Подробнее
+Hide details	Скрыть подробности
+Received: {items}	Получено: {items}
+Sent: {items}	Отправлено: {items}
+Nothing changed	Ничего не изменилось
+Exchange finished: received {received}, sent {sent}	Обмен завершён: получено {received}, отправлено {sent}
+{name}: received {received}, sent {sent}	{name}: получено {received}, отправлено {sent}
+{name}: already up to date	{name}: уже совпадает
+{name} cannot be reached from here: changes go when it connects	До {name} отсюда не достучаться: изменения уйдут, когда оно подключится само
+Your edits replaced by later changes: {count}	Ваши правки заменены более поздними: {count}
+When two devices change the same entry, the later change wins. You can bring your version back.	Если два устройства изменили одну запись, побеждает более поздняя правка. Свою версию можно вернуть.
+{section} · replaced by {device} · {time}	{section} · заменено на {device} · {time}
+another device	другом устройстве
+Your version: {value}	Ваша версия: {value}
+Now: {value}	Сейчас: {value}
+Now: deleted	Сейчас: удалено
+Restore mine	Вернуть мою
+Keep as is	Оставить как есть
+Show more ({count})	Показать ещё ({count})
+Your version is back and will reach your other devices	Ваша версия возвращена и уйдёт на остальные устройства
+This edit refers to an entry deleted since and cannot be restored	Эта правка ссылается на уже удалённую запись, вернуть её нельзя
+This replaced edit is no longer kept	Эта заменённая правка больше не хранится
 Custom provider id must match custom:<lowercase-slug>	ID провайдера должен иметь вид custom:<slug строчными буквами>
 Provider display name is required and must be at most 128 characters	Укажите название провайдера, не длиннее 128 символов
 Provider endpoint must use HTTPS	Адрес провайдера должен использовать HTTPS

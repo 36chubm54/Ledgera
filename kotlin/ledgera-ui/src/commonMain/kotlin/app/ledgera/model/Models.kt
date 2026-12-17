@@ -981,6 +981,65 @@ data class SyncJoinResult(
     val peerFingerprint: String = "",
 )
 data class SyncNearbyDevice(val deviceId: String, val name: String, val address: String, val sameGroup: Boolean, val pairingOpen: Boolean)
-data class SyncPeer(val deviceId: String, val name: String, val address: String, val lastSyncAt: String?, val online: Boolean)
-data class SyncPeerResult(val deviceId: String, val name: String, val received: Long, val error: String?)
-data class SyncConflict(val tableName: String, val uuid: String, val lostHlc: String, val wonHlc: String, val recordedAt: String)
+/** Changes of one table (`records`, `wallets`, ...) in an exchange. */
+data class SyncTableCount(val tableName: String, val count: Long)
+
+/** How this device reaches a paired one. */
+enum class SyncReach {
+    /** Heard on the network or answered recently. */
+    Direct,
+    /** Cannot be reached from here, but connects here by itself (a guest behind NAT). */
+    Inbound,
+    Offline;
+
+    companion object {
+        fun parse(value: String): SyncReach = when (value) {
+            "direct" -> Direct
+            "inbound" -> Inbound
+            else -> Offline
+        }
+    }
+}
+
+data class SyncPeer(
+    val deviceId: String,
+    val name: String,
+    val address: String,
+    val lastSyncAt: String?,
+    val online: Boolean,
+    val reach: SyncReach = if (online) SyncReach.Direct else SyncReach.Offline,
+    /** Changes of this ledger the device does not have yet; null while unknown. */
+    val pending: Long? = null,
+    val lastExchangeAt: String? = null,
+    val lastReceived: Long = 0,
+    val lastSent: Long = 0,
+    val lastReceivedByTable: List<SyncTableCount> = emptyList(),
+    val lastSentByTable: List<SyncTableCount> = emptyList(),
+)
+
+data class SyncPeerResult(
+    val deviceId: String,
+    val name: String,
+    val received: Long,
+    val error: String?,
+    val sent: Long = 0,
+    val receivedByTable: List<SyncTableCount> = emptyList(),
+    val sentByTable: List<SyncTableCount> = emptyList(),
+    /** Not reachable from here, but it connects by itself: changes go then. */
+    val waitsForPeer: Boolean = false,
+)
+
+/** An edit of this device that a later version from another device replaced. */
+data class SyncConflict(
+    val tableName: String,
+    val uuid: String,
+    val lostHlc: String,
+    val wonHlc: String,
+    val recordedAt: String,
+    val id: Long = 0,
+    val wonBy: String = "",
+    val wonByName: String = "",
+    val lostLabel: String = "",
+    /** Null when the entry was deleted. */
+    val wonLabel: String? = null,
+)

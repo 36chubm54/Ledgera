@@ -69,7 +69,7 @@ data class SyncUiState(
 )
 
 /**
- * Local-network sync on this device: turning it on, pairing by code, syncing now,
+ * Local-network sync on this device: turning it on, pairing by code, exchanging now,
  * and noticing changes that arrived in the background so the other screens reload.
  */
 class SyncViewModel(
@@ -143,17 +143,21 @@ class SyncViewModel(
         refreshNow()
     }
 
-    fun syncNow() = launchSafely(busy = true) {
+    /** "Exchange with all devices": receive their changes, then send this device's. */
+    fun exchangeAll() = launchSafely(busy = true) {
         val results = engine.syncNow()
-        val received = results.sumOf { it.received }
         val failed = results.firstOrNull { it.error != null }
+        val waiting = results.firstOrNull { it.waitsForPeer }
+        val received = results.sumOf { it.received }
+        val sent = results.sumOf { it.sent }
         mutableState.update {
             it.copy(
                 lastResults = results,
                 notice = when {
                     results.isEmpty() -> "No paired devices are reachable"
                     failed != null -> null
-                    received > 0 -> "Sync finished: $received changes received"
+                    received > 0 || sent > 0 -> "Exchange finished: received $received, sent $sent"
+                    waiting != null -> waitingNotice(waiting.name)
                     else -> "Everything is up to date"
                 },
                 error = failed?.error?.let(::friendlySyncError),
@@ -161,6 +165,42 @@ class SyncViewModel(
         }
         refreshNow()
     }
+
+    /** "Exchange" on one paired device. */
+    fun exchangeWith(deviceId: String) = launchSafely(busy = true) {
+        val result = engine.syncWithPeer(deviceId)
+        mutableState.update { current ->
+            current.copy(
+                lastResults = current.lastResults.filterNot { it.deviceId == deviceId } + result,
+                notice = when {
+                    result.error != null -> null
+                    result.waitsForPeer -> waitingNotice(result.name)
+                    result.received > 0 || result.sent > 0 ->
+                        "${result.name}: received ${result.received}, sent ${result.sent}"
+                    else -> "${result.name}: already up to date"
+                },
+                error = result.error?.let(::friendlySyncError),
+            )
+        }
+        refreshNow()
+    }
+
+    /** Puts this device's replaced version back; it reaches the other devices with the next exchange. */
+    fun restoreConflict(id: Long) = launchSafely(busy = true) {
+        engine.restoreSyncConflict(id)
+        mutableState.update { it.copy(notice = "Your version is back and will reach your other devices") }
+        refreshNow()
+        onChangesReceived()
+    }
+
+    /** Keeps the version in the ledger and drops the replaced edit from the list. */
+    fun dismissConflict(id: Long) = launchSafely {
+        engine.dismissSyncConflict(id)
+        mutableState.update { current -> current.copy(conflicts = current.conflicts.filterNot { it.id == id }) }
+    }
+
+    private fun waitingNotice(name: String) =
+        "$name cannot be reached from here: changes go when it connects"
 
     fun forgetPeer(deviceId: String) = launchSafely(busy = true) {
         engine.forgetSyncPeer(deviceId)
@@ -315,6 +355,8 @@ internal fun friendlySyncError(message: String): String {
         "certificate" in text -> "The device's certificate is not confirmed by your sync group: it may not be your device"
         "no secure connection" in text || "over tls" in text -> "No secure connection to the device: update Ledgera on both devices"
         "not paired" in text -> "This device is not paired yet"
+        "cannot be restored" in text -> "This edit refers to an entry deleted since and cannot be restored"
+        "no longer kept" in text -> "This replaced edit is no longer kept"
         "secure storage" in text || "keychain" in text || "credential" in text -> "The sync key could not be saved to secure storage"
         "cannot resolve" in text || "connect" in text || "timed out" in text || "refused" in text ||
             "unreachable" in text || "connection closed" in text -> "The device is not reachable"

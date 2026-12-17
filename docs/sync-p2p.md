@@ -81,10 +81,35 @@ schema and the frozen Tkinter app sees no change.
 code. Discovery fills the address in when multicast reaches the device.
 With the code left empty, the address must belong to an already paired
 device: it is checked by its signed answer, remembered and synced at once,
-and "Sync now" uses it from then on. This is how a host reaches a guest it
+and "Exchange" uses it from then on. This is how a host reaches a guest it
 cannot discover, such as a VirtualBox VM behind NAT with a forwarded port
 (host `53320` → guest `53319`; the host's own Ledgera already holds `53319`),
 entered as `127.0.0.1:53320`.
+
+## Exchanges and what the user sees
+
+There is one action, "Exchange": pull the peer's changes, then push this
+device's (`/v1/push`). It always goes both ways because every row is merged
+by its stamp; a one-way action would only leave a device behind.
+
+- **Counters.** Received = changes that took effect here (`ApplyReport::
+  received_by_table`, echoes of versions already held do not count); sent =
+  pushed changes except the peer's own versions coming back. Both sides keep
+  the last exchange in `sync_peers` (`last_exchange_at`, `last_received`,
+  `last_sent`, `last_breakdown`); requests of one peer within 20 s form one
+  exchange on the serving side.
+- **Waiting to be sent.** `sync_peers.sent_lseq` is how far into this
+  device's journal the peer holds (a served last page or an accepted push);
+  pending = journal entries after it not stamped by the peer, plus local
+  edits not in the journal yet. Unknown (not shown) until the first exchange.
+- **Reach.** `direct`: heard in announcements or answered within 2 min;
+  `inbound`: cannot be reached, but connected here within 2 min (a guest
+  behind NAT; the host's manual exchange reports `waits_for_peer` instead of
+  an error); `offline` otherwise.
+- **Automatic exchanges.** Announcements trigger an exchange (as before);
+  every 30 s a device visits the paired peers it has not heard for 60 s at
+  their remembered address (a 3 s probe first, failures stay quiet); local
+  edits go to every reachable peer 2 s after the last one.
 
 ## Special cases
 
@@ -100,7 +125,11 @@ entered as `127.0.0.1:53320`.
 - **Delete of a still-referenced row** (wallet deleted on one device while
   the other added records to it) keeps the row and re-publishes it, so it is
   restored everywhere. Money never silently disappears.
-- **Overwritten local versions** are kept for 30 days in `sync_conflicts`.
+- **Replaced local edits** (a peer's later version or deletion of a row this
+  device edited last) are kept for 30 days in `sync_conflicts`. The user can
+  restore one: the old payload is applied again with a fresh stamp of this
+  device, so it wins everywhere at the next exchange (refused when it refers
+  to a row deleted since). "Keep as is" sets `dismissed_at`.
 - **New device:** `join` calls `join_existing_group`, so the group's versions
   of shared rows (system wallet, …) win over the new device's defaults.
 

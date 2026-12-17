@@ -767,6 +767,34 @@ The sync key could not be saved to secure storage	Синхрондау кілт�
 The device is not reachable	Құрылғы қолжетімсіз
 The sync port is busy: another copy of Ledgera may be running	Синхрондау порты бос емес: Ledgera-ның басқа көшірмесі іске қосылған болуы мүмкін
 Sync failed	Синхрондау сәтсіз аяқталды
+Exchange with all devices	Барлық құрылғымен алмасу
+Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.	Құрылғыларыңыздан өзгерістерді алып, оларға сіздікін жібереді. Бір желідегі құрылғылар өздігінен де алмасады.
+Waiting to be sent: {count}	Жіберуді күтуде: {count}
+Exchange	Алмасу
+Exchanges from its side	Алмасу оның тарапынан жүреді
+Last exchange: {time} · ↓ {received} · ↑ {sent}	Соңғы алмасу: {time} · ↓ {received} · ↑ {sent}
+Show details	Толығырақ
+Hide details	Толығын жасыру
+Received: {items}	Алынды: {items}
+Sent: {items}	Жіберілді: {items}
+Nothing changed	Ештеңе өзгерген жоқ
+Exchange finished: received {received}, sent {sent}	Алмасу аяқталды: {received} алынды, {sent} жіберілді
+{name}: received {received}, sent {sent}	{name}: {received} алынды, {sent} жіберілді
+{name}: already up to date	{name}: бәрі өзекті
+{name} cannot be reached from here: changes go when it connects	{name} құрылғысына осы жерден қосылу мүмкін емес: ол өзі қосылғанда өзгерістер жіберіледі
+Your edits replaced by later changes: {count}	Кейінгі өзгерістермен ауыстырылған түзетулеріңіз: {count}
+When two devices change the same entry, the later change wins. You can bring your version back.	Екі құрылғы бір жазбаны өзгертсе, кейінгі өзгеріс жеңеді. Өз нұсқаңызды қайтара аласыз.
+{section} · replaced by {device} · {time}	{section} · {device} ауыстырды · {time}
+another device	басқа құрылғы
+Your version: {value}	Сіздің нұсқаңыз: {value}
+Now: {value}	Қазір: {value}
+Now: deleted	Қазір: жойылған
+Restore mine	Менікін қайтару
+Keep as is	Осылай қалдыру
+Show more ({count})	Тағы көрсету ({count})
+Your version is back and will reach your other devices	Нұсқаңыз қайтарылды және басқа құрылғыларға жіберіледі
+This edit refers to an entry deleted since and cannot be restored	Бұл түзету кейін жойылған жазбаға сілтейді, оны қайтару мүмкін емес
+This replaced edit is no longer kept	Бұл ауыстырылған түзету енді сақталмайды
 Custom provider id must match custom:<lowercase-slug>	Провайдер ID-і custom:<кіші әріптермен slug> түрінде болуы керек
 Provider display name is required and must be at most 128 characters	Провайдер атауын көрсетіңіз, 128 таңбадан аспауы керек
 Provider endpoint must use HTTPS	Провайдер мекенжайы HTTPS қолдануы керек

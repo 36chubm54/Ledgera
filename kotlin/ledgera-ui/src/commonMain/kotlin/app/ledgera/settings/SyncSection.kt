@@ -2,6 +2,7 @@ package app.ledgera.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,7 +33,10 @@ import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.model.SyncNearbyDevice
+import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncPeer
+import app.ledgera.model.SyncReach
+import app.ledgera.model.SyncTableCount
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.focusOnOpen
@@ -47,7 +51,6 @@ import app.ledgera.ui.LedgeraCard
 @Composable
 fun SyncSection(viewModel: SyncViewModel) {
     val state by viewModel.state.collectAsState()
-    val localization = LocalAppLocalization.current
     var joinTarget by remember { mutableStateOf<SyncNearbyDevice?>(null) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -97,9 +100,22 @@ fun SyncSection(viewModel: SyncViewModel) {
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = viewModel::syncNow, enabled = !state.busy && state.peers.isNotEmpty()) { LText("Sync now") }
+                    Button(onClick = viewModel::exchangeAll, enabled = !state.busy && state.peers.isNotEmpty()) {
+                        LText("Exchange with all devices")
+                    }
                     TextButton(onClick = viewModel::openPairing, enabled = !state.busy && state.pairing == null) { LText("Add a device") }
                     TextButton(onClick = { joinTarget = null; showJoinDialog = true }, enabled = !state.busy) { LText("Join a group") }
+                }
+                if (state.peers.isNotEmpty()) {
+                    LText(
+                        "Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ledgera.colors.muted,
+                    )
+                    val waiting = state.peers.mapNotNull { it.pending }.maxOrNull() ?: 0
+                    if (waiting > 0) {
+                        LText("Waiting to be sent: $waiting", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.warning)
+                    }
                 }
                 state.pairing?.let { pairing ->
                     HorizontalDivider()
@@ -174,43 +190,23 @@ fun SyncSection(viewModel: SyncViewModel) {
                 LText("Paired devices", style = MaterialTheme.typography.labelLarge)
                 state.peers.forEach { peer ->
                     val result = state.lastResults.firstOrNull { it.deviceId == peer.deviceId }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(peer.name.ifBlank { peer.deviceId.take(8) }, fontWeight = FontWeight.Medium)
-                            val lastSync = peer.lastSyncAt?.let { formatSyncTime(it) }
-                            LText(
-                                if (peer.online) "Online" else "Offline",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (peer.online) Ledgera.colors.success else Ledgera.colors.muted,
-                            )
-                            if (lastSync != null) {
-                                LText("Last sync: $lastSync", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
-                            }
-                            result?.error?.let {
-                                LErrorText(friendlySyncError(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        TextButton(onClick = { peerToForget = peer }, enabled = !state.busy) { LText("Forget") }
-                    }
+                    PeerRow(
+                        peer = peer,
+                        error = result?.error,
+                        busy = state.busy,
+                        onExchange = { viewModel.exchangeWith(peer.deviceId) },
+                        onForget = { peerToForget = peer },
+                    )
                 }
             }
             if (state.enabled && state.conflicts.isNotEmpty()) {
                 HorizontalDivider()
-                LText(
-                    "Overwritten versions: ${state.conflicts.size}",
-                    style = MaterialTheme.typography.labelLarge,
+                ReplacedEdits(
+                    conflicts = state.conflicts,
+                    busy = state.busy,
+                    onRestore = viewModel::restoreConflict,
+                    onDismiss = viewModel::dismissConflict,
                 )
-                LText(
-                    "When two devices changed the same entry, the later change wins. Recent cases:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ledgera.colors.muted,
-                )
-                state.conflicts.take(5).forEach { conflict ->
-                    Text(
-                        "${localization.text(syncTableLabel(conflict.tableName))} · ${formatSyncTime(conflict.recordedAt)}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
             }
             if (state.inGroup) {
                 TextButton(onClick = { confirmLeave = true }, enabled = !state.busy) { LText("Leave the sync group") }
@@ -254,6 +250,124 @@ fun SyncSection(viewModel: SyncViewModel) {
         )
     }
 }
+
+@Composable
+private fun PeerRow(
+    peer: SyncPeer,
+    error: String?,
+    busy: Boolean,
+    onExchange: () -> Unit,
+    onForget: () -> Unit,
+) {
+    val localization = LocalAppLocalization.current
+    var expanded by remember(peer.deviceId) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(peer.name.ifBlank { peer.deviceId.take(8) }, fontWeight = FontWeight.Medium)
+            LText(
+                when (peer.reach) {
+                    SyncReach.Direct -> "Online"
+                    SyncReach.Inbound -> "Exchanges from its side"
+                    SyncReach.Offline -> "Offline"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (peer.reach == SyncReach.Offline) Ledgera.colors.muted else Ledgera.colors.success,
+            )
+            val pending = peer.pending ?: 0
+            if (pending > 0) {
+                LText("Waiting to be sent: $pending", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.warning)
+            }
+            peer.lastExchangeAt?.let { at ->
+                TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+                    LText(
+                        "Last exchange: ${formatSyncTime(at)} · ↓ ${peer.lastReceived} · ↑ ${peer.lastSent}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ledgera.colors.muted,
+                    )
+                }
+                if (expanded) {
+                    if (peer.lastReceived == 0L && peer.lastSent == 0L) {
+                        LText("Nothing changed", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (peer.lastReceivedByTable.isNotEmpty()) {
+                        LText(
+                            "Received: ${breakdown(peer.lastReceivedByTable) { localization.text(it) }}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (peer.lastSentByTable.isNotEmpty()) {
+                        LText(
+                            "Sent: ${breakdown(peer.lastSentByTable) { localization.text(it) }}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            error?.let {
+                LErrorText(friendlySyncError(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        TextButton(onClick = onExchange, enabled = !busy) { LText("Exchange") }
+        TextButton(onClick = onForget, enabled = !busy) { LText("Forget") }
+    }
+}
+
+@Composable
+private fun ReplacedEdits(
+    conflicts: List<SyncConflict>,
+    busy: Boolean,
+    onRestore: (Long) -> Unit,
+    onDismiss: (Long) -> Unit,
+) {
+    val localization = LocalAppLocalization.current
+    var shown by remember { mutableStateOf(REPLACED_EDITS_PAGE) }
+    LText(
+        "Your edits replaced by later changes: ${conflicts.size}",
+        style = MaterialTheme.typography.labelLarge,
+        color = Ledgera.colors.warning,
+    )
+    LText(
+        "When two devices change the same entry, the later change wins. You can bring your version back.",
+        style = MaterialTheme.typography.bodySmall,
+        color = Ledgera.colors.muted,
+    )
+    conflicts.take(shown).forEach { conflict ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val section = localization.text(syncTableLabel(conflict.tableName))
+                val device = conflict.wonByName.ifBlank { localization.text("another device") }
+                LText(
+                    "$section · replaced by $device · ${formatSyncTime(conflict.recordedAt)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+                if (conflict.lostLabel.isNotBlank()) {
+                    LText("Your version: ${conflict.lostLabel}", style = MaterialTheme.typography.bodySmall)
+                }
+                val won = conflict.wonLabel
+                if (won == null) {
+                    LText("Now: deleted", style = MaterialTheme.typography.bodySmall)
+                } else if (won.isNotBlank()) {
+                    LText("Now: $won", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            TextButton(onClick = { onRestore(conflict.id) }, enabled = !busy) { LText("Restore mine") }
+            TextButton(onClick = { onDismiss(conflict.id) }, enabled = !busy) { LText("Keep as is") }
+        }
+    }
+    if (conflicts.size > shown) {
+        TextButton(onClick = { shown += REPLACED_EDITS_PAGE }) { LText("Show more (${conflicts.size - shown})") }
+    }
+}
+
+private const val REPLACED_EDITS_PAGE = 20
+
+/** "Operations 3, Wallet 2", with section names from [label]. */
+internal fun breakdown(counts: List<SyncTableCount>, label: (String) -> String): String =
+    counts
+        .groupBy { syncTableLabel(it.tableName) }
+        .map { (section, items) -> "${label(section)} ${items.sumOf { it.count }}" }
+        .joinToString(", ")
 
 @Composable
 private fun JoinSyncGroupDialog(
