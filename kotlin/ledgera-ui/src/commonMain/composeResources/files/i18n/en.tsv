@@ -61,7 +61,6 @@ Auto-pay enabled from {date}	Auto-pay enabled from {date}
 Auto-pay failed	Auto-pay failed
 Automatic refresh: {status} · {provider} · {date}	Automatic refresh: {status} · {provider} · {date}
 Available providers: {providers}	Available providers: {providers}
-Available wallets: {count}	Available wallets: {count}
 Average monthly expenses	Average monthly expenses
 Average monthly income	Average monthly income
 Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries
@@ -103,7 +102,6 @@ Close	Close
 Close debt	Close debt
 Closed	Closed
 Debt payment	Debt payment
-Initial balance saved	Initial balance saved
 Final balance	Final balance
 Loan payment	Loan payment
 Scroll sideways to see more columns	Scroll sideways to see more columns
@@ -183,7 +181,6 @@ Date	Date
 Date cannot be in the future	Date cannot be in the future
 Date is invalid	Date is invalid
 Date is required	Date is required
-Date must be a valid DD.MM.YYYY value	Date must be a valid DD.MM.YYYY value
 Date must use a valid date	Date must use a valid date
 Date must use a valid YYYY-MM-DD value	Date must use a valid YYYY-MM-DD value
 Date must use the selected regional date format	Date must use the selected regional date format
@@ -262,7 +259,6 @@ Edit transfer #{id}	Edit transfer #{id}
 Edit wallet	Edit wallet
 Effective date	Effective date
 Effective date path	Effective date path
-End date must use DD.MM.YYYY	End date must use DD.MM.YYYY
 Engine unavailable	Engine unavailable
 Enter a number from 0 to 100	Enter a number from 0 to 100
 Enter a valid non-negative number	Enter a valid non-negative number
@@ -353,13 +349,11 @@ Include mandatory	Include mandatory
 Income	Income
 Infographics	Infographics
 Initial balance	Initial balance
-Initial system wallet balance	Initial system wallet balance
 Initial {amount} {currency}	Initial {amount} {currency}
 Interface language	Interface language
 Invalid mandatory period	Invalid mandatory period
 Invalid tag: tags must not contain numbers only ({tag})	Invalid tag: tags must not contain numbers only ({tag})
 Invalid values block saving. Empty values are ignored.	Invalid values block saving. Empty values are ignored.
-Journal actions	Journal actions
 Keyboard shortcut recovered: {message}	Keyboard shortcut recovered: {message}
 Keyboard shortcuts	Keyboard shortcuts
 Language and region	Language and region
@@ -434,7 +428,6 @@ No negative	No negative
 No note	No note
 No operations for the selected filter	No operations for the selected filter
 No operations, transfers, mandatory, or debt-linked rows to delete	No operations, transfers, mandatory, or debt-linked rows to delete
-No payments registered for {name}.	No payments registered for {name}.
 No payments registered for {contact}	No payments registered for {contact}
 No saved currency rates	No saved currency rates
 No snapshot	No snapshot
@@ -534,7 +527,6 @@ Select a debt or loan first	Select a debt or loan first
 Select a debt or loan to view history	Select a debt or loan to view history
 Select a distribution item first	Select a distribution item first
 Select a mandatory template first	Select a mandatory template first
-Select a mandatory template to add it.	Select a mandatory template to add it.
 Select a month	Select a month
 Select a record first	Select a record first
 Select a transfer first	Select a transfer first
@@ -563,7 +555,6 @@ Spent {spent} · Remaining {remaining}	Spent {spent} · Remaining {remaining}
 Start date is required when an end date is set	Start date is required when an end date is set
 Start date must be before end date	Start date must be before end date
 Start date must not be after end date	Start date must not be after end date
-Start date must use DD.MM.YYYY	Start date must use DD.MM.YYYY
 Start with --db-path <ledger.db>.	Start with --db-path <ledger.db>.
 Status	Status
 Status: {status}	Status: {status}
@@ -665,7 +656,6 @@ Wallets	Wallets
 Warnings	Warnings
 weekly	weekly
 Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})	Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})
-Windows secure credential storage is unavailable	Windows secure credential storage is unavailable
 Write off	Write off
 Write off debt	Write off debt
 Write-off registered (id={id})	Write-off registered (id={id})
@@ -676,7 +666,6 @@ Year income	Year income
 yearly	yearly
 {completed} / {total} completed	{completed} / {total} completed
 {count} selected	{count} selected
-{date} · Write-off	{date} · Write-off
 {date} · {type} · {wallet}	{date} · {type} · {wallet}
 {kind} · {status} · created {date}	{kind} · {status} · created {date}
 {label}: {amount} ({count})	{label}: {amount} ({count})

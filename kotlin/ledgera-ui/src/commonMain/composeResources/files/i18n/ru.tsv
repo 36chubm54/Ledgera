@@ -61,7 +61,6 @@ Auto-pay enabled from {date}	Автоплатёж включён с {date}
 Auto-pay failed	Не удалось выполнить автоплатёж
 Automatic refresh: {status} · {provider} · {date}	Автоматическое обновление: {status} · {provider} · {date}
 Available providers: {providers}	Доступные источники: {providers}
-Available wallets: {count}	Доступно кошельков: {count}
 Average monthly expenses	Средние расходы за месяц
 Average monthly income	Средний доход за месяц
 Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия экспортирована: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
@@ -103,7 +102,6 @@ Close	Закрыть
 Close debt	Закрыть долг
 Closed	Закрыт
 Debt payment	Платёж по долгу
-Initial balance saved	Начальный остаток сохранён
 Final balance	Итоговый баланс
 Loan payment	Платёж по займу
 Scroll sideways to see more columns	Прокрутите вбок, чтобы увидеть остальные колонки
@@ -183,7 +181,6 @@ Date	Дата
 Date cannot be in the future	Дата не может быть в будущем
 Date is invalid	Дата указана неверно
 Date is required	Укажите дату
-Date must be a valid DD.MM.YYYY value	Введите корректную дату в формате ДД.ММ.ГГГГ
 Date must use a valid date	Введите корректную дату
 Date must use a valid YYYY-MM-DD value	Введите корректную дату в формате ГГГГ-ММ-ДД
 Date must use the selected regional date format	Дата должна соответствовать выбранному региональному формату
@@ -262,7 +259,6 @@ Edit transfer #{id}	Изменить перевод №{id}
 Edit wallet	Изменить кошелек
 Effective date	Дата действия
 Effective date path	Путь к дате действия
-End date must use DD.MM.YYYY	Дата окончания должна соответствовать региональному формату
 Engine unavailable	Движок недоступен
 Enter a number from 0 to 100	Введите число от 0 до 100
 Enter a valid non-negative number	Введите корректное неотрицательное число
@@ -353,13 +349,11 @@ Include mandatory	Включая обязательные
 Income	Доход
 Infographics	Инфографика
 Initial balance	Начальный баланс
-Initial system wallet balance	Начальный остаток системного кошелька
 Initial {amount} {currency}	Начальный остаток: {amount} {currency}
 Interface language	Язык интерфейса
 Invalid mandatory period	Недопустимый период обязательного платежа
 Invalid tag: tags must not contain numbers only ({tag})	Недопустимый тег: тег не может состоять только из цифр ({tag})
 Invalid values block saving. Empty values are ignored.	Некорректные значения мешают сохранению. Пустые значения игнорируются.
-Journal actions	Действия журнала
 Keyboard shortcut recovered: {message}	Сочетание клавиш восстановлено: {message}
 Keyboard shortcuts	Сочетания клавиш
 Language and region	Язык и регион
@@ -434,7 +428,6 @@ No negative	Отрицательный остаток запрещён
 No note	Нет примечания
 No operations for the selected filter	По выбранному фильтру операций нет
 No operations, transfers, mandatory, or debt-linked rows to delete	Нет операций, переводов, обязательных или связанных с долгами строк для удаления
-No payments registered for {name}.	Для «{name}» платежей пока нет.
 No payments registered for {contact}	Для контакта «{contact}» платежей нет
 No saved currency rates	Сохраненные курсы валют отсутствуют
 No snapshot	Нет снимка
@@ -534,7 +527,6 @@ Select a debt or loan first	Сначала выберите долг или за
 Select a debt or loan to view history	Выберите долг или заём, чтобы посмотреть историю
 Select a distribution item first	Сначала выберите элемент распределения
 Select a mandatory template first	Сначала выберите шаблон обязательного расхода
-Select a mandatory template to add it.	Выберите обязательный шаблон для добавления.
 Select a month	Выберите месяц
 Select a record first	Сначала выберите запись
 Select a transfer first	Сначала выберите перевод
@@ -563,7 +555,6 @@ Spent {spent} · Remaining {remaining}	Потрачено {spent} · Остал�
 Start date is required when an end date is set	Укажите дату начала, если задана дата окончания
 Start date must be before end date	Дата начала должна быть раньше даты окончания
 Start date must not be after end date	Дата начала не может быть позже даты окончания
-Start date must use DD.MM.YYYY	Дата начала должна соответствовать региональному формату
 Start with --db-path <ledger.db>.	Запустите с параметром --db-path <ledger.db>.
 Status	Статус
 Status: {status}	Статус: {status}
@@ -665,7 +656,6 @@ Wallets	Кошельки
 Warnings	Предупреждения
 weekly	Еженедельно
 Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})	Будет списано {sourceAmount} {sourceCurrency} и зачислено {targetAmount} {targetCurrency} (курс {rate})
-Windows secure credential storage is unavailable	Защищённое хранилище учётных данных Windows недоступно
 Write off	Списать
 Write off debt	Списать долг
 Write-off registered (id={id})	Списание зарегистрировано (id={id})
@@ -676,7 +666,6 @@ Year income	Доход за год
 yearly	Ежегодно
 {completed} / {total} completed	Выполнено: {completed} из {total}
 {count} selected	Выбрано: {count}
-{date} · Write-off	Списание · {date}
 {date} · {type} · {wallet}	{date} · {type} · {wallet}
 {kind} · {status} · created {date}	{kind} · {status} · создано {date}
 {label}: {amount} ({count})	{label}: {amount} ({count})

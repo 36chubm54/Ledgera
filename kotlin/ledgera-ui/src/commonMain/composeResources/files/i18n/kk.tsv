@@ -61,7 +61,6 @@ Auto-pay enabled from {date}	Автотөлем {date} күнінен баста
 Auto-pay failed	Автотөлем орындалмады
 Automatic refresh: {status} · {provider} · {date}	Автоматты жаңарту: {status} · {provider} · {date}
 Available providers: {providers}	Қолжетімді провайдерлер: {providers}
-Available wallets: {count}	Қолжетімді әмияндар: {count}
 Average monthly expenses	Айлық орташа шығыс
 Average monthly income	Айлық орташа кіріс
 Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме экспортталды: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
@@ -103,7 +102,6 @@ Close	Жабу
 Close debt	Қарызды жабу
 Closed	Жабық
 Debt payment	Қарыз бойынша төлем
-Initial balance saved	Бастапқы қалдық сақталды
 Final balance	Соңғы қалдық
 Loan payment	Заём бойынша төлем
 Scroll sideways to see more columns	Басқа бағандарды көру үшін көлденеңінен айналдырыңыз
@@ -183,7 +181,6 @@ Date	Күн
 Date cannot be in the future	Күн болашақта болмауы керек
 Date is invalid	Күн қате көрсетілген
 Date is required	Күнді енгізіңіз
-Date must be a valid DD.MM.YYYY value	Күн дұрыс пішімде болуы керек: DD.MM.YYYY
 Date must use a valid date	Дұрыс күнді енгізіңіз
 Date must use a valid YYYY-MM-DD value	Күн дұрыс пішімде болуы керек: ЖЖЖЖ-АА-КК
 Date must use the selected regional date format	Күн таңдалған аймақ пішіміне сай болуы керек
@@ -262,7 +259,6 @@ Edit transfer #{id}	Аударымды өзгерту №{id}
 Edit wallet	Әмиянды өңдеу
 Effective date	Қолданыс күні
 Effective date path	Қолданыс күнінің жолы
-End date must use DD.MM.YYYY	Аяқталу күні аймақ пішіміне сай болуы керек
 Engine unavailable	Қозғалтқыш қолжетімсіз
 Enter a number from 0 to 100	0 мен 100 аралығындағы санды енгізіңіз
 Enter a valid non-negative number	Дұрыс теріс емес санды енгізіңіз
@@ -353,13 +349,11 @@ Include mandatory	Міндетті шығындарды қосу
 Income	Кіріс
 Infographics	Инфографика
 Initial balance	Бастапқы қалдық
-Initial system wallet balance	Жүйелік әмиянның бастапқы қалдығы
 Initial {amount} {currency}	Бастапқы қалдық: {amount} {currency}
 Interface language	Интерфейс тілі
 Invalid mandatory period	Міндетті төлем кезеңі жарамсыз
 Invalid tag: tags must not contain numbers only ({tag})	Жарамсыз тег: тег тек сандардан тұрмауы керек ({tag})
 Invalid values block saving. Empty values are ignored.	Қате мәндер сақтауға кедергі болады. Бос мәндер еленбейді.
-Journal actions	Журнал әрекеттері
 Keyboard shortcut recovered: {message}	Пернелер тіркесімі қалпына келтірілді: {message}
 Keyboard shortcuts	Пернетақта тіркесімдері
 Language and region	Тіл және аймақ
@@ -434,7 +428,6 @@ No negative	Теріс қалдыққа тыйым салынған
 No note	Ескертпе жоқ
 No operations for the selected filter	Таңдалған сүзгі бойынша операция жоқ
 No operations, transfers, mandatory, or debt-linked rows to delete	Жойылатын операциялар, аударымдар, міндетті немесе қарызға қатысты жолдар жоқ
-No payments registered for {name}.	«{name}» үшін төлемдер тіркелмеген.
 No payments registered for {contact}	«{contact}» байланысы бойынша төлемдер тіркелмеген
 No saved currency rates	Сақталған валюта бағамдары жоқ
 No snapshot	Күй дерегі жоқ
@@ -534,7 +527,6 @@ Select a debt or loan first	Алдымен берешекті немесе қа�
 Select a debt or loan to view history	Тарихын көру үшін қарызды немесе несиені таңдаңыз
 Select a distribution item first	Алдымен бөлу элементін таңдаңыз
 Select a mandatory template first	Алдымен міндетті шығыс үлгісін таңдаңыз
-Select a mandatory template to add it.	Қосу үшін міндетті үлгіні таңдаңыз.
 Select a month	Айды таңдаңыз
 Select a record first	Алдымен жазбаны таңдаңыз
 Select a transfer first	Алдымен аударымды таңдаңыз
@@ -563,7 +555,6 @@ Spent {spent} · Remaining {remaining}	Жұмсалды {spent} · Қалды {r
 Start date is required when an end date is set	Аяқталу күні берілсе, басталу күнін енгізіңіз
 Start date must be before end date	Басталу күні аяқталу күнінен бұрын болуы керек
 Start date must not be after end date	Басталу күні аяқталу күнінен кейін болмауы тиіс
-Start date must use DD.MM.YYYY	Басталу күні аймақ пішіміне сай болуы керек
 Start with --db-path <ledger.db>.	--db-path <ledger.db> параметрімен іске қосыңыз.
 Status	Күйі
 Status: {status}	Күйі: {status}
@@ -665,7 +656,6 @@ Wallets	Әмияндар
 Warnings	Ескертулер
 weekly	Апта сайын
 Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})	{sourceAmount} {sourceCurrency} алынып, {targetAmount} {targetCurrency} есептеледі (бағам {rate})
-Windows secure credential storage is unavailable	Windows қорғалған тіркелгі деректері қоймасы қолжетімсіз
 Write off	Есептен шығару
 Write off debt	Қарызды есептен шығару
 Write-off registered (id={id})	Есептен шығару тіркелді (id={id})
@@ -676,7 +666,6 @@ Year income	Жылдық кіріс
 yearly	Жыл сайын
 {completed} / {total} completed	Орындалды: {completed} / {total}
 {count} selected	Таңдалды: {count}
-{date} · Write-off	Есептен шығару · {date}
 {date} · {type} · {wallet}	{date} · {type} · {wallet}
 {kind} · {status} · created {date}	{kind} · {status} · жасалған күні {date}
 {label}: {amount} ({count})	{label}: {amount} ({count})
