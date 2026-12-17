@@ -37,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -188,13 +190,73 @@ fun EmptyState(
     }
 }
 
-/** Label above a large value, for summary cards. */
+/**
+ * Label above a large value, for summary cards. [total] marks the one closing figure of a card: it is
+ * set larger and gets the ledger double rule.
+ */
 @Composable
-fun MetricTile(label: String, value: String, modifier: Modifier = Modifier, valueColor: Color = Color.Unspecified) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs)) {
+fun MetricTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = Color.Unspecified,
+    total: Boolean = false,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
         LText(label, color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
-        androidx.compose.material3.Text(value, color = valueColor, style = MaterialTheme.typography.titleLarge)
+        androidx.compose.material3.Text(
+            value,
+            modifier = if (total) Modifier.ledgerDoubleRule() else Modifier,
+            color = valueColor,
+            style = if (total) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+        )
     }
+}
+
+/**
+ * One line of a ledger summary: the label on the left, the amount aligned to the right edge so
+ * figures of consecutive rows line up. [total] closes the column with the ledger double rule.
+ */
+@Composable
+fun LedgerRow(label: String, value: String, modifier: Modifier = Modifier, total: Boolean = false) {
+    Row(
+        modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg),
+    ) {
+        LText(
+            label,
+            Modifier.weight(1f),
+            color = if (total) MaterialTheme.colorScheme.onSurface else Ledgera.colors.muted,
+        )
+        androidx.compose.material3.Text(
+            value,
+            modifier = if (total) Modifier.ledgerDoubleRule() else Modifier,
+            textAlign = TextAlign.End,
+            style = if (total) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+private val LedgerRuleGap = 3.dp
+private val LedgerRuleSpace = 8.dp
+
+/**
+ * The bookkeeping double rule under a closed total: two hairlines in the outline color. It is
+ * Ledgera's signature detail, so it belongs under final totals only, never under ordinary values.
+ */
+@Composable
+fun Modifier.ledgerDoubleRule(): Modifier {
+    val color = MaterialTheme.colorScheme.outline
+    return this
+        .drawBehind {
+            val stroke = 1.dp.toPx()
+            val lower = size.height - stroke / 2f
+            val upper = lower - LedgerRuleGap.toPx() - stroke
+            drawLine(color, Offset(0f, upper), Offset(size.width, upper), stroke)
+            drawLine(color, Offset(0f, lower), Offset(size.width, lower), stroke)
+        }
+        .padding(bottom = LedgerRuleSpace)
 }
 
 /** Muted caption text (hints, secondary row details). */
