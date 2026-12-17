@@ -198,6 +198,9 @@ class LocalizationCoverageTest {
             // Regex and date patterns
             "\\{([A-Za-z_][A-Za-z0-9_]*)}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]",
             "^\\[transfer:\\d+]\$", "[A-Za-z]{3}", "[A-Za-z0-9_. -]+", "custom:[a-z0-9][a-z0-9_-]{1,63}",
+            // Engine statement title matcher in reports/ReportsScreen.kt; the title itself is translated
+            // through the "Transaction statement ({period})" template.
+            """^Transaction statement \((\d{4}-\d{2}-\d{2}) - (\d{4}-\d{2}-\d{2})\)$""",
             "MM/dd/yyyy", "dd/MM/yyyy",
             // Lookup keys and native names shown as-is
             "mandatory expense", "English", "Ledgera Beta.1", "Ctrl", "Alt", "Shift", "Meta",
