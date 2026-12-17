@@ -35,7 +35,7 @@ object LedgeraThemes {
             tertiary = 0xFF9C6A2F,
             tertiaryContainer = 0xFFFFDDB5,
             onTertiaryContainer = 0xFF321A00,
-            background = 0xFFF6F1E8,
+            background = 0xFFF7F4EE,
             onSurface = 0xFF1D1B19,
             surface = 0xFFFFFBF4,
             surfaceVariant = 0xFFE9E3D8,
