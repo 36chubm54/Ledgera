@@ -1,4 +1,5 @@
 mod backup;
+mod connection_pool;
 mod csv;
 mod currency_refresh;
 mod dashboard;
@@ -576,26 +577,30 @@ pub use planning::{
 };
 pub use reporting::{
     ReportCategoryRow, ReportDebtRow, ReportExportResult, ReportFilters, ReportMonthlyRow,
-    ReportOperationRow, ReportResult, ReportSummary, ReportTagRow, ReportTransferRow,
-    report_export_csv, report_export_pdf, report_export_xlsx, report_generate,
+    ReportOperationRow, ReportPdfTheme, ReportResult, ReportSummary, ReportTagRow,
+    ReportTransferRow, report_export_csv, report_export_pdf, report_export_pdf_themed,
+    report_export_xlsx, report_generate,
 };
 pub use timeline::{
     timeline_cumulative_income_expense, timeline_monthly_cashflow,
     timeline_net_worth_monthly_deltas,
 };
 
+use connection_pool::StorageConnection;
+pub use connection_pool::{storage_close_idle_connections, storage_set_connection_pooling};
+
 pub(crate) fn sqlite_err(err: rusqlite::Error) -> String {
     format!("sqlite error: {err}")
 }
 
-fn open_sqlite_connection(db_path: &str) -> StorageResult<Connection> {
-    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
-    // Write transactions take the write lock up front, so a concurrent writer
-    // (the LAN sync server applying or journaling changes) makes them wait
-    // for the busy timeout instead of failing with "database is locked" when
-    // a read lock cannot be upgraded.
-    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
-    Ok(conn)
+fn open_sqlite_connection(db_path: &str) -> StorageResult<StorageConnection> {
+    connection_pool::connect(db_path, |conn| {
+        // Write transactions take the write lock up front, so a concurrent writer
+        // (the LAN sync server applying or journaling changes) makes them wait
+        // for the busy timeout instead of failing with "database is locked" when
+        // a read lock cannot be upgraded.
+        conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
+    })
 }
 
 const INITIAL_SCHEMA: &str = include_str!("../../../../db/schema.sql");
@@ -646,7 +651,7 @@ pub fn initialize_database(db_path: &str) -> StorageResult<()> {
 }
 
 thread_local! {
-    static READ_CONNECTIONS: RefCell<HashMap<String, Connection>> = RefCell::new(HashMap::new());
+    static READ_CONNECTIONS: RefCell<HashMap<String, StorageConnection>> = RefCell::new(HashMap::new());
 }
 
 pub(crate) fn with_cached_read_connection<T>(
@@ -1043,6 +1048,17 @@ mod tests {
         let pdf = fs::read(&pdf_path).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(String::from_utf8_lossy(&pdf).contains("/Type0"));
+
+        // A themed export (any palette, malformed colors fall back) still yields a valid PDF.
+        let themed = ReportPdfTheme {
+            primary: "#5E4B8B".to_owned(),
+            primary_container: "e8deff".to_owned(),
+            outline: "not-a-color".to_owned(),
+            ..ReportPdfTheme::default()
+        };
+        report_export_pdf_themed(&db_path, &filters, pdf_path.to_str().unwrap(), &themed)
+            .unwrap();
+        assert!(fs::read(&pdf_path).unwrap().starts_with(b"%PDF-"));
 
         let grouped_csv_path = temp_test_path("ledgera_grouped_report", "csv");
         let grouped_xlsx_path = temp_test_path("ledgera_grouped_report", "xlsx");

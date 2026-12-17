@@ -64,10 +64,12 @@ data class SyncUiState(
     val keyNotStored: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
+    /** After joining by code: the other device's name and short TLS fingerprint, to compare by eye. */
+    val joinedFingerprint: Pair<String, String>? = null,
 )
 
 /**
- * Local-network sync on this device: turning it on, pairing by code, syncing now,
+ * Local-network sync on this device: turning it on, pairing by code, exchanging now,
  * and noticing changes that arrived in the background so the other screens reload.
  */
 class SyncViewModel(
@@ -136,21 +138,26 @@ class SyncViewModel(
         val result = engine.joinSyncGroup(target, if (paired) "" else code)
         rememberKey(result.groupKey)
         val notice = if (paired) "Connected to ${result.peerName}" else "Joined the group of ${result.peerName}"
-        mutableState.update { it.copy(notice = notice) }
+        val fingerprint = result.peerFingerprint.takeIf { !paired && it.isNotBlank() }
+        mutableState.update { it.copy(notice = notice, joinedFingerprint = fingerprint?.let { result.peerName to it }) }
         refreshNow()
     }
 
-    fun syncNow() = launchSafely(busy = true) {
+    /** "Exchange with all devices": receive their changes, then send this device's. */
+    fun exchangeAll() = launchSafely(busy = true) {
         val results = engine.syncNow()
-        val received = results.sumOf { it.received }
         val failed = results.firstOrNull { it.error != null }
+        val waiting = results.firstOrNull { it.waitsForPeer }
+        val received = results.sumOf { it.received }
+        val sent = results.sumOf { it.sent }
         mutableState.update {
             it.copy(
                 lastResults = results,
                 notice = when {
                     results.isEmpty() -> "No paired devices are reachable"
                     failed != null -> null
-                    received > 0 -> "Sync finished: $received changes received"
+                    received > 0 || sent > 0 -> "Exchange finished: received $received, sent $sent"
+                    waiting != null -> waitingNotice(waiting.name)
                     else -> "Everything is up to date"
                 },
                 error = failed?.error?.let(::friendlySyncError),
@@ -158,6 +165,42 @@ class SyncViewModel(
         }
         refreshNow()
     }
+
+    /** "Exchange" on one paired device. */
+    fun exchangeWith(deviceId: String) = launchSafely(busy = true) {
+        val result = engine.syncWithPeer(deviceId)
+        mutableState.update { current ->
+            current.copy(
+                lastResults = current.lastResults.filterNot { it.deviceId == deviceId } + result,
+                notice = when {
+                    result.error != null -> null
+                    result.waitsForPeer -> waitingNotice(result.name)
+                    result.received > 0 || result.sent > 0 ->
+                        "${result.name}: received ${result.received}, sent ${result.sent}"
+                    else -> "${result.name}: already up to date"
+                },
+                error = result.error?.let(::friendlySyncError),
+            )
+        }
+        refreshNow()
+    }
+
+    /** Puts this device's replaced version back; it reaches the other devices with the next exchange. */
+    fun restoreConflict(id: Long) = launchSafely(busy = true) {
+        engine.restoreSyncConflict(id)
+        mutableState.update { it.copy(notice = "Your version is back and will reach your other devices") }
+        refreshNow()
+        onChangesReceived()
+    }
+
+    /** Keeps the version in the ledger and drops the replaced edit from the list. */
+    fun dismissConflict(id: Long) = launchSafely {
+        engine.dismissSyncConflict(id)
+        mutableState.update { current -> current.copy(conflicts = current.conflicts.filterNot { it.id == id }) }
+    }
+
+    private fun waitingNotice(name: String) =
+        "$name cannot be reached from here: changes go when it connects"
 
     fun forgetPeer(deviceId: String) = launchSafely(busy = true) {
         engine.forgetSyncPeer(deviceId)
@@ -182,6 +225,10 @@ class SyncViewModel(
 
     fun clearFeedback() {
         mutableState.update { it.copy(error = null, notice = null) }
+    }
+
+    fun dismissJoinedFingerprint() {
+        mutableState.update { it.copy(joinedFingerprint = null) }
     }
 
     /** Polls status, nearby devices, peers and conflicts once. */
@@ -305,7 +352,11 @@ internal fun friendlySyncError(message: String): String {
         "enter the pairing code" in text -> "That device is not paired yet: enter its pairing code"
         "pairing is not open" in text || "not open" in text -> "The other device is not showing a pairing code"
         "clocks differ" in text -> "Device clocks differ: check the date and time on both devices"
+        "certificate" in text -> "The device's certificate is not confirmed by your sync group: it may not be your device"
+        "no secure connection" in text || "over tls" in text -> "No secure connection to the device: update Ledgera on both devices"
         "not paired" in text -> "This device is not paired yet"
+        "cannot be restored" in text -> "This edit refers to an entry deleted since and cannot be restored"
+        "no longer kept" in text -> "This replaced edit is no longer kept"
         "secure storage" in text || "keychain" in text || "credential" in text -> "The sync key could not be saved to secure storage"
         "cannot resolve" in text || "connect" in text || "timed out" in text || "refused" in text ||
             "unreachable" in text || "connection closed" in text -> "The device is not reachable"

@@ -2,6 +2,7 @@ package app.ledgera.reports
 
 import app.ledgera.bridge.ReportsEngine
 import app.ledgera.model.ReportFilters
+import app.ledgera.model.ReportPdfPalette
 import app.ledgera.model.ReportResult
 import app.ledgera.model.WalletOption
 import app.ledgera.validation.DateValidation
@@ -105,7 +106,14 @@ class ReportsViewModel(
         }
     }
 
-    fun export(format: String, fileActions: ReportsFileActions, language: String = "en", region: String = "KZ") {
+    /** [pdfPalette] colors the PDF statement; the default keeps the engine's own palette. */
+    fun export(
+        format: String,
+        fileActions: ReportsFileActions,
+        language: String = "en",
+        region: String = "KZ",
+        pdfPalette: ReportPdfPalette? = null,
+    ) {
         val current = mutableState.value
         if (current.result == null) return fail("Generate a report before exporting")
         val path = fileActions.saveReportPath(format) ?: return
@@ -116,7 +124,7 @@ class ReportsViewModel(
                 when (format.lowercase()) {
                     "csv" -> engine.exportReportCsv(filters, path)
                     "xlsx" -> engine.exportReportXlsx(filters, path)
-                    "pdf" -> engine.exportReportPdf(filters, path)
+                    "pdf" -> engine.exportReportPdf(filters, path, pdfPalette)
                     else -> error("Unsupported report format")
                 }
             }.onSuccess { result ->

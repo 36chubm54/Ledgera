@@ -731,6 +731,10 @@ Pairing code is required	Pairing code is required
 Joined the group of {name}	Joined the group of {name}
 Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.	Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.
 Connected to {name}	Connected to {name}
+Certificate fingerprint: {fingerprint}	Certificate fingerprint: {fingerprint}
+Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.	Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.
+Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.	Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.
+Fingerprints match	Fingerprints match
 This address leads to this device	This address leads to this device
 That device is not paired yet: enter its pairing code	That device is not paired yet: enter its pairing code
 No paired devices are reachable	No paired devices are reachable
@@ -741,11 +745,41 @@ Device paired	Device paired
 Wrong pairing code	Wrong pairing code
 The other device is not showing a pairing code	The other device is not showing a pairing code
 Device clocks differ: check the date and time on both devices	Device clocks differ: check the date and time on both devices
+The device's certificate is not confirmed by your sync group: it may not be your device	The device's certificate is not confirmed by your sync group: it may not be your device
+No secure connection to the device: update Ledgera on both devices	No secure connection to the device: update Ledgera on both devices
 This device is not paired yet	This device is not paired yet
 The sync key could not be saved to secure storage	The sync key could not be saved to secure storage
 The device is not reachable	The device is not reachable
 The sync port is busy: another copy of Ledgera may be running	The sync port is busy: another copy of Ledgera may be running
 Sync failed	Sync failed
+Exchange with all devices	Exchange with all devices
+Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.	Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.
+Waiting to be sent: {count}	Waiting to be sent: {count}
+Exchange	Exchange
+Exchanges from its side	Exchanges from its side
+Last exchange: {time} · ↓ {received} · ↑ {sent}	Last exchange: {time} · ↓ {received} · ↑ {sent}
+Show details	Show details
+Hide details	Hide details
+Received: {items}	Received: {items}
+Sent: {items}	Sent: {items}
+Nothing changed	Nothing changed
+Exchange finished: received {received}, sent {sent}	Exchange finished: received {received}, sent {sent}
+{name}: received {received}, sent {sent}	{name}: received {received}, sent {sent}
+{name}: already up to date	{name}: already up to date
+{name} cannot be reached from here: changes go when it connects	{name} cannot be reached from here: changes go when it connects
+Your edits replaced by later changes: {count}	Your edits replaced by later changes: {count}
+When two devices change the same entry, the later change wins. You can bring your version back.	When two devices change the same entry, the later change wins. You can bring your version back.
+{section} · replaced by {device} · {time}	{section} · replaced by {device} · {time}
+another device	another device
+Your version: {value}	Your version: {value}
+Now: {value}	Now: {value}
+Now: deleted	Now: deleted
+Restore mine	Restore mine
+Keep as is	Keep as is
+Show more ({count})	Show more ({count})
+Your version is back and will reach your other devices	Your version is back and will reach your other devices
+This edit refers to an entry deleted since and cannot be restored	This edit refers to an entry deleted since and cannot be restored
+This replaced edit is no longer kept	This replaced edit is no longer kept
 Custom provider id must match custom:<lowercase-slug>	Custom provider id must match custom:<lowercase-slug>
 Provider display name is required and must be at most 128 characters	Provider display name is required and must be at most 128 characters
 Provider endpoint must use HTTPS	Provider endpoint must use HTTPS

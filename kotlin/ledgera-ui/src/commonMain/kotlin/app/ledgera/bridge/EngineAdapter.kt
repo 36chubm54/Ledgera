@@ -1,6 +1,7 @@
 package app.ledgera.bridge
 
 import app.ledgera.model.CreateOperationRequest
+import app.ledgera.model.ReportPdfPalette
 import app.ledgera.model.CreateDebtRequest
 import app.ledgera.model.CreateBudgetRequest
 import app.ledgera.model.BudgetItem
@@ -94,7 +95,8 @@ interface ReportsEngine {
     suspend fun reportTagColors(): Map<String, String> = emptyMap()
     suspend fun exportReportCsv(filters: ReportFilters, path: String): ReportExportResult = error("Reports export is unavailable")
     suspend fun exportReportXlsx(filters: ReportFilters, path: String): ReportExportResult = error("Reports export is unavailable")
-    suspend fun exportReportPdf(filters: ReportFilters, path: String): ReportExportResult = error("Reports export is unavailable")
+    suspend fun exportReportPdf(filters: ReportFilters, path: String, palette: ReportPdfPalette? = null): ReportExportResult =
+        error("Reports export is unavailable")
 }
 
 interface AnalyticsEngine {
@@ -351,6 +353,9 @@ interface LocalSyncEngine {
     suspend fun closeSyncPairing() = Unit
     suspend fun joinSyncGroup(address: String, code: String): SyncJoinResult = error("Sync is unavailable")
     suspend fun syncNow(): List<SyncPeerResult> = emptyList()
+    suspend fun syncWithPeer(deviceId: String): SyncPeerResult = error("Sync is unavailable")
+    suspend fun restoreSyncConflict(id: Long): Unit = error("Sync is unavailable")
+    suspend fun dismissSyncConflict(id: Long) = Unit
     suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = emptyList()
     suspend fun syncPeers(): List<SyncPeer> = emptyList()
     suspend fun forgetSyncPeer(deviceId: String) = Unit

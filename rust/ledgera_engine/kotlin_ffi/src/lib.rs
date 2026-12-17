@@ -13,7 +13,7 @@ use ledgera_engine_storage::{
     MandatoryExportResult, MandatoryImportResult, MandatoryTemplateCreatePayload,
     MandatoryTemplateQuotePayload, MandatoryTemplateUpdatePayload, OperationDeleteResult,
     OperationExportResult, OperationImportResult, RecordFilterPayload, RecordRow,
-    ReportCategoryRow, ReportDebtRow, ReportExportResult, ReportFilters, ReportMonthlyRow,
+    ReportCategoryRow, ReportDebtRow, ReportExportResult, ReportFilters, ReportMonthlyRow, ReportPdfTheme,
     ReportOperationRow, ReportResult, ReportTagRow, ReportTransferRow,
     SUPPORTED_CURRENCY_PROVIDER_NAMES, StandaloneRecordCreatePayload,
     StandaloneRecordUpdatePayload, TagColorAssignment as StorageTagColorAssignment,
@@ -50,10 +50,11 @@ use ledgera_engine_storage::{
     mandatory_template_quote, mandatory_template_update, normalize_tag_colors,
     operation_suggestions, preview_full_backup_json, preview_import_mandatory_csv,
     preview_import_mandatory_xlsx, preview_import_records_csv, preview_import_records_xlsx,
-    refresh_currency_rates, report_export_csv, report_export_pdf, report_export_xlsx,
+    refresh_currency_rates, report_export_csv, report_export_pdf_themed, report_export_xlsx,
     report_generate, set_base_currency, set_system_wallet_details,
     complete_initial_setup, initial_setup_pending,
-    set_system_wallet_initial_balance, standalone_record_get_row, supported_currencies,
+    set_system_wallet_initial_balance, standalone_record_get_row, storage_set_connection_pooling,
+    supported_currencies,
     tag_color_palette, tag_color_rows, tag_names, test_currency_provider_definition,
     transfer_get_row, update_standalone_record_with_tag_colors, update_transfer,
     update_wallet_profile, upsert_currency_provider_definition, upsert_currency_provider_setting,
@@ -561,6 +562,23 @@ pub struct ReportFiltersDto {
     pub group_by_category: bool,
     pub language: String,
     pub region: String,
+}
+
+/// PDF statement colors (`#RRGGBB`), the light palette of the app's active theme.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ReportPdfThemeDto {
+    pub primary: String,
+    pub on_primary: String,
+    pub primary_container: String,
+    pub on_primary_container: String,
+    pub surface: String,
+    pub surface_variant: String,
+    pub on_surface: String,
+    pub on_surface_variant: String,
+    pub outline: String,
+    pub outline_variant: String,
+    pub income: String,
+    pub expense: String,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -1105,6 +1123,9 @@ pub struct LedgeraEngine {
 impl LedgeraEngine {
     #[uniffi::constructor]
     pub fn new(db_path: String) -> Self {
+        // The desktop app makes many short storage calls; reusing connections spares each one
+        // a fresh schema parse, which the sync triggers make several milliseconds long.
+        storage_set_connection_pooling(true);
         let _ = initialize_database(&db_path);
         Self { db_path }
     }
@@ -1394,12 +1415,21 @@ impl LedgeraEngine {
             .map_err(storage_error)
     }
 
+    /// `theme` is the light palette of the app's active theme; `None` keeps the default colors.
+    #[uniffi::method(default(theme = None))]
     pub fn export_report_pdf(
         &self,
         filters: ReportFiltersDto,
         path: String,
+        theme: Option<ReportPdfThemeDto>,
     ) -> Result<ReportExportResultDto, LedgeraEngineError> {
-        report_export_pdf(&self.db_path, &report_filters_from_dto(filters), &path)
+        let theme = theme.map(report_pdf_theme_from_dto).unwrap_or_default();
+        report_export_pdf_themed(
+            &self.db_path,
+            &report_filters_from_dto(filters),
+            &path,
+            &theme,
+        )
             .map(report_export_to_dto)
             .map_err(storage_error)
     }
@@ -3102,6 +3132,23 @@ fn analytics_monthly_to_dto(
         expenses_base: minor_money(row.expenses_base, base),
         cashflow_base: minor_money(row.cashflow_base, base),
         savings_rate: row.savings_rate,
+    }
+}
+
+fn report_pdf_theme_from_dto(theme: ReportPdfThemeDto) -> ReportPdfTheme {
+    ReportPdfTheme {
+        primary: theme.primary,
+        on_primary: theme.on_primary,
+        primary_container: theme.primary_container,
+        on_primary_container: theme.on_primary_container,
+        surface: theme.surface,
+        surface_variant: theme.surface_variant,
+        on_surface: theme.on_surface,
+        on_surface_variant: theme.on_surface_variant,
+        outline: theme.outline,
+        outline_variant: theme.outline_variant,
+        income: theme.income,
+        expense: theme.expense,
     }
 }
 

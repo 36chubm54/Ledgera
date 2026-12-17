@@ -14,7 +14,9 @@ import app.ledgera.engine.CreateWalletProfileRequest as NativeCreateWalletProfil
 import app.ledgera.engine.WalletProfileRequest as NativeWalletProfileRequest
 import app.ledgera.engine.LedgeraEngine
 import app.ledgera.engine.SyncStartRequest as NativeSyncStartRequest
+import app.ledgera.engine.SyncPeerResultDto
 import app.ledgera.engine.SyncStatusDto
+import app.ledgera.engine.SyncTableCountDto
 import app.ledgera.engine.DashboardAssetSnapshotUpdate as NativeDashboardAssetSnapshotUpdate
 import app.ledgera.engine.FullBackupResultDto
 import app.ledgera.engine.MandatoryExportResultDto
@@ -25,6 +27,7 @@ import app.ledgera.engine.RecordFilterDto
 import app.ledgera.engine.ReportFiltersDto as NativeReportFiltersDto
 import app.ledgera.engine.AnalyticsFiltersDto as NativeAnalyticsFiltersDto
 import app.ledgera.engine.ReportExportResultDto
+import app.ledgera.engine.ReportPdfThemeDto
 import app.ledgera.engine.RegisterDebtPaymentRequest as NativeRegisterDebtPaymentRequest
 import app.ledgera.engine.UpdateMandatoryTemplateRequest as NativeUpdateMandatoryTemplateRequest
 import app.ledgera.engine.UpdateRecordRequest as NativeUpdateRecordRequest
@@ -38,8 +41,10 @@ import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
 import app.ledgera.model.SyncPeer
 import app.ledgera.model.SyncPeerResult
+import app.ledgera.model.SyncReach
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
+import app.ledgera.model.SyncTableCount
 import app.ledgera.model.CreateDebtRequest
 import app.ledgera.model.CreateBudgetRequest
 import app.ledgera.model.BudgetItem
@@ -103,6 +108,7 @@ import app.ledgera.model.ReportMonthlyRow
 import app.ledgera.model.ReportOperationRow
 import app.ledgera.model.ReportResult
 import app.ledgera.model.ReportExportResult
+import app.ledgera.model.ReportPdfPalette
 import app.ledgera.model.ReportSummary
 import app.ledgera.model.ReportTagRow
 import app.ledgera.model.ReportTransferRow
@@ -349,24 +355,57 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     override suspend fun stopSync() = withContext(Dispatchers.IO) { engine.syncStop() }
     override suspend fun syncStatus(): SyncStatus? = withContext(Dispatchers.IO) { engine.syncStatus()?.toModel() }
     override suspend fun openSyncPairing(): SyncPairing = withContext(Dispatchers.IO) {
-        engine.syncOpenPairing().let { SyncPairing(it.code, it.expiresInS, it.groupKey) }
+        engine.syncOpenPairing().let { SyncPairing(it.code, it.expiresInS, it.groupKey, it.fingerprint) }
     }
     override suspend fun closeSyncPairing() = withContext(Dispatchers.IO) { engine.syncClosePairing() }
     override suspend fun joinSyncGroup(address: String, code: String): SyncJoinResult = withContext(Dispatchers.IO) {
-        engine.syncJoin(address, code).let { SyncJoinResult(it.groupKey, it.peerDeviceId, it.peerName, it.received) }
+        engine.syncJoin(address, code).let { SyncJoinResult(it.groupKey, it.peerDeviceId, it.peerName, it.received, it.peerFingerprint) }
     }
     override suspend fun syncNow(): List<SyncPeerResult> = withContext(Dispatchers.IO) {
-        engine.syncNow().map { SyncPeerResult(it.deviceId, it.name, it.received, it.error) }
+        engine.syncNow().map { it.toModel() }
     }
+    override suspend fun syncWithPeer(deviceId: String): SyncPeerResult = withContext(Dispatchers.IO) {
+        engine.syncWithPeer(deviceId).toModel()
+    }
+    override suspend fun restoreSyncConflict(id: Long) = withContext(Dispatchers.IO) { engine.syncRestoreConflict(id) }
+    override suspend fun dismissSyncConflict(id: Long) = withContext(Dispatchers.IO) { engine.syncDismissConflict(id) }
     override suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = withContext(Dispatchers.IO) {
         engine.syncNearbyDevices().map { SyncNearbyDevice(it.deviceId, it.name, it.address, it.sameGroup, it.pairingOpen) }
     }
     override suspend fun syncPeers(): List<SyncPeer> = withContext(Dispatchers.IO) {
-        engine.syncPeers().map { SyncPeer(it.deviceId, it.name, it.address, it.lastSyncAt, it.online) }
+        engine.syncPeers().map {
+            SyncPeer(
+                deviceId = it.deviceId,
+                name = it.name,
+                address = it.address,
+                lastSyncAt = it.lastSyncAt,
+                online = it.online,
+                reach = SyncReach.parse(it.reach),
+                pending = it.pending,
+                lastExchangeAt = it.lastExchangeAt,
+                lastReceived = it.lastReceived,
+                lastSent = it.lastSent,
+                lastReceivedByTable = it.lastReceivedByTable.toModel(),
+                lastSentByTable = it.lastSentByTable.toModel(),
+            )
+        }
     }
     override suspend fun forgetSyncPeer(deviceId: String) = withContext(Dispatchers.IO) { engine.syncForgetPeer(deviceId) }
     override suspend fun syncConflicts(): List<SyncConflict> = withContext(Dispatchers.IO) {
-        engine.syncConflicts().map { SyncConflict(it.tableName, it.uuid, it.lostHlc, it.wonHlc, it.recordedAt) }
+        engine.syncConflicts().map {
+            SyncConflict(
+                tableName = it.tableName,
+                uuid = it.uuid,
+                lostHlc = it.lostHlc,
+                wonHlc = it.wonHlc,
+                recordedAt = it.recordedAt,
+                id = it.id,
+                wonBy = it.wonBy,
+                wonByName = it.wonByName,
+                lostLabel = it.lostLabel,
+                wonLabel = it.wonLabel,
+            )
+        }
     }
 
     override suspend fun reportWallets(): List<WalletOption> = listWallets()
@@ -380,8 +419,8 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         withContext(Dispatchers.IO) { engine.exportReportCsv(filters.toNative(), path).toModel() }
     override suspend fun exportReportXlsx(filters: ReportFilters, path: String): ReportExportResult =
         withContext(Dispatchers.IO) { engine.exportReportXlsx(filters.toNative(), path).toModel() }
-    override suspend fun exportReportPdf(filters: ReportFilters, path: String): ReportExportResult =
-        withContext(Dispatchers.IO) { engine.exportReportPdf(filters.toNative(), path).toModel() }
+    override suspend fun exportReportPdf(filters: ReportFilters, path: String, palette: ReportPdfPalette?): ReportExportResult =
+        withContext(Dispatchers.IO) { engine.exportReportPdf(filters.toNative(), path, palette?.toNative()).toModel() }
 
     override suspend fun baseCurrency(): String = withContext(Dispatchers.IO) {
         engine.baseCurrency()
@@ -1415,6 +1454,34 @@ private fun ReportFilters.toNative() = NativeReportFiltersDto(
 
 private fun ReportExportResultDto.toModel() = ReportExportResult(exportedRows, path)
 
+private fun ReportPdfPalette.toNative() = ReportPdfThemeDto(
+    primary = primary,
+    onPrimary = onPrimary,
+    primaryContainer = primaryContainer,
+    onPrimaryContainer = onPrimaryContainer,
+    surface = surface,
+    surfaceVariant = surfaceVariant,
+    onSurface = onSurface,
+    onSurfaceVariant = onSurfaceVariant,
+    outline = outline,
+    outlineVariant = outlineVariant,
+    income = income,
+    expense = expense,
+)
+
+private fun List<SyncTableCountDto>.toModel() = map { SyncTableCount(it.tableName, it.count) }
+
+private fun SyncPeerResultDto.toModel() = SyncPeerResult(
+    deviceId = deviceId,
+    name = name,
+    received = received,
+    error = error,
+    sent = sent,
+    receivedByTable = receivedByTable.toModel(),
+    sentByTable = sentByTable.toModel(),
+    waitsForPeer = waitsForPeer,
+)
+
 private fun SyncStatusDto.toModel() = SyncStatus(
     running = running,
     deviceId = deviceId,
@@ -1426,4 +1493,5 @@ private fun SyncStatusDto.toModel() = SyncStatus(
     discoveryActive = discoveryActive,
     lastError = lastError,
     changesReceived = changesReceived,
+    fingerprint = fingerprint,
 )

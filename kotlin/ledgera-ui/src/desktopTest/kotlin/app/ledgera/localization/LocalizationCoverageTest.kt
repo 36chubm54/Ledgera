@@ -198,6 +198,9 @@ class LocalizationCoverageTest {
             // Regex and date patterns
             "\\{([A-Za-z_][A-Za-z0-9_]*)}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]",
             "^\\[transfer:\\d+]\$", "[A-Za-z]{3}", "[A-Za-z0-9_. -]+", "custom:[a-z0-9][a-z0-9_-]{1,63}",
+            // Engine statement title matcher in reports/ReportsScreen.kt; the title itself is translated
+            // through the "Transaction statement ({period})" template.
+            """^Transaction statement \((\d{4}-\d{2}-\d{2}) - (\d{4}-\d{2}-\d{2})\)$""",
             "MM/dd/yyyy", "dd/MM/yyyy",
             // Lookup keys and native names shown as-is
             "mandatory expense", "English", "Ledgera Beta.1", "Ctrl", "Alt", "Shift", "Meta",
@@ -209,6 +212,8 @@ class LocalizationCoverageTest {
             "clocks differ", "not paired", "secure storage", "cannot resolve", "timed out", "connection closed",
             "already in use", "address in use", "Ledgera.Sync.GroupKey",
             "this device itself", "this device is not paired", "enter the pairing code",
+            "no secure connection", "over tls",
+            "cannot be restored", "no longer kept",
             "Secure storage refused to remove the credential (exit {x})",
             // Fragments of notices assembled from catalog templates
             "{x}. Skipped {x} rows", "{x}. Skipped {x} rows. First error: {x}",

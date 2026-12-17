@@ -14,7 +14,7 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use ledgera_engine_storage::sync_metadata::{
     column_names, derived_columns, ensure_sync_metadata, is_sync_column, sync_metadata_enabled,
@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS sync_peers (
     name TEXT NOT NULL DEFAULT '',
     cursor INTEGER NOT NULL DEFAULT 0,
     address TEXT NOT NULL DEFAULT '',
-    last_sync_at TEXT DEFAULT NULL
+    last_sync_at TEXT DEFAULT NULL,
+    cert TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS sync_pending (
@@ -88,6 +89,11 @@ pub struct ApplyReport {
     pub parked: u32,
     pub merged: u32,
     pub kept: u32,
+    /// Changes that took effect here (applied or merged), by table: what the
+    /// user sees as "received". Echoes of versions this device already holds
+    /// are skipped and not counted.
+    #[serde(default)]
+    pub received_by_table: BTreeMap<String, u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +115,18 @@ impl ApplyReport {
             Status::Kept => self.kept += 1,
         }
     }
+
+    fn add_change(&mut self, status: Status, table: &str) {
+        self.add(status);
+        if matches!(status, Status::Applied | Status::Merged) {
+            *self.received_by_table.entry(table.to_owned()).or_default() += 1;
+        }
+    }
+
+    /// How many changes took effect on this device.
+    pub fn received(&self) -> u32 {
+        self.received_by_table.values().sum()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,20 +136,112 @@ pub struct PeerRow {
     pub cursor: i64,
     pub address: String,
     pub last_sync_at: Option<String>,
+    /// Pinned TLS fingerprint, empty while unknown.
+    pub cert: String,
+    /// The last entry of this device's journal the peer is known to hold;
+    /// `None` until the first exchange after an upgrade.
+    pub sent_lseq: Option<i64>,
+    /// The last exchange with the peer, in either direction.
+    pub last_exchange_at: Option<String>,
+    pub last_received: i64,
+    pub last_sent: i64,
+    /// `{"received": {table: n}, "sent": {table: n}}` of the last exchange.
+    pub last_breakdown: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConflictRow {
+    pub id: i64,
     pub table_name: String,
     pub uuid: String,
     pub lost_hlc: String,
     pub won_hlc: String,
     pub lost_payload: String,
     pub recorded_at: String,
+    /// Device whose later version replaced this device's edit.
+    pub won_by: String,
+    /// Short description of the replaced version ("Cafe · 450 KZT · 2026-12-15").
+    pub lost_label: String,
+    /// Short description of the version in the ledger now; `None` when the
+    /// entry was deleted.
+    pub won_label: Option<String>,
 }
 
 fn sql_err(error: rusqlite::Error) -> String {
     error.to_string()
+}
+
+/// `sync_peers` columns added after the first beta.1 builds: the pinned TLS
+/// fingerprint, then what the last exchange carried and what the peer holds.
+const PEER_COLUMNS: &[(&str, &str)] = &[
+    ("cert", "TEXT NOT NULL DEFAULT ''"),
+    ("sent_lseq", "INTEGER DEFAULT NULL"),
+    ("last_exchange_at", "TEXT DEFAULT NULL"),
+    ("last_received", "INTEGER NOT NULL DEFAULT 0"),
+    ("last_sent", "INTEGER NOT NULL DEFAULT 0"),
+    ("last_breakdown", "TEXT NOT NULL DEFAULT ''"),
+];
+
+/// A replaced edit the user restored or chose to keep as it is.
+const CONFLICT_COLUMNS: &[(&str, &str)] = &[("dismissed_at", "TEXT DEFAULT NULL")];
+
+fn add_missing_columns(conn: &Connection, table: &str, wanted: &[(&str, &str)]) -> P2pResult<()> {
+    let existing = column_names(conn, table)?;
+    for (column, definition) in wanted {
+        if !existing.iter().any(|name| name == column) {
+            conn.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {column} {definition}"
+            ))
+            .map_err(sql_err)?;
+        }
+    }
+    Ok(())
+}
+
+/// The device part of an HLC stamp (`<ms>-<counter>-<device>`).
+pub fn stamp_device(stamp: &str) -> &str {
+    stamp.splitn(3, '-').nth(2).unwrap_or_default()
+}
+
+/// Changes per table, as the counters of an exchange are kept.
+pub type TableCounts = BTreeMap<String, u32>;
+
+/// A short, human-readable description of an entity's fields for the list
+/// of replaced edits: its name or category, amount and date.
+pub fn describe_fields(fields: &Map<String, Value>) -> String {
+    let text = |key: &str| {
+        fields
+            .get(key)
+            .and_then(|value| match value {
+                Value::String(text) => Some(text.trim().to_owned()),
+                Value::Number(number) => Some(number.to_string()),
+                _ => None,
+            })
+            .filter(|text| !text.is_empty())
+    };
+    let mut parts = Vec::new();
+    if let Some(title) = ["name", "title", "category", "description", "note"]
+        .iter()
+        .find_map(|key| text(key))
+    {
+        parts.push(title);
+    }
+    if let Some(amount) = ["amount_original", "amount", "target_amount", "amount_base"]
+        .iter()
+        .find_map(|key| text(key))
+    {
+        parts.push(match text("currency") {
+            Some(currency) => format!("{amount} {currency}"),
+            None => amount,
+        });
+    }
+    if let Some(date) = ["date", "due_date", "start_date"]
+        .iter()
+        .find_map(|key| text(key))
+    {
+        parts.push(date);
+    }
+    parts.join(" · ")
 }
 
 fn to_json(value: ValueRef<'_>) -> Value {
@@ -192,6 +302,9 @@ impl SyncEngine {
             ensure_sync_metadata(&mut conn)?;
         }
         conn.execute_batch(ENGINE_DDL).map_err(sql_err)?;
+        // Columns added after the first beta.1 builds.
+        add_missing_columns(&conn, "sync_peers", PEER_COLUMNS)?;
+        add_missing_columns(&conn, "sync_conflicts", CONFLICT_COLUMNS)?;
         let device_id = hlc::device_id(&conn)?;
         let mut columns = HashMap::new();
         let mut child_columns = HashMap::new();
@@ -761,7 +874,7 @@ impl SyncEngine {
                     continue;
                 }
                 let status = this.apply_one(change)?;
-                report.add(status);
+                report.add_change(status, &change.table);
             }
             this.retry_pending(&mut report)?;
             this.recompute_derived()?;
@@ -805,7 +918,7 @@ impl SyncEngine {
                 let status = self.apply_one(change)?;
                 if status != Status::Parked {
                     progress = true;
-                    report.add(status);
+                    report.add_change(status, &change.table);
                 }
             }
             if !progress {
@@ -893,6 +1006,9 @@ impl SyncEngine {
             return Ok(Status::Skipped);
         }
         if change.deleted {
+            if let Some(local) = &local {
+                self.keep_replaced(spec, &uuid, local, change)?;
+            }
             self.apply_delete(spec, &uuid, change, local.is_some())
         } else {
             self.apply_upsert(spec, &uuid, change, local)
@@ -1089,6 +1205,43 @@ impl SyncEngine {
             .map_err(sql_err)
     }
 
+    /// A peer replaces (or deletes) an edit made on this device: keep the old
+    /// version for 30 days so the user can see it and restore it.
+    fn keep_replaced(
+        &self,
+        spec: &TableSpec,
+        uuid: &str,
+        local: &Row,
+        change: &Change,
+    ) -> P2pResult<()> {
+        let local_by = local.get("updated_by").and_then(Value::as_str);
+        if local_by != Some(self.device_id.as_str()) {
+            return Ok(());
+        }
+        let lost = self.encode(spec, local)?;
+        if !change.deleted {
+            let incoming = change.payload.clone().unwrap_or(Value::Null);
+            if lost.get("fields") == incoming.get("fields")
+                && lost.get("children") == incoming.get("children")
+            {
+                return Ok(());
+            }
+        }
+        let lost_hlc = local
+            .get("updated_at")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        self.conn
+            .execute(
+                "INSERT INTO sync_conflicts
+                    (table_name, uuid, lost_hlc, won_hlc, lost_payload)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                (spec.name, uuid, lost_hlc, &change.hlc, lost.to_string()),
+            )
+            .map(|_| ())
+            .map_err(sql_err)
+    }
+
     fn apply_upsert(
         &self,
         spec: &TableSpec,
@@ -1121,30 +1274,10 @@ impl SyncEngine {
             }
             Some(_) => {}
         }
-        if let Some(local) = &local {
-            let local_by = local.get("updated_by").and_then(Value::as_str);
-            if local_by == Some(self.device_id.as_str()) && incoming_by != Some(&self.device_id) {
-                // A peer overwrites an edit made on this device: keep the old
-                // version for 30 days so it can be looked at or restored.
-                let lost = self.encode(spec, local)?;
-                let incoming = change.payload.clone().unwrap_or(Value::Null);
-                if lost.get("fields") != incoming.get("fields")
-                    || lost.get("children") != incoming.get("children")
-                {
-                    let lost_hlc = local
-                        .get("updated_at")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    self.conn
-                        .execute(
-                            "INSERT INTO sync_conflicts
-                                (table_name, uuid, lost_hlc, won_hlc, lost_payload)
-                             VALUES (?1, ?2, ?3, ?4, ?5)",
-                            (spec.name, uuid, lost_hlc, &change.hlc, lost.to_string()),
-                        )
-                        .map_err(sql_err)?;
-                }
-            }
+        if let Some(local) = &local
+            && incoming_by != Some(&self.device_id)
+        {
+            self.keep_replaced(spec, uuid, local, change)?;
         }
         self.conn
             .execute_batch("SAVEPOINT sync_upsert")
@@ -1583,6 +1716,39 @@ impl SyncEngine {
         Ok(())
     }
 
+    /// The TLS fingerprint pinned for a peer, `None` while it has spoken
+    /// only plain HTTP (an older build) or has never been reached.
+    pub fn peer_cert(&self, device_id: &str) -> P2pResult<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT cert FROM sync_peers WHERE device_id = ?1",
+                [device_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(sql_err)?
+            .filter(|cert| !cert.is_empty()))
+    }
+
+    /// Pin a peer's TLS fingerprint. From then on this device talks to it only
+    /// over TLS with this certificate, or one the group signature vouches for.
+    pub fn save_peer_cert(&self, device_id: &str, cert: &str) -> P2pResult<()> {
+        self.conn
+            .execute(
+                "INSERT OR IGNORE INTO sync_peers (device_id) VALUES (?1)",
+                [device_id],
+            )
+            .map_err(sql_err)?;
+        self.conn
+            .execute(
+                "UPDATE sync_peers SET cert = ?1 WHERE device_id = ?2",
+                (cert, device_id),
+            )
+            .map(|_| ())
+            .map_err(sql_err)
+    }
+
     pub fn forget_peer(&self, device_id: &str) -> P2pResult<()> {
         self.conn
             .execute("DELETE FROM sync_peers WHERE device_id = ?1", [device_id])
@@ -1594,7 +1760,9 @@ impl SyncEngine {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT device_id, name, cursor, address, last_sync_at FROM sync_peers ORDER BY name",
+                "SELECT device_id, name, cursor, address, last_sync_at, cert, sent_lseq,
+                        last_exchange_at, last_received, last_sent, last_breakdown
+                 FROM sync_peers ORDER BY name",
             )
             .map_err(sql_err)?;
         stmt.query_map([], |row| {
@@ -1604,6 +1772,12 @@ impl SyncEngine {
                 cursor: row.get(2)?,
                 address: row.get(3)?,
                 last_sync_at: row.get(4)?,
+                cert: row.get(5)?,
+                sent_lseq: row.get(6)?,
+                last_exchange_at: row.get(7)?,
+                last_received: row.get(8)?,
+                last_sent: row.get(9)?,
+                last_breakdown: row.get(10)?,
             })
         })
         .map_err(sql_err)?
@@ -1611,27 +1785,202 @@ impl SyncEngine {
         .map_err(sql_err)
     }
 
-    pub fn conflicts(&self) -> P2pResult<Vec<ConflictRow>> {
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT table_name, uuid, lost_hlc, won_hlc, lost_payload, recorded_at
-                 FROM sync_conflicts ORDER BY id DESC",
+    /// Remember what one exchange with a peer carried, in both directions.
+    pub fn save_exchange(
+        &self,
+        device_id: &str,
+        received: &TableCounts,
+        sent: &TableCounts,
+    ) -> P2pResult<()> {
+        let total = |counts: &TableCounts| i64::from(counts.values().sum::<u32>());
+        let breakdown = json!({"received": received, "sent": sent}).to_string();
+        self.conn
+            .execute(
+                "INSERT OR IGNORE INTO sync_peers (device_id) VALUES (?1)",
+                [device_id],
             )
             .map_err(sql_err)?;
-        stmt.query_map([], |row| {
-            Ok(ConflictRow {
-                table_name: row.get(0)?,
-                uuid: row.get(1)?,
-                lost_hlc: row.get(2)?,
-                won_hlc: row.get(3)?,
-                lost_payload: row.get(4)?,
-                recorded_at: row.get(5)?,
+        self.conn
+            .execute(
+                &format!(
+                    "UPDATE sync_peers SET last_exchange_at = {NOW_SQL}, last_received = ?1,
+                        last_sent = ?2, last_breakdown = ?3 WHERE device_id = ?4"
+                ),
+                (total(received), total(sent), breakdown, device_id),
+            )
+            .map(|_| ())
+            .map_err(sql_err)
+    }
+
+    /// The peer holds this device's journal up to `lseq` (it pulled or
+    /// accepted a push up to there).
+    pub fn mark_sent(&self, device_id: &str, lseq: i64) -> P2pResult<()> {
+        self.conn
+            .execute(
+                "UPDATE sync_peers SET sent_lseq = MAX(COALESCE(sent_lseq, 0), ?1)
+                 WHERE device_id = ?2",
+                (lseq, device_id),
+            )
+            .map(|_| ())
+            .map_err(sql_err)
+    }
+
+    /// Changes of this ledger the peer does not have yet: journal entries
+    /// after what it holds (except its own versions coming back) and local
+    /// edits not in the journal yet. `None` while that is unknown.
+    pub fn pending_for(&self, device_id: &str) -> P2pResult<Option<i64>> {
+        let sent: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT sent_lseq FROM sync_peers WHERE device_id = ?1",
+                [device_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?
+            .flatten();
+        let Some(sent) = sent else {
+            return Ok(None);
+        };
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM (
+                    SELECT uuid FROM sync_entities WHERE lseq > ?1 AND hlc NOT LIKE ?2
+                    UNION
+                    SELECT uuid FROM sync_outbox WHERE synced_at IS NULL
+                 )",
+                (sent, format!("%-{device_id}")),
+                |row| row.get(0),
+            )
+            .map(Some)
+            .map_err(sql_err)
+    }
+
+    /// Local edits waiting to enter the journal (cheap: an index lookup).
+    pub fn unsent_edits(&self) -> P2pResult<i64> {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM sync_outbox WHERE synced_at IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)
+    }
+
+    /// This device's edits that a later version from a peer replaced in the
+    /// last 30 days, newest first, without the ones restored or dismissed.
+    pub fn conflicts(&self) -> P2pResult<Vec<ConflictRow>> {
+        let rows: Vec<(i64, String, String, String, String, String, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT id, table_name, uuid, lost_hlc, won_hlc, lost_payload, recorded_at
+                     FROM sync_conflicts WHERE dismissed_at IS NULL ORDER BY id DESC",
+                )
+                .map_err(sql_err)?;
+            stmt.query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                ))
             })
-        })
-        .map_err(sql_err)?
-        .collect::<Result<_, _>>()
-        .map_err(sql_err)
+            .map_err(sql_err)?
+            .collect::<Result<_, _>>()
+            .map_err(sql_err)?
+        };
+        let mut conflicts = Vec::with_capacity(rows.len());
+        for (id, table_name, uuid, lost_hlc, won_hlc, lost_payload, recorded_at) in rows {
+            let lost_label = serde_json::from_str::<Value>(&lost_payload)
+                .ok()
+                .and_then(|payload| payload.get("fields").cloned())
+                .and_then(|fields| fields.as_object().map(describe_fields))
+                .unwrap_or_default();
+            let won_label = match schema::spec(&table_name) {
+                Some(spec) => self
+                    .row_by_uuid(spec, &self.resolve_alias(&uuid)?)?
+                    .map(|row| {
+                        self.fields(spec, &row)
+                            .map(|fields| describe_fields(&fields))
+                    })
+                    .transpose()?,
+                None => None,
+            };
+            conflicts.push(ConflictRow {
+                id,
+                won_by: stamp_device(&won_hlc).to_owned(),
+                table_name,
+                uuid,
+                lost_hlc,
+                won_hlc,
+                lost_payload,
+                recorded_at,
+                lost_label,
+                won_label,
+            });
+        }
+        Ok(conflicts)
+    }
+
+    /// Put this device's replaced version back as a new edit: it gets a fresh
+    /// stamp, so it wins on every device at the next exchange. Refused when
+    /// the version refers to an entry that no longer exists here (a deleted
+    /// wallet or category), because the ledger must stay consistent.
+    pub fn restore_conflict(&self, id: i64) -> P2pResult<()> {
+        let (table, uuid, payload): (String, String, String) = self
+            .conn
+            .query_row(
+                "SELECT table_name, uuid, lost_payload FROM sync_conflicts
+                 WHERE id = ?1 AND dismissed_at IS NULL",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(sql_err)?
+            .ok_or("this replaced edit is no longer kept")?;
+        let spec = schema::spec(&table).ok_or("this replaced edit is no longer kept")?;
+        let mut payload: Value =
+            serde_json::from_str(&payload).map_err(|error| error.to_string())?;
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("by".to_owned(), Value::String(self.device_id.clone()));
+        }
+        let uuid = self.resolve_alias(&uuid)?;
+        let stamp = hlc::tick(&self.conn, hlc::wall_ms())?;
+        let change = Change {
+            table,
+            uuid,
+            hlc: stamp,
+            deleted: false,
+            payload: Some(payload),
+            lseq: 0,
+        };
+        if self.resolve_fields(spec, &change)?.is_err() {
+            return Err(
+                "the replaced edit refers to an entry deleted since: it cannot be restored"
+                    .to_owned(),
+            );
+        }
+        self.ingest()?;
+        let report = self.apply(std::slice::from_ref(&change))?;
+        if report.applied + report.merged == 0 {
+            return Err("the replaced edit could not be restored".to_owned());
+        }
+        self.dismiss_conflict(id)
+    }
+
+    /// Hide a replaced edit from the list: the user keeps the version as it is.
+    pub fn dismiss_conflict(&self, id: i64) -> P2pResult<()> {
+        self.conn
+            .execute(
+                &format!("UPDATE sync_conflicts SET dismissed_at = {NOW_SQL} WHERE id = ?1"),
+                [id],
+            )
+            .map(|_| ())
+            .map_err(sql_err)
     }
 
     pub fn pending_count(&self) -> P2pResult<i64> {

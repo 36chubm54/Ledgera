@@ -781,6 +781,25 @@ data class ReportResult(
 
 data class ReportExportResult(val exportedRows: Long, val path: String)
 
+/**
+ * Colors of the PDF statement as `#RRGGBB`, taken from the light palette of the active theme:
+ * paper stays white even when the app shows a dark palette.
+ */
+data class ReportPdfPalette(
+    val primary: String,
+    val onPrimary: String,
+    val primaryContainer: String,
+    val onPrimaryContainer: String,
+    val surface: String,
+    val surfaceVariant: String,
+    val onSurface: String,
+    val onSurfaceVariant: String,
+    val outline: String,
+    val outlineVariant: String,
+    val income: String,
+    val expense: String,
+)
+
 data class AnalyticsFilters(
     val periodStart: String,
     val periodEnd: String,
@@ -947,10 +966,80 @@ data class SyncStatus(
     val lastError: String?,
     /** Changes received from peers since the service started, background pulls included. */
     val changesReceived: Long = 0,
+    /** Short TLS fingerprint of this device (`7F3A-91C2`), to compare by eye when pairing. */
+    val fingerprint: String = "",
 )
-data class SyncPairing(val code: String, val expiresInSeconds: Long, val groupKey: String)
-data class SyncJoinResult(val groupKey: String, val peerDeviceId: String, val peerName: String, val received: Long)
+/** [fingerprint] is this device's short TLS fingerprint (`7F3A-91C2`), shown next to the code. */
+data class SyncPairing(val code: String, val expiresInSeconds: Long, val groupKey: String, val fingerprint: String = "")
+
+/** [peerFingerprint] must match the one the other device shows; empty for a build before TLS. */
+data class SyncJoinResult(
+    val groupKey: String,
+    val peerDeviceId: String,
+    val peerName: String,
+    val received: Long,
+    val peerFingerprint: String = "",
+)
 data class SyncNearbyDevice(val deviceId: String, val name: String, val address: String, val sameGroup: Boolean, val pairingOpen: Boolean)
-data class SyncPeer(val deviceId: String, val name: String, val address: String, val lastSyncAt: String?, val online: Boolean)
-data class SyncPeerResult(val deviceId: String, val name: String, val received: Long, val error: String?)
-data class SyncConflict(val tableName: String, val uuid: String, val lostHlc: String, val wonHlc: String, val recordedAt: String)
+/** Changes of one table (`records`, `wallets`, ...) in an exchange. */
+data class SyncTableCount(val tableName: String, val count: Long)
+
+/** How this device reaches a paired one. */
+enum class SyncReach {
+    /** Heard on the network or answered recently. */
+    Direct,
+    /** Cannot be reached from here, but connects here by itself (a guest behind NAT). */
+    Inbound,
+    Offline;
+
+    companion object {
+        fun parse(value: String): SyncReach = when (value) {
+            "direct" -> Direct
+            "inbound" -> Inbound
+            else -> Offline
+        }
+    }
+}
+
+data class SyncPeer(
+    val deviceId: String,
+    val name: String,
+    val address: String,
+    val lastSyncAt: String?,
+    val online: Boolean,
+    val reach: SyncReach = if (online) SyncReach.Direct else SyncReach.Offline,
+    /** Changes of this ledger the device does not have yet; null while unknown. */
+    val pending: Long? = null,
+    val lastExchangeAt: String? = null,
+    val lastReceived: Long = 0,
+    val lastSent: Long = 0,
+    val lastReceivedByTable: List<SyncTableCount> = emptyList(),
+    val lastSentByTable: List<SyncTableCount> = emptyList(),
+)
+
+data class SyncPeerResult(
+    val deviceId: String,
+    val name: String,
+    val received: Long,
+    val error: String?,
+    val sent: Long = 0,
+    val receivedByTable: List<SyncTableCount> = emptyList(),
+    val sentByTable: List<SyncTableCount> = emptyList(),
+    /** Not reachable from here, but it connects by itself: changes go then. */
+    val waitsForPeer: Boolean = false,
+)
+
+/** An edit of this device that a later version from another device replaced. */
+data class SyncConflict(
+    val tableName: String,
+    val uuid: String,
+    val lostHlc: String,
+    val wonHlc: String,
+    val recordedAt: String,
+    val id: Long = 0,
+    val wonBy: String = "",
+    val wonByName: String = "",
+    val lostLabel: String = "",
+    /** Null when the entry was deleted. */
+    val wonLabel: String? = null,
+)

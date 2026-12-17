@@ -83,6 +83,7 @@ import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.RegionOption
 import app.ledgera.theme.AppearanceSettings
 import app.ledgera.theme.ThemeMode
+import app.ledgera.theme.reportPdfPalette
 import app.ledgera.shortcuts.ProvideShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.ShortcutContext
@@ -153,6 +154,7 @@ fun AppShell(
     val currentLanguage = LocalAppLocalization.current.language
     val reportLanguage = currentLanguage.code
     val reportRegion = LocalAppLocalization.current.region
+    val reportPdfPalette = remember(appearance.themeId) { appearance.theme.reportPdfPalette() }
     val shortcutDispatcher = remember { ShortcutDispatcher() }
     val registry = shortcutDispatcher.registry
     val shortcutController = rememberShortcutController()
@@ -338,7 +340,7 @@ fun AppShell(
                     true
                 }
                 ShortcutId.REPORT_EXPORT_PDF -> {
-                    reportsViewModel.export("pdf", reportsFileActions, reportLanguage, reportRegion)
+                    reportsViewModel.export("pdf", reportsFileActions, reportLanguage, reportRegion, reportPdfPalette)
                     true
                 }
                 ShortcutId.ANALYTICS_REFRESH -> {
@@ -594,7 +596,7 @@ fun AppShell(
                             operationsViewModel,
                             fileActions = operationsFileActions,
                         )
-                        DesktopSection.Reports -> ReportsScreen(reportsViewModel, reportsScrollState, reportsFileActions)
+                        DesktopSection.Reports -> ReportsScreen(reportsViewModel, reportsScrollState, reportsFileActions, reportPdfPalette)
                         DesktopSection.Analytics -> AnalyticsScreen(analyticsViewModel, analyticsScrollState)
                         DesktopSection.Dashboard -> DashboardScreen(dashboardViewModel, dashboardScrollState)
                         DesktopSection.Budget -> BudgetScreen(budgetViewModel)

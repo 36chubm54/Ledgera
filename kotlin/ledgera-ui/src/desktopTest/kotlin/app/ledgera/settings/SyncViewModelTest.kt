@@ -1,12 +1,14 @@
 package app.ledgera.settings
 
 import app.ledgera.bridge.LocalSyncEngine
+import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncPairing
 import app.ledgera.model.SyncPeer
 import app.ledgera.model.SyncPeerResult
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
+import app.ledgera.model.SyncTableCount
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -78,6 +80,10 @@ class SyncViewModelTest {
         assertEquals("192.168.1.20:53319", engine.joinedAddress)
         assertEquals("joined-key", store.loadGroupKey())
         assertEquals("Joined the group of Laptop", vm.state.value.notice)
+        // Pairing by code shows the other device's fingerprint to compare by eye.
+        assertEquals("Laptop" to "7F3A-91C2", vm.state.value.joinedFingerprint)
+        vm.dismissJoinedFingerprint()
+        assertEquals(null, vm.state.value.joinedFingerprint)
     }
 
     @Test
@@ -89,6 +95,8 @@ class SyncViewModelTest {
         assertEquals("127.0.0.1:53320", engine.joinedAddress)
         assertEquals("", engine.joinedCode)
         assertEquals("Connected to Laptop", vm.state.value.notice)
+        // Already paired: nothing to compare.
+        assertEquals(null, vm.state.value.joinedFingerprint)
     }
 
     @Test
@@ -118,12 +126,70 @@ class SyncViewModelTest {
     }
 
     @Test
-    fun syncNowReportsReceivedChanges() {
-        val engine = FakeSyncEngine(results = listOf(SyncPeerResult("p1", "Laptop", 4, null)))
+    fun exchangeAllReportsBothDirections() {
+        val engine = FakeSyncEngine(results = listOf(SyncPeerResult("p1", "Laptop", 4, null, sent = 2)))
         val vm = viewModel(engine)
         vm.enable()
-        vm.syncNow()
-        assertEquals("Sync finished: 4 changes received", vm.state.value.notice)
+        vm.exchangeAll()
+        assertEquals("Exchange finished: received 4, sent 2", vm.state.value.notice)
+    }
+
+    @Test
+    fun exchangeWithAGuestThatConnectsByItselfIsNotAnError() {
+        val engine = FakeSyncEngine()
+        engine.peerResult = SyncPeerResult("p1", "Linux VM", 0, null, waitsForPeer = true)
+        val vm = viewModel(engine)
+        vm.enable()
+        vm.exchangeWith("p1")
+        assertNull(vm.state.value.error)
+        assertEquals("Linux VM cannot be reached from here: changes go when it connects", vm.state.value.notice)
+    }
+
+    @Test
+    fun exchangeWithOneDeviceReportsItsCounts() {
+        val engine = FakeSyncEngine()
+        engine.peerResult = SyncPeerResult("p1", "Laptop", 1, null, sent = 3)
+        val vm = viewModel(engine)
+        vm.enable()
+        vm.exchangeWith("p1")
+        assertEquals("Laptop: received 1, sent 3", vm.state.value.notice)
+        engine.peerResult = SyncPeerResult("p1", "Laptop", 0, null)
+        vm.exchangeWith("p1")
+        assertEquals("Laptop: already up to date", vm.state.value.notice)
+        assertEquals(1, vm.state.value.lastResults.size)
+    }
+
+    @Test
+    fun restoringAReplacedEditReloadsTheScreens() {
+        val engine = FakeSyncEngine()
+        engine.conflicts += SyncConflict("records", "u1", "h1", "h2", "2026-12-17T10:00:00Z", id = 7)
+        var reloads = 0
+        val vm = viewModel(engine, onChanges = { reloads++ })
+        vm.enable()
+        assertEquals(1, vm.state.value.conflicts.size)
+        vm.restoreConflict(7)
+        assertEquals(listOf(7L), engine.restored)
+        assertEquals(1, reloads)
+        assertTrue(vm.state.value.conflicts.isEmpty())
+        assertEquals("Your version is back and will reach your other devices", vm.state.value.notice)
+    }
+
+    @Test
+    fun keepingAReplacedEditHidesIt() {
+        val engine = FakeSyncEngine()
+        engine.conflicts += SyncConflict("records", "u1", "h1", "h2", "2026-12-17T10:00:00Z", id = 7)
+        val vm = viewModel(engine)
+        vm.enable()
+        vm.dismissConflict(7)
+        assertTrue(vm.state.value.conflicts.isEmpty())
+    }
+
+    @Test
+    fun breakdownGroupsTablesBySection() {
+        val text = breakdown(
+            listOf(SyncTableCount("records", 3), SyncTableCount("debts", 1), SyncTableCount("debt_payments", 2)),
+        ) { it }
+        assertEquals("Debt 3, Operations 3", text.split(", ").sorted().joinToString(", "))
     }
 
     @Test
@@ -149,6 +215,14 @@ class SyncViewModelTest {
         assertEquals("The device is not reachable", friendlySyncError("cannot resolve 10.0.0.9:53319: timed out"))
         assertEquals("Sync failed", friendlySyncError("SqliteError: disk I/O error"))
         assertEquals(
+            "The device's certificate is not confirmed by your sync group: it may not be your device",
+            friendlySyncError("127.0.0.1:53319: the device's certificate is not confirmed by this sync group"),
+        )
+        assertEquals(
+            "No secure connection to the device: update Ledgera on both devices",
+            friendlySyncError("10.0.0.2:53319: no secure connection: received corrupt message"),
+        )
+        assertEquals(
             "That device is not paired yet: enter its pairing code",
             friendlySyncError("the device at this address is not paired yet: enter the pairing code"),
         )
@@ -170,6 +244,9 @@ private class FakeSyncEngine(
     var joinedCode: String? = null
     val peers = mutableListOf<SyncPeer>()
     val forgotten = mutableListOf<String>()
+    val conflicts = mutableListOf<SyncConflict>()
+    val restored = mutableListOf<Long>()
+    var peerResult: SyncPeerResult? = null
 
     private fun status() = SyncStatus(
         running = running, deviceId = "me", deviceName = starts.lastOrNull()?.deviceName.orEmpty(), port = 53319,
@@ -194,9 +271,18 @@ private class FakeSyncEngine(
         joinError?.let { throw it }
         joinedAddress = address
         joinedCode = code
-        return SyncJoinResult("joined-key", "p1", "Laptop", 0)
+        return SyncJoinResult("joined-key", "p1", "Laptop", 0, peerFingerprint = "7F3A-91C2")
     }
     override suspend fun syncNow(): List<SyncPeerResult> = results
+    override suspend fun syncWithPeer(deviceId: String): SyncPeerResult = peerResult!!
+    override suspend fun syncConflicts(): List<SyncConflict> = conflicts.toList()
+    override suspend fun restoreSyncConflict(id: Long) {
+        restored += id
+        conflicts.removeAll { it.id == id }
+    }
+    override suspend fun dismissSyncConflict(id: Long) {
+        conflicts.removeAll { it.id == id }
+    }
     override suspend fun syncPeers(): List<SyncPeer> = peers.toList()
     override suspend fun forgetSyncPeer(deviceId: String) {
         forgotten += deviceId

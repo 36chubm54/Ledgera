@@ -2,6 +2,9 @@
 //! connection (`Connection: close`), `Content-Length` bodies only, hard size
 //! limits. Peers are Ledgera instances, so this is all the protocol needs and
 //! it keeps the engine free of an HTTP stack.
+//!
+//! The same code runs over plain TCP (older builds) and over TLS
+//! ([`send_tls`], see `tls.rs`): it only needs a byte stream.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -9,6 +12,7 @@ use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
 use super::P2pResult;
+use super::tls;
 
 pub const MAX_HEADER_BYTES: usize = 16 * 1024;
 pub const MAX_REQUEST_BODY: usize = 1024 * 1024;
@@ -21,6 +25,8 @@ pub struct Request {
     pub target: String,
     pub headers: HashMap<String, String>,
     pub body: Vec<u8>,
+    /// Arrived over TLS (set by the server, not sent by the peer).
+    pub tls: bool,
 }
 
 impl Request {
@@ -110,7 +116,7 @@ fn read_body(
     Ok(body)
 }
 
-pub fn read_request(stream: &TcpStream) -> P2pResult<Request> {
+pub fn read_request(stream: &mut impl Read) -> P2pResult<Request> {
     let mut reader = BufReader::new(stream);
     let (first, headers) = read_head(&mut reader)?;
     let mut parts = first.split_whitespace();
@@ -123,11 +129,12 @@ pub fn read_request(stream: &TcpStream) -> P2pResult<Request> {
         target: target.to_owned(),
         headers,
         body,
+        tls: false,
     })
 }
 
 pub fn write_response(
-    mut stream: &TcpStream,
+    stream: &mut impl Write,
     status: u16,
     extra_headers: &[(&str, String)],
     body: &[u8],
@@ -167,6 +174,8 @@ pub fn resolve(address: &str) -> P2pResult<SocketAddr> {
         .ok_or_else(|| format!("cannot resolve {address}"))
 }
 
+/// Plain HTTP: what builds before TLS speak, and how a new build asks a
+/// peer it has never talked to whether it has TLS (`GET /v1/info`).
 pub fn send(
     address: &str,
     method: &str,
@@ -175,6 +184,35 @@ pub fn send(
     body: &[u8],
     timeout: Duration,
 ) -> P2pResult<Response> {
+    let mut stream = connect(address, timeout)?;
+    exchange(&mut stream, address, method, target, headers, body)
+}
+
+/// HTTPS to a peer's self-signed certificate; `dial` says which fingerprint
+/// it must present and records the one it did.
+pub fn send_tls(
+    address: &str,
+    method: &str,
+    target: &str,
+    headers: &[(&str, String)],
+    body: &[u8],
+    timeout: Duration,
+    dial: &tls::Dial,
+) -> P2pResult<Response> {
+    let socket = connect(address, timeout)?;
+    let mut stream = rustls::StreamOwned::new(dial.connection()?, socket);
+    exchange(&mut stream, address, method, target, headers, body).map_err(|error| {
+        if dial.mismatched() {
+            format!("{address}: the device's certificate has changed")
+        } else if error.contains("is unreachable") {
+            error
+        } else {
+            format!("{address}: no secure connection: {error}")
+        }
+    })
+}
+
+fn connect(address: &str, timeout: Duration) -> P2pResult<TcpStream> {
     let socket = resolve(address)?;
     let stream = TcpStream::connect_timeout(&socket, timeout)
         .map_err(|error| format!("{address} is unreachable: {error}"))?;
@@ -182,6 +220,17 @@ pub fn send(
         .set_read_timeout(Some(timeout))
         .and_then(|()| stream.set_write_timeout(Some(timeout)))
         .map_err(|error| error.to_string())?;
+    Ok(stream)
+}
+
+fn exchange(
+    stream: &mut (impl Read + Write),
+    address: &str,
+    method: &str,
+    target: &str,
+    headers: &[(&str, String)],
+    body: &[u8],
+) -> P2pResult<Response> {
     let mut head = format!(
         "{method} {target} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\
          Content-Type: application/json\r\nContent-Length: {}\r\n",
@@ -191,13 +240,12 @@ pub fn send(
         head.push_str(&format!("{name}: {value}\r\n"));
     }
     head.push_str("\r\n");
-    let mut writer = &stream;
-    writer
+    stream
         .write_all(head.as_bytes())
-        .and_then(|()| writer.write_all(body))
-        .and_then(|()| writer.flush())
+        .and_then(|()| stream.write_all(body))
+        .and_then(|()| stream.flush())
         .map_err(|error| error.to_string())?;
-    let mut reader = BufReader::new(&stream);
+    let mut reader = BufReader::new(stream);
     let (first, response_headers) = read_head(&mut reader)?;
     let status = first
         .split_whitespace()
