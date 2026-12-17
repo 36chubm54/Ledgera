@@ -1,5 +1,6 @@
 package app.ledgera.budget
 
+import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.regionDecimal
@@ -151,10 +152,12 @@ private fun BudgetRow(result: BudgetResultItem, selected: Boolean, onClick: () -
         colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
     ) {
         Column(Modifier.padding(LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                LText("${localization.text(result.budget.scopeType)}: ${result.budget.scopeValue}", style = MaterialTheme.typography.titleSmall)
-                Text(result.budget.limitBase.regionAmount(), style = MaterialTheme.typography.titleSmall)
-            }
+            AdaptiveRow(
+                Modifier.fillMaxWidth(),
+                minLeadingWidth = 120.dp,
+                leading = { LText("${localization.text(result.budget.scopeType)}: ${result.budget.scopeValue}", style = MaterialTheme.typography.titleSmall) },
+                trailing = { Text(result.budget.limitBase.regionAmount(), style = MaterialTheme.typography.titleSmall, maxLines = 1) },
+            )
             Text(
                 "${DateValidation.formatForDisplay(result.budget.startDate)} → ${DateValidation.formatForDisplay(result.budget.endDate)}",
                 color = Ledgera.colors.muted,

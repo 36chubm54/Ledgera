@@ -10,6 +10,7 @@ import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.validation.DateValidation
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.AdaptiveRow
 import app.ledgera.ui.Caption
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.DestructiveOutlinedButton
@@ -221,10 +222,17 @@ private fun DebtRow(debt: DebtItem, selected: Boolean, onClick: () -> Unit) {
         ),
     ) {
         Column(Modifier.padding(LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(debt.contactName, style = MaterialTheme.typography.titleSmall)
-                Text("${debt.remainingAmount.regionAmount()} / ${debt.totalAmount.regionAmount()} ${debt.currency}", style = MaterialTheme.typography.titleSmall)
-            }
+            AdaptiveRow(
+                Modifier.fillMaxWidth(),
+                minLeadingWidth = 96.dp,
+                leading = { Text(debt.contactName, style = MaterialTheme.typography.titleSmall) },
+                trailing = {
+                    Text(
+                        "${debt.remainingAmount.regionAmount()} / ${debt.totalAmount.regionAmount()} ${debt.currency}",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                },
+            )
             LText("${localization.text(debt.kindLabel())} · ${localization.text(debt.status)} · created ${DateValidation.formatForDisplay(debt.createdAt)}")
             debt.closedAt?.let {
                 LText("closed ${DateValidation.formatForDisplay(it)}", color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
@@ -275,33 +283,35 @@ private fun PaymentRow(payment: DebtPaymentItem, currency: String, onDelete: () 
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        Row(
+        AdaptiveRow(
             Modifier.fillMaxWidth().padding(LedgeraSpacing.md),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs)) {
-                LText(payment.operationType)
-                Text(
-                    if (payment.isWriteOff) {
-                        "${DateValidation.formatForDisplay(payment.paymentDate)} · ${localization.text("Write-off")}"
-                    } else {
-                        DateValidation.formatForDisplay(payment.paymentDate)
-                    },
-                    color = Ledgera.colors.muted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md), verticalAlignment = Alignment.CenterVertically) {
-                Text("${payment.principalPaid.regionAmount()} $currency", style = MaterialTheme.typography.titleSmall)
-                TextButton(
-                    onClick = onDelete,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) {
-                    LText("Delete")
+            spacing = LedgeraSpacing.md,
+            leading = {
+                Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs)) {
+                    LText(payment.operationType)
+                    Text(
+                        if (payment.isWriteOff) {
+                            "${DateValidation.formatForDisplay(payment.paymentDate)} · ${localization.text("Write-off")}"
+                        } else {
+                            DateValidation.formatForDisplay(payment.paymentDate)
+                        },
+                        color = Ledgera.colors.muted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
-            }
-        }
+            },
+            trailing = {
+                Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${payment.principalPaid.regionAmount()} $currency", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    TextButton(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) {
+                        LText("Delete", maxLines = 1)
+                    }
+                }
+            },
+        )
     }
 }
 

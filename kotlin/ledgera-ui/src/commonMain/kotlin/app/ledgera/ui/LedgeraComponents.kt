@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -40,7 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.ledgera.localization.LErrorText
@@ -132,7 +136,11 @@ fun LedgeraCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.
     Card(modifier, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), content = content)
 }
 
-/** Card with a section title, optional trailing actions and the standard inner padding. */
+/**
+ * Card with a section title, optional trailing actions and the standard inner padding. On a narrow
+ * card the actions move under the title and wrap (see [AdaptiveRow]).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SectionCard(
     title: String?,
@@ -146,21 +154,89 @@ fun SectionCard(
             Modifier.padding(LedgeraSpacing.card),
             verticalArrangement = Arrangement.spacedBy(contentSpacing),
         ) {
-            if (title != null || actions != null) {
-                Row(
+            if (actions != null) {
+                AdaptiveRow(
                     Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
-                ) {
-                    if (title != null) {
-                        LText(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    actions?.invoke(this)
-                }
+                    leading = {
+                        if (title != null) LText(title, style = MaterialTheme.typography.titleMedium)
+                    },
+                    trailing = {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
+                            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                            content = actions,
+                        )
+                    },
+                )
+            } else if (title != null) {
+                LText(title, style = MaterialTheme.typography.titleMedium)
             }
             content()
+        }
+    }
+}
+
+private val AdaptiveRowMinLeadingWidth = 160.dp
+
+/**
+ * [leading] and [trailing] on one line while both fit: [leading] takes the remaining width and
+ * [trailing] keeps its natural width at the end. When [trailing] would squeeze [leading] below
+ * [minLeadingWidth] (or below its own natural width, if that is smaller), [trailing] moves to its own
+ * line under [leading], aligned to the start, instead of letting the text collapse letter by letter.
+ *
+ * Put a [FlowRow] into [trailing] when it holds several buttons, so they also wrap on a very narrow
+ * line.
+ */
+@Composable
+fun AdaptiveRow(
+    modifier: Modifier = Modifier,
+    minLeadingWidth: Dp = AdaptiveRowMinLeadingWidth,
+    spacing: Dp = LedgeraSpacing.action,
+    lineSpacing: Dp = LedgeraSpacing.sm,
+    leading: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Box { leading() }
+            Box { trailing() }
+        },
+    ) { measurables, constraints ->
+        val (leadingMeasurable, trailingMeasurable) = measurables
+        val spacingPx = spacing.roundToPx()
+        val lineSpacingPx = lineSpacing.roundToPx()
+        val trailingPlaceable = trailingMeasurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val leadingNatural = leadingMeasurable.maxIntrinsicWidth(Constraints.Infinity)
+        val fullWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            leadingNatural + spacingPx + trailingPlaceable.width
+        }
+        val leadingNeed = minOf(leadingNatural, minLeadingWidth.roundToPx())
+        val trailingInline = trailingPlaceable.width == 0 ||
+            leadingNeed + spacingPx + trailingPlaceable.width <= fullWidth
+        if (trailingInline) {
+            val leadingWidth = (fullWidth - trailingPlaceable.width - spacingPx).coerceAtLeast(0)
+            val leadingPlaceable = leadingMeasurable.measure(Constraints(maxWidth = leadingWidth))
+            val height = maxOf(leadingPlaceable.height, trailingPlaceable.height)
+                .coerceIn(constraints.minHeight, constraints.maxHeight)
+            layout(fullWidth, height) {
+                leadingPlaceable.placeRelative(0, (height - leadingPlaceable.height) / 2)
+                trailingPlaceable.placeRelative(
+                    fullWidth - trailingPlaceable.width,
+                    (height - trailingPlaceable.height) / 2,
+                )
+            }
+        } else {
+            val leadingPlaceable = leadingMeasurable.measure(Constraints(maxWidth = fullWidth))
+            val gap = if (leadingPlaceable.height > 0) lineSpacingPx else 0
+            val height = (leadingPlaceable.height + gap + trailingPlaceable.height)
+                .coerceIn(constraints.minHeight, constraints.maxHeight)
+            layout(fullWidth, height) {
+                leadingPlaceable.placeRelative(0, 0)
+                trailingPlaceable.placeRelative(0, leadingPlaceable.height + gap)
+            }
         }
     }
 }

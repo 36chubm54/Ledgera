@@ -73,6 +73,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Fixed Kotlin Desktop layouts in a small window: card headers (Debts "History" with Pay / Write off / Close / Delete debt, Dashboard "Assets") move their buttons under the title and wrap them instead of squeezing the title and buttons into one letter per line; debt, payment, budget and mandatory-template rows put the amount on its own line when the name would not fit; report wallet and filter chips wrap instead of being cut off. The window now has a minimum size of 640×480.
+
 - Fixed the "FocusRequester is not initialized" warning that Kotlin Desktop printed to the console when a dialog opened. Since Compose 1.8, focusing a requester before its field is attached prints this warning instead of throwing; dialogs now wait until the field they focus is placed. The debt payment dialog now focuses its amount field (its requester was never attached), and the region menu in Settings focuses its search field from inside the menu.
 - Fixed one-way local-network sync: a device that joined another (the guest) now pushes its own changes to the host right after pulling (`GET`/`POST /v1/push`, same per-peer cursor as pulls), so its edits arrive even when the host cannot connect back to it, as with a virtual machine behind NAT or a firewall. Background exchanges on announcements push too; peers of an older build still get `/v1/notify`.
 - "Join a group" in the Kotlin sync settings now also accepts the address of an already paired device with the code left empty: the address (with a port, for example a VirtualBox VM behind NAT with a forwarded port, `127.0.0.1:53320`) is checked, remembered and synced at once, so "Sync now" on the host reaches a guest it cannot discover.

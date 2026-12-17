@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -59,6 +61,7 @@ import app.ledgera.ui.AutocompleteTextField
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.toComposeTagColor
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReportsScreen(
     viewModel: ReportsViewModel,
@@ -79,10 +82,8 @@ fun ReportsScreen(
                     LedgerDateField(state.periodStart, viewModel::updatePeriodStart, "From", Modifier.weight(1f), required = false, externalError = state.periodStartError)
                     LedgerDateField(state.periodEnd, viewModel::updatePeriodEnd, "To", Modifier.weight(1f), required = false, externalError = state.periodEndError)
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                 ) {
                     FilterChip(state.walletId == null, { viewModel.updateWallet(null) }, label = { LText("All wallets") })
@@ -108,7 +109,7 @@ fun ReportsScreen(
                         showSuggestionsOnBlank = false,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     FilterChip(state.tagMode == "or", { viewModel.updateTagMode("or") }, label = { LText("Tags OR") })
                     FilterChip(state.tagMode == "and", { viewModel.updateTagMode("and") }, label = { LText("Tags AND") })
                     FilterChip(state.totalsMode == "fixed", { viewModel.updateTotalsMode("fixed") }, label = { LText("Fixed") })
