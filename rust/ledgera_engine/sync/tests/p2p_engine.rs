@@ -531,3 +531,91 @@ fn far_future_stamp_is_parked_not_fatal() {
     );
     assert_eq!(b.rows("SELECT * FROM sync_pending").len(), 1);
 }
+
+#[test]
+fn replaced_edit_is_listed_and_can_be_restored() {
+    let (a, b) = pair("restore");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &[]);
+    sync(&a, &b);
+    a.sql("UPDATE records SET amount_original = 200", &[]);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    b.sql("UPDATE records SET amount_original = 300", &[]);
+    sync(&a, &b);
+    assert_eq!(a.one("SELECT amount_original FROM records"), vec!["300"]);
+
+    let conflicts = a.engine.conflicts().unwrap();
+    assert_eq!(conflicts.len(), 1);
+    let replaced = &conflicts[0];
+    assert_eq!(replaced.table_name, "records");
+    assert_eq!(replaced.won_by, b.engine.device_id());
+    assert!(
+        replaced.lost_label.contains("200"),
+        "{}",
+        replaced.lost_label
+    );
+    assert!(
+        replaced.lost_label.contains("Food"),
+        "{}",
+        replaced.lost_label
+    );
+    assert!(
+        replaced
+            .won_label
+            .as_deref()
+            .is_some_and(|label| label.contains("300")),
+        "{:?}",
+        replaced.won_label
+    );
+
+    // The user's version comes back as a new edit and wins on both devices.
+    a.engine.restore_conflict(replaced.id).unwrap();
+    assert_eq!(a.one("SELECT amount_original FROM records"), vec!["200"]);
+    assert!(a.engine.conflicts().unwrap().is_empty());
+    sync(&a, &b);
+    assert_eq!(b.one("SELECT amount_original FROM records"), vec!["200"]);
+    assert_eq!(a.snapshot(), b.snapshot());
+    // Now B's edit is the replaced one, on B.
+    assert_eq!(b.engine.conflicts().unwrap().len(), 1);
+    let other = b.engine.conflicts().unwrap()[0].id;
+    b.engine.dismiss_conflict(other).unwrap();
+    assert!(b.engine.conflicts().unwrap().is_empty());
+    assert!(b.engine.restore_conflict(other).is_err());
+}
+
+#[test]
+fn edit_deleted_on_the_other_device_can_be_restored() {
+    let (a, b) = pair("restore-deleted");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &[]);
+    sync(&a, &b);
+    a.sql("UPDATE records SET amount_original = 250", &[]);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let id: i64 = b.one("SELECT id FROM records")[0].parse().unwrap();
+    assert!(delete_standalone_record(&b.path, id).unwrap());
+    sync(&a, &b);
+    assert!(a.rows("SELECT id FROM records").is_empty());
+
+    let conflicts = a.engine.conflicts().unwrap();
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0].won_label, None);
+    a.engine.restore_conflict(conflicts[0].id).unwrap();
+    assert_eq!(a.one("SELECT amount_original FROM records"), vec!["250"]);
+    sync(&a, &b);
+    assert_eq!(b.one("SELECT amount_original FROM records"), vec!["250"]);
+}
+
+#[test]
+fn apply_counts_what_took_effect_by_table() {
+    let (a, b) = pair("counts");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &[]);
+    let report = b.pull_from(&a);
+    assert_eq!(report.received_by_table.get("records"), Some(&1));
+    assert!(report.received() >= 2, "{report:?}");
+    // The same versions again change nothing and count nothing.
+    b.engine
+        .save_peer(a.engine.device_id(), None, Some(0), None)
+        .unwrap();
+    assert_eq!(b.pull_from(&a).received(), 0);
+}

@@ -23,10 +23,10 @@ pub mod transport;
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-pub use engine::{ApplyReport, Change, ConflictRow, SyncEngine};
+pub use engine::{ApplyReport, Change, ConflictRow, SyncEngine, TableCounts};
 pub use service::{
-    JoinResult, NearbyDevice, P2pConfig, P2pService, P2pStatus, PairingInfo, PeerInfo,
-    PeerSyncResult,
+    Exchanged, JoinResult, NearbyDevice, P2pConfig, P2pService, P2pStatus, PairingInfo, PeerInfo,
+    PeerSyncResult, Reach,
 };
 
 pub type P2pResult<T> = Result<T, String>;
@@ -97,6 +97,37 @@ pub fn join(address: &str, code: &str) -> P2pResult<JoinResult> {
 
 pub fn sync_all() -> P2pResult<Vec<PeerSyncResult>> {
     with_service(P2pService::sync_all)
+}
+
+pub fn sync_peer(device_id: &str) -> P2pResult<PeerSyncResult> {
+    with_service(|service| service.sync_peer(device_id))
+}
+
+/// Put back a replaced edit of this device as a new edit (works with sync
+/// stopped too: it then goes out with the next exchange).
+pub fn restore_conflict(db_path: &str, id: i64) -> P2pResult<()> {
+    let running = slot()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    match running {
+        Some(service) => service.restore_conflict(id),
+        None => SyncEngine::attach(db_path)?.restore_conflict(id),
+    }
+}
+
+/// Names of the paired devices by device id (for the list of replaced edits).
+pub fn peer_names(db_path: &str) -> P2pResult<std::collections::HashMap<String, String>> {
+    Ok(SyncEngine::attach(db_path)?
+        .peers()?
+        .into_iter()
+        .map(|peer| (peer.device_id, peer.name))
+        .collect())
+}
+
+/// Keep the version in the ledger and drop a replaced edit from the list.
+pub fn dismiss_conflict(db_path: &str, id: i64) -> P2pResult<()> {
+    SyncEngine::attach(db_path)?.dismiss_conflict(id)
 }
 
 pub fn nearby() -> P2pResult<Vec<NearbyDevice>> {

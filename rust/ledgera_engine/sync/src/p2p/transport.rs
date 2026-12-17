@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use super::P2pResult;
 use super::crypto::{self, GroupKeys};
-use super::engine::{Change, SyncEngine};
+use super::engine::{Change, SyncEngine, TableCounts, stamp_device};
 use super::http;
 use super::tls;
 
@@ -519,16 +519,17 @@ impl PeerClient {
     }
 }
 
-/// Fetch and apply everything new on a peer. Returns the number of changes.
-pub fn pull(
+/// Fetch and apply everything new on a peer. Returns the changes that took
+/// effect here, by table (versions this device already held do not count).
+pub fn pull_counted(
     engine: &SyncEngine,
     client: &PeerClient,
     peer_id: &str,
     keys: &GroupKeys,
-) -> P2pResult<usize> {
+) -> P2pResult<TableCounts> {
     engine.ingest()?;
     let mut cursor = engine.peer_cursor(peer_id)?;
-    let mut total = 0;
+    let mut total = TableCounts::new();
     loop {
         let page = client.changes(cursor, PAGE_LIMIT)?;
         let changes = page
@@ -537,11 +538,9 @@ pub fn pull(
             .map(|item| decrypt_change(keys, item))
             .collect::<P2pResult<Vec<_>>>()?;
         if !changes.is_empty() {
-            engine.apply(&changes)?;
-            total += changes
-                .iter()
-                .filter(|change| !change.hlc.ends_with("-skip"))
-                .count();
+            for (table, count) in engine.apply(&changes)?.received_by_table {
+                *total.entry(table).or_default() += count;
+            }
         }
         if page.has_more && page.next <= cursor {
             // The peer claims more but did not move the cursor: stop instead
@@ -556,6 +555,25 @@ pub fn pull(
     }
 }
 
+/// [`pull_counted`] as one number.
+pub fn pull(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    peer_id: &str,
+    keys: &GroupKeys,
+) -> P2pResult<usize> {
+    let counts = pull_counted(engine, client, peer_id, keys)?;
+    Ok(counts.values().map(|count| *count as usize).sum())
+}
+
+/// What a push delivered: the changes the peer did not have, by table, and
+/// how far into this device's journal the peer now holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PushReport {
+    pub sent: TableCounts,
+    pub cursor: i64,
+}
+
 /// Send everything the peer does not have yet from this device. Returns the
 /// number of changes sent, or `None` when the peer has no push (older build).
 pub fn push(
@@ -563,16 +581,31 @@ pub fn push(
     client: &PeerClient,
     keys: &GroupKeys,
 ) -> P2pResult<Option<usize>> {
+    Ok(push_counted(engine, client, keys, None)?
+        .map(|report| report.sent.values().map(|count| *count as usize).sum()))
+}
+
+/// [`push`] with the changes counted by table. Versions that came from
+/// `peer_id` itself go back with the journal but are not counted as sent.
+pub fn push_counted(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    keys: &GroupKeys,
+    peer_id: Option<&str>,
+) -> P2pResult<Option<PushReport>> {
     engine.ingest()?;
     let Some(mut cursor) = client.push_cursor()? else {
         return Ok(None);
     };
-    let mut total = 0;
+    let mut total = TableCounts::new();
     let mut gaps = 0;
     loop {
         let (changes, _) = engine.changes_since(cursor, PUSH_PAGE_LIMIT)?;
         if changes.is_empty() {
-            return Ok(Some(total));
+            return Ok(Some(PushReport {
+                sent: total,
+                cursor,
+            }));
         }
         let mut wire = Vec::with_capacity(changes.len());
         let mut size = 0;
@@ -591,10 +624,13 @@ pub fn push(
             wire.push(item);
         }
         let next = wire.last().map_or(cursor, |item| item.seq);
-        let sent = wire
-            .iter()
-            .filter(|item| !item.hlc.ends_with("-skip"))
-            .count();
+        let mut sent = TableCounts::new();
+        for change in changes.iter().take(wire.len()) {
+            let echo = peer_id.is_some_and(|peer| stamp_device(&change.hlc) == peer);
+            if !change.hlc.ends_with("-skip") && !echo {
+                *sent.entry(change.table.clone()).or_default() += 1;
+            }
+        }
         let page = PushPage {
             since: cursor,
             next,
@@ -607,7 +643,9 @@ pub fn push(
                         "a peer does not accept this device's changes; try again later".to_owned(),
                     );
                 }
-                total += sent;
+                for (table, count) in sent {
+                    *total.entry(table).or_default() += count;
+                }
                 cursor = accepted;
             }
             PushAnswer::Gap { cursor: from } => {

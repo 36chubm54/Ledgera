@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Write;
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use super::P2pResult;
 use super::crypto::{self, GroupKeys, KEY_BYTES};
 use super::discovery::{Announcement, Describe, Discovery, MULTICAST_PORT, OnPeer};
-use super::engine::SyncEngine;
+use super::engine::{SyncEngine, TableCounts, stamp_device};
 use super::http;
 use super::tls::{self, Identity};
 use super::transport::{
@@ -42,6 +42,18 @@ pub const PAIRING_MAX_ATTEMPTS: u32 = 5;
 /// Discovery hears a peer every 30 s; don't pull from the same peer more often than this.
 const BACKGROUND_PULL_INTERVAL: Duration = Duration::from_secs(5);
 const NEARBY_TTL: Duration = Duration::from_secs(120);
+/// A peer heard in announcements this recently exchanges on its own; others
+/// with a remembered address are visited by the periodic exchange.
+const HEARD_RECENTLY: Duration = Duration::from_secs(60);
+/// A peer that connected to this device this recently counts as reachable
+/// from its side (a guest behind NAT), and an exchange is one "session".
+const INBOUND_WINDOW: Duration = Duration::from_secs(120);
+/// Requests of one peer this close together form one exchange in the stats.
+const INBOUND_SESSION: Duration = Duration::from_secs(20);
+/// How long a periodic exchange waits for a remembered address to answer.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+pub const AUTO_EXCHANGE_INTERVAL_MS: u64 = 30_000;
+pub const PUSH_DELAY_MS: u64 = 2_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct P2pConfig {
@@ -56,6 +68,12 @@ pub struct P2pConfig {
     pub group_key: Option<String>,
     /// Weak Argon2 parameters, for tests only.
     pub fast_pairing_kdf: bool,
+    /// How often peers that are not heard in announcements (a host behind
+    /// NAT, another subnet) are visited at their remembered address; 0 = never.
+    pub auto_exchange_interval_ms: u64,
+    /// Local edits go to the peers this long after the last one; 0 = only
+    /// with the next exchange.
+    pub push_delay_ms: u64,
 }
 
 impl P2pConfig {
@@ -68,6 +86,8 @@ impl P2pConfig {
             discovery_port: MULTICAST_PORT,
             group_key: None,
             fast_pairing_kdf: false,
+            auto_exchange_interval_ms: AUTO_EXCHANGE_INTERVAL_MS,
+            push_delay_ms: PUSH_DELAY_MS,
         }
     }
 }
@@ -107,10 +127,43 @@ pub struct PeerInfo {
     pub name: String,
     pub address: String,
     pub last_sync_at: Option<String>,
+    /// `reach` is not `Offline`.
     pub online: bool,
+    pub reach: Reach,
+    /// Changes of this ledger the peer does not have yet; `None` until the
+    /// first exchange with this build.
+    pub pending: Option<i64>,
+    /// The last exchange in either direction and what it carried.
+    pub last_exchange_at: Option<String>,
+    pub last_received: i64,
+    pub last_sent: i64,
+    pub last_received_by_table: TableCounts,
+    pub last_sent_by_table: TableCounts,
     /// Its TLS certificate is pinned: exchanges with it are encrypted in
     /// transit as well. False for a peer of a build before TLS.
     pub secure: bool,
+}
+
+/// How this device reaches a peer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reach {
+    /// Heard on the network or answered this device recently.
+    Direct,
+    /// This device cannot connect to it, but it connects here by itself (a
+    /// guest behind NAT): changes flow when it does.
+    Inbound,
+    Offline,
+}
+
+impl Reach {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Inbound => "inbound",
+            Self::Offline => "offline",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,7 +193,41 @@ pub struct PeerSyncResult {
     pub device_id: String,
     pub name: String,
     pub received: u64,
+    pub sent: u64,
+    pub received_by_table: TableCounts,
+    pub sent_by_table: TableCounts,
     pub error: Option<String>,
+    /// This device cannot reach the peer, but the peer connects here by itself:
+    /// not an error, the changes go when it does.
+    pub waits_for_peer: bool,
+}
+
+/// What one exchange with a peer carried, by table.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Exchanged {
+    pub received: TableCounts,
+    pub sent: TableCounts,
+}
+
+fn total(counts: &TableCounts) -> u64 {
+    counts.values().map(|count| u64::from(*count)).sum()
+}
+
+impl Exchanged {
+    pub fn received_total(&self) -> u64 {
+        total(&self.received)
+    }
+
+    pub fn sent_total(&self) -> u64 {
+        total(&self.sent)
+    }
+}
+
+/// Requests one peer made to this device within one exchange.
+#[derive(Debug, Clone)]
+struct InboundSession {
+    at: Instant,
+    counts: Exchanged,
 }
 
 /// What one exchange with a peer does after pulling its changes.
@@ -190,6 +277,10 @@ struct Shared {
     nonces: Mutex<HashMap<String, i64>>,
     nearby: Mutex<HashMap<String, Seen>>,
     last_pull: Mutex<HashMap<String, Instant>>,
+    /// Peers that connected to this device, and what they carried.
+    inbound: Mutex<HashMap<String, InboundSession>>,
+    /// The last exchange this device started with each peer, and whether it worked.
+    outbound: Mutex<HashMap<String, (Instant, bool)>>,
     last_error: Mutex<Option<String>>,
     changes_received: AtomicU64,
     sync_lock: Mutex<()>,
@@ -324,9 +415,10 @@ impl Shared {
             },
             ("POST", "/v1/pair") => self.pair(request),
             ("GET", "/v1/changes") => {
-                if let Err(answer) = self.signed(request) {
-                    return answer;
-                }
+                let peer = match self.signed(request) {
+                    Ok(peer) => peer,
+                    Err(answer) => return answer,
+                };
                 let since = request
                     .query("since")
                     .and_then(|value| value.parse().ok())
@@ -336,7 +428,7 @@ impl Shared {
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(PAGE_LIMIT)
                     .clamp(1, PAGE_LIMIT);
-                match self.serve_changes(since, limit) {
+                match self.serve_changes(&peer, since, limit) {
                     Ok(page) => (200, page),
                     Err(error) => (500, json!({"error": error})),
                 }
@@ -360,6 +452,7 @@ impl Shared {
                     None,
                     true,
                     Exchange::Pull,
+                    false,
                 );
                 (200, json!({"ok": true}))
             }
@@ -385,12 +478,22 @@ impl Shared {
         }
     }
 
-    fn serve_changes(&self, since: i64, limit: usize) -> P2pResult<Value> {
+    fn serve_changes(&self, peer: &str, since: i64, limit: usize) -> P2pResult<Value> {
         let keys = self.keys().ok_or("this device is not paired")?;
         let engine = SyncEngine::attach(&self.db_path)?;
         engine.ingest()?;
         let (changes, has_more) = engine.changes_since(since, limit)?;
         let next = changes.last().map_or(since, |change| change.lseq);
+        // Asking from `since` means the peer holds everything before it; the
+        // last page is applied right after it is served.
+        engine.mark_sent(peer, if has_more { since } else { next })?;
+        let mut sent = TableCounts::new();
+        for change in &changes {
+            if !change.hlc.ends_with("-skip") && stamp_device(&change.hlc) != peer {
+                *sent.entry(change.table.clone()).or_default() += 1;
+            }
+        }
+        self.note_inbound(&engine, peer, &TableCounts::new(), &sent)?;
         let wire = changes
             .iter()
             .map(|change| encrypt_change(&keys, change))
@@ -439,22 +542,67 @@ impl Shared {
                 ));
             }
             engine.ingest()?;
-            if !changes.is_empty() {
-                engine.apply(&changes)?;
-            }
-            let received = changes
-                .iter()
-                .filter(|change| !change.hlc.ends_with("-skip"))
-                .count();
-            self.changes_received.fetch_add(
-                u64::try_from(received).unwrap_or(u64::MAX),
-                Ordering::SeqCst,
-            );
+            let received = if changes.is_empty() {
+                TableCounts::new()
+            } else {
+                engine.apply(&changes)?.received_by_table
+            };
+            self.changes_received
+                .fetch_add(total(&received), Ordering::SeqCst);
             let cursor = cursor.max(page.next);
             engine.save_peer(peer, None, Some(cursor), None)?;
+            self.note_inbound(&engine, peer, &received, &TableCounts::new())?;
             Ok((200, json!({"cursor": cursor})))
         })();
         result.unwrap_or_else(|error| (500, json!({"error": error})))
+    }
+
+    /// A paired peer connected to this device: remember when, and add what
+    /// it carried to its current exchange.
+    fn note_inbound(
+        &self,
+        engine: &SyncEngine,
+        peer: &str,
+        received: &TableCounts,
+        sent: &TableCounts,
+    ) -> P2pResult<()> {
+        let counts = {
+            let mut inbound = lock(&self.inbound);
+            let session = inbound
+                .entry(peer.to_owned())
+                .or_insert_with(|| InboundSession {
+                    at: Instant::now(),
+                    counts: Exchanged::default(),
+                });
+            if session.at.elapsed() > INBOUND_SESSION {
+                session.counts = Exchanged::default();
+            }
+            session.at = Instant::now();
+            for (table, count) in received {
+                *session.counts.received.entry(table.clone()).or_default() += count;
+            }
+            for (table, count) in sent {
+                *session.counts.sent.entry(table.clone()).or_default() += count;
+            }
+            session.counts.clone()
+        };
+        engine.save_exchange(peer, &counts.received, &counts.sent)
+    }
+
+    fn reach(&self, device_id: &str) -> Reach {
+        let heard = lock(&self.nearby)
+            .get(device_id)
+            .is_some_and(|seen| seen.at.elapsed() < NEARBY_TTL);
+        let answered = lock(&self.outbound)
+            .get(device_id)
+            .is_some_and(|(at, ok)| *ok && at.elapsed() < INBOUND_WINDOW);
+        if heard || answered {
+            return Reach::Direct;
+        }
+        let came = lock(&self.inbound)
+            .get(device_id)
+            .is_some_and(|session| session.at.elapsed() < INBOUND_WINDOW);
+        if came { Reach::Inbound } else { Reach::Offline }
     }
 
     fn pair(&self, request: &http::Request) -> (u16, Value) {
@@ -534,12 +682,22 @@ impl Shared {
             },
         );
         if same_group {
-            self.background_pull(device_id, address, Some(name), false, Exchange::Background);
+            self.background_pull(
+                device_id,
+                address,
+                Some(name),
+                false,
+                Exchange::Background,
+                false,
+            );
         }
     }
 
     /// Exchanges with a peer on a worker thread. Multicast announcements are
     /// throttled per peer; `force` (a signed notify) skips the throttle.
+    /// `probe` (a remembered address nobody announced): connect briefly first
+    /// and stay quiet when it does not answer, since it may be away or reach
+    /// this device only from its side.
     fn background_pull(
         self: &Arc<Self>,
         device_id: String,
@@ -547,6 +705,7 @@ impl Shared {
         name: Option<String>,
         force: bool,
         exchange: Exchange,
+        probe: bool,
     ) {
         {
             let mut last = lock(&self.last_pull);
@@ -566,8 +725,12 @@ impl Shared {
         let spawned = thread::Builder::new()
             .name("ledgera-sync-pull".into())
             .spawn(move || {
+                if probe && !answers(&address) {
+                    shared.note_outbound(&device_id, false);
+                    return;
+                }
                 let result = shared.sync_with(&device_id, &address, name.as_deref(), exchange);
-                if !shared.stopping() {
+                if !shared.stopping() && !(probe && result.is_err()) {
                     shared.set_error(result.err());
                 }
             });
@@ -575,6 +738,90 @@ impl Shared {
             let mut workers = lock(&self.workers);
             workers.retain(|worker| !worker.is_finished());
             workers.push(handle);
+        }
+    }
+
+    fn note_outbound(&self, device_id: &str, ok: bool) {
+        lock(&self.outbound).insert(device_id.to_owned(), (Instant::now(), ok));
+    }
+
+    /// Exchange in the background with every paired peer. `all`: also the
+    /// ones heard in announcements (after a local edit); otherwise only the
+    /// peers announcements do not bring (the periodic visit).
+    fn exchange_with_peers(self: &Arc<Self>, all: bool) {
+        if self.keys().is_none() {
+            return;
+        }
+        let Ok(peers) = SyncEngine::attach(&self.db_path).and_then(|engine| engine.peers()) else {
+            return;
+        };
+        let heard: HashMap<String, String> = lock(&self.nearby)
+            .iter()
+            .filter(|(_, seen)| seen.at.elapsed() < HEARD_RECENTLY)
+            .map(|(id, seen)| (id.clone(), seen.address.clone()))
+            .collect();
+        for peer in peers {
+            match heard.get(&peer.device_id) {
+                Some(address) if all => self.background_pull(
+                    peer.device_id,
+                    address.clone(),
+                    None,
+                    true,
+                    Exchange::Background,
+                    false,
+                ),
+                Some(_) => {}
+                None if !peer.address.is_empty() => self.background_pull(
+                    peer.device_id,
+                    peer.address,
+                    None,
+                    all,
+                    Exchange::Background,
+                    true,
+                ),
+                None => {}
+            }
+        }
+    }
+
+    /// Runs until stop: sends local edits shortly after they are made, and
+    /// visits peers that announcements do not bring.
+    fn tick(self: &Arc<Self>, auto_interval: Option<Duration>, push_delay: Option<Duration>) {
+        let mut last_visit = Instant::now();
+        let mut edits_since: Option<Instant> = None;
+        let mut last_check = Instant::now();
+        while !self.stopping() {
+            thread::sleep(Duration::from_millis(100));
+            if last_check.elapsed() < Duration::from_millis(500) {
+                continue;
+            }
+            last_check = Instant::now();
+            if let Some(delay) = push_delay {
+                let edits = SyncEngine::attach(&self.db_path)
+                    .and_then(|engine| engine.unsent_edits())
+                    .unwrap_or(0);
+                if edits == 0 {
+                    edits_since = None;
+                } else if edits_since.is_none() {
+                    edits_since = Some(Instant::now());
+                } else if edits_since.is_some_and(|since| since.elapsed() >= delay) {
+                    edits_since = None;
+                    let ingested = {
+                        let _guard = lock(&self.sync_lock);
+                        SyncEngine::attach(&self.db_path).and_then(|engine| engine.ingest())
+                    };
+                    if ingested.is_ok() {
+                        self.exchange_with_peers(true);
+                        last_visit = Instant::now();
+                    }
+                }
+            }
+            if let Some(interval) = auto_interval
+                && last_visit.elapsed() >= interval
+            {
+                last_visit = Instant::now();
+                self.exchange_with_peers(false);
+            }
         }
     }
 
@@ -588,7 +835,26 @@ impl Shared {
         address: &str,
         name: Option<&str>,
         exchange: Exchange,
-    ) -> P2pResult<u64> {
+    ) -> P2pResult<Exchanged> {
+        let result = self.exchange(device_id, address, name, exchange);
+        if !self.stopping() {
+            self.note_outbound(device_id, result.is_ok());
+        }
+        if let Ok(done) = &result
+            && let Ok(engine) = SyncEngine::attach(&self.db_path)
+        {
+            let _ = engine.save_exchange(device_id, &done.received, &done.sent);
+        }
+        result
+    }
+
+    fn exchange(
+        &self,
+        device_id: &str,
+        address: &str,
+        name: Option<&str>,
+        exchange: Exchange,
+    ) -> P2pResult<Exchanged> {
         if self.stopping() {
             return Err(SYNC_STOPPED.to_owned());
         }
@@ -601,11 +867,9 @@ impl Shared {
                 return Err(SYNC_STOPPED.to_owned());
             }
             let engine = SyncEngine::attach(&self.db_path)?;
-            let received = transport::pull(&engine, &client, device_id, &keys)?;
-            self.changes_received.fetch_add(
-                u64::try_from(received).unwrap_or(u64::MAX),
-                Ordering::SeqCst,
-            );
+            let received = transport::pull_counted(&engine, &client, device_id, &keys)?;
+            self.changes_received
+                .fetch_add(total(&received), Ordering::SeqCst);
             // Only an address that answered with this group's signature is
             // remembered: a forged announcement cannot redirect a peer. The
             // same goes for its certificate, vouched for by the group.
@@ -616,7 +880,10 @@ impl Shared {
             received
         };
         if exchange == Exchange::Pull || self.stopping() {
-            return Ok(u64::try_from(received).unwrap_or(u64::MAX));
+            return Ok(Exchanged {
+                received,
+                sent: TableCounts::new(),
+            });
         }
         let pushed = {
             let _guard = lock(&self.sync_lock);
@@ -624,13 +891,29 @@ impl Shared {
                 return Err(SYNC_STOPPED.to_owned());
             }
             let engine = SyncEngine::attach(&self.db_path)?;
-            transport::push(&engine, &client, &keys)?
+            let pushed = transport::push_counted(&engine, &client, &keys, Some(device_id))?;
+            if let Some(report) = &pushed {
+                engine.mark_sent(device_id, report.cursor)?;
+            }
+            pushed
         };
         if pushed.is_none() && exchange == Exchange::Manual {
             client.notify(self.port.load(Ordering::SeqCst))?;
         }
-        Ok(u64::try_from(received).unwrap_or(u64::MAX))
+        Ok(Exchanged {
+            received,
+            sent: pushed.map(|report| report.sent).unwrap_or_default(),
+        })
     }
+}
+
+/// Whether something accepts connections at this address, within a short time.
+fn answers(address: &str) -> bool {
+    address
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut addresses| addresses.next())
+        .is_some_and(|socket| TcpStream::connect_timeout(&socket, PROBE_TIMEOUT).is_ok())
 }
 
 const SYNC_STOPPED: &str = "sync is stopped";
@@ -641,6 +924,7 @@ pub const CLOCK_SKEW_ERROR: &str =
 pub struct P2pService {
     shared: Arc<Shared>,
     server: Mutex<Option<JoinHandle<()>>>,
+    ticker: Mutex<Option<JoinHandle<()>>>,
     discovery: Mutex<Option<Discovery>>,
 }
 
@@ -695,6 +979,8 @@ impl P2pService {
             nonces: Mutex::new(HashMap::new()),
             nearby: Mutex::new(HashMap::new()),
             last_pull: Mutex::new(HashMap::new()),
+            inbound: Mutex::new(HashMap::new()),
+            outbound: Mutex::new(HashMap::new()),
             last_error: Mutex::new(None),
             changes_received: AtomicU64::new(0),
             sync_lock: Mutex::new(()),
@@ -706,9 +992,25 @@ impl P2pService {
             .name("ledgera-sync-server".into())
             .spawn(move || serve(listener, server_shared))
             .map_err(|error| error.to_string())?;
+        let ticker_shared = Arc::clone(&shared);
+        let auto_interval = (config.auto_exchange_interval_ms > 0)
+            .then(|| Duration::from_millis(config.auto_exchange_interval_ms));
+        let push_delay =
+            (config.push_delay_ms > 0).then(|| Duration::from_millis(config.push_delay_ms));
+        let ticker = if auto_interval.is_some() || push_delay.is_some() {
+            Some(
+                thread::Builder::new()
+                    .name("ledgera-sync-tick".into())
+                    .spawn(move || ticker_shared.tick(auto_interval, push_delay))
+                    .map_err(|error| error.to_string())?,
+            )
+        } else {
+            None
+        };
         let service = Self {
             shared,
             server: Mutex::new(Some(server)),
+            ticker: Mutex::new(ticker),
             discovery: Mutex::new(None),
         };
         if config.discovery {
@@ -736,6 +1038,9 @@ impl P2pService {
         }
         if let Some(server) = lock(&self.server).take() {
             let _ = server.join();
+        }
+        if let Some(ticker) = lock(&self.ticker).take() {
+            let _ = ticker.join();
         }
         let workers = std::mem::take(&mut *lock(&self.shared.workers));
         for worker in workers {
@@ -851,7 +1156,7 @@ impl P2pService {
             Some(&answer.name),
             Exchange::Manual,
         ) {
-            Ok(received) => received,
+            Ok(done) => done.received_total(),
             Err(error) => {
                 self.shared
                     .set_error(Some(format!("paired, but the first sync failed: {error}")));
@@ -895,7 +1200,7 @@ impl P2pService {
             .shared
             .sync_with(&device_id, address, None, Exchange::Manual);
         self.shared.set_error(result.as_ref().err().cloned());
-        let received = result?;
+        let received = result?.received_total();
         Ok(JoinResult {
             group_key: crypto::b64e(&group_key),
             peer_fingerprint: self
@@ -911,43 +1216,90 @@ impl P2pService {
     }
 
     /// Exchange changes with one peer now: pull its changes, then push ours.
+    /// Returns how many changes took effect here.
     pub fn sync_with(&self, device_id: &str, address: &str) -> P2pResult<u64> {
         let result = self
             .shared
             .sync_with(device_id, address, None, Exchange::Manual);
         self.shared.set_error(result.as_ref().err().cloned());
-        result
+        result.map(|done| done.received_total())
     }
 
     /// Exchange changes with every known peer, at its latest heard address.
     pub fn sync_all(&self) -> P2pResult<Vec<PeerSyncResult>> {
         let peers = SyncEngine::attach(&self.shared.db_path)?.peers()?;
-        let nearby = lock(&self.shared.nearby).clone();
         let mut results = Vec::new();
         for peer in peers {
             if self.shared.stopping() {
                 return Err(SYNC_STOPPED.to_owned());
             }
-            let address = nearby
-                .get(&peer.device_id)
-                .map(|seen| seen.address.clone())
-                .unwrap_or(peer.address.clone());
-            if address.is_empty() {
-                continue;
+            if let Some(result) = self.exchange_peer(&peer.device_id, &peer.name, &peer.address) {
+                results.push(result);
             }
-            let outcome = self
-                .shared
-                .sync_with(&peer.device_id, &address, None, Exchange::Manual);
-            results.push(PeerSyncResult {
-                device_id: peer.device_id,
-                name: peer.name,
-                received: *outcome.as_ref().unwrap_or(&0),
-                error: outcome.err(),
-            });
         }
         let error = results.iter().find_map(|result| result.error.clone());
         self.shared.set_error(error);
         Ok(results)
+    }
+
+    /// Exchange changes with one paired device now, the user's "Exchange".
+    pub fn sync_peer(&self, device_id: &str) -> P2pResult<PeerSyncResult> {
+        let peer = SyncEngine::attach(&self.shared.db_path)?
+            .peers()?
+            .into_iter()
+            .find(|peer| peer.device_id == device_id)
+            .ok_or("this device is not paired")?;
+        let result = self
+            .exchange_peer(&peer.device_id, &peer.name, &peer.address)
+            .unwrap_or(PeerSyncResult {
+                device_id: peer.device_id,
+                name: peer.name,
+                received: 0,
+                sent: 0,
+                received_by_table: TableCounts::new(),
+                sent_by_table: TableCounts::new(),
+                error: None,
+                waits_for_peer: true,
+            });
+        self.shared.set_error(result.error.clone());
+        Ok(result)
+    }
+
+    /// One manual exchange; `None` when the peer has no known address.
+    fn exchange_peer(&self, device_id: &str, name: &str, saved: &str) -> Option<PeerSyncResult> {
+        let address = lock(&self.shared.nearby)
+            .get(device_id)
+            .map(|seen| seen.address.clone())
+            .unwrap_or_else(|| saved.to_owned());
+        if address.is_empty() {
+            return None;
+        }
+        let reach_before = self.shared.reach(device_id);
+        let outcome = self
+            .shared
+            .sync_with(device_id, &address, None, Exchange::Manual);
+        // A guest behind NAT that keeps connecting here is not an error:
+        // the exchange happens from its side.
+        let waits_for_peer = outcome.is_err()
+            && reach_before == Reach::Inbound
+            && self.shared.reach(device_id) == Reach::Inbound;
+        let done = outcome.as_ref().ok().cloned().unwrap_or_default();
+        Some(PeerSyncResult {
+            device_id: device_id.to_owned(),
+            name: name.to_owned(),
+            received: done.received_total(),
+            sent: done.sent_total(),
+            received_by_table: done.received,
+            sent_by_table: done.sent,
+            error: if waits_for_peer { None } else { outcome.err() },
+            waits_for_peer,
+        })
+    }
+
+    /// Put back an edit of this device that a peer's later version replaced.
+    pub fn restore_conflict(&self, id: i64) -> P2pResult<()> {
+        let _guard = lock(&self.shared.sync_lock);
+        SyncEngine::attach(&self.shared.db_path)?.restore_conflict(id)
     }
 
     pub fn nearby(&self) -> Vec<NearbyDevice> {
@@ -973,23 +1325,41 @@ impl P2pService {
 
     pub fn peers(&self) -> P2pResult<Vec<PeerInfo>> {
         let nearby = lock(&self.shared.nearby).clone();
-        Ok(SyncEngine::attach(&self.shared.db_path)?
+        let engine = SyncEngine::attach(&self.shared.db_path)?;
+        engine
             .peers()?
             .into_iter()
             .map(|peer| {
                 let seen = nearby
                     .get(&peer.device_id)
                     .filter(|seen| seen.at.elapsed() < NEARBY_TTL);
-                PeerInfo {
+                let reach = self.shared.reach(&peer.device_id);
+                let breakdown: Value =
+                    serde_json::from_str(&peer.last_breakdown).unwrap_or(Value::Null);
+                let counts = |key: &str| -> TableCounts {
+                    breakdown
+                        .get(key)
+                        .cloned()
+                        .and_then(|value| serde_json::from_value(value).ok())
+                        .unwrap_or_default()
+                };
+                Ok(PeerInfo {
                     secure: !peer.cert.is_empty(),
-                    online: seen.is_some(),
+                    online: reach != Reach::Offline,
+                    reach,
+                    pending: engine.pending_for(&peer.device_id)?,
+                    last_exchange_at: peer.last_exchange_at,
+                    last_received: peer.last_received,
+                    last_sent: peer.last_sent,
+                    last_received_by_table: counts("received"),
+                    last_sent_by_table: counts("sent"),
                     address: seen.map_or(peer.address, |seen| seen.address.clone()),
                     device_id: peer.device_id,
                     name: peer.name,
                     last_sync_at: peer.last_sync_at,
-                }
+                })
             })
-            .collect())
+            .collect()
     }
 
     pub fn forget_peer(&self, device_id: &str) -> P2pResult<()> {

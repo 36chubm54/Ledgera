@@ -61,6 +61,13 @@ pub struct SyncNearbyDeviceDto {
     pub pairing_open: bool,
 }
 
+/// Changes of one table in an exchange (`records`, `wallets`, ...).
+#[derive(uniffi::Record)]
+pub struct SyncTableCountDto {
+    pub table_name: String,
+    pub count: i64,
+}
+
 #[derive(uniffi::Record)]
 pub struct SyncPeerDto {
     pub device_id: String,
@@ -68,6 +75,15 @@ pub struct SyncPeerDto {
     pub address: String,
     pub last_sync_at: Option<String>,
     pub online: bool,
+    /// `direct`, `inbound` (only the peer can connect: a guest behind NAT) or `offline`.
+    pub reach: String,
+    /// Changes of this ledger the peer does not have yet; `None` while unknown.
+    pub pending: Option<i64>,
+    pub last_exchange_at: Option<String>,
+    pub last_received: i64,
+    pub last_sent: i64,
+    pub last_received_by_table: Vec<SyncTableCountDto>,
+    pub last_sent_by_table: Vec<SyncTableCountDto>,
 }
 
 #[derive(uniffi::Record)]
@@ -75,20 +91,56 @@ pub struct SyncPeerResultDto {
     pub device_id: String,
     pub name: String,
     pub received: i64,
+    pub sent: i64,
+    pub received_by_table: Vec<SyncTableCountDto>,
+    pub sent_by_table: Vec<SyncTableCountDto>,
     pub error: Option<String>,
+    /// The peer cannot be reached from here but connects by itself: not an error.
+    pub waits_for_peer: bool,
 }
 
+/// An edit of this device that a later version from a peer replaced.
 #[derive(uniffi::Record)]
 pub struct SyncConflictDto {
+    pub id: i64,
     pub table_name: String,
     pub uuid: String,
     pub lost_hlc: String,
     pub won_hlc: String,
     pub recorded_at: String,
+    /// Device id and name (empty when unknown) of the replacing version's author.
+    pub won_by: String,
+    pub won_by_name: String,
+    pub lost_label: String,
+    /// `None` when the entry was deleted.
+    pub won_label: Option<String>,
 }
 
 fn count(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+fn table_counts(counts: p2p::TableCounts) -> Vec<SyncTableCountDto> {
+    counts
+        .into_iter()
+        .map(|(table_name, count)| SyncTableCountDto {
+            table_name,
+            count: i64::from(count),
+        })
+        .collect()
+}
+
+fn peer_result_dto(result: p2p::PeerSyncResult) -> SyncPeerResultDto {
+    SyncPeerResultDto {
+        device_id: result.device_id,
+        name: result.name,
+        received: count(result.received),
+        sent: count(result.sent),
+        received_by_table: table_counts(result.received_by_table),
+        sent_by_table: table_counts(result.sent_by_table),
+        error: result.error,
+        waits_for_peer: result.waits_for_peer,
+    }
 }
 
 fn status_dto(status: p2p::P2pStatus) -> SyncStatusDto {
@@ -178,17 +230,17 @@ impl LedgeraEngine {
 
     pub fn sync_now(&self) -> Result<Vec<SyncPeerResultDto>, LedgeraEngineError> {
         p2p::sync_all()
-            .map(|results| {
-                results
-                    .into_iter()
-                    .map(|result| SyncPeerResultDto {
-                        device_id: result.device_id,
-                        name: result.name,
-                        received: count(result.received),
-                        error: result.error,
-                    })
-                    .collect()
-            })
+            .map(|results| results.into_iter().map(peer_result_dto).collect())
+            .map_err(sync_error)
+    }
+
+    /// Exchange changes with one paired device now: receive its changes, then send ours.
+    pub fn sync_with_peer(
+        &self,
+        device_id: String,
+    ) -> Result<SyncPeerResultDto, LedgeraEngineError> {
+        p2p::sync_peer(&device_id)
+            .map(peer_result_dto)
             .map_err(sync_error)
     }
 
@@ -220,6 +272,13 @@ impl LedgeraEngine {
                         address: peer.address,
                         last_sync_at: peer.last_sync_at,
                         online: peer.online,
+                        reach: peer.reach.as_str().to_owned(),
+                        pending: peer.pending,
+                        last_exchange_at: peer.last_exchange_at,
+                        last_received: peer.last_received,
+                        last_sent: peer.last_sent,
+                        last_received_by_table: table_counts(peer.last_received_by_table),
+                        last_sent_by_table: table_counts(peer.last_sent_by_table),
                     })
                     .collect()
             })
@@ -231,26 +290,41 @@ impl LedgeraEngine {
     }
 
     pub fn sync_conflicts(&self) -> Result<Vec<SyncConflictDto>, LedgeraEngineError> {
-        p2p::conflicts(&self.db_path)
-            .map(|rows| {
-                rows.into_iter()
-                    .map(|row| SyncConflictDto {
-                        table_name: row.table_name,
-                        uuid: row.uuid,
-                        lost_hlc: row.lost_hlc,
-                        won_hlc: row.won_hlc,
-                        recorded_at: row.recorded_at,
-                    })
-                    .collect()
+        let rows = p2p::conflicts(&self.db_path).map_err(sync_error)?;
+        let names = p2p::peer_names(&self.db_path).unwrap_or_default();
+        Ok(rows
+            .into_iter()
+            .map(|row| SyncConflictDto {
+                id: row.id,
+                won_by_name: names.get(&row.won_by).cloned().unwrap_or_default(),
+                won_by: row.won_by,
+                table_name: row.table_name,
+                uuid: row.uuid,
+                lost_hlc: row.lost_hlc,
+                won_hlc: row.won_hlc,
+                recorded_at: row.recorded_at,
+                lost_label: row.lost_label,
+                won_label: row.won_label,
             })
-            .map_err(sync_error)
+            .collect())
+    }
+
+    /// Put back this device's replaced edit as a new edit; it reaches the
+    /// other devices with the next exchange.
+    pub fn sync_restore_conflict(&self, id: i64) -> Result<(), LedgeraEngineError> {
+        p2p::restore_conflict(&self.db_path, id).map_err(sync_error)
+    }
+
+    /// Keep the version in the ledger: drop a replaced edit from the list.
+    pub fn sync_dismiss_conflict(&self, id: i64) -> Result<(), LedgeraEngineError> {
+        p2p::dismiss_conflict(&self.db_path, id).map_err(sync_error)
     }
 }
 
 /// Problems the user can fix (wrong code, closed pairing window, clocks, sync off)
 /// reach Kotlin as `Validation`; everything else stays a `Storage` failure.
 fn sync_error(message: String) -> LedgeraEngineError {
-    const USER_FIXABLE: [&str; 9] = [
+    const USER_FIXABLE: [&str; 11] = [
         "wrong code",
         "enter the pairing code",
         "leads to this device itself",
@@ -260,6 +334,8 @@ fn sync_error(message: String) -> LedgeraEngineError {
         "sync is stopped",
         "device clocks differ",
         "device_id and proof are required",
+        "cannot be restored",
+        "no longer kept",
     ];
     if USER_FIXABLE.iter().any(|needle| message.contains(needle)) {
         LedgeraEngineError::Validation { message }

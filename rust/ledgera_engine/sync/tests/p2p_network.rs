@@ -30,6 +30,8 @@ fn service(path: &str, name: &str) -> P2pService {
         port: 0,
         discovery: false,
         fast_pairing_kdf: true,
+        auto_exchange_interval_ms: 0,
+        push_delay_ms: 0,
         ..P2pConfig::new(path, name)
     })
     .unwrap()
@@ -216,6 +218,8 @@ fn discovery_finds_a_device_of_the_same_group() {
             discovery: true,
             discovery_port: port,
             fast_pairing_kdf: true,
+            auto_exchange_interval_ms: 0,
+            push_delay_ms: 0,
             ..P2pConfig::new(path, name)
         })
         .unwrap()
@@ -563,6 +567,8 @@ fn a_new_certificate_vouched_for_by_the_group_is_accepted() {
         port: 0,
         discovery: false,
         fast_pairing_kdf: true,
+        auto_exchange_interval_ms: 0,
+        push_delay_ms: 0,
         group_key: Some(joined.group_key.clone()),
         ..P2pConfig::new(&path_a, "Laptop")
     })
@@ -646,6 +652,8 @@ fn peers_paired_before_tls_get_pinned_on_the_next_exchange() {
         port: 0,
         discovery: false,
         fast_pairing_kdf: true,
+        auto_exchange_interval_ms: 0,
+        push_delay_ms: 0,
         group_key: Some(joined.group_key),
         ..P2pConfig::new(&path_b, "Desktop")
     })
@@ -658,4 +666,119 @@ fn peers_paired_before_tls_get_pinned_on_the_next_exchange() {
         pinned_cert(&path_b, a.device_id()),
         a.status().cert_fingerprint
     );
+}
+
+fn paired(prefix: &str) -> (String, String, P2pService, P2pService) {
+    let (path_a, path_b) = (
+        ledger(&format!("{prefix}-a")),
+        ledger(&format!("{prefix}-b")),
+    );
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    (path_a, path_b, a, b)
+}
+
+#[test]
+fn an_exchange_reports_both_directions_on_both_devices() {
+    let (path_a, path_b, a, b) = paired("both-ways");
+    add_record(&path_a, "Groceries");
+    add_record(&path_b, "Taxi");
+    add_record(&path_b, "Cinema");
+    let pending = b
+        .peers()
+        .unwrap()
+        .into_iter()
+        .find(|peer| peer.device_id == a.device_id())
+        .unwrap()
+        .pending;
+    assert!(pending.is_some_and(|count| count >= 2), "{pending:?}");
+
+    let result = b.sync_peer(a.device_id()).unwrap();
+    assert!(result.error.is_none(), "{result:?}");
+    assert!(!result.waits_for_peer);
+    assert_eq!(result.received_by_table.get("records"), Some(&1));
+    assert_eq!(result.sent_by_table.get("records"), Some(&2));
+    assert_eq!(
+        result.received,
+        result
+            .received_by_table
+            .values()
+            .map(|n| u64::from(*n))
+            .sum::<u64>()
+    );
+
+    let on_b = b.peers().unwrap().into_iter().next().unwrap();
+    assert_eq!(on_b.pending, Some(0));
+    assert!(on_b.last_exchange_at.is_some());
+    assert_eq!(on_b.last_sent_by_table.get("records"), Some(&2));
+    assert_eq!(on_b.reach, ledgera_engine_sync::p2p::Reach::Direct);
+    // The other side saw the same exchange with the directions swapped.
+    let on_a = a.peers().unwrap().into_iter().next().unwrap();
+    assert_eq!(on_a.last_received_by_table.get("records"), Some(&2));
+    assert_eq!(on_a.last_sent_by_table.get("records"), Some(&1));
+    assert_eq!(on_a.reach, ledgera_engine_sync::p2p::Reach::Inbound);
+
+    // Nothing new: nothing either way, and its own versions do not come back as news.
+    let again = b.sync_peer(a.device_id()).unwrap();
+    assert_eq!((again.received, again.sent), (0, 0), "{again:?}");
+}
+
+/// The host cannot connect to a guest behind NAT, but the guest connects to
+/// the host: the host's "Exchange" is not an error then.
+#[test]
+fn host_waits_for_a_guest_it_cannot_reach() {
+    let (path_host, _path_guest, host, guest) = paired("waits");
+    guest.sync_peer(host.device_id()).unwrap();
+    Connection::open(&path_host)
+        .unwrap()
+        .execute("UPDATE sync_peers SET address = '127.0.0.1:1'", [])
+        .unwrap();
+    let result = host.sync_peer(guest.device_id()).unwrap();
+    assert!(result.waits_for_peer, "{result:?}");
+    assert!(result.error.is_none());
+    assert!(host.status().last_error.is_none());
+    let peer = host.peers().unwrap().into_iter().next().unwrap();
+    assert_eq!(peer.reach, ledgera_engine_sync::p2p::Reach::Inbound);
+    assert!(peer.online);
+}
+
+fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
+    for _ in 0..100 {
+        if ready() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+/// Without announcements (a VM behind NAT) the guest visits the host at its
+/// remembered address by itself, and a local edit goes out shortly after.
+#[test]
+fn guest_exchanges_by_itself_and_sends_edits_soon() {
+    let (path_host, path_guest) = (ledger("auto-host"), ledger("auto-guest"));
+    let host = service(&path_host, "Windows");
+    let guest = P2pService::start(P2pConfig {
+        port: 0,
+        discovery: false,
+        fast_pairing_kdf: true,
+        auto_exchange_interval_ms: 500,
+        push_delay_ms: 300,
+        ..P2pConfig::new(&path_guest, "Linux VM")
+    })
+    .unwrap();
+    let pairing = host.open_pairing().unwrap();
+    guest.join(&address(&host), &pairing.code).unwrap();
+
+    add_record(&path_host, "Rent");
+    wait_for("the host's edit on the guest", || {
+        categories(&path_guest).contains(&"Rent".to_owned())
+    });
+    add_record(&path_guest, "Taxi");
+    wait_for("the guest's edit on the host", || {
+        categories(&path_host).contains(&"Taxi".to_owned())
+    });
+    assert!(guest.status().last_error.is_none(), "{:?}", guest.status());
 }
