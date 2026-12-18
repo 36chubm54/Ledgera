@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import app.ledgera.ui.AutocompleteTextField
 import app.ledgera.ui.LedgerDateField
+import app.ledgera.ui.tagContentColorFor
 import app.ledgera.ui.toComposeTagColor
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -518,18 +519,17 @@ private fun ReportTagChips(
     }
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         tags.forEach { tag ->
+            val chipColor = tagColors[tag.lowercase()]?.toComposeTagColor()
+                ?: MaterialTheme.colorScheme.outline
             Box(
                 Modifier
                     .clip(RoundedCornerShape(percent = 50))
-                    .background(
-                        tagColors[tag.lowercase()]?.toComposeTagColor()
-                            ?: MaterialTheme.colorScheme.outline,
-                    )
+                    .background(chipColor)
                     .padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xxs),
             ) {
                 Text(
                     "#$tag",
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = tagContentColorFor(chipColor),
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
