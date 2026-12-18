@@ -280,6 +280,8 @@ pub struct SyncEngine {
     child_columns: HashMap<&'static str, Vec<String>>,
 }
 
+static ATTACHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 impl SyncEngine {
     /// Open a ledger for sync, enabling (or refreshing) sync metadata — migration 003.
     pub fn open(db_path: &str) -> P2pResult<Self> {
@@ -289,7 +291,14 @@ impl SyncEngine {
     /// Open a ledger whose sync metadata is already enabled (cheap: no DDL
     /// on the ledger tables). Used per request by the sync server.
     pub fn attach(db_path: &str) -> P2pResult<Self> {
+        ATTACHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self::connect(db_path, false)
+    }
+
+    /// Engines attached in this process so far (tests of connection reuse).
+    #[doc(hidden)]
+    pub fn attach_count() -> u64 {
+        ATTACHES.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn connect(db_path: &str, ensure: bool) -> P2pResult<Self> {

@@ -336,6 +336,9 @@ struct Shared {
     /// Background exchanges started (for tests).
     exchanges: AtomicU64,
     sync_lock: Mutex<()>,
+    /// One connection kept open for the small reads done many times a
+    /// minute (tick, announcements, status polls); see [`Shared::read`].
+    reader: Mutex<Option<SyncEngine>>,
     /// One exchange per peer at a time (see `sync_with`).
     peer_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     stop: AtomicBool,
@@ -358,6 +361,24 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
+    /// Runs a small read on the kept connection. Attaching costs a new
+    /// connection, parsing the whole schema with its sync triggers and reading
+    /// every table's columns, which the 0.5 s tick and every announcement
+    /// heard used to pay each time. A failed read drops the connection, so
+    /// the next one opens afresh. Writes keep their own connection.
+    fn read<T>(&self, query: impl FnOnce(&SyncEngine) -> P2pResult<T>) -> P2pResult<T> {
+        let mut reader = lock(&self.reader);
+        let engine = match reader.take() {
+            Some(engine) => engine,
+            None => SyncEngine::attach(&self.db_path)?,
+        };
+        let result = query(&engine);
+        if result.is_ok() {
+            *reader = Some(engine);
+        }
+        result
+    }
+
     fn keys(&self) -> Option<GroupKeys> {
         lock(&self.group_key)
             .as_deref()
@@ -372,9 +393,7 @@ impl Shared {
             .is_some_and(PairingWindow::is_open);
         // Head of the journal: peers exchange on an announcement only when
         // it grew. Local edits not yet in the journal go with the push timer.
-        let head = SyncEngine::attach(&self.db_path)
-            .and_then(|engine| engine.last_lseq())
-            .unwrap_or(0);
+        let head = self.read(SyncEngine::last_lseq).unwrap_or(0);
         let mut announcement = Announcement::new(
             &self.device_id,
             &self.name,
@@ -424,10 +443,7 @@ impl Shared {
 
     /// This ledger's base currency, read fresh (a restored backup may change it).
     fn base_currency(&self) -> Option<String> {
-        SyncEngine::attach(&self.db_path)
-            .and_then(|engine| engine.base_currency())
-            .ok()
-            .flatten()
+        self.read(SyncEngine::base_currency).ok().flatten()
     }
 
     fn remember_nonce(&self, nonce: &str) -> bool {
@@ -581,8 +597,7 @@ impl Shared {
                     Ok(peer) => peer,
                     Err(answer) => return answer,
                 };
-                match SyncEngine::attach(&self.db_path).and_then(|engine| engine.peer_cursor(&peer))
-                {
+                match self.read(|engine| engine.peer_cursor(&peer)) {
                     Ok(cursor) => (200, json!({"cursor": cursor})),
                     Err(error) => (500, json!({"error": error})),
                 }
@@ -951,7 +966,7 @@ impl Shared {
         if self.keys().is_none() {
             return;
         }
-        let Ok(peers) = SyncEngine::attach(&self.db_path).and_then(|engine| engine.peers()) else {
+        let Ok(peers) = self.read(SyncEngine::peers) else {
             return;
         };
         let heard: HashMap<String, String> = lock(&self.nearby)
@@ -1006,9 +1021,7 @@ impl Shared {
                 continue;
             }
             if let Some(delay) = push_delay {
-                let edits = SyncEngine::attach(&self.db_path)
-                    .and_then(|engine| engine.unsent_edits())
-                    .unwrap_or(0);
+                let edits = self.read(SyncEngine::unsent_edits).unwrap_or(0);
                 if edits == 0 {
                     edits_since = None;
                 } else if edits_since.is_none() {
@@ -1231,6 +1244,7 @@ impl P2pService {
             exchanges: AtomicU64::new(0),
             sync_lock: Mutex::new(()),
             peer_locks: Mutex::new(HashMap::new()),
+            reader: Mutex::new(None),
             stop: AtomicBool::new(false),
             workers: Mutex::new(Vec::new()),
         });
@@ -1293,6 +1307,9 @@ impl P2pService {
         for worker in workers {
             let _ = worker.join();
         }
+        // Close the kept connection with the service (status reads after
+        // this open it again).
+        *lock(&self.shared.reader) = None;
     }
 
     pub fn port(&self) -> u16 {
@@ -1304,8 +1321,8 @@ impl P2pService {
     }
 
     fn has_peers(&self) -> bool {
-        SyncEngine::attach(&self.shared.db_path)
-            .and_then(|engine| engine.peers())
+        self.shared
+            .read(SyncEngine::peers)
             .is_ok_and(|peers| !peers.is_empty())
     }
 
@@ -1506,8 +1523,9 @@ impl P2pService {
         if device_id == self.shared.device_id {
             return Err("this address leads to this device itself".to_owned());
         }
-        let peer = SyncEngine::attach(&self.shared.db_path)?
-            .peers()?
+        let peer = self
+            .shared
+            .read(SyncEngine::peers)?
             .into_iter()
             .find(|peer| peer.device_id == device_id)
             .ok_or("the device at this address is not paired yet: enter the pairing code")?;
@@ -1544,7 +1562,7 @@ impl P2pService {
 
     /// Exchange changes with every known peer, at its latest heard address.
     pub fn sync_all(&self) -> P2pResult<Vec<PeerSyncResult>> {
-        let peers = SyncEngine::attach(&self.shared.db_path)?.peers()?;
+        let peers = self.shared.read(SyncEngine::peers)?;
         let mut results = Vec::new();
         for peer in peers {
             if self.shared.stopping() {
@@ -1561,8 +1579,9 @@ impl P2pService {
 
     /// Exchange changes with one paired device now, the user's "Exchange".
     pub fn sync_peer(&self, device_id: &str) -> P2pResult<PeerSyncResult> {
-        let peer = SyncEngine::attach(&self.shared.db_path)?
-            .peers()?
+        let peer = self
+            .shared
+            .read(SyncEngine::peers)?
             .into_iter()
             .find(|peer| peer.device_id == device_id)
             .ok_or("this device is not paired")?;
@@ -1642,11 +1661,15 @@ impl P2pService {
 
     pub fn peers(&self) -> P2pResult<Vec<PeerInfo>> {
         let nearby = lock(&self.shared.nearby).clone();
-        let engine = SyncEngine::attach(&self.shared.db_path)?;
-        engine
-            .peers()?
-            .into_iter()
-            .map(|peer| {
+        let rows = self.shared.read(|engine| {
+            engine
+                .peers()?
+                .into_iter()
+                .map(|peer| Ok((engine.pending_for(&peer.device_id)?, peer)))
+                .collect::<P2pResult<Vec<_>>>()
+        })?;
+        rows.into_iter()
+            .map(|(pending, peer)| {
                 let seen = nearby
                     .get(&peer.device_id)
                     .filter(|seen| seen.at.elapsed() < NEARBY_TTL);
@@ -1664,7 +1687,7 @@ impl P2pService {
                     secure: !peer.cert.is_empty(),
                     online: reach != Reach::Offline,
                     reach,
-                    pending: engine.pending_for(&peer.device_id)?,
+                    pending,
                     last_exchange_at: peer.last_exchange_at,
                     last_received: peer.last_received,
                     last_sent: peer.last_sent,
