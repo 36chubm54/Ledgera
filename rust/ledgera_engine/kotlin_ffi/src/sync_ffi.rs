@@ -115,6 +115,14 @@ pub struct SyncPeerResultDto {
     pub waits_for_peer: bool,
 }
 
+/// Outcome of "Restore all mine".
+#[derive(uniffi::Record)]
+pub struct SyncRestoreAllDto {
+    pub restored: i64,
+    /// Referring to entries deleted since: they stay in the list.
+    pub failed: i64,
+}
+
 /// An edit of this device that a later version from a peer replaced.
 #[derive(uniffi::Record)]
 pub struct SyncConflictDto {
@@ -372,6 +380,29 @@ impl LedgeraEngine {
     /// Keep the version in the ledger: drop a replaced edit from the list.
     pub fn sync_dismiss_conflict(&self, id: i64) -> Result<(), LedgeraEngineError> {
         p2p::dismiss_conflict(&self.db_path, id).map_err(sync_error)
+    }
+
+    /// Replaced edits still listed; `sync_conflicts` returns the newest 100.
+    pub fn sync_conflict_count(&self) -> Result<i64, LedgeraEngineError> {
+        p2p::conflict_count(&self.db_path).map_err(sync_error)
+    }
+
+    /// "Keep all as is": every replaced edit leaves the list. Returns how many.
+    pub fn sync_dismiss_all_conflicts(&self) -> Result<i64, LedgeraEngineError> {
+        p2p::dismiss_all_conflicts(&self.db_path)
+            .map(|count| i64::try_from(count).unwrap_or(i64::MAX))
+            .map_err(sync_error)
+    }
+
+    /// "Restore all mine": the newest replaced version of every entry comes
+    /// back as a new edit. Those referring to entries deleted since stay listed.
+    pub fn sync_restore_all_conflicts(&self) -> Result<SyncRestoreAllDto, LedgeraEngineError> {
+        p2p::restore_all_conflicts(&self.db_path)
+            .map(|(restored, failed)| SyncRestoreAllDto {
+                restored: i64::try_from(restored).unwrap_or(i64::MAX),
+                failed: i64::try_from(failed).unwrap_or(i64::MAX),
+            })
+            .map_err(sync_error)
     }
 }
 

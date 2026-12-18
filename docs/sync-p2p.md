@@ -186,7 +186,15 @@ exchange is skipped.
   the other added records to it) keeps the row and re-publishes it, so it is
   restored everywhere. Money never silently disappears.
 - **Replaced local edits** (a peer's later version or deletion of a row this
-  device edited last) are kept for 30 days in `sync_conflicts`. The user can
+  device edited last, made without seeing that edit) are kept for 30 days
+  in `sync_conflicts`. Each journal entry carries `base`, the version its
+  author had before the edit (sent inside the sealed payload); when it
+  equals this device's version the peer saw it and edited on purpose, and
+  nothing is listed. Versions from builds without `base` are listed as
+  before. The card lists the newest 100 with the total, and handles all at
+  once with "Keep all as is" (`sync_dismiss_all_conflicts`) and "Restore all
+  mine" (`sync_restore_all_conflicts`: the newest lost version of each
+  entry; those referring to deleted entries stay listed). The user can
   restore one: the old payload is applied again with a fresh stamp of this
   device, so it wins everywhere at the next exchange (refused when it refers
   to a row deleted since). "Keep as is" sets `dismissed_at`.

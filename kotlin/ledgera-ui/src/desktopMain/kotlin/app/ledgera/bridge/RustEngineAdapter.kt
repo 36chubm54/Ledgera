@@ -377,6 +377,11 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
     override suspend fun restoreSyncConflict(id: Long) = withContext(Dispatchers.IO) { engine.syncRestoreConflict(id) }
     override suspend fun dismissSyncConflict(id: Long) = withContext(Dispatchers.IO) { engine.syncDismissConflict(id) }
+    override suspend fun syncConflictCount(): Long = withContext(Dispatchers.IO) { engine.syncConflictCount() }
+    override suspend fun dismissAllSyncConflicts(): Long = withContext(Dispatchers.IO) { engine.syncDismissAllConflicts() }
+    override suspend fun restoreAllSyncConflicts(): Pair<Long, Long> = withContext(Dispatchers.IO) {
+        engine.syncRestoreAllConflicts().let { it.restored to it.failed }
+    }
     override suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = withContext(Dispatchers.IO) {
         engine.syncNearbyDevices().map { SyncNearbyDevice(it.deviceId, it.name, it.address, it.sameGroup, it.pairingOpen) }
     }

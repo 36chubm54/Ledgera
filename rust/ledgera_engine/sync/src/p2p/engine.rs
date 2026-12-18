@@ -81,6 +81,12 @@ pub struct Change {
     pub payload: Option<Value>,
     #[serde(default, skip_serializing)]
     pub lseq: i64,
+    /// The version of the row the author had when making this one (its
+    /// journal stamp before the edit). When it equals the receiver's version,
+    /// the author saw that version: the edit replaces nothing behind anyone's
+    /// back. `None` from builds before it, and for versions not made by an edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,6 +191,7 @@ const PEER_COLUMNS: &[(&str, &str)] = &[
 
 /// A replaced edit the user restored or chose to keep as it is.
 const CONFLICT_COLUMNS: &[(&str, &str)] = &[("dismissed_at", "TEXT DEFAULT NULL")];
+const ENTITY_COLUMNS: &[(&str, &str)] = &[("base", "TEXT NOT NULL DEFAULT ''")];
 
 fn add_missing_columns(conn: &Connection, table: &str, wanted: &[(&str, &str)]) -> P2pResult<()> {
     let existing = column_names(conn, table)?;
@@ -315,6 +322,7 @@ impl SyncEngine {
         // Columns added after the first beta.1 builds.
         add_missing_columns(&conn, "sync_peers", PEER_COLUMNS)?;
         add_missing_columns(&conn, "sync_conflicts", CONFLICT_COLUMNS)?;
+        add_missing_columns(&conn, "sync_entities", ENTITY_COLUMNS)?;
         let device_id = hlc::device_id(&conn)?;
         let mut columns = HashMap::new();
         let mut child_columns = HashMap::new();
@@ -408,7 +416,45 @@ impl SyncEngine {
         self.state_int("lseq")
     }
 
+    /// Journals a version made here: its base is the version journaled before.
     fn touch(&self, table: &str, uuid: &str, stamp: &str, deleted: bool) -> P2pResult<()> {
+        let base: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT hlc FROM sync_entities WHERE uuid = ?1",
+                [uuid],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        self.journal(table, uuid, stamp, deleted, base.as_deref().unwrap_or(""))
+    }
+
+    /// Journals a peer's version with the base its author had.
+    fn touch_remote(
+        &self,
+        table: &str,
+        uuid: &str,
+        change: &Change,
+        deleted: bool,
+    ) -> P2pResult<()> {
+        self.journal(
+            table,
+            uuid,
+            &change.hlc,
+            deleted,
+            change.base.as_deref().unwrap_or(""),
+        )
+    }
+
+    fn journal(
+        &self,
+        table: &str,
+        uuid: &str,
+        stamp: &str,
+        deleted: bool,
+        base: &str,
+    ) -> P2pResult<()> {
         let lseq = self.state_int("lseq")? + 1;
         self.conn
             .execute(
@@ -418,12 +464,12 @@ impl SyncEngine {
             .map_err(sql_err)?;
         self.conn
             .execute(
-                "INSERT INTO sync_entities (uuid, table_name, hlc, deleted, lseq)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
+                "INSERT INTO sync_entities (uuid, table_name, hlc, deleted, lseq, base)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT(uuid) DO UPDATE SET
                     table_name = excluded.table_name, hlc = excluded.hlc,
-                    deleted = excluded.deleted, lseq = excluded.lseq",
-                (uuid, table, stamp, i64::from(deleted), lseq),
+                    deleted = excluded.deleted, lseq = excluded.lseq, base = excluded.base",
+                (uuid, table, stamp, i64::from(deleted), lseq, base),
             )
             .map_err(sql_err)?;
         Ok(())
@@ -792,11 +838,11 @@ impl SyncEngine {
 
     /// Changes after a peer's cursor, oldest first; `true` when more remain.
     pub fn changes_since(&self, lseq: i64, limit: usize) -> P2pResult<(Vec<Change>, bool)> {
-        let rows: Vec<(String, String, String, bool, i64)> = {
+        let rows: Vec<(String, String, String, bool, i64, String)> = {
             let mut stmt = self
                 .conn
                 .prepare(
-                    "SELECT uuid, table_name, hlc, deleted, lseq FROM sync_entities
+                    "SELECT uuid, table_name, hlc, deleted, lseq, base FROM sync_entities
                      WHERE lseq > ?1 ORDER BY lseq LIMIT ?2",
                 )
                 .map_err(sql_err)?;
@@ -809,6 +855,7 @@ impl SyncEngine {
                         row.get(2)?,
                         row.get::<_, i64>(3)? != 0,
                         row.get(4)?,
+                        row.get(5)?,
                     ))
                 },
             )
@@ -818,7 +865,8 @@ impl SyncEngine {
         };
         let has_more = rows.len() > limit;
         let mut changes = Vec::new();
-        for (uuid, table, stamp, deleted, row_lseq) in rows.into_iter().take(limit) {
+        for (uuid, table, stamp, deleted, row_lseq, base) in rows.into_iter().take(limit) {
+            let base = (!base.is_empty()).then_some(base);
             let Some(spec) = schema::spec(&table) else {
                 // Unknown table (written by a newer build): send a placeholder
                 // so the peer's cursor still moves past this entry.
@@ -829,6 +877,7 @@ impl SyncEngine {
                     deleted: true,
                     payload: None,
                     lseq: row_lseq,
+                    base: None,
                 });
                 continue;
             };
@@ -839,6 +888,7 @@ impl SyncEngine {
                 deleted,
                 payload: None,
                 lseq: row_lseq,
+                base,
             };
             if !deleted {
                 // Deleted locally and not ingested yet: the tombstone comes later,
@@ -1113,7 +1163,7 @@ impl SyncEngine {
                 }
             }
         }
-        self.touch(spec.name, uuid, &change.hlc, true)?;
+        self.touch_remote(spec.name, uuid, change, true)?;
         Ok(Status::Applied)
     }
 
@@ -1261,6 +1311,12 @@ impl SyncEngine {
         if local_by != Some(self.device_id.as_str()) {
             return Ok(());
         }
+        let local_hlc = local.get("updated_at").and_then(Value::as_str);
+        if change.base.is_some() && change.base.as_deref() == local_hlc {
+            // The author had this device's version and changed it later on
+            // purpose: an ordinary edit, not one made without seeing ours.
+            return Ok(());
+        }
         let lost = self.encode(spec, local)?;
         if !change.deleted {
             let incoming = change.payload.clone().unwrap_or(Value::Null);
@@ -1341,7 +1397,7 @@ impl SyncEngine {
                 return self.park(change, &format!("constraint: {error}"));
             }
         }
-        self.touch(spec.name, uuid, &change.hlc, false)?;
+        self.touch_remote(spec.name, uuid, change, false)?;
         Ok(Status::Applied)
     }
 
@@ -1535,7 +1591,7 @@ impl SyncEngine {
             self.conn
                 .execute_batch("RELEASE sync_merge")
                 .map_err(sql_err)?;
-            self.touch(spec.name, &winner, &change.hlc, false)?;
+            self.touch_remote(spec.name, &winner, change, false)?;
             (winner, local_uuid)
         } else {
             (local_uuid, change.uuid.clone())
@@ -1606,7 +1662,7 @@ impl SyncEngine {
                 .map_err(sql_err)?;
             if incoming_wins || winner_stamp.is_none_or(|stamp| stamp < change.hlc) {
                 self.write_row(spec, &winner, change, fields, true)?;
-                self.touch(spec.name, &winner, &change.hlc, false)?;
+                self.touch_remote(spec.name, &winner, change, false)?;
             }
             Ok(())
         })();
@@ -1963,7 +2019,7 @@ impl SyncEngine {
                 .conn
                 .prepare(
                     "SELECT id, table_name, uuid, lost_hlc, won_hlc, lost_payload, recorded_at
-                     FROM sync_conflicts WHERE dismissed_at IS NULL ORDER BY id DESC",
+                     FROM sync_conflicts WHERE dismissed_at IS NULL ORDER BY id DESC LIMIT 100",
                 )
                 .map_err(sql_err)?;
             stmt.query_map([], |row| {
@@ -2045,6 +2101,7 @@ impl SyncEngine {
             deleted: false,
             payload: Some(payload),
             lseq: 0,
+            base: None,
         };
         if self.resolve_fields(spec, &change)?.is_err() {
             return Err(
@@ -2058,6 +2115,61 @@ impl SyncEngine {
             return Err("the replaced edit could not be restored".to_owned());
         }
         self.dismiss_conflict(id)
+    }
+
+    /// Replaced edits still listed (the list itself shows the newest 100).
+    pub fn conflict_count(&self) -> P2pResult<i64> {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM sync_conflicts WHERE dismissed_at IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)
+    }
+
+    /// "Keep all as is": every listed replaced edit leaves the list.
+    pub fn dismiss_all_conflicts(&self) -> P2pResult<usize> {
+        self.conn
+            .execute(
+                &format!(
+                    "UPDATE sync_conflicts SET dismissed_at = {NOW_SQL} WHERE dismissed_at IS NULL"
+                ),
+                [],
+            )
+            .map_err(sql_err)
+    }
+
+    /// "Restore all mine": puts back the newest replaced version of every
+    /// entry (older ones of the same entry leave the list). Returns how many
+    /// came back and how many could not (they refer to entries deleted since
+    /// and stay listed).
+    pub fn restore_all_conflicts(&self) -> P2pResult<(usize, usize)> {
+        let listed: Vec<(i64, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT id, uuid FROM sync_conflicts WHERE dismissed_at IS NULL ORDER BY id DESC",
+                )
+                .map_err(sql_err)?;
+            stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(sql_err)?
+                .collect::<Result<_, _>>()
+                .map_err(sql_err)?
+        };
+        let mut seen = std::collections::HashSet::new();
+        let (mut restored, mut failed) = (0, 0);
+        for (id, uuid) in listed {
+            if !seen.insert(uuid) {
+                self.dismiss_conflict(id)?;
+                continue;
+            }
+            match self.restore_conflict(id) {
+                Ok(()) => restored += 1,
+                Err(_) => failed += 1,
+            }
+        }
+        Ok((restored, failed))
     }
 
     /// Hide a replaced edit from the list: the user keeps the version as it is.

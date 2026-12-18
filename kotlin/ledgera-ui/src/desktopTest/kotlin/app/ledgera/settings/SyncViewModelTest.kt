@@ -218,6 +218,28 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun replacedEditsAreHandledAllAtOnce() {
+        val engine = FakeSyncEngine()
+        repeat(3) { engine.conflicts += SyncConflict("records", "u$it", "h1", "h2", "2026-12-17T10:00:00Z", id = it.toLong()) }
+        engine.extraConflicts = 2_997
+        var reloads = 0
+        val vm = viewModel(engine, onChanges = { reloads++ })
+        vm.enable()
+        assertEquals(3_000, vm.state.value.conflictTotal)
+        vm.restoreAllConflicts()
+        assertEquals(1, reloads)
+        assertEquals("Restored: 3000. Your versions will reach your other devices", vm.state.value.notice)
+        assertEquals(0, vm.state.value.conflictTotal)
+
+        repeat(2) { engine.conflicts += SyncConflict("records", "v$it", "h1", "h2", "2026-12-17T10:00:00Z", id = 10L + it) }
+        runBlocking { vm.refreshNow() }
+        assertEquals(2, vm.state.value.conflictTotal)
+        vm.dismissAllConflicts()
+        assertTrue(vm.state.value.conflicts.isEmpty())
+        assertEquals(0, vm.state.value.conflictTotal)
+    }
+
+    @Test
     fun breakdownGroupsTablesBySection() {
         val text = breakdown(
             listOf(SyncTableCount("records", 3), SyncTableCount("debts", 1), SyncTableCount("debt_payments", 2)),
@@ -387,6 +409,20 @@ private class FakeSyncEngine(
     override suspend fun restoreSyncConflict(id: Long) {
         restored += id
         conflicts.removeAll { it.id == id }
+    }
+    var extraConflicts = 0L
+    override suspend fun syncConflictCount(): Long = conflicts.size + extraConflicts
+    override suspend fun dismissAllSyncConflicts(): Long {
+        val count = syncConflictCount()
+        conflicts.clear()
+        extraConflicts = 0
+        return count
+    }
+    override suspend fun restoreAllSyncConflicts(): Pair<Long, Long> {
+        val count = syncConflictCount()
+        conflicts.clear()
+        extraConflicts = 0
+        return count to 0L
     }
     override suspend fun dismissSyncConflict(id: Long) {
         conflicts.removeAll { it.id == id }

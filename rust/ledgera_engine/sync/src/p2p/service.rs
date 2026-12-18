@@ -1702,6 +1702,12 @@ impl P2pService {
         SyncEngine::attach(&self.shared.db_path)?.restore_conflict(id)
     }
 
+    /// "Restore all mine" under the sync lock, like one restore.
+    pub fn restore_all_conflicts(&self) -> P2pResult<(usize, usize)> {
+        let _guard = lock(&self.shared.sync_lock);
+        SyncEngine::attach(&self.shared.db_path)?.restore_all_conflicts()
+    }
+
     pub fn nearby(&self) -> Vec<NearbyDevice> {
         let keys = self.shared.keys();
         let mut nearby = lock(&self.shared.nearby);

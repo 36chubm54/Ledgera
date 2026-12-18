@@ -818,3 +818,12 @@ Replace with the group's data	Топ деректерімен ауыстыру
 Merge	Біріктіру
 Joined the group of {name}. Your previous entries were saved to {path}	{name} тобына қосылды. Бұрынғы жазбалар {path} файлына сақталды
 Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.	{amount} {currency} артық төленді: төлем екі құрылғыда жазылған болуы мүмкін. Тарихты тексеріп, артығын жойыңыз.
+Restore all your versions?	Барлық нұсқаларыңызды қайтару керек пе?
+Keep all as is?	Барлығын сол күйінде қалдыру керек пе?
+Your versions of {count} replaced edits come back as new edits and replace the current ones on every device.	Ауыстырылған {count} түзетудің сіздің нұсқаларыңыз жаңа түзету ретінде қайтып, барлық құрылғыдағы ағымдағыларын ауыстырады.
+The ledger stays as it is now and {count} replaced edits leave the list. They cannot be restored later.	Есеп қазіргідей қалады, ал ауыстырылған {count} түзету тізімнен шығады. Оларды кейін қайтару мүмкін болмайды.
+Restore all mine	Барлық менікін қайтару
+Keep all as is	Барлығын сол күйінде қалдыру
+Restored: {restored}. Not restored, the entries were deleted since: {failed}	Қайтарылды: {restored}. Қайтарылмады, жазбалар содан бері жойылған: {failed}
+Restored: {restored}. Your versions will reach your other devices	Қайтарылды: {restored}. Нұсқаларыңыз басқа құрылғыларға жетеді
+The newest {count} are shown. The buttons above handle all {total}.	Соңғы {count} көрсетілген. Жоғарыдағы батырмалар барлық {total} өңдейді.

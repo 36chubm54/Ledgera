@@ -97,7 +97,11 @@ pub enum PushAnswer {
 
 pub fn encrypt_change(keys: &GroupKeys, change: &Change) -> P2pResult<WireChange> {
     let entity = keys.entity_id(&change.table, &change.uuid);
-    let payload = json!({"table": change.table, "uuid": change.uuid, "data": change.payload});
+    let mut payload = json!({"table": change.table, "uuid": change.uuid, "data": change.payload});
+    // Inside the sealed payload: the base stamp names a version too.
+    if let Some(base) = &change.base {
+        payload["base"] = Value::String(base.clone());
+    }
     Ok(WireChange {
         seq: change.lseq,
         blob: keys.seal(&entity, &change.hlc, change.deleted, &payload)?,
@@ -127,6 +131,10 @@ pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> 
         deleted: item.deleted,
         payload: payload.get("data").cloned().filter(|data| !data.is_null()),
         lseq: item.seq,
+        base: payload
+            .get("base")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
     })
 }
 

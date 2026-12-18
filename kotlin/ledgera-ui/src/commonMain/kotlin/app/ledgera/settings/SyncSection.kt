@@ -11,6 +11,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -55,6 +56,7 @@ fun SyncSection(viewModel: SyncViewModel) {
     var joinTarget by remember { mutableStateOf<SyncNearbyDevice?>(null) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
+    var confirmBulk by remember { mutableStateOf<BulkReplaced?>(null) }
     var peerToForget by remember { mutableStateOf<SyncPeer?>(null) }
     val shortcutController = app.ledgera.shortcuts.LocalShortcutController.current
     val dialogOpen = showJoinDialog || confirmLeave || peerToForget != null
@@ -230,9 +232,12 @@ fun SyncSection(viewModel: SyncViewModel) {
                 HorizontalDivider()
                 ReplacedEdits(
                     conflicts = state.conflicts,
+                    total = state.conflictTotal,
                     busy = state.busy,
                     onRestore = viewModel::restoreConflict,
                     onDismiss = viewModel::dismissConflict,
+                    onRestoreAll = { confirmBulk = BulkReplaced.Restore },
+                    onDismissAll = { confirmBulk = BulkReplaced.Keep },
                 )
             }
             if (state.inGroup) {
@@ -275,6 +280,23 @@ fun SyncSection(viewModel: SyncViewModel) {
                 }
             },
             dismissButton = { TextButton(onClick = viewModel::cancelJoin) { LText("Cancel") } },
+        )
+    }
+    confirmBulk?.let { bulk ->
+        val count = state.conflictTotal
+        ConfirmDeleteDialog(
+            title = if (bulk == BulkReplaced.Restore) "Restore all your versions?" else "Keep all as is?",
+            message = if (bulk == BulkReplaced.Restore) {
+                "Your versions of $count replaced edits come back as new edits and replace the current ones on every device."
+            } else {
+                "The ledger stays as it is now and $count replaced edits leave the list. They cannot be restored later."
+            },
+            confirmLabel = if (bulk == BulkReplaced.Restore) "Restore all mine" else "Keep all as is",
+            onConfirm = {
+                confirmBulk = null
+                if (bulk == BulkReplaced.Restore) viewModel.restoreAllConflicts() else viewModel.dismissAllConflicts()
+            },
+            onDismiss = { confirmBulk = null },
         )
     }
     if (confirmLeave) {
@@ -358,17 +380,23 @@ private fun PeerRow(
     }
 }
 
+private enum class BulkReplaced { Restore, Keep }
+
 @Composable
 private fun ReplacedEdits(
     conflicts: List<SyncConflict>,
+    total: Long,
     busy: Boolean,
     onRestore: (Long) -> Unit,
     onDismiss: (Long) -> Unit,
+    onRestoreAll: () -> Unit,
+    onDismissAll: () -> Unit,
 ) {
     val localization = LocalAppLocalization.current
     var shown by remember { mutableStateOf(REPLACED_EDITS_PAGE) }
+    val count = maxOf(total, conflicts.size.toLong())
     LText(
-        "Your edits replaced by later changes: ${conflicts.size}",
+        "Your edits replaced by later changes: $count",
         style = MaterialTheme.typography.labelLarge,
         color = Ledgera.colors.warning,
     )
@@ -377,6 +405,12 @@ private fun ReplacedEdits(
         style = MaterialTheme.typography.bodySmall,
         color = Ledgera.colors.muted,
     )
+    if (count > 1) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onDismissAll, enabled = !busy) { LText("Keep all as is") }
+            TextButton(onClick = onRestoreAll, enabled = !busy) { LText("Restore all mine") }
+        }
+    }
     conflicts.take(shown).forEach { conflict ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -403,6 +437,12 @@ private fun ReplacedEdits(
     }
     if (conflicts.size > shown) {
         TextButton(onClick = { shown += REPLACED_EDITS_PAGE }) { LText("Show more (${conflicts.size - shown})") }
+    } else if (count > conflicts.size) {
+        LText(
+            "The newest ${conflicts.size} are shown. The buttons above handle all $count.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Ledgera.colors.muted,
+        )
     }
 }
 

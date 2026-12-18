@@ -365,6 +365,12 @@ interface LocalSyncEngine {
     suspend fun syncPeers(): List<SyncPeer> = emptyList()
     suspend fun forgetSyncPeer(deviceId: String) = Unit
     suspend fun syncConflicts(): List<SyncConflict> = emptyList()
+    /** Replaced edits still listed; [syncConflicts] returns the newest 100 of them. */
+    suspend fun syncConflictCount(): Long = 0
+    /** "Keep all as is": every replaced edit leaves the list. Returns how many. */
+    suspend fun dismissAllSyncConflicts(): Long = 0
+    /** "Restore all mine": restored and failed counts (failed ones refer to entries deleted since). */
+    suspend fun restoreAllSyncConflicts(): Pair<Long, Long> = error("Sync is unavailable")
 }
 
 interface EngineAdapter : RuntimeEngine, ReportsEngine, AnalyticsEngine, DashboardEngine, OperationsEngine, SettingsEngine, DebtsEngine, MandatoryEngine, BudgetEngine, DistributionEngine, LocalSyncEngine {

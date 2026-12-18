@@ -564,6 +564,80 @@ fn far_future_stamp_is_parked_not_fatal() {
     assert_eq!(b.engine.pending_summary().unwrap(), (1, 1));
 }
 
+/// The other device edits entries it got from this one after seeing them:
+/// ordinary edits, not this device's edits replaced behind its back. Only
+/// edits made without seeing the other version are listed.
+#[test]
+fn later_edits_of_seen_versions_are_not_listed_as_replaced() {
+    let (a, b) = pair("seen-edits");
+    let wallet = add_wallet(&a, "Card");
+    for category in ["Food", "Taxi", "Rent"] {
+        add_record(&a, wallet, "100", category, &[]);
+    }
+    sync(&a, &b);
+    b.sql("UPDATE records SET amount_original = 500", &[]);
+    sync(&a, &b);
+    assert_eq!(
+        a.one("SELECT DISTINCT amount_original FROM records"),
+        vec!["500"]
+    );
+    assert!(a.engine.conflicts().unwrap().is_empty());
+    // A later round the other way: still nothing replaced behind anyone's back.
+    a.sql("UPDATE records SET amount_original = 700", &[]);
+    sync(&a, &b);
+    assert!(b.engine.conflicts().unwrap().is_empty());
+    // A deletion of seen entries is not listed either.
+    b.sql("DELETE FROM records WHERE category = 'Rent'", &[]);
+    sync(&a, &b);
+    assert!(a.engine.conflicts().unwrap().is_empty());
+}
+
+/// Many edits replaced at once are handled at once: all restored, or all
+/// kept as they are.
+#[test]
+fn replaced_edits_can_be_restored_or_kept_all_at_once() {
+    let (a, b) = pair("bulk-replaced");
+    let wallet = add_wallet(&a, "Card");
+    for category in ["Food", "Taxi", "Rent"] {
+        add_record(&a, wallet, "100", category, &[]);
+    }
+    sync(&a, &b);
+    // Both edit every record without seeing the other's edit; B's are later.
+    a.sql("UPDATE records SET amount_original = 200", &[]);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    b.sql("UPDATE records SET amount_original = 300", &[]);
+    sync(&a, &b);
+    assert_eq!(a.engine.conflict_count().unwrap(), 3);
+    // A second replacement of the same entries: still one restore per entry.
+    a.sql("UPDATE records SET amount_original = 250", &[]);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    b.sql("UPDATE records SET amount_original = 350", &[]);
+    sync(&a, &b);
+    assert_eq!(a.engine.conflict_count().unwrap(), 6);
+
+    assert_eq!(a.engine.restore_all_conflicts().unwrap(), (3, 0));
+    assert_eq!(a.engine.conflict_count().unwrap(), 0);
+    sync(&a, &b);
+    assert_eq!(
+        b.one("SELECT DISTINCT amount_original FROM records"),
+        vec!["250"]
+    );
+    // On B, the restore replaced B's own edits: listed there, kept as they are.
+    assert_eq!(b.engine.dismiss_all_conflicts().unwrap(), 3);
+
+    b.sql("UPDATE records SET amount_original = 400", &[]);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    a.sql("UPDATE records SET amount_original = 450", &[]);
+    sync(&a, &b);
+    assert_eq!(b.engine.conflict_count().unwrap(), 3);
+    assert_eq!(b.engine.dismiss_all_conflicts().unwrap(), 3);
+    assert_eq!(b.engine.conflict_count().unwrap(), 0);
+    assert_eq!(
+        b.one("SELECT DISTINCT amount_original FROM records"),
+        vec!["450"]
+    );
+}
+
 #[test]
 fn replaced_edit_is_listed_and_can_be_restored() {
     let (a, b) = pair("restore");

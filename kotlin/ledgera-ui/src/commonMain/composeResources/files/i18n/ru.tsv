@@ -818,3 +818,12 @@ Replace with the group's data	Заменить данными группы
 Merge	Объединить
 Joined the group of {name}. Your previous entries were saved to {path}	Устройство присоединилось к группе {name}. Прежние записи сохранены в {path}
 Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.	Переплачено на {amount} {currency}: похоже, платёж записали на двух устройствах. Проверьте историю и удалите лишний.
+Restore all your versions?	Вернуть все ваши версии?
+Keep all as is?	Оставить всё как есть?
+Your versions of {count} replaced edits come back as new edits and replace the current ones on every device.	Ваши версии {count} заменённых правок вернутся как новые правки и заменят текущие на всех устройствах.
+The ledger stays as it is now and {count} replaced edits leave the list. They cannot be restored later.	Учёт останется как сейчас, а {count} заменённых правок уйдут из списка. Вернуть их потом будет нельзя.
+Restore all mine	Вернуть все мои
+Keep all as is	Оставить всё как есть
+Restored: {restored}. Not restored, the entries were deleted since: {failed}	Возвращено: {restored}. Не возвращено, записи с тех пор удалены: {failed}
+Restored: {restored}. Your versions will reach your other devices	Возвращено: {restored}. Ваши версии дойдут до других устройств
+The newest {count} are shown. The buttons above handle all {total}.	Показаны последние {count}. Кнопки выше обрабатывают все {total}.

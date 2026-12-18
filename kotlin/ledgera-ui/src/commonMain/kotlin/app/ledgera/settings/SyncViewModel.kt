@@ -71,6 +71,8 @@ data class SyncUiState(
     val nearby: List<SyncNearbyDevice> = emptyList(),
     val peers: List<SyncPeer> = emptyList(),
     val conflicts: List<SyncConflict> = emptyList(),
+    /** All replaced edits still listed; [conflicts] holds only the newest 100. */
+    val conflictTotal: Long = 0,
     val lastResults: List<SyncPeerResult> = emptyList(),
     /** True when this device holds a group key (it showed a code or joined a group). */
     val inGroup: Boolean = false,
@@ -252,7 +254,32 @@ class SyncViewModel(
     /** Keeps the version in the ledger and drops the replaced edit from the list. */
     fun dismissConflict(id: Long) = launchSafely {
         engine.dismissSyncConflict(id)
-        mutableState.update { current -> current.copy(conflicts = current.conflicts.filterNot { it.id == id }) }
+        mutableState.update { current ->
+            current.copy(
+                conflicts = current.conflicts.filterNot { it.id == id },
+                conflictTotal = (current.conflictTotal - 1).coerceAtLeast(0),
+            )
+        }
+    }
+
+    /** "Keep all as is": the ledger stays as it is and the list empties. */
+    fun dismissAllConflicts() = launchSafely(busy = true) {
+        engine.dismissAllSyncConflicts()
+        mutableState.update { it.copy(conflicts = emptyList(), conflictTotal = 0) }
+        refreshNow()
+    }
+
+    /** "Restore all mine": this device's newest replaced version of every entry comes back. */
+    fun restoreAllConflicts() = launchSafely(busy = true) {
+        val (restored, failed) = engine.restoreAllSyncConflicts()
+        val notice = if (failed > 0) {
+            "Restored: $restored. Not restored, the entries were deleted since: $failed"
+        } else {
+            "Restored: $restored. Your versions will reach your other devices"
+        }
+        mutableState.update { it.copy(notice = notice) }
+        refreshNow()
+        onChangesReceived()
     }
 
     private fun waitingNotice(name: String) =
@@ -300,6 +327,8 @@ class SyncViewModel(
         val nearby = runCatching { engine.nearbySyncDevices() }.getOrDefault(state.value.nearby)
         val peers = runCatching { engine.syncPeers() }.getOrDefault(state.value.peers)
         val conflicts = runCatching { engine.syncConflicts() }.getOrDefault(state.value.conflicts)
+        val conflictTotal = runCatching { engine.syncConflictCount() }.getOrDefault(state.value.conflictTotal)
+            .coerceAtLeast(conflicts.size.toLong())
         mutableState.update { current ->
             val pairingClosed = current.pairing != null && !status.pairingOpen
             val newPeer = pairingClosed && peers.size > current.peers.size
@@ -310,6 +339,7 @@ class SyncViewModel(
                 nearby = nearby,
                 peers = peers,
                 conflicts = conflicts,
+                conflictTotal = conflictTotal,
                 notice = if (newPeer) "Device paired" else current.notice,
             )
         }

@@ -818,3 +818,12 @@ Replace with the group's data	Replace with the group's data
 Merge	Merge
 Joined the group of {name}. Your previous entries were saved to {path}	Joined the group of {name}. Your previous entries were saved to {path}
 Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.	Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.
+Restore all your versions?	Restore all your versions?
+Keep all as is?	Keep all as is?
+Your versions of {count} replaced edits come back as new edits and replace the current ones on every device.	Your versions of {count} replaced edits come back as new edits and replace the current ones on every device.
+The ledger stays as it is now and {count} replaced edits leave the list. They cannot be restored later.	The ledger stays as it is now and {count} replaced edits leave the list. They cannot be restored later.
+Restore all mine	Restore all mine
+Keep all as is	Keep all as is
+Restored: {restored}. Not restored, the entries were deleted since: {failed}	Restored: {restored}. Not restored, the entries were deleted since: {failed}
+Restored: {restored}. Your versions will reach your other devices	Restored: {restored}. Your versions will reach your other devices
+The newest {count} are shown. The buttons above handle all {total}.	The newest {count} are shown. The buttons above handle all {total}.

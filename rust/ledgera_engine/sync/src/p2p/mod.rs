@@ -182,6 +182,45 @@ pub fn restore_conflict(db_path: &str, id: i64) -> P2pResult<()> {
     }
 }
 
+/// "Restore all mine": `(restored, failed)`, see [`SyncEngine::restore_all_conflicts`].
+pub fn restore_all_conflicts(db_path: &str) -> P2pResult<(usize, usize)> {
+    let running = slot()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    match running {
+        Some(service) => service.restore_all_conflicts(),
+        None => SyncEngine::attach(db_path)?.restore_all_conflicts(),
+    }
+}
+
+/// "Keep all as is": every replaced edit leaves the list. Returns how many.
+pub fn dismiss_all_conflicts(db_path: &str) -> P2pResult<usize> {
+    if !has_conflict_table(db_path)? {
+        return Ok(0);
+    }
+    SyncEngine::attach(db_path)?.dismiss_all_conflicts()
+}
+
+/// Replaced edits still listed; `conflicts` returns the newest 100 of them.
+pub fn conflict_count(db_path: &str) -> P2pResult<i64> {
+    if !has_conflict_table(db_path)? {
+        return Ok(0);
+    }
+    SyncEngine::attach(db_path)?.conflict_count()
+}
+
+fn has_conflict_table(db_path: &str) -> P2pResult<bool> {
+    let conn = rusqlite::Connection::open(db_path).map_err(|error| error.to_string())?;
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_conflicts'",
+            [],
+            |_| Ok(()),
+        )
+        .is_ok())
+}
+
 /// Names of the paired devices by device id (for the list of replaced edits).
 pub fn peer_names(db_path: &str) -> P2pResult<std::collections::HashMap<String, String>> {
     Ok(SyncEngine::attach(db_path)?
@@ -211,16 +250,7 @@ pub fn forget_peer(device_id: &str) -> P2pResult<()> {
 /// Overwritten local versions kept for 30 days (works with sync stopped;
 /// empty for a ledger that never synced, without enabling sync on it).
 pub fn conflicts(db_path: &str) -> P2pResult<Vec<ConflictRow>> {
-    let conn = rusqlite::Connection::open(db_path).map_err(|error| error.to_string())?;
-    let has_journal = conn
-        .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_conflicts'",
-            [],
-            |_| Ok(()),
-        )
-        .is_ok();
-    drop(conn);
-    if !has_journal {
+    if !has_conflict_table(db_path)? {
         return Ok(Vec::new());
     }
     SyncEngine::attach(db_path)?.conflicts()
