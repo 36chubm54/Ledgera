@@ -7,9 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
-use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,65 @@ pub const MULTICAST_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 76, 67);
 pub const MULTICAST_PORT: u16 = 53318;
 const APP_TAG: &str = "ledgera-sync";
 const ANNOUNCE_INTERVAL: Duration = Duration::from_secs(30);
+/// How often the list of network interfaces is read again (Wi-Fi switched,
+/// VPN or a virtual machine adapter came up).
+const INTERFACE_REFRESH: Duration = Duration::from_secs(30);
+
+/// IPv4 addresses of the interfaces that are up, loopback left out.
+fn local_ipv4() -> Vec<Ipv4Addr> {
+    let mut found: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|interface| !interface.is_loopback() && interface.is_oper_up())
+        .filter_map(|interface| match interface.ip() {
+            IpAddr::V4(ip) => Some(ip),
+            IpAddr::V6(_) => None,
+        })
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// The multicast group joined on every interface, and one sending socket per
+/// interface. A single socket joins and sends on the interface of the default
+/// route only, which on a laptop with VirtualBox, Hyper-V or a VPN is often
+/// not the Wi-Fi the other devices are on.
+struct Interfaces {
+    joined: HashSet<Ipv4Addr>,
+    senders: Vec<UdpSocket>,
+}
+
+impl Interfaces {
+    fn refresh(&mut self, listener: &UdpSocket) {
+        let current = local_ipv4();
+        for ip in &current {
+            if !self.joined.contains(ip) && listener.join_multicast_v4(&MULTICAST_GROUP, ip).is_ok()
+            {
+                self.joined.insert(*ip);
+            }
+        }
+        // Interfaces that went away leave on their own; forget them so a
+        // returning one is joined again.
+        self.joined.retain(|ip| current.contains(ip));
+        self.senders = current.iter().filter_map(|ip| sender(*ip).ok()).collect();
+    }
+}
+
+fn sender(ip: Ipv4Addr) -> std::io::Result<UdpSocket> {
+    let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
+    socket.bind(&SockAddr::from(SocketAddrV4::new(ip, 0)))?;
+    socket.set_multicast_if_v4(&ip)?;
+    socket.set_multicast_ttl_v4(1)?;
+    socket.set_multicast_loop_v4(true)?;
+    Ok(socket.into())
+}
+
+fn lock(interfaces: &Mutex<Interfaces>) -> MutexGuard<'_, Interfaces> {
+    interfaces
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Announcement {
@@ -97,6 +157,7 @@ pub type OnPeer = Arc<dyn Fn(Announcement, String) + Send + Sync>;
 
 pub struct Discovery {
     socket: UdpSocket,
+    interfaces: Arc<Mutex<Interfaces>>,
     target: SocketAddrV4,
     describe: Describe,
     stop: Arc<AtomicBool>,
@@ -119,9 +180,19 @@ impl Discovery {
             )))
             .map_err(|error| format!("discovery port {port} is busy: {error}"))?;
         let socket: UdpSocket = socket.into();
-        socket
-            .join_multicast_v4(&MULTICAST_GROUP, &Ipv4Addr::UNSPECIFIED)
-            .map_err(|error| format!("multicast is unavailable on this network: {error}"))?;
+        // The default interface, as before, plus every other one.
+        let default_joined = socket.join_multicast_v4(&MULTICAST_GROUP, &Ipv4Addr::UNSPECIFIED);
+        let mut interfaces = Interfaces {
+            joined: HashSet::new(),
+            senders: Vec::new(),
+        };
+        interfaces.refresh(&socket);
+        if let Err(error) = default_joined
+            && interfaces.joined.is_empty()
+        {
+            return Err(format!("multicast is unavailable on this network: {error}"));
+        }
+        let interfaces = Arc::new(Mutex::new(interfaces));
         socket
             .set_multicast_ttl_v4(1)
             .and_then(|()| socket.set_multicast_loop_v4(true))
@@ -134,11 +205,19 @@ impl Discovery {
         let listen_socket = socket.try_clone().map_err(|error| error.to_string())?;
         let listen_stop = Arc::clone(&stop);
         let listen_describe = Arc::clone(&describe);
+        let listen_interfaces = Arc::clone(&interfaces);
         threads.push(
             thread::Builder::new()
                 .name("ledgera-discovery-listen".into())
                 .spawn(move || {
-                    listen(listen_socket, target, listen_describe, on_peer, listen_stop);
+                    listen(
+                        &listen_socket,
+                        &listen_interfaces,
+                        target,
+                        &listen_describe,
+                        &on_peer,
+                        &listen_stop,
+                    );
                 })
                 .map_err(|error| error.to_string())?,
         );
@@ -146,14 +225,26 @@ impl Discovery {
         let announce_socket = socket.try_clone().map_err(|error| error.to_string())?;
         let announce_stop = Arc::clone(&stop);
         let announce_describe = Arc::clone(&describe);
+        let announce_interfaces = Arc::clone(&interfaces);
         threads.push(
             thread::Builder::new()
                 .name("ledgera-discovery-announce".into())
                 .spawn(move || {
                     let mut last = None::<Instant>;
+                    let mut refreshed = Instant::now();
                     while !announce_stop.load(Ordering::SeqCst) {
+                        if refreshed.elapsed() >= INTERFACE_REFRESH {
+                            lock(&announce_interfaces).refresh(&announce_socket);
+                            refreshed = Instant::now();
+                        }
                         if last.is_none_or(|at| at.elapsed() >= ANNOUNCE_INTERVAL) {
-                            let _ = send(&announce_socket, target, &announce_describe(), false);
+                            send(
+                                &announce_socket,
+                                &announce_interfaces,
+                                target,
+                                &announce_describe(),
+                                false,
+                            );
                             last = Some(Instant::now());
                         }
                         thread::sleep(Duration::from_millis(250));
@@ -163,6 +254,7 @@ impl Discovery {
         );
         Ok(Self {
             socket,
+            interfaces,
             target,
             describe,
             stop,
@@ -172,7 +264,13 @@ impl Discovery {
 
     /// Announce right away (after pairing opens, or on "Sync now").
     pub fn announce(&self) {
-        let _ = send(&self.socket, self.target, &(self.describe)(), false);
+        send(
+            &self.socket,
+            &self.interfaces,
+            self.target,
+            &(self.describe)(),
+            false,
+        );
     }
 
     pub fn stop(mut self) {
@@ -183,26 +281,37 @@ impl Discovery {
     }
 }
 
+/// Sends on every interface; on the default one when none is known.
 fn send(
     socket: &UdpSocket,
+    interfaces: &Mutex<Interfaces>,
     target: SocketAddrV4,
     me: &Announcement,
     reply: bool,
-) -> std::io::Result<()> {
+) {
     let message = Announcement {
         reply,
         ..me.clone()
     };
     let raw = serde_json::to_vec(&message).unwrap_or_default();
-    socket.send_to(&raw, target).map(|_| ())
+    let interfaces = lock(interfaces);
+    let sent = interfaces
+        .senders
+        .iter()
+        .filter(|sender| sender.send_to(&raw, target).is_ok())
+        .count();
+    if sent == 0 {
+        let _ = socket.send_to(&raw, target);
+    }
 }
 
 fn listen(
-    socket: UdpSocket,
+    socket: &UdpSocket,
+    interfaces: &Mutex<Interfaces>,
     target: SocketAddrV4,
-    describe: Describe,
-    on_peer: OnPeer,
-    stop: Arc<AtomicBool>,
+    describe: &Describe,
+    on_peer: &OnPeer,
+    stop: &AtomicBool,
 ) {
     let mut buffer = [0_u8; 4096];
     let mut last_reply = None::<Instant>;
@@ -221,7 +330,7 @@ fn listen(
         on_peer(other, from.ip().to_string());
         if !replied && last_reply.is_none_or(|at: Instant| at.elapsed() > Duration::from_secs(1)) {
             last_reply = Some(Instant::now());
-            let _ = send(&socket, target, &me, true);
+            send(socket, interfaces, target, &me, true);
         }
     }
 }
