@@ -215,6 +215,10 @@ class SyncViewModelTest {
         assertEquals("The device is not reachable", friendlySyncError("cannot resolve 10.0.0.9:53319: timed out"))
         assertEquals("Sync failed", friendlySyncError("SqliteError: disk I/O error"))
         assertEquals(
+            "Devices use different base currencies: sync is not possible",
+            friendlySyncError("the devices use different base currencies (USD here, KZT on the other device)"),
+        )
+        assertEquals(
             "The device's certificate is not confirmed by your sync group: it may not be your device",
             friendlySyncError("127.0.0.1:53319: the device's certificate is not confirmed by this sync group"),
         )

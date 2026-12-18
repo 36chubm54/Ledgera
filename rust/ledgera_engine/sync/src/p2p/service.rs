@@ -26,6 +26,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use ledgera_engine_storage::{adopt_group_base_currency, ledger_has_user_data};
+
 use super::P2pResult;
 use super::crypto::{self, GroupKeys, KEY_BYTES};
 use super::discovery::{Announcement, Describe, Discovery, MULTICAST_PORT, OnPeer};
@@ -373,6 +375,14 @@ impl Shared {
         .with_head(head)
     }
 
+    /// This ledger's base currency, read fresh (a restored backup may change it).
+    fn base_currency(&self) -> Option<String> {
+        SyncEngine::attach(&self.db_path)
+            .and_then(|engine| engine.base_currency())
+            .ok()
+            .flatten()
+    }
+
     fn remember_nonce(&self, nonce: &str) -> bool {
         let now = transport::now_s();
         let mut nonces = lock(&self.nonces);
@@ -464,7 +474,13 @@ impl Shared {
                 .as_ref()
                 .filter(|window| window.is_open())
             {
-                Some(window) => (200, json!({"salt": crypto::b64e(&window.salt)})),
+                Some(window) => (
+                    200,
+                    json!({
+                        "salt": crypto::b64e(&window.salt),
+                        "base_currency": self.base_currency(),
+                    }),
+                ),
                 None => (404, json!({"error": "pairing is not open"})),
             },
             ("POST", "/v1/pair") => self.pair(request),
@@ -555,7 +571,12 @@ impl Shared {
             .iter()
             .map(|change| encrypt_change(&keys, change))
             .collect::<P2pResult<Vec<_>>>()?;
-        Ok(json!({"changes": wire, "has_more": has_more, "next": next}))
+        Ok(json!({
+            "changes": wire,
+            "has_more": has_more,
+            "next": next,
+            "base_currency": engine.base_currency()?,
+        }))
     }
 
     /// Apply a page of changes a peer pushed from its own feed. The peer's
@@ -576,6 +597,12 @@ impl Shared {
         let Some(keys) = self.keys() else {
             return (401, json!({"error": "unauthorized"}));
         };
+        if let Err(error) = transport::check_base_currency(
+            self.base_currency().as_deref(),
+            page.base_currency.as_deref(),
+        ) {
+            return (409, json!({"error": error}));
+        }
         let changes = match page
             .changes
             .iter()
@@ -683,6 +710,14 @@ impl Shared {
         let guest_cert = body.get("cert").and_then(Value::as_str).unwrap_or("");
         if request.tls && guest_cert.is_empty() {
             return (400, json!({"error": "cert is required"}));
+        }
+        // A ledger in another base currency cannot join: its amounts would be
+        // read in this one. Refused before the guess spends an attempt.
+        let guest_base = body.get("base_currency").and_then(Value::as_str);
+        if let Err(error) =
+            transport::check_base_currency(self.base_currency().as_deref(), guest_base)
+        {
+            return (409, json!({"error": error}));
         }
         window.attempts += 1;
         let Ok(key) = crypto::pairing_key(&window.code, &window.salt, self.fast_kdf) else {
@@ -1320,15 +1355,39 @@ impl P2pService {
             return self.connect_paired(address);
         }
         let client = PeerClient::new(address, &self.shared.device_id, None);
-        let answer = client.pair(
+        // Amounts are stored in the ledger's base currency, so the group's
+        // must be this device's too. An empty ledger takes the group's; one
+        // with entries in another currency cannot join (checked before the
+        // code is tried, so no attempt is spent).
+        let opening = client.pairing_opening()?;
+        let local_base = self.shared.base_currency();
+        let adopt = match (&local_base, &opening.base_currency) {
+            (Some(local), Some(group)) if local != group => {
+                if ledger_has_user_data(&self.shared.db_path)? {
+                    transport::check_base_currency(Some(local), Some(group))?;
+                }
+                Some(group.clone())
+            }
+            _ => None,
+        };
+        let answer = client.pair_with(
+            &opening,
             code,
             &self.shared.name,
             self.shared.identity.fingerprint(),
             self.shared.fast_kdf,
+            // An empty ledger about to take the group's currency must not be
+            // refused by the host for its current one.
+            adopt.as_deref().or(local_base.as_deref()),
         )?;
         *lock(&self.shared.group_key) = Some(answer.group_key.clone());
         {
             let _guard = lock(&self.shared.sync_lock);
+            if let Some(group_base) = &adopt {
+                // Before join_existing_group, so the system wallet's change
+                // of currency gets the floor stamp and the group's version wins.
+                adopt_group_base_currency(&self.shared.db_path, group_base)?;
+            }
             let engine = SyncEngine::attach(&self.shared.db_path)?;
             engine.join_existing_group()?;
             engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;

@@ -410,6 +410,7 @@ fn push_resends_from_the_hosts_cursor_after_a_gap() {
             since: cursor + 1_000,
             next: cursor + 1_000,
             changes: Vec::new(),
+            base_currency: None,
         })
         .unwrap();
     assert_eq!(answer, PushAnswer::Gap { cursor });
@@ -934,4 +935,96 @@ fn two_devices_exchanging_at_once_do_not_wait_for_each_other() {
     );
     assert_eq!(categories(&path_a).len(), 400);
     assert_eq!(categories(&path_b).len(), 400);
+}
+
+fn base_currency(path: &str) -> String {
+    Connection::open(path)
+        .unwrap()
+        .query_row(
+            "SELECT value FROM schema_meta WHERE key = 'base_currency'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn an_empty_ledger_takes_the_groups_base_currency_when_joining() {
+    let (path_a, path_b) = (ledger("base-a"), ledger("base-b"));
+    add_record(&path_a, "Groceries");
+    ledgera_engine_storage::set_base_currency(&path_b, "USD").unwrap();
+    let a = service(&path_a, "A");
+    let b = service(&path_b, "B");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    assert_eq!(base_currency(&path_b), "KZT");
+    let system_wallet: String = Connection::open(&path_b)
+        .unwrap()
+        .query_row("SELECT currency FROM wallets WHERE system = 1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(system_wallet, "KZT");
+    assert_eq!(categories(&path_b), vec!["Groceries"]);
+}
+
+#[test]
+fn a_ledger_with_entries_in_another_base_currency_cannot_join() {
+    let (path_a, path_b) = (ledger("base-busy-a"), ledger("base-busy-b"));
+    add_record(&path_a, "Groceries");
+    ledgera_engine_storage::set_base_currency(&path_b, "USD").unwrap();
+    create_standalone_record(
+        &path_b,
+        &StandaloneRecordCreatePayload {
+            record_type: "expense".to_owned(),
+            date: "2026-12-01".to_owned(),
+            wallet_id: 1,
+            amount_original: "5".to_owned(),
+            currency: "USD".to_owned(),
+            rate_at_operation: "1".to_owned(),
+            amount_base: "5".to_owned(),
+            category: "Coffee".to_owned(),
+            note: String::new(),
+            tags: Vec::new(),
+        },
+    )
+    .unwrap();
+    let a = service(&path_a, "A");
+    let b = service(&path_b, "B");
+    let pairing = a.open_pairing().unwrap();
+    let error = b.join(&address(&a), &pairing.code).unwrap_err();
+    assert!(error.contains("different base currencies"), "{error}");
+    // Refused before the code was tried: the window stays open, nothing moved.
+    assert!(a.status().pairing_open);
+    assert_eq!(base_currency(&path_b), "USD");
+    assert_eq!(categories(&path_b), vec!["Coffee"]);
+    assert!(!b.status().paired);
+}
+
+#[test]
+fn paired_ledgers_stop_exchanging_when_a_base_currency_changes() {
+    let (path_a, path_b) = (ledger("base-later-a"), ledger("base-later-b"));
+    let a = service(&path_a, "A");
+    let b = service(&path_b, "B");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    add_record(&path_a, "Taxi");
+    // As a restored backup from another ledger would do.
+    Connection::open(&path_a)
+        .unwrap()
+        .execute(
+            "UPDATE schema_meta SET value = 'EUR' WHERE key = 'base_currency'",
+            [],
+        )
+        .unwrap();
+    add_record(&path_b, "Lunch");
+    let results = b.sync_all().unwrap();
+    let error = results[0].error.clone().unwrap_or_default();
+    assert!(error.contains("different base currencies"), "{results:?}");
+    assert_eq!(categories(&path_b), vec!["Lunch"]);
+    assert!(
+        categories(&path_a)
+            .iter()
+            .all(|category| category != "Lunch")
+    );
 }

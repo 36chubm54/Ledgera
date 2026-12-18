@@ -164,6 +164,55 @@ fn user_data_count(conn: &Connection) -> StorageResult<i64> {
     .map_err(sqlite_err)
 }
 
+/// Whether the ledger holds anything a person entered (the system wallet alone does not count).
+pub fn ledger_has_user_data(db_path: &str) -> StorageResult<bool> {
+    let conn = open_sqlite_connection(db_path)?;
+    Ok(user_data_count(&conn)? > 0)
+}
+
+/// A device joining a sync group takes the group's base currency: every
+/// synced amount is stored in it. Allowed only while the ledger has no user
+/// data, like the first-launch setup, which this also completes (the group's
+/// system wallet arrives with the first exchange). Returns whether it changed.
+pub fn adopt_group_base_currency(db_path: &str, base_currency: &str) -> StorageResult<bool> {
+    let base = base_currency.trim().to_uppercase();
+    validate_currency_code(&base)?;
+    write_unit::write(db_path, |tx| {
+        let current = base_currency_code_in_tx(tx)?;
+        if current == base {
+            return Ok(false);
+        }
+        if user_data_count(tx)? > 0 {
+            return Err(format!(
+                "the devices use different base currencies ({current} here, {base} in the group)"
+            ));
+        }
+        tx.execute(
+            "DELETE FROM currency_rates WHERE base_currency <> ?1",
+            [base.as_str()],
+        )
+        .map_err(sqlite_err)?;
+        tx.execute(
+            "INSERT INTO schema_meta (key, value) VALUES ('base_currency', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [base.as_str()],
+        )
+        .map_err(sqlite_err)?;
+        tx.execute(
+            "UPDATE wallets SET currency = ?1 WHERE system = 1",
+            [base.as_str()],
+        )
+        .map_err(sqlite_err)?;
+        tx.execute(
+            "DELETE FROM schema_meta WHERE key = ?1",
+            [INITIAL_SETUP_META_KEY],
+        )
+        .map_err(sqlite_err)?;
+        Ok(true)
+    })
+    .map(|unit| unit.value)
+}
+
 const INITIAL_SETUP_META_KEY: &str = "initial_setup";
 
 /// Marks a just-created ledger: the first launch has to ask for its base currency.
