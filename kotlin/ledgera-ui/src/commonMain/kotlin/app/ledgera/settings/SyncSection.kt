@@ -179,6 +179,14 @@ fun SyncSection(viewModel: SyncViewModel) {
                 LErrorText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
 
+            if (showFirewallHint(state, currentEpochSeconds())) {
+                LText(
+                    "Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+            }
+
             val peerIds = state.peers.map { it.deviceId }.toSet()
             val nearby = state.nearby.filter { it.deviceId !in peerIds }
             if (state.enabled && nearby.isNotEmpty()) {
@@ -461,6 +469,21 @@ internal fun syncPendingText(pending: Long, clockAhead: Long): String? {
     }
     return "Not applied yet: $pending. They wait for related entries and apply after the next exchange."
 }
+
+/**
+ * A minute after sync started, nobody heard and no paired device reachable: most often a
+ * firewall (Windows asks once, and "Cancel" blocks the ports for good) or a guest network.
+ */
+internal fun showFirewallHint(state: SyncUiState, nowSeconds: Long): Boolean {
+    val status = state.status ?: return false
+    return status.running &&
+        state.startedAtSeconds > 0 &&
+        nowSeconds - state.startedAtSeconds >= FIREWALL_HINT_AFTER_SECONDS &&
+        state.nearby.isEmpty() &&
+        state.peers.none { it.online }
+}
+
+private const val FIREWALL_HINT_AFTER_SECONDS = 60
 
 internal fun formatPairingCode(code: String): String =
     if (code.length == PAIRING_CODE_LENGTH) code.take(5) + "-" + code.drop(5) else code

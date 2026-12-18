@@ -3,6 +3,7 @@ package app.ledgera.settings
 import app.ledgera.bridge.LocalSyncEngine
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncJoinResult
+import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
 import app.ledgera.model.SyncPeer
 import app.ledgera.model.SyncPeerResult
@@ -267,6 +268,20 @@ class SyncViewModelTest {
         assertEquals("Synced just now", syncProgressText(syncing = false, lastSyncSeconds = 970, nowSeconds = 1_000))
         assertEquals("Synced 5 min ago", syncProgressText(syncing = false, lastSyncSeconds = 700, nowSeconds = 1_000))
         assertEquals("Synced just now", syncProgressText(syncing = false, lastSyncSeconds = 1_100, nowSeconds = 1_000))
+    }
+
+    @Test
+    fun firewallHintWaitsAMinuteAndGoesAwayOnceADeviceIsHeard() {
+        val running = SyncStatus(
+            running = true, deviceId = "me", deviceName = "Laptop", port = 53319, paired = true,
+            pairingOpen = false, pairingExpiresInSeconds = 0, discoveryActive = true, lastError = null,
+        )
+        val alone = SyncUiState(enabled = true, status = running, startedAtSeconds = 1_000)
+        assertFalse(showFirewallHint(alone, nowSeconds = 1_030))
+        assertTrue(showFirewallHint(alone, nowSeconds = 1_060))
+        val heard = alone.copy(nearby = listOf(SyncNearbyDevice("d2", "Desktop", "10.0.0.2:53319", sameGroup = true, pairingOpen = false)))
+        assertFalse(showFirewallHint(heard, nowSeconds = 1_060))
+        assertFalse(showFirewallHint(alone.copy(status = null), nowSeconds = 1_060))
     }
 
     @Test

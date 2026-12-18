@@ -8,6 +8,7 @@ import app.ledgera.model.SyncPeer
 import app.ledgera.model.SyncPeerResult
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
+import app.ledgera.validation.currentEpochSeconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -79,6 +80,8 @@ data class SyncUiState(
     val notice: String? = null,
     /** After joining by code: the other device's name and short TLS fingerprint, to compare by eye. */
     val joinedFingerprint: Pair<String, String>? = null,
+    /** When sync last started (Unix s), to tell a slow start from a network that hides other devices. */
+    val startedAtSeconds: Long = 0,
 )
 
 /**
@@ -302,6 +305,7 @@ class SyncViewModel(
             it.copy(
                 enabled = true,
                 autoSync = autoSync,
+                startedAtSeconds = currentEpochSeconds(),
                 status = status,
                 inGroup = groupKey != null,
                 keyNotStored = it.keyNotStored || keyResult.isFailure,

@@ -811,3 +811,4 @@ Synced just now	Synced just now
 Synced {minutes} min ago	Synced {minutes} min ago
 Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.
 Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Not applied yet: {pending}. They wait for related entries and apply after the next exchange.
+Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.	Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.
