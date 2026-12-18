@@ -82,6 +82,8 @@ data class SyncUiState(
     val joinedFingerprint: Pair<String, String>? = null,
     /** When sync last started (Unix s), to tell a slow start from a network that hides other devices. */
     val startedAtSeconds: Long = 0,
+    /** Joining a group with entries of its own: the address and code waiting for "merge or replace". */
+    val pendingJoin: Pair<String, String>? = null,
 )
 
 /**
@@ -163,9 +165,35 @@ class SyncViewModel(
         val target = normalizeSyncAddress(address)
         require(target.isNotEmpty()) { "[sync:address_required]" }
         val paired = code.none { it.isLetterOrDigit() }
-        val result = engine.joinSyncGroup(target, if (paired) "" else code)
+        // A new group and entries of this device's own: ask whether to merge or replace them first.
+        if (!paired && state.value.peers.isEmpty() && runCatching { engine.ledgerHasEntries() }.getOrDefault(false)) {
+            mutableState.update { it.copy(pendingJoin = target to code) }
+            return@launchSafely
+        }
+        completeJoin(target, if (paired) "" else code, replace = false)
+    }
+
+    /** Answer to "merge or replace": [replace] saves a backup of this ledger's entries, then takes the group's. */
+    fun confirmJoin(replace: Boolean) {
+        val (target, code) = state.value.pendingJoin ?: return
+        mutableState.update { it.copy(pendingJoin = null) }
+        launchSafely(busy = true) { completeJoin(target, code, replace) }
+    }
+
+    fun cancelJoin() {
+        mutableState.update { it.copy(pendingJoin = null) }
+    }
+
+    private suspend fun completeJoin(target: String, code: String, replace: Boolean) {
+        val paired = code.isEmpty()
+        val result = if (replace) engine.joinSyncGroupReplacing(target, code) else engine.joinSyncGroup(target, code)
         rememberKey(result.groupKey)
-        val notice = if (paired) "Connected to ${result.peerName}" else "Joined the group of ${result.peerName}"
+        val backup = result.backupPath
+        val notice = when {
+            paired -> "Connected to ${result.peerName}"
+            backup != null -> "Joined the group of ${result.peerName}. Your previous entries were saved to $backup"
+            else -> "Joined the group of ${result.peerName}"
+        }
         val fingerprint = result.peerFingerprint.takeIf { !paired && it.isNotBlank() }
         mutableState.update { it.copy(notice = notice, joinedFingerprint = fingerprint?.let { result.peerName to it }) }
         refreshNow()

@@ -812,3 +812,8 @@ Synced {minutes} min ago	{minutes} мин бұрын синхрондалды
 Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Әлі қолданылмаған: {pending}. Басқа құрылғының сағаты бір тәуліктен артық алда: ондағы күнді түзетіңіз.
 Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Әлі қолданылмаған: {pending}. Байланысты жазбаларды күтуде, келесі алмасудан кейін қолданылады.
 Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.	Басқа құрылғыларыңыз көрінбей ме? Брандмауэрде жеке желілер үшін Ledgera-ға рұқсат беріңіз: UDP порты 53318 және TCP порты 53319.
+This ledger already has entries	Бұл есепте жазбалар бар
+Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.	Оларды топ деректерімен біріктіріңіз, сонда олар барлық құрылғыда пайда болады, немесе топ деректерімен ауыстырыңыз. Ауыстыру алдында жазбаларыңыз есептің жанындағы резервтік көшірме файлына сақталады.
+Replace with the group's data	Топ деректерімен ауыстыру
+Merge	Біріктіру
+Joined the group of {name}. Your previous entries were saved to {path}	{name} тобына қосылды. Бұрынғы жазбалар {path} файлына сақталды

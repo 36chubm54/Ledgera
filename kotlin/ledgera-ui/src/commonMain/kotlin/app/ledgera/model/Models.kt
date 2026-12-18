@@ -994,6 +994,8 @@ data class SyncJoinResult(
     val peerName: String,
     val received: Long,
     val peerFingerprint: String = "",
+    /** Where this ledger's entries were saved before the group's data replaced them. */
+    val backupPath: String? = null,
 )
 data class SyncNearbyDevice(val deviceId: String, val name: String, val address: String, val sameGroup: Boolean, val pairingOpen: Boolean)
 /** Changes of one table (`records`, `wallets`, ...) in an exchange. */

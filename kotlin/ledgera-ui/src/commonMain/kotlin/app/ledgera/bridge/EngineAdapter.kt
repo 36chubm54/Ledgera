@@ -353,6 +353,10 @@ interface LocalSyncEngine {
     suspend fun openSyncPairing(): SyncPairing = error("Sync is unavailable")
     suspend fun closeSyncPairing() = Unit
     suspend fun joinSyncGroup(address: String, code: String): SyncJoinResult = error("Sync is unavailable")
+    /** Joins the group, replacing this ledger's entries with the group's after saving a backup of them. */
+    suspend fun joinSyncGroupReplacing(address: String, code: String): SyncJoinResult = error("Sync is unavailable")
+    /** Whether the ledger holds entries a person made: joining a group then asks to merge or replace them. */
+    suspend fun ledgerHasEntries(): Boolean = false
     suspend fun syncNow(): List<SyncPeerResult> = emptyList()
     suspend fun syncWithPeer(deviceId: String): SyncPeerResult = error("Sync is unavailable")
     suspend fun restoreSyncConflict(id: Long): Unit = error("Sync is unavailable")

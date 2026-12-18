@@ -143,6 +143,17 @@ pub fn join(address: &str, code: &str) -> P2pResult<JoinResult> {
     with_service(|service| service.join(address, code))
 }
 
+/// Joins a group whose data replaces this ledger's entries (after a backup).
+pub fn join_replacing(address: &str, code: &str) -> P2pResult<JoinResult> {
+    with_service(|service| service.join_replacing(address, code))
+}
+
+/// Whether the ledger holds entries a person made: then joining a group asks
+/// whether to merge them or replace them with the group's.
+pub fn ledger_has_entries(db_path: &str) -> P2pResult<bool> {
+    ledgera_engine_storage::ledger_has_user_data(db_path)
+}
+
 pub fn set_auto_sync(enabled: bool) -> P2pResult<()> {
     with_service(|service| {
         service.set_auto_sync(enabled);

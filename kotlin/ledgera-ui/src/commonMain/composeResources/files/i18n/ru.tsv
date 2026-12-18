@@ -812,3 +812,8 @@ Synced {minutes} min ago	Синхронизировано {minutes} мин на�
 Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Ещё не применено: {pending}. Часы другого устройства спешат больше чем на сутки: исправьте на нём дату.
 Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Ещё не применено: {pending}. Ждут связанных записей и применятся после следующего обмена.
 Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.	Не видно других устройств? Разрешите Ledgera в брандмауэре для частных сетей: UDP-порт 53318 и TCP-порт 53319.
+This ledger already has entries	В этом учёте уже есть записи
+Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.	Объедините их с данными группы, тогда они появятся на всех устройствах, или замените их данными группы. Перед заменой ваши записи сохраняются в файл резервной копии рядом с учётом.
+Replace with the group's data	Заменить данными группы
+Merge	Объединить
+Joined the group of {name}. Your previous entries were saved to {path}	Устройство присоединилось к группе {name}. Прежние записи сохранены в {path}

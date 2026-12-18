@@ -520,6 +520,39 @@ impl SyncEngine {
         })
     }
 
+    /// Removes every synced row this device entered (the system wallet stays,
+    /// it is shared by natural key) and forgets the journal, before joining a
+    /// group whose data is to replace this ledger's. Change capture is off,
+    /// so nothing of it reaches other devices as deletions.
+    pub fn clear_for_replace(&self) -> P2pResult<()> {
+        self.in_tx(|this| {
+            for spec in TABLES.iter().rev() {
+                for child in spec.children {
+                    this.conn
+                        .execute(&format!("DELETE FROM {}", child.table), [])
+                        .map_err(sql_err)?;
+                }
+                let filter = if spec.name == "wallets" {
+                    " WHERE system = 0"
+                } else {
+                    ""
+                };
+                this.conn
+                    .execute(&format!("DELETE FROM {}{filter}", spec.name), [])
+                    .map_err(sql_err)?;
+            }
+            this.conn
+                .execute_batch(
+                    "DELETE FROM sync_entities;
+                     DELETE FROM sync_outbox;
+                     DELETE FROM sync_pending;
+                     DELETE FROM sync_aliases;
+                     DELETE FROM sync_conflicts;",
+                )
+                .map_err(sql_err)
+        })
+    }
+
     /// `(uuid, payload fields)` of every row, or of rows outside the journal.
     fn rows_with_fields(
         &self,

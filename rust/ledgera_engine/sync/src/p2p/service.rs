@@ -26,7 +26,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ledgera_engine_storage::{adopt_group_base_currency, ledger_has_user_data};
+use ledgera_engine_storage::{
+    adopt_group_base_currency, export_full_backup_json, ledger_has_user_data,
+};
 
 use super::P2pResult;
 use super::crypto::{self, GroupKeys, KEY_BYTES};
@@ -217,6 +219,8 @@ pub struct JoinResult {
     /// The peer's short TLS fingerprint as this device pinned it; empty for a
     /// peer of a build before TLS.
     pub peer_fingerprint: String,
+    /// Where this ledger's entries were saved before the group's replaced them.
+    pub backup: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -354,6 +358,20 @@ struct Shared {
     stop: AtomicBool,
     /// Background pulls started by announcements; joined on shutdown.
     workers: Mutex<Vec<JoinHandle<()>>>,
+}
+
+/// `backups/ledgera-before-sync-<unix s>.json` next to the ledger file.
+fn backup_path(db_path: &str) -> P2pResult<String> {
+    let dir = std::path::Path::new(db_path)
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("backups");
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+    Ok(dir
+        .join(format!("ledgera-before-sync-{}.json", transport::now_s()))
+        .to_string_lossy()
+        .into_owned())
 }
 
 fn now_ms() -> i64 {
@@ -1456,6 +1474,20 @@ impl P2pService {
     /// is how a device reaches a peer that cannot be found by discovery, such
     /// as a virtual machine behind NAT with a forwarded port (`127.0.0.1:53320`).
     pub fn join(&self, address: &str, code: &str) -> P2pResult<JoinResult> {
+        self.join_group(address, code, false)
+    }
+
+    /// Joins the group, replacing this ledger's entries with the group's: a
+    /// JSON backup of them is saved first next to the ledger, in `backups/`
+    /// (its path is in the result). Only after the code was accepted.
+    pub fn join_replacing(&self, address: &str, code: &str) -> P2pResult<JoinResult> {
+        if code.trim().is_empty() {
+            return Err("enter the pairing code to replace this ledger with a group's".to_owned());
+        }
+        self.join_group(address, code, true)
+    }
+
+    fn join_group(&self, address: &str, code: &str, replace: bool) -> P2pResult<JoinResult> {
         if code.trim().is_empty() {
             return self.connect_paired(address);
         }
@@ -1468,7 +1500,8 @@ impl P2pService {
         let local_base = self.shared.base_currency();
         let adopt = match (&local_base, &opening.base_currency) {
             (Some(local), Some(group)) if local != group => {
-                if ledger_has_user_data(&self.shared.db_path)? {
+                // Entries about to be replaced do not hold the currency back.
+                if !replace && ledger_has_user_data(&self.shared.db_path)? {
                     transport::check_base_currency(Some(local), Some(group))?;
                 }
                 Some(group.clone())
@@ -1485,9 +1518,16 @@ impl P2pService {
             // refused by the host for its current one.
             adopt.as_deref().or(local_base.as_deref()),
         )?;
-        *lock(&self.shared.group_key) = Some(answer.group_key.clone());
+        let mut backup = None;
         {
             let _guard = lock(&self.shared.sync_lock);
+            if replace {
+                let path = backup_path(&self.shared.db_path)?;
+                export_full_backup_json(&self.shared.db_path, &path)?;
+                SyncEngine::attach(&self.shared.db_path)?.clear_for_replace()?;
+                backup = Some(path);
+            }
+            *lock(&self.shared.group_key) = Some(answer.group_key.clone());
             if let Some(group_base) = &adopt {
                 // Before join_existing_group, so the system wallet's change
                 // of currency gets the floor stamp and the group's version wins.
@@ -1529,6 +1569,7 @@ impl P2pService {
             peer_device_id: answer.device_id,
             peer_name: answer.name,
             received,
+            backup,
         })
     }
 
@@ -1569,6 +1610,7 @@ impl P2pService {
             peer_device_id: device_id,
             peer_name: peer.name,
             received,
+            backup: None,
         })
     }
 

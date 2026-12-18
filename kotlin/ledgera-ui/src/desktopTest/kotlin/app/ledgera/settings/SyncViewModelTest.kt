@@ -88,6 +88,38 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun joiningWithEntriesAsksToMergeOrReplace() {
+        val engine = FakeSyncEngine(hasEntries = true)
+        val vm = viewModel(engine, InMemorySyncSettingsStore())
+        vm.enable()
+        vm.join("192.168.1.20", "ABCDE12345")
+        assertEquals(null, engine.joinedAddress, "nothing happens before the answer")
+        assertEquals("192.168.1.20:53319" to "ABCDE12345", vm.state.value.pendingJoin)
+        vm.confirmJoin(replace = false)
+        assertNull(vm.state.value.pendingJoin)
+        assertFalse(engine.replaced)
+        assertEquals("Joined the group of Laptop", vm.state.value.notice)
+
+        val replacing = FakeSyncEngine(hasEntries = true)
+        val other = viewModel(replacing, InMemorySyncSettingsStore())
+        other.enable()
+        other.join("192.168.1.20", "ABCDE12345")
+        other.confirmJoin(replace = true)
+        assertTrue(replacing.replaced)
+        assertEquals(
+            "Joined the group of Laptop. Your previous entries were saved to C:/Ledgera/backups/ledgera-before-sync-1.json",
+            other.state.value.notice,
+        )
+        // Connecting to an already paired device by address never asks.
+        val paired = FakeSyncEngine(hasEntries = true)
+        val third = viewModel(paired, InMemorySyncSettingsStore())
+        third.enable()
+        third.join("127.0.0.1:53320", "")
+        assertNull(third.state.value.pendingJoin)
+        assertEquals("127.0.0.1:53320", paired.joinedAddress)
+    }
+
+    @Test
     fun joinWithoutCodeConnectsToAPairedDeviceByAddress() {
         val engine = FakeSyncEngine()
         val vm = viewModel(engine, InMemorySyncSettingsStore())
@@ -301,7 +333,9 @@ class SyncViewModelTest {
 private class FakeSyncEngine(
     private val joinError: Throwable? = null,
     private val results: List<SyncPeerResult> = emptyList(),
+    private val hasEntries: Boolean = false,
 ) : LocalSyncEngine {
+    var replaced = false
     val starts = mutableListOf<SyncStartRequest>()
     var stops = 0
     var running = false
@@ -342,6 +376,11 @@ private class FakeSyncEngine(
         joinedCode = code
         return SyncJoinResult("joined-key", "p1", "Laptop", 0, peerFingerprint = "7F3A-91C2")
     }
+    override suspend fun joinSyncGroupReplacing(address: String, code: String): SyncJoinResult {
+        replaced = true
+        return joinSyncGroup(address, code).copy(backupPath = "C:/Ledgera/backups/ledgera-before-sync-1.json")
+    }
+    override suspend fun ledgerHasEntries(): Boolean = hasEntries
     override suspend fun syncNow(): List<SyncPeerResult> = results
     override suspend fun syncWithPeer(deviceId: String): SyncPeerResult = peerResult!!
     override suspend fun syncConflicts(): List<SyncConflict> = conflicts.toList()

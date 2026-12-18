@@ -258,6 +258,25 @@ fun SyncSection(viewModel: SyncViewModel) {
             }
         }
     }
+    state.pendingJoin?.let {
+        AlertDialog(
+            onDismissRequest = viewModel::cancelJoin,
+            title = { LText("This ledger already has entries") },
+            text = {
+                LText(
+                    "Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { viewModel.confirmJoin(replace = true) }) { LText("Replace with the group's data") }
+                    Button(onClick = { viewModel.confirmJoin(replace = false) }) { LText("Merge") }
+                }
+            },
+            dismissButton = { TextButton(onClick = viewModel::cancelJoin) { LText("Cancel") } },
+        )
+    }
     if (confirmLeave) {
         ConfirmDeleteDialog(
             title = "Leave the sync group?",

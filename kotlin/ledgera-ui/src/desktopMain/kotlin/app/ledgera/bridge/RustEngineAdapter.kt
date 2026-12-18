@@ -15,6 +15,7 @@ import app.ledgera.engine.WalletProfileRequest as NativeWalletProfileRequest
 import app.ledgera.engine.LedgeraEngine
 import app.ledgera.engine.SyncStartRequest as NativeSyncStartRequest
 import app.ledgera.engine.SyncPeerResultDto
+import app.ledgera.engine.SyncJoinResultDto
 import app.ledgera.engine.SyncStatusDto
 import app.ledgera.engine.SyncTableCountDto
 import app.ledgera.engine.DashboardAssetSnapshotUpdate as NativeDashboardAssetSnapshotUpdate
@@ -360,7 +361,13 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
     override suspend fun closeSyncPairing() = withContext(Dispatchers.IO) { engine.syncClosePairing() }
     override suspend fun joinSyncGroup(address: String, code: String): SyncJoinResult = withContext(Dispatchers.IO) {
-        engine.syncJoin(address, code).let { SyncJoinResult(it.groupKey, it.peerDeviceId, it.peerName, it.received, it.peerFingerprint) }
+        engine.syncJoin(address, code).toModel()
+    }
+    override suspend fun joinSyncGroupReplacing(address: String, code: String): SyncJoinResult = withContext(Dispatchers.IO) {
+        engine.syncJoinReplacing(address, code).toModel()
+    }
+    override suspend fun ledgerHasEntries(): Boolean = withContext(Dispatchers.IO) {
+        engine.syncLedgerHasEntries()
     }
     override suspend fun syncNow(): List<SyncPeerResult> = withContext(Dispatchers.IO) {
         engine.syncNow().map { it.toModel() }
@@ -1482,6 +1489,9 @@ private fun SyncPeerResultDto.toModel() = SyncPeerResult(
     sentByTable = sentByTable.toModel(),
     waitsForPeer = waitsForPeer,
 )
+
+private fun SyncJoinResultDto.toModel() =
+    SyncJoinResult(groupKey, peerDeviceId, peerName, received, peerFingerprint, backupPath)
 
 private fun SyncStatusDto.toModel() = SyncStatus(
     running = running,

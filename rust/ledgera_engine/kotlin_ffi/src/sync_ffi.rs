@@ -64,6 +64,8 @@ pub struct SyncJoinResultDto {
     pub received: i64,
     /// Short TLS fingerprint of the peer; must match the one it showed. Empty for an older build.
     pub peer_fingerprint: String,
+    /// Backup of the entries the group's data replaced (`sync_join_replacing`).
+    pub backup_path: Option<String>,
 }
 
 #[derive(uniffi::Record)]
@@ -142,6 +144,17 @@ fn table_counts(counts: p2p::TableCounts) -> Vec<SyncTableCountDto> {
             count: i64::from(count),
         })
         .collect()
+}
+
+fn join_result_dto(result: p2p::JoinResult) -> SyncJoinResultDto {
+    SyncJoinResultDto {
+        group_key: result.group_key,
+        peer_device_id: result.peer_device_id,
+        peer_name: result.peer_name,
+        received: count(result.received),
+        peer_fingerprint: result.peer_fingerprint,
+        backup_path: result.backup,
+    }
 }
 
 fn peer_result_dto(result: p2p::PeerSyncResult) -> SyncPeerResultDto {
@@ -244,14 +257,29 @@ impl LedgeraEngine {
             return Err(sync_error("device address is required".to_owned()));
         }
         p2p::join(address.trim(), &code)
-            .map(|result| SyncJoinResultDto {
-                group_key: result.group_key,
-                peer_device_id: result.peer_device_id,
-                peer_name: result.peer_name,
-                received: count(result.received),
-                peer_fingerprint: result.peer_fingerprint,
-            })
+            .map(join_result_dto)
             .map_err(sync_error)
+    }
+
+    /// Joins the group of the device showing `code`, replacing this ledger's
+    /// entries with the group's; a backup of them is saved first.
+    pub fn sync_join_replacing(
+        &self,
+        address: String,
+        code: String,
+    ) -> Result<SyncJoinResultDto, LedgeraEngineError> {
+        if address.trim().is_empty() {
+            return Err(sync_error("device address is required".to_owned()));
+        }
+        p2p::join_replacing(address.trim(), &code)
+            .map(join_result_dto)
+            .map_err(sync_error)
+    }
+
+    /// Whether this ledger holds entries a person made: joining a group then
+    /// asks whether to merge them with the group's or replace them.
+    pub fn sync_ledger_has_entries(&self) -> Result<bool, LedgeraEngineError> {
+        p2p::ledger_has_entries(&self.db_path).map_err(sync_error)
     }
 
     pub fn sync_now(&self) -> Result<Vec<SyncPeerResultDto>, LedgeraEngineError> {

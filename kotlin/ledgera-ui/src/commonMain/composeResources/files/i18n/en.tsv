@@ -812,3 +812,8 @@ Synced {minutes} min ago	Synced {minutes} min ago
 Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.
 Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Not applied yet: {pending}. They wait for related entries and apply after the next exchange.
 Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.	Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.
+This ledger already has entries	This ledger already has entries
+Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.	Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.
+Replace with the group's data	Replace with the group's data
+Merge	Merge
+Joined the group of {name}. Your previous entries were saved to {path}	Joined the group of {name}. Your previous entries were saved to {path}

@@ -1258,3 +1258,60 @@ fn sync_errors_have_stable_codes() {
         assert_eq!(error_code(message), code, "{message}");
     }
 }
+
+/// Joining with entries of its own, the user may replace them with the
+/// group's data: they are saved to a backup first, removed without sending
+/// deletions anywhere, and the group's entries arrive. Even a ledger in
+/// another base currency can join this way.
+#[test]
+fn a_ledger_with_entries_can_be_replaced_by_the_groups() {
+    let (path_a, path_b) = (ledger("replace-a"), ledger("replace-b"));
+    add_record(&path_a, "Groceries");
+    ledgera_engine_storage::set_base_currency(&path_b, "USD").unwrap();
+    create_standalone_record(
+        &path_b,
+        &StandaloneRecordCreatePayload {
+            record_type: "expense".to_owned(),
+            date: "2026-12-01".to_owned(),
+            wallet_id: 1,
+            amount_original: "5".to_owned(),
+            currency: "USD".to_owned(),
+            rate_at_operation: "1".to_owned(),
+            amount_base: "5".to_owned(),
+            category: "Coffee".to_owned(),
+            note: String::new(),
+            tags: Vec::new(),
+        },
+    )
+    .unwrap();
+    assert!(ledgera_engine_sync::p2p::ledger_has_entries(&path_b).unwrap());
+    let a = service(&path_a, "A");
+    let b = service(&path_b, "B");
+    let pairing = a.open_pairing().unwrap();
+    let joined = b.join_replacing(&address(&a), &pairing.code).unwrap();
+
+    assert_eq!(categories(&path_b), vec!["Groceries"]);
+    assert_eq!(base_currency(&path_b), "KZT");
+    let backup = joined.backup.expect("a backup before replacing");
+    let saved = std::fs::read_to_string(&backup).unwrap();
+    assert!(
+        saved.contains("Coffee"),
+        "the backup holds the replaced entries"
+    );
+    // Nothing of the replaced ledger reaches the group, as entry or deletion.
+    b.sync_all().unwrap();
+    assert_eq!(categories(&path_a), vec!["Groceries"]);
+    assert!(b.status().paired);
+}
+
+#[test]
+fn a_wrong_code_replaces_nothing() {
+    let (path_a, path_b) = (ledger("replace-wrong-a"), ledger("replace-wrong-b"));
+    add_record(&path_a, "Groceries");
+    add_record(&path_b, "Coffee");
+    let a = service(&path_a, "A");
+    let b = service(&path_b, "B");
+    a.open_pairing().unwrap();
+    assert!(b.join_replacing(&address(&a), "AAAAAAAAAA").is_err());
+    assert_eq!(categories(&path_b), vec!["Coffee"]);
+}
