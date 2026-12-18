@@ -167,6 +167,7 @@ Current capital based on wallets and tracked assets	Current capital based on wal
 Current mandatory templates will be replaced. Generated operation rows are kept.	Current mandatory templates will be replaced. Generated operation rows are kept.
 Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.
 Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.
+This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.	This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.
 Cycle interface language	Cycle interface language
 Cycle theme mode	Cycle theme mode
 daily	daily

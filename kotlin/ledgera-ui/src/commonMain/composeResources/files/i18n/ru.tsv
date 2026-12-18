@@ -167,6 +167,7 @@ Current capital based on wallets and tracked assets	Текущий капита�
 Current mandatory templates will be replaced. Generated operation rows are kept.	Текущие обязательные шаблоны будут заменены. Созданные строки операций сохранятся.
 Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Текущие отдельные операции и переводы будут заменены. Проверенные строки, связанные с долгами, заменят исходные операции; неподдерживаемые связи сохранятся.
 Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Текущие кошельки, операции, долги, обязательные шаблоны, теги, бюджеты и распределение будут заменены.
+This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.	Этот учёт синхронизируется с другими устройствами: их данные тоже будут заменены, а записи, добавленные там после этого бэкапа, удалятся.
 Cycle interface language	Переключить язык интерфейса
 Cycle theme mode	Переключить тему
 daily	Ежедневно

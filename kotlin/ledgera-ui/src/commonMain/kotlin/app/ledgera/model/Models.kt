@@ -430,6 +430,8 @@ data class FullBackupResult(
     val goalRows: Long = 0,
     val currencyRateRows: Long = 0,
     val checksum: String,
+    /** Paired sync devices of this ledger (preview only): restoring replaces their data too. */
+    val syncedDevices: Long = 0,
 )
 
 data class DistributionSubitem(

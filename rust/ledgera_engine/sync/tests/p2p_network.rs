@@ -1028,3 +1028,17 @@ fn paired_ledgers_stop_exchanging_when_a_base_currency_changes() {
             .all(|category| category != "Lunch")
     );
 }
+
+#[test]
+fn a_restore_preview_can_tell_the_ledger_syncs() {
+    use ledgera_engine_storage::sync_metadata::paired_device_count;
+    let (path_a, path_b) = (ledger("restore-a"), ledger("restore-b"));
+    assert_eq!(paired_device_count(&path_a).unwrap(), 0);
+    let a = service(&path_a, "A");
+    let b = service(&path_b, "B");
+    assert_eq!(paired_device_count(&path_a).unwrap(), 0);
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    assert_eq!(paired_device_count(&path_a).unwrap(), 1);
+    assert_eq!(paired_device_count(&path_b).unwrap(), 1);
+}
