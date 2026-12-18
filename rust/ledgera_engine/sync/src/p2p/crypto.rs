@@ -196,6 +196,21 @@ impl GroupKeys {
             signature.as_bytes(),
         )
     }
+
+    /// Signature of a discovery announcement (its canonical text). Without it
+    /// anyone on the network could claim a paired device's id and send this
+    /// device's exchanges to a wrong address.
+    pub fn sign_announcement(&self, text: &str) -> String {
+        let message = format!("ANNOUNCE\n{text}");
+        b64e(&hmac(&self.auth, message.as_bytes()))
+    }
+
+    pub fn verify_announcement(&self, text: &str, signature: &str) -> bool {
+        constant_time_eq(
+            self.sign_announcement(text).as_bytes(),
+            signature.as_bytes(),
+        )
+    }
 }
 
 fn aad(entity: &str, hlc: &str, deleted: bool) -> Vec<u8> {

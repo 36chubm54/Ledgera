@@ -37,6 +37,14 @@ pub struct Announcement {
     /// an announcement only when this grew; 0 means a build that does not send it.
     #[serde(default)]
     pub head: i64,
+    /// When the announcement was made (Unix ms); signed, so a captured
+    /// announcement cannot be replayed later.
+    #[serde(default)]
+    pub ts: i64,
+    /// HMAC of [`Announcement::signed_text`] with the group's auth key; empty
+    /// while the device is not paired (and from builds before signing).
+    #[serde(default)]
+    pub sig: String,
 }
 
 impl Announcement {
@@ -51,7 +59,24 @@ impl Announcement {
             pairing,
             reply: false,
             head: 0,
+            ts: 0,
+            sig: String::new(),
         }
+    }
+
+    /// The fields the group signature covers: everything but `reply` and `sig`.
+    pub fn signed_text(&self) -> String {
+        format!(
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+            self.v,
+            self.device_id,
+            self.name,
+            self.port,
+            self.group,
+            self.pairing,
+            self.head,
+            self.ts
+        )
     }
 
     pub fn with_head(mut self, head: i64) -> Self {

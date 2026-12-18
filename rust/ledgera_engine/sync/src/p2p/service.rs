@@ -314,6 +314,10 @@ struct Shared {
     pairing: Mutex<Option<PairingWindow>>,
     nonces: Mutex<HashMap<String, i64>>,
     nearby: Mutex<HashMap<String, Seen>>,
+    /// The newest signed announcement time accepted from each device (replay guard).
+    announce_ts: Mutex<HashMap<String, i64>>,
+    /// Incoming connections being served now (see [`MAX_CONNECTIONS`]).
+    connections: AtomicUsize,
     last_pull: Mutex<HashMap<String, Instant>>,
     /// Peers that connected to this device, and what they carried.
     inbound: Mutex<HashMap<String, InboundSession>>,
@@ -339,6 +343,14 @@ struct Shared {
     workers: Mutex<Vec<JoinHandle<()>>>,
 }
 
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -353,10 +365,8 @@ impl Shared {
     }
 
     fn announcement(&self) -> Announcement {
-        let group = self
-            .keys()
-            .map(|keys| keys.group_hint())
-            .unwrap_or_default();
+        let keys = self.keys();
+        let group = keys.as_ref().map(GroupKeys::group_hint).unwrap_or_default();
         let pairing = lock(&self.pairing)
             .as_ref()
             .is_some_and(PairingWindow::is_open);
@@ -365,14 +375,51 @@ impl Shared {
         let head = SyncEngine::attach(&self.db_path)
             .and_then(|engine| engine.last_lseq())
             .unwrap_or(0);
-        Announcement::new(
+        let mut announcement = Announcement::new(
             &self.device_id,
             &self.name,
             self.port.load(Ordering::SeqCst),
             &group,
             pairing,
         )
-        .with_head(head)
+        .with_head(head);
+        announcement.ts = now_ms();
+        if let Some(keys) = keys {
+            announcement.sig = keys.sign_announcement(&announcement.signed_text());
+        }
+        announcement
+    }
+
+    /// Whether an announcement may speak for its device. One that claims this
+    /// group or a paired device must carry a fresh group signature, newer than
+    /// the last one accepted from that device; others (unpaired devices
+    /// offering pairing, other people's devices) carry nothing to check.
+    fn trust_announcement(&self, announcement: &Announcement, keys: Option<&GroupKeys>) -> bool {
+        let claims_group = keys.is_some_and(|keys| {
+            !announcement.group.is_empty() && keys.group_hint() == announcement.group
+        });
+        let paired = lock(&self.pins).contains_key(&announcement.device_id);
+        if !claims_group && !paired {
+            return true;
+        }
+        let Some(keys) = keys else {
+            return false;
+        };
+        if announcement.sig.is_empty()
+            || (now_ms() - announcement.ts).abs() > MAX_CLOCK_SKEW_S * 1000
+            || !keys.verify_announcement(&announcement.signed_text(), &announcement.sig)
+        {
+            return false;
+        }
+        let mut accepted = lock(&self.announce_ts);
+        if accepted
+            .get(&announcement.device_id)
+            .is_some_and(|last| announcement.ts <= *last)
+        {
+            return false;
+        }
+        accepted.insert(announcement.device_id.clone(), announcement.ts);
+        true
     }
 
     /// This ledger's base currency, read fresh (a restored backup may change it).
@@ -759,8 +806,12 @@ impl Shared {
     }
 
     fn on_announcement(self: &Arc<Self>, announcement: Announcement, ip: String) {
+        let keys = self.keys();
+        if !self.trust_announcement(&announcement, keys.as_ref()) {
+            return;
+        }
         let address = format!("{ip}:{}", announcement.port);
-        let same_group = self.keys().is_some_and(|keys| {
+        let same_group = keys.is_some_and(|keys| {
             !announcement.group.is_empty() && keys.group_hint() == announcement.group
         });
         let device_id = announcement.device_id.clone();
@@ -1165,6 +1216,8 @@ impl P2pService {
             pairing: Mutex::new(None),
             nonces: Mutex::new(HashMap::new()),
             nearby: Mutex::new(HashMap::new()),
+            announce_ts: Mutex::new(HashMap::new()),
+            connections: AtomicUsize::new(0),
             last_pull: Mutex::new(HashMap::new()),
             inbound: Mutex::new(HashMap::new()),
             outbound: Mutex::new(HashMap::new()),
@@ -1312,6 +1365,19 @@ impl P2pService {
     /// This device's announcement as it would go out now.
     pub fn announcement(&self) -> Announcement {
         self.shared.announcement()
+    }
+
+    /// Signs an edited announcement with this device's group key, stamped
+    /// later than the one it was made from (tests of announcement handling).
+    #[doc(hidden)]
+    pub fn sign(&self, mut announcement: Announcement) -> Announcement {
+        announcement.ts = now_ms().max(announcement.ts + 1);
+        announcement.sig = self
+            .shared
+            .keys()
+            .map(|keys| keys.sign_announcement(&announcement.signed_text()))
+            .unwrap_or_default();
+        announcement
     }
 
     /// On the device that already syncs: start accepting one new device.
@@ -1626,14 +1692,38 @@ impl Drop for P2pService {
     }
 }
 
+/// Incoming connections served at once. A device talks to a handful of
+/// peers; past this a flood of connections is dropped instead of starting a
+/// thread for each.
+const MAX_CONNECTIONS: usize = 32;
+
+/// Counts a served connection until it ends.
+struct ConnectionSlot(Arc<Shared>);
+
+impl Drop for ConnectionSlot {
+    fn drop(&mut self) {
+        self.0.connections.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn serve(listener: TcpListener, shared: Arc<Shared>) {
     while !shared.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, peer)) => {
-                let shared = Arc::clone(&shared);
-                let _ = thread::Builder::new()
+                if shared.connections.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                    shared.connections.fetch_sub(1, Ordering::SeqCst);
+                    drop(stream);
+                    continue;
+                }
+                let slot = ConnectionSlot(Arc::clone(&shared));
+                let spawned = thread::Builder::new()
                     .name("ledgera-sync-conn".into())
-                    .spawn(move || handle_connection(stream, &peer.ip().to_string(), &shared));
+                    .spawn(move || {
+                        let slot = slot;
+                        handle_connection(stream, &peer.ip().to_string(), &slot.0);
+                    });
+                // A thread that failed to start dropped its slot with the closure.
+                let _ = spawned;
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(50));

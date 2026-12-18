@@ -815,7 +815,7 @@ fn announcement_without_news_starts_no_exchange() {
         b.status().last_sync_s > 0 && !b.status().syncing
     });
     std::thread::sleep(Duration::from_millis(5_300));
-    b.hear(heard.clone(), "127.0.0.1");
+    b.hear(a.sign(heard.clone()), "127.0.0.1");
     assert_eq!(b.background_exchanges(), first, "same head: no exchange");
 
     add_record(&path_a, "Taxi");
@@ -831,6 +831,48 @@ fn announcement_without_news_starts_no_exchange() {
     wait_for("Taxi on B", || {
         categories(&path_b).contains(&"Taxi".to_owned())
     });
+}
+
+/// Anyone on the network can send an announcement. One that speaks for a
+/// paired device must carry the group's signature and be newer than the last
+/// one heard; otherwise it neither moves the device's address nor starts an
+/// exchange (which would fail and make the real device wait out a backoff).
+#[test]
+fn forged_or_replayed_announcements_are_ignored() {
+    let (path_a, path_b) = (ledger("sig-a"), ledger("sig-b"));
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    let address_of_a = |b: &P2pService| {
+        b.nearby()
+            .into_iter()
+            .find(|device| device.device_id == a.device_id())
+            .map(|device| device.address)
+    };
+
+    let mut unsigned = a.announcement();
+    unsigned.sig.clear();
+    b.hear(unsigned, "10.9.9.9");
+    let mut tampered = a.announcement();
+    tampered.port = 1;
+    b.hear(tampered, "10.9.9.9");
+    // Signed, but stamped an hour ahead: outside the allowed clock skew.
+    let mut ahead = a.announcement();
+    ahead.ts += 3_600_000;
+    b.hear(a.sign(ahead), "10.9.9.9");
+    assert_eq!(address_of_a(&b), None);
+    assert_eq!(b.background_exchanges(), 0);
+
+    let genuine = a.announcement();
+    b.hear(genuine.clone(), "127.0.0.1");
+    assert_eq!(b.background_exchanges(), 1);
+    let expected = Some(format!("127.0.0.1:{}", genuine.port));
+    assert_eq!(address_of_a(&b), expected);
+    // The same announcement sent again from elsewhere.
+    b.hear(genuine, "10.9.9.9");
+    assert_eq!(address_of_a(&b), expected);
+    assert_eq!(b.background_exchanges(), 1);
 }
 
 #[test]
@@ -852,7 +894,7 @@ fn automatic_sync_can_be_turned_off() {
     let mut heard = a.announcement();
     heard.head += 100;
     let before = b.background_exchanges();
-    b.hear(heard, "127.0.0.1");
+    b.hear(a.sign(heard), "127.0.0.1");
     assert_eq!(b.background_exchanges(), before);
 
     b.set_auto_sync(true);
@@ -884,19 +926,20 @@ fn unreachable_peer_backs_off() {
             std::thread::sleep(Duration::from_millis(50));
         }
     };
-    b.hear(ghost.clone(), "127.0.0.1");
+    b.hear(a.sign(ghost.clone()), "127.0.0.1");
     assert_eq!(b.background_exchanges(), 1);
     failures(1);
     // After the 5 s backoff (and the 5 s throttle), one retry.
     std::thread::sleep(Duration::from_millis(5_500));
     ghost.head += 1;
+    ghost = a.sign(ghost);
     b.hear(ghost.clone(), "127.0.0.1");
     assert_eq!(b.background_exchanges(), 2);
     failures(2);
     // Second failure: 30 s backoff, so news 5.5 s later waits.
     std::thread::sleep(Duration::from_millis(5_500));
     ghost.head += 1;
-    b.hear(ghost, "127.0.0.1");
+    b.hear(a.sign(ghost), "127.0.0.1");
     assert_eq!(b.background_exchanges(), 2);
 }
 
@@ -1041,4 +1084,42 @@ fn a_restore_preview_can_tell_the_ledger_syncs() {
     b.join(&address(&a), &pairing.code).unwrap();
     assert_eq!(paired_device_count(&path_a).unwrap(), 1);
     assert_eq!(paired_device_count(&path_b).unwrap(), 1);
+}
+
+/// A flood of idle connections is cut off past a fixed number instead of
+/// holding a thread each; once they close the device answers again.
+#[test]
+fn idle_connections_past_the_limit_are_dropped() {
+    use std::io::Read;
+    let a = service(&ledger("flood-a"), "Laptop");
+    let target = address(&a);
+    let held: Vec<_> = (0..32)
+        .map(|_| std::net::TcpStream::connect(&target).unwrap())
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let mut extra = std::net::TcpStream::connect(&target).unwrap();
+    extra
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut buffer = [0_u8; 1];
+    assert!(
+        match extra.read(&mut buffer) {
+            Ok(read) => read == 0,
+            Err(error) => !matches!(
+                error.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ),
+        },
+        "the connection past the limit is closed"
+    );
+    drop(held);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let info = http::send(&target, "GET", "/v1/info", &[], b"", Duration::from_secs(2));
+        if info.is_ok_and(|response| response.status == 200) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the device never answered again");
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
