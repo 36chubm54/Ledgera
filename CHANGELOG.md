@@ -78,6 +78,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Tag chips on the Kotlin Desktop Operations and Reports tabs now pick black or white text by the tag's own color (whichever contrasts more, at least WCAG AA on every palette color) instead of the theme's on-primary color, which made the text nearly invisible on dark themes and on light tag colors.
 - Two devices that started a sync exchange with each other at the same time (an edit on both, an announcement and its reply) no longer stall for 15 s and fail with "No secure connection": the sync lock now covers only work on the ledger, not requests to the peer, and one exchange runs per peer at a time.
 - Devices with different base currencies no longer mix amounts. Pairing checks the group's base currency before the code is tried: an empty ledger takes the group's, a ledger with entries in another currency is refused with "Devices use different base currencies". Exchanged pages carry the base currency too, so ledgers that diverge later stop syncing instead of applying each other's amounts.
 - Restoring a full backup on a synced ledger now warns that the data on the paired devices is replaced too, including entries made there after the backup.

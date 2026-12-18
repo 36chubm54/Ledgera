@@ -86,6 +86,7 @@ import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.TagAutocompleteField
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.WalletSparkline
+import app.ledgera.ui.tagContentColorFor
 import app.ledgera.ui.toComposeTagColor
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
@@ -1542,19 +1543,18 @@ private fun OperationRow(
                         modifier = Modifier.padding(top = LedgeraSpacing.xxs),
                     ) {
                         item.tags.forEach { tag ->
+                            val chipColor = item.tagColors[tag.lowercase()]
+                                ?.toComposeTagColor()
+                                ?: MaterialTheme.colorScheme.outline
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(percent = 50))
-                                    .background(
-                                        item.tagColors[tag.lowercase()]
-                                            ?.toComposeTagColor()
-                                            ?: MaterialTheme.colorScheme.outline,
-                                    )
+                                    .background(chipColor)
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                             ) {
                                 Text(
                                     "#$tag",
-                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    color = tagContentColorFor(chipColor),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }
