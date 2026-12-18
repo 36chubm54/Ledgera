@@ -1238,6 +1238,14 @@ impl P2pService {
         self.shared.exchanges.load(Ordering::SeqCst)
     }
 
+    /// Failed automatic attempts in a row with a peer (tests).
+    #[doc(hidden)]
+    pub fn failed_attempts(&self, device_id: &str) -> usize {
+        lock(&self.shared.backoff)
+            .get(device_id)
+            .map_or(0, |(count, _)| *count)
+    }
+
     /// This device's announcement as it would go out now.
     pub fn announcement(&self) -> Announcement {
         self.shared.announcement()

@@ -8,7 +8,7 @@ use ledgera_engine_sync::p2p::discovery::Announcement;
 use ledgera_engine_sync::p2p::http;
 use ledgera_engine_sync::p2p::{P2pConfig, P2pService};
 use rusqlite::Connection;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn ledger(name: &str) -> String {
     let dir = std::env::temp_dir().join(format!(
@@ -874,13 +874,24 @@ fn unreachable_peer_backs_off() {
     ghost.device_id = "ghost-device".to_owned();
     ghost.port = port;
 
+    // A refused connection fails at once on Linux but takes seconds on
+    // Windows: the pause counts from the failure, so wait for it.
+    let failures = |count: usize| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while b.failed_attempts("ghost-device") < count {
+            assert!(Instant::now() < deadline, "attempt {count} never failed");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
     b.hear(ghost.clone(), "127.0.0.1");
     assert_eq!(b.background_exchanges(), 1);
-    // Fails at once; after the 5 s throttle and the 5 s backoff, one retry.
+    failures(1);
+    // After the 5 s backoff (and the 5 s throttle), one retry.
     std::thread::sleep(Duration::from_millis(5_500));
     ghost.head += 1;
     b.hear(ghost.clone(), "127.0.0.1");
     assert_eq!(b.background_exchanges(), 2);
+    failures(2);
     // Second failure: 30 s backoff, so news 5.5 s later waits.
     std::thread::sleep(Duration::from_millis(5_500));
     ghost.head += 1;
