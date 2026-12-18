@@ -109,6 +109,17 @@ class OperationsViewModel(
     }
 
     /**
+     * Reload after another device's changes arrived: open dialogs, drafts and the message
+     * on screen stay as they are.
+     */
+    fun reloadAfterSync() {
+        val current = mutableState.value
+        // A filter still being typed reloads once it is complete, not now with an error.
+        if (validateFilter(current.filter) != null) return
+        refresh(filter = current.filter, notice = current.notice, keepError = current.error)
+    }
+
+    /**
      * Filter edits arrive on every keystroke. A half-typed date is kept without an error
      * toast (the date field shows its own hint) and does not reload; a complete filter
      * reloads and supersedes any load still running for an older filter.
@@ -121,7 +132,11 @@ class OperationsViewModel(
         refresh(filter = filter, notice = null)
     }
 
-    private fun refresh(filter: OperationFilter = mutableState.value.filter, notice: String?) {
+    private fun refresh(
+        filter: OperationFilter = mutableState.value.filter,
+        notice: String?,
+        keepError: String? = null,
+    ) {
         val filterError = validateFilter(filter)
         if (filterError != null) {
             mutableState.value = mutableState.value.copy(
@@ -133,7 +148,7 @@ class OperationsViewModel(
             return
         }
         val engineFilter = filter.normalizedForStorage()
-        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice, filter = filter)
+        mutableState.value = mutableState.value.copy(loading = true, error = keepError, notice = notice, filter = filter)
         refreshLoads.launch(
             onFailure = { error ->
                 mutableState.value = mutableState.value.copy(
@@ -199,7 +214,7 @@ class OperationsViewModel(
                 editDraft = currentState.editDraft?.takeIf { draft ->
                     draft.id != null && records.any { it.id == draft.id }
                 },
-                error = null,
+                error = keepError,
                 notice = notice,
             )
         }

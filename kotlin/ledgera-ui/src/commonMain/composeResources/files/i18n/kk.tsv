@@ -802,3 +802,8 @@ Choose the base currency of this ledger. All totals are kept in it, and it canno
 Initial setup saved	Бастапқы баптау сақталды
 Initial setup can only run before user data exists	Бастапқы баптауды деректер пайда болғанға дейін ғана орындауға болады
 Initial setup is unavailable	Бастапқы баптау қолжетімсіз
+Sync automatically	Автоматты синхрондау
+Syncing…	Синхрондау…
+Not synced yet	Әлі синхрондалмаған
+Synced just now	Жаңа ғана синхрондалды
+Synced {minutes} min ago	{minutes} мин бұрын синхрондалды

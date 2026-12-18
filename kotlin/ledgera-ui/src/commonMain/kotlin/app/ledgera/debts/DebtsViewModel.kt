@@ -61,8 +61,17 @@ class DebtsViewModel(
         refresh(notice = null)
     }
 
-    private fun refresh(notice: String?) {
-        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice)
+    /**
+     * Reload after another device's changes arrived: open dialogs, drafts and the message
+     * on screen stay as they are.
+     */
+    fun reloadAfterSync() {
+        val current = mutableState.value
+        refresh(notice = current.notice, keepError = current.error)
+    }
+
+    private fun refresh(notice: String?, keepError: String? = null) {
+        mutableState.value = mutableState.value.copy(loading = true, error = keepError, notice = notice)
         listLoads.launch(onFailure = ::showLoadError) { isCurrent ->
             val baseCurrency = engine.baseCurrency()
             val wallets = engine.listWallets()
@@ -92,7 +101,7 @@ class DebtsViewModel(
                 deletePayment = current.deletePayment?.takeIf { payment ->
                     selectedHistory.any { it.id == payment.id }
                 },
-                error = null,
+                error = keepError,
                 notice = notice,
             )
         }

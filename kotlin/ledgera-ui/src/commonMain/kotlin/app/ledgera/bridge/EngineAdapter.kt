@@ -348,6 +348,7 @@ interface DistributionEngine {
 interface LocalSyncEngine {
     suspend fun startSync(request: SyncStartRequest): SyncStatus = error("Sync is unavailable")
     suspend fun stopSync() = Unit
+    suspend fun setAutoSync(enabled: Boolean) = Unit
     suspend fun syncStatus(): SyncStatus? = null
     suspend fun openSyncPairing(): SyncPairing = error("Sync is unavailable")
     suspend fun closeSyncPairing() = Unit

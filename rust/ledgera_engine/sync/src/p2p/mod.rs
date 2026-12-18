@@ -95,6 +95,13 @@ pub fn join(address: &str, code: &str) -> P2pResult<JoinResult> {
     with_service(|service| service.join(address, code))
 }
 
+pub fn set_auto_sync(enabled: bool) -> P2pResult<()> {
+    with_service(|service| {
+        service.set_auto_sync(enabled);
+        Ok(())
+    })
+}
+
 pub fn sync_all() -> P2pResult<Vec<PeerSyncResult>> {
     with_service(P2pService::sync_all)
 }

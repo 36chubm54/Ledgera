@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Write;
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU16, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -54,6 +54,16 @@ const INBOUND_SESSION: Duration = Duration::from_secs(20);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 pub const AUTO_EXCHANGE_INTERVAL_MS: u64 = 30_000;
 pub const PUSH_DELAY_MS: u64 = 2_000;
+/// A peer not heard for this long counts as back when it announces again:
+/// exchange with it at once, whatever its journal head says.
+const PEER_RETURN_SILENCE: Duration = Duration::from_secs(90);
+/// Pauses after failed background exchanges with one peer, in order.
+const BACKOFF_STEPS: [Duration; 4] = [
+    Duration::from_secs(5),
+    Duration::from_secs(30),
+    Duration::from_secs(120),
+    Duration::from_secs(300),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct P2pConfig {
@@ -74,6 +84,9 @@ pub struct P2pConfig {
     /// Local edits go to the peers this long after the last one; 0 = only
     /// with the next exchange.
     pub push_delay_ms: u64,
+    /// Exchange on its own (announcements, local edits, periodic visits,
+    /// notifies). Off: only "Sync now" here, and peers pushing, move changes.
+    pub auto_sync: bool,
 }
 
 impl P2pConfig {
@@ -88,6 +101,7 @@ impl P2pConfig {
             fast_pairing_kdf: false,
             auto_exchange_interval_ms: AUTO_EXCHANGE_INTERVAL_MS,
             push_delay_ms: PUSH_DELAY_MS,
+            auto_sync: true,
         }
     }
 }
@@ -108,6 +122,11 @@ pub struct P2pStatus {
     pub changes_received: u64,
     /// SHA-256 of this device's TLS certificate (lower-case hex).
     pub cert_fingerprint: String,
+    pub auto_sync: bool,
+    /// An exchange with a peer is running right now.
+    pub syncing: bool,
+    /// Unix time (s) of the last exchange that succeeded; 0 = none yet.
+    pub last_sync_s: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,6 +281,23 @@ struct Seen {
     at: Instant,
 }
 
+/// Why a background exchange starts; decides throttling and backoff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    /// A multicast announcement with news: at most once per 5 s per peer,
+    /// and not during the peer's backoff. Carries the announced journal
+    /// head, remembered once the exchange has caught up with it.
+    Announcement(i64),
+    /// The peer is heard again after a silence: clears its backoff.
+    PeerReturned(i64),
+    /// The peer asked us to pull: it is reachable, so no throttle or backoff.
+    Notify,
+    /// This device has new local edits: no throttle, respects backoff.
+    LocalChange,
+    /// The periodic visit of a peer announcements do not bring.
+    Visit,
+}
+
 struct Shared {
     db_path: String,
     device_id: String,
@@ -283,6 +319,16 @@ struct Shared {
     outbound: Mutex<HashMap<String, (Instant, bool)>>,
     last_error: Mutex<Option<String>>,
     changes_received: AtomicU64,
+    auto: AtomicBool,
+    /// The last journal head of each peer that an exchange has caught up with.
+    seen_heads: Mutex<HashMap<String, i64>>,
+    /// Failed background exchanges per peer: count and when to try again.
+    backoff: Mutex<HashMap<String, (usize, Instant)>>,
+    /// Exchanges running now.
+    active: AtomicUsize,
+    last_sync_s: AtomicI64,
+    /// Background exchanges started (for tests).
+    exchanges: AtomicU64,
     sync_lock: Mutex<()>,
     stop: AtomicBool,
     /// Background pulls started by announcements; joined on shutdown.
@@ -310,6 +356,11 @@ impl Shared {
         let pairing = lock(&self.pairing)
             .as_ref()
             .is_some_and(PairingWindow::is_open);
+        // Head of the journal: peers exchange on an announcement only when
+        // it grew. Local edits not yet in the journal go with the push timer.
+        let head = SyncEngine::attach(&self.db_path)
+            .and_then(|engine| engine.last_lseq())
+            .unwrap_or(0);
         Announcement::new(
             &self.device_id,
             &self.name,
@@ -317,6 +368,7 @@ impl Shared {
             &group,
             pairing,
         )
+        .with_head(head)
     }
 
     fn remember_nonce(&self, nonce: &str) -> bool {
@@ -445,15 +497,18 @@ impl Shared {
                     .unwrap_or(DEFAULT_PORT);
                 // A signed notify means the peer has new changes: never drop it,
                 // or an edit made within the throttle window would wait for
-                // the next announcement.
-                self.background_pull(
-                    peer,
-                    format!("{peer_ip}:{port}"),
-                    None,
-                    true,
-                    Exchange::Pull,
-                    false,
-                );
+                // the next announcement. With automatic sync off the user
+                // pulls with "Sync now".
+                if self.auto.load(Ordering::SeqCst) {
+                    self.background_pull(
+                        peer,
+                        format!("{peer_ip}:{port}"),
+                        None,
+                        Trigger::Notify,
+                        Exchange::Pull,
+                        false,
+                    );
+                }
                 (200, json!({"ok": true}))
             }
             ("GET", "/v1/push") => {
@@ -673,7 +728,8 @@ impl Shared {
         });
         let device_id = announcement.device_id.clone();
         let name = announcement.name.clone();
-        lock(&self.nearby).insert(
+        let head = announcement.head;
+        let previous = lock(&self.nearby).insert(
             device_id.clone(),
             Seen {
                 announcement,
@@ -681,20 +737,35 @@ impl Shared {
                 at: Instant::now(),
             },
         );
-        if same_group {
-            self.background_pull(
-                device_id,
-                address,
-                Some(name),
-                false,
-                Exchange::Background,
-                false,
-            );
+        if !same_group || !self.auto.load(Ordering::SeqCst) {
+            return;
         }
+        let returned = previous.is_none_or(|seen| seen.at.elapsed() >= PEER_RETURN_SILENCE);
+        // A build without `head` sends 0: exchange on every announcement, as before.
+        let news = head == 0
+            || lock(&self.seen_heads)
+                .get(&device_id)
+                .is_none_or(|seen| head > *seen);
+        let trigger = if returned {
+            Trigger::PeerReturned(head)
+        } else if news {
+            Trigger::Announcement(head)
+        } else {
+            return;
+        };
+        self.background_pull(
+            device_id,
+            address,
+            Some(name),
+            trigger,
+            Exchange::Background,
+            false,
+        );
     }
 
-    /// Exchanges with a peer on a worker thread. Multicast announcements are
-    /// throttled per peer; `force` (a signed notify) skips the throttle.
+    /// Exchanges with a peer on a worker thread. Announcements and visits are
+    /// throttled per peer, and a peer whose last exchanges failed waits out
+    /// its backoff (see [`Trigger`]).
     /// `probe` (a remembered address nobody announced): connect briefly first
     /// and stay quiet when it does not answer, since it may be away or reach
     /// this device only from its side.
@@ -703,13 +774,31 @@ impl Shared {
         device_id: String,
         address: String,
         name: Option<String>,
-        force: bool,
+        trigger: Trigger,
         exchange: Exchange,
         probe: bool,
     ) {
+        let head = match trigger {
+            Trigger::Announcement(head) | Trigger::PeerReturned(head) => Some(head),
+            _ => None,
+        };
+        match trigger {
+            Trigger::PeerReturned(_) => {
+                lock(&self.backoff).remove(&device_id);
+            }
+            Trigger::Announcement(_) | Trigger::LocalChange | Trigger::Visit => {
+                let waiting = lock(&self.backoff)
+                    .get(&device_id)
+                    .is_some_and(|(_, until)| Instant::now() < *until);
+                if waiting {
+                    return;
+                }
+            }
+            Trigger::Notify => {}
+        }
         {
             let mut last = lock(&self.last_pull);
-            if !force
+            if matches!(trigger, Trigger::Announcement(_) | Trigger::Visit)
                 && last
                     .get(&device_id)
                     .is_some_and(|at| at.elapsed() < BACKGROUND_PULL_INTERVAL)
@@ -721,16 +810,29 @@ impl Shared {
         if self.stopping() {
             return;
         }
+        self.exchanges.fetch_add(1, Ordering::SeqCst);
         let shared = Arc::clone(self);
         let spawned = thread::Builder::new()
             .name("ledgera-sync-pull".into())
             .spawn(move || {
                 if probe && !answers(&address) {
                     shared.note_outbound(&device_id, false);
+                    shared.back_off(&device_id);
                     return;
                 }
                 let result = shared.sync_with(&device_id, &address, name.as_deref(), exchange);
-                if !shared.stopping() && !(probe && result.is_err()) {
+                if shared.stopping() {
+                    return;
+                }
+                if result.is_ok() {
+                    lock(&shared.backoff).remove(&device_id);
+                    if let Some(head) = head {
+                        lock(&shared.seen_heads).insert(device_id.clone(), head);
+                    }
+                } else {
+                    shared.back_off(&device_id);
+                }
+                if !(probe && result.is_err()) {
                     shared.set_error(result.err());
                 }
             });
@@ -739,6 +841,14 @@ impl Shared {
             workers.retain(|worker| !worker.is_finished());
             workers.push(handle);
         }
+    }
+
+    /// One more failed background exchange: wait the next step before trying again.
+    fn back_off(&self, device_id: &str) {
+        let mut backoff = lock(&self.backoff);
+        let failures = backoff.get(device_id).map_or(0, |(count, _)| *count);
+        let pause = BACKOFF_STEPS[failures.min(BACKOFF_STEPS.len() - 1)];
+        backoff.insert(device_id.to_owned(), (failures + 1, Instant::now() + pause));
     }
 
     fn note_outbound(&self, device_id: &str, ok: bool) {
@@ -766,7 +876,7 @@ impl Shared {
                     peer.device_id,
                     address.clone(),
                     None,
-                    true,
+                    Trigger::LocalChange,
                     Exchange::Background,
                     false,
                 ),
@@ -775,7 +885,11 @@ impl Shared {
                     peer.device_id,
                     peer.address,
                     None,
-                    all,
+                    if all {
+                        Trigger::LocalChange
+                    } else {
+                        Trigger::Visit
+                    },
                     Exchange::Background,
                     true,
                 ),
@@ -796,6 +910,12 @@ impl Shared {
                 continue;
             }
             last_check = Instant::now();
+            if !self.auto.load(Ordering::SeqCst) {
+                // Edits made while off wait for "Sync now" or for turning it on.
+                edits_since = None;
+                last_visit = Instant::now();
+                continue;
+            }
             if let Some(delay) = push_delay {
                 let edits = SyncEngine::attach(&self.db_path)
                     .and_then(|engine| engine.unsent_edits())
@@ -836,7 +956,12 @@ impl Shared {
         name: Option<&str>,
         exchange: Exchange,
     ) -> P2pResult<Exchanged> {
+        self.active.fetch_add(1, Ordering::SeqCst);
         let result = self.exchange(device_id, address, name, exchange);
+        self.active.fetch_sub(1, Ordering::SeqCst);
+        if result.is_ok() {
+            self.last_sync_s.store(transport::now_s(), Ordering::SeqCst);
+        }
         if !self.stopping() {
             self.note_outbound(device_id, result.is_ok());
         }
@@ -983,6 +1108,12 @@ impl P2pService {
             outbound: Mutex::new(HashMap::new()),
             last_error: Mutex::new(None),
             changes_received: AtomicU64::new(0),
+            auto: AtomicBool::new(config.auto_sync),
+            seen_heads: Mutex::new(HashMap::new()),
+            backoff: Mutex::new(HashMap::new()),
+            active: AtomicUsize::new(0),
+            last_sync_s: AtomicI64::new(0),
+            exchanges: AtomicU64::new(0),
             sync_lock: Mutex::new(()),
             stop: AtomicBool::new(false),
             workers: Mutex::new(Vec::new()),
@@ -1084,7 +1215,40 @@ impl P2pService {
             last_error: lock(&self.shared.last_error).clone(),
             changes_received: self.shared.changes_received.load(Ordering::SeqCst),
             cert_fingerprint: self.shared.identity.fingerprint().to_owned(),
+            auto_sync: self.shared.auto.load(Ordering::SeqCst),
+            syncing: self.shared.active.load(Ordering::SeqCst) > 0,
+            last_sync_s: self.shared.last_sync_s.load(Ordering::SeqCst),
         }
+    }
+
+    /// Turn automatic exchanges on or off while running.
+    pub fn set_auto_sync(&self, enabled: bool) {
+        self.shared.auto.store(enabled, Ordering::SeqCst);
+    }
+
+    /// Feeds an announcement as if heard on the network (tests without multicast).
+    #[doc(hidden)]
+    pub fn hear(&self, announcement: Announcement, ip: &str) {
+        self.shared.on_announcement(announcement, ip.to_owned());
+    }
+
+    /// Background exchanges started so far (tests).
+    #[doc(hidden)]
+    pub fn background_exchanges(&self) -> u64 {
+        self.shared.exchanges.load(Ordering::SeqCst)
+    }
+
+    /// Failed automatic attempts in a row with a peer (tests).
+    #[doc(hidden)]
+    pub fn failed_attempts(&self, device_id: &str) -> usize {
+        lock(&self.shared.backoff)
+            .get(device_id)
+            .map_or(0, |(count, _)| *count)
+    }
+
+    /// This device's announcement as it would go out now.
+    pub fn announcement(&self) -> Announcement {
+        self.shared.announcement()
     }
 
     /// On the device that already syncs: start accepting one new device.

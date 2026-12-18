@@ -69,8 +69,17 @@ class MandatoryViewModel(
         refresh(null)
     }
 
-    private fun refresh(notice: String?) {
-        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice)
+    /**
+     * Reload after another device's changes arrived: open dialogs, drafts and the message
+     * on screen stay as they are.
+     */
+    fun reloadAfterSync() {
+        val current = mutableState.value
+        refresh(notice = current.notice, keepError = current.error)
+    }
+
+    private fun refresh(notice: String?, keepError: String? = null) {
+        mutableState.value = mutableState.value.copy(loading = true, error = keepError, notice = notice)
         loads.launch(onFailure = { error ->
             mutableState.value = mutableState.value.copy(
                 loading = false,
@@ -102,7 +111,7 @@ class MandatoryViewModel(
                 deleteTemplateId = current.deleteTemplateId?.takeIf { id ->
                     templates.any { it.id == id }
                 },
-                error = null,
+                error = keepError,
                 notice = notice,
             )
         }

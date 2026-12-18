@@ -350,9 +350,10 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     override suspend fun deleteDashboardGoal(goalId: Long) = withContext(Dispatchers.IO) { engine.dashboardDeleteGoal(goalId) }
 
     override suspend fun startSync(request: SyncStartRequest): SyncStatus = withContext(Dispatchers.IO) {
-        engine.syncStart(NativeSyncStartRequest(request.deviceName, request.port, request.discovery, request.groupKey)).toModel()
+        engine.syncStart(NativeSyncStartRequest(request.deviceName, request.port, request.discovery, request.groupKey, request.autoSync)).toModel()
     }
     override suspend fun stopSync() = withContext(Dispatchers.IO) { engine.syncStop() }
+    override suspend fun setAutoSync(enabled: Boolean) = withContext(Dispatchers.IO) { engine.syncSetAuto(enabled) }
     override suspend fun syncStatus(): SyncStatus? = withContext(Dispatchers.IO) { engine.syncStatus()?.toModel() }
     override suspend fun openSyncPairing(): SyncPairing = withContext(Dispatchers.IO) {
         engine.syncOpenPairing().let { SyncPairing(it.code, it.expiresInS, it.groupKey, it.fingerprint) }
@@ -1494,4 +1495,7 @@ private fun SyncStatusDto.toModel() = SyncStatus(
     lastError = lastError,
     changesReceived = changesReceived,
     fingerprint = fingerprint,
+    autoSync = autoSync,
+    syncing = syncing,
+    lastSyncSeconds = lastSyncS,
 )

@@ -62,9 +62,15 @@ class BudgetViewModel(
 
     init { refresh(reloadSuggestions = true) }
 
-    fun refresh(reloadSuggestions: Boolean = false) {
+    /**
+     * Reload after another device's changes arrived: open dialogs, drafts and the message
+     * on screen stay as they are.
+     */
+    fun reloadAfterSync() = refresh(keepError = true)
+
+    fun refresh(reloadSuggestions: Boolean = false, keepError: Boolean = false) {
         val previous = mutableState.value
-        mutableState.value = previous.copy(loading = true, error = null)
+        mutableState.value = previous.copy(loading = true, error = if (keepError) previous.error else null)
         loads.launch(onFailure = { error ->
             mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to load budgets")
         }) { isCurrent ->

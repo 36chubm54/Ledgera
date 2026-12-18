@@ -185,14 +185,25 @@ class DistributionViewModel(
     }
 
     /** Reloads the period; [notice] is the toast to show (a mutation's result), kept through the reload. */
-    fun refresh(notice: String? = null) {
+    /**
+     * Reload after another device's changes arrived: open dialogs, drafts and the message
+     * on screen stay as they are.
+     */
+    fun reloadAfterSync() {
+        val current = mutableState.value
+        // A period still being typed reloads once it is complete, not now with an error.
+        if (!validMonth(current.startMonth) || !validMonth(current.endMonth) || current.startMonth > current.endMonth) return
+        refresh(notice = current.notice, keepError = current.error)
+    }
+
+    fun refresh(notice: String? = null, keepError: String? = null) {
         loads.cancel()
         val current = mutableState.value
         if (!validMonth(current.startMonth) || !validMonth(current.endMonth) || current.startMonth > current.endMonth) {
             mutableState.value = current.copy(error = "Period must use YYYY-MM and start must not be after end", loading = false)
             return
         }
-        mutableState.value = current.copy(loading = true, error = null, notice = notice)
+        mutableState.value = current.copy(loading = true, error = keepError, notice = notice)
         loads.launch(
             onFailure = { error ->
                 mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to load Distribution")
@@ -229,7 +240,7 @@ class DistributionViewModel(
                 frozenRows = payload.frozenRows,
                 validation = payload.validation,
                 loading = false,
-                error = null,
+                error = keepError,
                 expandedIds = validExpandedIds,
                 collapsedGroups = latest.collapsedGroups.intersect(existingGroups),
                 selectedItemId = selectedItem?.id,

@@ -106,10 +106,26 @@ by its stamp; a one-way action would only leave a device behind.
   `inbound`: cannot be reached, but connected here within 2 min (a guest
   behind NAT; the host's manual exchange reports `waits_for_peer` instead of
   an error); `offline` otherwise.
-- **Automatic exchanges.** Announcements trigger an exchange (as before);
-  every 30 s a device visits the paired peers it has not heard for 60 s at
-  their remembered address (a 3 s probe first, failures stay quiet); local
-  edits go to every reachable peer 2 s after the last one.
+- **Automatic exchanges.** On by default; "Sync automatically" in the card
+  turns them off (stored per device, `sync_set_auto`), and then only the
+  "Exchange" buttons and incoming requests move changes (a notify is
+  ignored). When on:
+  - announcements carry `head`, the last `lseq` of the sender's journal
+    (`0` from older builds = always news); a heard peer is exchanged with
+    only when its `head` grew since the last successful exchange, or when it
+    is heard for the first time or after 90 s of silence (caught up at once,
+    without the 5 s throttle);
+  - every 30 s a device visits the paired peers it has not heard for 60 s at
+    their remembered address (a 3 s probe first, failures stay quiet);
+  - local edits go to every reachable peer 2 s after the last one;
+  - a peer whose automatic exchange or probe failed is left alone for
+    5 s, 30 s, 2 min, then 5 min between attempts; a success, the peer
+    coming back after silence, or a manual "Exchange" resets the pause.
+- **Status.** `syncing` (an exchange is running) and `last_sync_s` (last
+  successful exchange with anyone) give "Syncing…" / "Synced N min ago"
+  under the switch. Changes received in the background reload the other
+  screens through `reloadAfterSync()`: open dialogs, drafts, the message on
+  screen and a filter or period still being typed stay as they are.
 
 ## Special cases
 

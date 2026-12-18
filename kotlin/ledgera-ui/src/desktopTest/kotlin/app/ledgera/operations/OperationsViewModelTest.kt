@@ -40,6 +40,7 @@ import app.ledgera.model.WalletSettingsItem
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
@@ -393,6 +394,39 @@ class OperationsViewModelTest {
         viewModel.refresh()
 
         assertEquals("10.00", viewModel.state.value.currencyTransferQuote?.sourceAmount?.toDecimalText())
+    }
+
+    @Test
+    fun reloadAfterSyncKeepsTheMessageAndAHalfTypedFilter() {
+        val adapter = FakeEngineAdapter(records = mutableListOf())
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        viewModel.create(
+            CreateOperationRequest(
+                type = "income",
+                date = "01.01.2026",
+                walletId = 1,
+                amountOriginal = "",
+                currency = "KZT",
+                rateAtOperation = "1",
+                amountBase = "",
+                category = "Salary",
+                note = "",
+            )
+        )
+        val error = assertNotNull(viewModel.state.value.error)
+        val loads = adapter.refreshCalls
+
+        // Another device's changes arrive while the user reads the error.
+        viewModel.reloadAfterSync()
+        assertEquals(loads + 1, adapter.refreshCalls)
+        assertEquals(error, viewModel.state.value.error)
+
+        // A filter date still being typed waits for the user instead of reloading.
+        viewModel.changeFilter(OperationFilter(startDate = "01.0"))
+        viewModel.reloadAfterSync()
+        assertEquals(loads + 1, adapter.refreshCalls)
+        assertEquals("01.0", viewModel.state.value.filter.startDate)
     }
 
     @Test

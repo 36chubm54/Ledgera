@@ -953,6 +953,8 @@ data class SyncStartRequest(
     val groupKey: String?,
     val discovery: Boolean = true,
     val port: Long = 0,
+    /** Exchange on its own after edits and when a peer has news; off = only the "Exchange" buttons. */
+    val autoSync: Boolean = true,
 )
 data class SyncStatus(
     val running: Boolean,
@@ -968,6 +970,11 @@ data class SyncStatus(
     val changesReceived: Long = 0,
     /** Short TLS fingerprint of this device (`7F3A-91C2`), to compare by eye when pairing. */
     val fingerprint: String = "",
+    val autoSync: Boolean = true,
+    /** An exchange with a peer is running right now. */
+    val syncing: Boolean = false,
+    /** Unix time (s) of the last successful exchange; 0 = none yet. */
+    val lastSyncSeconds: Long = 0,
 )
 /** [fingerprint] is this device's short TLS fingerprint (`7F3A-91C2`), shown next to the code. */
 data class SyncPairing(val code: String, val expiresInSeconds: Long, val groupKey: String, val fingerprint: String = "")
