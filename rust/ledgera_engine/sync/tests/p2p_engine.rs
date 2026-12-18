@@ -377,6 +377,36 @@ fn debt_balance_is_recomputed_not_copied() {
     assert_eq!(a.snapshot(), b.snapshot());
 }
 
+/// Both devices pay off the rest of a debt while apart: sync keeps both
+/// payments, the debt reads as closed, and the excess is reported so the
+/// Debts tab can mark it.
+#[test]
+fn a_debt_paid_off_on_two_devices_reports_the_excess() {
+    let (a, b) = pair("debt-twice");
+    a.sql(
+        "INSERT INTO debts (contact_name, kind, total_amount_minor, remaining_amount_minor, \
+         currency, status, created_at) VALUES ('Ivan', 'debt', 10000, 10000, 'KZT', 'open', '2026-12-01')",
+        &[],
+    );
+    sync(&a, &b);
+    for device in [&a, &b] {
+        let debt: i64 = device.one("SELECT id FROM debts")[0].parse().unwrap();
+        device.sql(
+            "INSERT INTO debt_payments (debt_id, operation_type, principal_paid_minor, payment_date) \
+             VALUES (?1, 'debt_repay', 10000, '2026-12-02')",
+            &[&debt],
+        );
+    }
+    sync(&a, &b);
+    assert_eq!(
+        a.one("SELECT remaining_amount_minor, status FROM debts"),
+        vec!["0", "closed"]
+    );
+    let debt: i64 = a.one("SELECT id FROM debts")[0].parse().unwrap();
+    let overpaid = ledgera_engine_storage::debt_overpaid_minor(&a.path).unwrap();
+    assert_eq!(overpaid.get(&debt), Some(&10000));
+}
+
 #[test]
 fn transfer_with_commission_keeps_its_marker() {
     let (a, b) = pair("transfer");

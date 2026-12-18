@@ -817,3 +817,4 @@ Merge them with the group's data, so every device gets them, or replace them wit
 Replace with the group's data	Заменить данными группы
 Merge	Объединить
 Joined the group of {name}. Your previous entries were saved to {path}	Устройство присоединилось к группе {name}. Прежние записи сохранены в {path}
+Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.	Переплачено на {amount} {currency}: похоже, платёж записали на двух устройствах. Проверьте историю и удалите лишний.

@@ -500,6 +500,8 @@ data class DebtItem(
     val status: String,
     val createdAt: String,
     val closedAt: String? = null,
+    /** Paid beyond the debt: two devices each recorded a payment while apart. Null when not. */
+    val overpaidAmount: Money? = null,
 )
 
 data class DebtPaymentItem(

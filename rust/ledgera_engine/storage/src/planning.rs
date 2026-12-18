@@ -2189,6 +2189,28 @@ pub fn debt_rows(db_path: &str) -> StorageResult<Vec<DebtPayload>> {
     })
 }
 
+/// Debts whose payments add up to more than the debt (by id, the excess in
+/// minor units). The app never records such a payment itself, but two
+/// devices can each pay the rest of a debt while apart; sync then keeps both
+/// payments and the debt shows as closed, so the Debts tab marks it.
+pub fn debt_overpaid_minor(db_path: &str) -> StorageResult<std::collections::HashMap<i64, i64>> {
+    with_cached_read_connection(db_path, |conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT d.id, SUM(p.principal_paid_minor) - d.total_amount_minor
+                 FROM debts d JOIN debt_payments p ON p.debt_id = d.id
+                 WHERE p.operation_type NOT IN ('debt_take', 'loan_give')
+                 GROUP BY d.id
+                 HAVING SUM(p.principal_paid_minor) > d.total_amount_minor",
+            )
+            .map_err(sqlite_err)?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(sqlite_err)?;
+        rows.collect::<Result<_, _>>().map_err(sqlite_err)
+    })
+}
+
 pub fn debt_payment_rows(
     db_path: &str,
     debt_id: Option<i64>,

@@ -817,3 +817,4 @@ Merge them with the group's data, so every device gets them, or replace them wit
 Replace with the group's data	Replace with the group's data
 Merge	Merge
 Joined the group of {name}. Your previous entries were saved to {path}	Joined the group of {name}. Your previous entries were saved to {path}
+Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.	Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.

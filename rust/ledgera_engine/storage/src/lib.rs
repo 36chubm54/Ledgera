@@ -560,7 +560,7 @@ pub use planning::{
     DistributionValidationRow, FrozenDistributionPayload, budget_batch_spent_minor, budget_create,
     budget_delete, budget_overlap_exists, budget_replace_rows, budget_results, budget_rows,
     budget_spent_minor, budget_update_limit, debt_close_validated, debt_create,
-    debt_create_obligation, debt_delete, debt_delete_payment, debt_payment_rows,
+    debt_create_obligation, debt_delete, debt_delete_payment, debt_overpaid_minor, debt_payment_rows,
     debt_payment_total_minor, debt_recalculate_payload, debt_register_payment,
     debt_register_payment_validated, debt_register_write_off_validated, debt_replace_rows,
     debt_rows, debt_validate_payment_amount, distribution_available_months,

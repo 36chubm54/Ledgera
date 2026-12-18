@@ -237,6 +237,13 @@ private fun DebtRow(debt: DebtItem, selected: Boolean, onClick: () -> Unit) {
             debt.closedAt?.let {
                 LText("closed ${DateValidation.formatForDisplay(it)}", color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
             }
+            debt.overpaidAmount?.let { excess ->
+                LText(
+                    "Overpaid by ${excess.regionAmount()} ${debt.currency}: payments were probably recorded on two devices. Check the history and delete the extra one.",
+                    color = Ledgera.colors.warning,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
     }
 }

@@ -1362,6 +1362,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             status = debt.status,
             createdAt = debt.createdAt,
             closedAt = debt.closedAt,
+            overpaidAmount = debt.overpaidAmount?.toMoney(),
         )
 
     private fun toDebtPaymentItem(payment: app.ledgera.engine.DebtPaymentDto): DebtPaymentItem =
