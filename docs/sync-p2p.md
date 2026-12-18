@@ -141,6 +141,27 @@ host also refuses a `POST /v1/pair` naming another currency). Change pages
 whose ledger differs (say, after restoring a backup of another ledger)
 refuses to apply them with "the devices use different base currencies".
 
+## Joining with entries of its own
+
+Joining a group by code from a ledger that already has entries asks first
+(`sync_ledger_has_entries`): **Merge** keeps them and sends them to the
+group, as before; **Replace with the group's data**
+(`sync_join_replacing`) saves a full JSON backup next to the ledger
+(`backups/ledgera-before-sync-<unix s>.json`, its path is in the result and
+in the notice), then, once the code has been accepted, removes every synced
+row except the system wallet and forgets the journal with change capture
+off, so no deletion reaches the group. Its base currency does not hold the
+join back: the emptied ledger takes the group's.
+
+## A copied ledger file
+
+The app keeps an installation id in its user settings (not in the ledger)
+and passes it to `sync_start` (`install_id`). The ledger records the first
+one in `sync_state.install_id`. A file copied to another computer arrives
+with another id and becomes a new device: a new device id and TLS
+certificate, no paired devices (the group key stayed on the original). The
+original keeps its identity.
+
 ## Locking
 
 The sync lock serialises writes to this ledger only: ingesting edits,
@@ -171,6 +192,37 @@ exchange is skipped.
   to a row deleted since). "Keep as is" sets `dismissed_at`.
 - **New device:** `join` calls `join_existing_group`, so the group's versions
   of shared rows (system wallet, …) win over the new device's defaults.
+
+## Errors
+
+Every error the engine passes to the app (thrown, in the status, in a
+peer's result) ends with ` [sync:<code>]` (`p2p::error_code`): `wrong_code`,
+`pairing_closed`, `self_address`, `needs_code`, `not_paired`, `clock_skew`,
+`base_currency`, `certificate`, `insecure`, `unreachable`, `port_busy`,
+`restore_deleted`, `restore_expired`, `stopped`, `address_required`,
+`other`. The app shows its own words for the code. Network failures are
+told apart by `io::ErrorKind`, never by the system's text (Windows words it
+in the user's language): a silent or dropped connection is `unreachable`,
+not a missing TLS.
+
+## Discovery and the firewall
+
+Discovery joins the multicast group on every IPv4 interface that is up and
+sends announcements through one socket per interface, re-reading the list
+every 30 s, so a VirtualBox, Hyper-V or VPN adapter on the default route no
+longer hides the Wi-Fi. A paired device signs its announcements with the
+group's auth key and a timestamp; an announcement that claims the group or
+a paired device without a valid, fresh and newer signature is ignored (it
+could otherwise redirect exchanges or push a real peer into backoff).
+
+The per-user installer cannot add a firewall rule (no administrator
+rights), and on Windows a dismissed firewall prompt blocks the ports. When
+sync has run for a minute without hearing any device or reaching a paired
+one, the card asks to allow Ledgera on private networks: UDP 53318
+(discovery) and TCP 53319 (exchange).
+
+The server serves at most 32 connections at once; more are closed at once
+instead of getting a thread each.
 
 ## Security
 
@@ -233,11 +285,16 @@ ids, entity ids, stamps, the pairing exchange) from the rest of the LAN.
   after beta.1: rotate the key on "Forget" and hand it to remaining peers.
 - Without OS secure storage (Linux without `secret-tool`) the key is kept in
   memory only and pairing is lost on exit; it is never written to a file.
-- Overwritten versions are listed (table, time) but cannot be viewed or
-  restored.
+- Received changes that cannot be applied yet wait in `sync_pending`; the
+  card shows how many, and names the cause when it is a device clock more
+  than a day ahead.
+- Two devices can each pay off the rest of a debt while apart: both
+  payments stay. The Debts tab marks such a debt "Overpaid by" so the extra
+  payment can be deleted.
 - The device name is the host name and cannot be edited yet (planned with
-  the Android client). The UI polls the status every 2 s; a push callback
-  from Rust is left for mobile.
+  the Android client). The UI polls the status every 2 s (the
+  service answers from one kept connection); a push callback from Rust is
+  left for mobile.
 
 ## Tests
 
