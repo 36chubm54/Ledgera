@@ -1,5 +1,6 @@
 package app.ledgera.dashboard
 
+import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.LText
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -193,26 +196,39 @@ fun DashboardScreen(
     }
 }
 
+private val OverviewOneLineMinWidth = 600.dp
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SummaryCard(snapshot: app.ledgera.model.DashboardSnapshot) {
     SectionCard("Overview") {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xl),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                MetricTile(
-                    "Net worth",
-                    "${snapshot.netWorth.regionAmount()} ${snapshot.baseCurrency}",
-                    Modifier.weight(1.4f),
-                    total = true,
-                )
-                MetricTile("Total assets", "${snapshot.totalAssets.regionAmount()} ${snapshot.baseCurrency}", Modifier.weight(1f))
-                MetricTile(
-                    "Goals",
-                    LocalAppLocalization.current.text("${snapshot.completedGoalCount} / ${snapshot.totalGoalCount} completed"),
-                    Modifier.weight(1f),
-                )
+            // Wide: the tiles share one line by weight. Narrow: they keep their natural width and wrap,
+            // so a figure is never broken across lines.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val wide = maxWidth >= OverviewOneLineMinWidth
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xl),
+                    verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+                    itemVerticalAlignment = Alignment.Bottom,
+                ) {
+                    MetricTile(
+                        "Net worth",
+                        "${snapshot.netWorth.regionAmount()} ${snapshot.baseCurrency}",
+                        if (wide) Modifier.weight(1.4f) else Modifier,
+                        total = true,
+                    )
+                    MetricTile(
+                        "Total assets",
+                        "${snapshot.totalAssets.regionAmount()} ${snapshot.baseCurrency}",
+                        if (wide) Modifier.weight(1f) else Modifier,
+                    )
+                    MetricTile(
+                        "Goals",
+                        LocalAppLocalization.current.text("${snapshot.completedGoalCount} / ${snapshot.totalGoalCount} completed"),
+                        if (wide) Modifier.weight(1f) else Modifier,
+                    )
+                }
             }
             Caption("Assets: ${snapshot.activeAssetCount} active / ${snapshot.totalAssetCount} total")
     }
@@ -417,29 +433,38 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
             goals.forEach { goal ->
                 val target = goal.targetAmount.minor.toDouble().coerceAtLeast(1.0)
                 val progress = (goal.currentAmount.minor / target).toFloat().coerceIn(0f, 1f)
-                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (selectedId == goal.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(goal.title, style = MaterialTheme.typography.titleSmall)
-                        LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.xs))
-                        Text("${goal.currentAmount.regionAmount()} / ${goal.targetAmount.regionAmount()} ${goal.currency} (${(progress * 100).toInt()}%)", color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                    LText(
-                        if (goal.isCompleted) "Completed" else goal.targetDate?.let(DateValidation::formatForDisplay) ?: "No date",
-                        color = Ledgera.colors.muted,
-                    )
-                    // Row actions show on the selected goal only; their space stays reserved so the row does not shift.
-                    val actionsShown = selectedId == goal.id
-                    Row(Modifier.alpha(if (actionsShown) 1f else 0f)) {
-                        if (!goal.isCompleted) {
-                            TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }, enabled = actionsShown) { LText("Complete") }
+                AdaptiveRow(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (selectedId == goal.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm),
+                    spacing = LedgeraSpacing.md,
+                    leading = {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(goal.title, style = MaterialTheme.typography.titleSmall)
+                            LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.xs))
+                            Text("${goal.currentAmount.regionAmount()} / ${goal.targetAmount.regionAmount()} ${goal.currency} (${(progress * 100).toInt()}%)", color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
                         }
-                        TextButton(
-                            onClick = { viewModel.deleteGoal(goal.id) },
-                            enabled = actionsShown,
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        ) { LText("Delete") }
-                    }
-                }
+                    },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LText(
+                                if (goal.isCompleted) "Completed" else goal.targetDate?.let(DateValidation::formatForDisplay) ?: "No date",
+                                color = Ledgera.colors.muted,
+                                maxLines = 1,
+                            )
+                            // Row actions show on the selected goal only; their space stays reserved so the row does not shift.
+                            val actionsShown = selectedId == goal.id
+                            Row(Modifier.alpha(if (actionsShown) 1f else 0f)) {
+                                if (!goal.isCompleted) {
+                                    TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }, enabled = actionsShown) { LText("Complete") }
+                                }
+                                TextButton(
+                                    onClick = { viewModel.deleteGoal(goal.id) },
+                                    enabled = actionsShown,
+                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                ) { LText("Delete") }
+                            }
+                        }
+                    },
+                )
             }
     }
 }

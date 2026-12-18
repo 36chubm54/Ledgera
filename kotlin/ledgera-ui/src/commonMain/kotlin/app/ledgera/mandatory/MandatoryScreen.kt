@@ -1,5 +1,6 @@
 package app.ledgera.mandatory
 
+import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.LText
@@ -254,21 +255,23 @@ private fun MandatoryTemplateRow(
             },
         ),
     ) {
-        Row(
+        AdaptiveRow(
             Modifier.fillMaxWidth().padding(LedgeraSpacing.md),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
-                Text(template.note, style = MaterialTheme.typography.titleSmall)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                    wallet?.let { WalletBadge(it, 24.dp) }
-                    Text("${template.category} · ${localization.text(template.period)} · ${wallet?.name ?: localization.text("Unknown wallet")}")
+            spacing = LedgeraSpacing.md,
+            leading = {
+                Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+                    Text(template.note, style = MaterialTheme.typography.titleSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                        wallet?.let { WalletBadge(it, 24.dp) }
+                        Text("${template.category} · ${localization.text(template.period)} · ${wallet?.name ?: localization.text("Unknown wallet")}")
+                    }
+                    Caption(if (template.autoPay) "Auto-pay anchor ${DateValidation.formatForDisplay(template.date)}" else "Manual template")
                 }
-                Caption(if (template.autoPay) "Auto-pay anchor ${DateValidation.formatForDisplay(template.date)}" else "Manual template")
-            }
-            Text("${template.amountBase.regionAmount()} ${template.amountBase.currency}", style = MaterialTheme.typography.titleSmall)
-        }
+            },
+            trailing = {
+                Text("${template.amountBase.regionAmount()} ${template.amountBase.currency}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            },
+        )
     }
 }
 

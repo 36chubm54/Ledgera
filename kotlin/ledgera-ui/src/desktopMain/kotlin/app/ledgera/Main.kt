@@ -55,6 +55,7 @@ import app.ledgera.resources.Res
 import app.ledgera.runtime.DefaultDatabasePath
 import app.ledgera.runtime.DesktopShortcutTrace
 import java.awt.Window as AwtWindow
+import java.awt.Dimension
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.event.ComponentEvent
@@ -83,6 +84,9 @@ private fun applyLocaleSettings(preferences: DesktopLocalizationPreferencesValue
     Locale.setDefault(Locale.forLanguageTag("${preferences.language.code}-${preferences.region}"))
 }
 
+private const val MinWindowWidth = 640
+private const val MinWindowHeight = 480
+
 private fun runApplication(args: Array<String>) = application {
     val dbPath = args.asList().windowed(2, 1)
         .firstOrNull { it.first() == "--db-path" }
@@ -99,6 +103,8 @@ private fun runApplication(args: Array<String>) = application {
         onPreviewKeyEvent = shortcutRuntime::previewKeyEvent,
     ) {
         RefreshDpiAfterStartup(window)
+        // Below this size the navigation rail leaves too little room for the two-pane screens.
+        LaunchedEffect(window) { window.minimumSize = Dimension(MinWindowWidth, MinWindowHeight) }
         var appearance by remember { mutableStateOf(DesktopThemePreferences.load()) }
         var distributionReserveDays by remember {
             mutableStateOf(DesktopDistributionPreferences.loadAutoFreezeGraceDays())
