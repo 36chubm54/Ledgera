@@ -34,13 +34,19 @@ interface SyncSettingsStore {
     fun clearGroupKey()
     fun isEnabled(): Boolean
     fun setEnabled(enabled: Boolean)
+    /** Exchange on its own (on by default); off = only the "Exchange" buttons. */
+    fun isAutoSync(): Boolean = true
+    fun setAutoSync(enabled: Boolean) {}
 }
 
 /** Keeps everything in memory: sync works for this session but is not remembered. */
 class InMemorySyncSettingsStore(
     private var key: String? = null,
     private var enabled: Boolean = false,
+    private var autoSync: Boolean = true,
 ) : SyncSettingsStore {
+    override fun isAutoSync(): Boolean = autoSync
+    override fun setAutoSync(enabled: Boolean) { autoSync = enabled }
     override fun loadGroupKey(): String? = key
     override fun saveGroupKey(key: String) { this.key = key }
     override fun clearGroupKey() { key = null }
@@ -50,6 +56,8 @@ class InMemorySyncSettingsStore(
 
 data class SyncUiState(
     val enabled: Boolean = false,
+    /** Exchange on its own after edits and when a peer has news. */
+    val autoSync: Boolean = true,
     val busy: Boolean = false,
     val status: SyncStatus? = null,
     val pairing: SyncPairing? = null,
@@ -98,6 +106,13 @@ class SyncViewModel(
         launchSafely { startService() }
     }
 
+    /** Turns automatic exchanges on or off; the "Exchange" buttons always work. */
+    fun setAutoSync(enabled: Boolean) {
+        runCatching { store.setAutoSync(enabled) }
+        mutableState.update { it.copy(autoSync = enabled) }
+        if (state.value.status != null) launchSafely { engine.setAutoSync(enabled) }
+    }
+
     fun enable() {
         runCatching { store.setEnabled(true) }
         mutableState.update { it.copy(enabled = true, error = null, notice = null) }
@@ -109,7 +124,12 @@ class SyncViewModel(
         stopPolling()
         launchSafely {
             engine.stopSync()
-            mutableState.value = SyncUiState(enabled = false, inGroup = groupKey != null, keyNotStored = state.value.keyNotStored)
+            mutableState.value = SyncUiState(
+                enabled = false,
+                autoSync = state.value.autoSync,
+                inGroup = groupKey != null,
+                keyNotStored = state.value.keyNotStored,
+            )
         }
     }
 
@@ -267,11 +287,13 @@ class SyncViewModel(
     private suspend fun startService() {
         val keyResult = withContext(storeDispatcher) { runCatching { groupKey ?: store.loadGroupKey() } }
         groupKey = keyResult.getOrNull()
-        val status = engine.startSync(SyncStartRequest(deviceName = deviceName, groupKey = groupKey))
+        val autoSync = runCatching { store.isAutoSync() }.getOrDefault(true)
+        val status = engine.startSync(SyncStartRequest(deviceName = deviceName, groupKey = groupKey, autoSync = autoSync))
         seenChanges = status.changesReceived
         mutableState.update {
             it.copy(
                 enabled = true,
+                autoSync = autoSync,
                 status = status,
                 inGroup = groupKey != null,
                 keyNotStored = it.keyNotStored || keyResult.isFailure,

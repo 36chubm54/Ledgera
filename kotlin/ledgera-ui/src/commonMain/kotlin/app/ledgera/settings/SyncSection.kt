@@ -40,6 +40,7 @@ import app.ledgera.model.SyncTableCount
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.focusOnOpen
+import app.ledgera.validation.currentEpochSeconds
 import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
@@ -107,6 +108,21 @@ fun SyncSection(viewModel: SyncViewModel) {
                     TextButton(onClick = { joinTarget = null; showJoinDialog = true }, enabled = !state.busy) { LText("Join a group") }
                 }
                 if (state.peers.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            LText("Sync automatically", style = MaterialTheme.typography.bodyMedium)
+                            LText(
+                                syncProgressText(status.syncing, status.lastSyncSeconds, currentEpochSeconds()),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Ledgera.colors.muted,
+                            )
+                        }
+                        Switch(
+                            checked = state.autoSync,
+                            onCheckedChange = viewModel::setAutoSync,
+                            enabled = !state.busy,
+                        )
+                    }
                     LText(
                         "Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.",
                         style = MaterialTheme.typography.bodySmall,
@@ -422,6 +438,14 @@ private fun JoinSyncGroupDialog(
 }
 
 private const val PAIRING_CODE_LENGTH = 10
+
+/** "Syncing…", "Synced just now", "Synced 5 min ago" or "Not synced yet". */
+internal fun syncProgressText(syncing: Boolean, lastSyncSeconds: Long, nowSeconds: Long): String {
+    if (syncing) return "Syncing…"
+    if (lastSyncSeconds <= 0) return "Not synced yet"
+    val minutes = (nowSeconds - lastSyncSeconds).coerceAtLeast(0) / 60
+    return if (minutes < 1) "Synced just now" else "Synced $minutes min ago"
+}
 
 internal fun formatPairingCode(code: String): String =
     if (code.length == PAIRING_CODE_LENGTH) code.take(5) + "-" + code.drop(5) else code

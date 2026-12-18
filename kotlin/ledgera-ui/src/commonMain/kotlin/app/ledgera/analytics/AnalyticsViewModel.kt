@@ -72,6 +72,17 @@ class AnalyticsViewModel(
     fun updateDailyMonth(value: String) = mutableState.update { it.copy(dailyMonth = value, error = null) }
     fun updateMonthlyYear(value: String) = mutableState.update { it.copy(monthlyYear = value, error = null) }
 
+    /**
+     * Reload after another device's changes arrived: a period still being typed
+     * is left alone; the next complete one regenerates.
+     */
+    fun reloadAfterSync() {
+        val current = mutableState.value
+        if (DateValidation.validateGuiNotFuture(current.periodStart) != null) return
+        if (DateValidation.validateGuiNotFuture(current.periodEnd) != null) return
+        generate()
+    }
+
     fun generate() {
         // Cancelling the previous load means it will not clear `loading`; every early
         // return below must do that itself.

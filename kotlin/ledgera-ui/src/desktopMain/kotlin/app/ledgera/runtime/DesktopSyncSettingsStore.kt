@@ -10,6 +10,7 @@ import java.util.prefs.Preferences
  */
 object DesktopSyncSettingsStore : SyncSettingsStore {
     private const val ENABLED_KEY = "sync_enabled"
+    private const val AUTO_KEY = "sync_auto"
     private val preferences: Preferences by lazy {
         Preferences.userNodeForPackage(DesktopSyncSettingsStore::class.java)
     }
@@ -21,6 +22,15 @@ object DesktopSyncSettingsStore : SyncSettingsStore {
     override fun clearGroupKey() = DesktopCredentialStore.deleteSyncGroupKey()
 
     override fun isEnabled(): Boolean = runCatching { preferences.getBoolean(ENABLED_KEY, false) }.getOrDefault(false)
+
+    override fun isAutoSync(): Boolean = runCatching { preferences.getBoolean(AUTO_KEY, true) }.getOrDefault(true)
+
+    override fun setAutoSync(enabled: Boolean) {
+        runCatching {
+            preferences.putBoolean(AUTO_KEY, enabled)
+            preferences.flush()
+        }
+    }
 
     override fun setEnabled(enabled: Boolean) {
         runCatching {

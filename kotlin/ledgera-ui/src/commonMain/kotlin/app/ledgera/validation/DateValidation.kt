@@ -19,6 +19,9 @@ expect fun currentLedgerDate(): LedgerDate
 
 expect fun currentUtcTimestamp(): String
 
+/** Unix time in seconds. */
+expect fun currentEpochSeconds(): Long
+
 object DateValidation {
     fun validateYmdNotFuture(value: String, today: LedgerDate = currentLedgerDate()): String? {
         val parsed = parseYmd(value) ?: return "Date must use a valid YYYY-MM-DD value"

@@ -87,6 +87,15 @@ class SettingsViewModel(
      * Reloads the screen. [preserveError] keeps a provider diagnostic (for example an
      * HTTP 401 from a test or refresh) visible instead of clearing it with the reload.
      */
+    /**
+     * Reload after another device's changes arrived: open dialogs, drafts and the message
+     * on screen stay as they are.
+     */
+    fun reloadAfterSync() {
+        val current = mutableState.value
+        refresh(preserveNotice = current.notice, preserveError = current.error)
+    }
+
     fun refresh(preserveNotice: String? = null, preserveError: String? = null) {
         mutableState.value = mutableState.value.copy(loading = true, error = preserveError, notice = preserveNotice)
         refreshLoads.launch(onFailure = ::showError) { isCurrent ->

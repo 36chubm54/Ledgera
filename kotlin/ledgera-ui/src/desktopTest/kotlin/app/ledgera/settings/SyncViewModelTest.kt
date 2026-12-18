@@ -229,6 +229,35 @@ class SyncViewModelTest {
         assertEquals("This device is not paired yet", friendlySyncError("this device is not paired yet: enter the pairing code"))
         assertEquals("ABCDE-12345", formatPairingCode("ABCDE12345"))
     }
+
+    @Test
+    fun autoSyncIsOnByDefaultAndTheChoiceIsRemembered() {
+        val engine = FakeSyncEngine()
+        val store = InMemorySyncSettingsStore(key = "k1", enabled = true)
+        val vm = viewModel(engine, store)
+        vm.start()
+        assertTrue(engine.starts.single().autoSync)
+        assertTrue(vm.state.value.autoSync)
+
+        vm.setAutoSync(false)
+        assertFalse(store.isAutoSync())
+        assertFalse(vm.state.value.autoSync)
+        assertEquals(listOf(false), engine.autoSyncCalls)
+
+        vm.disable()
+        vm.enable()
+        assertFalse(engine.starts.last().autoSync)
+        assertFalse(vm.state.value.autoSync)
+    }
+
+    @Test
+    fun syncProgressTextShowsSyncingOrMinutesSinceTheLastExchange() {
+        assertEquals("Syncing…", syncProgressText(syncing = true, lastSyncSeconds = 100, nowSeconds = 1_000))
+        assertEquals("Not synced yet", syncProgressText(syncing = false, lastSyncSeconds = 0, nowSeconds = 1_000))
+        assertEquals("Synced just now", syncProgressText(syncing = false, lastSyncSeconds = 970, nowSeconds = 1_000))
+        assertEquals("Synced 5 min ago", syncProgressText(syncing = false, lastSyncSeconds = 700, nowSeconds = 1_000))
+        assertEquals("Synced just now", syncProgressText(syncing = false, lastSyncSeconds = 1_100, nowSeconds = 1_000))
+    }
 }
 
 private class FakeSyncEngine(
@@ -247,6 +276,7 @@ private class FakeSyncEngine(
     val conflicts = mutableListOf<SyncConflict>()
     val restored = mutableListOf<Long>()
     var peerResult: SyncPeerResult? = null
+    val autoSyncCalls = mutableListOf<Boolean>()
 
     private fun status() = SyncStatus(
         running = running, deviceId = "me", deviceName = starts.lastOrNull()?.deviceName.orEmpty(), port = 53319,
@@ -261,6 +291,7 @@ private class FakeSyncEngine(
         return status()
     }
     override suspend fun stopSync() { stops++; running = false }
+    override suspend fun setAutoSync(enabled: Boolean) { autoSyncCalls += enabled }
     override suspend fun syncStatus(): SyncStatus? = if (running) status() else null
     override suspend fun openSyncPairing(): SyncPairing {
         pairingOpen = true

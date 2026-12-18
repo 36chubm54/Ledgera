@@ -802,3 +802,8 @@ Choose the base currency of this ledger. All totals are kept in it, and it canno
 Initial setup saved	Начальная настройка сохранена
 Initial setup can only run before user data exists	Начальную настройку можно выполнить только до появления данных
 Initial setup is unavailable	Начальная настройка недоступна
+Sync automatically	Синхронизировать автоматически
+Syncing…	Синхронизация…
+Not synced yet	Ещё не синхронизировано
+Synced just now	Синхронизировано только что
+Synced {minutes} min ago	Синхронизировано {minutes} мин назад

@@ -195,17 +195,18 @@ private fun runApplication(args: Array<String>) = application {
                             engine = engine,
                             store = app.ledgera.runtime.DesktopSyncSettingsStore,
                             deviceName = app.ledgera.runtime.DesktopSyncSettingsStore.deviceName(),
-                            // Another device's changes landed in this ledger: reload every screen.
+                            // Another device's changes landed in this ledger: reload every screen,
+                            // keeping open dialogs, drafts and messages as the user left them.
                             onChangesReceived = {
-                                operationsViewModel.refresh()
-                                debtsViewModel.refresh()
-                                mandatoryViewModel.refresh()
+                                operationsViewModel.reloadAfterSync()
+                                debtsViewModel.reloadAfterSync()
+                                mandatoryViewModel.reloadAfterSync()
                                 reportsViewModel.refreshLookups()
-                                budgetViewModel.refresh()
-                                analyticsViewModel.generate()
-                                distributionViewModel.refresh()
+                                budgetViewModel.reloadAfterSync()
+                                analyticsViewModel.reloadAfterSync()
+                                distributionViewModel.reloadAfterSync()
                                 dashboardViewModel.refresh()
-                                settingsViewModel.refresh()
+                                settingsViewModel.reloadAfterSync()
                             },
                         )
                     }

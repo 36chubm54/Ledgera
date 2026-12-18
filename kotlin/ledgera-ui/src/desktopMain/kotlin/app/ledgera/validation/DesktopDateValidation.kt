@@ -9,3 +9,5 @@ actual fun currentLedgerDate(): LedgerDate {
 }
 
 actual fun currentUtcTimestamp(): String = Instant.now().toString()
+
+actual fun currentEpochSeconds(): Long = Instant.now().epochSecond
