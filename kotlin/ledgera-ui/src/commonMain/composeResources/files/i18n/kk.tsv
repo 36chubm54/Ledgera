@@ -809,3 +809,5 @@ Syncing…	Синхрондау…
 Not synced yet	Әлі синхрондалмаған
 Synced just now	Жаңа ғана синхрондалды
 Synced {minutes} min ago	{minutes} мин бұрын синхрондалды
+Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Әлі қолданылмаған: {pending}. Басқа құрылғының сағаты бір тәуліктен артық алда: ондағы күнді түзетіңіз.
+Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Әлі қолданылмаған: {pending}. Байланысты жазбаларды күтуде, келесі алмасудан кейін қолданылады.

@@ -530,6 +530,8 @@ fn far_future_stamp_is_parked_not_fatal() {
         1
     );
     assert_eq!(b.rows("SELECT * FROM sync_pending").len(), 1);
+    // The sync card tells this kind apart: the user can fix the other clock.
+    assert_eq!(b.engine.pending_summary().unwrap(), (1, 1));
 }
 
 #[test]

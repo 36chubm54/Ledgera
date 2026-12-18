@@ -132,6 +132,9 @@ fun SyncSection(viewModel: SyncViewModel) {
                     if (waiting > 0) {
                         LText("Waiting to be sent: $waiting", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.warning)
                     }
+                    syncPendingText(status.pendingChanges, status.pendingClockAhead)?.let {
+                        LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.warning)
+                    }
                 }
                 state.pairing?.let { pairing ->
                     HorizontalDivider()
@@ -445,6 +448,18 @@ internal fun syncProgressText(syncing: Boolean, lastSyncSeconds: Long, nowSecond
     if (lastSyncSeconds <= 0) return "Not synced yet"
     val minutes = (nowSeconds - lastSyncSeconds).coerceAtLeast(0) / 60
     return if (minutes < 1) "Synced just now" else "Synced $minutes min ago"
+}
+
+/**
+ * Received changes that are not applied yet. A clock a day ahead is the user's to fix;
+ * the rest wait for data they refer to and apply after a later exchange.
+ */
+internal fun syncPendingText(pending: Long, clockAhead: Long): String? {
+    if (pending <= 0) return null
+    if (clockAhead > 0) {
+        return "Not applied yet: $pending. Another device's clock is more than a day ahead: fix the date on it."
+    }
+    return "Not applied yet: $pending. They wait for related entries and apply after the next exchange."
 }
 
 internal fun formatPairingCode(code: String): String =

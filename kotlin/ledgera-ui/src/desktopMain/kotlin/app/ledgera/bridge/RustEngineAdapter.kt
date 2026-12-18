@@ -1498,4 +1498,6 @@ private fun SyncStatusDto.toModel() = SyncStatus(
     autoSync = autoSync,
     syncing = syncing,
     lastSyncSeconds = lastSyncS,
+    pendingChanges = pendingChanges,
+    pendingClockAhead = pendingClockAhead,
 )

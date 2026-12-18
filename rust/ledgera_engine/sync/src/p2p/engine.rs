@@ -2060,6 +2060,19 @@ impl SyncEngine {
             })
     }
 
+    /// Received changes waiting in `sync_pending`: all of them, and those
+    /// held back because the sending device's clock is more than a day ahead
+    /// (the user can fix that; the others wait for data they refer to).
+    pub fn pending_summary(&self) -> P2pResult<(i64, i64)> {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*), COALESCE(SUM(reason LIKE 'a peer''s clock%'), 0) FROM sync_pending",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(sql_err)
+    }
+
     pub fn pending_count(&self) -> P2pResult<i64> {
         self.conn
             .query_row("SELECT COUNT(*) FROM sync_pending", [], |row| row.get(0))

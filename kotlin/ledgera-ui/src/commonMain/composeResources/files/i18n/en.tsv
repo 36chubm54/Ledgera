@@ -809,3 +809,5 @@ Syncing…	Syncing…
 Not synced yet	Not synced yet
 Synced just now	Synced just now
 Synced {minutes} min ago	Synced {minutes} min ago
+Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.
+Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Not applied yet: {pending}. They wait for related entries and apply after the next exchange.

@@ -134,6 +134,11 @@ pub struct P2pStatus {
     pub syncing: bool,
     /// Unix time (s) of the last exchange that succeeded; 0 = none yet.
     pub last_sync_s: i64,
+    /// Received changes not applied yet (they wait in `sync_pending`).
+    pub pending_changes: u64,
+    /// Of those, the ones held back because the sending device's clock is
+    /// more than a day ahead.
+    pub pending_clock_ahead: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1340,6 +1345,10 @@ impl P2pService {
     pub fn status(&self) -> P2pStatus {
         let pairing = lock(&self.shared.pairing).clone();
         let open = pairing.as_ref().filter(|window| window.is_open());
+        let (pending, clock_ahead) = self
+            .shared
+            .read(SyncEngine::pending_summary)
+            .unwrap_or((0, 0));
         P2pStatus {
             running: lock(&self.server).is_some(),
             device_id: self.shared.device_id.clone(),
@@ -1362,6 +1371,8 @@ impl P2pService {
             auto_sync: self.shared.auto.load(Ordering::SeqCst),
             syncing: self.shared.active.load(Ordering::SeqCst) > 0,
             last_sync_s: self.shared.last_sync_s.load(Ordering::SeqCst),
+            pending_changes: u64::try_from(pending).unwrap_or(0),
+            pending_clock_ahead: u64::try_from(clock_ahead).unwrap_or(0),
         }
     }
 

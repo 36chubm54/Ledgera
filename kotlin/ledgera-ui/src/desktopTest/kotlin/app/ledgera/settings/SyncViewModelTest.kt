@@ -262,6 +262,19 @@ class SyncViewModelTest {
         assertEquals("Synced 5 min ago", syncProgressText(syncing = false, lastSyncSeconds = 700, nowSeconds = 1_000))
         assertEquals("Synced just now", syncProgressText(syncing = false, lastSyncSeconds = 1_100, nowSeconds = 1_000))
     }
+
+    @Test
+    fun syncPendingTextNamesTheClockWhenThatHoldsChangesBack() {
+        assertNull(syncPendingText(pending = 0, clockAhead = 0))
+        assertEquals(
+            "Not applied yet: 3. They wait for related entries and apply after the next exchange.",
+            syncPendingText(pending = 3, clockAhead = 0),
+        )
+        assertEquals(
+            "Not applied yet: 3. Another device's clock is more than a day ahead: fix the date on it.",
+            syncPendingText(pending = 3, clockAhead = 1),
+        )
+    }
 }
 
 private class FakeSyncEngine(

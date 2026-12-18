@@ -41,6 +41,10 @@ pub struct SyncStatusDto {
     pub syncing: bool,
     /// Unix time (s) of the last successful exchange; 0 = none yet.
     pub last_sync_s: i64,
+    /// Received changes not applied yet.
+    pub pending_changes: i64,
+    /// Of those, held back because the sending device's clock is a day ahead.
+    pub pending_clock_ahead: i64,
 }
 
 #[derive(uniffi::Record)]
@@ -169,6 +173,8 @@ fn status_dto(status: p2p::P2pStatus) -> SyncStatusDto {
         auto_sync: status.auto_sync,
         syncing: status.syncing,
         last_sync_s: status.last_sync_s,
+        pending_changes: count(status.pending_changes),
+        pending_clock_ahead: count(status.pending_clock_ahead),
     }
 }
 

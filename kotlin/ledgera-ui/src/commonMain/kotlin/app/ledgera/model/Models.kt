@@ -979,6 +979,10 @@ data class SyncStatus(
     val syncing: Boolean = false,
     /** Unix time (s) of the last successful exchange; 0 = none yet. */
     val lastSyncSeconds: Long = 0,
+    /** Received changes not applied yet: they wait for data they refer to, or for a clock to catch up. */
+    val pendingChanges: Long = 0,
+    /** Of [pendingChanges], those held back because the sending device's clock is more than a day ahead. */
+    val pendingClockAhead: Long = 0,
 )
 /** [fingerprint] is this device's short TLS fingerprint (`7F3A-91C2`), shown next to the code. */
 data class SyncPairing(val code: String, val expiresInSeconds: Long, val groupKey: String, val fingerprint: String = "")
