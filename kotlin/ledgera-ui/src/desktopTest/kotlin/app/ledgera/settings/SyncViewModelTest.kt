@@ -117,7 +117,7 @@ class SyncViewModelTest {
 
     @Test
     fun wrongCodeIsShownAsAFriendlyMessage() {
-        val engine = FakeSyncEngine(joinError = IllegalStateException("POST /v1/pair -> 403: wrong code"))
+        val engine = FakeSyncEngine(joinError = IllegalStateException("POST /v1/pair -> 403: wrong code [sync:wrong_code]"))
         val vm = viewModel(engine)
         vm.enable()
         vm.join("10.0.0.2:53319", "0000000000")
@@ -212,25 +212,31 @@ class SyncViewModelTest {
         assertEquals("host:1234", normalizeSyncAddress("host:1234"))
         assertEquals("[fe80::1]:53319", normalizeSyncAddress("[fe80::1]:53319"))
         assertEquals("[fe80::1]:53319", normalizeSyncAddress("fe80::1"))
-        assertEquals("The device is not reachable", friendlySyncError("cannot resolve 10.0.0.9:53319: timed out"))
+        assertEquals("The device is not reachable", friendlySyncError("cannot resolve 10.0.0.9:53319: timed out [sync:unreachable]"))
         assertEquals("Sync failed", friendlySyncError("SqliteError: disk I/O error"))
         assertEquals(
             "Devices use different base currencies: sync is not possible",
-            friendlySyncError("the devices use different base currencies (USD here, KZT on the other device)"),
+            friendlySyncError("the devices use different base currencies (USD here, KZT on the other device) [sync:base_currency]"),
         )
         assertEquals(
             "The device's certificate is not confirmed by your sync group: it may not be your device",
-            friendlySyncError("127.0.0.1:53319: the device's certificate is not confirmed by this sync group"),
+            friendlySyncError("127.0.0.1:53319: the device's certificate is not confirmed by this sync group [sync:certificate]"),
         )
         assertEquals(
             "No secure connection to the device: update Ledgera on both devices",
-            friendlySyncError("10.0.0.2:53319: no secure connection: received corrupt message"),
+            friendlySyncError("10.0.0.2:53319: no secure connection: received corrupt message [sync:insecure]"),
         )
         assertEquals(
             "That device is not paired yet: enter its pairing code",
-            friendlySyncError("the device at this address is not paired yet: enter the pairing code"),
+            friendlySyncError("the device at this address is not paired yet: enter the pairing code [sync:needs_code]"),
         )
-        assertEquals("This device is not paired yet", friendlySyncError("this device is not paired yet: enter the pairing code"))
+        assertEquals("This device is not paired yet", friendlySyncError("this device is not paired yet: enter the pairing code [sync:not_paired]"))
+        // A timeout worded by the system in the user's language: the code decides, not the text.
+        assertEquals(
+            "The device is not reachable",
+            friendlySyncError("192.168.1.5:53319 is unreachable: Превышен таймаут семафора [sync:unreachable]"),
+        )
+        assertEquals("Sync failed", friendlySyncError("the device is not reachable"))
         assertEquals("ABCDE-12345", formatPairingCode("ABCDE12345"))
     }
 

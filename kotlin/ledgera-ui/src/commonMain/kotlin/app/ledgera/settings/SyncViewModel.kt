@@ -158,7 +158,7 @@ class SyncViewModel(
      */
     fun join(address: String, code: String) = launchSafely(busy = true) {
         val target = normalizeSyncAddress(address)
-        require(target.isNotEmpty()) { "Device address is required" }
+        require(target.isNotEmpty()) { "[sync:address_required]" }
         val paired = code.none { it.isLetterOrDigit() }
         val result = engine.joinSyncGroup(target, if (paired) "" else code)
         rememberKey(result.groupKey)
@@ -372,26 +372,33 @@ internal fun normalizeSyncAddress(address: String): String {
 
 /** Maps engine diagnostics to messages the localization catalogs know. */
 internal fun friendlySyncError(message: String): String {
-    val text = message.lowercase()
-    return when {
-        "address is required" in text -> "Device address is required"
-        "pairing code is required" in text -> "Pairing code is required"
-        "wrong code" in text -> "Wrong pairing code"
-        "this device itself" in text -> "This address leads to this device"
-        "this device is not paired" in text -> "This device is not paired yet"
-        "enter the pairing code" in text -> "That device is not paired yet: enter its pairing code"
-        "pairing is not open" in text || "not open" in text -> "The other device is not showing a pairing code"
-        "clocks differ" in text -> "Device clocks differ: check the date and time on both devices"
-        "different base currencies" in text -> "Devices use different base currencies: sync is not possible"
-        "certificate" in text -> "The device's certificate is not confirmed by your sync group: it may not be your device"
-        "no secure connection" in text || "over tls" in text -> "No secure connection to the device: update Ledgera on both devices"
-        "not paired" in text -> "This device is not paired yet"
-        "cannot be restored" in text -> "This edit refers to an entry deleted since and cannot be restored"
-        "no longer kept" in text -> "This replaced edit is no longer kept"
-        "secure storage" in text || "keychain" in text || "credential" in text -> "The sync key could not be saved to secure storage"
-        "cannot resolve" in text || "connect" in text || "timed out" in text || "refused" in text ||
-            "unreachable" in text || "connection closed" in text -> "The device is not reachable"
-        "already in use" in text || "address in use" in text -> "The sync port is busy: another copy of Ledgera may be running"
-        else -> "Sync failed"
+    // The engine ends every sync error with its code: `… [sync:wrong_code]`.
+    val code = message.substringAfterLast(SYNC_ERROR_CODE_MARK, "").substringBefore(']')
+    return when (code) {
+        "address_required" -> "Device address is required"
+        "wrong_code" -> "Wrong pairing code"
+        "self_address" -> "This address leads to this device"
+        "needs_code" -> "That device is not paired yet: enter its pairing code"
+        "not_paired" -> "This device is not paired yet"
+        "pairing_closed" -> "The other device is not showing a pairing code"
+        "clock_skew" -> "Device clocks differ: check the date and time on both devices"
+        "base_currency" -> "Devices use different base currencies: sync is not possible"
+        "certificate" -> "The device's certificate is not confirmed by your sync group: it may not be your device"
+        "insecure" -> "No secure connection to the device: update Ledgera on both devices"
+        "unreachable" -> "The device is not reachable"
+        "port_busy" -> "The sync port is busy: another copy of Ledgera may be running"
+        "restore_deleted" -> "This edit refers to an entry deleted since and cannot be restored"
+        "restore_expired" -> "This replaced edit is no longer kept"
+        else -> {
+            // Secure storage errors come from this app, not from the sync engine.
+            val text = message.lowercase()
+            if ("secure storage" in text || "keychain" in text || "credential" in text) {
+                "The sync key could not be saved to secure storage"
+            } else {
+                "Sync failed"
+            }
+        }
     }
 }
+
+private const val SYNC_ERROR_CODE_MARK = "[sync:"

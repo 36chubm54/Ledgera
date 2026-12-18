@@ -64,6 +64,23 @@ impl Response {
     }
 }
 
+/// A dropped or silent connection, told apart by the error's kind rather
+/// than its text (the operating system words it in the user's language).
+pub const TIMED_OUT: &str = "the connection timed out";
+pub const CLOSED: &str = "the connection was closed";
+
+fn io_text(error: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => TIMED_OUT.to_owned(),
+        ErrorKind::UnexpectedEof
+        | ErrorKind::ConnectionReset
+        | ErrorKind::ConnectionAborted
+        | ErrorKind::BrokenPipe => CLOSED.to_owned(),
+        _ => error.to_string(),
+    }
+}
+
 fn read_head(reader: &mut impl BufRead) -> P2pResult<(String, HashMap<String, String>)> {
     let mut total = 0;
     let mut first = String::new();
@@ -74,9 +91,9 @@ fn read_head(reader: &mut impl BufRead) -> P2pResult<(String, HashMap<String, St
             .by_ref()
             .take((MAX_HEADER_BYTES - total + 1) as u64)
             .read_line(&mut line)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| io_text(&error))?;
         if read == 0 {
-            return Err("connection closed".to_owned());
+            return Err(CLOSED.to_owned());
         }
         total += read;
         if total > MAX_HEADER_BYTES {
@@ -112,7 +129,7 @@ fn read_body(
     let mut body = vec![0_u8; length];
     reader
         .read_exact(&mut body)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| io_text(&error))?;
     Ok(body)
 }
 
@@ -206,6 +223,9 @@ pub fn send_tls(
             format!("{address}: the device's certificate has changed")
         } else if error.contains("is unreachable") {
             error
+        } else if error == TIMED_OUT || error == CLOSED {
+            // Silence or a dropped line is the network, not missing TLS.
+            format!("{address} is unreachable: {error}")
         } else {
             format!("{address}: no secure connection: {error}")
         }
@@ -215,7 +235,7 @@ pub fn send_tls(
 fn connect(address: &str, timeout: Duration) -> P2pResult<TcpStream> {
     let socket = resolve(address)?;
     let stream = TcpStream::connect_timeout(&socket, timeout)
-        .map_err(|error| format!("{address} is unreachable: {error}"))?;
+        .map_err(|error| format!("{address} is unreachable: {}", io_text(&error)))?;
     stream
         .set_read_timeout(Some(timeout))
         .and_then(|()| stream.set_write_timeout(Some(timeout)))
@@ -244,7 +264,7 @@ fn exchange(
         .write_all(head.as_bytes())
         .and_then(|()| stream.write_all(body))
         .and_then(|()| stream.flush())
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| io_text(&error))?;
     let mut reader = BufReader::new(stream);
     let (first, response_headers) = read_head(&mut reader)?;
     let status = first

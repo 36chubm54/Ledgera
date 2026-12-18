@@ -31,6 +31,54 @@ pub use service::{
 
 pub type P2pResult<T> = Result<T, String>;
 
+/// A stable code for a sync error message, for the app to show its own
+/// words in the user's language. Messages are this module's own English
+/// (network failures carry `is unreachable`, whatever the system said), so
+/// the app never matches the text itself.
+pub fn error_code(message: &str) -> &'static str {
+    let text = message.to_lowercase();
+    let has = |needle: &str| text.contains(needle);
+    if has("address is required") {
+        "address_required"
+    } else if has("wrong code") {
+        "wrong_code"
+    } else if has("leads to this device itself") {
+        "self_address"
+    } else if has("enter the pairing code") && has("at this address") {
+        "needs_code"
+    } else if has("pairing is not open") {
+        "pairing_closed"
+    } else if has("clocks differ") {
+        "clock_skew"
+    } else if has(transport::BASE_CURRENCY_MISMATCH) {
+        "base_currency"
+    } else if has("certificate") {
+        "certificate"
+    } else if has("is unreachable") || has("cannot resolve") {
+        "unreachable"
+    } else if has("no secure connection") || has("over tls") {
+        "insecure"
+    } else if has("not paired") {
+        "not_paired"
+    } else if has("cannot be restored") {
+        "restore_deleted"
+    } else if has("no longer kept") {
+        "restore_expired"
+    } else if has("cannot start the sync server") || has("is busy") {
+        "port_busy"
+    } else if has("sync is stopped") || has("sync is not running") {
+        "stopped"
+    } else {
+        "other"
+    }
+}
+
+/// `message` with its code appended as ` [sync:<code>]`: how the app learns
+/// the code of an error, a status or a peer result without a new field.
+pub fn coded(message: &str) -> String {
+    format!("{message} [sync:{}]", error_code(message))
+}
+
 fn slot() -> &'static Mutex<Option<Arc<P2pService>>> {
     static SERVICE: OnceLock<Mutex<Option<Arc<P2pService>>>> = OnceLock::new();
     SERVICE.get_or_init(|| Mutex::new(None))

@@ -152,7 +152,7 @@ fn peer_result_dto(result: p2p::PeerSyncResult) -> SyncPeerResultDto {
         sent: count(result.sent),
         received_by_table: table_counts(result.received_by_table),
         sent_by_table: table_counts(result.sent_by_table),
-        error: result.error,
+        error: result.error.as_deref().map(p2p::coded),
         waits_for_peer: result.waits_for_peer,
     }
 }
@@ -167,7 +167,7 @@ fn status_dto(status: p2p::P2pStatus) -> SyncStatusDto {
         pairing_open: status.pairing_open,
         pairing_expires_in_s: count(status.pairing_expires_in_s),
         discovery_active: status.discovery_active,
-        last_error: status.last_error,
+        last_error: status.last_error.as_deref().map(p2p::coded),
         changes_received: count(status.changes_received),
         fingerprint: p2p::tls::short_fingerprint(&status.cert_fingerprint),
         auto_sync: status.auto_sync,
@@ -241,7 +241,7 @@ impl LedgeraEngine {
     ) -> Result<SyncJoinResultDto, LedgeraEngineError> {
         // An empty code connects to an already paired device at this address.
         if address.trim().is_empty() {
-            return Err(crate::validation_error("Device address is required"));
+            return Err(sync_error("device address is required".to_owned()));
         }
         p2p::join(address.trim(), &code)
             .map(|result| SyncJoinResultDto {
@@ -349,21 +349,26 @@ impl LedgeraEngine {
 
 /// Problems the user can fix (wrong code, closed pairing window, clocks, sync off)
 /// reach Kotlin as `Validation`; everything else stays a `Storage` failure.
+/// The message ends with its code (` [sync:wrong_code]`, see
+/// [`p2p::error_code`]): the app shows its own words for the code.
 fn sync_error(message: String) -> LedgeraEngineError {
-    const USER_FIXABLE: [&str; 11] = [
-        "wrong code",
-        "enter the pairing code",
-        "leads to this device itself",
-        "pairing is not open",
-        "not paired",
-        "sync is not running",
-        "sync is stopped",
-        "device clocks differ",
-        "device_id and proof are required",
-        "cannot be restored",
-        "no longer kept",
+    const USER_FIXABLE: [&str; 12] = [
+        "address_required",
+        "wrong_code",
+        "needs_code",
+        "self_address",
+        "pairing_closed",
+        "not_paired",
+        "stopped",
+        "clock_skew",
+        "base_currency",
+        "restore_deleted",
+        "restore_expired",
+        "unreachable",
     ];
-    if USER_FIXABLE.iter().any(|needle| message.contains(needle)) {
+    let code = p2p::error_code(&message);
+    let message = p2p::coded(&message);
+    if USER_FIXABLE.contains(&code) {
         LedgeraEngineError::Validation { message }
     } else {
         LedgeraEngineError::Storage { message }
@@ -384,5 +389,33 @@ mod sync_error_tests {
             sync_error("database disk image is malformed".to_owned()),
             LedgeraEngineError::Storage { .. }
         ));
+    }
+
+    #[test]
+    fn sync_errors_carry_a_code_whatever_the_system_said() {
+        let message = |error: LedgeraEngineError| error.to_string();
+        assert!(
+            message(sync_error("POST /v1/pair -> 403: wrong code".to_owned()))
+                .ends_with("[sync:wrong_code]")
+        );
+        // A Windows timeout in the user's language, wrapped by the transport.
+        assert!(
+            message(sync_error(
+                "192.168.1.5:53319 is unreachable: the connection timed out".to_owned()
+            ))
+            .ends_with("[sync:unreachable]")
+        );
+        assert!(
+            message(sync_error(
+                "10.0.0.2:53319: no secure connection: received corrupt message".to_owned()
+            ))
+            .ends_with("[sync:insecure]")
+        );
+        assert!(
+            message(sync_error(
+                "the devices use different base currencies".to_owned()
+            ))
+            .ends_with("[sync:base_currency]")
+        );
     }
 }

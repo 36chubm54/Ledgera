@@ -1184,3 +1184,77 @@ fn a_copied_ledger_becomes_a_new_device() {
     assert_eq!(original.device_id(), original_id);
     assert_eq!(original.peers().unwrap().len(), 1);
 }
+
+/// A device that accepts the connection and then stays silent is the network
+/// failing, not a device without TLS: the error says unreachable, whatever
+/// words the operating system used for the timeout.
+#[test]
+fn a_silent_device_is_unreachable_not_insecure() {
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let target = silent.local_addr().unwrap().to_string();
+    let hold = std::thread::spawn(move || {
+        let (stream, _) = silent.accept().unwrap();
+        std::thread::sleep(Duration::from_secs(3));
+        drop(stream);
+    });
+    let dial = ledgera_engine_sync::p2p::tls::Dial::new(None);
+    let error = http::send_tls(
+        &target,
+        "GET",
+        "/v1/info",
+        &[],
+        b"",
+        Duration::from_millis(500),
+        &dial,
+    )
+    .unwrap_err();
+    assert!(
+        error.ends_with("is unreachable: the connection timed out"),
+        "{error}"
+    );
+    assert_eq!(ledgera_engine_sync::p2p::error_code(&error), "unreachable");
+    hold.join().unwrap();
+}
+
+#[test]
+fn sync_errors_have_stable_codes() {
+    use ledgera_engine_sync::p2p::error_code;
+    for (message, code) in [
+        ("POST /v1/pair -> 403: wrong code", "wrong_code"),
+        ("this address leads to this device itself", "self_address"),
+        (
+            "the device at this address is not paired yet: enter the pairing code",
+            "needs_code",
+        ),
+        (
+            "this device is not paired yet: enter the pairing code",
+            "not_paired",
+        ),
+        (
+            "POST /v1/pair -> 404: pairing is not open",
+            "pairing_closed",
+        ),
+        (
+            "device clocks differ by more than 5 minutes; set the correct time on both devices",
+            "clock_skew",
+        ),
+        ("the devices use different base currencies", "base_currency"),
+        (
+            "10.0.0.2:53319: the device's certificate has changed",
+            "certificate",
+        ),
+        (
+            "10.0.0.2:53319: no secure connection: received corrupt message",
+            "insecure",
+        ),
+        (
+            "10.0.0.2:53319 is unreachable: the connection was closed",
+            "unreachable",
+        ),
+        ("cannot start the sync server: address in use", "port_busy"),
+        ("sync is not running", "stopped"),
+        ("database disk image is malformed", "other"),
+    ] {
+        assert_eq!(error_code(message), code, "{message}");
+    }
+}
