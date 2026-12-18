@@ -898,3 +898,40 @@ fn unreachable_peer_backs_off() {
     b.hear(ghost, "127.0.0.1");
     assert_eq!(b.background_exchanges(), 2);
 }
+
+#[test]
+fn two_devices_exchanging_at_once_do_not_wait_for_each_other() {
+    let (path_a, path_b) = (ledger("both-a"), ledger("both-b"));
+    let a = service(&path_a, "A");
+    let b = service(&path_b, "B");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    // A learns B's address too, so both can start an exchange.
+    a.join(&address(&b), "").unwrap();
+    for index in 0..200 {
+        add_record(&path_a, &format!("a{index}"));
+        add_record(&path_b, &format!("b{index}"));
+    }
+    let started = Instant::now();
+    let (from_a, from_b) = std::thread::scope(|scope| {
+        let left = scope.spawn(|| a.sync_all().unwrap());
+        let right = scope.spawn(|| b.sync_all().unwrap());
+        (left.join().unwrap(), right.join().unwrap())
+    });
+    // Before, each device held its sync lock while pushing to the other and
+    // both waited for the 15 s read timeout, then failed.
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "took {:?}",
+        started.elapsed()
+    );
+    assert!(
+        from_a
+            .iter()
+            .chain(&from_b)
+            .all(|result| result.error.is_none()),
+        "{from_a:?} {from_b:?}"
+    );
+    assert_eq!(categories(&path_a).len(), 400);
+    assert_eq!(categories(&path_b).len(), 400);
+}

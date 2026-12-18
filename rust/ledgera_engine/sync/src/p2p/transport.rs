@@ -519,6 +519,15 @@ impl PeerClient {
     }
 }
 
+/// Serialises this device's writes to its own ledger during sync. Network
+/// requests run without it, so two devices exchanging with each other at the
+/// same time never wait on each other's lock (only on short database work).
+pub type DbLock = std::sync::Mutex<()>;
+
+fn db_guard(lock: Option<&DbLock>) -> Option<MutexGuard<'_, ()>> {
+    lock.map(self::lock)
+}
+
 /// Fetch and apply everything new on a peer. Returns the changes that took
 /// effect here, by table (versions this device already held do not count).
 pub fn pull_counted(
@@ -527,8 +536,22 @@ pub fn pull_counted(
     peer_id: &str,
     keys: &GroupKeys,
 ) -> P2pResult<TableCounts> {
-    engine.ingest()?;
-    let mut cursor = engine.peer_cursor(peer_id)?;
+    pull_counted_locked(engine, client, peer_id, keys, None)
+}
+
+/// [`pull_counted`] that holds `db` only while it writes a fetched page.
+pub fn pull_counted_locked(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    peer_id: &str,
+    keys: &GroupKeys,
+    db: Option<&DbLock>,
+) -> P2pResult<TableCounts> {
+    let mut cursor = {
+        let _guard = db_guard(db);
+        engine.ingest()?;
+        engine.peer_cursor(peer_id)?
+    };
     let mut total = TableCounts::new();
     loop {
         let page = client.changes(cursor, PAGE_LIMIT)?;
@@ -537,18 +560,21 @@ pub fn pull_counted(
             .iter()
             .map(|item| decrypt_change(keys, item))
             .collect::<P2pResult<Vec<_>>>()?;
-        if !changes.is_empty() {
-            for (table, count) in engine.apply(&changes)?.received_by_table {
-                *total.entry(table).or_default() += count;
-            }
-        }
         if page.has_more && page.next <= cursor {
             // The peer claims more but did not move the cursor: stop instead
             // of asking for the same page forever.
             return Err("a peer's change feed does not advance; try again later".to_owned());
         }
         cursor = page.next.max(cursor);
-        engine.save_peer(peer_id, None, Some(cursor), None)?;
+        {
+            let _guard = db_guard(db);
+            if !changes.is_empty() {
+                for (table, count) in engine.apply(&changes)?.received_by_table {
+                    *total.entry(table).or_default() += count;
+                }
+            }
+            engine.save_peer(peer_id, None, Some(cursor), None)?;
+        }
         if !page.has_more {
             return Ok(total);
         }
@@ -593,14 +619,31 @@ pub fn push_counted(
     keys: &GroupKeys,
     peer_id: Option<&str>,
 ) -> P2pResult<Option<PushReport>> {
-    engine.ingest()?;
+    push_counted_locked(engine, client, keys, peer_id, None)
+}
+
+/// [`push_counted`] that holds `db` only while it reads this device's journal.
+pub fn push_counted_locked(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    keys: &GroupKeys,
+    peer_id: Option<&str>,
+    db: Option<&DbLock>,
+) -> P2pResult<Option<PushReport>> {
+    {
+        let _guard = db_guard(db);
+        engine.ingest()?;
+    }
     let Some(mut cursor) = client.push_cursor()? else {
         return Ok(None);
     };
     let mut total = TableCounts::new();
     let mut gaps = 0;
     loop {
-        let (changes, _) = engine.changes_since(cursor, PUSH_PAGE_LIMIT)?;
+        let (changes, _) = {
+            let _guard = db_guard(db);
+            engine.changes_since(cursor, PUSH_PAGE_LIMIT)?
+        };
         if changes.is_empty() {
             return Ok(Some(PushReport {
                 sent: total,

@@ -330,6 +330,8 @@ struct Shared {
     /// Background exchanges started (for tests).
     exchanges: AtomicU64,
     sync_lock: Mutex<()>,
+    /// One exchange per peer at a time (see `sync_with`).
+    peer_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     stop: AtomicBool,
     /// Background pulls started by announcements; joined on shutdown.
     workers: Mutex<Vec<JoinHandle<()>>>,
@@ -821,7 +823,8 @@ impl Shared {
                     return;
                 }
                 let result = shared.sync_with(&device_id, &address, name.as_deref(), exchange);
-                if shared.stopping() {
+                if shared.stopping() || result.as_ref().err().map(String::as_str) == Some(PEER_BUSY)
+                {
                     return;
                 }
                 if result.is_ok() {
@@ -956,6 +959,22 @@ impl Shared {
         name: Option<&str>,
         exchange: Exchange,
     ) -> P2pResult<Exchanged> {
+        // One exchange per peer at a time. The user's and a notify's wait for
+        // a running one (a notify carries news it may have missed); a
+        // background one is simply not needed while another runs.
+        let peer_lock = Arc::clone(
+            lock(&self.peer_locks)
+                .entry(device_id.to_owned())
+                .or_default(),
+        );
+        let _peer = match exchange {
+            Exchange::Manual | Exchange::Pull => lock(&peer_lock),
+            Exchange::Background => match peer_lock.try_lock() {
+                Ok(guard) => guard,
+                Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => return Err(PEER_BUSY.to_owned()),
+            },
+        };
         self.active.fetch_add(1, Ordering::SeqCst);
         let result = self.exchange(device_id, address, name, exchange);
         self.active.fetch_sub(1, Ordering::SeqCst);
@@ -986,15 +1005,23 @@ impl Shared {
         let keys = self.keys().ok_or("this device is not paired yet")?;
         let client = PeerClient::new(address, &self.device_id, Some(keys.clone()))
             .with_cert(self.pin(device_id));
-        let received = {
+        // The sync lock covers only work on this ledger, never a request to
+        // the peer: two devices exchanging with each other at the same time
+        // (an edit on both, an announcement and its reply) would otherwise
+        // each hold its own lock while waiting for the other's, until the
+        // 15 s timeout.
+        let engine = SyncEngine::attach(&self.db_path)?;
+        let received = transport::pull_counted_locked(
+            &engine,
+            &client,
+            device_id,
+            &keys,
+            Some(&self.sync_lock),
+        )?;
+        self.changes_received
+            .fetch_add(total(&received), Ordering::SeqCst);
+        {
             let _guard = lock(&self.sync_lock);
-            if self.stopping() {
-                return Err(SYNC_STOPPED.to_owned());
-            }
-            let engine = SyncEngine::attach(&self.db_path)?;
-            let received = transport::pull_counted(&engine, &client, device_id, &keys)?;
-            self.changes_received
-                .fetch_add(total(&received), Ordering::SeqCst);
             // Only an address that answered with this group's signature is
             // remembered: a forged announcement cannot redirect a peer. The
             // same goes for its certificate, vouched for by the group.
@@ -1002,26 +1029,24 @@ impl Shared {
             if let Some(cert) = client.cert() {
                 self.save_pin(&engine, device_id, &cert)?;
             }
-            received
-        };
+        }
         if exchange == Exchange::Pull || self.stopping() {
             return Ok(Exchanged {
                 received,
                 sent: TableCounts::new(),
             });
         }
-        let pushed = {
+        let pushed = transport::push_counted_locked(
+            &engine,
+            &client,
+            &keys,
+            Some(device_id),
+            Some(&self.sync_lock),
+        )?;
+        if let Some(report) = &pushed {
             let _guard = lock(&self.sync_lock);
-            if self.stopping() {
-                return Err(SYNC_STOPPED.to_owned());
-            }
-            let engine = SyncEngine::attach(&self.db_path)?;
-            let pushed = transport::push_counted(&engine, &client, &keys, Some(device_id))?;
-            if let Some(report) = &pushed {
-                engine.mark_sent(device_id, report.cursor)?;
-            }
-            pushed
-        };
+            engine.mark_sent(device_id, report.cursor)?;
+        }
         if pushed.is_none() && exchange == Exchange::Manual {
             client.notify(self.port.load(Ordering::SeqCst))?;
         }
@@ -1042,6 +1067,8 @@ fn answers(address: &str) -> bool {
 }
 
 const SYNC_STOPPED: &str = "sync is stopped";
+/// A background exchange found another exchange with the same peer running.
+const PEER_BUSY: &str = "an exchange with this device is already running";
 /// Sent with a 401 when the signature is valid but the device clocks differ.
 pub const CLOCK_SKEW_ERROR: &str =
     "device clocks differ by more than 5 minutes; set the correct time on both devices";
@@ -1115,6 +1142,7 @@ impl P2pService {
             last_sync_s: AtomicI64::new(0),
             exchanges: AtomicU64::new(0),
             sync_lock: Mutex::new(()),
+            peer_locks: Mutex::new(HashMap::new()),
             stop: AtomicBool::new(false),
             workers: Mutex::new(Vec::new()),
         });
