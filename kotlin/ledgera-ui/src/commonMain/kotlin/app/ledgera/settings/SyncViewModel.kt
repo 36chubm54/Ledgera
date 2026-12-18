@@ -37,6 +37,11 @@ interface SyncSettingsStore {
     /** Exchange on its own (on by default); off = only the "Exchange" buttons. */
     fun isAutoSync(): Boolean = true
     fun setAutoSync(enabled: Boolean) {}
+    /**
+     * Id of this installation, created once and kept outside the ledger file. A copy of
+     * the file opened elsewhere sees another id and syncs as a new device. Null skips the check.
+     */
+    fun installId(): String? = null
 }
 
 /** Keeps everything in memory: sync works for this session but is not remembered. */
@@ -288,7 +293,10 @@ class SyncViewModel(
         val keyResult = withContext(storeDispatcher) { runCatching { groupKey ?: store.loadGroupKey() } }
         groupKey = keyResult.getOrNull()
         val autoSync = runCatching { store.isAutoSync() }.getOrDefault(true)
-        val status = engine.startSync(SyncStartRequest(deviceName = deviceName, groupKey = groupKey, autoSync = autoSync))
+        val installId = withContext(storeDispatcher) { runCatching { store.installId() }.getOrNull() }
+        val status = engine.startSync(
+            SyncStartRequest(deviceName = deviceName, groupKey = groupKey, autoSync = autoSync, installId = installId),
+        )
         seenChanges = status.changesReceived
         mutableState.update {
             it.copy(

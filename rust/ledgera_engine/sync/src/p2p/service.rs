@@ -89,6 +89,10 @@ pub struct P2pConfig {
     /// Exchange on its own (announcements, local edits, periodic visits,
     /// notifies). Off: only "Sync now" here, and peers pushing, move changes.
     pub auto_sync: bool,
+    /// Id of this installation, kept by the app outside the ledger file; a
+    /// file copied from another computer then syncs as a new device (see
+    /// [`SyncEngine::claim_install`]). `None` skips the check.
+    pub install_id: Option<String>,
 }
 
 impl P2pConfig {
@@ -104,6 +108,7 @@ impl P2pConfig {
             auto_exchange_interval_ms: AUTO_EXCHANGE_INTERVAL_MS,
             push_delay_ms: PUSH_DELAY_MS,
             auto_sync: true,
+            install_id: None,
         }
     }
 }
@@ -1195,7 +1200,13 @@ fn decode_group_key(value: Option<&str>) -> P2pResult<Option<Vec<u8>>> {
 impl P2pService {
     pub fn start(config: P2pConfig) -> P2pResult<Self> {
         let group_key = decode_group_key(config.group_key.as_deref())?;
-        let engine = SyncEngine::open(&config.db_path)?;
+        let mut engine = SyncEngine::open(&config.db_path)?;
+        if let Some(install_id) = config.install_id.as_deref()
+            && engine.claim_install(install_id)?
+        {
+            // The device id is read when the engine opens.
+            engine = SyncEngine::open(&config.db_path)?;
+        }
         let device_id = engine.device_id().to_owned();
         let identity = Identity::load_or_create(engine.connection())?;
         let tls = identity.server_config()?;

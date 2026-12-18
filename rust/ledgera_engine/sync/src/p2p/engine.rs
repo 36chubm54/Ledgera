@@ -17,7 +17,8 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 
 use ledgera_engine_storage::sync_metadata::{
-    column_names, derived_columns, ensure_sync_metadata, is_sync_column, sync_metadata_enabled,
+    assign_new_device_id, column_names, derived_columns, ensure_sync_metadata, is_sync_column,
+    sync_metadata_enabled,
 };
 
 use super::P2pResult;
@@ -1756,6 +1757,51 @@ impl SyncEngine {
             )
             .map(|_| ())
             .map_err(sql_err)
+    }
+
+    /// Ties this ledger file to the installation that syncs it. `install_id`
+    /// is kept by the app outside the database (user settings), so a copy of
+    /// the file opened on another computer arrives with a different one. Then
+    /// the copy becomes a new device: a new device id and TLS identity, and no
+    /// paired devices (the group key stayed on the original computer).
+    /// Returns true when that happened. The first claim only records the id.
+    pub fn claim_install(&self, install_id: &str) -> P2pResult<bool> {
+        let install_id = install_id.trim();
+        if install_id.is_empty() {
+            return Ok(false);
+        }
+        self.in_tx(|engine| {
+            let stored: Option<String> = engine
+                .conn
+                .query_row(
+                    "SELECT value FROM sync_state WHERE key = 'install_id'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(sql_err)?;
+            let copied = stored.as_deref().is_some_and(|stored| stored != install_id);
+            if copied {
+                assign_new_device_id(&engine.conn).map_err(|error| error.to_string())?;
+                engine
+                    .conn
+                    .execute_batch(
+                        "DELETE FROM sync_state WHERE key IN ('tls_cert', 'tls_key');
+                         DELETE FROM sync_peers;",
+                    )
+                    .map_err(sql_err)?;
+            }
+            if copied || stored.is_none() {
+                engine
+                    .conn
+                    .execute(
+                        "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('install_id', ?1)",
+                        [install_id],
+                    )
+                    .map_err(sql_err)?;
+            }
+            Ok(copied)
+        })
     }
 
     pub fn forget_peer(&self, device_id: &str) -> P2pResult<()> {

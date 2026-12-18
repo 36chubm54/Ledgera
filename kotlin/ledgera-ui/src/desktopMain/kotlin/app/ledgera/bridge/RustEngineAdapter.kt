@@ -350,7 +350,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     override suspend fun deleteDashboardGoal(goalId: Long) = withContext(Dispatchers.IO) { engine.dashboardDeleteGoal(goalId) }
 
     override suspend fun startSync(request: SyncStartRequest): SyncStatus = withContext(Dispatchers.IO) {
-        engine.syncStart(NativeSyncStartRequest(request.deviceName, request.port, request.discovery, request.groupKey, request.autoSync)).toModel()
+        engine.syncStart(NativeSyncStartRequest(request.deviceName, request.port, request.discovery, request.groupKey, request.autoSync, request.installId)).toModel()
     }
     override suspend fun stopSync() = withContext(Dispatchers.IO) { engine.syncStop() }
     override suspend fun setAutoSync(enabled: Boolean) = withContext(Dispatchers.IO) { engine.syncSetAuto(enabled) }

@@ -17,6 +17,9 @@ pub struct SyncStartRequest {
     pub group_key: Option<String>,
     /// Exchange on its own after edits and when a peer has news.
     pub auto_sync: bool,
+    /// This installation's id from the app's settings: a ledger file copied
+    /// from another computer then syncs as a new device. `None` skips the check.
+    pub install_id: Option<String>,
 }
 
 #[derive(uniffi::Record)]
@@ -190,6 +193,7 @@ impl LedgeraEngine {
             discovery: request.discovery,
             group_key: request.group_key,
             auto_sync: request.auto_sync,
+            install_id: request.install_id,
             ..p2p::P2pConfig::new(&self.db_path, name)
         })
         .map(status_dto)

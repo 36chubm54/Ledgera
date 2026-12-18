@@ -957,6 +957,8 @@ data class SyncStartRequest(
     val port: Long = 0,
     /** Exchange on its own after edits and when a peer has news; off = only the "Exchange" buttons. */
     val autoSync: Boolean = true,
+    /** This installation's id, kept in user settings: a ledger file copied from another computer syncs as a new device. */
+    val installId: String? = null,
 )
 data class SyncStatus(
     val running: Boolean,

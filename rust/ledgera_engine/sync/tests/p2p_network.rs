@@ -1123,3 +1123,64 @@ fn idle_connections_past_the_limit_are_dropped() {
         std::thread::sleep(Duration::from_millis(100));
     }
 }
+
+/// The ledger file copied to another computer (a different installation id)
+/// syncs as a new device instead of under the original's id, and is not
+/// paired with anyone; the original keeps its identity and its peers.
+#[test]
+fn a_copied_ledger_becomes_a_new_device() {
+    let (path_a, path_b) = (ledger("copy-a"), ledger("copy-b"));
+    let with_install = |path: &str, install: &str| {
+        P2pService::start(P2pConfig {
+            port: 0,
+            discovery: false,
+            fast_pairing_kdf: true,
+            auto_exchange_interval_ms: 0,
+            push_delay_ms: 0,
+            install_id: Some(install.to_owned()),
+            ..P2pConfig::new(path, "Laptop")
+        })
+        .unwrap()
+    };
+    let a = with_install(&path_a, "install-laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    let (original_id, original_fingerprint) =
+        (a.device_id().to_owned(), a.status().cert_fingerprint);
+    a.stop();
+    drop(a);
+
+    // The same installation opens it again: nothing changes.
+    let again = with_install(&path_a, "install-laptop");
+    assert_eq!(again.device_id(), original_id);
+    assert_eq!(again.peers().unwrap().len(), 1);
+    again.stop();
+    drop(again);
+
+    let copy = std::env::temp_dir().join(format!("ledgera-p2p-copy-{}.db", std::process::id()));
+    std::fs::copy(&path_a, &copy).unwrap();
+    let copy = copy.to_string_lossy().into_owned();
+    if std::path::Path::new(&format!("{path_a}-wal")).exists() {
+        std::fs::copy(format!("{path_a}-wal"), format!("{copy}-wal")).unwrap();
+    }
+    let copied = with_install(&copy, "install-other-pc");
+    assert_ne!(copied.device_id(), original_id);
+    assert_ne!(copied.status().cert_fingerprint, original_fingerprint);
+    assert!(copied.peers().unwrap().is_empty());
+    // Edits on the copy carry the new id in their stamps.
+    add_record(&copy, "Taxi");
+    let stamp: String = Connection::open(&copy)
+        .unwrap()
+        .query_row(
+            "SELECT updated_at FROM records ORDER BY id DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(stamp.ends_with(copied.device_id()), "{stamp}");
+
+    let original = with_install(&path_a, "install-laptop");
+    assert_eq!(original.device_id(), original_id);
+    assert_eq!(original.peers().unwrap().len(), 1);
+}

@@ -2,6 +2,7 @@ package app.ledgera.runtime
 
 import app.ledgera.settings.SyncSettingsStore
 import java.net.InetAddress
+import java.util.UUID
 import java.util.prefs.Preferences
 
 /**
@@ -11,6 +12,7 @@ import java.util.prefs.Preferences
 object DesktopSyncSettingsStore : SyncSettingsStore {
     private const val ENABLED_KEY = "sync_enabled"
     private const val AUTO_KEY = "sync_auto"
+    private const val INSTALL_KEY = "sync_install_id"
     private val preferences: Preferences by lazy {
         Preferences.userNodeForPackage(DesktopSyncSettingsStore::class.java)
     }
@@ -31,6 +33,14 @@ object DesktopSyncSettingsStore : SyncSettingsStore {
             preferences.flush()
         }
     }
+
+    override fun installId(): String? = runCatching {
+        preferences.get(INSTALL_KEY, null)?.takeIf { it.isNotBlank() }
+            ?: UUID.randomUUID().toString().also { created ->
+                preferences.put(INSTALL_KEY, created)
+                preferences.flush()
+            }
+    }.getOrNull()
 
     override fun setEnabled(enabled: Boolean) {
         runCatching {

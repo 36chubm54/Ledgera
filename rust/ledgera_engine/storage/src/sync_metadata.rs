@@ -428,6 +428,26 @@ pub fn ensure_sync_metadata(conn: &mut Connection) -> StorageResult<()> {
     tx.commit().map_err(sqlite_err)
 }
 
+/// Gives this database a new random device id (a copy of the file taken to
+/// another computer must not sync under the original's id). Triggers read the
+/// id from `sync_state`, so later edits carry the new one.
+pub fn assign_new_device_id(conn: &Connection) -> StorageResult<String> {
+    conn.execute(
+        &format!(
+            "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('device_id', {})",
+            new_device_id()
+        ),
+        [],
+    )
+    .map_err(sqlite_err)?;
+    conn.query_row(
+        "SELECT value FROM sync_state WHERE key = 'device_id'",
+        [],
+        |row| row.get::<_, String>(0),
+    )
+    .map_err(sqlite_err)
+}
+
 /// Device id of this database, if sync metadata is enabled.
 pub fn local_device_id(conn: &Connection) -> StorageResult<Option<String>> {
     if !sync_metadata_enabled(conn)? {
