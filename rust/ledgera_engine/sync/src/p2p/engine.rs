@@ -1983,6 +1983,28 @@ impl SyncEngine {
             .map_err(sql_err)
     }
 
+    /// The ledger's base currency (every synced amount is stored in it);
+    /// `None` for a ledger without one recorded.
+    pub fn base_currency(&self) -> P2pResult<Option<String>> {
+        self.conn
+            .query_row(
+                "SELECT value FROM schema_meta WHERE key = 'base_currency' LIMIT 1",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map(|value| value.map(|code| code.trim().to_uppercase()))
+            .or_else(|error| match error {
+                // A ledger without schema_meta (tests, very old files).
+                rusqlite::Error::SqliteFailure(_, Some(ref message))
+                    if message.contains("no such table") =>
+                {
+                    Ok(None)
+                }
+                other => Err(sql_err(other)),
+            })
+    }
+
     pub fn pending_count(&self) -> P2pResult<i64> {
         self.conn
             .query_row("SELECT COUNT(*) FROM sync_pending", [], |row| row.get(0))

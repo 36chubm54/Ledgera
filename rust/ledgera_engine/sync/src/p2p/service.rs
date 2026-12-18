@@ -26,6 +26,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use ledgera_engine_storage::{adopt_group_base_currency, ledger_has_user_data};
+
 use super::P2pResult;
 use super::crypto::{self, GroupKeys, KEY_BYTES};
 use super::discovery::{Announcement, Describe, Discovery, MULTICAST_PORT, OnPeer};
@@ -330,6 +332,8 @@ struct Shared {
     /// Background exchanges started (for tests).
     exchanges: AtomicU64,
     sync_lock: Mutex<()>,
+    /// One exchange per peer at a time (see `sync_with`).
+    peer_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     stop: AtomicBool,
     /// Background pulls started by announcements; joined on shutdown.
     workers: Mutex<Vec<JoinHandle<()>>>,
@@ -369,6 +373,14 @@ impl Shared {
             pairing,
         )
         .with_head(head)
+    }
+
+    /// This ledger's base currency, read fresh (a restored backup may change it).
+    fn base_currency(&self) -> Option<String> {
+        SyncEngine::attach(&self.db_path)
+            .and_then(|engine| engine.base_currency())
+            .ok()
+            .flatten()
     }
 
     fn remember_nonce(&self, nonce: &str) -> bool {
@@ -462,7 +474,13 @@ impl Shared {
                 .as_ref()
                 .filter(|window| window.is_open())
             {
-                Some(window) => (200, json!({"salt": crypto::b64e(&window.salt)})),
+                Some(window) => (
+                    200,
+                    json!({
+                        "salt": crypto::b64e(&window.salt),
+                        "base_currency": self.base_currency(),
+                    }),
+                ),
                 None => (404, json!({"error": "pairing is not open"})),
             },
             ("POST", "/v1/pair") => self.pair(request),
@@ -553,7 +571,12 @@ impl Shared {
             .iter()
             .map(|change| encrypt_change(&keys, change))
             .collect::<P2pResult<Vec<_>>>()?;
-        Ok(json!({"changes": wire, "has_more": has_more, "next": next}))
+        Ok(json!({
+            "changes": wire,
+            "has_more": has_more,
+            "next": next,
+            "base_currency": engine.base_currency()?,
+        }))
     }
 
     /// Apply a page of changes a peer pushed from its own feed. The peer's
@@ -574,6 +597,12 @@ impl Shared {
         let Some(keys) = self.keys() else {
             return (401, json!({"error": "unauthorized"}));
         };
+        if let Err(error) = transport::check_base_currency(
+            self.base_currency().as_deref(),
+            page.base_currency.as_deref(),
+        ) {
+            return (409, json!({"error": error}));
+        }
         let changes = match page
             .changes
             .iter()
@@ -681,6 +710,14 @@ impl Shared {
         let guest_cert = body.get("cert").and_then(Value::as_str).unwrap_or("");
         if request.tls && guest_cert.is_empty() {
             return (400, json!({"error": "cert is required"}));
+        }
+        // A ledger in another base currency cannot join: its amounts would be
+        // read in this one. Refused before the guess spends an attempt.
+        let guest_base = body.get("base_currency").and_then(Value::as_str);
+        if let Err(error) =
+            transport::check_base_currency(self.base_currency().as_deref(), guest_base)
+        {
+            return (409, json!({"error": error}));
         }
         window.attempts += 1;
         let Ok(key) = crypto::pairing_key(&window.code, &window.salt, self.fast_kdf) else {
@@ -821,7 +858,8 @@ impl Shared {
                     return;
                 }
                 let result = shared.sync_with(&device_id, &address, name.as_deref(), exchange);
-                if shared.stopping() {
+                if shared.stopping() || result.as_ref().err().map(String::as_str) == Some(PEER_BUSY)
+                {
                     return;
                 }
                 if result.is_ok() {
@@ -956,6 +994,22 @@ impl Shared {
         name: Option<&str>,
         exchange: Exchange,
     ) -> P2pResult<Exchanged> {
+        // One exchange per peer at a time. The user's and a notify's wait for
+        // a running one (a notify carries news it may have missed); a
+        // background one is simply not needed while another runs.
+        let peer_lock = Arc::clone(
+            lock(&self.peer_locks)
+                .entry(device_id.to_owned())
+                .or_default(),
+        );
+        let _peer = match exchange {
+            Exchange::Manual | Exchange::Pull => lock(&peer_lock),
+            Exchange::Background => match peer_lock.try_lock() {
+                Ok(guard) => guard,
+                Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => return Err(PEER_BUSY.to_owned()),
+            },
+        };
         self.active.fetch_add(1, Ordering::SeqCst);
         let result = self.exchange(device_id, address, name, exchange);
         self.active.fetch_sub(1, Ordering::SeqCst);
@@ -986,15 +1040,23 @@ impl Shared {
         let keys = self.keys().ok_or("this device is not paired yet")?;
         let client = PeerClient::new(address, &self.device_id, Some(keys.clone()))
             .with_cert(self.pin(device_id));
-        let received = {
+        // The sync lock covers only work on this ledger, never a request to
+        // the peer: two devices exchanging with each other at the same time
+        // (an edit on both, an announcement and its reply) would otherwise
+        // each hold its own lock while waiting for the other's, until the
+        // 15 s timeout.
+        let engine = SyncEngine::attach(&self.db_path)?;
+        let received = transport::pull_counted_locked(
+            &engine,
+            &client,
+            device_id,
+            &keys,
+            Some(&self.sync_lock),
+        )?;
+        self.changes_received
+            .fetch_add(total(&received), Ordering::SeqCst);
+        {
             let _guard = lock(&self.sync_lock);
-            if self.stopping() {
-                return Err(SYNC_STOPPED.to_owned());
-            }
-            let engine = SyncEngine::attach(&self.db_path)?;
-            let received = transport::pull_counted(&engine, &client, device_id, &keys)?;
-            self.changes_received
-                .fetch_add(total(&received), Ordering::SeqCst);
             // Only an address that answered with this group's signature is
             // remembered: a forged announcement cannot redirect a peer. The
             // same goes for its certificate, vouched for by the group.
@@ -1002,26 +1064,24 @@ impl Shared {
             if let Some(cert) = client.cert() {
                 self.save_pin(&engine, device_id, &cert)?;
             }
-            received
-        };
+        }
         if exchange == Exchange::Pull || self.stopping() {
             return Ok(Exchanged {
                 received,
                 sent: TableCounts::new(),
             });
         }
-        let pushed = {
+        let pushed = transport::push_counted_locked(
+            &engine,
+            &client,
+            &keys,
+            Some(device_id),
+            Some(&self.sync_lock),
+        )?;
+        if let Some(report) = &pushed {
             let _guard = lock(&self.sync_lock);
-            if self.stopping() {
-                return Err(SYNC_STOPPED.to_owned());
-            }
-            let engine = SyncEngine::attach(&self.db_path)?;
-            let pushed = transport::push_counted(&engine, &client, &keys, Some(device_id))?;
-            if let Some(report) = &pushed {
-                engine.mark_sent(device_id, report.cursor)?;
-            }
-            pushed
-        };
+            engine.mark_sent(device_id, report.cursor)?;
+        }
         if pushed.is_none() && exchange == Exchange::Manual {
             client.notify(self.port.load(Ordering::SeqCst))?;
         }
@@ -1042,6 +1102,8 @@ fn answers(address: &str) -> bool {
 }
 
 const SYNC_STOPPED: &str = "sync is stopped";
+/// A background exchange found another exchange with the same peer running.
+const PEER_BUSY: &str = "an exchange with this device is already running";
 /// Sent with a 401 when the signature is valid but the device clocks differ.
 pub const CLOCK_SKEW_ERROR: &str =
     "device clocks differ by more than 5 minutes; set the correct time on both devices";
@@ -1115,6 +1177,7 @@ impl P2pService {
             last_sync_s: AtomicI64::new(0),
             exchanges: AtomicU64::new(0),
             sync_lock: Mutex::new(()),
+            peer_locks: Mutex::new(HashMap::new()),
             stop: AtomicBool::new(false),
             workers: Mutex::new(Vec::new()),
         });
@@ -1292,15 +1355,39 @@ impl P2pService {
             return self.connect_paired(address);
         }
         let client = PeerClient::new(address, &self.shared.device_id, None);
-        let answer = client.pair(
+        // Amounts are stored in the ledger's base currency, so the group's
+        // must be this device's too. An empty ledger takes the group's; one
+        // with entries in another currency cannot join (checked before the
+        // code is tried, so no attempt is spent).
+        let opening = client.pairing_opening()?;
+        let local_base = self.shared.base_currency();
+        let adopt = match (&local_base, &opening.base_currency) {
+            (Some(local), Some(group)) if local != group => {
+                if ledger_has_user_data(&self.shared.db_path)? {
+                    transport::check_base_currency(Some(local), Some(group))?;
+                }
+                Some(group.clone())
+            }
+            _ => None,
+        };
+        let answer = client.pair_with(
+            &opening,
             code,
             &self.shared.name,
             self.shared.identity.fingerprint(),
             self.shared.fast_kdf,
+            // An empty ledger about to take the group's currency must not be
+            // refused by the host for its current one.
+            adopt.as_deref().or(local_base.as_deref()),
         )?;
         *lock(&self.shared.group_key) = Some(answer.group_key.clone());
         {
             let _guard = lock(&self.shared.sync_lock);
+            if let Some(group_base) = &adopt {
+                // Before join_existing_group, so the system wallet's change
+                // of currency gets the floor stamp and the group's version wins.
+                adopt_group_base_currency(&self.shared.db_path, group_base)?;
+            }
             let engine = SyncEngine::attach(&self.shared.db_path)?;
             engine.join_existing_group()?;
             engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;

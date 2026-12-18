@@ -442,6 +442,17 @@ pub fn local_device_id(conn: &Connection) -> StorageResult<Option<String>> {
     .map_err(sqlite_err)
 }
 
+/// How many other devices this ledger is paired with for sync (0 when sync
+/// was never enabled). A full restore replaces the data on all of them.
+pub fn paired_device_count(db_path: &str) -> StorageResult<i64> {
+    let conn = crate::open_sqlite_connection(db_path)?;
+    if !table_exists(&conn, "sync_peers")? {
+        return Ok(0);
+    }
+    conn.query_row("SELECT COUNT(*) FROM sync_peers", [], |row| row.get(0))
+        .map_err(sqlite_err)
+}
+
 /// Previous capture flag, returned by [`pause_capture_in_tx`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CapturePause {

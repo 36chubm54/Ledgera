@@ -209,7 +209,7 @@ class LocalizationCoverageTest {
             "Environment", "Invalid", "Joined the group", "Connected to",
             // Sync engine diagnostics matched to catalog messages in friendlySyncError()
             "address is required", "pairing code is required", "wrong code", "pairing is not open", "not open",
-            "clocks differ", "not paired", "secure storage", "cannot resolve", "timed out", "connection closed",
+            "clocks differ", "different base currencies", "not paired", "secure storage", "cannot resolve", "timed out", "connection closed",
             "already in use", "address in use", "Ledgera.Sync.GroupKey",
             "this device itself", "this device is not paired", "enter the pairing code",
             "no secure connection", "over tls",

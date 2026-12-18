@@ -51,7 +51,8 @@ schema and the frozen Tkinter app sees no change.
   peers see no spurious edits.
 - Full JSON backups leave the sync columns out, so the backup format is
   unchanged. Restoring a backup on a synced ledger replaces data on every
-  device (all rows are re-created with new identities).
+  device (all rows are re-created with new identities); the restore
+  dialog warns about it when the ledger has paired devices.
 
 ## Protocol
 
@@ -126,6 +127,28 @@ by its stamp; a one-way action would only leave a device behind.
   under the switch. Changes received in the background reload the other
   screens through `reloadAfterSync()`: open dialogs, drafts, the message on
   screen and a filter or period still being typed stay as they are.
+
+## Base currency
+
+Amounts are stored in the ledger's base currency, which itself does not
+sync, so all devices of a group must use the same one. `GET /v1/pair`
+names the host's: a joining ledger without entries takes it (this also
+completes its first-launch setup; the change happens before
+`join_existing_group`, so the group's system wallet still wins), and one
+with entries in another currency is refused before the code is tried (the
+host also refuses a `POST /v1/pair` naming another currency). Change pages
+(`/v1/changes`) and pushed pages carry `base_currency` as well; a device
+whose ledger differs (say, after restoring a backup of another ledger)
+refuses to apply them with "the devices use different base currencies".
+
+## Locking
+
+The sync lock serialises writes to this ledger only: ingesting edits,
+applying one fetched or pushed page, saving a cursor. Requests to the peer
+run without it, so two devices exchanging with each other at the same time
+never wait on each other's lock. One exchange runs per peer at a time: the
+user's "Exchange" and a notify wait for a running one, a background
+exchange is skipped.
 
 ## Special cases
 

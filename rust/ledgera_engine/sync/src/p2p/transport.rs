@@ -63,6 +63,10 @@ pub struct ChangesPage {
     pub changes: Vec<WireChange>,
     pub has_more: bool,
     pub next: i64,
+    /// The serving ledger's base currency: amounts are stored in it, so
+    /// ledgers with different ones must not exchange. Absent from older builds.
+    #[serde(default)]
+    pub base_currency: Option<String>,
 }
 
 /// A page of the caller's own changes, sent with `POST /v1/push`.
@@ -73,6 +77,9 @@ pub struct PushPage {
     /// The cursor after this page.
     pub next: i64,
     pub changes: Vec<WireChange>,
+    /// The sender's base currency (see [`ChangesPage::base_currency`]).
+    #[serde(default)]
+    pub base_currency: Option<String>,
 }
 
 /// What a receiver answers to a push: how far it now has the caller's feed.
@@ -123,6 +130,21 @@ pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> 
     })
 }
 
+/// Start of the error for ledgers with different base currencies (the UI
+/// recognises it).
+pub const BASE_CURRENCY_MISMATCH: &str = "the devices use different base currencies";
+
+/// Refuse to exchange when both ledgers name a base currency and they differ.
+pub fn check_base_currency(local: Option<&str>, remote: Option<&str>) -> P2pResult<()> {
+    match (local, remote) {
+        (Some(local), Some(remote)) if !local.eq_ignore_ascii_case(remote.trim()) => Err(format!(
+            "{BASE_CURRENCY_MISMATCH} ({local} here, {} on the other device)",
+            remote.trim().to_uppercase()
+        )),
+        _ => Ok(()),
+    }
+}
+
 pub fn now_s() -> i64 {
     super::hlc::wall_ms() / 1000
 }
@@ -155,6 +177,14 @@ pub struct PeerClient {
     /// ask the group again but a different machine.
     vouched: AtomicBool,
     scheme: Mutex<Scheme>,
+}
+
+/// What `GET /v1/pair` says while a device shows a pairing code.
+#[derive(Debug, Clone)]
+pub struct PairingOpening {
+    pub salt: Vec<u8>,
+    /// The host's base currency; `None` from a build that does not send it.
+    pub base_currency: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -479,9 +509,37 @@ impl PeerClient {
         own_cert: &str,
         fast: bool,
     ) -> P2pResult<PairAnswer> {
+        let opening = self.pairing_opening()?;
+        self.pair_with(&opening, code, name, own_cert, fast, None)
+    }
+
+    /// Step one of pairing (`GET /v1/pair`): the code's salt and the host's
+    /// base currency, checked before a guess spends one of the attempts.
+    pub fn pairing_opening(&self) -> P2pResult<PairingOpening> {
         let salt_info = self.request("GET", "/v1/pair", None, false)?;
-        let salt = crypto::b64d(salt_info.get("salt").and_then(Value::as_str).unwrap_or(""))?;
-        let key = crypto::pairing_key(code, &salt, fast)?;
+        Ok(PairingOpening {
+            salt: crypto::b64d(salt_info.get("salt").and_then(Value::as_str).unwrap_or(""))?,
+            base_currency: salt_info
+                .get("base_currency")
+                .and_then(Value::as_str)
+                .map(|code| code.trim().to_uppercase()),
+        })
+    }
+
+    /// Step two of pairing: prove the code and receive the group key.
+    /// `base_currency` is this device's, sent so the host can refuse a ledger
+    /// in another currency as well.
+    pub fn pair_with(
+        &self,
+        opening: &PairingOpening,
+        code: &str,
+        name: &str,
+        own_cert: &str,
+        fast: bool,
+        base_currency: Option<&str>,
+    ) -> P2pResult<PairAnswer> {
+        let salt = &opening.salt;
+        let key = crypto::pairing_key(code, salt, fast)?;
         let host_cert = self.cert();
         let request = match &host_cert {
             Some(host_cert) => json!({
@@ -497,6 +555,10 @@ impl PeerClient {
                 "proof": crypto::pairing_proof(&key, &self.device_id),
             }),
         };
+        let mut request = request;
+        if let (Some(base), Some(object)) = (base_currency, request.as_object_mut()) {
+            object.insert("base_currency".to_owned(), Value::String(base.to_owned()));
+        }
         let answer = self.request("POST", "/v1/pair", Some(&request), false)?;
         let wrapped = answer
             .get("wrapped_key")
@@ -519,6 +581,15 @@ impl PeerClient {
     }
 }
 
+/// Serialises this device's writes to its own ledger during sync. Network
+/// requests run without it, so two devices exchanging with each other at the
+/// same time never wait on each other's lock (only on short database work).
+pub type DbLock = std::sync::Mutex<()>;
+
+fn db_guard(lock: Option<&DbLock>) -> Option<MutexGuard<'_, ()>> {
+    lock.map(self::lock)
+}
+
 /// Fetch and apply everything new on a peer. Returns the changes that took
 /// effect here, by table (versions this device already held do not count).
 pub fn pull_counted(
@@ -527,28 +598,46 @@ pub fn pull_counted(
     peer_id: &str,
     keys: &GroupKeys,
 ) -> P2pResult<TableCounts> {
-    engine.ingest()?;
-    let mut cursor = engine.peer_cursor(peer_id)?;
+    pull_counted_locked(engine, client, peer_id, keys, None)
+}
+
+/// [`pull_counted`] that holds `db` only while it writes a fetched page.
+pub fn pull_counted_locked(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    peer_id: &str,
+    keys: &GroupKeys,
+    db: Option<&DbLock>,
+) -> P2pResult<TableCounts> {
+    let (mut cursor, base) = {
+        let _guard = db_guard(db);
+        engine.ingest()?;
+        (engine.peer_cursor(peer_id)?, engine.base_currency()?)
+    };
     let mut total = TableCounts::new();
     loop {
         let page = client.changes(cursor, PAGE_LIMIT)?;
+        check_base_currency(base.as_deref(), page.base_currency.as_deref())?;
         let changes = page
             .changes
             .iter()
             .map(|item| decrypt_change(keys, item))
             .collect::<P2pResult<Vec<_>>>()?;
-        if !changes.is_empty() {
-            for (table, count) in engine.apply(&changes)?.received_by_table {
-                *total.entry(table).or_default() += count;
-            }
-        }
         if page.has_more && page.next <= cursor {
             // The peer claims more but did not move the cursor: stop instead
             // of asking for the same page forever.
             return Err("a peer's change feed does not advance; try again later".to_owned());
         }
         cursor = page.next.max(cursor);
-        engine.save_peer(peer_id, None, Some(cursor), None)?;
+        {
+            let _guard = db_guard(db);
+            if !changes.is_empty() {
+                for (table, count) in engine.apply(&changes)?.received_by_table {
+                    *total.entry(table).or_default() += count;
+                }
+            }
+            engine.save_peer(peer_id, None, Some(cursor), None)?;
+        }
         if !page.has_more {
             return Ok(total);
         }
@@ -593,14 +682,32 @@ pub fn push_counted(
     keys: &GroupKeys,
     peer_id: Option<&str>,
 ) -> P2pResult<Option<PushReport>> {
-    engine.ingest()?;
+    push_counted_locked(engine, client, keys, peer_id, None)
+}
+
+/// [`push_counted`] that holds `db` only while it reads this device's journal.
+pub fn push_counted_locked(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    keys: &GroupKeys,
+    peer_id: Option<&str>,
+    db: Option<&DbLock>,
+) -> P2pResult<Option<PushReport>> {
+    let base = {
+        let _guard = db_guard(db);
+        engine.ingest()?;
+        engine.base_currency()?
+    };
     let Some(mut cursor) = client.push_cursor()? else {
         return Ok(None);
     };
     let mut total = TableCounts::new();
     let mut gaps = 0;
     loop {
-        let (changes, _) = engine.changes_since(cursor, PUSH_PAGE_LIMIT)?;
+        let (changes, _) = {
+            let _guard = db_guard(db);
+            engine.changes_since(cursor, PUSH_PAGE_LIMIT)?
+        };
         if changes.is_empty() {
             return Ok(Some(PushReport {
                 sent: total,
@@ -635,6 +742,7 @@ pub fn push_counted(
             since: cursor,
             next,
             changes: wire,
+            base_currency: base.clone(),
         };
         match client.push(&page)? {
             PushAnswer::Accepted { cursor: accepted } => {

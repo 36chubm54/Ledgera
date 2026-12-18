@@ -290,6 +290,9 @@ pub struct FullBackupResultDto {
     pub goal_rows: i64,
     pub currency_rate_rows: i64,
     pub checksum: String,
+    /// Paired sync devices of this ledger (preview only): a restore replaces
+    /// their data too.
+    pub synced_devices: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -2498,9 +2501,13 @@ impl LedgeraEngine {
         &self,
         path: String,
     ) -> Result<FullBackupResultDto, LedgeraEngineError> {
-        preview_full_backup_json(&self.db_path, &path)
+        let mut preview = preview_full_backup_json(&self.db_path, &path)
             .map(full_backup_result_to_dto)
-            .map_err(storage_error)
+            .map_err(storage_error)?;
+        preview.synced_devices =
+            ledgera_engine_storage::sync_metadata::paired_device_count(&self.db_path)
+                .map_err(storage_error)?;
+        Ok(preview)
     }
 
     pub fn import_full_backup_json(
@@ -3618,6 +3625,7 @@ fn full_backup_result_to_dto(row: ledgera_engine_storage::FullBackupResult) -> F
         goal_rows: row.goal_rows,
         currency_rate_rows: row.currency_rate_rows,
         checksum: row.checksum,
+        synced_devices: 0,
     }
 }
 

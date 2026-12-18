@@ -374,6 +374,7 @@ internal fun friendlySyncError(message: String): String {
         "enter the pairing code" in text -> "That device is not paired yet: enter its pairing code"
         "pairing is not open" in text || "not open" in text -> "The other device is not showing a pairing code"
         "clocks differ" in text -> "Device clocks differ: check the date and time on both devices"
+        "different base currencies" in text -> "Devices use different base currencies: sync is not possible"
         "certificate" in text -> "The device's certificate is not confirmed by your sync group: it may not be your device"
         "no secure connection" in text || "over tls" in text -> "No secure connection to the device: update Ledgera on both devices"
         "not paired" in text -> "This device is not paired yet"

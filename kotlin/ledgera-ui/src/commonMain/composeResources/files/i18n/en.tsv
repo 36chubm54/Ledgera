@@ -167,6 +167,7 @@ Current capital based on wallets and tracked assets	Current capital based on wal
 Current mandatory templates will be replaced. Generated operation rows are kept.	Current mandatory templates will be replaced. Generated operation rows are kept.
 Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.
 Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.
+This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.	This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.
 Cycle interface language	Cycle interface language
 Cycle theme mode	Cycle theme mode
 daily	daily
@@ -745,6 +746,7 @@ Device paired	Device paired
 Wrong pairing code	Wrong pairing code
 The other device is not showing a pairing code	The other device is not showing a pairing code
 Device clocks differ: check the date and time on both devices	Device clocks differ: check the date and time on both devices
+Devices use different base currencies: sync is not possible	Devices use different base currencies: sync is not possible
 The device's certificate is not confirmed by your sync group: it may not be your device	The device's certificate is not confirmed by your sync group: it may not be your device
 No secure connection to the device: update Ledgera on both devices	No secure connection to the device: update Ledgera on both devices
 This device is not paired yet	This device is not paired yet

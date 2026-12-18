@@ -167,6 +167,7 @@ Current capital based on wallets and tracked assets	Текущий капита�
 Current mandatory templates will be replaced. Generated operation rows are kept.	Текущие обязательные шаблоны будут заменены. Созданные строки операций сохранятся.
 Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Текущие отдельные операции и переводы будут заменены. Проверенные строки, связанные с долгами, заменят исходные операции; неподдерживаемые связи сохранятся.
 Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Текущие кошельки, операции, долги, обязательные шаблоны, теги, бюджеты и распределение будут заменены.
+This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.	Этот учёт синхронизируется с другими устройствами: их данные тоже будут заменены, а записи, добавленные там после этого бэкапа, удалятся.
 Cycle interface language	Переключить язык интерфейса
 Cycle theme mode	Переключить тему
 daily	Ежедневно
@@ -745,6 +746,7 @@ Device paired	Устройство связано
 Wrong pairing code	Неверный код сопряжения
 The other device is not showing a pairing code	Другое устройство не показывает код сопряжения
 Device clocks differ: check the date and time on both devices	Часы устройств расходятся: проверьте дату и время на обоих
+Devices use different base currencies: sync is not possible	У устройств разные базовые валюты: синхронизация невозможна
 The device's certificate is not confirmed by your sync group: it may not be your device	Сертификат устройства не подтверждён вашей группой синхронизации: возможно, это не ваше устройство
 No secure connection to the device: update Ledgera on both devices	Не удалось установить защищённое соединение: обновите Ledgera на обоих устройствах
 This device is not paired yet	Это устройство ещё не связано

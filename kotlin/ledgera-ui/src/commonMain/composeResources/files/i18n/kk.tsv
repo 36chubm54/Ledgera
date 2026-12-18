@@ -167,6 +167,7 @@ Current capital based on wallets and tracked assets	Әмияндар мен ба
 Current mandatory templates will be replaced. Generated operation rows are kept.	Ағымдағы міндетті үлгілер ауыстырылады. Жасалған операция жолдары сақталады.
 Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Ағымдағы жеке операциялар мен аударымдар ауыстырылады. Тексерілген қарызға байланысқан жолдар бастапқы операцияларды алмастырады; қолдау көрсетілмейтін байланыстар сақталады.
 Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Ағымдағы әмияндар, операциялар, қарыздар, міндетті үлгілер, тегтер, бюджеттер және үлестіру деректері ауыстырылады.
+This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.	Бұл есеп басқа құрылғылармен синхрондалады: олардағы деректер де ауыстырылады, ал осы сақтық көшірмеден кейін онда қосылған жазбалар жойылады.
 Cycle interface language	Интерфейс тілін ауыстыру
 Cycle theme mode	Тақырыпты ауыстыру
 daily	Күн сайын
@@ -745,6 +746,7 @@ Device paired	Құрылғы байланысты
 Wrong pairing code	Жұптау коды қате
 The other device is not showing a pairing code	Басқа құрылғы жұптау кодын көрсетпей тұр
 Device clocks differ: check the date and time on both devices	Құрылғылардың сағаты сәйкес емес: екеуінде де күн мен уақытты тексеріңіз
+Devices use different base currencies: sync is not possible	Құрылғылардың базалық валютасы әртүрлі: синхрондау мүмкін емес
 The device's certificate is not confirmed by your sync group: it may not be your device	Құрылғы сертификатын синхрондау тобыңыз растамады: бұл сіздің құрылғыңыз болмауы мүмкін
 No secure connection to the device: update Ledgera on both devices	Құрылғымен қорғалған байланыс орнатылмады: Ledgera-ны екі құрылғыда да жаңартыңыз
 This device is not paired yet	Бұл құрылғы әлі байланыспаған

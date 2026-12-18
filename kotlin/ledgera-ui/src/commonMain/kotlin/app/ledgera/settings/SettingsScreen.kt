@@ -416,6 +416,14 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     LText("Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.")
+                    if (preview.syncedDevices > 0) {
+                        // A restore re-creates every row: paired devices delete their copies,
+                        // including entries made there after this backup.
+                        LText(
+                            "This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     LText("Rows: ${preview.importedRows} · Assets: ${preview.assetRows} · Snapshots: ${preview.assetSnapshotRows} · Goals: ${preview.goalRows} · Distribution: ${preview.distributionRows} · Rates: ${preview.currencyRateRows}")
                     FormErrors(state.error)
                 }
