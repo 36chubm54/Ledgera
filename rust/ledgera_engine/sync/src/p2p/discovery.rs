@@ -33,6 +33,10 @@ pub struct Announcement {
     pub pairing: bool,
     #[serde(default)]
     pub reply: bool,
+    /// Head of the sender's change journal (its last `lseq`). A peer pulls on
+    /// an announcement only when this grew; 0 means a build that does not send it.
+    #[serde(default)]
+    pub head: i64,
 }
 
 impl Announcement {
@@ -46,7 +50,13 @@ impl Announcement {
             group: group.to_owned(),
             pairing,
             reply: false,
+            head: 0,
         }
+    }
+
+    pub fn with_head(mut self, head: i64) -> Self {
+        self.head = head;
+        self
     }
 
     pub fn decode(raw: &[u8]) -> Option<Self> {

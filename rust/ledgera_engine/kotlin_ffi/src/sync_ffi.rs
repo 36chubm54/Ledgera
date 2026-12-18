@@ -15,6 +15,8 @@ pub struct SyncStartRequest {
     pub port: i64,
     pub discovery: bool,
     pub group_key: Option<String>,
+    /// Exchange on its own after edits and when a peer has news.
+    pub auto_sync: bool,
 }
 
 #[derive(uniffi::Record)]
@@ -31,6 +33,11 @@ pub struct SyncStatusDto {
     pub changes_received: i64,
     /// Short TLS fingerprint of this device (`7F3A-91C2`), to compare by eye.
     pub fingerprint: String,
+    pub auto_sync: bool,
+    /// An exchange with a peer is running right now.
+    pub syncing: bool,
+    /// Unix time (s) of the last successful exchange; 0 = none yet.
+    pub last_sync_s: i64,
 }
 
 #[derive(uniffi::Record)]
@@ -156,6 +163,9 @@ fn status_dto(status: p2p::P2pStatus) -> SyncStatusDto {
         last_error: status.last_error,
         changes_received: count(status.changes_received),
         fingerprint: p2p::tls::short_fingerprint(&status.cert_fingerprint),
+        auto_sync: status.auto_sync,
+        syncing: status.syncing,
+        last_sync_s: status.last_sync_s,
     }
 }
 
@@ -179,10 +189,16 @@ impl LedgeraEngine {
             port,
             discovery: request.discovery,
             group_key: request.group_key,
+            auto_sync: request.auto_sync,
             ..p2p::P2pConfig::new(&self.db_path, name)
         })
         .map(status_dto)
         .map_err(sync_error)
+    }
+
+    /// Turn automatic exchanges on or off without restarting sync.
+    pub fn sync_set_auto(&self, enabled: bool) -> Result<(), LedgeraEngineError> {
+        p2p::set_auto_sync(enabled).map_err(sync_error)
     }
 
     pub fn sync_stop(&self) {

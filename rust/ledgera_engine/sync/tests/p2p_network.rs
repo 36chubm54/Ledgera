@@ -782,3 +782,108 @@ fn guest_exchanges_by_itself_and_sends_edits_soon() {
     });
     assert!(guest.status().last_error.is_none(), "{:?}", guest.status());
 }
+
+/// A service that exchanges on its own, as the app runs it.
+fn auto_service(path: &str, name: &str) -> P2pService {
+    P2pService::start(P2pConfig {
+        port: 0,
+        discovery: false,
+        fast_pairing_kdf: true,
+        auto_exchange_interval_ms: 0,
+        push_delay_ms: 300,
+        ..P2pConfig::new(path, name)
+    })
+    .unwrap()
+}
+
+#[test]
+fn announcement_without_news_starts_no_exchange() {
+    let (path_a, path_b) = (ledger("head-a"), ledger("head-b"));
+    add_record(&path_a, "Groceries");
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    let heard = a.announcement();
+    assert!(heard.head > 0);
+
+    b.hear(heard.clone(), "127.0.0.1");
+    let first = b.background_exchanges();
+    assert_eq!(first, 1, "heard for the first time: exchange");
+    wait_for("the first exchange", || {
+        b.status().last_sync_s > 0 && !b.status().syncing
+    });
+    std::thread::sleep(Duration::from_millis(5_300));
+    b.hear(heard.clone(), "127.0.0.1");
+    assert_eq!(b.background_exchanges(), first, "same head: no exchange");
+
+    add_record(&path_a, "Taxi");
+    // Into A's journal, as A's push timer or a peer's pull would do.
+    ledgera_engine_sync::p2p::engine::SyncEngine::attach(&path_a)
+        .unwrap()
+        .ingest()
+        .unwrap();
+    let grown = a.announcement();
+    assert!(grown.head > heard.head);
+    b.hear(grown, "127.0.0.1");
+    assert_eq!(b.background_exchanges(), first + 1, "head grew: exchange");
+    wait_for("Taxi on B", || {
+        categories(&path_b).contains(&"Taxi".to_owned())
+    });
+}
+
+#[test]
+fn automatic_sync_can_be_turned_off() {
+    let (path_a, path_b) = (ledger("off-a"), ledger("off-b"));
+    let a = service(&path_a, "Laptop");
+    let b = auto_service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    b.set_auto_sync(false);
+    assert!(!b.status().auto_sync);
+
+    add_record(&path_b, "Taxi");
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert!(
+        categories(&path_a).is_empty(),
+        "no automatic push while off"
+    );
+    let mut heard = a.announcement();
+    heard.head += 100;
+    let before = b.background_exchanges();
+    b.hear(heard, "127.0.0.1");
+    assert_eq!(b.background_exchanges(), before);
+
+    b.set_auto_sync(true);
+    wait_for("Taxi on A after turning auto back on", || {
+        categories(&path_a).contains(&"Taxi".to_owned())
+    });
+}
+
+#[test]
+fn unreachable_peer_backs_off() {
+    let (path_a, path_b) = (ledger("backoff-a"), ledger("backoff-b"));
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let mut ghost = a.announcement();
+    ghost.device_id = "ghost-device".to_owned();
+    ghost.port = port;
+
+    b.hear(ghost.clone(), "127.0.0.1");
+    assert_eq!(b.background_exchanges(), 1);
+    // Fails at once; after the 5 s throttle and the 5 s backoff, one retry.
+    std::thread::sleep(Duration::from_millis(5_500));
+    ghost.head += 1;
+    b.hear(ghost.clone(), "127.0.0.1");
+    assert_eq!(b.background_exchanges(), 2);
+    // Second failure: 30 s backoff, so news 5.5 s later waits.
+    std::thread::sleep(Duration::from_millis(5_500));
+    ghost.head += 1;
+    b.hear(ghost, "127.0.0.1");
+    assert_eq!(b.background_exchanges(), 2);
+}
