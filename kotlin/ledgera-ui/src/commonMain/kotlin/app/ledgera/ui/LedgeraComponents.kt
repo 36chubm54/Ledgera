@@ -87,6 +87,7 @@ fun PageScaffold(
 private val ToolbarHeight = 40.dp
 
 /** Row of page-level actions; the loading indicator always sits at the trailing edge. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PageToolbar(
     modifier: Modifier = Modifier,
@@ -98,10 +99,12 @@ fun PageToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
     ) {
-        Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
+        // Wraps onto a second line in a narrow window instead of hiding buttons past the edge.
+        FlowRow(
+            modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            itemVerticalAlignment = Alignment.CenterVertically,
             content = content,
         )
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {

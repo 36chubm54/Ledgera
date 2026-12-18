@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 import app.ledgera.localization.regionNumber
 
@@ -610,15 +611,17 @@ private fun CurrencySection(
                 Button(onClick = { onSetBase(requestedBase) }, enabled = !loading && requestedBase.length == 3) { LText("Set") }
                 Button(onClick = onAddRate, enabled = !loading) { LText("Add rate") }
             }
-            Row(
+            AdaptiveRow(
                 Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                LText("Supported: ${currencies.joinToString()}", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onShowHistory, enabled = !loading && rates.size > 1) { LText("Rate history") }
-                TextButton(onClick = onRefresh, enabled = !loading) { LText("Refresh now") }
-            }
+                minLeadingWidth = 120.dp,
+                leading = { LText("Supported: ${currencies.joinToString()}", style = MaterialTheme.typography.bodySmall) },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onShowHistory, enabled = !loading && rates.size > 1) { LText("Rate history", maxLines = 1) }
+                        TextButton(onClick = onRefresh, enabled = !loading) { LText("Refresh now", maxLines = 1) }
+                    }
+                },
+            )
             refreshStatus?.let { status ->
                 LText(
                     "Automatic refresh: ${localization.text(status.status)} · ${status.selectedProvider.ifBlank { localization.text("none") }} · ${DateValidation.formatForDisplay(status.effectiveDate)}",

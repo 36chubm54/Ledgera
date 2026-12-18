@@ -64,6 +64,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateFloatAsState
 import app.ledgera.model.AnalyticsBreakdownRow
@@ -156,19 +157,28 @@ private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow
             if (rows.isEmpty()) {
                 LText("No breakdown data", color = Ledgera.colors.muted)
             } else {
-                rows.chunked(4).forEach { rowGroup ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg)) {
-                        rowGroup.forEach { row ->
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(row.label, maxLines = 1)
-                                Text(
-                                    "${row.amountBase.regionAmount()} (${row.recordCount})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Ledgera.colors.muted,
-                                )
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = when {
+                        maxWidth >= 640.dp -> 4
+                        maxWidth >= 440.dp -> 3
+                        else -> 2
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        rows.chunked(columns).forEach { rowGroup ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg)) {
+                                rowGroup.forEach { row ->
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(row.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "${row.amountBase.regionAmount()} (${row.recordCount})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Ledgera.colors.muted,
+                                        )
+                                    }
+                                }
+                                repeat(columns - rowGroup.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
-                        repeat(4 - rowGroup.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -176,37 +186,61 @@ private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow
     }
 }
 
+private val SummaryTwoColumnMinWidth = 520.dp
+
 @Composable
 private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
+    val totals: @Composable () -> Unit = {
+        LedgerRow("Net worth", summary.netWorthBase.regionAmount())
+        LedgerRow("Savings rate", "${summary.savingsRate.regionDecimal()}%")
+        LedgerRow("Burn rate", summary.burnRate.regionAmount())
+        LedgerRow("Average monthly income", summary.averageMonthlyIncome.regionAmount())
+        LedgerRow("Average monthly expenses", summary.averageMonthlyExpenses.regionAmount())
+        LedgerRow("Year income", summary.yearIncome.regionAmount())
+        LedgerRow("Year expenses", summary.yearExpense.regionAmount())
+    }
+    val costs: @Composable () -> Unit = {
+        LedgerRow("Day cost", summary.burnRate.regionAmount())
+        LedgerRow("Hour cost", (summary.burnRate.toDouble() / 24.0).regionDecimal())
+        LedgerRow("Minute cost", (summary.burnRate.toDouble() / 1440.0).regionDecimal())
+    }
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Summary", style = MaterialTheme.typography.titleMedium)
-            // Two ledger columns: labels on the left, figures aligned to the right edge of each column.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxl)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
-                    LedgerRow("Net worth", summary.netWorthBase.regionAmount())
-                    LedgerRow("Savings rate", "${summary.savingsRate.regionDecimal()}%")
-                    LedgerRow("Burn rate", summary.burnRate.regionAmount())
-                    LedgerRow("Average monthly income", summary.averageMonthlyIncome.regionAmount())
-                    LedgerRow("Average monthly expenses", summary.averageMonthlyExpenses.regionAmount())
-                    LedgerRow("Year income", summary.yearIncome.regionAmount())
-                    LedgerRow("Year expenses", summary.yearExpense.regionAmount())
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
-                    LedgerRow("Day cost", summary.burnRate.regionAmount())
-                    LedgerRow("Hour cost", (summary.burnRate.toDouble() / 24.0).regionDecimal())
-                    LedgerRow("Minute cost", (summary.burnRate.toDouble() / 1440.0).regionDecimal())
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth >= SummaryTwoColumnMinWidth) {
+                    // Two ledger columns: labels on the left, figures aligned to the right edge of each column.
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxl)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) { totals() }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) { costs() }
+                    }
+                } else {
+                    // In a narrow window the second column moves under the first instead of squeezing the labels.
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+                        totals()
+                        costs()
+                    }
                 }
             }
         }
     }
 }
 
+private val MonthlyTableMinWidth = 520.dp
+
 @Composable
 private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
     LedgeraCard(Modifier.fillMaxWidth().height(400.dp)) { Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         LText("Monthly report", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm)) {
+        // Below MonthlyTableMinWidth the table keeps that width and scrolls sideways, so headers and
+        // figures never break mid-word.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        val tableWidth = maxOf(maxWidth, MonthlyTableMinWidth)
+        Column(
+            Modifier.fillMaxHeight().horizontalScroll(rememberScrollState()).width(tableWidth),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+        Row(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             val header = MaterialTheme.typography.labelLarge
             LText("Month", Modifier.weight(1f), color = Ledgera.colors.muted, style = header)
             LText("Income", Modifier.weight(1f), color = Ledgera.colors.muted, style = header, textAlign = TextAlign.End)
@@ -224,7 +258,7 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
                     row.cashflowBase.isNegative -> Ledgera.colors.expense
                     else -> Color.Unspecified
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     Text(DateValidation.formatYearMonthForDisplay(row.month), Modifier.weight(1f))
                     Text(row.incomeBase.regionAmount(), Modifier.weight(1f), textAlign = TextAlign.End)
                     Text(row.expensesBase.regionAmount(), Modifier.weight(1f), textAlign = TextAlign.End)
@@ -232,6 +266,8 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
                     Text("${row.savingsRate.regionDecimal(1)}%", Modifier.weight(1f), textAlign = TextAlign.End)
                 }
             }
+        }
+        }
         }
     } }
 }
