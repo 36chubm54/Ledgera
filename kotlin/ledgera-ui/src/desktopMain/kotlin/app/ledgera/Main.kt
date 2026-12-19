@@ -5,17 +5,20 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
@@ -143,6 +146,14 @@ private fun runApplication(args: Array<String>) = application {
             catalogs = catalogs,
         )
         LedgeraTheme(appearance = appearance) {
+            // Paint the native window in the theme background before Skia draws its first frame:
+            // otherwise the maximized window flashes white around the first, partly drawn frame.
+            val windowBackground = MaterialTheme.colorScheme.background.toArgb()
+            SideEffect {
+                val awtBackground = java.awt.Color(windowBackground)
+                window.background = awtBackground
+                window.contentPane.background = awtBackground
+            }
             CompositionLocalProvider(LocalAppLocalization provides appLocalization) {
                 Surface {
                 if (dbPath.isNullOrBlank()) {
