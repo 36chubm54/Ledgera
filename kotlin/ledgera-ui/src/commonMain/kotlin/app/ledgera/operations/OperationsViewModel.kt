@@ -58,6 +58,8 @@ data class OperationsUiState(
     val importFileSnapshot: String? = null,
     val error: String? = null,
     val notice: String? = null,
+    /** The journal row to bring into view and flash once, after a save in a dialog. */
+    val journalHighlight: JournalHighlight? = null,
 ) {
     /** True while a filter narrows the list; "Delete all" still deletes the whole ledger. */
     val filterActive: Boolean
@@ -74,6 +76,29 @@ data class OperationsUiState(
         }
 }
 
+/**
+ * A journal row saved from a dialog: [key] is the row's [OperationJournalItem.key];
+ * [seq] changes on every save, so saving the same row twice flashes it twice.
+ */
+data class JournalHighlight(val key: String, val seq: Long)
+
+internal const val OPERATION_ADDED_NOTICE = "Operation added"
+internal const val OPERATION_ADDED_HIDDEN_NOTICE = "Operation added, but hidden by the current filter"
+internal const val SAVED_HIDDEN_NOTICE = "Saved, but hidden by the current filter"
+
+internal fun recordJournalKey(recordId: Long): String = "record:$recordId"
+
+internal fun transferJournalKey(transferId: Long): String = "transfer:$transferId"
+
+/** True when the loaded records show the journal row [key] (see [operationJournalItems]). */
+internal fun journalKeyShown(records: List<OperationRecord>, key: String): Boolean = when {
+    key.startsWith("record:") -> key.removePrefix("record:").toLongOrNull()
+        ?.let { id -> records.any { it.id == id && it.transferId == null } } == true
+    key.startsWith("transfer:") -> key.removePrefix("transfer:").toLongOrNull()
+        ?.let { id -> records.any { it.transferId == id } } == true
+    else -> false
+}
+
 internal const val MANDATORY_ROW_READ_ONLY_NOTICE =
     "Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete."
 
@@ -88,6 +113,14 @@ class OperationsViewModel(
     private val mutableState = MutableStateFlow(OperationsUiState(loading = true))
     private val quoteLoads = LatestLoad(scope)
     private val refreshLoads = LatestLoad(scope)
+
+    /**
+     * The row saved last, waiting for the reload that shows it. Kept outside the state so a
+     * newer reload (a filter change, another device's changes) that supersedes the save's
+     * own reload still brings it into view.
+     */
+    private var pendingHighlightKey: String? = null
+    private var highlightSeq = 0L
     val state: StateFlow<OperationsUiState> = mutableState.asStateFlow()
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
@@ -136,7 +169,9 @@ class OperationsViewModel(
         filter: OperationFilter = mutableState.value.filter,
         notice: String?,
         keepError: String? = null,
+        highlightKey: String? = null,
     ) {
+        if (highlightKey != null) pendingHighlightKey = highlightKey
         val filterError = validateFilter(filter)
         if (filterError != null) {
             mutableState.value = mutableState.value.copy(
@@ -183,6 +218,19 @@ class OperationsViewModel(
             // Merge into the state as it is now: dialogs, drafts, the transfer quote
             // and imports opened while loading must survive the refresh.
             val currentState = mutableState.value
+            val savedKey = pendingHighlightKey
+            pendingHighlightKey = null
+            val savedShown = savedKey != null && journalKeyShown(records, savedKey)
+            val journalHighlight = when {
+                savedKey == null -> currentState.journalHighlight
+                savedShown -> JournalHighlight(savedKey, ++highlightSeq)
+                else -> null
+            }
+            val loadedNotice = when {
+                savedKey == null || savedShown -> notice
+                notice == OPERATION_ADDED_NOTICE -> OPERATION_ADDED_HIDDEN_NOTICE
+                else -> SAVED_HIDDEN_NOTICE
+            }
             mutableState.value = currentState.copy(
                 loading = false,
                 records = records,
@@ -215,8 +263,16 @@ class OperationsViewModel(
                     draft.id != null && records.any { it.id == draft.id }
                 },
                 error = keepError,
-                notice = notice,
+                notice = loadedNotice,
+                journalHighlight = journalHighlight,
             )
+        }
+    }
+
+    /** The screen has started showing [highlight]; it is not shown again on recomposition. */
+    fun journalHighlightShown(highlight: JournalHighlight) {
+        if (mutableState.value.journalHighlight == highlight) {
+            mutableState.value = mutableState.value.copy(journalHighlight = null)
         }
     }
 
@@ -584,8 +640,8 @@ class OperationsViewModel(
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                engine.createRecordWithTagColors(normalizedRequest)
-                refresh(notice = "Operation added")
+                val created = engine.createRecordWithTagColors(normalizedRequest)
+                refresh(notice = OPERATION_ADDED_NOTICE, highlightKey = recordJournalKey(created.id))
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(
                     loading = false,
@@ -611,7 +667,10 @@ class OperationsViewModel(
         launchSafely {
             runCatching {
                 val result = engine.createTransfer(normalizedRequest)
-                refresh(notice = transferNotice(result.transferId, normalizedRequest, mutableState.value.wallets))
+                refresh(
+                    notice = transferNotice(result.transferId, normalizedRequest, mutableState.value.wallets),
+                    highlightKey = transferJournalKey(result.transferId),
+                )
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(
                     loading = false,
@@ -649,7 +708,10 @@ class OperationsViewModel(
             runCatching {
                 val result = engine.createCurrencyTransfer(normalizedRequest)
                 onSuccess()
-                refresh(notice = "Currency transfer created (id=${result.id})")
+                refresh(
+                    notice = "Currency transfer created (id=${result.id})",
+                    highlightKey = transferJournalKey(result.id),
+                )
             }.onFailure { failure ->
                 mutableState.value = mutableState.value.copy(
                     loading = false,
@@ -704,7 +766,7 @@ class OperationsViewModel(
                 // A date change renumbers record ids, so select the id the engine returns.
                 val updated = engine.updateRecordWithTagColors(draft.id, request)
                 mutableState.value = mutableState.value.copy(selectedRecordId = updated.id, editDraft = null)
-                refresh(notice = "Operation updated")
+                refresh(notice = "Operation updated", highlightKey = recordJournalKey(updated.id))
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(
                     loading = false,
@@ -732,7 +794,10 @@ class OperationsViewModel(
             runCatching {
                 val result = engine.updateTransfer(draft.id, request)
                 mutableState.value = mutableState.value.copy(transferDraft = null)
-                refresh(notice = "Transfer updated (id=${result.transferId})")
+                refresh(
+                    notice = "Transfer updated (id=${result.transferId})",
+                    highlightKey = transferJournalKey(result.transferId),
+                )
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(
                     loading = false,

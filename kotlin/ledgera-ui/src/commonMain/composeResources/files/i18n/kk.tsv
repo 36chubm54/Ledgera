@@ -445,6 +445,7 @@ Open	Ашық
 Open and closed debts	Ашық және жабық қарыздар
 Opening the ledger…	Деректер қоры ашылуда…
 Operation added	Операция қосылды
+Operation added, but hidden by the current filter	Операция қосылды, бірақ сүзгімен жасырылған
 Operation deleted	Операция жойылды
 Operation updated	Операция жаңартылды
 Operations	Операциялар
@@ -517,6 +518,7 @@ Run audit	Аудитті іске қосу
 Running...	Орындалуда...
 Save	Сақтау
 Save snapshots	Суреттерді сақтау
+Saved, but hidden by the current filter	Сақталды, бірақ сүзгімен жасырылған
 Saving...	Сақталуда...
 Savings %	Жинақ пайызы
 Savings rate	Жинақтау үлесі

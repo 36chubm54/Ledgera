@@ -445,6 +445,7 @@ Open	Open
 Open and closed debts	Open and closed debts
 Opening the ledger…	Opening the ledger…
 Operation added	Operation added
+Operation added, but hidden by the current filter	Operation added, but hidden by the current filter
 Operation deleted	Operation deleted
 Operation updated	Operation updated
 Operations	Operations
@@ -517,6 +518,7 @@ Run audit	Run audit
 Running...	Running...
 Save	Save
 Save snapshots	Save snapshots
+Saved, but hidden by the current filter	Saved, but hidden by the current filter
 Saving...	Saving...
 Savings %	Savings %
 Savings rate	Savings rate

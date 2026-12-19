@@ -445,6 +445,7 @@ Open	Открыт
 Open and closed debts	Открытые и закрытые долги
 Opening the ledger…	Открываем базу…
 Operation added	Операция добавлена
+Operation added, but hidden by the current filter	Операция добавлена, но скрыта фильтром
 Operation deleted	Операция удалена
 Operation updated	Операция обновлена
 Operations	Операции
@@ -517,6 +518,7 @@ Run audit	Запустить аудит
 Running...	Выполняется...
 Save	Сохранить
 Save snapshots	Сохранить снимки
+Saved, but hidden by the current filter	Сохранено, но скрыто фильтром
 Saving...	Сохранение...
 Savings %	Сбережения %
 Savings rate	Норма сбережений

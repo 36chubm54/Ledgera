@@ -327,6 +327,135 @@ class OperationsViewModelTest {
     }
 
     @Test
+    fun createHighlightsTheNewRecordOnce() {
+        val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.create(salaryRequest())
+
+        val highlight = assertNotNull(viewModel.state.value.journalHighlight)
+        assertEquals("record:2", highlight.key)
+        assertEquals("Operation added", viewModel.state.value.notice)
+
+        viewModel.journalHighlightShown(highlight)
+        assertEquals(null, viewModel.state.value.journalHighlight)
+        viewModel.refresh()
+        assertEquals(null, viewModel.state.value.journalHighlight)
+    }
+
+    @Test
+    fun savingTheSameRecordAgainFlashesItAgain() {
+        val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+
+        viewModel.select(1)
+        viewModel.updateSelected()
+        val first = assertNotNull(viewModel.state.value.journalHighlight)
+        viewModel.journalHighlightShown(first)
+        viewModel.select(1)
+        viewModel.updateSelected()
+        val second = assertNotNull(viewModel.state.value.journalHighlight)
+
+        assertEquals("record:1", second.key)
+        assertEquals(true, second != first)
+    }
+
+    @Test
+    fun createHiddenByFilterKeepsFilterAndSaysSo() {
+        val adapter = FakeEngineAdapter(
+            records = mutableListOf(operationRecord(id = 1, type = "expense")),
+            hiddenFromList = { it.type == "income" },
+        )
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.changeFilter(OperationFilter(recordType = "expense"))
+
+        viewModel.create(salaryRequest())
+
+        assertEquals(1, adapter.createCalls)
+        assertEquals("expense", viewModel.state.value.filter.recordType)
+        assertEquals(null, viewModel.state.value.journalHighlight)
+        assertEquals("Operation added, but hidden by the current filter", viewModel.state.value.notice)
+    }
+
+    @Test
+    fun transferCreateHighlightsTheTransferRow() {
+        val adapter = FakeEngineAdapter(records = mutableListOf())
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+
+        viewModel.createTransfer(
+            CreateTransferRequest(fromWalletId = 1, toWalletId = 2, date = "01.01.2026", amount = "5", currency = "KZT", note = ""),
+        )
+
+        assertEquals("transfer:42", viewModel.state.value.journalHighlight?.key)
+    }
+
+    @Test
+    fun editHiddenByFilterSaysSaved() {
+        var hideIncome = false
+        val adapter = FakeEngineAdapter(
+            records = mutableListOf(operationRecord(id = 1, type = "income")),
+            hiddenFromList = { hideIncome && it.type == "income" },
+        )
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        viewModel.select(1)
+        hideIncome = true
+
+        viewModel.updateSelected()
+
+        assertEquals(null, viewModel.state.value.journalHighlight)
+        assertEquals("Saved, but hidden by the current filter", viewModel.state.value.notice)
+    }
+
+    @Test
+    fun syncReloadDoesNotHighlight() {
+        val adapter = FakeEngineAdapter()
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.reloadAfterSync()
+
+        assertEquals(null, viewModel.state.value.journalHighlight)
+    }
+
+    @Test
+    fun journalKeysMatchJournalRows() {
+        val records = listOf(
+            operationRecord(id = 1),
+            operationRecord(id = 2, type = "expense", transferId = 7),
+            operationRecord(id = 3, type = "income", transferId = 7),
+        )
+        val keys = operationJournalItems(records = records, selectedRecordId = null).map { it.key }
+
+        assertEquals(listOf(recordJournalKey(1), transferJournalKey(7)), keys)
+        assertEquals(true, journalKeyShown(records, recordJournalKey(1)))
+        assertEquals(false, journalKeyShown(records, recordJournalKey(2)))
+        assertEquals(true, journalKeyShown(records, transferJournalKey(7)))
+        assertEquals(false, journalKeyShown(records, transferJournalKey(8)))
+    }
+
+    @Test
+    fun farRowsAreJumpedCloserFromTheSideTheListComesFrom() {
+        assertEquals(null, journalJumpIndex(targetIndex = 30, firstVisibleIndex = 0))
+        assertEquals(92, journalJumpIndex(targetIndex = 100, firstVisibleIndex = 0))
+        assertEquals(13, journalJumpIndex(targetIndex = 5, firstVisibleIndex = 200))
+    }
+
+    private fun salaryRequest() = CreateOperationRequest(
+        type = "income",
+        date = "01.01.2026",
+        walletId = 1,
+        amountOriginal = "10",
+        currency = "KZT",
+        rateAtOperation = "1",
+        amountBase = "10",
+        category = "Salary",
+        note = "",
+    )
+
+    @Test
     fun createCanonicalizesLocalizedDecimalAmountsBeforeEngineCall() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
@@ -1358,6 +1487,8 @@ private class FakeEngineAdapter(
     private val currentWallets: List<WalletOption> = emptyList(),
     private val series: List<WalletBalanceSeries> = emptyList(),
     private val seriesError: Throwable? = null,
+    /** Records the listing leaves out, as an active filter would. */
+    private val hiddenFromList: (OperationRecord) -> Boolean = { false },
 ) : EngineAdapter {
     var seriesCalls = 0
     var lastSeriesDays: Int? = null
@@ -1402,7 +1533,7 @@ private class FakeEngineAdapter(
 
     override suspend fun listRecords(filter: OperationFilter): List<OperationRecord> {
         refreshCalls += 1
-        return records.toList()
+        return records.filterNot(hiddenFromList)
     }
 
     override suspend fun getRecord(recordId: Long): OperationRecord? =
