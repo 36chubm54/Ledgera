@@ -499,6 +499,7 @@ class OperationsViewModelTest {
         assertEquals(true, closed)
         assertEquals(1, adapter.createCurrencyTransferCalls)
         assertEquals("Currency transfer created (id=42)", viewModel.state.value.notice)
+        assertEquals("transfer:42", viewModel.state.value.journalHighlight?.key)
     }
 
     @Test
@@ -1631,6 +1632,19 @@ private class FakeEngineAdapter(
     override suspend fun createCurrencyTransfer(request: CurrencyTransferRequest): CurrencyTransferResult {
         createCurrencyTransferCalls += 1
         lastCreateCurrencyTransferRequest = request
+        // The engine writes the transfer's two rows, which the journal then lists.
+        listOf("expense" to request.fromWalletId, "income" to request.toWalletId).forEach { (type, walletId) ->
+            records += operationRecord(
+                id = (records.maxOfOrNull { it.id } ?: 0) + 1,
+                type = type,
+                walletId = walletId,
+                amountOriginal = request.amount,
+                amountBase = request.amount,
+                category = "Transfer",
+                note = request.note,
+                transferId = 42L,
+            )
+        }
         return CurrencyTransferResult(
             id = 42L,
             fromWalletId = request.fromWalletId,
