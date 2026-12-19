@@ -260,10 +260,17 @@ compose.resources {
     packageOfResClass = "app.ledgera.resources"
 }
 
+// The JVM shows this image the moment the process starts, before Compose and the window are up,
+// and closes it when the first window appears. Installed builds read it from the app's resources
+// directory; desktopRun gets the project copy below.
+val splashImage = layout.projectDirectory.file("appResources/common/splash.png")
+
 compose.desktop {
     application {
         mainClass = "app.ledgera.MainKt"
+        jvmArgs += listOf("-splash:\$APPDIR/resources/splash.png")
         nativeDistributions {
+            appResourcesRootDir.set(layout.projectDirectory.dir("appResources"))
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
             // A name of its own, so the beta installs next to the Tkinter build instead of over it.
             packageName = "LedgeraBeta"
@@ -275,9 +282,9 @@ compose.desktop {
             // The jlink runtime holds only these modules (checked with suggestRuntimeModules);
             // jdk.unsupported is for JNA and Skiko.
             modules("java.desktop", "java.instrument", "java.prefs", "jdk.unsupported")
-            val icons = rootProject.layout.projectDirectory.dir("gui/assets/icons")
+            val icons = layout.projectDirectory.dir("packaging/icons")
             windows {
-                iconFile.set(icons.file("app.ico"))
+                iconFile.set(icons.file("ledgera.ico"))
                 menuGroup = "Ledgera"
                 shortcut = true
                 menu = true
@@ -287,7 +294,7 @@ compose.desktop {
                 upgradeUuid = "6f0c8f1e-3b8a-4d4e-9a57-1c2f5b7d9e31"
             }
             linux {
-                iconFile.set(icons.file("app.png"))
+                iconFile.set(icons.file("ledgera.png"))
                 packageName = "ledgera-beta"
                 menuGroup = "Office;Finance"
                 shortcut = true
@@ -304,5 +311,8 @@ compose.desktop {
 gradle.projectsEvaluated {
     tasks.named<JavaExec>("desktopRun") {
         mainClass.set("app.ledgera.MainKt")
+        // $APPDIR only exists in an installed build; point the splash at the project copy instead.
+        jvmArgs = jvmArgs.orEmpty().filterNot { it.startsWith("-splash:") } +
+            "-splash:${splashImage.asFile.absolutePath}"
     }
 }

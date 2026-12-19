@@ -27,6 +27,11 @@ artifacts/
 !question.png
 *.ico
 !app.ico
+# Kotlin UI icon, splash and window icon (generated from packaging/icons/ledgera.svg)
+!kotlin/ledgera-ui/packaging/icons/*.png
+!kotlin/ledgera-ui/packaging/icons/*.ico
+!kotlin/ledgera-ui/appResources/common/*.png
+!kotlin/ledgera-ui/src/commonMain/composeResources/drawable/app_icon.png
 
 # Data files
 *.csv

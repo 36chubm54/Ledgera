@@ -1,6 +1,8 @@
 package app.ledgera
 
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -43,6 +45,7 @@ import app.ledgera.localization.RegionFormatRuntime
 import app.ledgera.localization.buildLocalizationCatalogs
 import app.ledgera.localization.parseLocalizationCatalog
 import app.ledgera.ui.EmptyState
+import app.ledgera.ui.LaunchSplash
 import app.ledgera.ui.ToastHost
 import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
@@ -52,6 +55,8 @@ import app.ledgera.shortcuts.ShortcutRuntime
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
 import app.ledgera.resources.Res
+import app.ledgera.resources.app_icon
+import org.jetbrains.compose.resources.painterResource
 import app.ledgera.runtime.DefaultDatabasePath
 import app.ledgera.runtime.DesktopShortcutTrace
 import java.awt.Window as AwtWindow
@@ -100,6 +105,7 @@ private fun runApplication(args: Array<String>) = application {
         onCloseRequest = ::exitApplication,
         state = windowState,
         title = "Ledgera Beta.1",
+        icon = painterResource(Res.drawable.app_icon),
         onPreviewKeyEvent = shortcutRuntime::previewKeyEvent,
     ) {
         RefreshDpiAfterStartup(window)
@@ -142,16 +148,13 @@ private fun runApplication(args: Array<String>) = application {
                 if (dbPath.isNullOrBlank()) {
                     EmptyState("Start with --db-path <ledger.db>.")
                 } else {
-                    val opening = rememberEngineOpening(dbPath)
+                    val engineOpening = rememberEngineOpening(dbPath)
+                    // The splash fades into the app once the ledger is open; the JVM splash image
+                    // has covered the wait before this window appeared.
+                    Crossfade(targetState = engineOpening, animationSpec = tween(SplashFadeMillis)) { opening ->
                     if (opening !is EngineOpening.Ready) {
-                        EmptyState(
-                            if (opening is EngineOpening.Failed) {
-                                "The ledger database could not be opened"
-                            } else {
-                                "Opening the ledger…"
-                            },
-                        )
-                        return@Surface
+                        LaunchSplash(failed = opening is EngineOpening.Failed)
+                        return@Crossfade
                     }
                     val engine = opening.engine
                     val operationsViewModel = remember(engine) {
@@ -320,12 +323,15 @@ private fun runApplication(args: Array<String>) = application {
                             }
                         }
                     }
+                    }
                 }
             }
             }
         }
     }
 }
+
+private const val SplashFadeMillis = 250
 
 private sealed interface EngineOpening {
     data object Pending : EngineOpening
