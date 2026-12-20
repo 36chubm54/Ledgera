@@ -26,7 +26,7 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.ledgera.bridge.RustEngineAdapter
-import app.ledgera.settings.InitialSetupDialog
+import app.ledgera.settings.InitialSetupWizard
 import app.ledgera.analytics.AnalyticsViewModel
 import app.ledgera.budget.BudgetViewModel
 import app.ledgera.distribution.DesktopDistributionPreferences
@@ -56,6 +56,7 @@ import app.ledgera.reports.ReportsFileActions
 import app.ledgera.shell.AppShell
 import app.ledgera.shell.AppShellViewModel
 import app.ledgera.shortcuts.ShortcutRuntime
+import app.ledgera.theme.AppearanceSettings
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
 import app.ledgera.resources.Res
@@ -265,6 +266,40 @@ private fun runApplication(args: Array<String>) = application {
                         onDispose { dashboardViewModel.close() }
                     }
                     var startupNotice by remember { mutableStateOf<String?>(null) }
+                    val regionOptions = remember(localizationPreferences.language, localizationPreferences.region) {
+                        DesktopLocalizationPreferences.regionOptions(
+                            localizationPreferences.language,
+                            localizationPreferences.region,
+                        )
+                    }
+                    val onLanguageChange: (AppLanguage) -> Unit = { language ->
+                        val updated = localizationPreferences.copy(language = language)
+                        applyLocaleSettings(updated)
+                        localizationPreferences = updated
+                        DesktopLocalizationPreferences.saveLanguage(language)
+                    }
+                    val onRegionChange: (String) -> Unit = { region ->
+                        val previousRegion = localizationPreferences.region
+                        val updated = localizationPreferences.copy(region = region)
+                        applyLocaleSettings(updated)
+                        localizationPreferences = updated
+                        DesktopLocalizationPreferences.saveRegion(region)
+                        if (!previousRegion.equals(region, ignoreCase = true)) {
+                            operationsViewModel.onRegionChanged(previousRegion)
+                            debtsViewModel.onRegionChanged(previousRegion)
+                            mandatoryViewModel.onRegionChanged(previousRegion)
+                            reportsViewModel.onRegionChanged(previousRegion)
+                            budgetViewModel.onRegionChanged(previousRegion)
+                            analyticsViewModel.onRegionChanged(previousRegion)
+                        }
+                    }
+                    val onAppearanceChange: (AppearanceSettings) -> Unit = { updated ->
+                        appearance = updated
+                        DesktopThemePreferences.save(updated)
+                    }
+                    val settingsFileActions = remember(window, appLocalization) {
+                        DesktopSettingsFileActions(window, appLocalization)
+                    }
                     ToastHost(
                         message = startupNotice,
                         onDismiss = { startupNotice = null },
@@ -284,37 +319,10 @@ private fun runApplication(args: Array<String>) = application {
                             distributionViewModel = distributionViewModel,
                             dashboardViewModel = dashboardViewModel,
                             appearance = appearance,
-                            regionOptions = remember(localizationPreferences.language, localizationPreferences.region) {
-                                DesktopLocalizationPreferences.regionOptions(
-                                    localizationPreferences.language,
-                                    localizationPreferences.region,
-                                )
-                            },
-                            onLanguageChange = { language ->
-                                val updated = localizationPreferences.copy(language = language)
-                                applyLocaleSettings(updated)
-                                localizationPreferences = updated
-                                DesktopLocalizationPreferences.saveLanguage(language)
-                            },
-                            onRegionChange = { region ->
-                                val previousRegion = localizationPreferences.region
-                                val updated = localizationPreferences.copy(region = region)
-                                applyLocaleSettings(updated)
-                                localizationPreferences = updated
-                                DesktopLocalizationPreferences.saveRegion(region)
-                                if (!previousRegion.equals(region, ignoreCase = true)) {
-                                    operationsViewModel.onRegionChanged(previousRegion)
-                                    debtsViewModel.onRegionChanged(previousRegion)
-                                    mandatoryViewModel.onRegionChanged(previousRegion)
-                                    reportsViewModel.onRegionChanged(previousRegion)
-                                    budgetViewModel.onRegionChanged(previousRegion)
-                                    analyticsViewModel.onRegionChanged(previousRegion)
-                                }
-                            },
-                            onAppearanceChange = { updated ->
-                                appearance = updated
-                                DesktopThemePreferences.save(updated)
-                            },
+                            regionOptions = regionOptions,
+                            onLanguageChange = onLanguageChange,
+                            onRegionChange = onRegionChange,
+                            onAppearanceChange = onAppearanceChange,
                             distributionReserveDays = distributionReserveDays,
                             onDistributionReserveDaysChange = { days ->
                                 distributionReserveDays = days
@@ -324,14 +332,23 @@ private fun runApplication(args: Array<String>) = application {
                             operationsFileActions = DesktopOperationsFileActions(window, appLocalization),
                             mandatoryFileActions = DesktopMandatoryFileActions(window, appLocalization),
                             reportsFileActions = DesktopReportsFileActions(window, appLocalization),
-                            settingsFileActions = DesktopSettingsFileActions(window, appLocalization),
+                            settingsFileActions = settingsFileActions,
                             shortcutTrace = DesktopShortcutTrace.sink(),
                             shortcutRuntime = shortcutRuntime,
                             )
                             if (showInitialSetup) {
-                                InitialSetupDialog(
+                                InitialSetupWizard(
                                     engine = engine,
                                     suggestedCurrency = regionCurrency(localizationPreferences.region),
+                                    language = localizationPreferences.language,
+                                    region = localizationPreferences.region,
+                                    regionOptions = regionOptions,
+                                    onLanguageChange = onLanguageChange,
+                                    onRegionChange = onRegionChange,
+                                    appearance = appearance,
+                                    onAppearanceChange = onAppearanceChange,
+                                    syncViewModel = syncViewModel,
+                                    fileActions = settingsFileActions,
                                 ) {
                                     showInitialSetup = false
                                     startupNotice = "Initial setup saved"

@@ -5,28 +5,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import app.ledgera.bridge.SettingsEngine
 import app.ledgera.localization.LText
-import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.theme.LedgeraSpacing
-import app.ledgera.ui.FormErrors
-import app.ledgera.ui.dialogWidth
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.MoneyValidation
-import kotlinx.coroutines.launch
 
 /** What the first launch of a new ledger asks for before anything is recorded. */
 data class InitialSetupInput(
@@ -75,99 +63,62 @@ internal object InitialSetupValidation {
 }
 
 /**
- * First launch of a new ledger: the base currency (it cannot change once data exists), then the
- * system wallet's name and starting balance in that currency. The dialog cannot be dismissed.
+ * The ledger page of the first-launch wizard: the base currency (it cannot change once data
+ * exists), then the system wallet's name and starting balance in that currency. Stateless: the
+ * wizard keeps the values so they survive moving back and forth between pages.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun InitialSetupDialog(
-    engine: SettingsEngine,
-    suggestedCurrency: String?,
-    onCompleted: (baseCurrency: String) -> Unit,
+internal fun LedgerSetupFields(
+    quickCurrencies: List<String>,
+    currency: String,
+    onCurrencyChange: (String) -> Unit,
+    walletName: String,
+    onWalletNameChange: (String) -> Unit,
+    balance: String,
+    onBalanceChange: (String) -> Unit,
+    showErrors: Boolean,
 ) {
-    val localization = LocalAppLocalization.current
-    val quickCurrencies = remember(suggestedCurrency) { InitialSetupValidation.quickCurrencies(suggestedCurrency) }
-    var currency by remember(suggestedCurrency) { mutableStateOf(InitialSetupValidation.defaultCurrency(suggestedCurrency)) }
-    // The catalog may still be loading when the dialog first composes, so the default name
-    // follows the current translation until the user types their own.
-    var customName by remember { mutableStateOf<String?>(null) }
-    val name = customName ?: localization.text("Main Wallet")
-    var balance by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var submitting by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = {},
-        title = { LText("Welcome to Ledgera") },
-        text = {
-            Column(
-                modifier = Modifier.dialogWidth(),
-                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
-            ) {
-                LText("Choose the base currency of this ledger. All totals are kept in it, and it cannot be changed after the first entry.")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                    quickCurrencies.forEach { code ->
-                        FilterChip(
-                            selected = CurrencyValidation.normalizeCurrencyCode(currency) == code,
-                            onClick = { currency = code; error = null },
-                            label = { Text(code) },
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = currency,
-                    onValueChange = { currency = it.filter(Char::isLetter).uppercase().take(3); error = null },
-                    label = { LText("Base currency") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    isError = error != null && !CurrencyValidation.isValidCurrencyCode(currency),
+    Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
+        LText("Choose the base currency of this ledger. All totals are kept in it, and it cannot be changed after the first entry.")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+            quickCurrencies.forEach { code ->
+                FilterChip(
+                    selected = CurrencyValidation.normalizeCurrencyCode(currency) == code,
+                    onClick = { onCurrencyChange(code) },
+                    label = { Text(code) },
                 )
-                LText(
-                    "Enter the starting balance for the system wallet",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { customName = it; error = null },
-                    label = { LText("Wallet name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    isError = error != null && name.isBlank(),
-                )
-                OutlinedTextField(
-                    value = balance,
-                    onValueChange = { balance = it; error = null },
-                    label = { LText("Balance") },
-                    suffix = { Text(CurrencyValidation.normalizeCurrencyCode(currency)) },
-                    placeholder = { Text("0") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    isError = error != null,
-                )
-                FormErrors(error)
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !submitting,
-                onClick = {
-                    val input = InitialSetupInput(currency, name, balance)
-                    InitialSetupValidation.validate(input)?.let {
-                        error = it
-                        return@Button
-                    }
-                    val canonical = InitialSetupValidation.canonical(input)
-                    submitting = true
-                    scope.launch {
-                        runCatching { engine.completeInitialSetup(canonical) }
-                            .onSuccess { onCompleted(canonical.baseCurrency) }
-                            .onFailure { failure ->
-                                submitting = false
-                                error = failure.message ?: "Unable to save balance"
-                            }
-                    }
-                },
-            ) { LText("Continue") }
-        },
-    )
+        }
+        OutlinedTextField(
+            value = currency,
+            onValueChange = { onCurrencyChange(it.filter(Char::isLetter).uppercase().take(3)) },
+            label = { LText("Base currency") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            isError = showErrors && !CurrencyValidation.isValidCurrencyCode(currency),
+        )
+        LText(
+            "Enter the starting balance for the system wallet",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        OutlinedTextField(
+            value = walletName,
+            onValueChange = onWalletNameChange,
+            label = { LText("Wallet name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            isError = showErrors && walletName.isBlank(),
+        )
+        OutlinedTextField(
+            value = balance,
+            onValueChange = onBalanceChange,
+            label = { LText("Balance") },
+            suffix = { Text(CurrencyValidation.normalizeCurrencyCode(currency)) },
+            placeholder = { Text("0") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            isError = showErrors && !MoneyValidation.isNonNegativeMoneyAmount(balance.ifBlank { "0" }),
+        )
+    }
 }

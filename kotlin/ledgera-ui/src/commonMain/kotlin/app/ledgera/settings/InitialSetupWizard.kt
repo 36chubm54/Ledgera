@@ -1,0 +1,396 @@
+package app.ledgera.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import app.ledgera.bridge.SettingsEngine
+import app.ledgera.localization.AppLanguage
+import app.ledgera.localization.LText
+import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.localization.RegionOption
+import app.ledgera.localization.regionNumber
+import app.ledgera.shortcuts.ProvideShortcutController
+import app.ledgera.shortcuts.rememberShortcutController
+import app.ledgera.theme.AppearanceSettings
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraDialogWidth
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.FormErrors
+import app.ledgera.ui.LedgeraCard
+import app.ledgera.ui.dialogWidth
+import kotlinx.coroutines.launch
+
+/** The pages of the first-launch wizard, in order. [title] is the catalog key of the page heading. */
+enum class InitialSetupStep(val title: String) {
+    WELCOME("Welcome to Ledgera"),
+    ACCOUNT("Sign in"),
+    LEDGER("Your ledger"),
+    SYNC("Sync between devices"),
+    DONE("All set"),
+}
+
+/**
+ * Page order of the first-launch wizard. The ledger page drops out once the ledger already holds
+ * data, restored from a backup or received from another device: there is nothing left to set up.
+ */
+internal object InitialSetupFlow {
+    fun steps(ledgerReady: Boolean): List<InitialSetupStep> =
+        InitialSetupStep.entries.filter { !(ledgerReady && it == InitialSetupStep.LEDGER) }
+
+    fun next(step: InitialSetupStep, ledgerReady: Boolean): InitialSetupStep? {
+        val steps = steps(ledgerReady)
+        val index = steps.indexOf(step)
+        // The ledger page itself just dropped out: continue from where it stood.
+        if (index < 0) return steps.firstOrNull { it.ordinal > step.ordinal }
+        return steps.getOrNull(index + 1)
+    }
+
+    fun previous(step: InitialSetupStep, ledgerReady: Boolean): InitialSetupStep? {
+        val steps = steps(ledgerReady)
+        val index = steps.indexOf(step)
+        if (index < 0) return steps.lastOrNull { it.ordinal < step.ordinal }
+        return steps.getOrNull(index - 1)
+    }
+
+    /** 1-based position of [step] and the number of pages, for the "Step 2 of 5" line. */
+    fun position(step: InitialSetupStep, ledgerReady: Boolean): Pair<Int, Int> {
+        val steps = steps(ledgerReady)
+        return (steps.indexOf(step) + 1).coerceAtLeast(1) to steps.size
+    }
+}
+
+/** Where the ledger's data came from when the wizard did not have to set it up. */
+private enum class LedgerSource { SETUP, BACKUP, SYNC }
+
+/**
+ * First launch of a new ledger, page by page with Back and Next: language, region and theme;
+ * the account (for now only "Use without an account"); the base currency, system wallet and
+ * starting balance, or a restore from a backup; sync with other devices; a summary.
+ *
+ * Nothing is written until Finish, so the user can step back and change any page. A ledger that
+ * received data on the sync page (or from a backup) skips the setup: its currency and wallets
+ * came with that data. The dialog cannot be dismissed.
+ */
+@Composable
+fun InitialSetupWizard(
+    engine: SettingsEngine,
+    suggestedCurrency: String?,
+    language: AppLanguage,
+    region: String,
+    regionOptions: List<RegionOption>,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onRegionChange: (String) -> Unit,
+    appearance: AppearanceSettings,
+    onAppearanceChange: (AppearanceSettings) -> Unit,
+    syncViewModel: SyncViewModel?,
+    fileActions: SettingsFileActions,
+    onCompleted: () -> Unit,
+) {
+    // The wizard opens over the app shell, outside its shortcut scope; the Settings sections it
+    // reuses (sync dialogs, the region search field) need a controller of their own here.
+    ProvideShortcutController(rememberShortcutController()) {
+        WizardDialog(
+            engine, suggestedCurrency, language, region, regionOptions, onLanguageChange, onRegionChange,
+            appearance, onAppearanceChange, syncViewModel, fileActions, onCompleted,
+        )
+    }
+}
+
+@Composable
+private fun WizardDialog(
+    engine: SettingsEngine,
+    suggestedCurrency: String?,
+    language: AppLanguage,
+    region: String,
+    regionOptions: List<RegionOption>,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onRegionChange: (String) -> Unit,
+    appearance: AppearanceSettings,
+    onAppearanceChange: (AppearanceSettings) -> Unit,
+    syncViewModel: SyncViewModel?,
+    fileActions: SettingsFileActions,
+    onCompleted: () -> Unit,
+) {
+    val localization = LocalAppLocalization.current
+    var step by remember { mutableStateOf(InitialSetupStep.WELCOME) }
+    var ledgerSource by remember { mutableStateOf(LedgerSource.SETUP) }
+    val ledgerReady = ledgerSource != LedgerSource.SETUP
+
+    val quickCurrencies = remember(suggestedCurrency) { InitialSetupValidation.quickCurrencies(suggestedCurrency) }
+    // A region picked on the first page suggests its currency until the user chooses one.
+    var currency by remember(suggestedCurrency) { mutableStateOf(InitialSetupValidation.defaultCurrency(suggestedCurrency)) }
+    // The catalog may still be loading when the wizard first composes, and the language can change
+    // on the first page, so the default name follows the current translation until the user types.
+    var customName by remember { mutableStateOf<String?>(null) }
+    val walletName = customName ?: localization.text("Main Wallet")
+    var balance by remember { mutableStateOf("") }
+    var showLedgerErrors by remember { mutableStateOf(false) }
+
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun goBack() {
+        if (busy) return
+        error = null
+        InitialSetupFlow.previous(step, ledgerReady)?.let { step = it }
+    }
+
+    fun finish() {
+        busy = true
+        scope.launch {
+            runCatching {
+                // Data may have arrived from another device after the ledger page: then the
+                // ledger is already set up and the values typed there are not needed.
+                if (!ledgerReady && engine.initialSetupPending()) {
+                    engine.completeInitialSetup(
+                        InitialSetupValidation.canonical(InitialSetupInput(currency, walletName, balance)),
+                    )
+                }
+            }.onSuccess {
+                onCompleted()
+            }.onFailure { failure ->
+                busy = false
+                error = failure.message ?: "Unable to save balance"
+                step = InitialSetupStep.LEDGER
+            }
+        }
+    }
+
+    fun goNext() {
+        if (busy) return
+        error = null
+        when (step) {
+            InitialSetupStep.LEDGER -> {
+                InitialSetupValidation.validate(InitialSetupInput(currency, walletName, balance))?.let {
+                    showLedgerErrors = true
+                    error = it
+                    return
+                }
+            }
+            InitialSetupStep.SYNC -> {
+                // Joining a group fills this ledger with the group's data; the setup is then done.
+                busy = true
+                scope.launch {
+                    val pending = runCatching { engine.initialSetupPending() }.getOrDefault(true)
+                    if (!pending && ledgerSource == LedgerSource.SETUP) ledgerSource = LedgerSource.SYNC
+                    busy = false
+                    InitialSetupFlow.next(step, ledgerSource != LedgerSource.SETUP)?.let { step = it }
+                }
+                return
+            }
+            InitialSetupStep.DONE -> return finish()
+            else -> Unit
+        }
+        InitialSetupFlow.next(step, ledgerReady)?.let { step = it }
+    }
+
+    fun restoreBackup() {
+        val path = fileActions.openBackupPath()?.trim().orEmpty()
+        if (path.isEmpty()) return
+        busy = true
+        error = null
+        scope.launch {
+            runCatching { engine.importFullBackup(path) }
+                .onSuccess {
+                    busy = false
+                    ledgerSource = LedgerSource.BACKUP
+                    InitialSetupFlow.next(InitialSetupStep.LEDGER, ledgerReady = true)?.let { step = it }
+                }
+                .onFailure { failure ->
+                    busy = false
+                    error = failure.message ?: "Unable to restore backup"
+                }
+        }
+    }
+
+    val (position, total) = InitialSetupFlow.position(step, ledgerReady)
+    AlertDialog(
+        onDismissRequest = {},
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                StepIndicator(position, total)
+                LText(
+                    "Step $position of $total",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Ledgera.colors.muted,
+                )
+                LText(step.title)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .dialogWidth(LedgeraDialogWidth.wide)
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
+            ) {
+                when (step) {
+                    InitialSetupStep.WELCOME -> {
+                        LText("Let's set up Ledgera. You can change all of this later in Settings.")
+                        LocalizationSection(
+                            language = language,
+                            region = region,
+                            regionOptions = regionOptions,
+                            onLanguageChange = onLanguageChange,
+                            onRegionChange = onRegionChange,
+                        )
+                        AppearanceSection(appearance = appearance, onAppearanceChange = onAppearanceChange)
+                    }
+                    InitialSetupStep.ACCOUNT -> AccountPage()
+                    InitialSetupStep.LEDGER -> {
+                        LedgerSetupFields(
+                            quickCurrencies = quickCurrencies,
+                            currency = currency,
+                            onCurrencyChange = { currency = it; error = null },
+                            walletName = walletName,
+                            onWalletNameChange = { customName = it; error = null },
+                            balance = balance,
+                            onBalanceChange = { balance = it; error = null },
+                            showErrors = showLedgerErrors,
+                        )
+                        LText(
+                            "Moving from another computer? Restore a Ledgera backup instead of starting from scratch.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Ledgera.colors.muted,
+                        )
+                        OutlinedButton(onClick = ::restoreBackup, enabled = !busy) { LText("Restore from backup") }
+                    }
+                    InitialSetupStep.SYNC -> {
+                        LText("Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.")
+                        if (syncViewModel != null) {
+                            SyncSection(syncViewModel)
+                        } else {
+                            LText("Sync is not available in this build.", color = Ledgera.colors.muted)
+                        }
+                    }
+                    InitialSetupStep.DONE -> DonePage(
+                        ledgerSource = ledgerSource,
+                        currency = currency,
+                        walletName = walletName,
+                        balance = balance,
+                        syncViewModel = syncViewModel,
+                    )
+                }
+                FormErrors(error)
+            }
+        },
+        confirmButton = {
+            Button(onClick = ::goNext, enabled = !busy) {
+                LText(if (step == InitialSetupStep.DONE) "Start using Ledgera" else "Next")
+            }
+        },
+        dismissButton = {
+            if (InitialSetupFlow.previous(step, ledgerReady) != null) {
+                TextButton(onClick = ::goBack, enabled = !busy) { LText("Back") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun StepIndicator(position: Int, total: Int) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(total) { index ->
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        if (index < position) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+            )
+        }
+    }
+}
+
+/**
+ * The account page. Cloud accounts (Google, Apple, email) come with the sync relay; until then
+ * the only choice is to keep the ledger on this device, with sync over the local network.
+ */
+@Composable
+private fun AccountPage() {
+    LText("Choose how to use Ledgera on this device.")
+    LedgeraCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(LedgeraSpacing.card),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+        ) {
+            RadioButton(selected = true, onClick = null)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                LText("Use without an account", style = MaterialTheme.typography.titleSmall)
+                LText(
+                    "Your data stays on this device. Devices on the same network can still sync directly.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+            }
+        }
+    }
+    LText(
+        "Signing in with Google, Apple or email to sync through the cloud is coming in a later version.",
+        style = MaterialTheme.typography.bodySmall,
+        color = Ledgera.colors.muted,
+    )
+}
+
+@Composable
+private fun DonePage(
+    ledgerSource: LedgerSource,
+    currency: String,
+    walletName: String,
+    balance: String,
+    syncViewModel: SyncViewModel?,
+) {
+    LText("Everything is ready. Here is what will be saved:")
+    when (ledgerSource) {
+        LedgerSource.SETUP -> {
+            val canonical = InitialSetupValidation.canonical(InitialSetupInput(currency, walletName, balance))
+            LText("Base currency: ${canonical.baseCurrency}")
+            LText("Wallet: ${canonical.walletName}")
+            LText("Starting balance: ${canonical.initialBalance.regionNumber()}\u00A0${canonical.baseCurrency}")
+        }
+        LedgerSource.BACKUP -> LText("The ledger was restored from a backup.")
+        LedgerSource.SYNC -> LText("The ledger was received from another device.")
+    }
+    val syncState = syncViewModel?.state?.collectAsState()?.value
+    LText(
+        when {
+            syncState == null || !syncState.enabled -> "Sync is off. You can turn it on in Settings."
+            syncState.peers.isNotEmpty() -> "Sync is on. Paired devices: ${syncState.peers.size}"
+            else -> "Sync is on. No paired devices yet"
+        },
+    )
+}

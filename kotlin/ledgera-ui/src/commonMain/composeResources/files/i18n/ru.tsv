@@ -829,3 +829,29 @@ Keep all as is	Оставить всё как есть
 Restored: {restored}. Not restored, the entries were deleted since: {failed}	Возвращено: {restored}. Не возвращено, записи с тех пор удалены: {failed}
 Restored: {restored}. Your versions will reach your other devices	Возвращено: {restored}. Ваши версии дойдут до других устройств
 The newest {count} are shown. The buttons above handle all {total}.	Показаны последние {count}. Кнопки выше обрабатывают все {total}.
+Sign in	Вход
+Your ledger	Ваш учёт
+All set	Всё готово
+Step {position} of {total}	Шаг {position} из {total}
+Next	Далее
+Back	Назад
+Start using Ledgera	Начать работу
+Let's set up Ledgera. You can change all of this later in Settings.	Давайте настроим Ledgera. Всё это можно поменять позже в Настройках.
+Moving from another computer? Restore a Ledgera backup instead of starting from scratch.	Переезжаете с другого компьютера? Восстановите резервную копию Ledgera вместо настройки с нуля.
+Restore from backup	Восстановить из резервной копии
+Unable to restore backup	Не удалось восстановить резервную копию
+Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.	Уже пользуетесь Ledgera на другом устройстве? Присоединитесь к его группе, чтобы получить здесь тот же учёт. Шаг можно пропустить и включить синхронизацию позже в Настройках.
+Sync is not available in this build.	Синхронизация недоступна в этой сборке.
+Choose how to use Ledgera on this device.	Выберите, как пользоваться Ledgera на этом устройстве.
+Use without an account	Без аккаунта
+Your data stays on this device. Devices on the same network can still sync directly.	Данные хранятся только на этом устройстве. Устройства в одной сети по-прежнему могут синхронизироваться напрямую.
+Signing in with Google, Apple or email to sync through the cloud is coming in a later version.	Вход через Google, Apple или email для синхронизации через облако появится в следующей версии.
+Everything is ready. Here is what will be saved:	Всё готово. Будет сохранено:
+Base currency: {code}	Базовая валюта: {code}
+Wallet: {name}	Кошелёк: {name}
+Starting balance: {amount}	Начальный баланс: {amount}
+The ledger was restored from a backup.	Учёт восстановлен из резервной копии.
+The ledger was received from another device.	Учёт получен с другого устройства.
+Sync is off. You can turn it on in Settings.	Синхронизация выключена. Её можно включить в Настройках.
+Sync is on. Paired devices: {count}	Синхронизация включена. Связанных устройств: {count}
+Sync is on. No paired devices yet	Синхронизация включена. Связанных устройств пока нет
