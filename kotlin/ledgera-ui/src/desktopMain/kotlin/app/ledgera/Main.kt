@@ -3,20 +3,26 @@ package app.ledgera
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.ledgera.bridge.RustEngineAdapter
@@ -43,6 +49,7 @@ import app.ledgera.localization.RegionFormatRuntime
 import app.ledgera.localization.buildLocalizationCatalogs
 import app.ledgera.localization.parseLocalizationCatalog
 import app.ledgera.ui.EmptyState
+import app.ledgera.ui.LaunchSplash
 import app.ledgera.ui.ToastHost
 import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
@@ -53,10 +60,12 @@ import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
 import app.ledgera.resources.Res
 import app.ledgera.runtime.DefaultDatabasePath
+import app.ledgera.runtime.DesktopWindowIcons
 import app.ledgera.runtime.DesktopShortcutTrace
 import java.awt.Window as AwtWindow
 import java.awt.Dimension
 import java.awt.FileDialog
+import java.awt.GraphicsEnvironment
 import java.awt.Frame
 import java.awt.event.ComponentEvent
 import java.io.File
@@ -93,15 +102,28 @@ private fun runApplication(args: Array<String>) = application {
         ?.last()
         // Installer shortcuts pass no arguments: fall back to the per-user data directory.
         ?: DefaultDatabasePath.resolve().toString()
-    val windowState = rememberWindowState(placement = WindowPlacement.Maximized)
+    // Start with the bounds the maximized window will have: Compose draws its first frame at the
+    // window's initial size, and a smaller one left the rest of the maximized window white.
+    val workArea = remember { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
+    val windowState = rememberWindowState(
+        placement = WindowPlacement.Maximized,
+        position = WindowPosition(workArea.x.dp, workArea.y.dp),
+        size = DpSize(workArea.width.dp, workArea.height.dp),
+    )
     val shortcutRuntime = remember { ShortcutRuntime() }
+    // The window starts hidden and is shown once its native background has the theme colour.
+    var windowShown by remember { mutableStateOf(false) }
 
     Window(
         onCloseRequest = ::exitApplication,
         state = windowState,
+        visible = windowShown,
         title = "Ledgera Beta.1",
         onPreviewKeyEvent = shortcutRuntime::previewKeyEvent,
     ) {
+        // Set during the first composition, before the window is shown, so the taskbar never shows
+        // the Java icon.
+        remember(window) { window.iconImages = DesktopWindowIcons.load() }
         RefreshDpiAfterStartup(window)
         // Below this size the navigation rail leaves too little room for the two-pane screens.
         LaunchedEffect(window) { window.minimumSize = Dimension(MinWindowWidth, MinWindowHeight) }
@@ -116,7 +138,8 @@ private fun runApplication(args: Array<String>) = application {
         }
         var catalogs by remember { mutableStateOf(app.ledgera.localization.LocalizationCatalogs.Empty) }
         LaunchedEffect(Unit) {
-            catalogs = runCatching {
+            // Parsed off the UI thread: it ran right before the first frames and held the splash still.
+            catalogs = withContext(Dispatchers.Default) { runCatching {
                 buildLocalizationCatalogs(
                     english = parseLocalizationCatalog(Res.readBytes("files/i18n/en.tsv")),
                     russian = parseLocalizationCatalog(Res.readBytes("files/i18n/ru.tsv")),
@@ -126,7 +149,7 @@ private fun runApplication(args: Array<String>) = application {
                 // A single malformed row disables every translation; make that visible in the console.
                 System.err.println("Ledgera: localization catalogs failed to load, falling back to English: ${failure.message}")
                 app.ledgera.localization.LocalizationCatalogs.Empty
-            }
+            } }
         }
         LaunchedEffect(localizationPreferences.language, localizationPreferences.region) {
             applyLocaleSettings(localizationPreferences)
@@ -137,22 +160,30 @@ private fun runApplication(args: Array<String>) = application {
             catalogs = catalogs,
         )
         LedgeraTheme(appearance = appearance) {
+            // Paint the native window in the theme background before it is shown: Skia's first frame
+            // covers only part of the maximized window, and the rest showed the white AWT default.
+            val windowBackground = MaterialTheme.colorScheme.background.toArgb()
+            SideEffect {
+                val awtBackground = java.awt.Color(windowBackground)
+                window.background = awtBackground
+                window.contentPane.background = awtBackground
+            }
+            // Runs after the SideEffect above has painted the native background.
+            LaunchedEffect(Unit) { windowShown = true }
             CompositionLocalProvider(LocalAppLocalization provides appLocalization) {
                 Surface {
                 if (dbPath.isNullOrBlank()) {
                     EmptyState("Start with --db-path <ledger.db>.")
                 } else {
-                    val opening = rememberEngineOpening(dbPath)
+                    val engineOpening = rememberEngineOpening(dbPath)
+                    // No crossfade into the app: its first composition holds the UI thread, so a fade
+                    // never got a frame and only froze the splash longer.
+                    key(engineOpening) {
+                    val opening = engineOpening
+                    // An early return@key here compiled into an illegal "<anonymous>" method name.
                     if (opening !is EngineOpening.Ready) {
-                        EmptyState(
-                            if (opening is EngineOpening.Failed) {
-                                "The ledger database could not be opened"
-                            } else {
-                                "Opening the ledger…"
-                            },
-                        )
-                        return@Surface
-                    }
+                        LaunchSplash(failed = opening is EngineOpening.Failed)
+                    } else {
                     val engine = opening.engine
                     val operationsViewModel = remember(engine) {
                         OperationsViewModel(
@@ -319,6 +350,8 @@ private fun runApplication(args: Array<String>) = application {
                                 }
                             }
                         }
+                    }
+                    }
                     }
                 }
             }
