@@ -829,3 +829,29 @@ Keep all as is	Keep all as is
 Restored: {restored}. Not restored, the entries were deleted since: {failed}	Restored: {restored}. Not restored, the entries were deleted since: {failed}
 Restored: {restored}. Your versions will reach your other devices	Restored: {restored}. Your versions will reach your other devices
 The newest {count} are shown. The buttons above handle all {total}.	The newest {count} are shown. The buttons above handle all {total}.
+Sign in	Sign in
+Your ledger	Your ledger
+All set	All set
+Step {position} of {total}	Step {position} of {total}
+Next	Next
+Back	Back
+Start using Ledgera	Start using Ledgera
+Let's set up Ledgera. You can change all of this later in Settings.	Let's set up Ledgera. You can change all of this later in Settings.
+Moving from another computer? Restore a Ledgera backup instead of starting from scratch.	Moving from another computer? Restore a Ledgera backup instead of starting from scratch.
+Restore from backup	Restore from backup
+Unable to restore backup	Unable to restore backup
+Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.	Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.
+Sync is not available in this build.	Sync is not available in this build.
+Choose how to use Ledgera on this device.	Choose how to use Ledgera on this device.
+Use without an account	Use without an account
+Your data stays on this device. Devices on the same network can still sync directly.	Your data stays on this device. Devices on the same network can still sync directly.
+Signing in with Google, Apple or email to sync through the cloud is coming in a later version.	Signing in with Google, Apple or email to sync through the cloud is coming in a later version.
+Everything is ready. Here is what will be saved:	Everything is ready. Here is what will be saved:
+Base currency: {code}	Base currency: {code}
+Wallet: {name}	Wallet: {name}
+Starting balance: {amount}	Starting balance: {amount}
+The ledger was restored from a backup.	The ledger was restored from a backup.
+The ledger was received from another device.	The ledger was received from another device.
+Sync is off. You can turn it on in Settings.	Sync is off. You can turn it on in Settings.
+Sync is on. Paired devices: {count}	Sync is on. Paired devices: {count}
+Sync is on. No paired devices yet	Sync is on. No paired devices yet

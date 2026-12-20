@@ -829,3 +829,29 @@ Keep all as is	Барлығын сол күйінде қалдыру
 Restored: {restored}. Not restored, the entries were deleted since: {failed}	Қайтарылды: {restored}. Қайтарылмады, жазбалар содан бері жойылған: {failed}
 Restored: {restored}. Your versions will reach your other devices	Қайтарылды: {restored}. Нұсқаларыңыз басқа құрылғыларға жетеді
 The newest {count} are shown. The buttons above handle all {total}.	Соңғы {count} көрсетілген. Жоғарыдағы батырмалар барлық {total} өңдейді.
+Sign in	Кіру
+Your ledger	Сіздің есебіңіз
+All set	Бәрі дайын
+Step {position} of {total}	{total} қадамның {position}-қадамы
+Next	Әрі қарай
+Back	Артқа
+Start using Ledgera	Жұмысты бастау
+Let's set up Ledgera. You can change all of this later in Settings.	Ledgera-ны баптайық. Мұның бәрін кейін Баптауларда өзгертуге болады.
+Moving from another computer? Restore a Ledgera backup instead of starting from scratch.	Басқа компьютерден көшесіз бе? Нөлден бастаудың орнына Ledgera сақтық көшірмесін қалпына келтіріңіз.
+Restore from backup	Сақтық көшірмеден қалпына келтіру
+Unable to restore backup	Сақтық көшірмені қалпына келтіру мүмкін болмады
+Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.	Ledgera-ны басқа құрылғыда қолданасыз ба? Осында сол есепті алу үшін оның тобына қосылыңыз. Бұл қадамды өткізіп, синхрондауды кейін Баптауларда қосуға болады.
+Sync is not available in this build.	Бұл құрастырмада синхрондау қолжетімсіз.
+Choose how to use Ledgera on this device.	Бұл құрылғыда Ledgera-ны қалай қолданатыныңызды таңдаңыз.
+Use without an account	Аккаунтсыз
+Your data stays on this device. Devices on the same network can still sync directly.	Деректер тек осы құрылғыда сақталады. Бір желідегі құрылғылар бәрібір тікелей синхрондала алады.
+Signing in with Google, Apple or email to sync through the cloud is coming in a later version.	Бұлт арқылы синхрондау үшін Google, Apple немесе email арқылы кіру келесі нұсқада пайда болады.
+Everything is ready. Here is what will be saved:	Бәрі дайын. Мыналар сақталады:
+Base currency: {code}	Базалық валюта: {code}
+Wallet: {name}	Әмиян: {name}
+Starting balance: {amount}	Бастапқы баланс: {amount}
+The ledger was restored from a backup.	Есеп сақтық көшірмеден қалпына келтірілді.
+The ledger was received from another device.	Есеп басқа құрылғыдан алынды.
+Sync is off. You can turn it on in Settings.	Синхрондау өшірулі. Оны Баптауларда қосуға болады.
+Sync is on. Paired devices: {count}	Синхрондау қосулы. Байланысқан құрылғылар: {count}
+Sync is on. No paired devices yet	Синхрондау қосулы. Әзірге байланысқан құрылғылар жоқ

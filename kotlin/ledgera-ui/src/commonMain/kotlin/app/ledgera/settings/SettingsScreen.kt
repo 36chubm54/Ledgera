@@ -437,7 +437,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun LocalizationSection(
+internal fun LocalizationSection(
     language: AppLanguage,
     region: String,
     regionOptions: List<RegionOption>,
