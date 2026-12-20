@@ -19,9 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.ledgera.bridge.RustEngineAdapter
@@ -64,6 +66,7 @@ import app.ledgera.runtime.DesktopShortcutTrace
 import java.awt.Window as AwtWindow
 import java.awt.Dimension
 import java.awt.FileDialog
+import java.awt.GraphicsEnvironment
 import java.awt.Frame
 import java.awt.event.ComponentEvent
 import java.io.File
@@ -100,10 +103,16 @@ private fun runApplication(args: Array<String>) = application {
         ?.last()
         // Installer shortcuts pass no arguments: fall back to the per-user data directory.
         ?: DefaultDatabasePath.resolve().toString()
-    val windowState = rememberWindowState(placement = WindowPlacement.Maximized)
+    // Start with the bounds the maximized window will have: Compose draws its first frame at the
+    // window's initial size, and a smaller one left the rest of the maximized window white.
+    val workArea = remember { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
+    val windowState = rememberWindowState(
+        placement = WindowPlacement.Maximized,
+        position = WindowPosition(workArea.x.dp, workArea.y.dp),
+        size = DpSize(workArea.width.dp, workArea.height.dp),
+    )
     val shortcutRuntime = remember { ShortcutRuntime() }
-    // The window starts hidden and is shown once its native background has the theme colour, so the
-    // first frame never flashes white (dark themes showed a white window for ~100 ms).
+    // The window starts hidden and is shown once its native background has the theme colour.
     var windowShown by remember { mutableStateOf(false) }
 
     Window(
