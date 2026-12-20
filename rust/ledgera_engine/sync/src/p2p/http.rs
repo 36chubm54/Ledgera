@@ -3,8 +3,8 @@
 //! limits. Peers are Ledgera instances, so this is all the protocol needs and
 //! it keeps the engine free of an HTTP stack.
 //!
-//! The same code runs over plain TCP (older builds) and over TLS
-//! ([`send_tls`], see `tls.rs`): it only needs a byte stream.
+//! The same code runs over TLS ([`send_tls`], see `tls.rs`) and over plain
+//! TCP (tests and the public `/v1/info`): it only needs a byte stream.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -126,10 +126,16 @@ fn read_body(
     if length > limit {
         return Err("body too large".to_owned());
     }
-    let mut body = vec![0_u8; length];
+    // Grow with the bytes that actually arrive: a `Content-Length` near the
+    // limit from a device that sends nothing must not reserve the memory.
+    let mut body = Vec::with_capacity(length.min(64 * 1024));
     reader
-        .read_exact(&mut body)
+        .take(length as u64)
+        .read_to_end(&mut body)
         .map_err(|error| io_text(&error))?;
+    if body.len() < length {
+        return Err(CLOSED.to_owned());
+    }
     Ok(body)
 }
 
@@ -191,8 +197,8 @@ pub fn resolve(address: &str) -> P2pResult<SocketAddr> {
         .ok_or_else(|| format!("cannot resolve {address}"))
 }
 
-/// Plain HTTP: what builds before TLS speak, and how a new build asks a
-/// peer it has never talked to whether it has TLS (`GET /v1/info`).
+/// Plain HTTP. Sync itself never uses it; a server answers it only with the
+/// public `/v1/info` and a 426 for the rest.
 pub fn send(
     address: &str,
     method: &str,

@@ -29,7 +29,7 @@ use super::P2pResult;
 use super::crypto::{b64d, b64e};
 
 /// The first byte of a TLS record carrying a handshake: how the server tells
-/// TLS from the plain HTTP of an older build on the same port.
+/// TLS from plain HTTP on the same port.
 pub const TLS_HANDSHAKE_BYTE: u8 = 0x16;
 const SERVER_NAME: &str = "ledgera.local";
 const CERT_KEY: &str = "tls_cert";

@@ -8,10 +8,10 @@
 //! the same group triggers the same exchange in the background, so devices
 //! on one Wi-Fi converge on their own.
 //!
-//! The server takes TLS and plain HTTP on one port (the first byte of a TLS
-//! handshake tells them apart), so builds before TLS and a single forwarded
-//! port of a virtual machine keep working. A peer with a pinned certificate
-//! must use TLS: its signed requests in plain HTTP are refused.
+//! Sync runs over TLS only. A plain HTTP request on the same port (the first
+//! byte of a TLS handshake tells them apart) gets the public `/v1/info` and a
+//! 426 for everything else, so a build before TLS says "update" instead of
+//! timing out.
 //!
 //! The group key is not stored here: the caller keeps it in the platform's
 //! secure storage and passes it in on start; pairing returns the key to store.
@@ -173,7 +173,7 @@ pub struct PeerInfo {
     pub last_received_by_table: TableCounts,
     pub last_sent_by_table: TableCounts,
     /// Its TLS certificate is pinned: exchanges with it are encrypted in
-    /// transit as well. False for a peer of a build before TLS.
+    /// transit as well. False until the first exchange with it.
     pub secure: bool,
 }
 
@@ -216,8 +216,7 @@ pub struct JoinResult {
     pub peer_device_id: String,
     pub peer_name: String,
     pub received: u64,
-    /// The peer's short TLS fingerprint as this device pinned it; empty for a
-    /// peer of a build before TLS.
+    /// The peer's short TLS fingerprint as this device pinned it.
     pub peer_fingerprint: String,
     /// Where this ledger's entries were saved before the group's replaced them.
     pub backup: Option<String>,
@@ -499,16 +498,6 @@ impl Shared {
         Ok(())
     }
 
-    /// `authorized`, and a peer known to speak TLS must not come in plain
-    /// HTTP: that would be someone replaying or downgrading it.
-    fn signed(&self, request: &http::Request) -> Result<String, (u16, Value)> {
-        let peer = self.authorized(request)?;
-        if !request.tls && self.pin(&peer).is_some() {
-            return Err((403, json!({"error": "this device must connect over TLS"})));
-        }
-        Ok(peer)
-    }
-
     /// The signing device, if the request is signed with this group's key;
     /// otherwise the 401 answer. A correctly signed request from a device whose
     /// clock is off says so, because "unauthorized" alone gives no hint.
@@ -526,6 +515,7 @@ impl Shared {
         }
         let signature = request.header("x-ledgera-sig");
         if !keys.verify_request(
+            peer,
             &request.method,
             &request.target,
             ts,
@@ -545,6 +535,14 @@ impl Shared {
     }
 
     fn handle(self: &Arc<Self>, request: &http::Request, peer_ip: &str) -> (u16, Value) {
+        // Sync runs over TLS only. Plain HTTP gets the public info, so a build
+        // before TLS can see who answers, and nothing else.
+        if !request.tls && request.path() != "/v1/info" {
+            return (
+                426,
+                json!({"error": "this device must connect over TLS: update Ledgera on both devices"}),
+            );
+        }
         match (request.method.as_str(), request.path()) {
             ("GET", "/v1/info") => (
                 200,
@@ -557,7 +555,7 @@ impl Shared {
             ),
             // Signed, so a peer can tell its own connection's certificate is
             // this device's and not an interceptor's (see `tls.rs`).
-            ("GET", "/v1/cert") => match self.signed(request) {
+            ("GET", "/v1/cert") => match self.authorized(request) {
                 Ok(_) => (200, json!({"cert": self.identity.fingerprint()})),
                 Err(answer) => answer,
             },
@@ -576,7 +574,7 @@ impl Shared {
             },
             ("POST", "/v1/pair") => self.pair(request),
             ("GET", "/v1/changes") => {
-                let peer = match self.signed(request) {
+                let peer = match self.authorized(request) {
                     Ok(peer) => peer,
                     Err(answer) => return answer,
                 };
@@ -595,7 +593,7 @@ impl Shared {
                 }
             }
             ("POST", "/v1/notify") => {
-                let peer = match self.signed(request) {
+                let peer = match self.authorized(request) {
                     Ok(peer) => peer,
                     Err(answer) => return answer,
                 };
@@ -621,7 +619,7 @@ impl Shared {
                 (200, json!({"ok": true}))
             }
             ("GET", "/v1/push") => {
-                let peer = match self.signed(request) {
+                let peer = match self.authorized(request) {
                     Ok(peer) => peer,
                     Err(answer) => return answer,
                 };
@@ -631,7 +629,7 @@ impl Shared {
                 }
             }
             ("POST", "/v1/push") => {
-                let peer = match self.signed(request) {
+                let peer = match self.authorized(request) {
                     Ok(peer) => peer,
                     Err(answer) => return answer,
                 };
@@ -645,7 +643,10 @@ impl Shared {
         let keys = self.keys().ok_or("this device is not paired")?;
         let engine = SyncEngine::attach(&self.db_path)?;
         engine.ingest()?;
-        let (changes, has_more) = engine.changes_since(since, limit)?;
+        // From 0 the peer starts over (it joined or replaced its ledger): it
+        // gets its own versions back too.
+        let echo_of = (since > 0).then_some(peer);
+        let (changes, has_more) = engine.changes_since(since, limit, echo_of)?;
         let next = changes.last().map_or(since, |change| change.lseq);
         // Asking from `since` means the peer holds everything before it; the
         // last page is applied right after it is served.
@@ -795,10 +796,10 @@ impl Shared {
         if peer_id.is_empty() || proof.is_empty() {
             return (400, json!({"error": "device_id and proof are required"}));
         }
-        // Over TLS the proof must bind both certificates: this device's as the
-        // guest saw it, and the guest's own, which is pinned on success.
+        // The proof binds both certificates: this device's as the guest saw
+        // it, and the guest's own, which is pinned on success.
         let guest_cert = body.get("cert").and_then(Value::as_str).unwrap_or("");
-        if request.tls && guest_cert.is_empty() {
+        if guest_cert.is_empty() {
             return (400, json!({"error": "cert is required"}));
         }
         // A ledger in another base currency cannot join: its amounts would be
@@ -813,17 +814,13 @@ impl Shared {
         let Ok(key) = crypto::pairing_key(&window.code, &window.salt, self.fast_kdf) else {
             return (500, json!({"error": "pairing failed"}));
         };
-        let valid = if request.tls {
-            crypto::verify_pairing_proof_tls(
-                &key,
-                peer_id,
-                self.identity.fingerprint(),
-                guest_cert,
-                proof,
-            )
-        } else {
-            crypto::verify_pairing_proof(&key, peer_id, proof)
-        };
+        let valid = crypto::verify_pairing_proof_tls(
+            &key,
+            peer_id,
+            self.identity.fingerprint(),
+            guest_cert,
+            proof,
+        );
         if !valid {
             return (
                 403,
@@ -838,9 +835,7 @@ impl Shared {
         let name = body.get("name").and_then(Value::as_str).unwrap_or("");
         if let Ok(engine) = SyncEngine::attach(&self.db_path) {
             let _ = engine.save_peer(peer_id, Some(name), None, None);
-            if request.tls {
-                let _ = self.save_pin(&engine, peer_id, guest_cert);
-            }
+            let _ = self.save_pin(&engine, peer_id, guest_cert);
         }
         (
             200,
@@ -1834,7 +1829,7 @@ fn handle_connection(stream: TcpStream, peer_ip: &str, shared: &Arc<Shared>) {
     {
         return;
     }
-    // TLS and the plain HTTP of older builds share the port.
+    // Plain HTTP on the same port only learns that TLS is required.
     let mut first = [0_u8; 1];
     if !matches!(stream.peek(&mut first), Ok(1)) {
         return;

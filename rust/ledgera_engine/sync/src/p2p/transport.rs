@@ -16,10 +16,8 @@
 //! learns nothing but opaque ids and timestamps.
 //!
 //! All of it runs over TLS 1.3 to the peer's pinned self-signed certificate
-//! (`tls.rs`), on the same port as the plain HTTP that builds before TLS
-//! speak. A peer is talked to in plain HTTP only while it has never shown a
-//! certificate and its public `/v1/info` does not offer TLS; once pinned,
-//! never again.
+//! (`tls.rs`). There is no plain HTTP fallback: an unsigned `/v1/info` that
+//! hid the `tls` flag must not be able to talk a device out of TLS.
 //!
 //! An exchange is started by one device and runs both ways over its own
 //! connections: it pulls the peer's changes, then pushes its own. The peer
@@ -157,15 +155,6 @@ pub fn now_s() -> i64 {
     super::hlc::wall_ms() / 1000
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Scheme {
-    /// Not asked yet.
-    Unknown,
-    Tls,
-    /// A peer of a build before TLS.
-    Plain,
-}
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -179,12 +168,9 @@ pub struct PeerClient {
     /// The fingerprint the peer must present: pinned earlier, vouched for by
     /// the group in this session, or (pairing only) the first one seen.
     cert: Mutex<Option<String>>,
-    /// The fingerprint was pinned before this client: no plain HTTP.
-    pinned: bool,
     /// `cert` is confirmed for this session, so a mismatch is not a hint to
     /// ask the group again but a different machine.
     vouched: AtomicBool,
-    scheme: Mutex<Scheme>,
 }
 
 /// What `GET /v1/pair` says while a device shows a pairing code.
@@ -200,8 +186,7 @@ pub struct PairAnswer {
     pub group_key: Vec<u8>,
     pub device_id: String,
     pub name: String,
-    /// The host's TLS fingerprint, bound into the proof; `None` for a host of
-    /// a build before TLS.
+    /// The host's TLS fingerprint, bound into the proof.
     pub cert: Option<String>,
 }
 
@@ -212,9 +197,7 @@ impl PeerClient {
             device_id: device_id.to_owned(),
             keys,
             cert: Mutex::new(None),
-            pinned: false,
             vouched: AtomicBool::new(false),
-            scheme: Mutex::new(Scheme::Unknown),
         }
     }
 
@@ -224,44 +207,14 @@ impl PeerClient {
     pub fn with_cert(mut self, cert: Option<String>) -> Self {
         if let Some(cert) = cert.filter(|cert| !cert.is_empty()) {
             self.cert = Mutex::new(Some(cert));
-            self.pinned = true;
-            self.scheme = Mutex::new(Scheme::Tls);
         }
         self
     }
 
-    /// The peer's fingerprint to pin after a successful exchange; `None` while
-    /// it speaks plain HTTP.
+    /// The peer's fingerprint to pin after a successful exchange; `None`
+    /// before the first TLS connection.
     pub fn cert(&self) -> Option<String> {
-        if *lock(&self.scheme) == Scheme::Tls {
-            lock(&self.cert).clone()
-        } else {
-            None
-        }
-    }
-
-    /// Whether the last exchange ran over TLS.
-    pub fn is_tls(&self) -> bool {
-        *lock(&self.scheme) == Scheme::Tls
-    }
-
-    fn scheme(&self) -> P2pResult<Scheme> {
-        let current = *lock(&self.scheme);
-        if current != Scheme::Unknown {
-            return Ok(current);
-        }
-        // Never talked over TLS: ask the public, unsigned /v1/info in plain
-        // HTTP whether the peer has it. An old build answers without `tls`.
-        // Someone on the network could hide the flag, but only from a peer
-        // that is not pinned yet, and the payloads stay end-to-end encrypted.
-        let response = http::send(&self.address, "GET", "/v1/info", &[], b"", TIMEOUT)?;
-        let tls = serde_json::from_slice::<Value>(&response.body)
-            .ok()
-            .and_then(|info| info.get("tls").and_then(Value::as_bool))
-            .unwrap_or(false);
-        let scheme = if tls { Scheme::Tls } else { Scheme::Plain };
-        *lock(&self.scheme) = scheme;
-        Ok(scheme)
+        lock(&self.cert).clone()
     }
 
     fn signed_headers(
@@ -278,7 +231,7 @@ impl PeerClient {
             ("X-Ledgera-Ts", ts.to_string()),
             (
                 "X-Ledgera-Sig",
-                keys.sign_request(method, target, ts, &nonce, raw),
+                keys.sign_request(&self.device_id, method, target, ts, &nonce, raw),
             ),
             ("X-Ledgera-Nonce", nonce.clone()),
         ];
@@ -374,21 +327,6 @@ impl PeerClient {
         }
     }
 
-    fn send(
-        &self,
-        method: &str,
-        target: &str,
-        headers: &[(&str, String)],
-        raw: &[u8],
-    ) -> P2pResult<http::Response> {
-        match self.scheme()? {
-            Scheme::Plain if !self.pinned => {
-                http::send(&self.address, method, target, headers, raw, TIMEOUT)
-            }
-            _ => self.send_tls(method, target, headers, raw),
-        }
-    }
-
     fn request(
         &self,
         method: &str,
@@ -426,7 +364,7 @@ impl PeerClient {
             headers = signed_headers;
             request_nonce = Some((keys, nonce));
         }
-        let response = self.send(method, target, &headers, &raw)?;
+        let response = self.send_tls(method, target, &headers, &raw)?;
         if let Some((keys, nonce)) = request_nonce
             && response.status == 200
             && !keys.verify_response(
@@ -548,22 +486,14 @@ impl PeerClient {
     ) -> P2pResult<PairAnswer> {
         let salt = &opening.salt;
         let key = crypto::pairing_key(code, salt, fast)?;
-        let host_cert = self.cert();
-        let request = match &host_cert {
-            Some(host_cert) => json!({
-                "device_id": self.device_id,
-                "name": name,
-                "cert": own_cert,
-                "proof": crypto::pairing_proof_tls(&key, &self.device_id, host_cert, own_cert),
-            }),
-            // A host of a build before TLS checks the original proof.
-            None => json!({
-                "device_id": self.device_id,
-                "name": name,
-                "proof": crypto::pairing_proof(&key, &self.device_id),
-            }),
-        };
-        let mut request = request;
+        // `GET /v1/pair` ran over TLS, so the host's certificate is known.
+        let host_cert = self.cert().ok_or("no secure connection to the device")?;
+        let mut request = json!({
+            "device_id": self.device_id,
+            "name": name,
+            "cert": own_cert,
+            "proof": crypto::pairing_proof_tls(&key, &self.device_id, &host_cert, own_cert),
+        });
         if let (Some(base), Some(object)) = (base_currency, request.as_object_mut()) {
             object.insert("base_currency".to_owned(), Value::String(base.to_owned()));
         }
@@ -584,7 +514,7 @@ impl PeerClient {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned(),
-            cert: host_cert,
+            cert: Some(host_cert),
         })
     }
 }
@@ -683,7 +613,7 @@ pub fn push(
 }
 
 /// [`push`] with the changes counted by table. Versions that came from
-/// `peer_id` itself go back with the journal but are not counted as sent.
+/// `peer_id` itself go back only as placeholders and are not counted.
 pub fn push_counted(
     engine: &SyncEngine,
     client: &PeerClient,
@@ -714,7 +644,7 @@ pub fn push_counted_locked(
     loop {
         let (changes, _) = {
             let _guard = db_guard(db);
-            engine.changes_since(cursor, PUSH_PAGE_LIMIT)?
+            engine.changes_since(cursor, PUSH_PAGE_LIMIT, peer_id)?
         };
         if changes.is_empty() {
             return Ok(Some(PushReport {

@@ -89,8 +89,12 @@ impl Device {
         let peer = other.engine.device_id().to_owned();
         let mut cursor = self.engine.peer_cursor(&peer).unwrap();
         let mut report = Default::default();
+        let me = self.engine.device_id().to_owned();
         loop {
-            let (changes, more) = other.engine.changes_since(cursor, 3).unwrap();
+            // As the server does: no echo of this device's own versions,
+            // except when it starts over from 0.
+            let echo_of = (cursor > 0).then_some(me.as_str());
+            let (changes, more) = other.engine.changes_since(cursor, 3, echo_of).unwrap();
             if let Some(last) = changes.last() {
                 report = self.engine.apply(&changes).unwrap();
                 cursor = last.lseq;
@@ -462,7 +466,7 @@ fn child_before_parent_waits_then_lands() {
     let wallet = add_wallet(&a, "Card");
     add_record(&a, wallet, "100", "Food", &[]);
     a.engine.ingest().unwrap();
-    let (changes, _) = a.engine.changes_since(0, 1000).unwrap();
+    let (changes, _) = a.engine.changes_since(0, 1000, None).unwrap();
     let records: Vec<_> = changes
         .iter()
         .filter(|c| c.table == "records")
@@ -546,7 +550,7 @@ fn far_future_stamp_is_parked_not_fatal() {
         .unwrap()
         .as_millis() as i64
         + 7 * 24 * 3600 * 1000;
-    let (mut changes, _) = a.engine.changes_since(0, 1000).unwrap();
+    let (mut changes, _) = a.engine.changes_since(0, 1000, None).unwrap();
     let record = changes
         .iter_mut()
         .find(|change| change.table == "records")
@@ -724,4 +728,48 @@ fn apply_counts_what_took_effect_by_table() {
         .save_peer(a.engine.device_id(), None, Some(0), None)
         .unwrap();
     assert_eq!(b.pull_from(&a).received(), 0);
+}
+
+/// A version goes back to its author only as a placeholder that moves the
+/// cursor: no echo of every change after each pull.
+#[test]
+fn own_versions_do_not_echo_back_to_their_author() {
+    let (a, b) = pair("echo");
+    add_wallet(&a, "Cash");
+    sync(&a, &b);
+    let wallet = b.one("SELECT id FROM wallets WHERE name = 'Cash'")[0]
+        .parse()
+        .unwrap();
+    add_record(&b, wallet, "100", "Taxi", &[]);
+    a.pull_from(&b);
+    let record = b.one("SELECT uuid FROM records")[0].clone();
+
+    let me = b.engine.device_id().to_owned();
+    let cursor = b.engine.peer_cursor(a.engine.device_id()).unwrap();
+    assert!(cursor > 0);
+    a.engine.ingest().unwrap();
+    let (changes, _) = a
+        .engine
+        .changes_since(cursor, 100, Some(me.as_str()))
+        .unwrap();
+    let echoed = changes
+        .iter()
+        .find(|change| change.uuid == record)
+        .expect("the entry still moves the cursor");
+    assert!(echoed.payload.is_none() && echoed.hlc.ends_with("-skip"));
+    // Another device gets the full version, and so does the author when it
+    // starts over from 0.
+    let (changes, _) = a.engine.changes_since(cursor, 100, None).unwrap();
+    assert!(
+        changes
+            .iter()
+            .any(|change| change.uuid == record && change.payload.is_some())
+    );
+    // Applying the placeholder changes nothing on the author.
+    let before = b.snapshot();
+    let report = b.pull_from(&a);
+    assert_eq!(b.snapshot(), before);
+    assert_eq!(report.applied, 0);
+    sync(&a, &b);
+    assert_eq!(a.snapshot(), b.snapshot());
 }
