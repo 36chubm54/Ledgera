@@ -30,6 +30,7 @@ import app.ledgera.engine.AnalyticsFiltersDto as NativeAnalyticsFiltersDto
 import app.ledgera.engine.ReportExportResultDto
 import app.ledgera.engine.ReportPdfThemeDto
 import app.ledgera.engine.RegisterDebtPaymentRequest as NativeRegisterDebtPaymentRequest
+import app.ledgera.engine.UpdateDebtRequest as NativeUpdateDebtRequest
 import app.ledgera.engine.UpdateMandatoryTemplateRequest as NativeUpdateMandatoryTemplateRequest
 import app.ledgera.engine.UpdateRecordRequest as NativeUpdateRecordRequest
 import app.ledgera.engine.UpdateTransferRequest as NativeUpdateTransferRequest
@@ -83,6 +84,7 @@ import app.ledgera.model.MandatoryExportResult
 import app.ledgera.model.MandatoryImportResult
 import app.ledgera.model.MandatoryTemplateItem
 import app.ledgera.model.RegisterDebtPaymentRequest
+import app.ledgera.model.UpdateDebtRequest
 import app.ledgera.model.TransferDetails
 import app.ledgera.model.UpdateMandatoryTemplateRequest
 import app.ledgera.model.UpdateOperationRequest
@@ -994,6 +996,17 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 currency = request.currency,
                 createdAt = request.createdAt,
                 note = request.note,
+            )
+        ).let(::toDebtItem)
+    }
+
+    override suspend fun updateDebt(request: UpdateDebtRequest): DebtItem = withContext(Dispatchers.IO) {
+        engine.updateDebt(
+            NativeUpdateDebtRequest(
+                debtId = request.debtId,
+                contactName = request.contactName,
+                amount = request.amount,
+                createdAt = request.createdAt,
             )
         ).let(::toDebtItem)
     }

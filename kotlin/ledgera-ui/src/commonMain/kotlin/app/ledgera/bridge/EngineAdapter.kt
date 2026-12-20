@@ -32,6 +32,7 @@ import app.ledgera.model.MandatoryExportResult
 import app.ledgera.model.MandatoryImportResult
 import app.ledgera.model.MandatoryTemplateItem
 import app.ledgera.model.RegisterDebtPaymentRequest
+import app.ledgera.model.UpdateDebtRequest
 import app.ledgera.model.ReportFilters
 import app.ledgera.model.ReportResult
 import app.ledgera.model.ReportExportResult
@@ -285,6 +286,7 @@ interface DebtsEngine {
     suspend fun listDebts(): List<DebtItem>
     suspend fun listDebtPayments(debtId: Long): List<DebtPaymentItem>
     suspend fun createDebt(request: CreateDebtRequest): DebtItem
+    suspend fun updateDebt(request: UpdateDebtRequest): DebtItem
     suspend fun registerDebtPayment(request: RegisterDebtPaymentRequest): DebtPaymentItem
     suspend fun registerDebtWriteOff(request: RegisterDebtPaymentRequest): DebtPaymentItem
     suspend fun closeDebt(request: RegisterDebtPaymentRequest): DebtItem

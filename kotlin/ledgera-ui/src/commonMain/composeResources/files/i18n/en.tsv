@@ -36,6 +36,7 @@ Amount currency must match the source or target wallet	Amount currency must matc
 Amount in base currency	Amount in base currency
 Amount is required	Amount is required
 Amount must be a positive number	Amount must be a positive number
+Amount must be greater than the amount already paid	Amount must be greater than the amount already paid
 Amount must be zero or a positive number	Amount must be zero or a positive number
 Analytics	Analytics
 Analytics generation is unavailable	Analytics generation is unavailable
@@ -85,6 +86,7 @@ Built-in: {items}	Built-in: {items}
 Burn rate	Burn rate
 Calculating transfer	Calculating transfer
 Cancel	Cancel
+Cannot change the amount of a closed debt	Cannot change the amount of a closed debt
 Capital dynamics	Capital dynamics
 Cash	Cash
 Cashflow	Cashflow
@@ -102,8 +104,10 @@ Close	Close
 Close debt	Close debt
 Closed	Closed
 Debt payment	Debt payment
+Debt updated (id={id})	Debt updated (id={id})
 Final balance	Final balance
 Loan payment	Loan payment
+Loan updated (id={id})	Loan updated (id={id})
 Scroll sideways to see more columns	Scroll sideways to see more columns
 closed {date}	closed {date}
 Color	Color
@@ -180,6 +184,7 @@ Dashboard update failed	Dashboard update failed
 Dashboard updated	Dashboard updated
 Date	Date
 Date cannot be in the future	Date cannot be in the future
+Date cannot be later than the first payment	Date cannot be later than the first payment
 Date is invalid	Date is invalid
 Date is required	Date is required
 Date must use a valid date	Date must use a valid date
@@ -249,8 +254,10 @@ Edit asset	Edit asset
 Edit budget	Edit budget
 Edit budget limit	Edit budget limit
 Edit custom provider	Edit custom provider
+Edit debt	Edit debt
 Edit distribution item	Edit distribution item
 Edit limit	Edit limit
+Edit loan	Edit loan
 Edit mandatory template	Edit mandatory template
 Edit operation	Edit operation
 Edit selected asset	Edit selected asset
@@ -459,6 +466,7 @@ Pay	Pay
 Payment	Payment
 Payment deleted (id={id})	Payment deleted (id={id})
 Payment registered (id={id})	Payment registered (id={id})
+Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too.	Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too.
 PDF	PDF
 Pending	Pending
 Percent	Percent
@@ -740,6 +748,7 @@ Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next t
 Fingerprints match	Fingerprints match
 This address leads to this device	This address leads to this device
 That device is not paired yet: enter its pairing code	That device is not paired yet: enter its pairing code
+The amount of a closed debt can't be changed.	The amount of a closed debt can't be changed.
 No paired devices are reachable	No paired devices are reachable
 Sync finished: {count} changes received	Sync finished: {count} changes received
 Everything is up to date	Everything is up to date

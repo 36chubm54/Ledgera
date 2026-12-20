@@ -69,6 +69,7 @@ import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.model.DebtActionDraft
 import app.ledgera.model.DebtDraft
+import app.ledgera.model.DebtEditDraft
 import app.ledgera.model.DebtItem
 import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.WalletOption
@@ -82,7 +83,7 @@ fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsState()
     val shortcutController = LocalShortcutController.current
     val pendingShortcut by shortcutController.pendingCommand
-    val dialogOpen = state.createDraft != null || state.actionDraft != null || state.deleteDebtId != null || state.deletePayment != null
+    val dialogOpen = state.createDraft != null || state.editDraft != null || state.actionDraft != null || state.deleteDebtId != null || state.deletePayment != null
     DisposableEffect(dialogOpen) {
         if (dialogOpen) shortcutController.openModal()
         onDispose { if (dialogOpen) shortcutController.closeModal() }
@@ -119,6 +120,7 @@ fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
                 onPay = { viewModel.openDebtAction("payment") },
                 onWriteOff = { viewModel.openDebtAction("write_off") },
                 onClose = { viewModel.openDebtAction("close") },
+                onEdit = viewModel::openEditDialog,
                 onDeleteDebt = viewModel::requestDeleteSelectedDebt,
                 onDeletePayment = viewModel::requestDeletePayment,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -136,6 +138,17 @@ fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
                 onDraftChange = viewModel::updateDraft,
                 onSubmit = viewModel::createDebt,
                 onCancel = viewModel::closeCreateDialog,
+            )
+        }
+
+        state.editDraft?.let { draft ->
+            EditDebtDialog(
+                draft = draft,
+                engineError = state.error,
+                submitting = state.editInProgress,
+                onDraftChange = viewModel::updateEditDraft,
+                onSubmit = viewModel::saveDebtEdit,
+                onCancel = viewModel::closeEditDialog,
             )
         }
 
@@ -255,6 +268,7 @@ private fun DebtHistoryCard(
     onPay: () -> Unit,
     onWriteOff: () -> Unit,
     onClose: () -> Unit,
+    onEdit: () -> Unit,
     onDeleteDebt: () -> Unit,
     onDeletePayment: (DebtPaymentItem) -> Unit,
     modifier: Modifier = Modifier,
@@ -264,6 +278,7 @@ private fun DebtHistoryCard(
         Button(onClick = onPay, enabled = actionsEnabled) { LText("Pay") }
         OutlinedButton(onClick = onWriteOff, enabled = actionsEnabled) { LText("Write off") }
         OutlinedButton(onClick = onClose, enabled = actionsEnabled) { LText("Close") }
+        OutlinedButton(onClick = onEdit, enabled = selectedDebt != null) { LText("Edit") }
         DestructiveOutlinedButton(onClick = onDeleteDebt, label = "Delete debt", enabled = selectedDebt != null)
     }) {
         if (selectedDebt == null) {
@@ -462,6 +477,79 @@ private fun CreateDebtDialog(
         confirmButton = {
             Button(onClick = onSubmit, enabled = !submitting && validationError == null) {
                 LText(if (submitting) "Saving..." else "Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel, enabled = !submitting) {
+                LText("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun EditDebtDialog(
+    draft: DebtEditDraft,
+    engineError: String?,
+    submitting: Boolean,
+    onDraftChange: (DebtEditDraft) -> Unit,
+    onSubmit: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val initialFocus = rememberInitialFocusRequester()
+    val validationError = DebtsValidation.validateEditDraft(draft)
+    AlertDialog(
+        onDismissRequest = { if (!submitting) onCancel() },
+        title = { LText(if (draft.kind == "loan") "Edit loan" else "Edit debt") },
+        text = {
+            Column(
+                Modifier.wideDialogWidth()
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+            ) {
+                OutlinedTextField(
+                    value = draft.contactName,
+                    onValueChange = { onDraftChange(draft.copy(contactName = it.lineSafe())) },
+                    label = { LText("Contact") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
+                )
+                LedgerDateField(
+                    value = draft.createdAt,
+                    onValueChange = { onDraftChange(draft.copy(createdAt = it.lineSafe())) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "Date",
+                    allowFuture = false,
+                    showErrorOutline = false,
+                    showErrorText = false,
+                )
+                OutlinedTextField(
+                    value = draft.amount,
+                    onValueChange = {
+                        if (!draft.closed) {
+                            onDraftChange(draft.copy(amount = it.lineSafe()))
+                        }
+                    },
+                    label = { LText("Amount") },
+                    singleLine = true,
+                    readOnly = draft.closed,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Caption(
+                    if (draft.closed) {
+                        "The amount of a closed debt can't be changed."
+                    } else {
+                        "Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too."
+                    }
+                )
+                FormErrors(validationError, engineError)
+            }
+        },
+        confirmButton = {
+            Button(onClick = onSubmit, enabled = !submitting && validationError == null) {
+                LText(if (submitting) "Saving..." else "Save")
             }
         },
         dismissButton = {

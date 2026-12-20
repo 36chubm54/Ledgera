@@ -36,6 +36,7 @@ Amount currency must match the source or target wallet	Сома валютасы
 Amount in base currency	Базалық валютадағы сома
 Amount is required	Соманы енгізіңіз
 Amount must be a positive number	Сома оң сан болуы керек
+Amount must be greater than the amount already paid	Сома төленген сомадан көп болуы керек
 Amount must be zero or a positive number	Сома нөл немесе оң сан болуы керек
 Analytics	Талдау
 Analytics generation is unavailable	Аналитиканы есептеу қолжетімсіз
@@ -85,6 +86,7 @@ Built-in: {items}	Кірістірілген: {items}
 Burn rate	Шығын қарқыны
 Calculating transfer	Аударым есептелуде…
 Cancel	Болдырмау
+Cannot change the amount of a closed debt	Жабылған қарыздың сомасын өзгертуге болмайды
 Capital dynamics	Капитал динамикасы
 Cash	Қолма-қол ақша
 Cashflow	Ақша ағыны
@@ -102,8 +104,10 @@ Close	Жабу
 Close debt	Қарызды жабу
 Closed	Жабық
 Debt payment	Қарыз бойынша төлем
+Debt updated (id={id})	Қарыз өзгертілді (id={id})
 Final balance	Соңғы қалдық
 Loan payment	Заём бойынша төлем
+Loan updated (id={id})	Несие өзгертілді (id={id})
 Scroll sideways to see more columns	Басқа бағандарды көру үшін көлденеңінен айналдырыңыз
 closed {date}	жабылған күні {date}
 Color	Түс
@@ -180,6 +184,7 @@ Dashboard update failed	Бақылау тақтасын жаңарту сәтс�
 Dashboard updated	Бақылау тақтасы жаңартылды
 Date	Күн
 Date cannot be in the future	Күн болашақта болмауы керек
+Date cannot be later than the first payment	Күн бірінші төлемнен кеш болмауы керек
 Date is invalid	Күн қате көрсетілген
 Date is required	Күнді енгізіңіз
 Date must use a valid date	Дұрыс күнді енгізіңіз
@@ -249,8 +254,10 @@ Edit asset	Активті өңдеу
 Edit budget	Бюджетті өңдеу
 Edit budget limit	Бюджет шегін өңдеу
 Edit custom provider	Теңшелетін провайдерді өңдеу
+Edit debt	Қарызды өзгерту
 Edit distribution item	Үлестіру элементін өңдеу
 Edit limit	Шекті өңдеу
+Edit loan	Несиені өзгерту
 Edit mandatory template	Міндетті үлгіні өңдеу
 Edit operation	Операцияны өңдеу
 Edit selected asset	Таңдалған активті өңдеу
@@ -459,6 +466,7 @@ Pay	Төлеу
 Payment	Төлем
 Payment deleted (id={id})	Төлем жойылды (id={id})
 Payment registered (id={id})	Төлем тіркелді (id={id})
+Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too.	Төлемдер өзгермейді: қалдық сол айырмаға өзгереді. Ашу операциясы да бірге жаңартылады.
 PDF	PDF
 Pending	Күтуде
 Percent	Пайыз
@@ -740,6 +748,7 @@ Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next t
 Fingerprints match	Таңбалар сәйкес
 This address leads to this device	Бұл мекенжай осы құрылғының өзіне апарады
 That device is not paired yet: enter its pairing code	Ол құрылғы әлі жұпталмаған: оның жұптау кодын енгізіңіз
+The amount of a closed debt can't be changed.	Жабылған қарыздың сомасын өзгертуге болмайды.
 No paired devices are reachable	Байланысқан құрылғылардың ешқайсысы қолжетімсіз
 Sync finished: {count} changes received	Синхрондау аяқталды: {count} өзгеріс алынды
 Everything is up to date	Барлығы өзекті

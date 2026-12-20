@@ -4,9 +4,11 @@ import app.ledgera.bridge.DebtsEngine
 import app.ledgera.model.CreateDebtRequest
 import app.ledgera.model.DebtActionDraft
 import app.ledgera.model.DebtDraft
+import app.ledgera.model.DebtEditDraft
 import app.ledgera.model.DebtItem
 import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.RegisterDebtPaymentRequest
+import app.ledgera.model.UpdateDebtRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.shell.LatestLoad
 import app.ledgera.validation.DateValidation
@@ -28,6 +30,8 @@ data class DebtsUiState(
     val baseCurrency: String = "KZT",
     val createDraft: DebtDraft? = null,
     val createInProgress: Boolean = false,
+    val editDraft: DebtEditDraft? = null,
+    val editInProgress: Boolean = false,
     val actionDraft: DebtActionDraft? = null,
     val actionInProgress: Boolean = false,
     val deleteDebtId: Long? = null,
@@ -53,6 +57,7 @@ class DebtsViewModel(
         val current = mutableState.value
         mutableState.value = current.copy(
             createDraft = current.createDraft?.let { it.copy(createdAt = it.createdAt.reformat()) },
+            editDraft = current.editDraft?.let { it.copy(createdAt = it.createdAt.reformat()) },
             actionDraft = current.actionDraft?.let { it.copy(paymentDate = it.paymentDate.reformat()) },
         )
     }
@@ -95,6 +100,9 @@ class DebtsViewModel(
                 selectedHistory = selectedHistory,
                 wallets = wallets,
                 baseCurrency = baseCurrency,
+                editDraft = current.editDraft?.takeIf { draft ->
+                    debts.any { it.id == draft.debtId }
+                },
                 deleteDebtId = current.deleteDebtId?.takeIf { deleteId ->
                     debts.any { it.id == deleteId }
                 },
@@ -197,6 +205,75 @@ class DebtsViewModel(
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(
                     createInProgress = false,
+                    error = error.message ?: error::class.simpleName ?: "Unknown error",
+                    notice = null,
+                )
+            }
+        }
+    }
+
+    fun openEditDialog() {
+        val state = mutableState.value
+        val debt = selectedDebt(state)
+        if (debt == null) {
+            mutableState.value = state.copy(error = "Select a debt or loan first", notice = null)
+            return
+        }
+        mutableState.value = state.copy(
+            editDraft = DebtEditDraft(
+                debtId = debt.id,
+                kind = debt.kind,
+                contactName = debt.contactName,
+                amount = debt.totalAmount.toDecimalText(),
+                createdAt = DateValidation.formatForDisplay(debt.createdAt),
+                closed = debt.status == "closed",
+            ),
+            error = null,
+            notice = null,
+        )
+    }
+
+    fun closeEditDialog() {
+        mutableState.value = mutableState.value.copy(editDraft = null, editInProgress = false, error = null)
+    }
+
+    fun updateEditDraft(draft: DebtEditDraft) {
+        mutableState.value = mutableState.value.copy(editDraft = draft, error = null, notice = null)
+    }
+
+    fun saveDebtEdit() {
+        val draft = mutableState.value.editDraft ?: return
+        DebtsValidation.validateEditDraft(draft)?.let { validationError ->
+            mutableState.value = mutableState.value.copy(error = validationError, notice = null)
+            return
+        }
+        mutableState.value = mutableState.value.copy(editInProgress = true, error = null, notice = null)
+        launchSafely {
+            runCatching {
+                val updated = engine.updateDebt(
+                    UpdateDebtRequest(
+                        debtId = draft.debtId,
+                        contactName = draft.contactName.trim(),
+                        amount = MoneyValidation.normalizeDecimalText(draft.amount),
+                        createdAt = draft.createdAt.toStorageDate(),
+                    )
+                )
+                mutableState.value = mutableState.value.copy(
+                    editDraft = null,
+                    editInProgress = false,
+                    // A new date can renumber the cards: follow the edited one.
+                    selectedDebtId = updated.id,
+                )
+                refresh(
+                    notice = if (updated.kind == "loan") {
+                        "Loan updated (id=${updated.id})"
+                    } else {
+                        "Debt updated (id=${updated.id})"
+                    }
+                )
+            }.onFailure { error ->
+                mutableState.value = mutableState.value.copy(
+                    editInProgress = false,
                     error = error.message ?: error::class.simpleName ?: "Unknown error",
                     notice = null,
                 )

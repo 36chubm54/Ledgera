@@ -28,6 +28,7 @@ import app.ledgera.model.MandatoryExportResult
 import app.ledgera.model.MandatoryImportResult
 import app.ledgera.model.MandatoryTemplateItem
 import app.ledgera.model.RegisterDebtPaymentRequest
+import app.ledgera.model.UpdateDebtRequest
 import app.ledgera.model.TransferDetails
 import app.ledgera.model.UpdateMandatoryTemplateRequest
 import app.ledgera.model.UpdateOperationRequest
@@ -1873,6 +1874,19 @@ private class FakeEngineAdapter(
             totalAmount = money(request.amount, request.currency),
             remainingAmount = money(request.amount, request.currency),
             currency = request.currency,
+            interestRate = "0.000000",
+            status = "open",
+            createdAt = request.createdAt,
+        )
+
+    override suspend fun updateDebt(request: UpdateDebtRequest): DebtItem =
+        DebtItem(
+            id = request.debtId,
+            contactName = request.contactName,
+            kind = "debt",
+            totalAmount = money(request.amount),
+            remainingAmount = money(request.amount),
+            currency = "KZT",
             interestRate = "0.000000",
             status = "open",
             createdAt = request.createdAt,
