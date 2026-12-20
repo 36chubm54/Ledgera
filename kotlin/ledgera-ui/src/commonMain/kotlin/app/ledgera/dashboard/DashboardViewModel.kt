@@ -31,6 +31,7 @@ data class DashboardUiState(
 class DashboardViewModel(
     private val engine: DashboardEngine,
     scope: CoroutineScope? = null,
+    loadOnStart: Boolean = true,
 ) {
     private val ownsScope = scope == null
     private val workScope = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -40,10 +41,21 @@ class DashboardViewModel(
     private val loads = LatestLoad(workScope)
     val state: StateFlow<DashboardUiState> = mutableState.asStateFlow()
 
-    init { refresh() }
+    private var firstLoadStarted = false
+
+    init { if (loadOnStart) ensureLoaded() }
+
+    /**
+     * Starts the first load unless one already ran. At startup the app defers hidden tabs:
+     * they load when opened or once the first screen has settled.
+     */
+    fun ensureLoaded() {
+        if (!firstLoadStarted) refresh()
+    }
 
     /** Reloads the dashboard; [notice] is the toast to show (a mutation's result), kept through the reload. */
     fun refresh(notice: String? = null) {
+        firstLoadStarted = true
         mutableState.update { it.copy(loading = true, error = null, notice = notice) }
         loads.launch(
             onFailure = { error -> mutableState.update { it.copy(loading = false, error = error.message ?: "Dashboard loading failed") } },

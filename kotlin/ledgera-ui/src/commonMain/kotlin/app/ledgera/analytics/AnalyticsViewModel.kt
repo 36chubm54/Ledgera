@@ -46,8 +46,10 @@ private data class AnalyticsRefreshPayload(
 class AnalyticsViewModel(
     private val engine: AnalyticsEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    loadOnStart: Boolean = true,
 ) {
-    private val mutableState = MutableStateFlow(AnalyticsUiState())
+    // A deferred first load shows the loading state, not an empty report, until it starts.
+    private val mutableState = MutableStateFlow(AnalyticsUiState(loading = !loadOnStart))
     private val loads = LatestLoad(scope)
     val state: StateFlow<AnalyticsUiState> = mutableState.asStateFlow()
 
@@ -58,7 +60,17 @@ class AnalyticsViewModel(
         mutableState.value = current.copy(periodStart = current.periodStart.reformat(), periodEnd = current.periodEnd.reformat())
     }
 
-    init { generate() }
+    private var firstLoadStarted = false
+
+    init { if (loadOnStart) ensureLoaded() }
+
+    /**
+     * Starts the first load unless one already ran. At startup the app defers hidden tabs:
+     * they load when opened or once the first screen has settled.
+     */
+    fun ensureLoaded() {
+        if (!firstLoadStarted) generate()
+    }
 
     fun updatePeriodStart(value: String) = mutableState.update { it.copy(periodStart = value, error = null) }
     fun updatePeriodEnd(value: String) = mutableState.update { it.copy(periodEnd = value, error = null) }
@@ -84,6 +96,7 @@ class AnalyticsViewModel(
     }
 
     fun generate() {
+        firstLoadStarted = true
         // Cancelling the previous load means it will not clear `loading`; every early
         // return below must do that itself.
         loads.cancel()

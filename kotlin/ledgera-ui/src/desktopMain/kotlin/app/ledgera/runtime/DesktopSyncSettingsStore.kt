@@ -49,12 +49,16 @@ object DesktopSyncSettingsStore : SyncSettingsStore {
         }
     }
 
-    /** The name other devices see: the computer's host name. */
+    /**
+     * The name other devices see: the computer's host name. The DNS lookup is the last resort
+     * and runs only when the environment names no host: the app asks for this on the UI thread
+     * at startup, and `getLocalHost` can take seconds on a slow or missing DNS.
+     */
     fun deviceName(): String =
-        listOf(
-            System.getenv("COMPUTERNAME"),
-            System.getenv("HOSTNAME"),
-            runCatching { InetAddress.getLocalHost().hostName }.getOrNull(),
-        ).firstOrNull { !it.isNullOrBlank() && it != "localhost" }?.trim()
+        sequenceOf(
+            { System.getenv("COMPUTERNAME") },
+            { System.getenv("HOSTNAME") },
+            { runCatching { InetAddress.getLocalHost().hostName }.getOrNull() },
+        ).map { it() }.firstOrNull { !it.isNullOrBlank() && it != "localhost" }?.trim()
             ?: "Ledgera"
 }

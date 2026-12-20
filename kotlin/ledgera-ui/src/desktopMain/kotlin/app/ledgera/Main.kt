@@ -75,6 +75,7 @@ import java.util.Locale
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 fun main(args: Array<String>) {
@@ -95,6 +96,8 @@ private fun applyLocaleSettings(preferences: DesktopLocalizationPreferencesValue
 }
 
 private const val MinWindowWidth = 640
+/** Pause after the first screen has loaded before the hidden tabs, sync and rates start. */
+private const val DeferredStartupDelayMillis = 1_000L
 private const val MinWindowHeight = 480
 
 private fun runApplication(args: Array<String>) = application {
@@ -200,12 +203,18 @@ private fun runApplication(args: Array<String>) = application {
                         )
                     }
                     val reportsViewModel = remember(engine) { ReportsViewModel(engine) }
-                    val budgetViewModel = remember(engine) { BudgetViewModel(engine) }
-                    val analyticsViewModel = remember(engine) { AnalyticsViewModel(engine) }
+                    // Tabs hidden at startup load later (see startupSettled below), so the first
+                    // screen does not share the engine and the CPU with four snapshots nobody sees yet.
+                    val budgetViewModel = remember(engine) { BudgetViewModel(engine, loadOnStart = false) }
+                    val analyticsViewModel = remember(engine) { AnalyticsViewModel(engine, loadOnStart = false) }
                     val distributionViewModel = remember(engine) {
-                        DistributionViewModel(engine, autoFreezeGraceDays = distributionReserveDays)
+                        DistributionViewModel(
+                            engine,
+                            autoFreezeGraceDays = distributionReserveDays,
+                            loadOnStart = false,
+                        )
                     }
-                    val dashboardViewModel = remember(engine) { DashboardViewModel(engine) }
+                    val dashboardViewModel = remember(engine) { DashboardViewModel(engine, loadOnStart = false) }
                     val settingsViewModel = remember(engine) {
                         SettingsViewModel(
                             engine,
@@ -248,15 +257,29 @@ private fun runApplication(args: Array<String>) = application {
                             },
                         )
                     }
+                    // True once the first screen has its data: background work waits for it.
+                    var startupSettled by remember { mutableStateOf(false) }
+                    LaunchedEffect(engine) {
+                        operationsViewModel.state.first { !it.loading }
+                        delay(DeferredStartupDelayMillis)
+                        startupSettled = true
+                        dashboardViewModel.ensureLoaded()
+                        budgetViewModel.ensureLoaded()
+                        analyticsViewModel.ensureLoaded()
+                        distributionViewModel.ensureLoaded()
+                    }
+                    if (startupSettled) {
+                        LaunchedEffect(syncViewModel) { syncViewModel.start() }
+                    }
                     DisposableEffect(syncViewModel) {
-                        syncViewModel.start()
                         onDispose { syncViewModel.close() }
                     }
                     val appShellViewModel = remember(engine) { AppShellViewModel(engine) }
                     var showInitialSetup by remember { mutableStateOf(opening.initialSetupPending) }
                     // Rates are fetched against the base currency, so the refresh waits until the
-                    // first-launch setup has chosen it.
-                    if (!showInitialSetup) {
+                    // first-launch setup has chosen it. A successful refresh reloads every screen,
+                    // so it also waits for the first screen to settle.
+                    if (!showInitialSetup && startupSettled) {
                         DisposableEffect(settingsViewModel) {
                             settingsViewModel.startCurrencyRefresh(autoUpdate = true, intervalMinutes = 60)
                             onDispose { settingsViewModel.stopCurrencyRefresh() }

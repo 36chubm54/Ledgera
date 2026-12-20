@@ -44,6 +44,7 @@ data class BudgetUiState(
 class BudgetViewModel(
     private val engine: BudgetEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    loadOnStart: Boolean = true,
 ) {
     private val mutableState = MutableStateFlow(BudgetUiState(loading = true))
     val state: StateFlow<BudgetUiState> = mutableState.asStateFlow()
@@ -60,7 +61,17 @@ class BudgetViewModel(
     private var suggestionsJob: Job? = null
     private var suggestionsGeneration = 0L
 
-    init { refresh(reloadSuggestions = true) }
+    private var firstLoadStarted = false
+
+    init { if (loadOnStart) ensureLoaded() }
+
+    /**
+     * Starts the first load unless one already ran. At startup the app defers hidden tabs:
+     * they load when opened or once the first screen has settled.
+     */
+    fun ensureLoaded() {
+        if (!firstLoadStarted) refresh(reloadSuggestions = true)
+    }
 
     /**
      * Reload after another device's changes arrived: open dialogs, drafts and the message
@@ -69,6 +80,7 @@ class BudgetViewModel(
     fun reloadAfterSync() = refresh(keepError = true)
 
     fun refresh(reloadSuggestions: Boolean = false, keepError: Boolean = false) {
+        firstLoadStarted = true
         val previous = mutableState.value
         mutableState.value = previous.copy(loading = true, error = if (keepError) previous.error else null)
         loads.launch(onFailure = { error ->

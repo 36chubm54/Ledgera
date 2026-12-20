@@ -41,6 +41,32 @@ class DashboardViewModelTest {
         assertEquals(listOf("13.50"), engine.bulkSnapshotValues)
         assertEquals("100.25", engine.createdGoalTarget)
     }
+
+    @Test
+    fun deferredFirstLoadWaitsForEnsureLoadedAndRunsOnce() {
+        val engine = FakeDashboardEngine()
+        val viewModel = DashboardViewModel(engine, CoroutineScope(Dispatchers.Unconfined), loadOnStart = false)
+
+        assertEquals(0, engine.snapshotLoads)
+        assertEquals(true, viewModel.state.value.loading)
+
+        viewModel.ensureLoaded()
+        viewModel.ensureLoaded()
+
+        assertEquals(1, engine.snapshotLoads)
+        assertEquals(false, viewModel.state.value.loading)
+    }
+
+    @Test
+    fun ensureLoadedSkipsWhenARefreshAlreadyRan() {
+        val engine = FakeDashboardEngine()
+        val viewModel = DashboardViewModel(engine, CoroutineScope(Dispatchers.Unconfined), loadOnStart = false)
+
+        viewModel.refresh()
+        viewModel.ensureLoaded()
+
+        assertEquals(1, engine.snapshotLoads)
+    }
 }
 
 private class FakeDashboardEngine : DashboardEngine {
@@ -49,20 +75,24 @@ private class FakeDashboardEngine : DashboardEngine {
     var snapshotValue: String? = null
     var bulkSnapshotValues: List<String> = emptyList()
     var createdGoalTarget: String? = null
+    var snapshotLoads = 0
 
-    override suspend fun dashboardSnapshot(): DashboardSnapshot = DashboardSnapshot(
-        baseCurrency = "KZT",
-        netWorth = money("0.00"),
-        totalAssets = money("0.00"),
-        activeAssetCount = 0,
-        totalAssetCount = 0,
-        completedGoalCount = 0,
-        totalGoalCount = 0,
-        capital = emptyList(),
-        assetBreakdown = emptyList(),
-        assets = emptyList(),
-        goals = emptyList(),
-    )
+    override suspend fun dashboardSnapshot(): DashboardSnapshot {
+        snapshotLoads++
+        return DashboardSnapshot(
+            baseCurrency = "KZT",
+            netWorth = money("0.00"),
+            totalAssets = money("0.00"),
+            activeAssetCount = 0,
+            totalAssetCount = 0,
+            completedGoalCount = 0,
+            totalGoalCount = 0,
+            capital = emptyList(),
+            assetBreakdown = emptyList(),
+            assets = emptyList(),
+            goals = emptyList(),
+        )
+    }
 
     override suspend fun createDashboardAsset(
         name: String,

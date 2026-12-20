@@ -181,6 +181,14 @@ fun AppShell(
         mandatoryViewModel.applyAutoPaymentsOnStartup()
     }
     LaunchedEffect(state.selectedSection) {
+        // Hidden tabs skip their load at startup; opening one before the deferred warm-up loads it now.
+        when (state.selectedSection) {
+            DesktopSection.Dashboard -> dashboardViewModel.ensureLoaded()
+            DesktopSection.Analytics -> analyticsViewModel.ensureLoaded()
+            DesktopSection.Budget -> budgetViewModel.ensureLoaded()
+            DesktopSection.Distribution -> distributionViewModel.ensureLoaded()
+            else -> Unit
+        }
         shortcutController.clearPending()
         shortcutController.focusTracker.clearAll()
         if (!shellModalOpen) {

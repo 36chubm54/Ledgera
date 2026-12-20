@@ -76,6 +76,7 @@ class DistributionViewModel(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     autoFreezeGraceDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
     private val today: () -> LedgerDate = ::currentLedgerDate,
+    loadOnStart: Boolean = true,
 ) {
     private var autoFreezeGraceDays = coerceDistributionAutoFreezeGraceDays(autoFreezeGraceDays)
     private val mutableState = MutableStateFlow(DistributionUiState(loading = true))
@@ -83,7 +84,17 @@ class DistributionViewModel(
     private var automaticFreezeInitialized = false
     val state: StateFlow<DistributionUiState> = mutableState.asStateFlow()
 
-    init { refresh() }
+    private var firstLoadStarted = false
+
+    init { if (loadOnStart) ensureLoaded() }
+
+    /**
+     * Starts the first load unless one already ran. At startup the app defers hidden tabs:
+     * they load when opened or once the first screen has settled.
+     */
+    fun ensureLoaded() {
+        if (!firstLoadStarted) refresh()
+    }
 
     fun updateStartMonth(value: String) = mutableState.update { it.copy(startMonth = value, error = null) }
     fun updateEndMonth(value: String) = mutableState.update { it.copy(endMonth = value, error = null) }
@@ -197,6 +208,7 @@ class DistributionViewModel(
     }
 
     fun refresh(notice: String? = null, keepError: String? = null) {
+        firstLoadStarted = true
         loads.cancel()
         val current = mutableState.value
         if (!validMonth(current.startMonth) || !validMonth(current.endMonth) || current.startMonth > current.endMonth) {
