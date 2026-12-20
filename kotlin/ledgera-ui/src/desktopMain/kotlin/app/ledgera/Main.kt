@@ -58,9 +58,8 @@ import app.ledgera.shortcuts.ShortcutRuntime
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
 import app.ledgera.resources.Res
-import app.ledgera.resources.app_icon
-import org.jetbrains.compose.resources.painterResource
 import app.ledgera.runtime.DefaultDatabasePath
+import app.ledgera.runtime.DesktopWindowIcons
 import app.ledgera.runtime.DesktopShortcutTrace
 import java.awt.Window as AwtWindow
 import java.awt.Dimension
@@ -108,9 +107,11 @@ private fun runApplication(args: Array<String>) = application {
         onCloseRequest = ::exitApplication,
         state = windowState,
         title = "Ledgera Beta.1",
-        icon = painterResource(Res.drawable.app_icon),
         onPreviewKeyEvent = shortcutRuntime::previewKeyEvent,
     ) {
+        // Set during the first composition, before the window is shown, so the taskbar never shows
+        // the Java icon.
+        remember(window) { window.iconImages = DesktopWindowIcons.load() }
         RefreshDpiAfterStartup(window)
         // Below this size the navigation rail leaves too little room for the two-pane screens.
         LaunchedEffect(window) { window.minimumSize = Dimension(MinWindowWidth, MinWindowHeight) }

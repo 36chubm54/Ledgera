@@ -32,6 +32,7 @@ artifacts/
 !kotlin/ledgera-ui/packaging/icons/*.ico
 !kotlin/ledgera-ui/appResources/common/*.png
 !kotlin/ledgera-ui/src/commonMain/composeResources/drawable/app_icon.png
+!kotlin/ledgera-ui/src/desktopMain/resources/icons/*.png
 
 # Data files
 *.csv

@@ -145,10 +145,13 @@ tasks.withType<Test>().configureEach {
 tasks.named<Test>("desktopTest") {
     val testCompilation = kotlin.targets["desktop"].compilations["test"]
     val desktopMainClasses = layout.buildDirectory.dir("classes/kotlin/desktop/main").get().asFile
+    // Main resources (window icons) so tests can read what the app loads from its classpath.
+    val desktopMainResources = layout.buildDirectory.dir("processedResources/desktop/main").get().asFile
     val testOutputs = testCompilation.output.allOutputs
     val desktopTestClasses = testCompilation.output.classesDirs
     testClassesDirs = desktopTestClasses
-    classpath = files(desktopMainClasses) + testOutputs + (testCompilation.runtimeDependencyFiles ?: files())
+    dependsOn("desktopProcessResources")
+    classpath = files(desktopMainClasses, desktopMainResources) + testOutputs + (testCompilation.runtimeDependencyFiles ?: files())
     include("**/*Test.class")
 }
 

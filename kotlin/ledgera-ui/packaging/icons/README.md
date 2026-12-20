@@ -8,7 +8,8 @@ The files here are taken from that export:
 | --- | --- | --- |
 | `ledgera.ico` | `windows/png/icon_{16,32,48,64,128,256}.png` packed into one ICO (Pillow) | Windows installers (msi, exe) |
 | `ledgera.png` | `android/mdpi/icon.png` (1024 px) scaled to 512 px | Linux package (deb) |
-| `src/commonMain/composeResources/drawable/app_icon.png` | `windows/png/icon_256.png` | window and taskbar icon, in-app splash |
+| `src/desktopMain/resources/icons/ledgera-{16,32,48,64,128,256}.png` | `windows/png/icon_*.png` as drawn | window icon: Windows picks the size for title bar, taskbar, Alt+Tab |
+| `src/commonMain/composeResources/drawable/app_icon.png` | `windows/png/icon_256.png` | in-app splash |
 | `appResources/common/splash.png`, `splash@2x.png` | `node build-splash.js <1024 px icon> appResources/common` (Playwright, Inter Display font) | JVM splash shown while the app starts |
 
 Pack the ICO with:
