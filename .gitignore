@@ -51,3 +51,6 @@ artifacts/
 # Claude Code: share only project skills; keep local settings/credentials out
 .claude/*
 !.claude/skills/
+
+# Hand-drawn icon export (~20 MB of rasters); its vector source is kotlin/ledgera-ui/packaging/icons/ledgera-foreground.svg
+/assets/

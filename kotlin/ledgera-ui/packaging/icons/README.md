@@ -2,7 +2,10 @@
 
 The icon is drawn by hand in VectorCraft; its exported files live outside the repository
 (`assets/ic_launcher/` in the working copy: `ic_launcher.svg`, per-size Windows PNG/ICO, Android PNGs).
-The files here are taken from that export:
+The files here are taken from that export. The export folder is git-ignored; the vector source
+of the artwork is kept here as `ledgera-foreground.svg` (`assets/ic_launcher_foreground.svg`: the
+cream serif L `#F6F3EB` and the gold coin `#D7B562`, no background; the icon puts it on the emerald
+rounded square).
 
 | File | Made from | Used by |
 | --- | --- | --- |
