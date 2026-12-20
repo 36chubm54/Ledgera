@@ -102,10 +102,14 @@ private fun runApplication(args: Array<String>) = application {
         ?: DefaultDatabasePath.resolve().toString()
     val windowState = rememberWindowState(placement = WindowPlacement.Maximized)
     val shortcutRuntime = remember { ShortcutRuntime() }
+    // The window starts hidden and is shown once its native background has the theme colour, so the
+    // first frame never flashes white (dark themes showed a white window for ~100 ms).
+    var windowShown by remember { mutableStateOf(false) }
 
     Window(
         onCloseRequest = ::exitApplication,
         state = windowState,
+        visible = windowShown,
         title = "Ledgera Beta.1",
         onPreviewKeyEvent = shortcutRuntime::previewKeyEvent,
     ) {
@@ -147,14 +151,16 @@ private fun runApplication(args: Array<String>) = application {
             catalogs = catalogs,
         )
         LedgeraTheme(appearance = appearance) {
-            // Paint the native window in the theme background before Skia draws its first frame:
-            // otherwise the maximized window flashes white around the first, partly drawn frame.
+            // Paint the native window in the theme background before it is shown: Skia's first frame
+            // covers only part of the maximized window, and the rest showed the white AWT default.
             val windowBackground = MaterialTheme.colorScheme.background.toArgb()
             SideEffect {
                 val awtBackground = java.awt.Color(windowBackground)
                 window.background = awtBackground
                 window.contentPane.background = awtBackground
             }
+            // Runs after the SideEffect above has painted the native background.
+            LaunchedEffect(Unit) { windowShown = true }
             CompositionLocalProvider(LocalAppLocalization provides appLocalization) {
                 Surface {
                 if (dbPath.isNullOrBlank()) {
