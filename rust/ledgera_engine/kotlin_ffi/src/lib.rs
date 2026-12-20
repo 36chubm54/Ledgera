@@ -7,7 +7,7 @@ use ledgera_engine_storage::{
     CurrencyRatePayload, CurrencyRateRow, CurrencyRateSnapshotRow, CurrencyRefreshRequestPayload,
     CurrencyRefreshResultRow, CurrencyRefreshStatusRow, CurrencyTransferCreatePayload,
     CurrencyTransferQuoteRow, CurrencyTransferRow, DashboardPayload, DebtCreatePayload,
-    DebtPayload, DebtPaymentPayload, DebtPaymentRequestPayload, DistributionItemPayload,
+    DebtPayload, DebtPaymentPayload, DebtPaymentRequestPayload, DebtUpdatePayload, DistributionItemPayload,
     DistributionMonthlyPayload, DistributionSubitemPayload, FrozenDistributionPayload, GoalPayload,
     MandatoryAddToRecordsPayload, MandatoryAutoPayResult, MandatoryExpenseRow,
     MandatoryExportResult, MandatoryImportResult, MandatoryTemplateCreatePayload,
@@ -29,6 +29,7 @@ use ledgera_engine_storage::{
     currency_rate_snapshot_rows, currency_transfer_quote, current_local_date, dashboard_payload,
     debt_close_validated, debt_create, debt_delete, debt_delete_payment, debt_payment_rows,
     debt_overpaid_minor, debt_register_payment_validated, debt_register_write_off_validated, debt_rows,
+    debt_update,
     delete_all_operations, delete_currency_provider_definition, delete_currency_rate,
     delete_operations_selection, delete_standalone_record, delete_transfer, delete_wallet,
     distinct_record_categories, distinct_record_notes, distribution_available_months,
@@ -188,6 +189,14 @@ pub struct CreateDebtRequest {
     pub currency: String,
     pub created_at: String,
     pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct UpdateDebtRequest {
+    pub debt_id: i64,
+    pub contact_name: String,
+    pub amount: String,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -2576,6 +2585,24 @@ impl LedgeraEngine {
         debt_create(&self.db_path, &payload)
             .map(debt_to_dto)
             .map_err(storage_error)
+    }
+
+    pub fn update_debt(&self, request: UpdateDebtRequest) -> Result<DebtDto, LedgeraEngineError> {
+        let payload = DebtUpdatePayload {
+            debt_id: request.debt_id,
+            contact_name: request.contact_name,
+            amount: request.amount,
+            created_at: request.created_at,
+        };
+        let row = debt_update(&self.db_path, &payload).map_err(storage_error)?;
+        let overpaid = debt_overpaid_minor(&self.db_path).map_err(storage_error)?;
+        let excess = overpaid
+            .get(&row.id)
+            .map(|minor| minor_money(*minor, &row.currency));
+        Ok(DebtDto {
+            overpaid_amount: excess,
+            ..debt_to_dto(row)
+        })
     }
 
     pub fn register_debt_payment(

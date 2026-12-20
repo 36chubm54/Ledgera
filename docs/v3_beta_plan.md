@@ -56,9 +56,10 @@ Current status:
   which unlocks manual transfer-creator smoke testing on copied ledger DBs.
 - Debts wiring is moving in phased slices: Kotlin Desktop can list debts/loans,
   show selected debt payment history, create base-currency debts/loans, register
-  payments, register write-offs, close debts/loans, delete debt cards, and
-  delete payments through Rust/Kotlin UniFFI while debt-card editing and
-  import/export stay pending follow-up slices. Rust storage normalizes
+  payments, register write-offs, close debts/loans, edit debt cards (contact,
+  opening date, total amount with the opening record kept in step), delete debt
+  cards, and delete payments through Rust/Kotlin UniFFI while import/export
+  stays a pending follow-up slice. Rust storage normalizes
   `debts.id` after debt create/delete flows and remaps debt-linked operation
   rows plus payment history links in the same transaction.
 - Mandatory wiring has started: Kotlin Desktop can list/create/update/delete

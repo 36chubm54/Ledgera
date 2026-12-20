@@ -533,6 +533,23 @@ data class DebtActionDraft(
     val note: String = "",
 )
 
+/** Edit form of an existing debt/loan card. A closed card keeps its amount. */
+data class DebtEditDraft(
+    val debtId: Long,
+    val kind: String = "debt",
+    val contactName: String = "",
+    val amount: String = "",
+    val createdAt: String = "",
+    val closed: Boolean = false,
+)
+
+data class UpdateDebtRequest(
+    val debtId: Long,
+    val contactName: String,
+    val amount: String,
+    val createdAt: String,
+)
+
 data class CreateDebtRequest(
     val kind: String,
     val contactName: String,

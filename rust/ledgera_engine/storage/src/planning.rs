@@ -165,6 +165,16 @@ pub struct DebtCreatePayload {
     pub note: String,
 }
 
+/// Editable fields of a debt/loan card. `amount` is the new total in the
+/// debt currency; the remaining balance moves by the same delta.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DebtUpdatePayload {
+    pub debt_id: i64,
+    pub contact_name: String,
+    pub amount: String,
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct DebtPaymentRequestPayload {
     pub debt_id: i64,
@@ -2361,6 +2371,173 @@ pub fn debt_create(db_path: &str, payload: &DebtCreatePayload) -> StorageResult<
     debt_from_conn(&conn, normalized_debt_id)
 }
 
+/// Edits a debt/loan card: contact name, opening date and total amount.
+///
+/// The opening operation record (the income/expense that created the
+/// obligation) follows the card in the same transaction: its date, amount and,
+/// when it still carries the old contact name, its note. The remaining balance
+/// moves by the total's delta, so payments already made stay intact. A closed
+/// card keeps its amount; an open one must keep a positive remaining balance.
+pub fn debt_update(db_path: &str, payload: &DebtUpdatePayload) -> StorageResult<DebtPayload> {
+    let contact_name = payload.contact_name.trim();
+    if contact_name.is_empty() {
+        return Err("Contact name is required".to_owned());
+    }
+    let created_at = payload.created_at.trim();
+    validate_debt_date(created_at)?;
+    let new_total_minor = to_minor_units(&payload.amount)?;
+    if new_total_minor <= 0 {
+        return Err("Amount must be positive".to_owned());
+    }
+
+    let committed = write_unit::write(db_path, |tx| {
+        let debt = debt_from_conn(tx, payload.debt_id)?;
+        let delta_minor = new_total_minor - debt.total_amount_minor;
+        if delta_minor != 0 && debt.status == "closed" {
+            return Err("Cannot change the amount of a closed debt".to_owned());
+        }
+        let new_remaining_minor = debt.remaining_amount_minor + delta_minor;
+        if debt.status != "closed" && new_remaining_minor <= 0 {
+            return Err("Amount must be greater than the amount already paid".to_owned());
+        }
+        let first_payment_date = tx
+            .query_row(
+                "SELECT MIN(payment_date) FROM debt_payments WHERE debt_id = ?1",
+                [debt.id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .map_err(sqlite_err)?;
+        if first_payment_date
+            .as_deref()
+            .is_some_and(|first| created_at > first)
+        {
+            return Err("Date cannot be later than the first payment".to_owned());
+        }
+
+        let opening_type = if debt.kind == "loan" { "expense" } else { "income" };
+        let opening = tx
+            .query_row(
+                "SELECT id, wallet_id, currency, amount_original_minor, amount_base_minor, note
+                 FROM records
+                 WHERE related_debt_id = ?1
+                   AND transfer_id IS NULL
+                   AND type = ?2
+                   AND id NOT IN (
+                       SELECT record_id FROM debt_payments WHERE record_id IS NOT NULL
+                   )
+                 ORDER BY id
+                 LIMIT 1",
+                params![debt.id, opening_type],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, Option<i64>>(3)?,
+                        row.get::<_, Option<i64>>(4)?,
+                        row.get::<_, String>(5)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(sqlite_err)?;
+
+        if let Some((record_id, wallet_id, record_currency, original_minor, base_minor, note)) =
+            opening
+        {
+            if delta_minor != 0 {
+                // Wallet effect of the opening record: a debt brought money in,
+                // a loan took it out. Lowering a debt or raising a loan spends.
+                let wallet_change_minor = if debt.kind == "loan" {
+                    -delta_minor
+                } else {
+                    delta_minor
+                };
+                if wallet_change_minor < 0 {
+                    let allow_negative = tx
+                        .query_row(
+                            "SELECT allow_negative FROM wallets WHERE id = ?1",
+                            [wallet_id],
+                            |row| row.get::<_, i64>(0),
+                        )
+                        .optional()
+                        .map_err(sqlite_err)?
+                        .is_some_and(|flag| flag != 0);
+                    if !allow_negative {
+                        let balance_minor = wallet_balance_minor_for_debt_in_tx(tx, wallet_id)
+                            .unwrap_or(0);
+                        if balance_minor + wallet_change_minor < 0 {
+                            return Err("Insufficient funds in wallet".to_owned());
+                        }
+                    }
+                }
+            }
+            let old_base_minor = base_minor.unwrap_or(debt.total_amount_minor);
+            let new_original_minor = if record_currency.eq_ignore_ascii_case(&debt.currency)
+                || old_base_minor == 0
+            {
+                new_total_minor
+            } else {
+                let old_original = i128::from(original_minor.unwrap_or(old_base_minor));
+                let scaled = (old_original * i128::from(new_total_minor)
+                    + i128::from(old_base_minor) / 2)
+                    / i128::from(old_base_minor);
+                i64::try_from(scaled).map_err(|_| "Amount is too large".to_owned())?
+            };
+            let new_note = if note.trim() == debt.contact_name.trim() {
+                contact_name.to_owned()
+            } else {
+                note
+            };
+            tx.execute(
+                "UPDATE records
+                 SET date = ?1,
+                     amount_original = ?2, amount_original_minor = ?3,
+                     amount_base = ?4, amount_base_minor = ?5,
+                     note = ?6
+                 WHERE id = ?7",
+                params![
+                    created_at,
+                    minor_to_money_value(new_original_minor),
+                    new_original_minor,
+                    minor_to_money_value(new_total_minor),
+                    new_total_minor,
+                    new_note,
+                    record_id
+                ],
+            )
+            .map_err(sqlite_err)?;
+        }
+
+        tx.execute(
+            "UPDATE debts
+             SET contact_name = ?1, created_at = ?2,
+                 total_amount_minor = ?3, remaining_amount_minor = ?4
+             WHERE id = ?5",
+            params![
+                contact_name,
+                created_at,
+                new_total_minor,
+                if debt.status == "closed" {
+                    debt.remaining_amount_minor
+                } else {
+                    new_remaining_minor
+                },
+                debt.id
+            ],
+        )
+        .map_err(sqlite_err)?;
+        if created_at != debt.created_at {
+            tx.renumber_on_commit(IdSequence::Debts);
+            tx.renumber_on_commit(IdSequence::Records);
+        }
+        Ok(debt.id)
+    })?;
+    let normalized_debt_id = committed.ids.resolve(IdSequence::Debts, committed.value);
+    let conn = open_sqlite_connection(db_path)?;
+    debt_from_conn(&conn, normalized_debt_id)
+}
+
 pub fn debt_register_payment_validated(
     db_path: &str,
     payload: &DebtPaymentRequestPayload,
@@ -3619,6 +3796,195 @@ mod tests {
             )
             .expect("loan record");
         assert_eq!(linked_type, "expense");
+        fs::remove_file(db_path).ok();
+    }
+
+    fn create_test_debt(db_path: &str, kind: &str, name: &str, amount: &str, date: &str) -> DebtPayload {
+        debt_create(
+            db_path,
+            &DebtCreatePayload {
+                kind: kind.to_owned(),
+                contact_name: name.to_owned(),
+                wallet_id: 1,
+                amount: amount.to_owned(),
+                currency: "KZT".to_owned(),
+                created_at: date.to_owned(),
+                note: "".to_owned(),
+            },
+        )
+        .expect("create debt")
+    }
+
+    fn debt_update_request(debt_id: i64, name: &str, amount: &str, date: &str) -> DebtUpdatePayload {
+        DebtUpdatePayload {
+            debt_id,
+            contact_name: name.to_owned(),
+            amount: amount.to_owned(),
+            created_at: date.to_owned(),
+        }
+    }
+
+    #[test]
+    fn debt_update_edits_card_and_opening_record() {
+        let db_path = test_db_path("debt_update_card");
+        init_distribution_schema(&db_path);
+        let debt = create_test_debt(&db_path, "debt", "Alice", "500.00", "2026-03-01");
+        let payment = debt_register_payment_validated(
+            &db_path,
+            &DebtPaymentRequestPayload {
+                debt_id: debt.id,
+                wallet_id: Some(1),
+                amount: "200.00".to_owned(),
+                payment_date: "2026-03-05".to_owned(),
+                note: "cash".to_owned(),
+            },
+        )
+        .expect("payment");
+
+        let updated = debt_update(
+            &db_path,
+            &debt_update_request(debt.id, "  Alice Smith ", "600", "2026-03-02"),
+        )
+        .expect("update debt");
+        assert_eq!(updated.contact_name, "Alice Smith");
+        assert_eq!(updated.created_at, "2026-03-02");
+        assert_eq!(updated.total_amount_minor, 60_000);
+        assert_eq!(updated.remaining_amount_minor, 40_000);
+        assert_eq!(updated.status, "open");
+
+        let conn = Connection::open(&db_path).expect("open");
+        let opening: (String, i64, i64, String) = conn
+            .query_row(
+                "SELECT date, amount_base_minor, amount_original_minor, note
+                 FROM records WHERE related_debt_id = ?1 AND type = 'income'",
+                [updated.id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("opening record");
+        assert_eq!(
+            opening,
+            ("2026-03-02".to_owned(), 60_000, 60_000, "Alice Smith".to_owned())
+        );
+        let payment_note: String = conn
+            .query_row(
+                "SELECT r.note FROM records r JOIN debt_payments p ON p.record_id = r.id
+                 WHERE p.id = ?1",
+                [payment.id],
+                |row| row.get(0),
+            )
+            .expect("payment record");
+        assert_eq!(payment_note, "cash");
+        drop(conn);
+        fs::remove_file(db_path).ok();
+    }
+
+    #[test]
+    fn debt_update_keeps_custom_opening_note_and_renumbers_by_date() {
+        let db_path = test_db_path("debt_update_renumber");
+        init_distribution_schema(&db_path);
+        create_test_debt(&db_path, "debt", "Alice", "100", "2026-03-01");
+        let later = debt_create(
+            &db_path,
+            &DebtCreatePayload {
+                kind: "loan".to_owned(),
+                contact_name: "Bob".to_owned(),
+                wallet_id: 1,
+                amount: "50".to_owned(),
+                currency: "KZT".to_owned(),
+                created_at: "2026-03-10".to_owned(),
+                note: "Lunch money".to_owned(),
+            },
+        )
+        .expect("create loan");
+        assert_eq!(later.id, 2);
+
+        let moved = debt_update(&db_path, &debt_update_request(later.id, "Bobby", "50", "2026-02-01"))
+            .expect("move loan earlier");
+        assert_eq!(moved.id, 1);
+        assert_eq!(moved.contact_name, "Bobby");
+        let conn = Connection::open(&db_path).expect("open");
+        let (note, date): (String, String) = conn
+            .query_row(
+                "SELECT note, date FROM records WHERE related_debt_id = ?1 AND type = 'expense'",
+                [moved.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("loan opening record");
+        assert_eq!(note, "Lunch money");
+        assert_eq!(date, "2026-02-01");
+        let first_record_debt: i64 = conn
+            .query_row("SELECT related_debt_id FROM records WHERE id = 1", [], |row| row.get(0))
+            .expect("first record");
+        assert_eq!(first_record_debt, moved.id);
+        drop(conn);
+        fs::remove_file(db_path).ok();
+    }
+
+    #[test]
+    fn debt_update_rejects_invalid_edits() {
+        let db_path = test_db_path("debt_update_rejects");
+        init_distribution_schema(&db_path);
+        let debt = create_test_debt(&db_path, "debt", "Alice", "500", "2026-03-01");
+        debt_register_payment_validated(
+            &db_path,
+            &DebtPaymentRequestPayload {
+                debt_id: debt.id,
+                wallet_id: Some(1),
+                amount: "200".to_owned(),
+                payment_date: "2026-03-05".to_owned(),
+                note: "".to_owned(),
+            },
+        )
+        .expect("payment");
+
+        let error = |request: DebtUpdatePayload| debt_update(&db_path, &request).unwrap_err();
+        assert_eq!(
+            error(debt_update_request(debt.id, "  ", "500", "2026-03-01")),
+            "Contact name is required"
+        );
+        assert_eq!(
+            error(debt_update_request(debt.id, "Alice", "0", "2026-03-01")),
+            "Amount must be positive"
+        );
+        assert_eq!(
+            error(debt_update_request(debt.id, "Alice", "200", "2026-03-01")),
+            "Amount must be greater than the amount already paid"
+        );
+        assert_eq!(
+            error(debt_update_request(debt.id, "Alice", "500", "2026-03-06")),
+            "Date cannot be later than the first payment"
+        );
+        assert!(error(debt_update_request(debt.id, "Alice", "500", "2026-13-01")).contains("month"));
+        assert!(error(debt_update_request(99, "Alice", "500", "2026-03-01")).contains("not found"));
+
+        // Wallet 1 holds 1000 + 500 - 200 = 1300; a 1400 loan would overdraw it.
+        let loan = create_test_debt(&db_path, "loan", "Bob", "100", "2026-03-02");
+        assert_eq!(
+            error(debt_update_request(loan.id, "Bob", "1500", "2026-03-02")),
+            "Insufficient funds in wallet"
+        );
+
+        let closed = debt_close_validated(
+            &db_path,
+            &DebtPaymentRequestPayload {
+                debt_id: debt.id,
+                wallet_id: Some(1),
+                amount: "".to_owned(),
+                payment_date: "2026-03-07".to_owned(),
+                note: "".to_owned(),
+            },
+        )
+        .expect("close");
+        assert_eq!(closed.status, "closed");
+        assert_eq!(
+            error(debt_update_request(closed.id, "Alice", "600", "2026-03-01")),
+            "Cannot change the amount of a closed debt"
+        );
+        let renamed = debt_update(&db_path, &debt_update_request(closed.id, "Alice B", "500", "2026-03-01"))
+            .expect("rename closed debt");
+        assert_eq!(renamed.contact_name, "Alice B");
+        assert_eq!(renamed.status, "closed");
+        assert_eq!(renamed.remaining_amount_minor, 0);
         fs::remove_file(db_path).ok();
     }
 

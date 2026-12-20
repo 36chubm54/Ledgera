@@ -2,6 +2,7 @@ package app.ledgera.debts
 
 import app.ledgera.model.DebtDraft
 import app.ledgera.model.DebtActionDraft
+import app.ledgera.model.DebtEditDraft
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
@@ -21,6 +22,15 @@ object DebtsValidation {
         DateValidation.validateDmyNotFuture(draft.createdAt.trim())?.let { return it }
         MoneyValidation.validatePositiveAmount(draft.amount.trim())?.let { return it }
         CurrencyValidation.validateSupportedCurrency(draft.currency.trim())?.let { return it }
+        return null
+    }
+
+    fun validateEditDraft(draft: DebtEditDraft): String? {
+        if (draft.contactName.trim().isEmpty()) {
+            return "Contact name is required"
+        }
+        DateValidation.validateDmyNotFuture(draft.createdAt.trim())?.let { return it }
+        MoneyValidation.validatePositiveAmount(draft.amount.trim())?.let { return it }
         return null
     }
 

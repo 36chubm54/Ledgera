@@ -555,7 +555,7 @@ pub use metrics::{
 };
 pub use planning::{
     BudgetCreatePayload, BudgetPayload, BudgetResultPayload, DebtCreatePayload, DebtPayload,
-    DebtPaymentPayload, DebtPaymentRequestPayload, DebtRecalculatePayload, DebtRecordPayload,
+    DebtPaymentPayload, DebtPaymentRequestPayload, DebtRecalculatePayload, DebtRecordPayload, DebtUpdatePayload,
     DistributionItemPayload, DistributionMonthlyPayload, DistributionSubitemPayload,
     DistributionValidationRow, FrozenDistributionPayload, budget_batch_spent_minor, budget_create,
     budget_delete, budget_overlap_exists, budget_replace_rows, budget_results, budget_rows,
@@ -563,7 +563,7 @@ pub use planning::{
     debt_create_obligation, debt_delete, debt_delete_payment, debt_overpaid_minor, debt_payment_rows,
     debt_payment_total_minor, debt_recalculate_payload, debt_register_payment,
     debt_register_payment_validated, debt_register_write_off_validated, debt_replace_rows,
-    debt_rows, debt_validate_payment_amount, distribution_available_months,
+    debt_rows, debt_update, debt_validate_payment_amount, distribution_available_months,
     distribution_create_item, distribution_create_subitem, distribution_delete_item,
     distribution_delete_subitem, distribution_freeze_closed_months, distribution_frozen_rows,
     distribution_history_months, distribution_is_month_auto_fixed, distribution_is_month_fixed,

@@ -6,6 +6,7 @@ import app.ledgera.model.CreateDebtRequest
 import app.ledgera.model.DebtItem
 import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.RegisterDebtPaymentRequest
+import app.ledgera.model.UpdateDebtRequest
 import app.ledgera.model.WalletOption
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -153,6 +154,76 @@ class DebtsViewModelTest {
 
         assertEquals("storage failed", viewModel.state.value.error)
         assertEquals("Alice", viewModel.state.value.createDraft?.contactName)
+        assertNull(viewModel.state.value.notice)
+    }
+
+    @Test
+    fun editDialogStartsFromTheSelectedCard() {
+        val engine = FakeDebtsEngine()
+        val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.openEditDialog()
+
+        val draft = viewModel.state.value.editDraft!!
+        assertEquals(1, draft.debtId)
+        assertEquals("Alice", draft.contactName)
+        assertEquals("50.00", draft.amount)
+        assertEquals("01.03.2026", draft.createdAt)
+        assertEquals(false, draft.closed)
+    }
+
+    @Test
+    fun editDebtSendsCanonicalRequestAndFollowsRenumberedCard() {
+        val engine = FakeDebtsEngine(
+            debts = listOf(debtItem(id = 1, contactName = "Alice"), debtItem(id = 2, contactName = "Bob", createdAt = "2026-03-10")),
+            historyByDebt = mapOf(1L to emptyList(), 2L to emptyList()),
+        )
+        val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        viewModel.selectDebt(2)
+
+        viewModel.openEditDialog()
+        viewModel.updateEditDraft(
+            viewModel.state.value.editDraft!!.copy(contactName = "  Bobby ", amount = "75,50", createdAt = "01.02.2026")
+        )
+        viewModel.saveDebtEdit()
+
+        assertEquals(UpdateDebtRequest(debtId = 2, contactName = "Bobby", amount = "75.50", createdAt = "2026-02-01"), engine.lastUpdateRequest)
+        assertNull(viewModel.state.value.editDraft)
+        assertEquals("Debt updated (id=1)", viewModel.state.value.notice)
+        // The earlier date moved Bob to id 1; the selection follows the edited card.
+        assertEquals(1, viewModel.state.value.selectedDebtId)
+        assertEquals("Bobby", viewModel.state.value.debts.first { it.id == 1L }.contactName)
+    }
+
+    @Test
+    fun editValidationBlocksBeforeEngineCall() {
+        val engine = FakeDebtsEngine()
+        val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.openEditDialog()
+        viewModel.updateEditDraft(viewModel.state.value.editDraft!!.copy(contactName = " "))
+        viewModel.saveDebtEdit()
+
+        assertEquals("Contact name is required", viewModel.state.value.error)
+        assertEquals(0, engine.updateCalls)
+    }
+
+    @Test
+    fun editEngineErrorKeepsDialogOpen() {
+        val engine = FakeDebtsEngine(actionError = IllegalStateException("Amount must be greater than the amount already paid"))
+        val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.openEditDialog()
+        viewModel.updateEditDraft(viewModel.state.value.editDraft!!.copy(amount = "10"))
+        viewModel.saveDebtEdit()
+
+        assertEquals("Amount must be greater than the amount already paid", viewModel.state.value.error)
+        assertEquals("10", viewModel.state.value.editDraft?.amount)
+        assertEquals(false, viewModel.state.value.editInProgress)
         assertNull(viewModel.state.value.notice)
     }
 
@@ -339,6 +410,8 @@ private class FakeDebtsEngine(
     var lastCreateRequest: CreateDebtRequest? = null
     var lastPaymentRequest: RegisterDebtPaymentRequest? = null
     var lastCloseRequest: RegisterDebtPaymentRequest? = null
+    var updateCalls = 0
+    var lastUpdateRequest: UpdateDebtRequest? = null
 
     override suspend fun baseCurrency(): String = "KZT"
 
@@ -369,6 +442,25 @@ private class FakeDebtsEngine(
         )
         mutableDebts += debt
         return debt
+    }
+
+    override suspend fun updateDebt(request: UpdateDebtRequest): DebtItem {
+        actionError?.let { throw it }
+        updateCalls += 1
+        lastUpdateRequest = request
+        val edited = mutableDebts.first { it.id == request.debtId }.copy(
+            contactName = request.contactName,
+            totalAmount = money(request.amount),
+            createdAt = request.createdAt,
+        )
+        mutableDebts.removeAll { it.id == request.debtId }
+        mutableDebts += edited
+        // Storage renumbers cards by date, as the Rust side does.
+        val renumbered = mutableDebts.sortedWith(compareBy({ it.createdAt }, { it.id }))
+            .mapIndexed { index, debt -> debt.copy(id = index + 1L) }
+        mutableDebts.clear()
+        mutableDebts += renumbered
+        return renumbered.first { it.contactName == request.contactName }
     }
 
     override suspend fun registerDebtPayment(request: RegisterDebtPaymentRequest): DebtPaymentItem {

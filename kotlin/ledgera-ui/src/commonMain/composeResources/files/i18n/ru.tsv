@@ -36,6 +36,7 @@ Amount currency must match the source or target wallet	Валюта суммы �
 Amount in base currency	Сумма в базовой валюте
 Amount is required	Укажите сумму
 Amount must be a positive number	Сумма должна быть положительным числом
+Amount must be greater than the amount already paid	Сумма должна быть больше уже выплаченной
 Amount must be zero or a positive number	Сумма должна быть нулём или положительным числом
 Analytics	Аналитика
 Analytics generation is unavailable	Расчёт аналитики недоступен
@@ -85,6 +86,7 @@ Built-in: {items}	Встроенные: {items}
 Burn rate	Скорость расходования
 Calculating transfer	Расчёт перевода…
 Cancel	Отмена
+Cannot change the amount of a closed debt	Сумму закрытого долга изменить нельзя
 Capital dynamics	Динамика капитала
 Cash	Наличные
 Cashflow	Денежный поток
@@ -102,8 +104,10 @@ Close	Закрыть
 Close debt	Закрыть долг
 Closed	Закрыт
 Debt payment	Платёж по долгу
+Debt updated (id={id})	Долг изменён (id={id})
 Final balance	Итоговый баланс
 Loan payment	Платёж по займу
+Loan updated (id={id})	Заём изменён (id={id})
 Scroll sideways to see more columns	Прокрутите вбок, чтобы увидеть остальные колонки
 closed {date}	закрыт {date}
 Color	Цвет
@@ -180,6 +184,7 @@ Dashboard update failed	Не удалось обновить панель
 Dashboard updated	Панель обновлена
 Date	Дата
 Date cannot be in the future	Дата не может быть в будущем
+Date cannot be later than the first payment	Дата не может быть позже первого платежа
 Date is invalid	Дата указана неверно
 Date is required	Укажите дату
 Date must use a valid date	Введите корректную дату
@@ -249,8 +254,10 @@ Edit asset	Изменить актив
 Edit budget	Изменить бюджет
 Edit budget limit	Изменить лимит бюджета
 Edit custom provider	Изменить пользовательского провайдера
+Edit debt	Изменить долг
 Edit distribution item	Изменить элемент распределения
 Edit limit	Изменить лимит
+Edit loan	Изменить заём
 Edit mandatory template	Изменить обязательный шаблон
 Edit operation	Изменить операцию
 Edit selected asset	Изменить выбранный актив
@@ -459,6 +466,7 @@ Pay	Погасить
 Payment	Платёж
 Payment deleted (id={id})	Платёж удалён (id={id})
 Payment registered (id={id})	Платёж зарегистрирован (id={id})
+Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too.	Платежи не меняются: остаток изменится на ту же разницу. Операция открытия долга обновится вместе с ним.
 PDF	PDF
 Pending	Ожидает
 Percent	Процент
@@ -740,6 +748,7 @@ Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next t
 Fingerprints match	Отпечатки совпадают
 This address leads to this device	Этот адрес ведёт на это же устройство
 That device is not paired yet: enter its pairing code	Это устройство ещё не связано: введите его код сопряжения
+The amount of a closed debt can't be changed.	Сумму закрытого долга изменить нельзя.
 No paired devices are reachable	Ни одно связанное устройство не доступно
 Sync finished: {count} changes received	Синхронизация завершена: получено изменений — {count}
 Everything is up to date	Всё актуально
