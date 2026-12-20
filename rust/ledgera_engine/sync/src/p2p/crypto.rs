@@ -146,8 +146,12 @@ impl GroupKeys {
         serde_json::from_slice(&plaintext).map_err(|error| error.to_string())
     }
 
+    /// Signature of a request from `device` (its `X-Ledgera-Device`). The
+    /// device id is signed too, so nobody on the way can pass a request off
+    /// as another device's and move that device's cursor.
     pub fn sign_request(
         &self,
+        device: &str,
         method: &str,
         path: &str,
         ts: i64,
@@ -158,13 +162,17 @@ impl GroupKeys {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        let message = format!("{}\n{path}\n{ts}\n{nonce}\n{digest}", method.to_uppercase());
+        let message = format!(
+            "{}\n{path}\n{ts}\n{nonce}\n{digest}\n{device}",
+            method.to_uppercase()
+        );
         b64e(&hmac(&self.auth, message.as_bytes()))
     }
 
     #[allow(clippy::too_many_arguments)]
     pub fn verify_request(
         &self,
+        device: &str,
         method: &str,
         path: &str,
         ts: i64,
@@ -173,7 +181,8 @@ impl GroupKeys {
         signature: &str,
     ) -> bool {
         constant_time_eq(
-            self.sign_request(method, path, ts, nonce, body).as_bytes(),
+            self.sign_request(device, method, path, ts, nonce, body)
+                .as_bytes(),
             signature.as_bytes(),
         )
     }
@@ -261,13 +270,6 @@ pub fn pairing_key(code: &str, salt: &[u8], fast: bool) -> P2pResult<[u8; KEY_BY
     Ok(out)
 }
 
-pub fn pairing_proof(pair_key: &[u8], device_id: &str) -> String {
-    b64e(&hmac(
-        pair_key,
-        format!("pair-request\0{device_id}").as_bytes(),
-    ))
-}
-
 /// Proof of the pairing code that also binds both devices' TLS certificates:
 /// the host's as the guest saw it, and the guest's own. A machine in the
 /// middle presents its own certificate, so the host computes a different
@@ -293,13 +295,6 @@ pub fn verify_pairing_proof_tls(
 ) -> bool {
     constant_time_eq(
         pairing_proof_tls(pair_key, device_id, host_cert, guest_cert).as_bytes(),
-        proof.as_bytes(),
-    )
-}
-
-pub fn verify_pairing_proof(pair_key: &[u8], device_id: &str, proof: &str) -> bool {
-    constant_time_eq(
-        pairing_proof(pair_key, device_id).as_bytes(),
         proof.as_bytes(),
     )
 }
@@ -374,10 +369,12 @@ mod tests {
     #[test]
     fn request_signatures_cover_body_and_path() {
         let keys = GroupKeys::from_group_key(&new_group_key()).unwrap();
-        let sig = keys.sign_request("GET", "/v1/changes?since=0", 10, "n", b"");
-        assert!(keys.verify_request("GET", "/v1/changes?since=0", 10, "n", b"", &sig));
-        assert!(!keys.verify_request("GET", "/v1/changes?since=1", 10, "n", b"", &sig));
-        assert!(!keys.verify_request("GET", "/v1/changes?since=0", 10, "n", b"x", &sig));
+        let sig = keys.sign_request("d", "GET", "/v1/changes?since=0", 10, "n", b"");
+        assert!(keys.verify_request("d", "GET", "/v1/changes?since=0", 10, "n", b"", &sig));
+        assert!(!keys.verify_request("d", "GET", "/v1/changes?since=1", 10, "n", b"", &sig));
+        assert!(!keys.verify_request("d", "GET", "/v1/changes?since=0", 10, "n", b"x", &sig));
+        // Another device's id in the header does not match the signature.
+        assert!(!keys.verify_request("e", "GET", "/v1/changes?since=0", 10, "n", b"", &sig));
     }
 
     #[test]
@@ -393,15 +390,15 @@ mod tests {
         assert_eq!(unwrap_group_key(&typed, &wrapped).unwrap(), group.to_vec());
         let wrong = pairing_key("0000000000", &salt, true).unwrap();
         assert!(unwrap_group_key(&wrong, &wrapped).is_err());
-        assert!(verify_pairing_proof(
-            &key,
-            "dev",
-            &pairing_proof(&key, "dev")
+        let proof = pairing_proof_tls(&key, "dev", "host", "guest");
+        assert!(verify_pairing_proof_tls(
+            &key, "dev", "host", "guest", &proof
         ));
-        assert!(!verify_pairing_proof(
-            &wrong,
-            "dev",
-            &pairing_proof(&key, "dev")
+        assert!(!verify_pairing_proof_tls(
+            &wrong, "dev", "host", "guest", &proof
+        ));
+        assert!(!verify_pairing_proof_tls(
+            &key, "dev", "other", "guest", &proof
         ));
         assert_eq!(normalize_pairing_code("ab-cd o1l "), "ABCD011");
     }

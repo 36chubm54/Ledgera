@@ -2,7 +2,7 @@
 //!
 //! Devices of one person find each other with UDP multicast, pair once with a
 //! one-time code, and exchange end-to-end encrypted changes over HTTPS with
-//! pinned self-signed certificates (plain HTTP for older builds), the
+//! pinned self-signed certificates (TLS only), the
 //! way LocalSend moves files, but for ledger rows: every row has a UUID and a
 //! hybrid-logical-clock stamp (`ledgera_engine_storage::sync_metadata`), the
 //! newest stamp wins per row, and deletions travel as tombstones from the

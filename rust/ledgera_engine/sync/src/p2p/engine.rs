@@ -837,7 +837,16 @@ impl SyncEngine {
     // --- serving ---------------------------------------------------------------
 
     /// Changes after a peer's cursor, oldest first; `true` when more remain.
-    pub fn changes_since(&self, lseq: i64, limit: usize) -> P2pResult<(Vec<Change>, bool)> {
+    ///
+    /// `echo_of` is the peer they go to: versions it wrote itself only came
+    /// back here through it, so they go as placeholders that move its cursor
+    /// without the payload (no echo of every change to its author).
+    pub fn changes_since(
+        &self,
+        lseq: i64,
+        limit: usize,
+        echo_of: Option<&str>,
+    ) -> P2pResult<(Vec<Change>, bool)> {
         let rows: Vec<(String, String, String, bool, i64, String)> = {
             let mut stmt = self
                 .conn
@@ -902,7 +911,17 @@ impl SyncEngine {
                 if let Some(Value::String(updated_at)) = local.get("updated_at") {
                     change.hlc = updated_at.clone();
                 }
+                if echo_of.is_some_and(|peer| stamp_device(&change.hlc) == peer) {
+                    change.hlc = String::new();
+                    change.deleted = true;
+                    change.base = None;
+                    changes.push(change);
+                    continue;
+                }
                 change.payload = Some(self.encode(spec, &local)?);
+            } else if echo_of.is_some_and(|peer| stamp_device(&change.hlc) == peer) {
+                change.hlc = String::new();
+                change.base = None;
             }
             changes.push(change);
         }
@@ -1815,8 +1834,8 @@ impl SyncEngine {
         Ok(())
     }
 
-    /// The TLS fingerprint pinned for a peer, `None` while it has spoken
-    /// only plain HTTP (an older build) or has never been reached.
+    /// The TLS fingerprint pinned for a peer, `None` while it has never
+    /// been reached over TLS.
     pub fn peer_cert(&self, device_id: &str) -> P2pResult<Option<String>> {
         Ok(self
             .conn

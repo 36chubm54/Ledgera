@@ -989,7 +989,7 @@ data class SyncStatus(
 /** [fingerprint] is this device's short TLS fingerprint (`7F3A-91C2`), shown next to the code. */
 data class SyncPairing(val code: String, val expiresInSeconds: Long, val groupKey: String, val fingerprint: String = "")
 
-/** [peerFingerprint] must match the one the other device shows; empty for a build before TLS. */
+/** [peerFingerprint] must match the one the other device shows. */
 data class SyncJoinResult(
     val groupKey: String,
     val peerDeviceId: String,

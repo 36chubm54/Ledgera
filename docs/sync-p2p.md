@@ -95,7 +95,10 @@ by its stamp; a one-way action would only leave a device behind.
 
 - **Counters.** Received = changes that took effect here (`ApplyReport::
   received_by_table`, echoes of versions already held do not count); sent =
-  pushed changes except the peer's own versions coming back. Both sides keep
+  pushed changes except the peer's own versions coming back. A peer's own
+  versions are not sent back to it at all, pulled or pushed: they go as
+  `-skip` placeholders that only move its cursor (except a pull from 0,
+  when the peer starts over). Both sides keep
   the last exchange in `sync_peers` (`last_exchange_at`, `last_received`,
   `last_sent`, `last_breakdown`); requests of one peer within 20 s form one
   exchange on the serving side.
@@ -239,7 +242,9 @@ instead of getting a thread each.
 - HKDF-SHA256 derives the data (XChaCha20-Poly1305), index (HMAC entity id)
   and auth (request HMAC) keys. Entity id, HLC and tombstone flag are bound
   as AAD; the network sees only opaque ids and stamps.
-- Requests are signed with a timestamp (±5 min) and a one-time nonce.
+- Requests are signed with a timestamp (±5 min) and a one-time nonce; the
+  signature also covers the sender's `X-Ledgera-Device`, so a request cannot
+  be passed off as another device's (and move that device's cursor).
 - **Pairing:** the existing device shows a 10-character code (Crockford
   base32), valid 2 minutes and 5 attempts. The new device proves the code
   (Argon2id + HMAC) and receives the group key wrapped with the code key.
@@ -257,8 +262,7 @@ ids, entity ids, stamps, the pairing exchange) from the rest of the LAN.
   platform, and the key protects only metadata. TLS 1.3 only, rustls with
   the `ring` provider (no cmake/NASM on Windows).
 - **Pins.** `sync_peers.cert` holds each peer's SHA-256 fingerprint. A pinned
-  peer is reached only over TLS with that certificate; a signed request in
-  plain HTTP from a pinned peer is refused (`403`).
+  peer is reached only with that certificate.
 - **Pairing.** The guest binds the fingerprint it saw into its proof of the
   code (`pairing_proof_tls`: device id, host fingerprint, guest
   fingerprint) and sends its own fingerprint; the host checks the proof
@@ -272,21 +276,15 @@ ids, entity ids, stamps, the pairing exchange) from the rest of the LAN.
   signed `GET /v1/cert`; the answer, signed with the group key, must name
   the fingerprint this connection saw. Then it is pinned without asking the
   user. A stranger cannot sign it and is refused; the old pin stays.
-- **One port.** The server peeks at the first byte of each connection:
-  `0x16` (TLS handshake) goes to rustls, anything else is the plain HTTP of
-  builds before TLS. The VM port forward (`127.0.0.1:53320`) keeps working.
-- **Older builds.** A client that has no pin for a peer first asks the
-  public `GET /v1/info` in plain HTTP; a new build answers `"tls": true`.
-  Without it the peer is an older build and is talked to in plain HTTP,
-  as before; pairing with it uses the original proof. Once a peer has been
-  pinned there is no fallback.
+- **TLS only.** Every request, pairing included, goes over TLS. The server
+  peeks at the first byte of each connection: `0x16` (TLS handshake) goes
+  to rustls; plain HTTP gets the public `GET /v1/info` and `426` ("update
+  Ledgera on both devices", code `insecure`) for everything else. There is
+  no plain fallback, so an unsigned `/v1/info` can no longer talk a device
+  out of TLS. Builds before TLS cannot sync with this one.
 
 ## Limits
 
-- Until a peer has been reached over TLS once, someone on the LAN could hide
-  its `"tls": true` and keep the exchange in plain HTTP (payloads stay
-  encrypted and signed). Planned for beta.2: refuse plain HTTP entirely once
-  every device has updated.
 - One sync service per process (one open ledger).
 - Forgetting a peer or leaving the group does not rotate the group key, so
   a removed device that kept the key could still read new changes. Planned

@@ -37,6 +37,27 @@ fn service(path: &str, name: &str) -> P2pService {
     .unwrap()
 }
 
+/// One request over TLS, as devices talk; the certificate is not checked.
+fn send_tls(
+    address: &str,
+    method: &str,
+    target: &str,
+    headers: &[(&str, String)],
+    body: &[u8],
+) -> http::Response {
+    let dial = ledgera_engine_sync::p2p::tls::Dial::new(None);
+    http::send_tls(
+        address,
+        method,
+        target,
+        headers,
+        body,
+        Duration::from_secs(5),
+        &dial,
+    )
+    .unwrap()
+}
+
 fn add_record(path: &str, category: &str) {
     create_standalone_record(
         path,
@@ -131,15 +152,7 @@ fn unsigned_and_foreign_requests_get_nothing() {
     add_record(&path_a, "Secret");
     let a = service(&path_a, "A");
     a.open_pairing().unwrap();
-    let response = http::send(
-        &address(&a),
-        "GET",
-        "/v1/changes?since=0",
-        &[],
-        b"",
-        Duration::from_secs(5),
-    )
-    .unwrap();
+    let response = send_tls(&address(&a), "GET", "/v1/changes?since=0", &[], b"");
     assert_eq!(response.status, 401);
 
     // A device of another group signs with the wrong key.
@@ -165,36 +178,20 @@ fn payloads_are_encrypted_on_the_wire() {
     .unwrap();
     let ts = ledgera_engine_sync::p2p::transport::now_s();
     let target = "/v1/changes?since=0&limit=500";
-    let sig = keys.sign_request("GET", target, ts, "nonce-1", b"");
+    let sig = keys.sign_request("tester", "GET", target, ts, "nonce-1", b"");
     let headers = [
         ("X-Ledgera-Device", "tester".to_owned()),
         ("X-Ledgera-Ts", ts.to_string()),
         ("X-Ledgera-Nonce", "nonce-1".to_owned()),
         ("X-Ledgera-Sig", sig),
     ];
-    let response = http::send(
-        &address(&a),
-        "GET",
-        target,
-        &headers,
-        b"",
-        Duration::from_secs(5),
-    )
-    .unwrap();
+    let response = send_tls(&address(&a), "GET", target, &headers, b"");
     assert_eq!(response.status, 200);
     let body = String::from_utf8_lossy(&response.body);
     assert!(body.contains("\"blob\""));
     assert!(!body.contains("VerySecretCategory"));
     assert!(!body.contains("records"));
-    let replay = http::send(
-        &address(&a),
-        "GET",
-        target,
-        &headers,
-        b"",
-        Duration::from_secs(5),
-    )
-    .unwrap();
+    let replay = send_tls(&address(&a), "GET", target, &headers, b"");
     assert_eq!(replay.status, 401);
 }
 
@@ -331,15 +328,7 @@ fn empty_pairing_requests_do_not_close_the_window_or_mark_paired() {
     // Showing a code alone does not make a device paired.
     assert!(!a.status().paired);
     for _ in 0..10 {
-        let response = http::send(
-            &address(&a),
-            "POST",
-            "/v1/pair",
-            &[],
-            b"{}",
-            Duration::from_secs(5),
-        )
-        .unwrap();
+        let response = send_tls(&address(&a), "POST", "/v1/pair", &[], b"{}");
         assert_eq!(response.status, 400);
     }
     // The window is still open for the real device.
@@ -426,15 +415,13 @@ fn unsigned_push_is_refused() {
     let path = ledger("push-unsigned");
     let a = service(&path, "A");
     a.open_pairing().unwrap();
-    let response = http::send(
+    let response = send_tls(
         &address(&a),
         "POST",
         "/v1/push",
         &[],
         br#"{"since":0,"next":1,"changes":[]}"#,
-        Duration::from_secs(5),
-    )
-    .unwrap();
+    );
     assert_eq!(response.status, 401);
 }
 
@@ -588,40 +575,59 @@ fn a_new_certificate_vouched_for_by_the_group_is_accepted() {
 /// Builds before TLS keep working: they sign requests in plain HTTP on the
 /// same port. A peer whose certificate is pinned may not, though.
 #[test]
-fn plain_http_is_served_to_old_builds_but_not_to_pinned_peers() {
+fn sync_runs_over_tls_only_and_the_device_header_is_signed() {
     use ledgera_engine_sync::p2p::crypto::{GroupKeys, b64d, b64e, random_bytes};
     use ledgera_engine_sync::p2p::transport::now_s;
 
-    let (path_a, path_b) = (ledger("plain-a"), ledger("plain-b"));
+    let (path_a, path_b) = (ledger("tls-only-a"), ledger("tls-only-b"));
     let a = service(&path_a, "Laptop");
     let b = service(&path_b, "Desktop");
     let pairing = a.open_pairing().unwrap();
     b.join(&address(&a), &pairing.code).unwrap();
     let keys = GroupKeys::from_group_key(&b64d(&pairing.group_key).unwrap()).unwrap();
-    let signed = |device: &str| {
+    let headers = |signer: &str, claimed: &str| {
         let ts = now_s();
         let nonce = b64e(&random_bytes::<16>());
-        let sig = keys.sign_request("GET", "/v1/push", ts, &nonce, b"");
-        http::send(
-            &address(&a),
-            "GET",
-            "/v1/push",
-            &[
-                ("X-Ledgera-Device", device.to_owned()),
-                ("X-Ledgera-Ts", ts.to_string()),
-                ("X-Ledgera-Nonce", nonce),
-                ("X-Ledgera-Sig", sig),
-            ],
-            b"",
-            Duration::from_secs(5),
-        )
-        .unwrap()
+        vec![
+            ("X-Ledgera-Device", claimed.to_owned()),
+            ("X-Ledgera-Ts", ts.to_string()),
+            ("X-Ledgera-Nonce", nonce.clone()),
+            (
+                "X-Ledgera-Sig",
+                keys.sign_request(signer, "GET", "/v1/push", ts, &nonce, b""),
+            ),
+        ]
     };
-    // An old build that paired before TLS: no pin, plain HTTP is fine.
-    assert_eq!(signed("old-build-device").status, 200);
-    // B's certificate is pinned on A: plain HTTP in its name is refused.
-    assert_eq!(signed(b.device_id()).status, 403);
-    // And the public info tells new builds to use TLS.
+    // A properly signed request over TLS is served.
+    let ok = send_tls(
+        &address(&a),
+        "GET",
+        "/v1/push",
+        &headers("tester", "tester"),
+        b"",
+    );
+    assert_eq!(ok.status, 200);
+    // The same request in another device's name does not match its signature.
+    let forged = send_tls(
+        &address(&a),
+        "GET",
+        "/v1/push",
+        &headers("tester", b.device_id()),
+        b"",
+    );
+    assert_eq!(forged.status, 401);
+    // Plain HTTP gets nothing but the public info, even correctly signed.
+    let plain = http::send(
+        &address(&a),
+        "GET",
+        "/v1/push",
+        &headers("tester", "tester"),
+        b"",
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(plain.status, 426);
+    assert!(String::from_utf8_lossy(&plain.body).contains("over TLS"));
     let info = http::send(
         &address(&a),
         "GET",
@@ -631,6 +637,7 @@ fn plain_http_is_served_to_old_builds_but_not_to_pinned_peers() {
         Duration::from_secs(5),
     )
     .unwrap();
+    assert_eq!(info.status, 200);
     assert!(String::from_utf8_lossy(&info.body).contains("\"tls\":true"));
 }
 
