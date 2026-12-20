@@ -1,5 +1,7 @@
 package app.ledgera.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,8 +16,14 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,7 +32,11 @@ import app.ledgera.resources.Res
 import app.ledgera.resources.app_icon
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
+
+private const val ProgressDelayMillis = 700L
+private const val ProgressFadeMillis = 200
 
 /** The product name, shown as a brand mark and therefore never translated. */
 const val AppDisplayName = "Ledgera"
@@ -63,13 +75,30 @@ fun LaunchSplash(failed: Boolean, modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             } else {
-                LinearProgressIndicator(Modifier.width(220.dp))
-                Spacer(Modifier.height(LedgeraSpacing.md))
-                LText(
-                    "Opening the ledger…",
-                    color = Ledgera.colors.muted,
-                    style = MaterialTheme.typography.bodyMedium,
+                // The first ~0.7 s after the window appears the UI thread is busy showing it, so a
+                // progress bar drawn at once stood still. It fades in after that; until then the
+                // screen reads as a continuation of the JVM splash.
+                var progressVisible by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    delay(ProgressDelayMillis)
+                    progressVisible = true
+                }
+                val progressAlpha by animateFloatAsState(
+                    targetValue = if (progressVisible) 1f else 0f,
+                    animationSpec = tween(ProgressFadeMillis),
                 )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.alpha(progressAlpha),
+                ) {
+                    LinearProgressIndicator(Modifier.width(220.dp))
+                    Spacer(Modifier.height(LedgeraSpacing.md))
+                    LText(
+                        "Opening the ledger…",
+                        color = Ledgera.colors.muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
     }

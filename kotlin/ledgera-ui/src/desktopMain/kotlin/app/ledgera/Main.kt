@@ -1,8 +1,6 @@
 package app.ledgera
 
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +11,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -139,7 +138,8 @@ private fun runApplication(args: Array<String>) = application {
         }
         var catalogs by remember { mutableStateOf(app.ledgera.localization.LocalizationCatalogs.Empty) }
         LaunchedEffect(Unit) {
-            catalogs = runCatching {
+            // Parsed off the UI thread: it ran right before the first frames and held the splash still.
+            catalogs = withContext(Dispatchers.Default) { runCatching {
                 buildLocalizationCatalogs(
                     english = parseLocalizationCatalog(Res.readBytes("files/i18n/en.tsv")),
                     russian = parseLocalizationCatalog(Res.readBytes("files/i18n/ru.tsv")),
@@ -149,7 +149,7 @@ private fun runApplication(args: Array<String>) = application {
                 // A single malformed row disables every translation; make that visible in the console.
                 System.err.println("Ledgera: localization catalogs failed to load, falling back to English: ${failure.message}")
                 app.ledgera.localization.LocalizationCatalogs.Empty
-            }
+            } }
         }
         LaunchedEffect(localizationPreferences.language, localizationPreferences.region) {
             applyLocaleSettings(localizationPreferences)
@@ -176,13 +176,14 @@ private fun runApplication(args: Array<String>) = application {
                     EmptyState("Start with --db-path <ledger.db>.")
                 } else {
                     val engineOpening = rememberEngineOpening(dbPath)
-                    // The splash fades into the app once the ledger is open; the JVM splash image
-                    // has covered the wait before this window appeared.
-                    Crossfade(targetState = engineOpening, animationSpec = tween(SplashFadeMillis)) { opening ->
+                    // No crossfade into the app: its first composition holds the UI thread, so a fade
+                    // never got a frame and only froze the splash longer.
+                    key(engineOpening) {
+                    val opening = engineOpening
+                    // An early return@key here compiled into an illegal "<anonymous>" method name.
                     if (opening !is EngineOpening.Ready) {
                         LaunchSplash(failed = opening is EngineOpening.Failed)
-                        return@Crossfade
-                    }
+                    } else {
                     val engine = opening.engine
                     val operationsViewModel = remember(engine) {
                         OperationsViewModel(
@@ -351,14 +352,13 @@ private fun runApplication(args: Array<String>) = application {
                         }
                     }
                     }
+                    }
                 }
             }
             }
         }
     }
 }
-
-private const val SplashFadeMillis = 250
 
 private sealed interface EngineOpening {
     data object Pending : EngineOpening
