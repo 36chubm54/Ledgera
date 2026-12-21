@@ -21,6 +21,7 @@ import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.shell.LatestLoad
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -148,6 +149,32 @@ class OperationsViewModel(
         refresh(filter = filter, notice = null)
     }
 
+    /** Set by [startStartupLoad]: the screen's first appearance must not load the ledger again. */
+    private var startupLoadStarted = false
+
+    /**
+     * Starts the first load as soon as the view model exists, so the engine reads the ledger
+     * while the window composes its first frame instead of after it.
+     */
+    fun startStartupLoad() {
+        startupLoadStarted = true
+        // Undispatched: the engine call leaves for its background thread right away instead of
+        // waiting in the UI queue behind the first composition.
+        refresh(filter = mutableState.value.filter, notice = null, start = CoroutineStart.UNDISPATCHED)
+    }
+
+    /**
+     * The screen appeared: reload, except right after [startStartupLoad], whose load (running
+     * or done) already has what the screen needs.
+     */
+    fun refreshOnShow() {
+        if (startupLoadStarted) {
+            startupLoadStarted = false
+            return
+        }
+        refresh()
+    }
+
     /**
      * Reload after another device's changes arrived: open dialogs, drafts and the message
      * on screen stay as they are.
@@ -177,6 +204,7 @@ class OperationsViewModel(
         notice: String?,
         keepError: String? = null,
         highlightKey: String? = null,
+        start: CoroutineStart = CoroutineStart.DEFAULT,
     ) {
         if (highlightKey != null) pendingHighlightKey = highlightKey
         val filterError = validateFilter(filter)
@@ -199,6 +227,7 @@ class OperationsViewModel(
                     notice = null,
                 )
             },
+            start = start,
         ) { isCurrent ->
             val snapshot = engine.operationsSnapshot(engineFilter, WALLET_SPARKLINE_DAYS)
             val records = snapshot.records

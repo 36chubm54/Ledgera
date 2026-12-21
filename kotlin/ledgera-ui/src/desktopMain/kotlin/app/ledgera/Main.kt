@@ -193,7 +193,7 @@ private fun runApplication(args: Array<String>) = application {
                         OperationsViewModel(
                             engine,
                             importFileSnapshotProvider = DesktopImportFileSnapshotProvider,
-                        )
+                        ).also { it.startStartupLoad() }
                     }
                     val debtsViewModel = remember(engine) { DebtsViewModel(engine) }
                     val mandatoryViewModel = remember(engine) {

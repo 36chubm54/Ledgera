@@ -347,6 +347,33 @@ class OperationsViewModelTest {
     }
 
     @Test
+    fun startupLoadIsNotRepeatedWhenTheScreenFirstAppears() {
+        val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+
+        viewModel.startStartupLoad()
+        viewModel.refreshOnShow()
+
+        assertEquals(1, adapter.refreshCalls)
+        assertEquals(false, viewModel.state.value.loading)
+        assertEquals(1, viewModel.state.value.records.size)
+
+        viewModel.refreshOnShow()
+        assertEquals(2, adapter.refreshCalls)
+    }
+
+    @Test
+    fun screenAppearingWithoutAStartupLoadLoads() {
+        val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+
+        viewModel.refreshOnShow()
+
+        assertEquals(1, adapter.refreshCalls)
+        assertEquals(1, viewModel.state.value.records.size)
+    }
+
+    @Test
     fun loadBuildsTheJournalWithTheRecords() {
         val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1), operationRecord(id = 2)))
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)

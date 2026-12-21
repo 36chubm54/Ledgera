@@ -2,6 +2,7 @@ package app.ledgera.shell
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -19,15 +20,21 @@ class LatestLoad(private val scope: CoroutineScope) {
     private var job: Job? = null
     private var generation = 0L
 
+    /**
+     * [start] = [CoroutineStart.UNDISPATCHED] runs the block in the caller up to its first
+     * suspension, so an engine call that moves to a background dispatcher begins at once
+     * even while the UI thread is busy (the first composition).
+     */
     fun launch(
         onFailure: (Throwable) -> Unit,
+        start: CoroutineStart = CoroutineStart.DEFAULT,
         block: suspend (isCurrent: () -> Boolean) -> Unit,
     ) {
         job?.cancel()
         val mine = ++generation
         val isCurrent = { mine == generation }
         job = try {
-            scope.launch {
+            scope.launch(start = start) {
                 try {
                     block(isCurrent)
                 } catch (error: CancellationException) {

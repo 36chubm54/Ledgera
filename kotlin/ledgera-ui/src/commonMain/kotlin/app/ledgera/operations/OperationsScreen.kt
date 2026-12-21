@@ -147,7 +147,7 @@ fun OperationsScreen(
         onDispose { if (dialogOpen) shortcutController.closeModal() }
     }
     LaunchedEffect(Unit) {
-        viewModel.refresh()
+        viewModel.refreshOnShow()
     }
     LaunchedEffect(pendingShortcut) {
         when (pendingShortcut) {
