@@ -61,6 +61,7 @@ import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
 import app.ledgera.resources.Res
 import app.ledgera.runtime.DefaultDatabasePath
+import app.ledgera.runtime.StartupClassPreloader
 import app.ledgera.runtime.DesktopWindowIcons
 import app.ledgera.runtime.DesktopShortcutTrace
 import java.awt.Window as AwtWindow
@@ -84,6 +85,9 @@ fun main(args: Array<String>) {
         SingleInstanceSupport.requestActivation()
         return
     }
+    // The first composition spends most of its time loading Compose and screen classes on the
+    // UI thread; load them ahead on a spare core while the window starts and the ledger opens.
+    StartupClassPreloader.start()
 
     singleInstance.use {
         runApplication(args)
@@ -263,6 +267,7 @@ private fun runApplication(args: Array<String>) = application {
                         operationsViewModel.state.first { !it.loading }
                         delay(DeferredStartupDelayMillis)
                         startupSettled = true
+                        StartupClassPreloader.stop()
                         dashboardViewModel.ensureLoaded()
                         budgetViewModel.ensureLoaded()
                         analyticsViewModel.ensureLoaded()
