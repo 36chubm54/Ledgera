@@ -54,6 +54,7 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Kotlin Desktop icon redrawn without the thin dark outline around its corners (window, taskbar, installers, splash). The Windows installer icon now stores the 256 px frame first, so Explorer's preview and the file's Properties show the full-size icon instead of a blurred small one.
 - Kotlin Desktop starts with only the Operations screen loading. Dashboard, Analytics, Budget and Distribution load when opened, or on their own a second after Operations has its data; sync and the hourly rate refresh (whose success reloads every screen) start then too, so the first screen no longer competes with them for the engine and the CPU.
 - Kotlin Desktop Operations no longer rebuilds the journal on every recomposition (a row click included): legs of a transfer are grouped once instead of rescanning every record per transfer, and the localization template index is built in the background with the catalogs instead of running regexes per template on the UI thread. The UI stall right after the first page appears drops from ~390 ms to ~285 ms on a 2,500-operation ledger.
 - Kotlin Desktop Operations builds the journal rows in the view model, on a background thread, together with each load; the screen only reads them, and selecting or ticking a row checks its selection instead of rebuilding the list.
