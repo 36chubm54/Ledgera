@@ -1,10 +1,24 @@
 package app.ledgera.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
@@ -19,6 +33,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,7 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import app.ledgera.bridge.SettingsEngine
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.LText
@@ -40,6 +59,7 @@ import app.ledgera.shortcuts.rememberShortcutController
 import app.ledgera.theme.AppearanceSettings
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
+import app.ledgera.theme.LedgeraMotion
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LedgeraCard
@@ -155,6 +175,9 @@ private fun WizardDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // 0 = hidden, 1 = shown: the dialog and its scrim fade in on open and out after Finish.
+    val visibility = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { visibility.animateTo(1f, LedgeraMotion.enter()) }
 
     fun goBack() {
         if (busy) return
@@ -174,6 +197,7 @@ private fun WizardDialog(
                     )
                 }
             }.onSuccess {
+                visibility.animateTo(0f, tween(WIZARD_CLOSE_MILLIS, easing = LedgeraMotion.easing))
                 onCompleted()
             }.onFailure { failure ->
                 busy = false
@@ -230,105 +254,209 @@ private fun WizardDialog(
         }
     }
 
-    val (position, total) = InitialSetupFlow.position(step, ledgerReady)
+    val defaultScrim = remember { DialogProperties().scrimColor }
     AlertDialog(
         onDismissRequest = {},
+        modifier = Modifier.graphicsLayer {
+            val shown = visibility.value
+            alpha = shown
+            scaleX = CLOSED_SCALE + (1f - CLOSED_SCALE) * shown
+            scaleY = scaleX
+        },
+        properties = DialogProperties(scrimColor = defaultScrim.copy(alpha = defaultScrim.alpha * visibility.value)),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                StepIndicator(position, total)
-                LText(
-                    "Step $position of $total",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Ledgera.colors.muted,
-                )
-                LText(step.title)
+                StepIndicator(step, ledgerReady)
+                AnimatedContent(
+                    targetState = step,
+                    transitionSpec = { crossfade() },
+                    contentAlignment = Alignment.TopStart,
+                    label = "wizard-title",
+                ) { shownStep ->
+                    val (position, total) = InitialSetupFlow.position(shownStep, ledgerReady)
+                    Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                        LText(
+                            "Step $position of $total",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Ledgera.colors.muted,
+                        )
+                        LText(shownStep.title)
+                    }
+                }
             }
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .dialogWidth(LedgeraDialogWidth.wide)
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
-            ) {
-                when (step) {
-                    InitialSetupStep.WELCOME -> {
-                        LText("Let's set up Ledgera. You can change all of this later in Settings.")
-                        LocalizationSection(
-                            language = language,
-                            region = region,
-                            regionOptions = regionOptions,
-                            onLanguageChange = onLanguageChange,
-                            onRegionChange = onRegionChange,
-                        )
-                        AppearanceSection(appearance = appearance, onAppearanceChange = onAppearanceChange)
-                    }
-                    InitialSetupStep.ACCOUNT -> AccountPage()
-                    InitialSetupStep.LEDGER -> {
-                        LedgerSetupFields(
-                            quickCurrencies = quickCurrencies,
-                            currency = currency,
-                            onCurrencyChange = { currency = it; error = null },
-                            walletName = walletName,
-                            onWalletNameChange = { customName = it; error = null },
-                            balance = balance,
-                            onBalanceChange = { balance = it; error = null },
-                            showErrors = showLedgerErrors,
-                        )
-                        LText(
-                            "Moving from another computer? Restore a Ledgera backup instead of starting from scratch.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ledgera.colors.muted,
-                        )
-                        OutlinedButton(onClick = ::restoreBackup, enabled = !busy) { LText("Restore from backup") }
-                    }
-                    InitialSetupStep.SYNC -> {
-                        LText("Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.")
-                        if (syncViewModel != null) {
-                            SyncSection(syncViewModel)
-                        } else {
-                            LText("Sync is not available in this build.", color = Ledgera.colors.muted)
+            Column(Modifier.dialogWidth(LedgeraDialogWidth.wide)) {
+                // Pages slide in the direction of travel while the dialog eases to the new height.
+                AnimatedContent(
+                    targetState = step,
+                    transitionSpec = { pageTransition() },
+                    contentAlignment = Alignment.TopStart,
+                    label = "wizard-page",
+                ) { page ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 520.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
+                    ) {
+                        when (page) {
+                            InitialSetupStep.WELCOME -> {
+                                LText("Let's set up Ledgera. You can change all of this later in Settings.")
+                                LocalizationSection(
+                                    language = language,
+                                    region = region,
+                                    regionOptions = regionOptions,
+                                    onLanguageChange = onLanguageChange,
+                                    onRegionChange = onRegionChange,
+                                )
+                                AppearanceSection(appearance = appearance, onAppearanceChange = onAppearanceChange)
+                            }
+                            InitialSetupStep.ACCOUNT -> AccountPage()
+                            InitialSetupStep.LEDGER -> {
+                                LedgerSetupFields(
+                                    quickCurrencies = quickCurrencies,
+                                    currency = currency,
+                                    onCurrencyChange = { currency = it; error = null },
+                                    walletName = walletName,
+                                    onWalletNameChange = { customName = it; error = null },
+                                    balance = balance,
+                                    onBalanceChange = { balance = it; error = null },
+                                    showErrors = showLedgerErrors,
+                                )
+                                LText(
+                                    "Moving from another computer? Restore a Ledgera backup instead of starting from scratch.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Ledgera.colors.muted,
+                                )
+                                OutlinedButton(onClick = ::restoreBackup, enabled = !busy) { LText("Restore from backup") }
+                            }
+                            InitialSetupStep.SYNC -> {
+                                LText("Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.")
+                                if (syncViewModel != null) {
+                                    SyncSection(syncViewModel)
+                                } else {
+                                    LText("Sync is not available in this build.", color = Ledgera.colors.muted)
+                                }
+                            }
+                            InitialSetupStep.DONE -> DonePage(
+                                ledgerSource = ledgerSource,
+                                currency = currency,
+                                walletName = walletName,
+                                balance = balance,
+                                syncViewModel = syncViewModel,
+                            )
                         }
                     }
-                    InitialSetupStep.DONE -> DonePage(
-                        ledgerSource = ledgerSource,
-                        currency = currency,
-                        walletName = walletName,
-                        balance = balance,
-                        syncViewModel = syncViewModel,
-                    )
                 }
-                FormErrors(error)
+                // The error grows in under the page instead of pushing the buttons down at once.
+                AnimatedContent(
+                    targetState = error,
+                    transitionSpec = { crossfade() },
+                    contentAlignment = Alignment.TopStart,
+                    label = "wizard-error",
+                ) { shownError ->
+                    if (shownError != null) {
+                        Box(Modifier.fillMaxWidth().padding(top = LedgeraSpacing.field)) { FormErrors(shownError) }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(onClick = ::goNext, enabled = !busy) {
-                LText(if (step == InitialSetupStep.DONE) "Start using Ledgera" else "Next")
+                AnimatedContent(
+                    targetState = step == InitialSetupStep.DONE,
+                    transitionSpec = { crossfade() },
+                    label = "wizard-next-label",
+                ) { last ->
+                    LText(if (last) "Start using Ledgera" else "Next")
+                }
             }
         },
         dismissButton = {
-            if (InitialSetupFlow.previous(step, ledgerReady) != null) {
+            AnimatedVisibility(
+                visible = InitialSetupFlow.previous(step, ledgerReady) != null,
+                enter = fadeIn(LedgeraMotion.feedback()),
+                exit = fadeOut(LedgeraMotion.feedback()),
+            ) {
                 TextButton(onClick = ::goBack, enabled = !busy) { LText("Back") }
             }
         },
     )
 }
 
+private const val WIZARD_CLOSE_MILLIS = 220
+private const val CLOSED_SCALE = 0.96f
+private val SegmentGap = 6.dp
+
+/** Forward pages come in from the right and Back pages from the left; the old page fades out first. */
+private fun AnimatedContentTransitionScope<InitialSetupStep>.pageTransition(): ContentTransform {
+    val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
+    val slide = tween<IntOffset>(LedgeraMotion.ENTER_MILLIS, easing = LedgeraMotion.easing)
+    val enter = slideInHorizontally(slide) { width -> direction * width / 5 } +
+        fadeIn(tween(LedgeraMotion.ENTER_MILLIS - PAGE_FADE_DELAY_MILLIS, PAGE_FADE_DELAY_MILLIS, LedgeraMotion.easing))
+    val exit = slideOutHorizontally(slide) { width -> -direction * width / 5 } +
+        fadeOut(LedgeraMotion.feedback())
+    return enter togetherWith exit using SizeTransform(clip = true) { _, _ -> LedgeraMotion.enter() }
+}
+
+private const val PAGE_FADE_DELAY_MILLIS = 60
+
+private fun <S> AnimatedContentTransitionScope<S>.crossfade(): ContentTransform =
+    fadeIn(LedgeraMotion.enter()) togetherWith fadeOut(LedgeraMotion.feedback()) using
+        SizeTransform(clip = false) { _, _ -> LedgeraMotion.enter() }
+
+/**
+ * One segment per page. The segments up to the current page fill from left to right (and drain
+ * back on Back); a page that drops out of the flow, like the ledger page after a restore,
+ * narrows away instead of the bar jumping from five segments to four.
+ */
 @Composable
-private fun StepIndicator(position: Int, total: Int) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        repeat(total) { index ->
+private fun StepIndicator(step: InitialSetupStep, ledgerReady: Boolean) {
+    val steps = InitialSetupFlow.steps(ledgerReady)
+    val filled = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.outlineVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            // Each segment carries half a gap on both sides; widen the row by one gap so the outer
+            // segments still line up with the dialog's text.
+            .layout { measurable, constraints ->
+                val gap = SegmentGap.roundToPx()
+                val wide = if (constraints.hasBoundedWidth) {
+                    constraints.copy(minWidth = constraints.minWidth + gap, maxWidth = constraints.maxWidth + gap)
+                } else {
+                    constraints
+                }
+                val placeable = measurable.measure(wide)
+                layout(placeable.width - (wide.maxWidth - constraints.maxWidth), placeable.height) {
+                    placeable.place(-gap / 2, 0)
+                }
+            },
+    ) {
+        InitialSetupStep.entries.forEach { entry ->
+            val presence by animateFloatAsState(
+                if (entry in steps) 1f else 0f,
+                LedgeraMotion.enter(),
+                label = "wizard-segment-${entry.name}",
+            )
+            val fill by animateFloatAsState(
+                if (entry.ordinal <= step.ordinal) 1f else 0f,
+                LedgeraMotion.enter(),
+                label = "wizard-fill-${entry.name}",
+            )
             Box(
                 Modifier
-                    .weight(1f)
-                    .height(4.dp)
+                    .weight(presence.coerceAtLeast(0.0001f))
+                    .fillMaxHeight()
+                    .padding(horizontal = SegmentGap / 2 * presence)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(
-                        if (index < position) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outlineVariant,
-                    ),
-            )
+                    .background(track),
+            ) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(filled))
+            }
         }
     }
 }
