@@ -3,7 +3,12 @@ package app.ledgera.operations
 import app.ledgera.model.OperationRecord
 import app.ledgera.model.WalletOption
 
-internal data class OperationJournalItem(
+/**
+ * One journal row. Built off the UI thread with the records it shows (see
+ * [buildOperationJournal]); [selected] is only set by [operationJournalItems] — the screen
+ * asks [isSelected] instead, so a click never rebuilds the list.
+ */
+data class OperationJournalItem(
     val key: String,
     val title: String,
     val amount: String,
@@ -23,21 +28,36 @@ internal data class OperationJournalItem(
     val targetWallet: WalletOption? = null,
 )
 
-internal fun operationJournalItems(
+/** True when the row is the selected record, or is ticked for selective delete. */
+fun OperationJournalItem.isSelected(
+    selectedRecordId: Long?,
+    selectedBulkRecordIds: Set<Long>,
+    selectedBulkTransferIds: Set<Long>,
+): Boolean = if (transferId != null) {
+    transferId in selectedBulkTransferIds
+} else {
+    selectableRecordId != null &&
+        (selectableRecordId == selectedRecordId || selectableRecordId in selectedBulkRecordIds)
+}
+
+/**
+ * The journal rows for [records], in their order, with the legs of a transfer merged into
+ * one row at the place of its first leg. Depends only on the records, wallets and tag
+ * colours, so it is built once per load, off the UI thread; selection is not part of it.
+ */
+fun buildOperationJournal(
     records: List<OperationRecord>,
     wallets: List<WalletOption> = emptyList(),
-    selectedRecordId: Long?,
-    selectedBulkRecordIds: Set<Long> = emptySet(),
-    selectedBulkTransferIds: Set<Long> = emptySet(),
     tagColors: Map<String, String> = emptyMap(),
 ): List<OperationJournalItem> {
-    val consumedTransferIds = mutableSetOf<Long>()
+    val walletsById = wallets.associateBy { it.id }
+    val consumedTransferIds = HashSet<Long>()
     val legsByTransfer = records.filter { it.transferId != null }.groupBy { it.transferId!! }
-    val result = mutableListOf<OperationJournalItem>()
+    val result = ArrayList<OperationJournalItem>(records.size)
     records.forEach { record ->
         val transferId = record.transferId
         if (transferId == null) {
-            result += standaloneJournalItem(record, wallets, selectedRecordId, selectedBulkRecordIds, tagColors)
+            result += standaloneJournalItem(record, walletsById, tagColors)
             return@forEach
         }
         if (!consumedTransferIds.add(transferId)) {
@@ -46,57 +66,65 @@ internal fun operationJournalItems(
         result += transferJournalItem(
             records = legsByTransfer.getValue(transferId),
             transferId = transferId,
-            wallets = wallets,
-            selectedBulkTransferIds = selectedBulkTransferIds,
+            walletsById = walletsById,
         )
     }
     return result
 }
 
+/** [buildOperationJournal] with [OperationJournalItem.selected] filled in. */
+internal fun operationJournalItems(
+    records: List<OperationRecord>,
+    wallets: List<WalletOption> = emptyList(),
+    selectedRecordId: Long?,
+    selectedBulkRecordIds: Set<Long> = emptySet(),
+    selectedBulkTransferIds: Set<Long> = emptySet(),
+    tagColors: Map<String, String> = emptyMap(),
+): List<OperationJournalItem> =
+    buildOperationJournal(records, wallets, tagColors).map { item ->
+        item.copy(selected = item.isSelected(selectedRecordId, selectedBulkRecordIds, selectedBulkTransferIds))
+    }
+
 private fun standaloneJournalItem(
     record: OperationRecord,
-    wallets: List<WalletOption>,
-    selectedRecordId: Long?,
-    selectedBulkRecordIds: Set<Long>,
+    walletsById: Map<Long, WalletOption>,
     tagColors: Map<String, String>,
 ): OperationJournalItem {
     val bulkSelectable =
         (record.type == "income" || record.type == "expense" || record.type == "mandatory_expense") &&
             !isTransferCommissionMarker(record.note)
-    val selected = selectedBulkRecordIds.contains(record.id)
     return OperationJournalItem(
         key = "record:${record.id}",
         title = record.category,
         amount = "${record.amountOriginal.toDecimalText()} ${record.currency}",
         metaDate = record.date,
         metaType = record.type,
-        metaWallet = walletLabel(record.walletId, wallets),
+        metaWallet = walletLabel(record.walletId, walletsById),
         note = record.note,
         tags = record.tags,
         tagColors = tagColors,
         selectableRecordId = record.id,
         transferId = null,
         linkedLabel = if (record.relatedDebtId != null) "Debt-linked" else null,
-        selected = selectedRecordId == record.id || selected,
+        selected = false,
         bulkSelectable = bulkSelectable,
         amountKind = record.type,
-        wallet = wallets.firstOrNull { it.id == record.walletId },
+        wallet = walletsById[record.walletId],
     )
 }
 
 private fun transferJournalItem(
     records: List<OperationRecord>,
     transferId: Long,
-    wallets: List<WalletOption>,
-    selectedBulkTransferIds: Set<Long>,
+    walletsById: Map<Long, WalletOption>,
 ): OperationJournalItem {
     val expense = records.firstOrNull { it.type == "expense" }
     val income = records.firstOrNull { it.type == "income" }
     val primary = expense ?: income ?: records.first()
     val direction = if (expense != null && income != null) {
-        "${walletLabel(expense.walletId, wallets)} -> ${walletLabel(income.walletId, wallets)}"
+        "${walletLabel(expense.walletId, walletsById)} -> ${walletLabel(income.walletId, walletsById)}"
     } else {
-        walletLabel(primary.walletId, wallets)
+        walletLabel(primary.walletId, walletsById)
     }
     return OperationJournalItem(
         key = "transfer:$transferId",
@@ -110,12 +138,12 @@ private fun transferJournalItem(
         selectableRecordId = null,
         transferId = transferId,
         linkedLabel = "Transfer-linked",
-        selected = selectedBulkTransferIds.contains(transferId),
+        selected = false,
         bulkSelectable = true,
         amountKind = "transfer",
-        wallet = wallets.firstOrNull { it.id == primary.walletId },
+        wallet = walletsById[primary.walletId],
         targetWallet = if (expense != null && income != null) {
-            wallets.firstOrNull { it.id == income.walletId }
+            walletsById[income.walletId]
         } else {
             null
         },
@@ -127,8 +155,8 @@ private val TRANSFER_COMMISSION_MARKER = Regex("""^\[transfer:\d+]$""")
 private fun isTransferCommissionMarker(note: String): Boolean =
     TRANSFER_COMMISSION_MARKER.matches(note.trim())
 
-private fun walletLabel(walletId: Long, wallets: List<WalletOption>): String =
-    wallets.firstOrNull { it.id == walletId }?.name?.takeIf(String::isNotBlank)
+private fun walletLabel(walletId: Long, walletsById: Map<Long, WalletOption>): String =
+    walletsById[walletId]?.name?.takeIf(String::isNotBlank)
         ?: "wallet #$walletId"
 
 internal fun journalAmountText(item: OperationJournalItem): String {

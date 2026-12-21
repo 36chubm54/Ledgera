@@ -193,14 +193,8 @@ fun OperationsScreen(
     }
     val bulkSelectedCount = state.selectedBulkRecordIds.size + state.selectedBulkTransferIds.size
     val pageScrollState = rememberScrollState()
-    val journalItems = remember(state.records, state.wallets, state.selectedRecordId, state.selectedBulkRecordIds, state.selectedBulkTransferIds, state.tagColors) { operationJournalItems(
-        records = state.records,
-        wallets = state.wallets,
-        selectedRecordId = state.selectedRecordId,
-        selectedBulkRecordIds = state.selectedBulkRecordIds,
-        selectedBulkTransferIds = state.selectedBulkTransferIds,
-        tagColors = state.tagColors,
-    ) }
+    // Built by the view model with the records, off the UI thread; selection is read per row.
+    val journalItems = state.journal
     val journalBringIntoView = remember { BringIntoViewRequester() }
     val journalFlash = remember { Animatable(0f) }
     var flashKey by remember { mutableStateOf<String?>(null) }
@@ -294,6 +288,11 @@ fun OperationsScreen(
                                 items(journalItems, key = { it.key }) { item ->
                                     OperationRow(
                                         item = item,
+                                        selected = item.isSelected(
+                                            state.selectedRecordId,
+                                            state.selectedBulkRecordIds,
+                                            state.selectedBulkTransferIds,
+                                        ),
                                         selectiveDeleteMode = state.selectiveDeleteMode,
                                         flash = if (item.key == flashKey) journalFlash.value else 0f,
                                         onClick = {
@@ -1502,6 +1501,7 @@ private fun ImportPreviewDialog(
 @Composable
 private fun OperationRow(
     item: OperationJournalItem,
+    selected: Boolean,
     selectiveDeleteMode: Boolean,
     onClick: () -> Unit,
     /** 0..1: how strongly the row flashes after it was saved from a dialog. */
@@ -1526,7 +1526,7 @@ private fun OperationRow(
         Row(Modifier.padding(LedgeraSpacing.md), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             if (selectiveDeleteMode) {
                 Checkbox(
-                    checked = item.selected,
+                    checked = selected,
                     onCheckedChange = { onClick() },
                     enabled = item.bulkSelectable,
                 )

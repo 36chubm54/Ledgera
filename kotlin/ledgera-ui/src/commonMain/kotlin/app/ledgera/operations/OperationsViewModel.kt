@@ -28,10 +28,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 data class OperationsUiState(
     val loading: Boolean = false,
     val records: List<OperationRecord> = emptyList(),
+    /** [records] as journal rows, built with them off the UI thread (see [buildOperationJournal]). */
+    val journal: List<OperationJournalItem> = emptyList(),
     val wallets: List<WalletOption> = emptyList(),
     /** Sparkline series by wallet id; a wallet without an entry shows no sparkline. */
     val walletSeries: Map<Long, WalletBalanceSeries> = emptyMap(),
@@ -109,6 +114,8 @@ class OperationsViewModel(
     private val engine: OperationsEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val importFileSnapshotProvider: ImportFileSnapshotProvider = NoImportFileSnapshotProvider,
+    /** Where a load builds the journal rows; tests pass [EmptyCoroutineContext] to stay synchronous. */
+    private val journalContext: CoroutineContext = Dispatchers.Default,
 ) {
     private val mutableState = MutableStateFlow(OperationsUiState(loading = true))
     private val quoteLoads = LatestLoad(scope)
@@ -215,6 +222,10 @@ class OperationsViewModel(
                 else -> (suggestions.incomeCategories + suggestions.expenseCategories).distinct()
             }
             if (!isCurrent()) return@launch
+            // The rows depend only on what this load read, so they are built before the
+            // write and off the UI thread; a click later only changes the selection.
+            val journal = withContext(journalContext) { buildOperationJournal(records, wallets, tagColors) }
+            if (!isCurrent()) return@launch
             // Merge into the state as it is now: dialogs, drafts, the transfer quote
             // and imports opened while loading must survive the refresh.
             val currentState = mutableState.value
@@ -234,6 +245,7 @@ class OperationsViewModel(
             mutableState.value = currentState.copy(
                 loading = false,
                 records = records,
+                journal = journal,
                 wallets = wallets,
                 walletSeries = walletSeries,
                 baseCurrency = baseCurrency,

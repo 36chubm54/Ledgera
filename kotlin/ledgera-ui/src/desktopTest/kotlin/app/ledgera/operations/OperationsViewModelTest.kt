@@ -42,8 +42,10 @@ import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.EmptyCoroutineContext
 
 class OperationsViewModelTest {
     @Test
@@ -55,7 +57,7 @@ class OperationsViewModelTest {
                 walletSeries(walletId = 2, balances = emptyList()),
             ),
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
 
@@ -70,7 +72,7 @@ class OperationsViewModelTest {
             currentWallets = listOf(WalletOption(id = 1, name = "Cash", currency = "KZT", balance = money("120.00"))),
             seriesError = IllegalStateException("series failed"),
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
 
@@ -82,7 +84,7 @@ class OperationsViewModelTest {
     @Test
     fun refreshSkipsSparklinesForHistoricalFallbackBalances() {
         val adapter = FakeEngineAdapter(series = listOf(walletSeries(walletId = 1, balances = listOf(1.0, 2.0))))
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
 
@@ -93,7 +95,7 @@ class OperationsViewModelTest {
     @Test
     fun createRejectsEmptyCategoryBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -116,7 +118,7 @@ class OperationsViewModelTest {
     @Test
     fun createRejectsInvalidDateBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -139,7 +141,7 @@ class OperationsViewModelTest {
     @Test
     fun createRejectsFutureDateBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -162,7 +164,7 @@ class OperationsViewModelTest {
     @Test
     fun createRejectsInvalidCurrencyBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -185,7 +187,7 @@ class OperationsViewModelTest {
     @Test
     fun createRejectsInvalidAmountBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -208,7 +210,7 @@ class OperationsViewModelTest {
     @Test
     fun createRejectsZeroAmountBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -231,7 +233,7 @@ class OperationsViewModelTest {
     @Test
     fun createAllowsAnyAlphabeticCurrencyCode() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -255,7 +257,7 @@ class OperationsViewModelTest {
     @Test
     fun createAllowsNonBaseCurrency() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -279,7 +281,7 @@ class OperationsViewModelTest {
     @Test
     fun createRejectsNumericOnlyTagsBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -306,7 +308,7 @@ class OperationsViewModelTest {
     @Test
     fun createSuccessShowsNotice() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -330,7 +332,7 @@ class OperationsViewModelTest {
     @Test
     fun createHighlightsTheNewRecordOnce() {
         val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(salaryRequest())
 
@@ -345,9 +347,56 @@ class OperationsViewModelTest {
     }
 
     @Test
+    fun loadBuildsTheJournalWithTheRecords() {
+        val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1), operationRecord(id = 2)))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+
+        viewModel.refresh()
+
+        val state = viewModel.state.value
+        assertEquals(
+            operationJournalItems(state.records, state.wallets, selectedRecordId = null, tagColors = state.tagColors)
+                .map { it.key },
+            state.journal.map { it.key },
+        )
+        assertEquals(2, state.journal.size)
+    }
+
+    @Test
+    fun selectionChangesDoNotRebuildTheJournal() {
+        val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1), operationRecord(id = 2)))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+        viewModel.refresh()
+        val journal = viewModel.state.value.journal
+
+        viewModel.select(1)
+        viewModel.startSelectiveDelete()
+        viewModel.toggleBulkRecord(2)
+
+        val state = viewModel.state.value
+        assertSame(journal, state.journal)
+        val row = state.journal.first { it.key == "record:2" }
+        assertEquals(true, row.isSelected(state.selectedRecordId, state.selectedBulkRecordIds, state.selectedBulkTransferIds))
+    }
+
+    @Test
+    fun reloadAfterAMutationUpdatesTheJournal() {
+        val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+        viewModel.refresh()
+        val before = viewModel.state.value.journal
+
+        viewModel.create(salaryRequest())
+
+        val after = viewModel.state.value.journal
+        assertEquals(before.size + 1, after.size)
+        assertEquals(true, after.any { it.key == "record:2" })
+    }
+
+    @Test
     fun savingTheSameRecordAgainFlashesItAgain() {
         val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
         viewModel.refresh()
 
         viewModel.select(1)
@@ -368,7 +417,7 @@ class OperationsViewModelTest {
             records = mutableListOf(operationRecord(id = 1, type = "expense")),
             hiddenFromList = { it.type == "income" },
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
         viewModel.changeFilter(OperationFilter(recordType = "expense"))
 
         viewModel.create(salaryRequest())
@@ -382,7 +431,7 @@ class OperationsViewModelTest {
     @Test
     fun transferCreateHighlightsTheTransferRow() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
         viewModel.refresh()
 
         viewModel.createTransfer(
@@ -399,7 +448,7 @@ class OperationsViewModelTest {
             records = mutableListOf(operationRecord(id = 1, type = "income")),
             hiddenFromList = { hideIncome && it.type == "income" },
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
         viewModel.refresh()
         viewModel.select(1)
         hideIncome = true
@@ -413,7 +462,7 @@ class OperationsViewModelTest {
     @Test
     fun syncReloadDoesNotHighlight() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.reloadAfterSync()
@@ -459,7 +508,7 @@ class OperationsViewModelTest {
     @Test
     fun createCanonicalizesLocalizedDecimalAmountsBeforeEngineCall() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -483,7 +532,7 @@ class OperationsViewModelTest {
     @Test
     fun successfulCurrencyTransferInvokesCloseCallback() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
         var closed = false
 
         viewModel.createCurrencyTransfer(
@@ -506,7 +555,7 @@ class OperationsViewModelTest {
     @Test
     fun refreshKeepsTheCurrencyTransferQuote() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
         viewModel.refresh()
 
         viewModel.quoteCurrencyTransfer(
@@ -530,7 +579,7 @@ class OperationsViewModelTest {
     @Test
     fun reloadAfterSyncKeepsTheMessageAndAHalfTypedFilter() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
         viewModel.refresh()
         viewModel.create(
             CreateOperationRequest(
@@ -563,7 +612,7 @@ class OperationsViewModelTest {
     @Test
     fun halfTypedFilterDateDoesNotReloadOrShowAnError() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
         viewModel.refresh()
         val loads = adapter.refreshCalls
 
@@ -582,7 +631,7 @@ class OperationsViewModelTest {
     @Test
     fun currencyTransferCanonicalizesLocalizedAmountsBeforeEngineCall() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.createCurrencyTransfer(
             CurrencyTransferRequest(
@@ -604,7 +653,7 @@ class OperationsViewModelTest {
     @Test
     fun importExportNullPathsDoNotCallEngine() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.previewImportRecords(null)
         viewModel.exportRecords(null)
@@ -622,7 +671,7 @@ class OperationsViewModelTest {
     @Test
     fun importPreviewThenCommitRefreshesAndShowsNoticeForCsv() {
         val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.previewImportRecords("C:\\Temp\\ops.csv")
         assertEquals(1, adapter.previewImportCalls)
@@ -644,6 +693,7 @@ class OperationsViewModelTest {
             adapter,
             CoroutineScope(Dispatchers.Unconfined),
             snapshotProvider,
+            journalContext = EmptyCoroutineContext,
         )
 
         viewModel.previewImportRecords("C:\\Temp\\ops.csv")
@@ -669,7 +719,7 @@ class OperationsViewModelTest {
                 blockingErrors = true,
             ),
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.previewImportRecords("C:\\Temp\\ops.csv")
         viewModel.confirmImportRecords()
@@ -683,7 +733,7 @@ class OperationsViewModelTest {
     @Test
     fun importPreviewThenCommitDispatchesXlsxByExtension() {
         val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.previewImportRecords("C:\\Temp\\ops.xlsx")
         assertEquals(0, adapter.previewImportCalls)
@@ -709,7 +759,7 @@ class OperationsViewModelTest {
                 dryRun = false,
             ),
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.previewImportRecords("C:\\Temp\\ops.csv")
         viewModel.confirmImportRecords()
@@ -723,7 +773,7 @@ class OperationsViewModelTest {
     @Test
     fun importExportRejectUnknownExtensionBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.previewImportRecords("C:\\Temp\\ops.xls")
         assertEquals("Unsupported operations file format. Use .csv or .xlsx", viewModel.state.value.error)
@@ -739,7 +789,7 @@ class OperationsViewModelTest {
     @Test
     fun exportSuccessShowsToastNoticeForCsvAndXlsx() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.exportRecords("C:\\Temp\\ops.csv")
 
@@ -765,7 +815,7 @@ class OperationsViewModelTest {
                 operationRecord(id = 5, type = "expense", relatedDebtId = 1, category = "Debt"),
             )
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.deleteAllOperations()
@@ -786,7 +836,7 @@ class OperationsViewModelTest {
                 operationRecord(id = 4, type = "unsupported", category = "Unsupported"),
             )
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         assertEquals(false, viewModel.state.value.hasBulkDeleteCandidates)
@@ -807,7 +857,7 @@ class OperationsViewModelTest {
                 operationRecord(id = 3, type = "income", transferId = 42, category = "Transfer"),
             )
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.startSelectiveDelete()
@@ -830,7 +880,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 5, type = "expense", relatedDebtId = 1, category = "Debt"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.startSelectiveDelete()
@@ -848,7 +898,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 6, type = "mandatory_expense", category = "Rent"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.startSelectiveDelete()
@@ -864,7 +914,7 @@ class OperationsViewModelTest {
     @Test
     fun selectiveDeleteRejectsEmptySelectionBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.startSelectiveDelete()
         viewModel.deleteSelectedOperations()
@@ -876,7 +926,7 @@ class OperationsViewModelTest {
     @Test
     fun createRuntimeFailureSurfacesInState() {
         val adapter = FakeEngineAdapter(createError = NoClassDefFoundError("missing create lambda"))
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.create(
             CreateOperationRequest(
@@ -899,7 +949,7 @@ class OperationsViewModelTest {
     @Test
     fun createTransferRejectsSameWalletBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.createTransfer(validTransferRequest(toWalletId = 1))
 
@@ -910,7 +960,7 @@ class OperationsViewModelTest {
     @Test
     fun createTransferRejectsInvalidAmountBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.createTransfer(validTransferRequest(amount = "0"))
 
@@ -921,7 +971,7 @@ class OperationsViewModelTest {
     @Test
     fun createTransferRejectsNegativeCommissionBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.createTransfer(validTransferRequest(commissionAmount = "-1"))
 
@@ -932,7 +982,7 @@ class OperationsViewModelTest {
     @Test
     fun createTransferRejectsNonBaseCurrencyBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.createTransfer(validTransferRequest(currency = "USD"))
 
@@ -946,7 +996,7 @@ class OperationsViewModelTest {
     @Test
     fun createTransferSuccessRefreshesStateAndShowsNotice() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.createTransfer(validTransferRequest())
@@ -968,7 +1018,7 @@ class OperationsViewModelTest {
     @Test
     fun createTransferCanonicalizesLocalizedAmountBeforeEngineCall() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.createTransfer(validTransferRequest(amount = "10,50", commissionAmount = "0,25"))
 
@@ -981,7 +1031,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 7, transferId = 42, category = "Transfer"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(7)
@@ -996,7 +1046,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 3, type = "mandatory_expense", category = "Rent"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(3)
@@ -1008,7 +1058,7 @@ class OperationsViewModelTest {
     @Test
     fun deleteAllStillWorksWhenTheFilterHidesEveryRow() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
         viewModel.changeFilter(OperationFilter(walletId = 5))
 
         assertEquals(true, viewModel.state.value.filterActive)
@@ -1022,7 +1072,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 8, relatedDebtId = 1, category = "Debt"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(8)
@@ -1038,7 +1088,7 @@ class OperationsViewModelTest {
     @Test
     fun selectTransferLoadsTransferDraft() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.selectTransfer(42)
 
@@ -1053,7 +1103,7 @@ class OperationsViewModelTest {
     @Test
     fun updateTransferRejectsInvalidDraftBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.selectTransfer(42)
         viewModel.updateTransferDraft(viewModel.state.value.transferDraft!!.copy(toWalletId = 1))
@@ -1071,7 +1121,7 @@ class OperationsViewModelTest {
                 operationRecord(id = 2, type = "expense", walletId = 1, transferId = 42),
             )
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.selectTransfer(42)
@@ -1098,7 +1148,7 @@ class OperationsViewModelTest {
     @Test
     fun updateTransferEngineErrorStaysVisible() {
         val adapter = FakeEngineAdapter(updateTransferError = IllegalStateException("insufficient funds"))
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.selectTransfer(42)
         viewModel.updateSelectedTransfer()
@@ -1110,7 +1160,7 @@ class OperationsViewModelTest {
     @Test
     fun deleteTransferWithoutDraftSurfacesErrorBeforeEngineCall() {
         val adapter = FakeEngineAdapter()
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.deleteSelectedTransfer()
 
@@ -1127,7 +1177,7 @@ class OperationsViewModelTest {
                 operationRecord(id = 3, type = "expense", walletId = 1, category = "Commission", note = "[transfer:42]"),
             )
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.selectTransfer(42)
@@ -1144,7 +1194,7 @@ class OperationsViewModelTest {
     @Test
     fun deleteTransferEngineErrorStaysVisibleAndKeepsDraft() {
         val adapter = FakeEngineAdapter(deleteTransferError = IllegalStateException("integrity failed"))
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.selectTransfer(42)
         viewModel.deleteSelectedTransfer()
@@ -1156,7 +1206,7 @@ class OperationsViewModelTest {
     @Test
     fun createTransferEngineErrorSurfacesInState() {
         val adapter = FakeEngineAdapter(transferError = IllegalStateException("insufficient funds"))
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.createTransfer(validTransferRequest())
 
@@ -1171,7 +1221,7 @@ class OperationsViewModelTest {
                 operationRecord(id = 7, category = "Food", tags = listOf("home")),
             )
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(7)
@@ -1186,7 +1236,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1205,7 +1255,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1225,7 +1275,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1242,7 +1292,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1258,7 +1308,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1274,7 +1324,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1290,7 +1340,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1306,7 +1356,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1332,7 +1382,7 @@ class OperationsViewModelTest {
                 ),
             ),
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1357,7 +1407,7 @@ class OperationsViewModelTest {
                 ),
             ),
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1374,7 +1424,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1391,7 +1441,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1, category = "Food"))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1410,7 +1460,7 @@ class OperationsViewModelTest {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 1), operationRecord(id = 2))
         )
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1425,7 +1475,7 @@ class OperationsViewModelTest {
     @Test
     fun engineErrorSurfacesInState() {
         val adapter = FakeEngineAdapter(updateError = IllegalStateException("update failed"))
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
         viewModel.select(1)
@@ -1436,7 +1486,7 @@ class OperationsViewModelTest {
 
     @Test
     fun refreshLoadsAutocompleteSuggestions() {
-        val viewModel = OperationsViewModel(FakeEngineAdapter(), CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = OperationsViewModel(FakeEngineAdapter(), CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
 
@@ -1450,6 +1500,7 @@ class OperationsViewModelTest {
         val viewModel = OperationsViewModel(
             FakeEngineAdapter(suggestionError = IllegalStateException("lookup failed")),
             CoroutineScope(Dispatchers.Unconfined),
+            journalContext = EmptyCoroutineContext,
         )
 
         viewModel.refresh()
