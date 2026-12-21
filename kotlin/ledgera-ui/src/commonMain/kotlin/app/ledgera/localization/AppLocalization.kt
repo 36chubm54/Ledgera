@@ -39,8 +39,9 @@ data class LocalizationCatalogs(
         val russian = byLanguage[AppLanguage.RUSSIAN].orEmpty()
         russian[source]?.let { return it }
 
-        for (template in templatesBySpecificity) {
-            val values = matchTemplate(template, source) ?: continue
+        for (parsed in parsedTemplates) {
+            val template = parsed.template
+            val values = matchParsedTemplate(parsed, source) ?: continue
             val translated = selected[template] ?: russian[template] ?: continue
             // A captured value that is itself a catalog entry (a nested validation message,
             // a section name, an action label) is translated too; anything else stays verbatim.
@@ -49,6 +50,12 @@ data class LocalizationCatalogs(
         }
         return source
     }
+
+    /** [templatesBySpecificity] with their tokens found once, so a lookup runs no regex per template. */
+    private val parsedTemplates: List<ParsedTemplate> by lazy { templatesBySpecificity.map(::parseTemplate) }
+
+    /** Builds the template index now (call off the UI thread) instead of on the first untranslated text. */
+    fun warmUp() { parsedTemplates.size }
 
     /** English templates, most fixed wording first, so `From: {error}` wins over `{scope}: {value}`. */
     private val templatesBySpecificity: List<String> by lazy {
@@ -104,10 +111,22 @@ fun LocalizationCatalogs.covers(source: String): Boolean {
 
 private val TEMPLATE_TOKEN = Regex("\\{([A-Za-z_][A-Za-z0-9_]*)}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]")
 
+internal class ParsedTemplate(val template: String, val normalized: String, val tokens: List<MatchResult>)
+
+private fun parseTemplate(template: String): ParsedTemplate {
+    val normalized = template.replace("%%", "%")
+    return ParsedTemplate(template, normalized, TEMPLATE_TOKEN.findAll(normalized).toList())
+}
+
 private fun matchTemplate(template: String, value: String): Map<String, String>? {
     if (!TEMPLATE_TOKEN.containsMatchIn(template)) return null
-    val normalized = template.replace("%%", "%")
-    val tokens = TEMPLATE_TOKEN.findAll(normalized).toList()
+    return matchParsedTemplate(parseTemplate(template), value)
+}
+
+private fun matchParsedTemplate(parsed: ParsedTemplate, value: String): Map<String, String>? {
+    val normalized = parsed.normalized
+    val tokens = parsed.tokens
+    if (tokens.isEmpty()) return null
     val captures = linkedMapOf<String, String>()
     var templateOffset = 0
     var valueOffset = 0

@@ -32,6 +32,7 @@ internal fun operationJournalItems(
     tagColors: Map<String, String> = emptyMap(),
 ): List<OperationJournalItem> {
     val consumedTransferIds = mutableSetOf<Long>()
+    val legsByTransfer = records.filter { it.transferId != null }.groupBy { it.transferId!! }
     val result = mutableListOf<OperationJournalItem>()
     records.forEach { record ->
         val transferId = record.transferId
@@ -43,7 +44,7 @@ internal fun operationJournalItems(
             return@forEach
         }
         result += transferJournalItem(
-            records = records.filter { it.transferId == transferId },
+            records = legsByTransfer.getValue(transferId),
             transferId = transferId,
             wallets = wallets,
             selectedBulkTransferIds = selectedBulkTransferIds,
@@ -121,8 +122,10 @@ private fun transferJournalItem(
     )
 }
 
+private val TRANSFER_COMMISSION_MARKER = Regex("""^\[transfer:\d+]$""")
+
 private fun isTransferCommissionMarker(note: String): Boolean =
-    Regex("""^\[transfer:\d+]$""").matches(note.trim())
+    TRANSFER_COMMISSION_MARKER.matches(note.trim())
 
 private fun walletLabel(walletId: Long, wallets: List<WalletOption>): String =
     wallets.firstOrNull { it.id == walletId }?.name?.takeIf(String::isNotBlank)

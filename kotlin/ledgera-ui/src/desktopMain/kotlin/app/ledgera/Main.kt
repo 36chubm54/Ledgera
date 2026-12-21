@@ -148,7 +148,7 @@ private fun runApplication(args: Array<String>) = application {
                     english = parseLocalizationCatalog(Res.readBytes("files/i18n/en.tsv")),
                     russian = parseLocalizationCatalog(Res.readBytes("files/i18n/ru.tsv")),
                     kazakh = parseLocalizationCatalog(Res.readBytes("files/i18n/kk.tsv")),
-                )
+                ).also { it.warmUp() }
             }.getOrElse { failure ->
                 // A single malformed row disables every translation; make that visible in the console.
                 System.err.println("Ledgera: localization catalogs failed to load, falling back to English: ${failure.message}")

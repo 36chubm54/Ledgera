@@ -34,6 +34,31 @@ class OperationJournalTest {
     }
 
     @Test
+    fun interleavedTransferLegsGroupByTransferInFirstSeenOrder() {
+        val rows = listOf(
+            operationRecord(id = 20, type = "expense", walletId = 1, transferId = 7),
+            operationRecord(id = 19, category = "Food"),
+            operationRecord(id = 18, type = "expense", walletId = 1, transferId = 8),
+            operationRecord(id = 17, type = "income", walletId = 2, transferId = 7),
+            operationRecord(id = 16, type = "income", walletId = 2, transferId = 8),
+            operationRecord(id = 15, category = "Commission", note = "[transfer:8]"),
+        )
+
+        val items = operationJournalItems(
+            rows,
+            wallets = listOf(WalletOption(1, "Main wallet", "KZT"), WalletOption(2, "USD wallet", "USD")),
+            selectedRecordId = null,
+        )
+
+        assertEquals(listOf("transfer:7", "record:19", "transfer:8", "record:15"), items.map { it.key })
+        assertEquals("Main wallet -> USD wallet", items[0].metaWallet)
+        assertEquals("Main wallet -> USD wallet", items[2].metaWallet)
+        assertEquals(2L, items[0].targetWallet?.id)
+        assertEquals(true, items[1].bulkSelectable)
+        assertEquals(false, items[3].bulkSelectable)
+    }
+
+    @Test
     fun standaloneRowsRemainIndividualEditableJournalItems() {
         val rows = listOf(operationRecord(id = 3, category = "Food"))
 
@@ -106,6 +131,7 @@ private fun operationRecord(
     relatedDebtId: Long? = null,
     tags: List<String> = emptyList(),
     amount: String = "10.00",
+    note: String = "",
 ) = OperationRecord(
     id = id,
     type = type,
@@ -118,6 +144,6 @@ private fun operationRecord(
     rateAtOperation = "1.000000",
     amountBase = money("10.00"),
     category = category,
-    note = "",
+    note = note,
     tags = tags,
 )

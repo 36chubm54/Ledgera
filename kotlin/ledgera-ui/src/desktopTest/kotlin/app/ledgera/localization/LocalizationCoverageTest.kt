@@ -82,6 +82,14 @@ class LocalizationCoverageTest {
     }
 
     @Test
+    fun warmedUpCatalogsTranslateTemplatesTheSame() {
+        val cold = AppLocalization(AppLanguage.RUSSIAN, "KZ", catalogs.copy()).text("Transfer not found: 5")
+        val warmed = catalogs.copy().also { it.warmUp() }
+        assertEquals(cold, AppLocalization(AppLanguage.RUSSIAN, "KZ", warmed).text("Transfer not found: 5"))
+        assertEquals("Перевод не найден: 5", cold)
+    }
+
+    @Test
     fun regionFormattingDoesNotDependOnJvmLocale() {
         assertEquals("1\u00A0234,50", RegionFormatRuntime.formatDecimal(1234.5, region = "KZ"))
         assertEquals("1,234.50", RegionFormatRuntime.formatDecimal(1234.5, region = "US"))

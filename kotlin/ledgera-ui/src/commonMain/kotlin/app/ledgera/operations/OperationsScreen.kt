@@ -193,14 +193,14 @@ fun OperationsScreen(
     }
     val bulkSelectedCount = state.selectedBulkRecordIds.size + state.selectedBulkTransferIds.size
     val pageScrollState = rememberScrollState()
-    val journalItems = operationJournalItems(
+    val journalItems = remember(state.records, state.wallets, state.selectedRecordId, state.selectedBulkRecordIds, state.selectedBulkTransferIds, state.tagColors) { operationJournalItems(
         records = state.records,
         wallets = state.wallets,
         selectedRecordId = state.selectedRecordId,
         selectedBulkRecordIds = state.selectedBulkRecordIds,
         selectedBulkTransferIds = state.selectedBulkTransferIds,
         tagColors = state.tagColors,
-    )
+    ) }
     val journalBringIntoView = remember { BringIntoViewRequester() }
     val journalFlash = remember { Animatable(0f) }
     var flashKey by remember { mutableStateOf<String?>(null) }
