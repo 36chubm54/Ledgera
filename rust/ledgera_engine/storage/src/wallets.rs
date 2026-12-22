@@ -777,7 +777,7 @@ pub(crate) fn active_wallet_in_tx(
 }
 
 pub(crate) fn wallet_native_balance_minor_in_tx(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &Connection,
     wallet_id: i64,
 ) -> StorageResult<i64> {
     wallet_native_balance_minor_filtered_in_tx(tx, wallet_id, None)
@@ -789,7 +789,7 @@ pub(crate) fn wallet_native_balance_minor_in_tx(
 /// currency is converted at the current rates, as `wallet_current_balance_rows`
 /// does, so the funds check agrees with the balance the user sees.
 pub(crate) fn wallet_native_balance_minor_filtered_in_tx(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &Connection,
     wallet_id: i64,
     excluded_transfer_id: Option<i64>,
 ) -> StorageResult<i64> {

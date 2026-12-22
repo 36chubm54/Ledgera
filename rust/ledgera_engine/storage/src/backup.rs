@@ -159,6 +159,8 @@ fn read_table(conn: &Connection, table: &str) -> StorageResult<Vec<JsonValue>> {
     let columns: Vec<String> = table_columns(conn, table)?
         .into_iter()
         .filter(|column| !crate::sync_metadata::is_sync_column(column))
+        // Where a template starts asking means nothing without the decisions.
+        .filter(|column| column.as_str() != "confirm_from")
         .collect();
     let select = columns.join(", ");
     let mut stmt = conn
@@ -1127,6 +1129,9 @@ pub fn import_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullB
                 )
                 .map_err(sqlite_err)?;
             }
+        }
+        if table_exists(tx, "mandatory_decisions")? {
+            crate::restart_mandatory_confirmation_in_tx(tx)?;
         }
         Ok(imported_rows)
     })?

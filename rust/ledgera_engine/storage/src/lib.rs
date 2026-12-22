@@ -13,6 +13,7 @@ mod transfers;
 mod operations;
 mod tabular_io;
 mod mandatory;
+mod mandatory_confirm;
 mod records;
 mod currency;
 mod tags;
@@ -25,6 +26,7 @@ pub use transfers::*;
 pub use operations::*;
 pub use tabular_io::*;
 pub use mandatory::*;
+pub use mandatory_confirm::*;
 pub use records::*;
 pub use currency::*;
 pub use tags::*;
@@ -202,11 +204,6 @@ pub struct MandatoryAddToRecordsPayload {
     pub template_id: i64,
     pub date: String,
     pub wallet_id: i64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct MandatoryAutoPayResult {
-    pub created_records: Vec<RecordRow>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -624,6 +621,7 @@ pub fn initialize_database(db_path: &str) -> StorageResult<()> {
     ensure_currency_refresh_schema(&conn)?;
     ensure_transfer_currency_columns_on_conn(&conn)?;
     ensure_wallet_profile_schema(&conn)?;
+    ensure_mandatory_confirm_schema(&conn)?;
     conn.execute(
         "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('base_currency', 'KZT')",
         [],
