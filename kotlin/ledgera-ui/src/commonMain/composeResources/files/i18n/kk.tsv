@@ -887,6 +887,7 @@ The account has run out of cloud space	Аккаунттың бұлттағы о�
 Enter the server address: it must start with https://	Сервер мекенжайын енгізіңіз: ол https:// деп басталуы керек
 The cloud server is not reachable	Бұлт серверіне қосылу мүмкін емес
 No device answered: check that the code is still shown on the other device	Ешбір құрылғы жауап бермеді: код басқа құрылғыда әлі көрсетіліп тұрғанын тексеріңіз
+The other device is not showing a code: press Add a device there and enter the new code	Басқа құрылғы код көрсетпей тұр: сол жерде «Құрылғы қосу» батырмасын басып, жаңа кодты енгізіңіз
 Cloud sync is not running	Бұлттық синхрондау іске қосылмаған
 The sign-in could not be saved to secure storage	Кіруді қорғалған қоймаға сақтау мүмкін болмады
 Cloud sync failed	Бұлттық синхрондау сәтсіз аяқталды

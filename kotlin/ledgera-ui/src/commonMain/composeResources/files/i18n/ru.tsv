@@ -887,6 +887,7 @@ The account has run out of cloud space	В аккаунте закончилос�
 Enter the server address: it must start with https://	Введите адрес сервера: он должен начинаться с https://
 The cloud server is not reachable	Облачный сервер недоступен
 No device answered: check that the code is still shown on the other device	Ни одно устройство не ответило: проверьте, что код ещё показан на другом устройстве
+The other device is not showing a code: press Add a device there and enter the new code	Другое устройство не показывает код: нажмите там «Добавить устройство» и введите новый код
 Cloud sync is not running	Облачная синхронизация не запущена
 The sign-in could not be saved to secure storage	Не удалось сохранить вход в защищённом хранилище
 Cloud sync failed	Ошибка облачной синхронизации

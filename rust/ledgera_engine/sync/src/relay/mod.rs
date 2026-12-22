@@ -44,6 +44,11 @@ const ACCOUNT_KEY: &str = "relay_account";
 /// A local edit goes to the relay this long after it was made (as on the network).
 const PUSH_DELAY: Duration = Duration::from_secs(2);
 const PAIRING_TTL: Duration = Duration::from_secs(120);
+/// How long the pairing thread waits for a message before it looks again.
+const PAIRING_POLL_S: u64 = 5;
+/// After a device says its window is closed, how long to wait for another
+/// device of the account that has one open.
+const CLOSED_GRACE: Duration = Duration::from_secs(6);
 const PAIRING_ATTEMPTS: u32 = 5;
 const JOIN_TIMEOUT: Duration = Duration::from_secs(60);
 const BACKOFF: [Duration; 4] = [
@@ -244,6 +249,13 @@ pub fn pull_available(
         if cancelled() {
             return Ok(outcome);
         }
+        // The long poll may have started before this device joined a group
+        // (or a new key): read with the key it holds now, or the group's
+        // fresh changes would be skipped as unreadable.
+        let current = link
+            .group_key()
+            .and_then(|key| GroupKeys::from_group_key(&key).ok());
+        let keys = current.as_ref().unwrap_or(keys);
         // A change sealed with another key comes from a device the group moved
         // away from (a revoked one, or one that missed the new key). It is
         // skipped so it never blocks the feed; the devices resend everything
@@ -319,6 +331,16 @@ fn pairing_salt(account_id: &str) -> Vec<u8> {
     Sha256::digest(format!("ledgera-relay-pair\0{account_id}").as_bytes())[..16].to_vec()
 }
 
+/// An answer to a pair request, as opposed to a request.
+fn is_pair_answer(message: &RelayMessage) -> bool {
+    serde_json::from_str::<Value>(&message.body).is_ok_and(|body| {
+        matches!(
+            body.get("t").and_then(Value::as_str),
+            Some("pair-accept" | "pair-reject" | "pair-closed")
+        )
+    })
+}
+
 fn pairing_proof(pair_key: &[u8], device_id: &str, account_id: &str) -> String {
     crypto::pairing_proof_tls(pair_key, device_id, "ledgera-relay", account_id)
 }
@@ -385,6 +407,10 @@ struct Shared {
     pairing: Mutex<Option<PairingWindow>>,
     /// Last broadcast message seen (pair requests go to every device).
     broadcast_seen: AtomicI64,
+    /// Answers to this device's pair request. The pairing thread is the only
+    /// reader of the message box (a read takes direct messages off the
+    /// server), so it hands them over here.
+    answers: Mutex<Vec<RelayMessage>>,
     /// The feed holds changes this device cannot read and none it can: the
     /// group moved to a new key without it. It pairs again.
     other_group: AtomicBool,
@@ -554,28 +580,23 @@ impl Shared {
         }
     }
 
-    /// Answers pair requests while a pairing window is open.
+    /// Answers pair requests: with the group key while a pairing window is
+    /// open (this one's or the local-network one's), otherwise with a word
+    /// that it is closed, so the new device need not wait for nothing.
     fn run_pairing(self: Arc<Self>) {
         while !self.stopped() && !self.signed_out.load(Ordering::SeqCst) {
-            let open = {
-                let mut window = lock(&self.pairing);
-                if window.as_ref().is_some_and(|w| Instant::now() >= w.until) {
-                    *window = None;
-                }
-                window.is_some()
-            };
-            if !open {
-                self.pause(Duration::from_millis(500));
-                continue;
-            }
             match self
                 .client
-                .messages(self.broadcast_seen.load(Ordering::SeqCst), 5)
+                .messages(self.broadcast_seen.load(Ordering::SeqCst), PAIRING_POLL_S)
             {
                 Ok(messages) => {
                     for message in messages {
                         self.broadcast_seen.fetch_max(message.id, Ordering::SeqCst);
-                        self.answer_pair_request(&message);
+                        if is_pair_answer(&message) {
+                            lock(&self.answers).push(message);
+                        } else {
+                            self.answer_pair_request(&message);
+                        }
                     }
                 }
                 Err(error) => {
@@ -584,6 +605,27 @@ impl Shared {
                 }
             }
         }
+    }
+
+    /// The codes a pair request may bring now: the relay window's and the
+    /// local-network window's.
+    fn open_codes(&self) -> Vec<String> {
+        let mut codes = Vec::new();
+        {
+            let mut window = lock(&self.pairing);
+            if window.as_ref().is_some_and(|w| Instant::now() >= w.until) {
+                *window = None;
+            }
+            if let Some(open) = window.as_ref() {
+                codes.push(open.code.clone());
+            }
+        }
+        if let Some(code) = self.link.lan_pairing_code()
+            && !codes.contains(&code)
+        {
+            codes.push(code);
+        }
+        codes
     }
 
     fn answer_pair_request(&self, message: &RelayMessage) {
@@ -597,38 +639,45 @@ impl Shared {
             .get("proof")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let code = match lock(&self.pairing).as_ref() {
-            Some(window) => window.code.clone(),
-            None => return,
-        };
+        // A device outside the group has nothing to give and says nothing.
         let Some(group_key) = self.link.group_key() else {
             return;
         };
-        let Ok(pair_key) =
-            crypto::pairing_key(&code, &pairing_salt(&self.account_id), self.link.fast_kdf())
-        else {
+        let codes = self.open_codes();
+        if codes.is_empty() {
+            let _ = self
+                .client
+                .send_message(&message.sender, &json!({ "t": "pair-closed" }).to_string());
             return;
-        };
-        let valid = crypto::verify_pairing_proof_tls(
-            &pair_key,
-            &message.sender,
-            "ledgera-relay",
-            &self.account_id,
-            proof,
-        );
-        if !valid {
-            let mut window = lock(&self.pairing);
-            if let Some(open) = window.as_mut() {
-                open.attempts += 1;
-                if open.attempts >= PAIRING_ATTEMPTS {
-                    *window = None;
+        }
+        let salt = pairing_salt(&self.account_id);
+        let pair_key = codes.iter().find_map(|code| {
+            let key = crypto::pairing_key(code, &salt, self.link.fast_kdf()).ok()?;
+            crypto::verify_pairing_proof_tls(
+                &key,
+                &message.sender,
+                "ledgera-relay",
+                &self.account_id,
+                proof,
+            )
+            .then_some(key)
+        });
+        let Some(pair_key) = pair_key else {
+            {
+                let mut window = lock(&self.pairing);
+                if let Some(open) = window.as_mut() {
+                    open.attempts += 1;
+                    if open.attempts >= PAIRING_ATTEMPTS {
+                        *window = None;
+                    }
                 }
             }
+            self.link.note_lan_pairing_failure();
             let _ = self
                 .client
                 .send_message(&message.sender, &json!({ "t": "pair-reject" }).to_string());
             return;
-        }
+        };
         let secret = json!({
             "key": crypto::b64e(&group_key),
             "base": self.link.base_currency(),
@@ -648,6 +697,7 @@ impl Shared {
             .is_ok()
         {
             *lock(&self.pairing) = None;
+            self.link.close_lan_pairing();
             // The new device starts with an empty feed: send it the whole ledger.
             if let Ok(engine) = SyncEngine::attach(self.link.db_path()) {
                 let _ = self.link.with_db_lock(|| set_state(&engine, PUSH_KEY, "0"));
@@ -690,6 +740,7 @@ impl RelayService {
             last_error: Mutex::new(None),
             pairing: Mutex::new(None),
             broadcast_seen: AtomicI64::new(0),
+            answers: Mutex::new(Vec::new()),
             other_group: AtomicBool::new(left_out),
         });
         let mut threads = Vec::new();
@@ -785,14 +836,8 @@ impl RelayService {
         if self.shared.link.group_key().is_none() {
             return Err("this device is not paired yet".to_owned());
         }
-        // Requests sent before this window (for an older code) must not
-        // count as wrong attempts against this one.
-        let seen = self.shared.broadcast_seen.load(Ordering::SeqCst);
-        for message in self.shared.client.messages(seen, 0)? {
-            self.shared
-                .broadcast_seen
-                .fetch_max(message.id, Ordering::SeqCst);
-        }
+        // Requests sent before this window were already answered as closed
+        // by the pairing thread, so none counts against this code.
         let code = crypto::new_pairing_code();
         *lock(&self.shared.pairing) = Some(PairingWindow {
             code: code.clone(),
@@ -825,20 +870,37 @@ impl RelayService {
             "name": shared.link.device_name(),
         });
         // Answers to an earlier attempt must not be taken for this one.
-        shared.client.messages(i64::MAX, 0)?;
+        lock(&shared.answers).clear();
         shared.client.send_message("*", &request.to_string())?;
-        let deadline = Instant::now() + JOIN_TIMEOUT;
-        while Instant::now() < deadline {
+        let mut deadline = Instant::now() + JOIN_TIMEOUT;
+        let mut closed = false;
+        loop {
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
             if shared.stopped() {
                 return Err("sync is stopped".to_owned());
             }
-            // Only direct messages: since = i64::MAX skips broadcasts.
-            for message in shared.client.messages(i64::MAX, 10)? {
+            if shared.signed_out.load(Ordering::SeqCst) {
+                return Err(SIGNED_OUT.to_owned());
+            }
+            let answers = std::mem::take(&mut *lock(&shared.answers));
+            if answers.is_empty() {
+                thread::sleep(Duration::from_millis(100));
+            }
+            for message in answers {
                 let Ok(body) = serde_json::from_str::<Value>(&message.body) else {
                     continue;
                 };
                 match body.get("t").and_then(Value::as_str) {
                     Some("pair-reject") => return Err("wrong code".to_owned()),
+                    // Another device of the account may still have its
+                    // window open: give it a moment, not the whole minute.
+                    Some("pair-closed") => {
+                        closed = true;
+                        deadline = deadline.min(Instant::now() + CLOSED_GRACE);
+                    }
                     Some("pair-accept") => {
                         let wrapped = body
                             .get("wrapped")
@@ -878,6 +940,9 @@ impl RelayService {
                     _ => {}
                 }
             }
+        }
+        if closed {
+            return Err("no device has a pairing window open".to_owned());
         }
         Err("no device answered: check that the code is still shown".to_owned())
     }
@@ -1014,6 +1079,8 @@ pub fn error_code(message: &str) -> &'static str {
         "wrong_code"
     } else if has("no device answered") {
         "no_answer"
+    } else if has("no device has a pairing window open") {
+        "pairing_closed"
     } else if has("not paired yet") {
         "not_paired"
     } else if has("cannot be read with this group") {

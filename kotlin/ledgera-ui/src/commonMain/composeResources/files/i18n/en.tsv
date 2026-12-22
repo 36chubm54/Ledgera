@@ -887,6 +887,7 @@ The account has run out of cloud space	The account has run out of cloud space
 Enter the server address: it must start with https://	Enter the server address: it must start with https://
 The cloud server is not reachable	The cloud server is not reachable
 No device answered: check that the code is still shown on the other device	No device answered: check that the code is still shown on the other device
+The other device is not showing a code: press Add a device there and enter the new code	The other device is not showing a code: press Add a device there and enter the new code
 Cloud sync is not running	Cloud sync is not running
 The sign-in could not be saved to secure storage	The sign-in could not be saved to secure storage
 Cloud sync failed	Cloud sync failed

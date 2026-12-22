@@ -1875,6 +1875,36 @@ impl HostLink {
         lock(&self.0.group_key).clone()
     }
 
+    /// The code of this device's open local-network pairing window: a device
+    /// of the same account may bring it to the relay instead.
+    pub fn lan_pairing_code(&self) -> Option<String> {
+        let mut window = lock(&self.0.pairing);
+        if window
+            .as_ref()
+            .is_some_and(|w| Instant::now() >= w.expires_at)
+        {
+            *window = None;
+        }
+        window.as_ref().map(|w| w.code.clone())
+    }
+
+    /// A wrong code for the local-network window came through the relay: it
+    /// spends one of the window's attempts there as well.
+    pub fn note_lan_pairing_failure(&self) {
+        let mut window = lock(&self.0.pairing);
+        if let Some(open) = window.as_mut() {
+            open.attempts += 1;
+            if open.attempts >= PAIRING_MAX_ATTEMPTS {
+                *window = None;
+            }
+        }
+    }
+
+    /// The local-network window's code was used through the relay.
+    pub fn close_lan_pairing(&self) {
+        *lock(&self.0.pairing) = None;
+    }
+
     /// Whether the service was stopped (the relay stops with it).
     pub fn stopped(&self) -> bool {
         self.0.stop.load(Ordering::SeqCst)

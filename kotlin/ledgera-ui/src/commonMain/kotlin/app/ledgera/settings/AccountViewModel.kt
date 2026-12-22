@@ -228,6 +228,9 @@ class AccountViewModel(
     fun cancelJoin() = mutableState.update { it.copy(pendingJoinCode = null) }
 
     private suspend fun completeJoin(code: String, replace: Boolean) {
+        // The background pull may take the ledger first, even before the join returns, so a manual
+        // exchange then receives nothing: what the status counts since now arrived too.
+        val before = runCatching { engine.cloudStatus()?.received }.getOrNull() ?: 0L
         val result = engine.joinCloudGroup(code, replace)
         host.adoptGroupKey(result.groupKey)
         val backup = result.backupPath
@@ -244,11 +247,11 @@ class AccountViewModel(
         // The other device sends its ledger right after the answer: take it now, so the first-launch
         // wizard sees a filled ledger, instead of waiting for the background pull.
         try {
-            var received = 0L
-            repeat(RECEIVE_ATTEMPTS) {
-                if (received > 0) return@repeat
+            for (attempt in 1..RECEIVE_ATTEMPTS) {
+                val pulled = runCatching { engine.cloudSyncNow().second }.getOrDefault(0)
+                val arrived = runCatching { engine.cloudStatus()?.received }.getOrNull() ?: before
+                if (pulled > 0 || arrived > before) break
                 delay(receiveRetryMillis)
-                received += runCatching { engine.cloudSyncNow().second }.getOrDefault(0)
             }
         } finally {
             mutableState.update { it.copy(receiving = false) }
@@ -424,6 +427,7 @@ internal fun friendlyCloudError(message: String): String {
         "unreachable" -> "The cloud server is not reachable"
         "wrong_code" -> "Wrong pairing code"
         "no_answer" -> "No device answered: check that the code is still shown on the other device"
+        "pairing_closed" -> "The other device is not showing a code: press Add a device there and enter the new code"
         "not_paired" -> "This device is not paired yet"
         "other_group" -> "Your other devices moved to a new group key: pair this device again"
         "stale_device" -> "Changes from a device with an old group key were skipped: pair that device again"

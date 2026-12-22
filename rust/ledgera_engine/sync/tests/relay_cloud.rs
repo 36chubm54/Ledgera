@@ -223,6 +223,40 @@ fn a_wrong_code_is_refused_and_five_close_the_window() {
 }
 
 #[test]
+fn the_local_network_code_also_pairs_through_the_cloud() {
+    let relay = Relay::start();
+    let (_, a, _, b) = grouped_and_new("lan-code");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    // The code of the "Sync" card, not of the "Account" card.
+    let lan = a.open_pairing().unwrap();
+    assert!(!cloud_a.status().pairing_open);
+    let joined = cloud_b.join(&lan.code, false).unwrap();
+    assert_eq!(joined.peer_device_id, a.device_id());
+    assert_eq!(b.host_link().group_key(), a.host_link().group_key());
+    assert!(
+        a.host_link().lan_pairing_code().is_none(),
+        "a used code closes"
+    );
+}
+
+#[test]
+fn a_closed_window_is_told_at_once() {
+    let relay = Relay::start();
+    let (_, a, _, b) = grouped_and_new("closed");
+    let _cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    let started = Instant::now();
+    let error = cloud_b.join("ABCDEFGHJK", false).unwrap_err();
+    assert_eq!(relay::error_code(&error), "pairing_closed", "{error}");
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
 fn a_revoked_device_is_signed_out() {
     let relay = Relay::start();
     let (_, a, _, b) = grouped_and_new("revoke");

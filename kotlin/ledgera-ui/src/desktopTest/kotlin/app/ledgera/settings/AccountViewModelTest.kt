@@ -97,6 +97,22 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun aJoinStopsWaitingOnceTheBackgroundPullBroughtTheLedger() {
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
+        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), FakeHost(running = true, key = false))
+        vm.setEmail("me@example.com")
+        vm.requestCode()
+        vm.signIn("123456")
+        engine.needsPairing = false
+        engine.syncReceives = 0
+        engine.backgroundReceived = 0
+        engine.onJoin = { engine.backgroundReceived = 7 }
+        vm.join("ABCDE12345")
+        assertEquals(1, engine.syncs, "no more manual exchanges once the ledger came")
+        assertFalse(vm.state.value.receiving)
+    }
+
+    @Test
     fun joiningWithEntriesAsksMergeOrReplace() {
         val engine = FakeCloudEngine(needsPairing = true)
         val host = FakeHost(running = true, key = false, entries = true)
@@ -189,6 +205,11 @@ class AccountViewModelTest {
         var signedOut = false
         var signOuts = 0
         var syncs = 0
+        /** What a manual exchange receives; 0 when the background pull took everything first. */
+        var syncReceives = 3L
+        /** Changes the background pull received, as the status counts them. */
+        var backgroundReceived = 0L
+        var onJoin: () -> Unit = {}
         private var running = false
 
         override suspend fun requestCloudCode(server: String, email: String) { codeRequests += server to email }
@@ -205,10 +226,11 @@ class AccountViewModelTest {
         override suspend fun cloudStatus(): CloudStatus? = if (running || signedOut) status() else null
         override suspend fun cloudAccount() = CloudAccount("acc", "me@example.com", devices, 5, 0, 100L * 1024 * 1024)
         override suspend fun cloudSignOut() { signOuts++; running = false }
-        override suspend fun cloudSyncNow(): Pair<Long, Long> { syncs++; return 0L to 3L }
+        override suspend fun cloudSyncNow(): Pair<Long, Long> { syncs++; return 0L to syncReceives }
         override suspend fun openCloudPairing() = CloudPairing("ABCDE12345", 120)
         override suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult {
             joined = code to replace
+            onJoin()
             return SyncJoinResult("joined-key", "laptop", "Laptop", 0L, "", null)
         }
 
@@ -219,6 +241,7 @@ class AccountViewModelTest {
             online = true,
             signedOut = signedOut,
             needsPairing = needsPairing,
+            received = backgroundReceived,
         )
     }
 }
