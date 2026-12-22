@@ -73,8 +73,13 @@ schema and the frozen Tkinter app sees no change.
    pulls back. Hearing a same-group announcement triggers the same exchange
    (pull, then push).
 4. **Apply.** A page is applied in one transaction with capture paused. The
-   newer HLC wins per row, deletions included. A change that references a row
-   not yet received waits in `sync_pending`.
+   newer HLC wins per row, deletions included (records: see "Edits of
+   different fields" below). A change that references a row not yet
+   received waits in `sync_pending`. Debts and tag usage are recomputed
+   after a page only when it touched them.
+5. **Acknowledge.** A pull ends with signed `POST /v1/ack {"cursor"}`: the
+   serving device counts its last page as delivered only then, not when it
+   served it.
 
 ## Joining by address
 
@@ -103,7 +108,8 @@ by its stamp; a one-way action would only leave a device behind.
   `last_sent`, `last_breakdown`); requests of one peer within 20 s form one
   exchange on the serving side.
 - **Waiting to be sent.** `sync_peers.sent_lseq` is how far into this
-  device's journal the peer holds (a served last page or an accepted push);
+  device's journal the peer holds (a page it asked past, an acknowledged
+  last page or an accepted push);
   pending = journal entries after it not stamped by the peer, plus local
   edits not in the journal yet. Unknown (not shown) until the first exchange.
 - **Reach.** `direct`: heard in announcements or answered within 2 min;
@@ -201,8 +207,20 @@ exchange is skipped.
   restore one: the old payload is applied again with a fresh stamp of this
   device, so it wins everywhere at the next exchange (refused when it refers
   to a row deleted since). "Keep as is" sets `dismissed_at`.
+- **Edits of different fields.** Each journaled record version keeps short
+  hashes of its fields (`sync_entities.fields`, about 140 bytes) and the
+  fields it changed relative to its base (`changed`, sent sealed with the
+  change). Two record versions made from the same base that changed
+  different fields (one the amount, the other the category; tags count as
+  one field) are merged on every device into the same row: the stamp is
+  `<newer>~<older>`, which sorts after both, and the author is the newer
+  one's. Nothing is listed as replaced. Edits of the same field, chains of
+  several unsynced edits and versions from older builds fall back to the
+  newer version winning.
 - **New device:** `join` calls `join_existing_group`, so the group's versions
-  of shared rows (system wallet, …) win over the new device's defaults.
+  of shared rows (system wallet, …) win over the new device's defaults. A
+  device joining again a peer it already synced with (after a key change)
+  only takes the new key.
 
 ## Errors
 
@@ -211,7 +229,7 @@ peer's result) ends with ` [sync:<code>]` (`p2p::error_code`): `wrong_code`,
 `pairing_closed`, `self_address`, `needs_code`, `not_paired`, `clock_skew`,
 `base_currency`, `certificate`, `insecure`, `unreachable`, `port_busy`,
 `restore_deleted`, `restore_expired`, `stopped`, `address_required`,
-`other`. The app shows its own words for the code. Network failures are
+`key_changed`, `other`. The app shows its own words for the code. Network failures are
 told apart by `io::ErrorKind`, never by the system's text (Windows words it
 in the user's language): a silent or dropped connection is `unreachable`,
 not a missing TLS.
@@ -286,9 +304,15 @@ ids, entity ids, stamps, the pairing exchange) from the rest of the LAN.
 ## Limits
 
 - One sync service per process (one open ledger).
-- Forgetting a peer or leaving the group does not rotate the group key, so
-  a removed device that kept the key could still read new changes. Planned
-  after beta.1: rotate the key on "Forget" and hand it to remaining peers.
+- "Forget" and leaving the group do not change the group key. For a lost or
+  given-away device there is "Revoke" (`sync_revoke_device`): it forgets the
+  device and moves this one to a new group key, returned to the app for
+  secure storage. The revoked device keeps only the old key and gets
+  nothing new. The other devices join again with a pairing code from this
+  one: a 401 from a paired device carries its group hint, so they show
+  `key_changed` ("join its group again") instead of a bare refusal. The new
+  key is not handed to them automatically, because the revoked device holds
+  the same old key and could not be told apart.
 - Without OS secure storage (Linux without `secret-tool`) the key is kept in
   memory only and pairing is lost on exit; it is never written to a file.
 - Received changes that cannot be applied yet wait in `sync_pending`; the
@@ -297,6 +321,9 @@ ids, entity ids, stamps, the pairing exchange) from the rest of the LAN.
 - Two devices can each pay off the rest of a debt while apart: both
   payments stay. The Debts tab marks such a debt "Overpaid by" so the extra
   payment can be deleted.
+- An edit dialog open while another device changes its entry says so and
+  offers the new version (operations, transfers, debts); saving anyway
+  replaces that change.
 - The device name is the host name and cannot be edited yet (planned with
   the Android client). The UI polls the status every 2 s (the
   service answers from one kept connection); a push callback from Rust is

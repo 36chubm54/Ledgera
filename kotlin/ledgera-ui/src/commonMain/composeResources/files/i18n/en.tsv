@@ -868,3 +868,8 @@ This entry was changed on another device. Saving replaces that change.	This entr
 Show the new version	Show the new version
 Another device deleted this entry or moved it out of the current filter	Another device deleted this entry or moved it out of the current filter
 Another device deleted this debt or loan	Another device deleted this debt or loan
+Revoke	Revoke
+Revoke access for this device?	Revoke access for this device?
+For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.
+Access revoked. Join your other devices again with a pairing code from this one	Access revoked. Join your other devices again with a pairing code from this one
+The other device changed the sync key: join its group again with a pairing code	The other device changed the sync key: join its group again with a pairing code

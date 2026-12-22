@@ -502,8 +502,13 @@ impl Shared {
     /// otherwise the 401 answer. A correctly signed request from a device whose
     /// clock is off says so, because "unauthorized" alone gives no hint.
     fn authorized(&self, request: &http::Request) -> Result<String, (u16, Value)> {
-        let unauthorized = || (401, json!({"error": "unauthorized"}));
-        let keys = self.keys().ok_or_else(unauthorized)?;
+        let keys = self.keys();
+        // The group hint is in every announcement anyway. A paired device
+        // whose requests fail here learns from it that this device changed
+        // the group's key (it revoked a device), not merely that it refuses.
+        let hint = keys.as_ref().map(GroupKeys::group_hint);
+        let unauthorized = || (401, json!({"error": "unauthorized", "group": hint}));
+        let keys = keys.ok_or_else(unauthorized)?;
         let ts: i64 = request
             .header("x-ledgera-ts")
             .parse()
@@ -1549,8 +1554,15 @@ impl P2pService {
                 adopt_group_base_currency(&self.shared.db_path, group_base)?;
             }
             let engine = SyncEngine::attach(&self.shared.db_path)?;
-            engine.join_existing_group()?;
-            engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
+            // Joining again a device this one already synced with (it changed
+            // the group's key) only takes the new key: the ledgers already
+            // share their rows.
+            if !replace && engine.knows_peer(&answer.device_id)? {
+                engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
+            } else {
+                engine.join_existing_group()?;
+                engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
+            }
             if let Some(cert) = &answer.cert {
                 self.shared.save_pin(&engine, &answer.device_id, cert)?;
             }
@@ -1791,6 +1803,35 @@ impl P2pService {
         SyncEngine::attach(&self.shared.db_path)?.forget_peer(device_id)?;
         lock(&self.shared.pins).remove(device_id);
         Ok(())
+    }
+
+    /// Revoke a device (lost or given away): forget it and move this device
+    /// to a new group key, which the revoked device never gets. Returns the
+    /// new key (base64) for the app to keep in secure storage.
+    ///
+    /// The other paired devices keep the old key until they join again with a
+    /// pairing code from this one; their requests meanwhile get the new
+    /// group hint back and say so. Handing them the key without a code would
+    /// need a way to tell this device from the revoked one, which holds the
+    /// same old key.
+    pub fn revoke_device(&self, device_id: &str) -> P2pResult<String> {
+        let key = {
+            let _guard = lock(&self.shared.sync_lock);
+            if self.shared.keys().is_none() {
+                return Err("this device is not paired".to_owned());
+            }
+            self.forget_peer(device_id)?;
+            let key = crypto::new_group_key().to_vec();
+            *lock(&self.shared.group_key) = Some(key.clone());
+            lock(&self.shared.announce_ts).clear();
+            lock(&self.shared.seen_heads).clear();
+            key
+        };
+        self.close_pairing();
+        if let Some(discovery) = lock(&self.discovery).as_ref() {
+            discovery.announce();
+        }
+        Ok(crypto::b64e(&key))
     }
 }
 

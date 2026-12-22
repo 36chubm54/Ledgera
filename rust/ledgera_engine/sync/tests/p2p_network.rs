@@ -1364,3 +1364,62 @@ fn a_wrong_code_replaces_nothing() {
     assert!(b.join_replacing(&address(&a), "AAAAAAAAAA").is_err());
     assert_eq!(categories(&path_b), vec!["Coffee"]);
 }
+
+/// A lost device is revoked: the group moves to a new key it never gets.
+/// The other devices join again with a code and keep their ledgers.
+#[test]
+fn a_revoked_device_gets_nothing_and_the_others_join_again_with_a_code() {
+    let (path_a, path_b, path_c) = (ledger("revoke-a"), ledger("revoke-b"), ledger("revoke-c"));
+    add_record(&path_a, "Groceries");
+    let a = service(&path_a, "Laptop");
+    let b = service(&path_b, "Desktop");
+    let c = service(&path_c, "Lost laptop");
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    let pairing = a.open_pairing().unwrap();
+    c.join(&address(&a), &pairing.code).unwrap();
+    assert_eq!(categories(&path_c), vec!["Groceries"]);
+
+    let old_key = a.open_pairing().unwrap().group_key;
+    a.close_pairing();
+    let new_key = a.revoke_device(c.device_id()).unwrap();
+    assert_ne!(new_key, old_key);
+    assert!(
+        a.peers()
+            .unwrap()
+            .iter()
+            .all(|peer| peer.device_id != c.device_id())
+    );
+    add_record(&path_a, "Rent");
+
+    // The revoked device holds only the old key: it gets nothing new.
+    let lost = c.sync_with(a.device_id(), &address(&a));
+    let error = lost.unwrap_err();
+    assert_eq!(
+        ledgera_engine_sync::p2p::error_code(&error),
+        "key_changed",
+        "{error}"
+    );
+    assert_eq!(categories(&path_c), vec!["Groceries"]);
+
+    // The other device is told what happened and joins again with a code.
+    let told = b.sync_peer(a.device_id()).unwrap();
+    let error = told.error.unwrap();
+    assert_eq!(
+        ledgera_engine_sync::p2p::error_code(&error),
+        "key_changed",
+        "{error}"
+    );
+    add_record(&path_b, "Taxi");
+    let pairing = a.open_pairing().unwrap();
+    let joined = b.join(&address(&a), &pairing.code).unwrap();
+    assert_eq!(joined.group_key, new_key);
+    let results = b.sync_all().unwrap();
+    assert!(
+        results.iter().all(|result| result.error.is_none()),
+        "{results:?}"
+    );
+    assert_eq!(categories(&path_a), vec!["Groceries", "Rent", "Taxi"]);
+    assert_eq!(categories(&path_b), vec!["Groceries", "Rent", "Taxi"]);
+    assert!(c.sync_with(a.device_id(), &address(&a)).is_err());
+}

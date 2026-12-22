@@ -868,3 +868,8 @@ This entry was changed on another device. Saving replaces that change.	Эту з
 Show the new version	Показать новую версию
 Another device deleted this entry or moved it out of the current filter	Другое устройство удалило эту запись или она больше не подходит под фильтр
 Another device deleted this debt or loan	Другое устройство удалило этот долг или займ
+Revoke	Отозвать
+Revoke access for this device?	Отозвать доступ у этого устройства?
+For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	Для потерянного или отданного устройства. Ключ синхронизации сменится, и это устройство больше не получит ваших изменений. Остальные устройства нужно будет снова подключить по коду с этого устройства.
+Access revoked. Join your other devices again with a pairing code from this one	Доступ отозван. Подключите остальные устройства заново по коду с этого устройства
+The other device changed the sync key: join its group again with a pairing code	Другое устройство сменило ключ синхронизации: подключитесь к нему заново по коду

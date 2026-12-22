@@ -143,6 +143,11 @@ pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> 
     })
 }
 
+/// A paired device answers with another group's hint: it changed the group
+/// key (it revoked a device) and this one has to join it again with a code.
+pub const KEY_CHANGED: &str =
+    "the other device changed the sync key: join its group again with a pairing code";
+
 /// Start of the error for ledgers with different base currencies (the UI
 /// recognises it).
 pub const BASE_CURRENCY_MISMATCH: &str = "the devices use different base currencies";
@@ -342,6 +347,14 @@ impl PeerClient {
         signed: bool,
     ) -> P2pResult<Value> {
         let (status, value) = self.request_status(method, target, body, signed)?;
+        if status == 401
+            && let (Some(keys), Some(theirs)) =
+                (&self.keys, value.get("group").and_then(Value::as_str))
+            && !theirs.is_empty()
+            && theirs != keys.group_hint()
+        {
+            return Err(KEY_CHANGED.to_owned());
+        }
         if status != 200 {
             let detail = value
                 .get("error")

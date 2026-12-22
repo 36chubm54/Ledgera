@@ -291,6 +291,17 @@ class SyncViewModel(
     }
 
     /**
+     * Revokes a lost or given-away device: it is forgotten and the group moves to a new key it
+     * never gets. The other devices join again with a pairing code from this one.
+     */
+    fun revokeDevice(deviceId: String) = launchSafely(busy = true) {
+        val key = engine.revokeSyncDevice(deviceId)
+        rememberKey(key)
+        refreshNow()
+        mutableState.update { it.copy(notice = REVOKED_NOTICE) }
+    }
+
+    /**
      * Leaves the group: forgets every peer, drops the key and restarts sync without one,
      * so this device can join another group or start a new one.
      */
@@ -451,6 +462,7 @@ internal fun friendlySyncError(message: String): String {
         "port_busy" -> "The sync port is busy: another copy of Ledgera may be running"
         "restore_deleted" -> "This edit refers to an entry deleted since and cannot be restored"
         "restore_expired" -> "This replaced edit is no longer kept"
+        "key_changed" -> "The other device changed the sync key: join its group again with a pairing code"
         else -> {
             // Secure storage errors come from this app, not from the sync engine.
             val text = message.lowercase()
@@ -464,3 +476,6 @@ internal fun friendlySyncError(message: String): String {
 }
 
 private const val SYNC_ERROR_CODE_MARK = "[sync:"
+
+internal const val REVOKED_NOTICE =
+    "Access revoked. Join your other devices again with a pairing code from this one"

@@ -868,3 +868,8 @@ This entry was changed on another device. Saving replaces that change.	Бұл ж
 Show the new version	Жаңа нұсқасын көрсету
 Another device deleted this entry or moved it out of the current filter	Басқа құрылғы бұл жазбаны жойды немесе ол енді сүзгіге сай келмейді
 Another device deleted this debt or loan	Басқа құрылғы бұл қарызды немесе несиені жойды
+Revoke	Кері қайтару
+Revoke access for this device?	Бұл құрылғының қолжетімділігін кері қайтару керек пе?
+For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	Жоғалған немесе берілген құрылғы үшін. Синхрондау кілті өзгереді және ол құрылғы сіздің өзгерістеріңізді енді алмайды. Басқа құрылғыларды осы құрылғыдағы код арқылы қайта қосу керек болады.
+Access revoked. Join your other devices again with a pairing code from this one	Қолжетімділік кері қайтарылды. Басқа құрылғыларды осы құрылғыдағы код арқылы қайта қосыңыз
+The other device changed the sync key: join its group again with a pairing code	Басқа құрылғы синхрондау кілтін өзгертті: оған код арқылы қайта қосылыңыз

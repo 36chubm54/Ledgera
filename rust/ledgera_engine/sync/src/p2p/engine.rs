@@ -2229,6 +2229,19 @@ impl SyncEngine {
         })
     }
 
+    /// Whether this device has synced (or paired) with `device_id`.
+    pub fn knows_peer(&self, device_id: &str) -> P2pResult<bool> {
+        self.conn
+            .query_row(
+                "SELECT 1 FROM sync_peers WHERE device_id = ?1",
+                [device_id],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|found| found.is_some())
+            .map_err(sql_err)
+    }
+
     pub fn forget_peer(&self, device_id: &str) -> P2pResult<()> {
         self.conn
             .execute("DELETE FROM sync_peers WHERE device_id = ?1", [device_id])

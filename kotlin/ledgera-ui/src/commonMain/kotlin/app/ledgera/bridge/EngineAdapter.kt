@@ -366,6 +366,8 @@ interface LocalSyncEngine {
     suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = emptyList()
     suspend fun syncPeers(): List<SyncPeer> = emptyList()
     suspend fun forgetSyncPeer(deviceId: String) = Unit
+    /** Revokes a paired device: this one moves to a new group key, returned for secure storage. */
+    suspend fun revokeSyncDevice(deviceId: String): String = error("Sync is unavailable")
     suspend fun syncConflicts(): List<SyncConflict> = emptyList()
     /** Replaced edits still listed; [syncConflicts] returns the newest 100 of them. */
     suspend fun syncConflictCount(): Long = 0

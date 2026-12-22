@@ -58,8 +58,9 @@ fun SyncSection(viewModel: SyncViewModel) {
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmBulk by remember { mutableStateOf<BulkReplaced?>(null) }
     var peerToForget by remember { mutableStateOf<SyncPeer?>(null) }
+    var peerToRevoke by remember { mutableStateOf<SyncPeer?>(null) }
     val shortcutController = app.ledgera.shortcuts.LocalShortcutController.current
-    val dialogOpen = showJoinDialog || confirmLeave || peerToForget != null
+    val dialogOpen = showJoinDialog || confirmLeave || peerToForget != null || peerToRevoke != null
     DisposableEffect(dialogOpen) {
         if (dialogOpen) shortcutController.openModal()
         onDispose { if (dialogOpen) shortcutController.closeModal() }
@@ -225,6 +226,7 @@ fun SyncSection(viewModel: SyncViewModel) {
                         busy = state.busy,
                         onExchange = { viewModel.exchangeWith(peer.deviceId) },
                         onForget = { peerToForget = peer },
+                        onRevoke = { peerToRevoke = peer },
                     )
                 }
             }
@@ -317,6 +319,15 @@ fun SyncSection(viewModel: SyncViewModel) {
             onDismiss = { peerToForget = null },
         )
     }
+    peerToRevoke?.let { peer ->
+        ConfirmDeleteDialog(
+            title = "Revoke access for this device?",
+            message = "For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.",
+            confirmLabel = "Revoke",
+            onConfirm = { peerToRevoke = null; viewModel.revokeDevice(peer.deviceId) },
+            onDismiss = { peerToRevoke = null },
+        )
+    }
 }
 
 @Composable
@@ -326,6 +337,7 @@ private fun PeerRow(
     busy: Boolean,
     onExchange: () -> Unit,
     onForget: () -> Unit,
+    onRevoke: () -> Unit,
 ) {
     val localization = LocalAppLocalization.current
     var expanded by remember(peer.deviceId) { mutableStateOf(false) }
@@ -377,6 +389,7 @@ private fun PeerRow(
         }
         TextButton(onClick = onExchange, enabled = !busy) { LText("Exchange") }
         TextButton(onClick = onForget, enabled = !busy) { LText("Forget") }
+        TextButton(onClick = onRevoke, enabled = !busy) { LText("Revoke") }
     }
 }
 
