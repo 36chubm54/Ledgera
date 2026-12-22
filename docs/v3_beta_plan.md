@@ -161,7 +161,9 @@ Out of scope:
 
 - iOS client.
 - Full operation-aware CRDT v2.
-- Cloud relay, external sync service, or account server.
+- Cloud relay, external sync service, or account server in the beta.2 exit
+  criteria. The relay server is built on its own branch (`docs/sync-relay.md`)
+  and joins after beta.1 closes; the app side follows.
 
 ## Beta.3 - iOS and CRDT v2
 
