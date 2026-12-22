@@ -12,7 +12,7 @@ object DesktopCloudSettingsStore : CloudSettingsStore {
     private const val SERVER_KEY = "cloud_server"
     private const val EMAIL_KEY = "cloud_email"
     private val preferences: Preferences by lazy {
-        Preferences.userNodeForPackage(DesktopCloudSettingsStore::class.java)
+        app.ledgera.runtime.DesktopProfile.preferences(DesktopCloudSettingsStore::class.java)
     }
 
     override fun defaultServer(): String =

@@ -5,7 +5,7 @@ import java.util.prefs.Preferences
 object DesktopDistributionPreferences {
     private const val AUTO_FREEZE_GRACE_DAYS_KEY = "distribution_auto_freeze_grace_days"
     private val preferences: Preferences by lazy {
-        Preferences.userNodeForPackage(DesktopDistributionPreferences::class.java)
+        app.ledgera.runtime.DesktopProfile.preferences(DesktopDistributionPreferences::class.java)
     }
 
     fun loadAutoFreezeGraceDays(): Int = loadAutoFreezeGraceDays(preferences)

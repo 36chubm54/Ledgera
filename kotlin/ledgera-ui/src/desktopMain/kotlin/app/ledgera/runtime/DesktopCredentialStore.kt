@@ -81,18 +81,21 @@ object DesktopCredentialStore {
     }
 
     /** The local-sync group key, or null when this device is in no group. */
-    fun readSyncGroupKey(): String? = readTarget(SYNC_GROUP_KEY_TARGET)
+    private val syncGroupKeyTarget = DesktopProfile.target(SYNC_GROUP_KEY_TARGET)
+    private val cloudDeviceTokenTarget = DesktopProfile.target(CLOUD_DEVICE_TOKEN_TARGET)
 
-    fun saveSyncGroupKey(key: String) = saveTarget(SYNC_GROUP_KEY_TARGET, key)
+    fun readSyncGroupKey(): String? = readTarget(syncGroupKeyTarget)
 
-    fun deleteSyncGroupKey() = deleteTarget(SYNC_GROUP_KEY_TARGET)
+    fun saveSyncGroupKey(key: String) = saveTarget(syncGroupKeyTarget, key)
+
+    fun deleteSyncGroupKey() = deleteTarget(syncGroupKeyTarget)
 
     /** This device's token for the cloud sync server. */
-    fun readCloudDeviceToken(): String? = readTarget(CLOUD_DEVICE_TOKEN_TARGET)
+    fun readCloudDeviceToken(): String? = readTarget(cloudDeviceTokenTarget)
 
-    fun saveCloudDeviceToken(token: String) = saveTarget(CLOUD_DEVICE_TOKEN_TARGET, token)
+    fun saveCloudDeviceToken(token: String) = saveTarget(cloudDeviceTokenTarget, token)
 
-    fun deleteCloudDeviceToken() = deleteTarget(CLOUD_DEVICE_TOKEN_TARGET)
+    fun deleteCloudDeviceToken() = deleteTarget(cloudDeviceTokenTarget)
 
     private fun readTarget(target: String): String? = when {
         isWindows() -> readWindowsTarget(target)

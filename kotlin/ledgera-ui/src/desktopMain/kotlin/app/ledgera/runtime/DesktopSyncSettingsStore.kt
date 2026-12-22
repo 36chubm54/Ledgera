@@ -14,7 +14,7 @@ object DesktopSyncSettingsStore : SyncSettingsStore {
     private const val AUTO_KEY = "sync_auto"
     private const val INSTALL_KEY = "sync_install_id"
     private val preferences: Preferences by lazy {
-        Preferences.userNodeForPackage(DesktopSyncSettingsStore::class.java)
+        app.ledgera.runtime.DesktopProfile.preferences(DesktopSyncSettingsStore::class.java)
     }
 
     override fun loadGroupKey(): String? = DesktopCredentialStore.readSyncGroupKey()

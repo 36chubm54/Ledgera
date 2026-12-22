@@ -13,7 +13,7 @@ object DesktopLocalizationPreferences {
     private const val LANGUAGE_KEY = "ui_language"
     private const val REGION_KEY = "format_region"
     private val preferences: Preferences by lazy {
-        Preferences.userNodeForPackage(DesktopLocalizationPreferences::class.java)
+        app.ledgera.runtime.DesktopProfile.preferences(DesktopLocalizationPreferences::class.java)
     }
 
     fun load(): DesktopLocalizationPreferencesValue = load(preferences, Locale.getDefault())
