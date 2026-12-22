@@ -864,3 +864,7 @@ The ledger was received from another device.	The ledger was received from anothe
 Sync is off. You can turn it on in Settings.	Sync is off. You can turn it on in Settings.
 Sync is on. Paired devices: {count}	Sync is on. Paired devices: {count}
 Sync is on. No paired devices yet	Sync is on. No paired devices yet
+This entry was changed on another device. Saving replaces that change.	This entry was changed on another device. Saving replaces that change.
+Show the new version	Show the new version
+Another device deleted this entry or moved it out of the current filter	Another device deleted this entry or moved it out of the current filter
+Another device deleted this debt or loan	Another device deleted this debt or loan

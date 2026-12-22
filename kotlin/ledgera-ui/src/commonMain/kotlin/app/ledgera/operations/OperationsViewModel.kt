@@ -66,6 +66,11 @@ data class OperationsUiState(
     val notice: String? = null,
     /** The journal row to bring into view and flash once, after a save in a dialog. */
     val journalHighlight: JournalHighlight? = null,
+    /**
+     * The entry open in the edit dialog changed on another device since the dialog opened;
+     * saving would replace that change.
+     */
+    val changedElsewhere: Boolean = false,
 ) {
     /** True while a filter narrows the list; "Delete all" still deletes the whole ledger. */
     val filterActive: Boolean
@@ -91,6 +96,9 @@ data class JournalHighlight(val key: String, val seq: Long)
 internal const val OPERATION_ADDED_NOTICE = "Operation added"
 internal const val OPERATION_ADDED_HIDDEN_NOTICE = "Operation added, but hidden by the current filter"
 internal const val SAVED_HIDDEN_NOTICE = "Saved, but hidden by the current filter"
+
+internal const val CHANGED_ELSEWHERE_GONE_NOTICE =
+    "Another device deleted this entry or moved it out of the current filter"
 
 internal fun recordJournalKey(recordId: Long): String = "record:$recordId"
 
@@ -129,6 +137,13 @@ class OperationsViewModel(
      */
     private var pendingHighlightKey: String? = null
     private var highlightSeq = 0L
+
+    /**
+     * The entry as it was when its edit dialog opened (or when the dialog last took the newer
+     * version), to tell when another device changes it underneath. For a transfer, its rows.
+     */
+    private var editSource: OperationRecord? = null
+    private var transferSource: List<OperationRecord>? = null
     val state: StateFlow<OperationsUiState> = mutableState.asStateFlow()
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
@@ -266,7 +281,25 @@ class OperationsViewModel(
                 savedShown -> JournalHighlight(savedKey, ++highlightSeq)
                 else -> null
             }
+            val edited = currentState.editDraft?.id?.let { id ->
+                editSource?.takeIf { it.id == id }
+            }
+            val editNow = edited?.let { source -> records.firstOrNull { it.id == source.id } }
+            val editedTransfer = currentState.transferDraft?.id?.let { id ->
+                transferSource?.takeIf { rows -> rows.isNotEmpty() && rows.all { it.transferId == id } }
+            }
+            val transferNow = editedTransfer?.let { rows ->
+                records.filter { it.transferId == rows.first().transferId }
+            }
+            val editGone = (edited != null && editNow == null) ||
+                (editedTransfer != null && transferNow.isNullOrEmpty())
+            val changedElsewhere = currentState.changedElsewhere ||
+                (edited != null && editNow != null && editNow != edited) ||
+                (editedTransfer != null && !transferNow.isNullOrEmpty() && transferNow != editedTransfer)
+            if (editNow != null) editSource = editNow
+            if (!transferNow.isNullOrEmpty()) transferSource = transferNow
             val loadedNotice = when {
+                editGone -> CHANGED_ELSEWHERE_GONE_NOTICE
                 savedKey == null || savedShown -> notice
                 notice == OPERATION_ADDED_NOTICE -> OPERATION_ADDED_HIDDEN_NOTICE
                 else -> SAVED_HIDDEN_NOTICE
@@ -303,6 +336,9 @@ class OperationsViewModel(
                 editDraft = currentState.editDraft?.takeIf { draft ->
                     draft.id != null && records.any { it.id == draft.id }
                 },
+                transferDraft = currentState.transferDraft?.takeIf { editedTransfer == null || !editGone },
+                changedElsewhere = changedElsewhere && !editGone &&
+                    (currentState.editDraft != null || currentState.transferDraft != null),
                 error = keepError,
                 notice = loadedNotice,
                 journalHighlight = journalHighlight,
@@ -351,10 +387,12 @@ class OperationsViewModel(
             )
             return
         }
+        editSource = record
         mutableState.value = mutableState.value.copy(
             selectedRecordId = recordId,
             editDraft = record?.toDraft(),
             transferDraft = null,
+            changedElsewhere = false,
             error = if (record == null) "Record not found" else null,
             notice = null,
         )
@@ -368,6 +406,7 @@ class OperationsViewModel(
             selectedBulkTransferIds = emptySet(),
             editDraft = null,
             transferDraft = null,
+            changedElsewhere = false,
             importPreview = null,
             importPath = null,
             importFileSnapshot = null,
@@ -380,9 +419,25 @@ class OperationsViewModel(
         mutableState.value = mutableState.value.copy(
             editDraft = null,
             transferDraft = null,
+            changedElsewhere = false,
             error = null,
             notice = null,
         )
+    }
+
+    /**
+     * The open dialog drops what was typed and shows the entry as another device changed it.
+     */
+    fun takeChangedVersion() {
+        val current = mutableState.value
+        val transferId = current.transferDraft?.id
+        when {
+            current.editDraft != null -> {
+                val record = editSource?.takeIf { it.id == current.editDraft.id } ?: return
+                mutableState.value = current.copy(editDraft = record.toDraft(), changedElsewhere = false)
+            }
+            transferId != null -> selectTransfer(transferId)
+        }
     }
 
     fun selectFirst() {
@@ -634,11 +689,13 @@ class OperationsViewModel(
     }
 
     fun selectTransfer(transferId: Long) {
+        transferSource = mutableState.value.records.filter { it.transferId == transferId }
         mutableState.value = mutableState.value.copy(
             loading = true,
             selectedRecordId = null,
             editDraft = null,
             transferDraft = null,
+            changedElsewhere = false,
             error = null,
             notice = null,
         )

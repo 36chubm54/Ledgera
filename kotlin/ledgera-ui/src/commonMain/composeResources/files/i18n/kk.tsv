@@ -864,3 +864,7 @@ The ledger was received from another device.	Есеп басқа құрылғы�
 Sync is off. You can turn it on in Settings.	Синхрондау өшірулі. Оны Баптауларда қосуға болады.
 Sync is on. Paired devices: {count}	Синхрондау қосулы. Байланысқан құрылғылар: {count}
 Sync is on. No paired devices yet	Синхрондау қосулы. Әзірге байланысқан құрылғылар жоқ
+This entry was changed on another device. Saving replaces that change.	Бұл жазба басқа құрылғыда өзгертілді. Сақтау сол өзгерісті ауыстырады.
+Show the new version	Жаңа нұсқасын көрсету
+Another device deleted this entry or moved it out of the current filter	Басқа құрылғы бұл жазбаны жойды немесе ол енді сүзгіге сай келмейді
+Another device deleted this debt or loan	Басқа құрылғы бұл қарызды немесе несиені жойды

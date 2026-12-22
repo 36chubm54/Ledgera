@@ -40,7 +40,23 @@ data class DebtsUiState(
     val deleteInProgress: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
+    /** The debt open in the edit dialog changed on another device since the dialog opened. */
+    val changedElsewhere: Boolean = false,
 )
+
+private fun DebtItem.toEditDraft(): DebtEditDraft = DebtEditDraft(
+    debtId = id,
+    kind = kind,
+    contactName = contactName,
+    amount = totalAmount.toDecimalText(),
+    createdAt = DateValidation.formatForDisplay(createdAt),
+    closed = status == "closed",
+)
+
+/** What the edit dialog shows of a debt: a payment elsewhere changes none of it. */
+private fun DebtItem.editedFields(): List<Any?> = listOf(contactName, kind, totalAmount, createdAt, status)
+
+internal const val DEBT_CHANGED_ELSEWHERE_GONE_NOTICE = "Another device deleted this debt or loan"
 
 class DebtsViewModel(
     private val engine: DebtsEngine,
@@ -48,6 +64,9 @@ class DebtsViewModel(
 ) {
     private val mutableState = MutableStateFlow(DebtsUiState(loading = true))
     val state: StateFlow<DebtsUiState> = mutableState.asStateFlow()
+
+    /** The debt as its edit dialog last showed it, to tell when another device changes it. */
+    private var editSource: DebtItem? = null
     private val listLoads = LatestLoad(scope)
     private val historyLoads = LatestLoad(scope)
 
@@ -93,6 +112,14 @@ class DebtsViewModel(
                 debts.any { it.id == selectedId }
             } ?: wanted
             val selectedHistory = if (selectedDebtId == wanted) history else current.selectedHistory
+            val edited = current.editDraft?.let { draft -> editSource?.takeIf { it.id == draft.debtId } }
+            val editNow = edited?.let { source -> debts.firstOrNull { it.id == source.id } }
+            val editGone = edited != null && editNow == null
+            val changedElsewhere = current.editDraft != null && (
+                current.changedElsewhere ||
+                    (edited != null && editNow != null && editNow.editedFields() != edited.editedFields())
+                )
+            if (editNow != null) editSource = editNow
             mutableState.value = current.copy(
                 loading = false,
                 debts = debts,
@@ -103,6 +130,7 @@ class DebtsViewModel(
                 editDraft = current.editDraft?.takeIf { draft ->
                     debts.any { it.id == draft.debtId }
                 },
+                changedElsewhere = changedElsewhere && !editGone,
                 deleteDebtId = current.deleteDebtId?.takeIf { deleteId ->
                     debts.any { it.id == deleteId }
                 },
@@ -110,7 +138,7 @@ class DebtsViewModel(
                     selectedHistory.any { it.id == payment.id }
                 },
                 error = keepError,
-                notice = notice,
+                notice = if (editGone) DEBT_CHANGED_ELSEWHERE_GONE_NOTICE else notice,
             )
         }
     }
@@ -219,22 +247,30 @@ class DebtsViewModel(
             mutableState.value = state.copy(error = "Select a debt or loan first", notice = null)
             return
         }
+        editSource = debt
         mutableState.value = state.copy(
-            editDraft = DebtEditDraft(
-                debtId = debt.id,
-                kind = debt.kind,
-                contactName = debt.contactName,
-                amount = debt.totalAmount.toDecimalText(),
-                createdAt = DateValidation.formatForDisplay(debt.createdAt),
-                closed = debt.status == "closed",
-            ),
+            editDraft = debt.toEditDraft(),
+            changedElsewhere = false,
             error = null,
             notice = null,
         )
     }
 
     fun closeEditDialog() {
-        mutableState.value = mutableState.value.copy(editDraft = null, editInProgress = false, error = null)
+        mutableState.value = mutableState.value.copy(
+            editDraft = null,
+            editInProgress = false,
+            changedElsewhere = false,
+            error = null,
+        )
+    }
+
+    /** The open dialog drops what was typed and shows the debt as another device changed it. */
+    fun takeChangedVersion() {
+        val current = mutableState.value
+        val draft = current.editDraft ?: return
+        val debt = editSource?.takeIf { it.id == draft.debtId } ?: return
+        mutableState.value = current.copy(editDraft = debt.toEditDraft(), changedElsewhere = false)
     }
 
     fun updateEditDraft(draft: DebtEditDraft) {

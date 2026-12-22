@@ -12,6 +12,7 @@ import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.Caption
+import app.ledgera.ui.ChangedElsewhereNotice
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.DestructiveButton
 import app.ledgera.ui.EmptyState
@@ -392,6 +393,8 @@ fun OperationsScreen(
             tagSuggestions = state.tags,
             tagColors = state.tagColors,
             tagPalette = state.tagPalette,
+            changedElsewhere = state.changedElsewhere,
+            onTakeChangedVersion = viewModel::takeChangedVersion,
             onDraftChanged = viewModel::updateDraft,
             onSave = viewModel::updateSelected,
             onCancel = {
@@ -409,6 +412,8 @@ fun OperationsScreen(
             noteSuggestions = state.noteSuggestions,
             engineError = state.error,
             submitting = state.loading,
+            changedElsewhere = state.changedElsewhere,
+            onTakeChangedVersion = viewModel::takeChangedVersion,
             onDraftChanged = viewModel::updateTransferDraft,
             onSave = viewModel::updateSelectedTransfer,
             onCancel = {
@@ -1106,6 +1111,8 @@ private fun EditOperationDialog(
     tagSuggestions: List<String>,
     tagColors: Map<String, String>,
     tagPalette: List<String>,
+    changedElsewhere: Boolean,
+    onTakeChangedVersion: () -> Unit,
     onDraftChanged: (OperationDraft) -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
@@ -1133,6 +1140,7 @@ private fun EditOperationDialog(
                 }, onDelete),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
+                if (changedElsewhere) ChangedElsewhereNotice(onTakeChangedVersion)
                 EditOperationFields(
                     draft = draft,
                     wallets = wallets,
@@ -1268,6 +1276,8 @@ private fun EditTransferDialog(
     noteSuggestions: List<String>,
     engineError: String?,
     submitting: Boolean,
+    changedElsewhere: Boolean,
+    onTakeChangedVersion: () -> Unit,
     onDraftChanged: (TransferDraft) -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
@@ -1296,6 +1306,7 @@ private fun EditTransferDialog(
                 }, onDelete),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
+                if (changedElsewhere) ChangedElsewhereNotice(onTakeChangedVersion)
                 LText("From wallet", style = MaterialTheme.typography.labelLarge)
                 WalletChips(wallets, draft.fromWalletId) { wallet ->
                     val nextToWallet = if (draft.toWalletId == wallet.id) {

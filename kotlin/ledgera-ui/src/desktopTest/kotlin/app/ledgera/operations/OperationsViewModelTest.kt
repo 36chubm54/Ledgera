@@ -40,6 +40,7 @@ import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.WalletSettingsItem
 import java.util.Locale
 import kotlin.test.Test
+import kotlin.test.assertNull
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
@@ -634,6 +635,40 @@ class OperationsViewModelTest {
         viewModel.reloadAfterSync()
         assertEquals(loads + 1, adapter.refreshCalls)
         assertEquals("01.0", viewModel.state.value.filter.startDate)
+    }
+
+    @Test
+    fun anEditDialogSaysWhenAnotherDeviceChangesItsEntry() {
+        val records = mutableListOf(operationRecord(id = 1, category = "Food"))
+        val adapter = FakeEngineAdapter(records = records)
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+        viewModel.refresh()
+        viewModel.select(1)
+        viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(note = "typed here"))
+
+        // Nothing changed elsewhere: no warning.
+        viewModel.reloadAfterSync()
+        assertEquals(false, viewModel.state.value.changedElsewhere)
+
+        records[0] = operationRecord(id = 1, category = "Groceries")
+        viewModel.reloadAfterSync()
+        val state = viewModel.state.value
+        assertEquals(true, state.changedElsewhere)
+        // What the user typed stays until they choose.
+        assertEquals("typed here", state.editDraft?.note)
+        assertEquals("Food", state.editDraft?.category)
+
+        viewModel.takeChangedVersion()
+        assertEquals("Groceries", viewModel.state.value.editDraft?.category)
+        assertEquals("", viewModel.state.value.editDraft?.note)
+        assertEquals(false, viewModel.state.value.changedElsewhere)
+
+        // Deleted elsewhere: the dialog closes and says why.
+        records.clear()
+        viewModel.reloadAfterSync()
+        assertNull(viewModel.state.value.editDraft)
+        assertEquals(CHANGED_ELSEWHERE_GONE_NOTICE, viewModel.state.value.notice)
+        assertEquals(false, viewModel.state.value.changedElsewhere)
     }
 
     @Test
