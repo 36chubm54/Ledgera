@@ -27,30 +27,55 @@ interface TrayActions {
     fun exit()
 }
 
+/** One line of the icon's menu. */
+class TrayMenuEntry(
+    val label: String,
+    val enabled: Boolean = true,
+    /** A separator stands above it. */
+    val startsGroup: Boolean = false,
+    val action: () -> Unit,
+)
+
+internal fun trayMenuEntries(texts: TrayTexts, syncEnabled: Boolean, actions: TrayActions): List<TrayMenuEntry> = listOf(
+    TrayMenuEntry(texts.open, action = actions::open),
+    TrayMenuEntry(texts.addExpense, startsGroup = true, action = actions::addExpense),
+    TrayMenuEntry(texts.addIncome, action = actions::addIncome),
+    TrayMenuEntry(texts.sync, enabled = syncEnabled, startsGroup = true, action = actions::sync),
+    TrayMenuEntry(texts.exit, startsGroup = true, action = actions::exit),
+)
+
+/** A menu in the light or dark theme of the desktop. Called and answered on the AWT event thread. */
+internal interface TrayMenu {
+    /** Opens the menu at the mouse pointer; the chosen entry's action runs after it closes. */
+    fun show(entries: List<TrayMenuEntry>)
+    fun close()
+
+    companion object {
+        /** Null on macOS, where the AWT menu is the native one. */
+        fun forCurrentOs(): TrayMenu? {
+            val os = System.getProperty("os.name").orEmpty().lowercase()
+            return when {
+                os.contains("mac") -> null
+                os.contains("win") -> WindowsTrayMenu()
+                else -> LinuxTrayMenu()
+            }
+        }
+    }
+}
+
 /** The icon in the system tray. Every call belongs on the AWT event thread. */
 class DesktopTray(private val actions: TrayActions) {
-    private val open = item(actions::open)
-    private val addExpense = item(actions::addExpense)
-    private val addIncome = item(actions::addIncome)
-    private val sync = item(actions::sync)
-    private val exit = item(actions::exit)
     private var icon: TrayIcon? = null
+    private var entries: List<TrayMenuEntry> = emptyList()
+
+    private var themedMenu: TrayMenu? = null
+    private val awtItems = mutableListOf<MenuItem>()
 
     /** Puts the icon into the tray; false when the desktop refuses it. */
     fun install(): Boolean {
         if (icon != null) return true
         return runCatching {
-            val menu = PopupMenu().apply {
-                add(open)
-                addSeparator()
-                add(addExpense)
-                add(addIncome)
-                addSeparator()
-                add(sync)
-                addSeparator()
-                add(exit)
-            }
-            val created = TrayIcon(iconImage(), APP_NAME, menu).apply {
+            val created = TrayIcon(iconImage(), APP_NAME).apply {
                 isImageAutoSize = true
                 // Double click, Enter on the icon, and a click on a notification.
                 addActionListener { actions.open() }
@@ -58,21 +83,41 @@ class DesktopTray(private val actions: TrayActions) {
                     override fun mouseClicked(event: MouseEvent) {
                         if (event.button == MouseEvent.BUTTON1) actions.open()
                     }
+
+                    override fun mouseReleased(event: MouseEvent) {
+                        if (event.button == MouseEvent.BUTTON3) themedMenu?.show(entries)
+                    }
                 })
             }
             SystemTray.getSystemTray().add(created)
             icon = created
+            themedMenu = TrayMenu.forCurrentOs()
         }.isSuccess
     }
 
     fun update(texts: TrayTexts, syncEnabled: Boolean) {
-        icon?.toolTip = trayTooltip(texts.tooltip)
-        open.setText(texts.open)
-        addExpense.setText(texts.addExpense)
-        addIncome.setText(texts.addIncome)
-        sync.setText(texts.sync)
-        exit.setText(texts.exit)
-        if (sync.isEnabled != syncEnabled) sync.isEnabled = syncEnabled
+        val tray = icon ?: return
+        tray.toolTip = trayTooltip(texts.tooltip)
+        entries = trayMenuEntries(texts, syncEnabled, actions)
+        if (themedMenu == null) updateAwtMenu(tray)
+    }
+
+    private fun updateAwtMenu(tray: TrayIcon) {
+        if (tray.popupMenu == null) {
+            awtItems.clear()
+            tray.popupMenu = PopupMenu().apply {
+                entries.forEachIndexed { index, entry ->
+                    if (entry.startsGroup) addSeparator()
+                    val item = MenuItem().apply { addActionListener { entries[index].action() } }
+                    awtItems += item
+                    add(item)
+                }
+            }
+        }
+        entries.zip(awtItems).forEach { (entry, item) ->
+            if (item.label != entry.label) item.label = entry.label
+            if (item.isEnabled != entry.enabled) item.isEnabled = entry.enabled
+        }
     }
 
     fun notify(title: String, text: String) {
@@ -82,13 +127,8 @@ class DesktopTray(private val actions: TrayActions) {
     fun remove() {
         icon?.let { SystemTray.getSystemTray().remove(it) }
         icon = null
-    }
-
-    private fun item(action: () -> Unit) = MenuItem().apply { addActionListener { action() } }
-
-    /** Setting the same label again would make Windows redraw an open menu. */
-    private fun MenuItem.setText(text: String) {
-        if (label != text) label = text
+        themedMenu?.close()
+        themedMenu = null
     }
 
     /** All drawn sizes, so 125 % and 150 % screens get their own instead of a scaled 16 px icon. */

@@ -17,6 +17,32 @@ class DesktopTrayTest {
     }
 
     @Test
+    fun theMenuRunsItsActionsAndGreysOutSync() {
+        val calls = mutableListOf<String>()
+        val actions = object : TrayActions {
+            override fun open() { calls += "open" }
+            override fun addExpense() { calls += "expense" }
+            override fun addIncome() { calls += "income" }
+            override fun sync() { calls += "sync" }
+            override fun exit() { calls += "exit" }
+        }
+        val texts = TrayTexts("tip", "o", "e", "i", "s", "x")
+
+        val entries = trayMenuEntries(texts, syncEnabled = false, actions)
+        entries.forEach { it.action() }
+
+        assertEquals(listOf("o", "e", "i", "s", "x"), entries.map { it.label })
+        assertEquals(listOf("open", "expense", "income", "sync", "exit"), calls)
+        assertEquals(listOf("s"), entries.filterNot { it.enabled }.map { it.label })
+        assertTrue(trayMenuEntries(texts, syncEnabled = true, actions).all { it.enabled })
+    }
+
+    @Test
+    fun anAmpersandIsShownAsTyped() {
+        assertEquals("Save && exit", "Save & exit".escapeMnemonic())
+    }
+
+    @Test
     fun theCloseChoiceIsKept() {
         val node = Preferences.userRoot().node("ledgera-test-${UUID.randomUUID()}")
         try {
