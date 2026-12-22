@@ -321,11 +321,8 @@ internal fun buildRows(
     val byKey = previous.associateBy { it.key }
     return payments
         .groupBy { payment ->
-            if (payment.period == "daily" && payment.similarRecord == null) {
-                "${payment.templateId}:daily"
-            } else {
-                "${payment.templateId}:${payment.plannedDate}"
-            }
+            val together = payment.period == "daily" && payment.similarRecord == null
+            "${payment.templateId}:${if (together) payment.period else payment.plannedDate}"
         }
         .map { (key, group) ->
             val first = group.first()

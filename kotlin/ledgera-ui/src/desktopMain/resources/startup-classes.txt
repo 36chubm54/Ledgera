@@ -358,9 +358,7 @@ androidx.compose.runtime.internal.PlatformOptimizedCancellationException_jvmKt
 kotlinx.coroutines.CancelledContinuation
 androidx.compose.runtime.saveable.SaveableStateRegistry$Entry
 androidx.compose.runtime.saveable.SaveableStateRegistryImpl$registerProvider$3
-app.ledgera.shell.AppShellKt$AppShell$lambda$31$0$$inlined$onDispose$1
 app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$26$0$$inlined$onDispose$1
-app.ledgera.shell.AppShellKt$AppShell$12$1$1
 androidx.compose.foundation.CheckScrollableContainerConstraintsKt
 androidx.compose.material.ripple.RippleAnimationKt
 androidx.compose.foundation.gestures.ContentInViewNode$WhenMappings
@@ -843,9 +841,7 @@ kotlinx.coroutines.flow.SharedFlowSlot
 kotlinx.coroutines.flow.internal.AbstractSharedFlowKt
 androidx.compose.runtime.SnapshotStateKt__SnapshotFlowKt$collectAsState$1$1$1
 app.ledgera.shell.AppShellViewModel$refreshStatus$1
-app.ledgera.mandatory.MandatoryViewModel$applyAutoPayments$1
 app.ledgera.mandatory.MandatoryViewModel$launchSafely$1
-app.ledgera.shell.AppShellKt$AppShell$7$1$WhenMappings
 androidx.compose.material3.ButtonElevation$animateElevation$1$1$1
 androidx.compose.material3.SelectableChipElevation$animateElevation$1$1$1
 androidx.compose.foundation.interaction.FocusInteractionKt$collectIsFocusedAsState$1$1$1

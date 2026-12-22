@@ -59,6 +59,7 @@ Auto-pay anchor {date}	Auto-pay anchor {date}
 Auto-pay disabled	Auto-pay disabled
 Auto-pay enabled from {date}	Auto-pay enabled from {date}
 Auto-payments are waiting	Auto-payments are waiting
+Auto-payments are unavailable	Auto-payments are unavailable
 Auto-payments booked: {count}	Auto-payments booked: {count}
 Automatic refresh: {status} · {provider} · {date}	Automatic refresh: {status} · {provider} · {date}
 Available providers: {providers}	Available providers: {providers}
@@ -69,6 +70,7 @@ Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Dis
 Backup file is required	Backup file is required
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries
 Balance	Balance
+Balance: {amount}	Balance: {amount}
 Balance after: {amount}	Balance after: {amount}
 Balance unavailable	Balance unavailable
 Bank	Bank

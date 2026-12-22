@@ -59,6 +59,7 @@ Auto-pay anchor {date}	Автоплатёж от {date}
 Auto-pay disabled	Автоплатёж отключён
 Auto-pay enabled from {date}	Автоплатёж включён с {date}
 Auto-payments are waiting	Автоплатежи ждут решения
+Auto-payments are unavailable	Автоплатежи недоступны
 Auto-payments booked: {count}	Проведено автоплатежей: {count}
 Automatic refresh: {status} · {provider} · {date}	Автоматическое обновление: {status} · {provider} · {date}
 Available providers: {providers}	Доступные источники: {providers}
@@ -69,6 +70,7 @@ Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Dis
 Backup file is required	Выберите файл резервной копии
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия восстановлена: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
 Balance	Баланс
+Balance: {amount}	Баланс: {amount}
 Balance after: {amount}	Останется: {amount}
 Balance unavailable	Баланс недоступен
 Bank	Банк

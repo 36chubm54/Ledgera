@@ -59,6 +59,7 @@ Auto-pay anchor {date}	Автотөлем күні: {date}
 Auto-pay disabled	Автотөлем өшірулі
 Auto-pay enabled from {date}	Автотөлем {date} күнінен бастап қосылған
 Auto-payments are waiting	Автотөлемдер шешімді күтуде
+Auto-payments are unavailable	Автотөлемдер қолжетімсіз
 Auto-payments booked: {count}	Өткізілген автотөлемдер: {count}
 Automatic refresh: {status} · {provider} · {date}	Автоматты жаңарту: {status} · {provider} · {date}
 Available providers: {providers}	Қолжетімді провайдерлер: {providers}
@@ -69,6 +70,7 @@ Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Dis
 Backup file is required	Сақтық көшірме файлын таңдаңыз
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме қалпына келтірілді: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
 Balance	Қалдық
+Balance: {amount}	Қалдық: {amount}
 Balance after: {amount}	Қалады: {amount}
 Balance unavailable	Баланс қолжетімсіз
 Bank	Банк
