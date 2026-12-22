@@ -64,6 +64,7 @@ Automatic refresh: {status} · {provider} · {date}	Автоматты жаңа�
 Available providers: {providers}	Қолжетімді провайдерлер: {providers}
 Average monthly expenses	Айлық орташа шығыс
 Average monthly income	Айлық орташа кіріс
+Back to the previous tab	Алдыңғы қойындыға оралу
 Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме экспортталды: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
 Backup file is required	Сақтық көшірме файлын таңдаңыз
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме қалпына келтірілді: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
@@ -106,6 +107,7 @@ Closed	Жабық
 Debt payment	Қарыз бойынша төлем
 Debt updated (id={id})	Қарыз өзгертілді (id={id})
 Final balance	Соңғы қалдық
+Forward to the next tab	Келесі қойындыға өту
 Loan payment	Заём бойынша төлем
 Loan updated (id={id})	Несие өзгертілді (id={id})
 Scroll sideways to see more columns	Басқа бағандарды көру үшін көлденеңінен айналдырыңыз

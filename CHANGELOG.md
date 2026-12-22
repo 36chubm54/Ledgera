@@ -17,6 +17,7 @@ This project adheres to Semantic Versioning.
 
 ### Added
 
+- Kotlin Desktop remembers the tabs you visit: `Alt+Left` / `Alt+Right`, the side buttons of the mouse and two arrows above the tab list go back and forward. The history lasts until the app exits, opening a tab after going back drops the forward path, and nothing moves while a dialog is open.
 - Sync merges edits of different fields of one operation made on two devices without seeing each other (the amount on one, the category on the other): both survive on every device instead of the later one replacing the record. Edits of the same field still go to the later one.
 - Kotlin Desktop: an operation, transfer or debt edit dialog that stays open while another device changes the entry says so at the top, with "Show the new version"; when another device deletes it, the dialog closes with a message instead of silently.
 - Kotlin Desktop first launch is now a wizard with Back and Next and a step bar: language, regional format and theme; the account page (for now only "Use without an account": cloud sign-in comes with the sync relay); base currency, system wallet and starting balance, or "Restore from backup"; sync with other devices (the same card as in Settings); a summary. Nothing is saved until "Start using Ledgera", so any page can be revisited; when the ledger received data from another device or a backup, the setup page drops out and the received currency and wallets are kept.

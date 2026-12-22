@@ -165,6 +165,26 @@ class ShortcutsTest {
     }
 
     @Test
+    fun `alt arrows walk the tab history everywhere except in dialogs`() {
+        val registry = ShortcutRegistry()
+        val expected = mapOf(ShortcutKey.LEFT to ShortcutId.GO_BACK, ShortcutKey.RIGHT to ShortcutId.GO_FORWARD)
+        for ((key, id) in expected) {
+            val stroke = ShortcutStroke(key, alt = true)
+            for (section in DesktopSection.entries) {
+                for (inputKind in ShortcutInputKind.entries) {
+                    assertEquals(id, registry.resolve(stroke, ShortcutContext(section, inputKind = inputKind))?.id)
+                }
+                assertNull(
+                    registry.resolve(
+                        stroke,
+                        ShortcutContext(section, modalOpen = true, activeScope = ShortcutScope.DIALOG),
+                    ),
+                )
+            }
+        }
+    }
+
+    @Test
     fun `native key mapping handles digits and command keys`() {
         assertEquals(ShortcutKey.DIGIT1, nativeShortcutKey(AwtKeyEvent.VK_1))
         assertEquals(ShortcutKey.DIGIT7, nativeShortcutKey(AwtKeyEvent.VK_NUMPAD7))

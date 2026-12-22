@@ -303,6 +303,15 @@ fun AppShell(
                     section?.let(viewModel::select)
                     section != null
                 }
+                // The ends of the history are a no-op, not a failure: no recovery toast.
+                ShortcutId.GO_BACK -> {
+                    viewModel.goBack()
+                    true
+                }
+                ShortcutId.GO_FORWARD -> {
+                    viewModel.goForward()
+                    true
+                }
                 ShortcutId.OPERATION_INCOME -> {
                     shortcutController.request(ShortcutCommand.OperationIncome)
                     true
@@ -547,6 +556,11 @@ fun AppShell(
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
+                .tabHistoryMouseButtons(
+                    enabled = !shellModalOpen,
+                    onBack = viewModel::goBack,
+                    onForward = viewModel::goForward,
+                )
                 .focusRequester(shellFocusRequester)
                 .then(if (shellModalOpen) Modifier else Modifier.focusable())
                 .then(
@@ -569,6 +583,12 @@ fun AppShell(
                     }
                 },
             ) {
+                TabHistoryButtons(
+                    canGoBack = state.canGoBack,
+                    canGoForward = state.canGoForward,
+                    onBack = viewModel::goBack,
+                    onForward = viewModel::goForward,
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -64,6 +64,7 @@ Automatic refresh: {status} · {provider} · {date}	Automatic refresh: {status} 
 Available providers: {providers}	Available providers: {providers}
 Average monthly expenses	Average monthly expenses
 Average monthly income	Average monthly income
+Back to the previous tab	Back to the previous tab
 Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries
 Backup file is required	Backup file is required
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries
@@ -106,6 +107,7 @@ Closed	Closed
 Debt payment	Debt payment
 Debt updated (id={id})	Debt updated (id={id})
 Final balance	Final balance
+Forward to the next tab	Forward to the next tab
 Loan payment	Loan payment
 Loan updated (id={id})	Loan updated (id={id})
 Scroll sideways to see more columns	Scroll sideways to see more columns

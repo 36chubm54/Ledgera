@@ -64,6 +64,7 @@ Automatic refresh: {status} · {provider} · {date}	Автоматическое
 Available providers: {providers}	Доступные источники: {providers}
 Average monthly expenses	Средние расходы за месяц
 Average monthly income	Средний доход за месяц
+Back to the previous tab	Назад к предыдущей вкладке
 Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия экспортирована: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
 Backup file is required	Выберите файл резервной копии
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия восстановлена: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
@@ -106,6 +107,7 @@ Closed	Закрыт
 Debt payment	Платёж по долгу
 Debt updated (id={id})	Долг изменён (id={id})
 Final balance	Итоговый баланс
+Forward to the next tab	Вперёд к следующей вкладке
 Loan payment	Платёж по займу
 Loan updated (id={id})	Заём изменён (id={id})
 Scroll sideways to see more columns	Прокрутите вбок, чтобы увидеть остальные колонки
