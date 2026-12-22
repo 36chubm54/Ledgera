@@ -895,3 +895,18 @@ Revoke access for this device?	Отозвать доступ у этого ус�
 For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	Для потерянного или отданного устройства. Ключ синхронизации сменится, и это устройство больше не получит ваших изменений. Остальные устройства нужно будет снова подключить по коду с этого устройства.
 Access revoked. Join your other devices again with a pairing code from this one	Доступ отозван. Подключите остальные устройства заново по коду с этого устройства
 The other device changed the sync key: join its group again with a pairing code	Другое устройство сменило ключ синхронизации: подключитесь к нему заново по коду
+Another device replaced your edits. Keep or restore them in Settings	Другое устройство заменило ваши правки. Оставьте или верните их в Настройках
+Add expense	Добавить расход
+Add income	Добавить доход
+Back to the form	Вернуться к форме
+Close Ledgera?	Закрыть Ledgera?
+Close the app	Закрыть приложение
+Exit	Выход
+Hide to tray	Свернуть в трей
+Hide to tray when closed	Сворачивать в трей при закрытии
+In the tray it keeps syncing and reminds you about auto-payments. You can change this later in Settings.	В трее она продолжит синхронизироваться и напомнит об автоплатежах. Изменить это можно в Настройках.
+Keep Ledgera running in the tray?	Оставить Ledgera работать в трее?
+Open window	Открыть
+Sync needs your answer	Синхронизация ждёт вашего решения
+The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.	Крестик оставит Ledgera работать рядом с часами: она продолжит синхронизироваться и напомнит об автоплатежах.
+What you entered in the open window is not saved and will be lost.	Введённое в открытом окне не сохранено и будет потеряно.

@@ -895,3 +895,18 @@ Revoke access for this device?	Revoke access for this device?
 For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.
 Access revoked. Join your other devices again with a pairing code from this one	Access revoked. Join your other devices again with a pairing code from this one
 The other device changed the sync key: join its group again with a pairing code	The other device changed the sync key: join its group again with a pairing code
+Another device replaced your edits. Keep or restore them in Settings	Another device replaced your edits. Keep or restore them in Settings
+Add expense	Add expense
+Add income	Add income
+Back to the form	Back to the form
+Close Ledgera?	Close Ledgera?
+Close the app	Close the app
+Exit	Exit
+Hide to tray	Hide to tray
+Hide to tray when closed	Hide to tray when closed
+In the tray it keeps syncing and reminds you about auto-payments. You can change this later in Settings.	In the tray it keeps syncing and reminds you about auto-payments. You can change this later in Settings.
+Keep Ledgera running in the tray?	Keep Ledgera running in the tray?
+Open window	Open window
+Sync needs your answer	Sync needs your answer
+The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.	The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.
+What you entered in the open window is not saved and will be lost.	What you entered in the open window is not saved and will be lost.

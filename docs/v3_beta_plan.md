@@ -109,6 +109,10 @@ Scope:
   cross screens.
 - Kotlin Desktop uses native file dialogs, system tray behavior, and keyboard
   handling appropriate for repeated desktop use.
+  Done: tab history (`shell/AppShellViewModel`) and the tray
+  (`shell/WindowTrayModel`, `runtime/DesktopTray`). A hidden Compose window does
+  not recompose, so everything about the tray lives in the application scope of
+  `Main.kt`. Later: autostart, a small quick-entry window, `ledgera://` links.
 - Windows and Linux Kotlin Desktop artifacts build reproducibly in CI,
   including the beta.1 installer/package formats chosen for the branch.
 

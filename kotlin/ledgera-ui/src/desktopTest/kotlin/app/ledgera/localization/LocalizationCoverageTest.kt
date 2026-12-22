@@ -199,7 +199,7 @@ class LocalizationCoverageTest {
             "item-{x}", "group-{x}", "sub-{x}", "item_{x}", "sub_{x}", "record:{x}", "transfer:{x}",
             "custom:{x}", "desktop-{x}-{x}", "report.{x}", "/native/{x}", "/icons/ledgera-{x}.png", ".probe", "--db-path",
             "#2acbb9", "\$.rates", "Ledgera.CurrencyProvider.", "LEDGERA_CURRENCY_PROVIDER_{x}_API_KEY",
-            "Advapi32", "CredentialBlobSize", "CredentialBlob",
+            "Advapi32", "CredentialBlobSize", "CredentialBlob", "AllowSetForegroundWindow",
             // Secure-storage service label and per-user lock directories
             "Ledgera {x}", "Ledgera", "Library", "Application Support", "AppData", "Local", "ledgera-{x}", "--label",
             "ledgera-engine-native-{x}", "SHA-256",

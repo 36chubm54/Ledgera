@@ -62,6 +62,8 @@ data class PendingPaymentsUiState(
     val inProgress: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
+    /** The day the list was last shown by itself or opened, on this device. */
+    val remindedOn: String = "",
     /** Grows with every booking, so that the other screens reload. */
     val bookedVersion: Long = 0,
 ) {
@@ -90,6 +92,9 @@ class PendingPaymentsViewModel(
 
     /** The day the list was last checked on its own; the next day it is checked again. */
     private var checkedDay: String? = null
+
+    /** The day the list on hand was read for. */
+    private var loadedDay: String? = null
 
     /** The day whose check waits for the list to be read, by whichever load finishes first. */
     private var dueDay: String? = null
@@ -132,6 +137,11 @@ class PendingPaymentsViewModel(
     /** Rereads the list; what the user changed in it stays. */
     fun reload() = load {}
 
+    /** While the window is in the tray nothing opens, but a new day still brings its payments. */
+    fun reloadOnNewDay() {
+        if (loadedDay != today()) reload()
+    }
+
     /** The button on the Mandatory tab: opens the list whenever there is something in it. */
     fun open() {
         load {
@@ -151,7 +161,9 @@ class PendingPaymentsViewModel(
 
     /** A failure here only means that the list may open by itself once more today. */
     private suspend fun markReminded() {
-        runCatching { engine.markPaymentsReminded(today()) }
+        val day = today()
+        runCatching { engine.markPaymentsReminded(day) }
+            .onSuccess { mutableState.value = mutableState.value.copy(remindedOn = day) }
     }
 
     /** "Later": everything undecided keeps waiting. */
@@ -256,7 +268,9 @@ class PendingPaymentsViewModel(
     private suspend fun read(): String {
         val baseCurrency = engine.baseCurrency()
         val wallets = engine.listWallets()
-        val list = engine.pendingPayments(today())
+        val day = today()
+        val list = engine.pendingPayments(day)
+        loadedDay = day
         val current = mutableState.value
         val rows = buildRows(list.payments, if (current.open) current.rows else emptyList())
         mutableState.value = current.copy(
@@ -265,6 +279,7 @@ class PendingPaymentsViewModel(
             rows = rows,
             wallets = wallets,
             baseCurrency = baseCurrency,
+            remindedOn = list.remindedOn,
             editedKey = current.editedKey?.takeIf { key -> rows.any { it.key == key } },
             skipKey = current.skipKey?.takeIf { key -> rows.any { it.key == key } },
         )

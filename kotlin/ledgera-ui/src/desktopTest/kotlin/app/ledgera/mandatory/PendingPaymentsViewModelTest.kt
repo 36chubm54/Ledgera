@@ -61,6 +61,27 @@ class PendingPaymentsViewModelTest {
     }
 
     @Test
+    fun aNewDayInTheTrayReloadsWithoutOpening() {
+        val engine = FakePendingEngine(payment(1, "2026-12-20"))
+        val viewModel = viewModel(engine)
+        viewModel.check(canOpen = true)
+        viewModel.close()
+        assertEquals("2026-12-22", viewModel.state.value.remindedOn)
+
+        engine.waiting += payment(2, "2026-12-23")
+        viewModel.reloadOnNewDay()
+        assertEquals(1, viewModel.state.value.waitingCount)
+        today = "2026-12-23"
+        viewModel.reloadOnNewDay()
+
+        assertEquals(2, viewModel.state.value.waitingCount)
+        assertEquals("2026-12-22", viewModel.state.value.remindedOn)
+        assertFalse(viewModel.state.value.open)
+        viewModel.check(canOpen = true)
+        assertTrue(viewModel.state.value.open)
+    }
+
+    @Test
     fun nothingWaitingOpensNothing() {
         val engine = FakePendingEngine()
         val viewModel = viewModel(engine)

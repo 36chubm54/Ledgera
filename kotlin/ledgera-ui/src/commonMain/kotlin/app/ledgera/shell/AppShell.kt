@@ -151,6 +151,7 @@ fun AppShell(
     syncViewModel: app.ledgera.settings.SyncViewModel? = null,
     shortcutTrace: ShortcutTraceSink = {},
     shortcutRuntime: ShortcutRuntime? = null,
+    trayModel: WindowTrayModel? = null,
 ) {
     val state by viewModel.state.collectAsState()
     val currentLanguage = LocalAppLocalization.current.language
@@ -183,12 +184,16 @@ fun AppShell(
     LaunchedEffect(Unit) {
         viewModel.refreshStatus()
     }
-    LaunchedEffect(pendingPayments, shellModalOpen) {
+    val trayState = trayModel?.state?.collectAsState()?.value
+    LaunchedEffect(pendingPayments, shellModalOpen, trayState?.shownVersion) {
         // The first screen comes first. After that a new day is noticed within a minute,
         // also when it began while the computer slept, and right after a dialog closes.
         operationsViewModel.state.first { !it.loading }
+        // Let a form asked for from the tray open first: the list must not cover it.
+        delay(PENDING_PAYMENTS_SETTLE_MILLIS)
         while (true) {
-            pendingPayments.check(canOpen = !shellModalOpen)
+            // Hidden windows do not recompose, so the tray is asked for its state directly.
+            if (trayModel?.state?.value?.hidden != true) pendingPayments.check(canOpen = !shellModalOpen)
             delay(PENDING_PAYMENTS_CHECK_MILLIS)
         }
     }
@@ -206,6 +211,24 @@ fun AppShell(
         if (!shellModalOpen) {
             androidx.compose.runtime.withFrameNanos { }
             runCatching { shellFocusRequester.requestFocus() }
+        }
+    }
+    LaunchedEffect(trayState?.command, state.selectedSection) {
+        // Runs after the effect above, which drops queued commands when the tab changes.
+        val command = trayState?.command ?: return@LaunchedEffect
+        when {
+            // A form left open keeps its input; the window just comes back with it.
+            shellModalOpen -> trayModel.commandHandled()
+            state.selectedSection != DesktopSection.Operations -> viewModel.select(DesktopSection.Operations)
+            else -> {
+                trayModel.commandHandled()
+                shortcutController.request(
+                    when (command) {
+                        TrayCommand.AddExpense -> ShortcutCommand.OperationExpense
+                        TrayCommand.AddIncome -> ShortcutCommand.OperationIncome
+                    },
+                )
+            }
         }
     }
     val windowInfo = LocalWindowInfo.current
@@ -533,6 +556,10 @@ fun AppShell(
     }
     SideEffect {
         shortcutRuntime?.previewKeyHandler = { event -> currentPreviewKeyHandler(event) }
+        // The question itself counts as a dialog and must not count as input.
+        if (trayModel != null && trayState?.question == null) {
+            trayModel.unsavedInput = shortcutController.isModalOpen || pendingState.editedKey != null
+        }
     }
     DisposableEffect(shortcutRuntime) {
         onDispose { shortcutRuntime?.previewKeyHandler = null }
@@ -667,6 +694,8 @@ fun AppShell(
                             onRegionChange = onRegionChange,
                             fileActions = settingsFileActions,
                             syncViewModel = syncViewModel,
+                            hideOnClose = trayState?.takeIf { it.available }?.hideOnClose,
+                            onHideOnCloseChange = { trayModel?.setHideOnClose(it) },
                         )
                     }
                 }
@@ -689,12 +718,14 @@ fun AppShell(
                 onDismiss = { showShortcutHelp = false },
             )
         }
+        trayModel?.let { model -> trayState?.question?.let { CloseQuestionDialog(it, model) } }
     }
 }
 
 }
 
 private const val PENDING_PAYMENTS_CHECK_MILLIS = 60_000L
+private const val PENDING_PAYMENTS_SETTLE_MILLIS = 300L
 
 private fun badgeText(count: Int): String = if (count > 99) "99+" else count.toString()
 
