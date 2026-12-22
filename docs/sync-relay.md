@@ -9,8 +9,10 @@ reaches the server.
 
 Status: the server (`rust/ledgera_engine/relay`, binary `ledgera-relay`) and
 the cloud transport in the engine (`ledgera_engine_sync::relay`, Kotlin:
-`LedgeraEngine.relay_*`) are done. The sign-in page in the first-launch
-wizard and the "Account" card come next. The plan and decisions:
+`LedgeraEngine.relay_*`) are done, and so are the Kotlin sign-in page in
+the first-launch wizard and the "Account" card in Settings
+(`AccountViewModel`, `AccountSection`). Google sign-in and the recovery key
+come next. The plan and decisions:
 one account is one ledger; sign-in by a 6-digit email code, Google later,
 Apple once there is a developer account; no passwords; local mode without an
 account stays the default.
@@ -95,6 +97,14 @@ write at once. Local-network sync must be running first.
   `rate_limited`, `device_limit`, `quota`, `server_address`, `unreachable`,
   `wrong_code`, `no_answer`, `not_paired`, `other_group`, `stopped`, and the
   local-network codes otherwise.
+
+In Kotlin, `AccountViewModel` drives it: the device token in secure storage
+(`Ledgera.Cloud.DeviceToken`), the server and email in preferences, the
+build's default server from the Gradle property `ledgera.relayServer`
+(`-Dledgera.relay.server`; empty in the beta, so the page asks for one).
+Signing in turns local-network sync on if it was off. The account's first
+device creates the group key; a later device shows a code field until it
+joins.
 
 Tests: `sync/tests/relay_cloud.rs` runs two devices against the relay in the
 same process (pairing, both-way exchange, no echo, wrong code, revoke).

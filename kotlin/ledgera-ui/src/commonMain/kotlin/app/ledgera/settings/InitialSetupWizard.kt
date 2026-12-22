@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -130,6 +132,7 @@ fun InitialSetupWizard(
     onAppearanceChange: (AppearanceSettings) -> Unit,
     syncViewModel: SyncViewModel?,
     fileActions: SettingsFileActions,
+    accountViewModel: AccountViewModel? = null,
     onCompleted: () -> Unit,
 ) {
     // The wizard opens over the app shell, outside its shortcut scope; the Settings sections it
@@ -137,7 +140,7 @@ fun InitialSetupWizard(
     ProvideShortcutController(rememberShortcutController()) {
         WizardDialog(
             engine, suggestedCurrency, language, region, regionOptions, onLanguageChange, onRegionChange,
-            appearance, onAppearanceChange, syncViewModel, fileActions, onCompleted,
+            appearance, onAppearanceChange, syncViewModel, fileActions, accountViewModel, onCompleted,
         )
     }
 }
@@ -155,6 +158,7 @@ private fun WizardDialog(
     onAppearanceChange: (AppearanceSettings) -> Unit,
     syncViewModel: SyncViewModel?,
     fileActions: SettingsFileActions,
+    accountViewModel: AccountViewModel?,
     onCompleted: () -> Unit,
 ) {
     val localization = LocalAppLocalization.current
@@ -174,6 +178,8 @@ private fun WizardDialog(
 
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // The account page: stay without an account (default) or sign in to sync through the cloud.
+    var useCloud by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // 0 = hidden, 1 = shown: the dialog and its scrim fade in on open and out after Finish.
     val visibility = remember { Animatable(0f) }
@@ -215,6 +221,28 @@ private fun WizardDialog(
                 InitialSetupValidation.validate(InitialSetupInput(currency, walletName, balance))?.let {
                     showLedgerErrors = true
                     error = it
+                    return
+                }
+            }
+            InitialSetupStep.ACCOUNT -> {
+                if (useCloud && accountViewModel != null) {
+                    val account = accountViewModel.state.value
+                    if (account.stage != AccountStage.SIGNED_IN) {
+                        error = "Finish signing in, or choose to use Ledgera without an account"
+                        return
+                    }
+                    if (account.needsPairing) {
+                        error = "Enter the code from your other device first"
+                        return
+                    }
+                    // Joining the account's group fills this ledger; the setup is then done.
+                    busy = true
+                    scope.launch {
+                        val pending = runCatching { engine.initialSetupPending() }.getOrDefault(true)
+                        if (!pending && ledgerSource == LedgerSource.SETUP) ledgerSource = LedgerSource.SYNC
+                        busy = false
+                        InitialSetupFlow.next(step, ledgerSource != LedgerSource.SETUP)?.let { step = it }
+                    }
                     return
                 }
             }
@@ -313,7 +341,11 @@ private fun WizardDialog(
                                 )
                                 AppearanceSection(appearance = appearance, onAppearanceChange = onAppearanceChange)
                             }
-                            InitialSetupStep.ACCOUNT -> AccountPage()
+                            InitialSetupStep.ACCOUNT -> AccountPage(
+                                accountViewModel = accountViewModel,
+                                useCloud = useCloud,
+                                onUseCloudChange = { useCloud = it; error = null },
+                            )
                             InitialSetupStep.LEDGER -> {
                                 LedgerSetupFields(
                                     quickCurrencies = quickCurrencies,
@@ -462,36 +494,81 @@ private fun StepIndicator(step: InitialSetupStep, ledgerReady: Boolean) {
 }
 
 /**
- * The account page. Cloud accounts (Google, Apple, email) come with the sync relay; until then
- * the only choice is to keep the ledger on this device, with sync over the local network.
+ * The account page: use Ledgera without an account (the default: data stays on this device and
+ * devices on one network sync directly) or sign in by email to sync through the cloud. A device
+ * that joins an account with other devices enters the code one of them shows.
  */
 @Composable
-private fun AccountPage() {
+private fun AccountPage(
+    accountViewModel: AccountViewModel?,
+    useCloud: Boolean,
+    onUseCloudChange: (Boolean) -> Unit,
+) {
+    val accountState = accountViewModel?.state?.collectAsState()?.value
+    val signedIn = accountState?.stage == AccountStage.SIGNED_IN
     LText("Choose how to use Ledgera on this device.")
+    AccountChoice(
+        selected = !useCloud && !signedIn,
+        enabled = !signedIn,
+        title = "Use without an account",
+        description = "Your data stays on this device. Devices on the same network can still sync directly.",
+        onSelect = { onUseCloudChange(false) },
+    )
+    if (accountViewModel == null || accountState == null) {
+        LText(
+            "Signing in to sync through the cloud is not available in this build.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Ledgera.colors.muted,
+        )
+        return
+    }
+    AccountChoice(
+        selected = useCloud || signedIn,
+        enabled = true,
+        title = "Sign in with email",
+        description = "Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.",
+        onSelect = { onUseCloudChange(true) },
+    )
+    if (signedIn) {
+        LText("Signed in as ${accountState.email}", style = MaterialTheme.typography.bodyMedium)
+        if (accountState.needsPairing) {
+            CloudJoinForm(accountState, accountViewModel)
+            CloudJoinChoiceDialog(accountState, accountViewModel)
+        }
+        if (accountState.receiving || accountState.notice != null || accountState.error != null) {
+            accountState.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
+            if (accountState.receiving) LText("Receiving the ledger…", style = MaterialTheme.typography.bodySmall)
+            accountState.error?.let { FormErrors(it) }
+        }
+    } else if (useCloud) {
+        AccountSignInForm(accountViewModel)
+    }
+}
+
+@Composable
+private fun AccountChoice(
+    selected: Boolean,
+    enabled: Boolean,
+    title: String,
+    description: String,
+    onSelect: () -> Unit,
+) {
     LedgeraCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
                 .padding(LedgeraSpacing.card),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
         ) {
-            RadioButton(selected = true, onClick = null)
+            RadioButton(selected = selected, onClick = null, enabled = enabled)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                LText("Use without an account", style = MaterialTheme.typography.titleSmall)
-                LText(
-                    "Your data stays on this device. Devices on the same network can still sync directly.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ledgera.colors.muted,
-                )
+                LText(title, style = MaterialTheme.typography.titleSmall)
+                LText(description, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
             }
         }
     }
-    LText(
-        "Signing in with Google, Apple or email to sync through the cloud is coming in a later version.",
-        style = MaterialTheme.typography.bodySmall,
-        color = Ledgera.colors.muted,
-    )
 }
 
 @Composable

@@ -147,6 +147,7 @@ fun AppShell(
     reportsFileActions: ReportsFileActions = NoReportsFileActions,
     settingsFileActions: SettingsFileActions = NoSettingsFileActions,
     syncViewModel: app.ledgera.settings.SyncViewModel? = null,
+    accountViewModel: app.ledgera.settings.AccountViewModel? = null,
     shortcutTrace: ShortcutTraceSink = {},
     shortcutRuntime: ShortcutRuntime? = null,
 ) {
@@ -626,6 +627,7 @@ fun AppShell(
                             onRegionChange = onRegionChange,
                             fileActions = settingsFileActions,
                             syncViewModel = syncViewModel,
+                            accountViewModel = accountViewModel,
                         )
                     }
                 }

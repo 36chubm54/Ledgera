@@ -854,7 +854,6 @@ Sync is not available in this build.	Бұл құрастырмада синхр�
 Choose how to use Ledgera on this device.	Бұл құрылғыда Ledgera-ны қалай қолданатыныңызды таңдаңыз.
 Use without an account	Аккаунтсыз
 Your data stays on this device. Devices on the same network can still sync directly.	Деректер тек осы құрылғыда сақталады. Бір желідегі құрылғылар бәрібір тікелей синхрондала алады.
-Signing in with Google, Apple or email to sync through the cloud is coming in a later version.	Бұлт арқылы синхрондау үшін Google, Apple немесе email арқылы кіру келесі нұсқада пайда болады.
 Everything is ready. Here is what will be saved:	Бәрі дайын. Мыналар сақталады:
 Base currency: {code}	Базалық валюта: {code}
 Wallet: {name}	Әмиян: {name}
@@ -864,3 +863,65 @@ The ledger was received from another device.	Есеп басқа құрылғы�
 Sync is off. You can turn it on in Settings.	Синхрондау өшірулі. Оны Баптауларда қосуға болады.
 Sync is on. Paired devices: {count}	Синхрондау қосулы. Байланысқан құрылғылар: {count}
 Sync is on. No paired devices yet	Синхрондау қосулы. Әзірге байланысқан құрылғылар жоқ
+Cloud sync is unavailable	Бұлттық синхрондау қолжетімсіз
+Finish signing in, or choose to use Ledgera without an account	Кіруді аяқтаңыз немесе Ledgera-ны аккаунтсыз пайдалануды таңдаңыз
+Enter the code from your other device first	Алдымен басқа құрылғыңыздағы кодты енгізіңіз
+Signing in to sync through the cloud is not available in this build.	Бұлт арқылы синхрондауға кіру бұл жинақта қолжетімсіз.
+Sign in with email	Email арқылы кіру
+Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.	Құрылғыларыңызды қай жерде болса да бұлт арқылы синхрондаңыз. Сервер тек шифрланған өзгерістерді сақтайды.
+Signed in as {email}	Сіз {email} ретінде кірдіңіз
+Receiving the ledger…	Есеп алынуда…
+We sent a code to {email}	Кодты {email} адресіне жібердік
+The device was signed out	Құрылғы аккаунттан шығарылды
+Signed out. Your data stays on this device	Сіз шықтыңыз. Деректер осы құрылғыда қалады
+The account was deleted. Your data stays on this device	Аккаунт жойылды. Деректер осы құрылғыда қалады
+This device was signed out of the cloud. Sign in again to sync through it	Бұл құрылғы бұлттан шығарылды. Ол арқылы синхрондау үшін қайта кіріңіз
+Enter your email address	Email мекенжайын енгізіңіз
+This server does not accept this email address	Бұл сервер бұл email мекенжайын қабылдамайды
+Wrong sign-in code	Кіру коды қате
+The sign-in code has expired: ask for a new one	Кіру кодының мерзімі өтті: жаңасын сұраңыз
+Too many wrong codes: ask for a new one	Қате кодтар тым көп: жаңасын сұраңыз
+Too many attempts: wait a minute and try again	Әрекеттер тым көп: бір минут күтіп, қайталап көріңіз
+This account already has the most devices it can have: sign one out first	Аккаунтта құрылғылар саны шегіне жетті: алдымен біреуін шығарыңыз
+The account has run out of cloud space	Аккаунттың бұлттағы орны таусылды
+Enter the server address: it must start with https://	Сервер мекенжайын енгізіңіз: ол https:// деп басталуы керек
+The cloud server is not reachable	Бұлт серверіне қосылу мүмкін емес
+No device answered: check that the code is still shown on the other device	Ешбір құрылғы жауап бермеді: код басқа құрылғыда әлі көрсетіліп тұрғанын тексеріңіз
+The cloud holds data of another sync group: pair this device again	Бұлтта басқа синхрондау тобының деректері бар: бұл құрылғыны қайта жұптаңыз
+Cloud sync is not running	Бұлттық синхрондау іске қосылмаған
+The sign-in could not be saved to secure storage	Кіруді қорғалған қоймаға сақтау мүмкін болмады
+Cloud sync failed	Бұлттық синхрондау сәтсіз аяқталды
+Account	Аккаунт
+Sign in to sync your devices through the cloud when they are not on one network. The server only keeps encrypted changes: it cannot read your ledger.	Құрылғылар бір желіде болмаса, оларды бұлт арқылы синхрондау үшін кіріңіз. Сервер тек шифрланған өзгерістерді сақтайды: есебіңізді оқи алмайды.
+Without an account your data stays on this device. Devices on the same network can still sync directly.	Аккаунтсыз деректер осы құрылғыда қалады. Бір желідегі құрылғылар бәрібір тікелей синхрондала алады.
+Sign out of the cloud?	Бұлттан шығу керек пе?
+This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.	Бұл құрылғы бұлт арқылы синхрондауды тоқтатады. Деректер осы құрылғыда қалады, ал бір желідегі құрылғылар тікелей синхрондалуын жалғастырады.
+Sign out	Шығу
+Delete the account?	Аккаунтты жою керек пе?
+The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.	Сервер аккаунтты, оның құрылғыларын және сақтаған өзгерістерін ұмытады. Барлық құрылғы шығарылады. Құрылғыларыңыздағы деректер қалады.
+Delete account	Аккаунтты жою
+Sign this device out?	Бұл құрылғыны шығару керек пе?
+It stops syncing through the cloud until it signs in again. Its data stays on it.	Ол қайта кіргенше бұлт арқылы синхрондалмайды. Оның деректері өзінде қалады.
+Cloud sync starts when sync between devices is on	Бұлттық синхрондау құрылғылар арасындағы синхрондау қосулы болғанда басталады
+The cloud server is not reachable: changes wait on this device	Бұлт серверіне қосылу мүмкін емес: өзгерістер осы құрылғыда күтеді
+Exchange now	Қазір алмасу
+On the other device sign in to the same account and enter this code. Expires in {seconds} s	Басқа құрылғыда сол аккаунтқа кіріп, осы кодты енгізіңіз. {seconds} с кейін жарамсыз болады
+Devices of the account: {count} of {max}	Аккаунт құрылғылары: {max} ішінен {count}
+This device	Осы құрылғы
+Last seen {time}	Соңғы рет желіде: {time}
+Cloud space used: {used} of {total} MB	Бұлттағы пайдаланылған орын: {total} МБ ішінен {used}
+Server address	Сервер мекенжайы
+Your own Ledgera sync server, for example https://sync.example.com	Өзіңіздің Ledgera синхрондау серверіңіз, мысалы https://sync.example.com
+Use your own server	Өз серверіңізді пайдалану
+Email	Email
+Code from the email	Хаттағы код
+The code is valid for 10 minutes	Код 10 минут жарамды
+Signing in…	Кіруде…
+Send again in {seconds} s	{seconds} с кейін қайта жіберу
+Send again	Қайта жіберу
+Change email	Email-ді өзгерту
+Sending…	Жіберілуде…
+Send a code	Код жіберу
+Signing in with Google or Apple comes in a later version.	Google немесе Apple арқылы кіру келесі нұсқада пайда болады.
+Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.	Аккаунтта басқа құрылғылар бар. Олардың біреуінде Баптауларды ашып, «Аккаунт» картасында «Құрылғы қосу» таңдаңыз да, көрсетілген кодты осында енгізіңіз.
+Secure storage is unavailable: you will have to sign in again after the app closes.	Қорғалған қойма қолжетімсіз: қолданба жабылғаннан кейін қайта кіру керек болады.

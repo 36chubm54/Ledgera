@@ -272,6 +272,10 @@ compose.desktop {
     application {
         mainClass = "app.ledgera.MainKt"
         jvmArgs += listOf("-splash:\$APPDIR/resources/splash.png")
+        // The cloud sync server this build offers by default; empty (the beta) asks for one.
+        providers.gradleProperty("ledgera.relayServer").orNull?.takeIf { it.isNotBlank() }?.let { server ->
+            jvmArgs += "-Dledgera.relay.server=$server"
+        }
         nativeDistributions {
             appResourcesRootDir.set(layout.projectDirectory.dir("appResources"))
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)

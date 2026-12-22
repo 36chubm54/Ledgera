@@ -261,6 +261,13 @@ private fun runApplication(args: Array<String>) = application {
                             },
                         )
                     }
+                    val accountViewModel = remember(engine) {
+                        app.ledgera.settings.AccountViewModel(
+                            engine = engine,
+                            store = app.ledgera.runtime.DesktopCloudSettingsStore,
+                            host = syncViewModel,
+                        )
+                    }
                     // True once the first screen has its data: background work waits for it.
                     var startupSettled by remember { mutableStateOf(false) }
                     LaunchedEffect(engine) {
@@ -274,10 +281,16 @@ private fun runApplication(args: Array<String>) = application {
                         distributionViewModel.ensureLoaded()
                     }
                     if (startupSettled) {
-                        LaunchedEffect(syncViewModel) { syncViewModel.start() }
+                        LaunchedEffect(syncViewModel) {
+                            syncViewModel.start()
+                            accountViewModel.start()
+                        }
                     }
                     DisposableEffect(syncViewModel) {
-                        onDispose { syncViewModel.close() }
+                        onDispose {
+                            accountViewModel.close()
+                            syncViewModel.close()
+                        }
                     }
                     val appShellViewModel = remember(engine) { AppShellViewModel(engine) }
                     var showInitialSetup by remember { mutableStateOf(opening.initialSetupPending) }
@@ -341,6 +354,7 @@ private fun runApplication(args: Array<String>) = application {
                             mandatoryViewModel = mandatoryViewModel,
                             settingsViewModel = settingsViewModel,
                             syncViewModel = syncViewModel,
+                            accountViewModel = accountViewModel,
                             reportsViewModel = reportsViewModel,
                             budgetViewModel = budgetViewModel,
                             analyticsViewModel = analyticsViewModel,
@@ -377,6 +391,7 @@ private fun runApplication(args: Array<String>) = application {
                                     onAppearanceChange = onAppearanceChange,
                                     syncViewModel = syncViewModel,
                                     fileActions = settingsFileActions,
+                                    accountViewModel = accountViewModel,
                                 ) {
                                     showInitialSetup = false
                                     startupNotice = "Initial setup saved"

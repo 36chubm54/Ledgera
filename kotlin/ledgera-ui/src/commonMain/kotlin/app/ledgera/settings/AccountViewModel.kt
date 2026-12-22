@@ -1,0 +1,442 @@
+package app.ledgera.settings
+
+import app.ledgera.bridge.CloudSyncEngine
+import app.ledgera.model.CloudAccount
+import app.ledgera.model.CloudPairing
+import app.ledgera.model.CloudStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Where the cloud account lives on this device. The device token belongs in the operating
+ * system's secure storage; the server address and email are plain preferences.
+ */
+interface CloudSettingsStore {
+    /** The server this build points to; empty when the user enters their own. */
+    fun defaultServer(): String = ""
+    fun server(): String?
+    fun email(): String?
+    fun saveAccount(server: String, email: String)
+    /** The stored token, or null. Throws when secure storage cannot be read. */
+    fun loadDeviceToken(): String?
+    fun saveDeviceToken(token: String)
+    fun clearDeviceToken()
+}
+
+/** Keeps everything in memory: the account is forgotten when the app closes. */
+class InMemoryCloudSettingsStore(
+    private val default: String = "",
+    private var server: String? = null,
+    private var email: String? = null,
+    private var token: String? = null,
+) : CloudSettingsStore {
+    override fun defaultServer(): String = default
+    override fun server(): String? = server
+    override fun email(): String? = email
+    override fun saveAccount(server: String, email: String) { this.server = server; this.email = email }
+    override fun loadDeviceToken(): String? = token
+    override fun saveDeviceToken(token: String) { this.token = token }
+    override fun clearDeviceToken() { token = null }
+}
+
+/** What cloud sync needs from local-network sync, which it runs on top of. */
+interface CloudSyncHost {
+    fun isRunning(): Boolean
+    /** Starts local-network sync if it is off. */
+    suspend fun ensureRunning()
+    fun hasGroupKey(): Boolean
+    /** Starts a new group on this device (the account's first device). */
+    suspend fun createGroupKey()
+    suspend fun adoptGroupKey(key: String)
+    suspend fun ledgerHasEntries(): Boolean
+}
+
+enum class AccountStage {
+    /** "Use without an account": nothing goes to the cloud. */
+    SIGNED_OUT,
+    /** A code was mailed; waiting for the user to type it. */
+    CODE_SENT,
+    SIGNED_IN,
+}
+
+data class AccountUiState(
+    val stage: AccountStage = AccountStage.SIGNED_OUT,
+    /** The build's server; when empty the user enters their own. */
+    val defaultServer: String = "",
+    val server: String = "",
+    val email: String = "",
+    val busy: Boolean = false,
+    /** Seconds until another code can be asked for. */
+    val resendInSeconds: Long = 0,
+    val status: CloudStatus? = null,
+    val account: CloudAccount? = null,
+    val pairing: CloudPairing? = null,
+    val pairingSecondsLeft: Long = 0,
+    /** Joining by code with entries of this ledger's own: the code waiting for "merge or replace". */
+    val pendingJoinCode: String? = null,
+    /** The ledger of the group is coming down after a join. */
+    val receiving: Boolean = false,
+    /** True when the token could not be kept in secure storage: the next launch asks to sign in again. */
+    val tokenNotStored: Boolean = false,
+    val error: String? = null,
+    val notice: String? = null,
+) {
+    /** The account has other devices and this one has no group key yet: it joins by their code. */
+    val needsPairing: Boolean get() = stage == AccountStage.SIGNED_IN && status?.needsPairing == true
+}
+
+/**
+ * The cloud account on this device: sign-in by an emailed code, cloud sync on top of local-network
+ * sync, adding a device by code, the account's devices, signing out and deleting the account.
+ */
+class AccountViewModel(
+    private val engine: CloudSyncEngine,
+    private val store: CloudSettingsStore,
+    private val host: CloudSyncHost,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    /** How often the status is polled while signed in; null polls only on demand (tests). */
+    private val pollIntervalMillis: Long? = 2_000,
+    private val storeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** Pause between pulls while the group's ledger comes down after a join. */
+    private val receiveRetryMillis: Long = 1_000,
+) {
+    private val mutableState = MutableStateFlow(AccountUiState())
+    val state: StateFlow<AccountUiState> = mutableState.asStateFlow()
+
+    private var token: String? = null
+    private var pollJob: Job? = null
+    private var resendJob: Job? = null
+
+    init {
+        val default = runCatching { store.defaultServer() }.getOrDefault("")
+        val server = runCatching { store.server() }.getOrNull() ?: default
+        val email = runCatching { store.email() }.getOrNull().orEmpty()
+        mutableState.update { it.copy(defaultServer = default, server = server, email = email) }
+    }
+
+    /** Called once at launch: resumes cloud sync when this device is signed in. */
+    fun start() {
+        // The first-launch wizard may have signed in before this runs: keep what it did.
+        if (state.value.stage != AccountStage.SIGNED_OUT) return
+        launchSafely {
+            val stored = withContext(storeDispatcher) { runCatching { store.loadDeviceToken() }.getOrNull() }
+            if (stored.isNullOrBlank() || state.value.server.isBlank() || state.value.stage != AccountStage.SIGNED_OUT) {
+                return@launchSafely
+            }
+            token = stored
+            mutableState.update { it.copy(stage = AccountStage.SIGNED_IN) }
+            host.ensureRunning()
+            startCloud()
+        }
+    }
+
+    fun setServer(value: String) = mutableState.update { it.copy(server = value, error = null) }
+
+    fun setEmail(value: String) = mutableState.update {
+        if (it.stage == AccountStage.CODE_SENT) it.copy(email = value, stage = AccountStage.SIGNED_OUT, error = null)
+        else it.copy(email = value, error = null)
+    }
+
+    /** Mails a sign-in code. */
+    fun requestCode() = launchSafely(busy = true) {
+        val (server, email) = validated()
+        engine.requestCloudCode(server, email)
+        mutableState.update { it.copy(stage = AccountStage.CODE_SENT, notice = "We sent a code to $email") }
+        startResendTimer()
+    }
+
+    /** Back from the code to the email, for another address or server. */
+    fun changeEmail() = mutableState.update { it.copy(stage = AccountStage.SIGNED_OUT, error = null, notice = null) }
+
+    /**
+     * Signs in with the mailed [code]. Turns on local-network sync if it is off (cloud sync runs
+     * on top of it). The account's first device starts the group; on a later one the user enters
+     * the code another device of the account shows.
+     */
+    fun signIn(code: String) = launchSafely(busy = true) {
+        val digits = code.filter { it.isDigit() }
+        require(digits.length == SIGN_IN_CODE_LENGTH) { "[relay:code_invalid]" }
+        val (server, email) = validated()
+        host.ensureRunning()
+        val signIn = engine.cloudSignIn(server, email, digits)
+        token = signIn.deviceToken
+        val saved = withContext(storeDispatcher) {
+            runCatching { store.saveDeviceToken(signIn.deviceToken) }.isSuccess
+        }
+        runCatching { store.saveAccount(server, signIn.email) }
+        resendJob?.cancel()
+        mutableState.update {
+            it.copy(
+                stage = AccountStage.SIGNED_IN,
+                server = server,
+                email = signIn.email,
+                resendInSeconds = 0,
+                tokenNotStored = !saved,
+                notice = "Signed in as ${signIn.email}",
+            )
+        }
+        startCloud()
+        val account = state.value.account
+        if (!host.hasGroupKey() && account != null && account.devices.count { !it.current } == 0) {
+            host.createGroupKey()
+            refreshNow()
+        }
+    }
+
+    /** Shows a code another device of this account can join with. */
+    fun openPairing() = launchSafely(busy = true) {
+        if (!host.hasGroupKey()) host.createGroupKey()
+        val pairing = engine.openCloudPairing()
+        mutableState.update { it.copy(pairing = pairing, pairingSecondsLeft = pairing.expiresInSeconds) }
+    }
+
+    fun closePairing() = launchSafely {
+        engine.closeCloudPairing()
+        mutableState.update { it.copy(pairing = null, pairingSecondsLeft = 0) }
+    }
+
+    /** Joins the group of the account's device that shows [code]. */
+    fun join(code: String) = launchSafely(busy = true) {
+        val normalized = code.filter { it.isLetterOrDigit() }.uppercase()
+        require(normalized.isNotEmpty()) { "[relay:wrong_code]" }
+        if (host.ledgerHasEntries()) {
+            mutableState.update { it.copy(pendingJoinCode = normalized) }
+            return@launchSafely
+        }
+        completeJoin(normalized, replace = false)
+    }
+
+    /** Answer to "merge or replace" before joining. */
+    fun confirmJoin(replace: Boolean) {
+        val code = state.value.pendingJoinCode ?: return
+        mutableState.update { it.copy(pendingJoinCode = null) }
+        launchSafely(busy = true) { completeJoin(code, replace) }
+    }
+
+    fun cancelJoin() = mutableState.update { it.copy(pendingJoinCode = null) }
+
+    private suspend fun completeJoin(code: String, replace: Boolean) {
+        val result = engine.joinCloudGroup(code, replace)
+        host.adoptGroupKey(result.groupKey)
+        val backup = result.backupPath
+        mutableState.update {
+            it.copy(
+                receiving = true,
+                notice = if (backup != null) {
+                    "Joined the group of ${result.peerName}. Your previous entries were saved to $backup"
+                } else {
+                    "Joined the group of ${result.peerName}"
+                },
+            )
+        }
+        // The other device sends its ledger right after the answer: take it now, so the first-launch
+        // wizard sees a filled ledger, instead of waiting for the background pull.
+        try {
+            var received = 0L
+            repeat(RECEIVE_ATTEMPTS) {
+                if (received > 0) return@repeat
+                delay(receiveRetryMillis)
+                received += runCatching { engine.cloudSyncNow().second }.getOrDefault(0)
+            }
+        } finally {
+            mutableState.update { it.copy(receiving = false) }
+        }
+        refreshNow()
+    }
+
+    fun syncNow() = launchSafely(busy = true) {
+        val (sent, received) = engine.cloudSyncNow()
+        mutableState.update {
+            it.copy(
+                notice = if (sent > 0 || received > 0) {
+                    "Exchange finished: received $received, sent $sent"
+                } else {
+                    "Everything is up to date"
+                },
+            )
+        }
+        refreshNow()
+    }
+
+    fun revokeDevice(deviceId: String) = launchSafely(busy = true) {
+        engine.revokeCloudDevice(deviceId)
+        mutableState.update { it.copy(notice = "The device was signed out") }
+        refreshNow()
+    }
+
+    /** Signs this device out of the cloud. The ledger stays, and so does sync over the local network. */
+    fun signOut() = launchSafely(busy = true) {
+        runCatching { engine.cloudSignOut() }
+        forgetSignIn("Signed out. Your data stays on this device")
+    }
+
+    /** Deletes the account and everything the server keeps for it; every device is signed out. */
+    fun deleteAccount() = launchSafely(busy = true) {
+        engine.deleteCloudAccount()
+        forgetSignIn("The account was deleted. Your data stays on this device")
+    }
+
+    fun clearFeedback() = mutableState.update { it.copy(error = null, notice = null) }
+
+    /** Polls the status (and restarts cloud sync after local-network sync was turned off and on). */
+    suspend fun refreshNow() {
+        if (state.value.stage != AccountStage.SIGNED_IN) return
+        var status = engine.cloudStatus()
+        val stored = token
+        if ((status == null || !status.running) && !(status?.signedOut ?: false) && stored != null && host.isRunning()) {
+            status = engine.startCloud(state.value.server, stored)
+        }
+        if (status?.signedOut == true) {
+            forgetSignIn("This device was signed out of the cloud. Sign in again to sync through it")
+            return
+        }
+        val latest = status
+        val account = if (latest?.running == true) runCatching { engine.cloudAccount() }.getOrNull() else null
+        val pairingOpen = latest?.pairingOpen == true
+        mutableState.update { current ->
+            current.copy(
+                status = latest,
+                account = account ?: current.account,
+                pairing = if (pairingOpen) current.pairing else null,
+                pairingSecondsLeft = if (pairingOpen) latest?.pairingExpiresInSeconds ?: 0 else 0,
+            )
+        }
+    }
+
+    fun close() {
+        pollJob?.cancel()
+        resendJob?.cancel()
+    }
+
+    private suspend fun startCloud() {
+        val stored = token ?: return
+        if (!host.isRunning()) return
+        val status = engine.startCloud(state.value.server, stored)
+        mutableState.update { it.copy(status = status) }
+        refreshNow()
+        startPolling()
+    }
+
+    private suspend fun forgetSignIn(notice: String) {
+        pollJob?.cancel()
+        pollJob = null
+        runCatching { engine.stopCloud() }
+        token = null
+        withContext(storeDispatcher) { runCatching { store.clearDeviceToken() } }
+        mutableState.update {
+            AccountUiState(
+                defaultServer = it.defaultServer,
+                server = it.server,
+                email = it.email,
+                notice = notice,
+            )
+        }
+    }
+
+    private fun validated(): Pair<String, String> {
+        val current = state.value
+        val server = current.server.trim().ifEmpty { current.defaultServer }
+        require(server.isNotEmpty()) { "[relay:server_address]" }
+        val email = current.email.trim()
+        require(EMAIL_PATTERN.matches(email)) { "[relay:email_required]" }
+        return server to email
+    }
+
+    private fun startResendTimer() {
+        resendJob?.cancel()
+        resendJob = scope.launch {
+            var left = RESEND_SECONDS
+            while (isActive && left > 0) {
+                mutableState.update { it.copy(resendInSeconds = left) }
+                delay(1_000)
+                left--
+            }
+            mutableState.update { it.copy(resendInSeconds = 0) }
+        }
+    }
+
+    private fun startPolling() {
+        val interval = pollIntervalMillis ?: return
+        if (pollJob?.isActive == true) return
+        pollJob = scope.launch {
+            while (isActive) {
+                delay(interval)
+                try {
+                    refreshNow()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Throwable) {
+                    // Retried on the next tick; the status carries the error.
+                }
+            }
+        }
+    }
+
+    private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) {
+        if (busy) mutableState.update { it.copy(busy = true, error = null, notice = null) }
+        scope.launch {
+            try {
+                block()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                mutableState.update { it.copy(error = friendlyCloudError(error.message.orEmpty()), notice = null) }
+            } finally {
+                if (busy) mutableState.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    private companion object {
+        const val SIGN_IN_CODE_LENGTH = 6
+        const val RESEND_SECONDS = 60L
+        const val RECEIVE_ATTEMPTS = 15
+        val EMAIL_PATTERN = Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")
+    }
+}
+
+/** Maps cloud errors (`… [relay:code]`) to messages the localization catalogs know. */
+internal fun friendlyCloudError(message: String): String {
+    val code = message.substringAfterLast(CLOUD_ERROR_CODE_MARK, "").substringBefore(']')
+    return when (code) {
+        "signed_out" -> "This device was signed out of the cloud. Sign in again to sync through it"
+        "email_required" -> "Enter your email address"
+        "email_not_allowed" -> "This server does not accept this email address"
+        "code_invalid" -> "Wrong sign-in code"
+        "code_expired" -> "The sign-in code has expired: ask for a new one"
+        "code_attempts" -> "Too many wrong codes: ask for a new one"
+        "rate_limited" -> "Too many attempts: wait a minute and try again"
+        "device_limit" -> "This account already has the most devices it can have: sign one out first"
+        "quota" -> "The account has run out of cloud space"
+        "server_address" -> "Enter the server address: it must start with https://"
+        "unreachable" -> "The cloud server is not reachable"
+        "wrong_code" -> "Wrong pairing code"
+        "no_answer" -> "No device answered: check that the code is still shown on the other device"
+        "not_paired" -> "This device is not paired yet"
+        "other_group" -> "The cloud holds data of another sync group: pair this device again"
+        "base_currency" -> "Devices use different base currencies: sync is not possible"
+        "stopped" -> "Cloud sync is not running"
+        else -> {
+            val text = message.lowercase()
+            if ("secure storage" in text || "keychain" in text || "credential" in text) {
+                "The sign-in could not be saved to secure storage"
+            } else {
+                "Cloud sync failed"
+            }
+        }
+    }
+}
+
+private const val CLOUD_ERROR_CODE_MARK = "[relay:"

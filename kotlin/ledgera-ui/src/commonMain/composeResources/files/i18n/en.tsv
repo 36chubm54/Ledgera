@@ -854,7 +854,6 @@ Sync is not available in this build.	Sync is not available in this build.
 Choose how to use Ledgera on this device.	Choose how to use Ledgera on this device.
 Use without an account	Use without an account
 Your data stays on this device. Devices on the same network can still sync directly.	Your data stays on this device. Devices on the same network can still sync directly.
-Signing in with Google, Apple or email to sync through the cloud is coming in a later version.	Signing in with Google, Apple or email to sync through the cloud is coming in a later version.
 Everything is ready. Here is what will be saved:	Everything is ready. Here is what will be saved:
 Base currency: {code}	Base currency: {code}
 Wallet: {name}	Wallet: {name}
@@ -864,3 +863,65 @@ The ledger was received from another device.	The ledger was received from anothe
 Sync is off. You can turn it on in Settings.	Sync is off. You can turn it on in Settings.
 Sync is on. Paired devices: {count}	Sync is on. Paired devices: {count}
 Sync is on. No paired devices yet	Sync is on. No paired devices yet
+Cloud sync is unavailable	Cloud sync is unavailable
+Finish signing in, or choose to use Ledgera without an account	Finish signing in, or choose to use Ledgera without an account
+Enter the code from your other device first	Enter the code from your other device first
+Signing in to sync through the cloud is not available in this build.	Signing in to sync through the cloud is not available in this build.
+Sign in with email	Sign in with email
+Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.	Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.
+Signed in as {email}	Signed in as {email}
+Receiving the ledger…	Receiving the ledger…
+We sent a code to {email}	We sent a code to {email}
+The device was signed out	The device was signed out
+Signed out. Your data stays on this device	Signed out. Your data stays on this device
+The account was deleted. Your data stays on this device	The account was deleted. Your data stays on this device
+This device was signed out of the cloud. Sign in again to sync through it	This device was signed out of the cloud. Sign in again to sync through it
+Enter your email address	Enter your email address
+This server does not accept this email address	This server does not accept this email address
+Wrong sign-in code	Wrong sign-in code
+The sign-in code has expired: ask for a new one	The sign-in code has expired: ask for a new one
+Too many wrong codes: ask for a new one	Too many wrong codes: ask for a new one
+Too many attempts: wait a minute and try again	Too many attempts: wait a minute and try again
+This account already has the most devices it can have: sign one out first	This account already has the most devices it can have: sign one out first
+The account has run out of cloud space	The account has run out of cloud space
+Enter the server address: it must start with https://	Enter the server address: it must start with https://
+The cloud server is not reachable	The cloud server is not reachable
+No device answered: check that the code is still shown on the other device	No device answered: check that the code is still shown on the other device
+The cloud holds data of another sync group: pair this device again	The cloud holds data of another sync group: pair this device again
+Cloud sync is not running	Cloud sync is not running
+The sign-in could not be saved to secure storage	The sign-in could not be saved to secure storage
+Cloud sync failed	Cloud sync failed
+Account	Account
+Sign in to sync your devices through the cloud when they are not on one network. The server only keeps encrypted changes: it cannot read your ledger.	Sign in to sync your devices through the cloud when they are not on one network. The server only keeps encrypted changes: it cannot read your ledger.
+Without an account your data stays on this device. Devices on the same network can still sync directly.	Without an account your data stays on this device. Devices on the same network can still sync directly.
+Sign out of the cloud?	Sign out of the cloud?
+This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.	This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.
+Sign out	Sign out
+Delete the account?	Delete the account?
+The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.	The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.
+Delete account	Delete account
+Sign this device out?	Sign this device out?
+It stops syncing through the cloud until it signs in again. Its data stays on it.	It stops syncing through the cloud until it signs in again. Its data stays on it.
+Cloud sync starts when sync between devices is on	Cloud sync starts when sync between devices is on
+The cloud server is not reachable: changes wait on this device	The cloud server is not reachable: changes wait on this device
+Exchange now	Exchange now
+On the other device sign in to the same account and enter this code. Expires in {seconds} s	On the other device sign in to the same account and enter this code. Expires in {seconds} s
+Devices of the account: {count} of {max}	Devices of the account: {count} of {max}
+This device	This device
+Last seen {time}	Last seen {time}
+Cloud space used: {used} of {total} MB	Cloud space used: {used} of {total} MB
+Server address	Server address
+Your own Ledgera sync server, for example https://sync.example.com	Your own Ledgera sync server, for example https://sync.example.com
+Use your own server	Use your own server
+Email	Email
+Code from the email	Code from the email
+The code is valid for 10 minutes	The code is valid for 10 minutes
+Signing in…	Signing in…
+Send again in {seconds} s	Send again in {seconds} s
+Send again	Send again
+Change email	Change email
+Sending…	Sending…
+Send a code	Send a code
+Signing in with Google or Apple comes in a later version.	Signing in with Google or Apple comes in a later version.
+Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.	Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.
+Secure storage is unavailable: you will have to sign in again after the app closes.	Secure storage is unavailable: you will have to sign in again after the app closes.

@@ -1,0 +1,342 @@
+package app.ledgera.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.ledgera.localization.LErrorText
+import app.ledgera.localization.LText
+import app.ledgera.model.CloudDevice
+import app.ledgera.shortcuts.LocalShortcutController
+import app.ledgera.shortcuts.shortcutTextInput
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.ConfirmDeleteDialog
+import app.ledgera.ui.LedgeraCard
+import app.ledgera.validation.currentEpochSeconds
+
+/**
+ * Settings card for the cloud account: sign in by an emailed code (or stay without an account),
+ * then the account's devices, adding a device by code, signing out and deleting the account.
+ */
+@Composable
+fun AccountSection(viewModel: AccountViewModel) {
+    val state by viewModel.state.collectAsState()
+    var confirmSignOut by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deviceToRevoke by remember { mutableStateOf<CloudDevice?>(null) }
+    val shortcutController = LocalShortcutController.current
+    val dialogOpen = confirmSignOut || confirmDelete || deviceToRevoke != null || state.pendingJoinCode != null
+    DisposableEffect(dialogOpen) {
+        if (dialogOpen) shortcutController.openModal()
+        onDispose { if (dialogOpen) shortcutController.closeModal() }
+    }
+
+    LedgeraCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                LText("Account", style = MaterialTheme.typography.titleMedium)
+                LText(
+                    "Sign in to sync your devices through the cloud when they are not on one network. The server only keeps encrypted changes: it cannot read your ledger.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+            }
+            if (state.stage == AccountStage.SIGNED_IN) {
+                SignedInContent(
+                    state = state,
+                    viewModel = viewModel,
+                    onSignOut = { confirmSignOut = true },
+                    onDelete = { confirmDelete = true },
+                    onRevoke = { deviceToRevoke = it },
+                )
+            } else {
+                LText(
+                    "Without an account your data stays on this device. Devices on the same network can still sync directly.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                AccountSignInForm(viewModel)
+            }
+        }
+    }
+
+    CloudJoinChoiceDialog(state, viewModel)
+    if (confirmSignOut) {
+        ConfirmDeleteDialog(
+            title = "Sign out of the cloud?",
+            message = "This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.",
+            confirmLabel = "Sign out",
+            onConfirm = { confirmSignOut = false; viewModel.signOut() },
+            onDismiss = { confirmSignOut = false },
+        )
+    }
+    if (confirmDelete) {
+        ConfirmDeleteDialog(
+            title = "Delete the account?",
+            message = "The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.",
+            confirmLabel = "Delete account",
+            onConfirm = { confirmDelete = false; viewModel.deleteAccount() },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+    deviceToRevoke?.let { device ->
+        ConfirmDeleteDialog(
+            title = "Sign this device out?",
+            message = "It stops syncing through the cloud until it signs in again. Its data stays on it.",
+            confirmLabel = "Sign out",
+            onConfirm = { deviceToRevoke = null; viewModel.revokeDevice(device.id) },
+            onDismiss = { deviceToRevoke = null },
+        )
+    }
+}
+
+@Composable
+private fun SignedInContent(
+    state: AccountUiState,
+    viewModel: AccountViewModel,
+    onSignOut: () -> Unit,
+    onDelete: () -> Unit,
+    onRevoke: (CloudDevice) -> Unit,
+) {
+    val status = state.status
+    LText("Signed in as ${state.email}", style = MaterialTheme.typography.bodyMedium)
+    LText(
+        when {
+            status == null || !status.running -> "Cloud sync starts when sync between devices is on"
+            !status.online -> "The cloud server is not reachable: changes wait on this device"
+            else -> syncProgressText(status.syncing, status.lastSyncSeconds, currentEpochSeconds())
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = Ledgera.colors.muted,
+    )
+    if (state.needsPairing) {
+        CloudJoinForm(state, viewModel)
+    } else if (status?.running == true) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = viewModel::syncNow, enabled = !state.busy) { LText("Exchange now") }
+            TextButton(onClick = viewModel::openPairing, enabled = !state.busy && state.pairing == null) { LText("Add a device") }
+        }
+    }
+    state.pairing?.let { pairing ->
+        HorizontalDivider()
+        LText("Pairing code", style = MaterialTheme.typography.labelLarge)
+        Text(formatPairingCode(pairing.code), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 28.sp)
+        LText(
+            "On the other device sign in to the same account and enter this code. Expires in ${state.pairingSecondsLeft} s",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        TextButton(onClick = viewModel::closePairing) { LText("Cancel") }
+    }
+    AccountFeedback(state)
+    val account = state.account
+    if (account != null && account.devices.isNotEmpty()) {
+        HorizontalDivider()
+        LText("Devices of the account: ${account.devices.size} of ${account.maxDevices}", style = MaterialTheme.typography.labelLarge)
+        account.devices.forEach { device ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(device.name.ifBlank { device.id.take(8) }, fontWeight = FontWeight.Medium)
+                    LText(
+                        if (device.current) "This device" else "Last seen ${formatCloudTime(device.lastSeenSeconds)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ledgera.colors.muted,
+                    )
+                }
+                if (!device.current) {
+                    TextButton(onClick = { onRevoke(device) }, enabled = !state.busy) { LText("Sign out") }
+                }
+            }
+        }
+        if (account.quotaBytes > 0) {
+            LText(
+                "Cloud space used: ${megabytes(account.usedBytes)} of ${megabytes(account.quotaBytes)} MB",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ledgera.colors.muted,
+            )
+        }
+    }
+    HorizontalDivider()
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onSignOut, enabled = !state.busy) { LText("Sign out") }
+        TextButton(onClick = onDelete, enabled = !state.busy) {
+            LText("Delete account", color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+/**
+ * Email and code fields, shared by the Account card and the first-launch wizard. The server field
+ * shows only when this build has no server of its own (beta) or the user opens it.
+ */
+@Composable
+fun AccountSignInForm(viewModel: AccountViewModel) {
+    val state by viewModel.state.collectAsState()
+    var code by remember { mutableStateOf("") }
+    var showServer by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.defaultServer.isEmpty() || showServer) {
+            OutlinedTextField(
+                state.server,
+                viewModel::setServer,
+                label = { LText("Server address") },
+                supportingText = { LText("Your own Ledgera sync server, for example https://sync.example.com") },
+                singleLine = true,
+                enabled = !state.busy && state.stage == AccountStage.SIGNED_OUT,
+                modifier = Modifier.fillMaxWidth().shortcutTextInput(),
+            )
+        } else {
+            TextButton(onClick = { showServer = true }) { LText("Use your own server") }
+        }
+        OutlinedTextField(
+            state.email,
+            viewModel::setEmail,
+            label = { LText("Email") },
+            singleLine = true,
+            enabled = !state.busy && state.stage == AccountStage.SIGNED_OUT,
+            modifier = Modifier.fillMaxWidth().shortcutTextInput(),
+        )
+        if (state.stage == AccountStage.CODE_SENT) {
+            OutlinedTextField(
+                code,
+                { code = it.filter { ch -> ch.isDigit() }.take(6) },
+                label = { LText("Code from the email") },
+                supportingText = { LText("The code is valid for 10 minutes") },
+                singleLine = true,
+                enabled = !state.busy,
+                modifier = Modifier.fillMaxWidth().shortcutTextInput(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { viewModel.signIn(code) }, enabled = !state.busy && code.length == 6) {
+                    LText(if (state.busy) "Signing in…" else "Sign in")
+                }
+                TextButton(onClick = viewModel::requestCode, enabled = !state.busy && state.resendInSeconds == 0L) {
+                    LText(if (state.resendInSeconds > 0) "Send again in ${state.resendInSeconds} s" else "Send again")
+                }
+                TextButton(onClick = { code = ""; viewModel.changeEmail() }, enabled = !state.busy) { LText("Change email") }
+            }
+        } else {
+            Button(onClick = viewModel::requestCode, enabled = !state.busy && state.email.isNotBlank()) {
+                LText(if (state.busy) "Sending…" else "Send a code")
+            }
+        }
+        LText(
+            "Signing in with Google or Apple comes in a later version.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Ledgera.colors.muted,
+        )
+        AccountFeedback(state)
+    }
+}
+
+/** On a new device of the account: the code another device of the account shows. */
+@Composable
+fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
+    var code by remember { mutableStateOf("") }
+    val valid = code.count { it.isLetterOrDigit() } == CLOUD_PAIRING_CODE_LENGTH
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LText(
+            "Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        OutlinedTextField(
+            code,
+            { code = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == ' ' }.take(12) },
+            label = { LText("Pairing code") },
+            singleLine = true,
+            enabled = !state.busy,
+            modifier = Modifier.fillMaxWidth().shortcutTextInput(),
+        )
+        Button(onClick = { viewModel.join(code) }, enabled = valid && !state.busy) {
+            LText(if (state.busy) "Joining…" else "Join")
+        }
+    }
+}
+
+@Composable
+private fun AccountFeedback(state: AccountUiState) {
+    if (state.receiving) {
+        LText("Receiving the ledger…", style = MaterialTheme.typography.bodySmall)
+    }
+    if (state.tokenNotStored) {
+        LText(
+            "Secure storage is unavailable: you will have to sign in again after the app closes.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Ledgera.colors.warning,
+        )
+    }
+    state.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
+    (state.error ?: state.status?.lastError?.let(::friendlyCloudError))?.let {
+        LErrorText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+/** "Merge or replace" before a device with entries of its own joins the account's group. */
+@Composable
+fun CloudJoinChoiceDialog(state: AccountUiState, viewModel: AccountViewModel) {
+    if (state.pendingJoinCode == null) return
+    AlertDialog(
+        onDismissRequest = viewModel::cancelJoin,
+        title = { LText("This ledger already has entries") },
+        text = {
+            LText(
+                "Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { viewModel.confirmJoin(replace = true) }) { LText("Replace with the group's data") }
+                Button(onClick = { viewModel.confirmJoin(replace = false) }) { LText("Merge") }
+            }
+        },
+        dismissButton = { TextButton(onClick = viewModel::cancelJoin) { LText("Cancel") } },
+    )
+}
+
+private const val CLOUD_PAIRING_CODE_LENGTH = 10
+
+private fun megabytes(bytes: Long): String {
+    val tenths = (bytes * 10 + 524_288) / 1_048_576
+    return "${tenths / 10}.${tenths % 10}"
+}
+
+/** Unix seconds as "2026-12-22 10:15" (UTC, like the other sync times). */
+internal fun formatCloudTime(seconds: Long): String {
+    if (seconds <= 0) return "—"
+    val days = seconds / 86_400L
+    val secondsOfDay = seconds % 86_400L
+    // Civil-from-days (Howard Hinnant), valid for every date the app meets.
+    val z = days + 719_468
+    val era = z / 146_097L
+    val doe = z - era * 146_097
+    val yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365
+    val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    val mp = (5 * doy + 2) / 153
+    val day = doy - (153 * mp + 2) / 5 + 1
+    val month = if (mp < 10) mp + 3 else mp - 9
+    val year = yoe + era * 400 + if (month <= 2) 1 else 0
+    fun two(value: Long) = value.toString().padStart(2, '0')
+    return "$year-${two(month)}-${two(day)} ${two(secondsOfDay / 3_600)}:${two(secondsOfDay % 3_600 / 60)}"
+}

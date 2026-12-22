@@ -854,7 +854,6 @@ Sync is not available in this build.	Синхронизация недоступ
 Choose how to use Ledgera on this device.	Выберите, как пользоваться Ledgera на этом устройстве.
 Use without an account	Без аккаунта
 Your data stays on this device. Devices on the same network can still sync directly.	Данные хранятся только на этом устройстве. Устройства в одной сети по-прежнему могут синхронизироваться напрямую.
-Signing in with Google, Apple or email to sync through the cloud is coming in a later version.	Вход через Google, Apple или email для синхронизации через облако появится в следующей версии.
 Everything is ready. Here is what will be saved:	Всё готово. Будет сохранено:
 Base currency: {code}	Базовая валюта: {code}
 Wallet: {name}	Кошелёк: {name}
@@ -864,3 +863,65 @@ The ledger was received from another device.	Учёт получен с друг
 Sync is off. You can turn it on in Settings.	Синхронизация выключена. Её можно включить в Настройках.
 Sync is on. Paired devices: {count}	Синхронизация включена. Связанных устройств: {count}
 Sync is on. No paired devices yet	Синхронизация включена. Связанных устройств пока нет
+Cloud sync is unavailable	Облачная синхронизация недоступна
+Finish signing in, or choose to use Ledgera without an account	Завершите вход или выберите работу без аккаунта
+Enter the code from your other device first	Сначала введите код с другого вашего устройства
+Signing in to sync through the cloud is not available in this build.	Вход для синхронизации через облако недоступен в этой сборке.
+Sign in with email	Войти по email
+Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.	Синхронизируйте устройства через облако, где бы они ни были. Сервер хранит только зашифрованные изменения.
+Signed in as {email}	Вы вошли как {email}
+Receiving the ledger…	Получение учёта…
+We sent a code to {email}	Мы отправили код на {email}
+The device was signed out	Устройство выведено из аккаунта
+Signed out. Your data stays on this device	Вы вышли. Данные остаются на этом устройстве
+The account was deleted. Your data stays on this device	Аккаунт удалён. Данные остаются на этом устройстве
+This device was signed out of the cloud. Sign in again to sync through it	Это устройство выведено из облака. Войдите снова, чтобы синхронизироваться через него
+Enter your email address	Введите адрес email
+This server does not accept this email address	Этот сервер не принимает этот адрес email
+Wrong sign-in code	Неверный код входа
+The sign-in code has expired: ask for a new one	Срок действия кода истёк: запросите новый
+Too many wrong codes: ask for a new one	Слишком много неверных кодов: запросите новый
+Too many attempts: wait a minute and try again	Слишком много попыток: подождите минуту и попробуйте снова
+This account already has the most devices it can have: sign one out first	В аккаунте уже максимум устройств: сначала выведите одно из них
+The account has run out of cloud space	В аккаунте закончилось место в облаке
+Enter the server address: it must start with https://	Введите адрес сервера: он должен начинаться с https://
+The cloud server is not reachable	Облачный сервер недоступен
+No device answered: check that the code is still shown on the other device	Ни одно устройство не ответило: проверьте, что код ещё показан на другом устройстве
+The cloud holds data of another sync group: pair this device again	В облаке данные другой группы синхронизации: свяжите это устройство заново
+Cloud sync is not running	Облачная синхронизация не запущена
+The sign-in could not be saved to secure storage	Не удалось сохранить вход в защищённом хранилище
+Cloud sync failed	Ошибка облачной синхронизации
+Account	Аккаунт
+Sign in to sync your devices through the cloud when they are not on one network. The server only keeps encrypted changes: it cannot read your ledger.	Войдите, чтобы синхронизировать устройства через облако, когда они не в одной сети. Сервер хранит только зашифрованные изменения и не может прочитать ваш учёт.
+Without an account your data stays on this device. Devices on the same network can still sync directly.	Без аккаунта данные остаются на этом устройстве. Устройства в одной сети всё равно могут синхронизироваться напрямую.
+Sign out of the cloud?	Выйти из облака?
+This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.	Это устройство перестанет синхронизироваться через облако. Данные останутся на нём, а устройства в одной сети продолжат синхронизироваться напрямую.
+Sign out	Выйти
+Delete the account?	Удалить аккаунт?
+The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.	Сервер забудет аккаунт, его устройства и хранимые изменения. Все устройства будут выведены из аккаунта. Данные на ваших устройствах останутся.
+Delete account	Удалить аккаунт
+Sign this device out?	Вывести это устройство?
+It stops syncing through the cloud until it signs in again. Its data stays on it.	Оно перестанет синхронизироваться через облако, пока не войдёт снова. Его данные останутся на нём.
+Cloud sync starts when sync between devices is on	Облачная синхронизация запустится, когда включена синхронизация между устройствами
+The cloud server is not reachable: changes wait on this device	Облачный сервер недоступен: изменения ждут на этом устройстве
+Exchange now	Обменяться сейчас
+On the other device sign in to the same account and enter this code. Expires in {seconds} s	На другом устройстве войдите в тот же аккаунт и введите этот код. Истекает через {seconds} с
+Devices of the account: {count} of {max}	Устройства аккаунта: {count} из {max}
+This device	Это устройство
+Last seen {time}	Был в сети {time}
+Cloud space used: {used} of {total} MB	Использовано места в облаке: {used} из {total} МБ
+Server address	Адрес сервера
+Your own Ledgera sync server, for example https://sync.example.com	Ваш сервер синхронизации Ledgera, например https://sync.example.com
+Use your own server	Использовать свой сервер
+Email	Email
+Code from the email	Код из письма
+The code is valid for 10 minutes	Код действует 10 минут
+Signing in…	Вход…
+Send again in {seconds} s	Отправить снова через {seconds} с
+Send again	Отправить снова
+Change email	Изменить email
+Sending…	Отправка…
+Send a code	Отправить код
+Signing in with Google or Apple comes in a later version.	Вход через Google или Apple появится в следующей версии.
+Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.	В аккаунте уже есть другие устройства. На одном из них откройте Настройки, выберите «Добавить устройство» в карточке «Аккаунт» и введите здесь показанный код.
+Secure storage is unavailable: you will have to sign in again after the app closes.	Защищённое хранилище недоступно: после закрытия приложения придётся войти снова.
