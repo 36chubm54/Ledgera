@@ -1638,6 +1638,11 @@ impl SyncEngine {
             return Ok(());
         }
         let local_hlc = local.get("updated_at").and_then(Value::as_str);
+        if local_hlc.is_some_and(|stamp| stamp.starts_with(hlc::ZERO_PREFIX)) {
+            // A default this device had before it joined (the floor stamp of
+            // `join_existing_group`): it exists to give way to the group's.
+            return Ok(());
+        }
         if local_hlc.is_some_and(|stamp| merges(&change.hlc, stamp)) {
             // Merged field by field from this device's version: nothing lost.
             return Ok(());
