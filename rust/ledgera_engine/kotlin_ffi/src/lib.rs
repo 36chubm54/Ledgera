@@ -7,55 +7,53 @@ use ledgera_engine_storage::{
     CurrencyRatePayload, CurrencyRateRow, CurrencyRateSnapshotRow, CurrencyRefreshRequestPayload,
     CurrencyRefreshResultRow, CurrencyRefreshStatusRow, CurrencyTransferCreatePayload,
     CurrencyTransferQuoteRow, CurrencyTransferRow, DashboardPayload, DebtCreatePayload,
-    DebtPayload, DebtPaymentPayload, DebtPaymentRequestPayload, DebtUpdatePayload, DistributionItemPayload,
-    DistributionMonthlyPayload, DistributionSubitemPayload, FrozenDistributionPayload, GoalPayload,
-    MandatoryAddToRecordsPayload, MandatoryAutoPayResult, MandatoryExpenseRow,
-    MandatoryExportResult, MandatoryImportResult, MandatoryTemplateCreatePayload,
-    MandatoryTemplateQuotePayload, MandatoryTemplateUpdatePayload, OperationDeleteResult,
-    OperationExportResult, OperationImportResult, RecordFilterPayload, RecordRow,
-    ReportCategoryRow, ReportDebtRow, ReportExportResult, ReportFilters, ReportMonthlyRow, ReportPdfTheme,
-    ReportOperationRow, ReportResult, ReportTagRow, ReportTransferRow,
-    SUPPORTED_CURRENCY_PROVIDER_NAMES, StandaloneRecordCreatePayload,
+    DebtPayload, DebtPaymentPayload, DebtPaymentRequestPayload, DebtUpdatePayload,
+    DistributionItemPayload, DistributionMonthlyPayload, DistributionSubitemPayload,
+    FrozenDistributionPayload, GoalPayload, MandatoryAddToRecordsPayload, MandatoryAutoPayResult,
+    MandatoryExpenseRow, MandatoryExportResult, MandatoryImportResult,
+    MandatoryTemplateCreatePayload, MandatoryTemplateQuotePayload, MandatoryTemplateUpdatePayload,
+    OperationDeleteResult, OperationExportResult, OperationImportResult, RecordFilterPayload,
+    RecordRow, ReportCategoryRow, ReportDebtRow, ReportExportResult, ReportFilters,
+    ReportMonthlyRow, ReportOperationRow, ReportPdfTheme, ReportResult, ReportTagRow,
+    ReportTransferRow, SUPPORTED_CURRENCY_PROVIDER_NAMES, StandaloneRecordCreatePayload,
     StandaloneRecordUpdatePayload, TagColorAssignment as StorageTagColorAssignment,
     TransferCreatePayload, TransferRow, TransferUpdatePayload, WalletBalanceRow,
     WalletBalanceSeriesRow, WalletCreatePayload, WalletProfileUpdatePayload, WalletRow,
     analytics_generate, analytics_list_categories, analytics_list_months, analytics_list_tags,
     analytics_list_years, asset_add_snapshot, asset_add_snapshots_bulk, asset_create, asset_rows,
     asset_set_active, asset_update, audit_run_for_date, base_currency_code, budget_create,
-    budget_delete, budget_results, budget_rows, budget_update_limit, create_currency_transfer,
-    create_standalone_record_with_tag_colors, create_transfer, create_wallet,
-    create_wallet_with_profile, currency_provider_definition_problems,
+    budget_delete, budget_results, budget_rows, budget_update_limit, complete_initial_setup,
+    create_currency_transfer, create_standalone_record_with_tag_colors, create_transfer,
+    create_wallet, create_wallet_with_profile, currency_provider_definition_problems,
     currency_provider_definition_rows, currency_provider_setting_rows, currency_rate_rows,
     currency_rate_snapshot_rows, currency_transfer_quote, current_local_date, dashboard_payload,
-    debt_close_validated, debt_create, debt_delete, debt_delete_payment, debt_payment_rows,
-    debt_overpaid_minor, debt_register_payment_validated, debt_register_write_off_validated, debt_rows,
-    debt_update,
-    delete_all_operations, delete_currency_provider_definition, delete_currency_rate,
-    delete_operations_selection, delete_standalone_record, delete_transfer, delete_wallet,
-    distinct_record_categories, distinct_record_notes, distribution_available_months,
-    distribution_create_item, distribution_create_subitem, distribution_delete_item,
-    distribution_delete_subitem, distribution_freeze_closed_months, distribution_frozen_rows,
-    distribution_history_months, distribution_is_month_auto_fixed, distribution_is_month_fixed,
-    distribution_item_rows, distribution_monthly_payload, distribution_subitem_rows,
-    distribution_unfreeze_month, distribution_update_item, distribution_update_item_name,
-    distribution_update_item_order, distribution_update_item_pct, distribution_update_subitem,
-    distribution_update_subitem_name, distribution_update_subitem_order,
-    distribution_update_subitem_pct, distribution_validate_structure,
-    distribution_write_frozen_row, export_full_backup_json, export_mandatory_csv,
-    export_mandatory_xlsx, export_records_csv, export_records_xlsx, filtered_record_list_rows,
-    goal_create, goal_delete, goal_rows, goal_set_completed, import_full_backup_json,
-    import_mandatory_csv, import_mandatory_xlsx, import_records_csv, import_records_xlsx,
-    initialize_database, latest_currency_refresh_status, mandatory_add_to_records,
-    mandatory_apply_auto_payments, mandatory_expense_row, mandatory_expense_rows,
-    mandatory_template_create, mandatory_template_delete, mandatory_template_delete_all,
-    mandatory_template_quote, mandatory_template_update, normalize_tag_colors,
-    operation_suggestions, preview_full_backup_json, preview_import_mandatory_csv,
-    preview_import_mandatory_xlsx, preview_import_records_csv, preview_import_records_xlsx,
-    refresh_currency_rates, report_export_csv, report_export_pdf_themed, report_export_xlsx,
-    report_generate, set_base_currency, set_system_wallet_details,
-    complete_initial_setup, initial_setup_pending,
-    set_system_wallet_initial_balance, standalone_record_get_row, storage_set_connection_pooling,
-    supported_currencies,
+    debt_close_validated, debt_create, debt_delete, debt_delete_payment, debt_overpaid_minor,
+    debt_payment_rows, debt_register_payment_validated, debt_register_write_off_validated,
+    debt_rows, debt_update, delete_all_operations, delete_currency_provider_definition,
+    delete_currency_rate, delete_operations_selection, delete_standalone_record, delete_transfer,
+    delete_wallet, distinct_record_categories, distinct_record_notes,
+    distribution_available_months, distribution_create_item, distribution_create_subitem,
+    distribution_delete_item, distribution_delete_subitem, distribution_freeze_closed_months,
+    distribution_frozen_rows, distribution_history_months, distribution_is_month_auto_fixed,
+    distribution_is_month_fixed, distribution_item_rows, distribution_monthly_payload,
+    distribution_subitem_rows, distribution_unfreeze_month, distribution_update_item,
+    distribution_update_item_name, distribution_update_item_order, distribution_update_item_pct,
+    distribution_update_subitem, distribution_update_subitem_name,
+    distribution_update_subitem_order, distribution_update_subitem_pct,
+    distribution_validate_structure, distribution_write_frozen_row, export_full_backup_json,
+    export_mandatory_csv, export_mandatory_xlsx, export_records_csv, export_records_xlsx,
+    filtered_record_list_rows, goal_create, goal_delete, goal_rows, goal_set_completed,
+    import_full_backup_json, import_mandatory_csv, import_mandatory_xlsx, import_records_csv,
+    import_records_xlsx, initial_setup_pending, initialize_database,
+    latest_currency_refresh_status, mandatory_add_to_records, mandatory_apply_auto_payments,
+    mandatory_expense_row, mandatory_expense_rows, mandatory_template_create,
+    mandatory_template_delete, mandatory_template_delete_all, mandatory_template_quote,
+    mandatory_template_update, normalize_tag_colors, operation_suggestions,
+    preview_full_backup_json, preview_import_mandatory_csv, preview_import_mandatory_xlsx,
+    preview_import_records_csv, preview_import_records_xlsx, refresh_currency_rates,
+    report_export_csv, report_export_pdf_themed, report_export_xlsx, report_generate,
+    set_base_currency, set_system_wallet_details, set_system_wallet_initial_balance,
+    standalone_record_get_row, storage_set_connection_pooling, supported_currencies,
     tag_color_palette, tag_color_rows, tag_names, test_currency_provider_definition,
     transfer_get_row, update_standalone_record_with_tag_colors, update_transfer,
     update_wallet_profile, upsert_currency_provider_definition, upsert_currency_provider_setting,
@@ -66,6 +64,7 @@ use ledgera_engine_storage::{
 use std::fmt;
 use std::path::Path;
 
+mod relay_ffi;
 mod sync_ffi;
 pub use sync_ffi::{
     SyncConflictDto, SyncJoinResultDto, SyncNearbyDeviceDto, SyncPairingDto, SyncPeerDto,
@@ -1444,8 +1443,8 @@ impl LedgeraEngine {
             &path,
             &theme,
         )
-            .map(report_export_to_dto)
-            .map_err(storage_error)
+        .map(report_export_to_dto)
+        .map_err(storage_error)
     }
 
     pub fn base_currency(&self) -> Result<String, LedgeraEngineError> {
@@ -2042,9 +2041,14 @@ impl LedgeraEngine {
         wallet_name: String,
         initial_balance: String,
     ) -> Result<WalletDto, LedgeraEngineError> {
-        complete_initial_setup(&self.db_path, &base_currency, &wallet_name, &initial_balance)
-            .map(wallet_to_dto)
-            .map_err(storage_error)
+        complete_initial_setup(
+            &self.db_path,
+            &base_currency,
+            &wallet_name,
+            &initial_balance,
+        )
+        .map(wallet_to_dto)
+        .map_err(storage_error)
     }
 
     pub fn set_system_wallet_details(

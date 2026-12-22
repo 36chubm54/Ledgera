@@ -7,9 +7,10 @@ the same way they travel over the local network (`docs/sync-p2p.md`). Entity
 ids are HMACs, payloads are sealed by the devices, and the group key never
 reaches the server.
 
-Status: the server (`rust/ledgera_engine/relay`, binary `ledgera-relay`) is
-done. The app side (cloud transport in Rust + FFI, sign-in page in the
-first-launch wizard, the "Account" card) comes next. The plan and decisions:
+Status: the server (`rust/ledgera_engine/relay`, binary `ledgera-relay`) and
+the cloud transport in the engine (`ledgera_engine_sync::relay`, Kotlin:
+`LedgeraEngine.relay_*`) are done. The sign-in page in the first-launch
+wizard and the "Account" card come next. The plan and decisions:
 one account is one ledger; sign-in by a 6-digit email code, Google later,
 Apple once there is a developer account; no passwords; local mode without an
 account stays the default.
@@ -56,6 +57,47 @@ Sign-in: the app keeps the device token in the OS secure storage and trades it
 for an access token (`Authorization: Bearer …`) when the last one expires. A
 new device starts at the end of the feed: the ledger itself comes from another
 device when they pair (through `/v1/messages`), as on the local network.
+
+## In the app
+
+`ledgera_engine_sync::relay` runs next to local-network sync and shares its
+group key, device id and ledger lock (`p2p::HostLink`), so the two never
+write at once. Local-network sync must be running first.
+
+- **Sign-in.** `relay_request_code(server, email)`, then
+  `relay_sign_in(server, email, code)` returns the device token; Kotlin keeps
+  it in secure storage and passes it to `relay_start(server, token)` on every
+  launch. Only `https://` servers are accepted (plain `http://` for
+  `localhost` only).
+- **Exchange.** Changes are encrypted exactly as on the network
+  (`p2p::transport::encrypt_change`). A pusher sends this device's journal
+  2 s after an edit, in pages within the network's body budget; a puller
+  long-polls the feed (25 s), applies pages under the ledger lock and acks
+  them. Two cursors in `sync_state`: `relay_push_lseq` and `relay_pull_seq`
+  (both reset when the ledger meets another account, `relay_account`). What
+  came from the relay is not sent back: when nothing of this device's own was
+  waiting, the push cursor moves past what was just applied. Failures back
+  off 5 s / 30 s / 2 min / 5 min; `signed_out` (revoked device) stops the
+  service and the app forgets the token.
+- **Pairing a new device.** The device with the group key calls
+  `relay_open_pairing()` and shows the 10-character code (2 minutes, 5 wrong
+  attempts close it). The new device calls `relay_join(code, replace)`: it
+  sends `{"t":"pair-request", proof, name}` to `*`; the proof is
+  `pairing_proof_tls(Argon2id(code, salt of the account), device id,
+  "ledgera-relay", account id)`. The host checks it and answers that device
+  directly with `{"t":"pair-accept", wrapped, name}`, the group key and base
+  currency wrapped by the code's key (`pair-reject` for a wrong code). The
+  relay sees neither the code nor the key. Both devices then send their whole
+  journal again, so the newcomer gets the ledger; `replace` swaps the
+  newcomer's entries for the group's after a backup, as on the network.
+- **Errors** reach Kotlin with ` [relay:<code>]` at the end: `signed_out`,
+  `email_not_allowed`, `code_invalid`, `code_expired`, `code_attempts`,
+  `rate_limited`, `device_limit`, `quota`, `server_address`, `unreachable`,
+  `wrong_code`, `no_answer`, `not_paired`, `other_group`, `stopped`, and the
+  local-network codes otherwise.
+
+Tests: `sync/tests/relay_cloud.rs` runs two devices against the relay in the
+same process (pairing, both-way exchange, no echo, wrong code, revoke).
 
 ## Running it
 

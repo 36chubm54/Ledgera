@@ -1780,6 +1780,108 @@ impl Drop for P2pService {
     }
 }
 
+impl P2pService {
+    /// What the cloud relay needs from the running sync service: the ledger,
+    /// this device, the group key and the lock that serialises writes to the
+    /// ledger, so relay and local-network exchanges never interleave.
+    pub fn host_link(&self) -> HostLink {
+        HostLink(Arc::clone(&self.shared))
+    }
+}
+
+/// See [`P2pService::host_link`].
+#[derive(Clone)]
+pub struct HostLink(Arc<Shared>);
+
+impl HostLink {
+    pub fn db_path(&self) -> &str {
+        &self.0.db_path
+    }
+
+    pub fn device_id(&self) -> &str {
+        &self.0.device_id
+    }
+
+    pub fn device_name(&self) -> &str {
+        &self.0.name
+    }
+
+    pub fn fast_kdf(&self) -> bool {
+        self.0.fast_kdf
+    }
+
+    pub fn group_key(&self) -> Option<Vec<u8>> {
+        lock(&self.0.group_key).clone()
+    }
+
+    /// Whether the service was stopped (the relay stops with it).
+    pub fn stopped(&self) -> bool {
+        self.0.stop.load(Ordering::SeqCst)
+    }
+
+    /// Runs `f` while holding the ledger's sync lock.
+    pub fn with_db_lock<T>(&self, f: impl FnOnce() -> T) -> T {
+        let _guard = lock(&self.0.sync_lock);
+        f()
+    }
+
+    /// Counts changes that arrived another way (the relay), so the app
+    /// reloads its screens as after a local-network exchange.
+    pub fn note_received(&self, count: u64) {
+        if count > 0 {
+            self.0.changes_received.fetch_add(count, Ordering::SeqCst);
+        }
+        self.0
+            .last_sync_s
+            .store(transport::now_s(), Ordering::SeqCst);
+    }
+
+    pub fn base_currency(&self) -> Option<String> {
+        self.0.base_currency()
+    }
+
+    /// Joins the group whose key came by another way (pairing through the
+    /// relay), as [`P2pService::join`] does after a code: takes the group's
+    /// base currency into an empty ledger, refuses another one for a ledger
+    /// with entries (unless they are replaced), and saves a backup before
+    /// replacing them. Returns the backup's path.
+    pub fn adopt_group(
+        &self,
+        group_key: &[u8],
+        group_base: Option<&str>,
+        replace: bool,
+    ) -> P2pResult<Option<String>> {
+        if group_key.len() != KEY_BYTES {
+            return Err("group key must be 32 bytes".to_owned());
+        }
+        let shared = &self.0;
+        let local_base = shared.base_currency();
+        let adopt = match (&local_base, group_base) {
+            (Some(local), Some(group)) if !local.eq_ignore_ascii_case(group) => {
+                if !replace && ledger_has_user_data(&shared.db_path)? {
+                    transport::check_base_currency(Some(local), Some(group))?;
+                }
+                Some(group.to_owned())
+            }
+            _ => None,
+        };
+        let _guard = lock(&shared.sync_lock);
+        let mut backup = None;
+        if replace {
+            let path = backup_path(&shared.db_path)?;
+            export_full_backup_json(&shared.db_path, &path)?;
+            SyncEngine::attach(&shared.db_path)?.clear_for_replace()?;
+            backup = Some(path);
+        }
+        *lock(&shared.group_key) = Some(group_key.to_vec());
+        if let Some(group_base) = &adopt {
+            adopt_group_base_currency(&shared.db_path, group_base)?;
+        }
+        SyncEngine::attach(&shared.db_path)?.join_existing_group()?;
+        Ok(backup)
+    }
+}
+
 /// Incoming connections served at once. A device talks to a handful of
 /// peers; past this a flood of connections is dropped instead of starting a
 /// thread for each.
