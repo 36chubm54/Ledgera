@@ -733,6 +733,48 @@ fn an_exchange_reports_both_directions_on_both_devices() {
     assert_eq!((again.received, again.sent), (0, 0), "{again:?}");
 }
 
+/// Serving the last page is not delivering it: the counter of changes to
+/// send drops only when the peer acknowledges what it applied.
+#[test]
+fn the_last_page_counts_as_sent_only_once_the_peer_acknowledges_it() {
+    use ledgera_engine_sync::p2p::crypto::{GroupKeys, b64d};
+    use ledgera_engine_sync::p2p::transport::PeerClient;
+
+    let path_a = ledger("ack-a");
+    let a = service(&path_a, "Laptop");
+    let b = service(&ledger("ack-b"), "Desktop");
+    let pairing = a.open_pairing().unwrap();
+    let joined = b.join(&address(&a), &pairing.code).unwrap();
+    let b_id = b.device_id().to_owned();
+    b.stop();
+    add_record(&path_a, "Groceries");
+    let pending_on_a = || {
+        a.peers()
+            .unwrap()
+            .into_iter()
+            .find(|peer| peer.device_id == b_id)
+            .unwrap()
+            .pending
+    };
+    let before = pending_on_a().unwrap();
+    assert!(before >= 1, "{before}");
+
+    let keys = GroupKeys::from_group_key(&b64d(&joined.group_key).unwrap()).unwrap();
+    let client = PeerClient::new(&address(&a), &b_id, Some(keys));
+    // From 0: everything A has, the new record included.
+    let page = client.changes(0, 500).unwrap();
+    assert!(!page.has_more);
+    assert!(!page.changes.is_empty());
+    // Served, but B may still fail to apply it.
+    assert_eq!(pending_on_a(), Some(before));
+    client.ack(page.next).unwrap();
+    assert_eq!(pending_on_a(), Some(0));
+    // An acknowledgement past the end of A's journal claims nothing more.
+    client.ack(page.next + 1_000).unwrap();
+    add_record(&path_a, "Rent");
+    assert!(pending_on_a().is_some_and(|count| count >= 1));
+}
+
 /// The host cannot connect to a guest behind NAT, but the guest connects to
 /// the host: the host's "Exchange" is not an error then.
 #[test]

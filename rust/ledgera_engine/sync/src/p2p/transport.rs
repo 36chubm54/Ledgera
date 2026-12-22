@@ -7,6 +7,7 @@
 //! * `GET  /v1/changes?since=&limit=`  signed: encrypted changes after a cursor
 //! * `GET  /v1/push`                   signed: how far this device has the caller's feed
 //! * `POST /v1/push`                   signed: the caller sends its own changes
+//! * `POST /v1/ack`                    signed: "I applied your feed up to `cursor`"
 //! * `POST /v1/notify`                 signed: "I have changes, pull from me"
 //! * `GET  /v1/pair`                   public while pairing is open: Argon2 salt
 //! * `POST /v1/pair`                   public while pairing is open: proof -> wrapped group key
@@ -439,6 +440,25 @@ impl PeerClient {
         }
     }
 
+    /// Tell the peer this device applied its feed up to `cursor`, so its
+    /// count of changes still to send drops to what is really left. A peer
+    /// of an older build has no such endpoint; that is not an error.
+    pub fn ack(&self, cursor: i64) -> P2pResult<()> {
+        let (status, value) =
+            self.request_status("POST", "/v1/ack", Some(&json!({"cursor": cursor})), true)?;
+        match status {
+            200 => Ok(()),
+            404 if value.get("error").and_then(Value::as_str) == Some("not found") => Ok(()),
+            _ => Err(format!(
+                "POST /v1/ack -> {status}: {}",
+                value
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("request failed")
+            )),
+        }
+    }
+
     pub fn notify(&self, port: u16) -> P2pResult<()> {
         self.request("POST", "/v1/notify", Some(&json!({"port": port})), true)
             .map(|_| ())
@@ -552,6 +572,7 @@ pub fn pull_counted_locked(
         engine.ingest()?;
         (engine.peer_cursor(peer_id)?, engine.base_currency()?)
     };
+    let start = cursor;
     let mut total = TableCounts::new();
     loop {
         let page = client.changes(cursor, PAGE_LIMIT)?;
@@ -577,6 +598,11 @@ pub fn pull_counted_locked(
             engine.save_peer(peer_id, None, Some(cursor), None)?;
         }
         if !page.has_more {
+            if cursor > start {
+                // Only the peer's count of changes to send depends on it:
+                // what was applied here stays applied if this fails.
+                let _ = client.ack(cursor);
+            }
             return Ok(total);
         }
     }

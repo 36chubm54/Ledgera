@@ -592,6 +592,25 @@ impl Shared {
                     Err(error) => (500, json!({"error": error})),
                 }
             }
+            ("POST", "/v1/ack") => {
+                let peer = match self.authorized(request) {
+                    Ok(peer) => peer,
+                    Err(answer) => return answer,
+                };
+                let Some(cursor) = serde_json::from_slice::<Value>(&request.body)
+                    .ok()
+                    .and_then(|body| body.get("cursor").and_then(Value::as_i64))
+                else {
+                    return (400, json!({"error": "bad ack"}));
+                };
+                match self.read(|engine| {
+                    let cursor = cursor.min(engine.last_lseq()?);
+                    engine.mark_sent(&peer, cursor)
+                }) {
+                    Ok(()) => (200, json!({"ok": true})),
+                    Err(error) => (500, json!({"error": error})),
+                }
+            }
             ("POST", "/v1/notify") => {
                 let peer = match self.authorized(request) {
                     Ok(peer) => peer,
@@ -648,9 +667,10 @@ impl Shared {
         let echo_of = (since > 0).then_some(peer);
         let (changes, has_more) = engine.changes_since(since, limit, echo_of)?;
         let next = changes.last().map_or(since, |change| change.lseq);
-        // Asking from `since` means the peer holds everything before it; the
-        // last page is applied right after it is served.
-        engine.mark_sent(peer, if has_more { since } else { next })?;
+        // Asking from `since` means the peer holds everything before it. The
+        // page itself counts as delivered only once the peer has applied it:
+        // it asks for the next page, or acknowledges the last one.
+        engine.mark_sent(peer, since)?;
         let mut sent = TableCounts::new();
         for change in &changes {
             if !change.hlc.ends_with("-skip") && stamp_device(&change.hlc) != peer {
