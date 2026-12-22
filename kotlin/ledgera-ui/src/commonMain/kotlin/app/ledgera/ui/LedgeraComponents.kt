@@ -460,3 +460,28 @@ fun parseHexColor(value: String?): Color? {
     val raw = hex.toLongOrNull(16) ?: return null
     return if (hex.length == 6) Color((0xFF000000L or raw).toInt()) else Color(raw.toInt())
 }
+
+/**
+ * Shown at the top of an edit dialog when another device changed the entry while the dialog
+ * was open: saving would replace that change, or the dialog can take the newer version.
+ */
+@Composable
+fun ChangedElsewhereNotice(onTakeChangedVersion: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(LedgeraSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+        ) {
+            LText(
+                "This entry was changed on another device. Saving replaces that change.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            TextButton(onClick = onTakeChangedVersion) { LText("Show the new version") }
+        }
+    }
+}

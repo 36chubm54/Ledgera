@@ -450,6 +450,8 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
     }
     override suspend fun forgetSyncPeer(deviceId: String) = withContext(Dispatchers.IO) { engine.syncForgetPeer(deviceId) }
+    override suspend fun revokeSyncDevice(deviceId: String): String =
+        withContext(Dispatchers.IO) { engine.syncRevokeDevice(deviceId) }
     override suspend fun syncConflicts(): List<SyncConflict> = withContext(Dispatchers.IO) {
         engine.syncConflicts().map {
             SyncConflict(

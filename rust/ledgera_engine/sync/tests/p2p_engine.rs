@@ -773,3 +773,146 @@ fn own_versions_do_not_echo_back_to_their_author() {
     sync(&a, &b);
     assert_eq!(a.snapshot(), b.snapshot());
 }
+
+/// Ingest skips the scan for rows outside the journal while the counts
+/// match, yet a row written without capture is still found and sent.
+#[test]
+fn rows_written_without_capture_still_enter_the_journal() {
+    let (a, b) = pair("enroll-gate");
+    let wallet = add_wallet(&a, "Cash");
+    add_record(&a, wallet, "5", "Food", &[]);
+    a.engine.ingest().unwrap();
+    assert_eq!(a.engine.ingest().unwrap(), 0);
+    let conn = a.conn();
+    let columns: Vec<String> = {
+        let mut stmt = conn
+            .prepare("SELECT name FROM pragma_table_info('records')")
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let select: Vec<String> = columns
+        .iter()
+        .map(|column| match column.as_str() {
+            "id" => "NULL".to_owned(),
+            "uuid" => "'enrolled-later'".to_owned(),
+            "category" => "'Books'".to_owned(),
+            _ => column.clone(),
+        })
+        .collect();
+    conn.execute_batch(&format!(
+        "UPDATE sync_state SET value = '0' WHERE key = 'capture_changes';
+         INSERT INTO records ({}) SELECT {} FROM records LIMIT 1;
+         UPDATE sync_state SET value = '1' WHERE key = 'capture_changes';",
+        columns.join(", "),
+        select.join(", ")
+    ))
+    .unwrap();
+    assert_eq!(a.engine.ingest().unwrap(), 1);
+    sync(&a, &b);
+    assert_eq!(
+        b.rows("SELECT category FROM records ORDER BY category"),
+        vec![vec!["Books".to_owned()], vec!["Food".to_owned()]]
+    );
+}
+
+/// Edits of different fields of one record made without seeing each other
+/// both survive: the amount from one device, the category from the other.
+#[test]
+fn edits_of_different_fields_are_merged() {
+    let (a, b) = pair("field-merge");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &["trip"]);
+    sync(&a, &b);
+    a.sql("UPDATE records SET amount_original = 250", &[]);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    b.sql("UPDATE records SET category = 'Groceries'", &[]);
+    sync(&a, &b);
+    let expected = vec!["250".to_owned(), "Groceries".to_owned()];
+    assert_eq!(
+        a.one("SELECT amount_original, category FROM records"),
+        expected
+    );
+    assert_eq!(
+        b.one("SELECT amount_original, category FROM records"),
+        expected
+    );
+    assert_eq!(
+        a.one("SELECT updated_at, updated_by FROM records"),
+        b.one("SELECT updated_at, updated_by FROM records")
+    );
+    assert!(a.engine.conflicts().unwrap().is_empty());
+    assert!(b.engine.conflicts().unwrap().is_empty());
+    assert_eq!(a.snapshot(), b.snapshot());
+
+    // A later edit on top of the merge is an ordinary edit.
+    a.sql("UPDATE records SET note = 'weekly'", &[]);
+    sync(&a, &b);
+    assert_eq!(b.one("SELECT note FROM records"), vec!["weekly"]);
+    assert!(b.engine.conflicts().unwrap().is_empty());
+}
+
+/// The same field edited on both: the later edit wins as before, and the
+/// earlier one is kept among the replaced edits.
+#[test]
+fn edits_of_the_same_field_are_not_merged() {
+    let (a, b) = pair("field-clash");
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &[]);
+    sync(&a, &b);
+    a.sql(
+        "UPDATE records SET amount_original = 250, category = 'Cafe'",
+        &[],
+    );
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    b.sql("UPDATE records SET category = 'Groceries'", &[]);
+    sync(&a, &b);
+    let expected = vec!["100".to_owned(), "Groceries".to_owned()];
+    assert_eq!(
+        a.one("SELECT amount_original, category FROM records"),
+        expected
+    );
+    assert_eq!(
+        b.one("SELECT amount_original, category FROM records"),
+        expected
+    );
+    assert_eq!(a.engine.conflict_count().unwrap(), 1);
+}
+
+/// A third device gets both edits in either order and ends with the same
+/// merged record as the two that made them.
+#[test]
+fn a_third_device_builds_the_same_merge() {
+    let dir = temp_dir("field-merge-three");
+    let a = Device::new(&dir, "a", false);
+    let b = Device::new(&dir, "b", true);
+    let c = Device::new(&dir, "c", true);
+    let wallet = add_wallet(&a, "Card");
+    add_record(&a, wallet, "100", "Food", &["trip"]);
+    sync(&a, &b);
+    sync(&a, &c);
+    a.sql("UPDATE records SET amount_original = 250", &[]);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    b.sql("DELETE FROM record_tags", &[]);
+    // C hears from B first, then from A; A and B meet afterwards.
+    c.pull_from(&b);
+    c.pull_from(&a);
+    sync(&a, &b);
+    sync(&b, &c);
+    sync(&a, &c);
+    for device in [&a, &b, &c] {
+        assert_eq!(
+            device.one("SELECT amount_original FROM records"),
+            vec!["250"]
+        );
+        assert!(device.rows("SELECT * FROM record_tags").is_empty());
+        assert!(device.engine.conflicts().unwrap().is_empty());
+    }
+    assert_eq!(a.snapshot(), c.snapshot());
+    assert_eq!(
+        a.one("SELECT updated_at FROM records"),
+        c.one("SELECT updated_at FROM records")
+    );
+}

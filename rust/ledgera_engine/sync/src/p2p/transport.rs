@@ -7,6 +7,7 @@
 //! * `GET  /v1/changes?since=&limit=`  signed: encrypted changes after a cursor
 //! * `GET  /v1/push`                   signed: how far this device has the caller's feed
 //! * `POST /v1/push`                   signed: the caller sends its own changes
+//! * `POST /v1/ack`                    signed: "I applied your feed up to `cursor`"
 //! * `POST /v1/notify`                 signed: "I have changes, pull from me"
 //! * `GET  /v1/pair`                   public while pairing is open: Argon2 salt
 //! * `POST /v1/pair`                   public while pairing is open: proof -> wrapped group key
@@ -100,6 +101,9 @@ pub fn encrypt_change(keys: &GroupKeys, change: &Change) -> P2pResult<WireChange
     if let Some(base) = &change.base {
         payload["base"] = Value::String(base.clone());
     }
+    if let Some(changed) = &change.changed {
+        payload["changed"] = json!(changed);
+    }
     Ok(WireChange {
         seq: change.lseq,
         blob: keys.seal(&entity, &change.hlc, change.deleted, &payload)?,
@@ -133,8 +137,16 @@ pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> 
             .get("base")
             .and_then(Value::as_str)
             .map(str::to_owned),
+        changed: payload
+            .get("changed")
+            .and_then(|changed| serde_json::from_value(changed.clone()).ok()),
     })
 }
+
+/// A paired device answers with another group's hint: it changed the group
+/// key (it revoked a device) and this one has to join it again with a code.
+pub const KEY_CHANGED: &str =
+    "the other device changed the sync key: join its group again with a pairing code";
 
 /// Start of the error for ledgers with different base currencies (the UI
 /// recognises it).
@@ -335,6 +347,14 @@ impl PeerClient {
         signed: bool,
     ) -> P2pResult<Value> {
         let (status, value) = self.request_status(method, target, body, signed)?;
+        if status == 401
+            && let (Some(keys), Some(theirs)) =
+                (&self.keys, value.get("group").and_then(Value::as_str))
+            && !theirs.is_empty()
+            && theirs != keys.group_hint()
+        {
+            return Err(KEY_CHANGED.to_owned());
+        }
         if status != 200 {
             let detail = value
                 .get("error")
@@ -431,6 +451,25 @@ impl PeerClient {
             }
             _ => Err(format!(
                 "POST /v1/push -> {status}: {}",
+                value
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("request failed")
+            )),
+        }
+    }
+
+    /// Tell the peer this device applied its feed up to `cursor`, so its
+    /// count of changes still to send drops to what is really left. A peer
+    /// of an older build has no such endpoint; that is not an error.
+    pub fn ack(&self, cursor: i64) -> P2pResult<()> {
+        let (status, value) =
+            self.request_status("POST", "/v1/ack", Some(&json!({"cursor": cursor})), true)?;
+        match status {
+            200 => Ok(()),
+            404 if value.get("error").and_then(Value::as_str) == Some("not found") => Ok(()),
+            _ => Err(format!(
+                "POST /v1/ack -> {status}: {}",
                 value
                     .get("error")
                     .and_then(Value::as_str)
@@ -552,6 +591,7 @@ pub fn pull_counted_locked(
         engine.ingest()?;
         (engine.peer_cursor(peer_id)?, engine.base_currency()?)
     };
+    let start = cursor;
     let mut total = TableCounts::new();
     loop {
         let page = client.changes(cursor, PAGE_LIMIT)?;
@@ -577,6 +617,11 @@ pub fn pull_counted_locked(
             engine.save_peer(peer_id, None, Some(cursor), None)?;
         }
         if !page.has_more {
+            if cursor > start {
+                // Only the peer's count of changes to send depends on it:
+                // what was applied here stays applied if this fails.
+                let _ = client.ack(cursor);
+            }
             return Ok(total);
         }
     }

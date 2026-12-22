@@ -334,3 +334,158 @@ fn listen(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    fn heard(raw: &[u8]) -> Option<Announcement> {
+        Announcement::decode(raw)
+    }
+
+    #[test]
+    fn only_ledgera_announcements_with_a_port_are_read() {
+        let me = Announcement::new("dev-1", "Laptop", 53319, "hint", true).with_head(7);
+        let raw = serde_json::to_vec(&me).unwrap();
+        assert_eq!(heard(&raw), Some(me));
+        assert_eq!(heard(b"not json"), None);
+        assert_eq!(
+            heard(
+                br#"{"app":"localsend","v":1,"device_id":"x","name":"x","port":53317,"group":""}"#
+            ),
+            None
+        );
+        assert_eq!(
+            heard(
+                br#"{"app":"ledgera-sync","v":1,"device_id":"x","name":"x","port":0,"group":""}"#
+            ),
+            None
+        );
+        // An older build without head, ts or signature, and a newer one with
+        // fields this build does not know, are still heard.
+        let old = heard(
+            br#"{"app":"ledgera-sync","v":1,"device_id":"x","name":"x","port":1,"group":"","later":true}"#,
+        )
+        .unwrap();
+        assert_eq!((old.head, old.ts, old.sig.as_str()), (0, 0, ""));
+    }
+
+    #[test]
+    fn the_signature_covers_everything_but_the_reply_flag() {
+        let base = Announcement::new("dev-1", "Laptop", 53319, "hint", false);
+        let text = base.signed_text();
+        let reply = Announcement {
+            reply: true,
+            sig: "x".to_owned(),
+            ..base.clone()
+        };
+        assert_eq!(reply.signed_text(), text);
+        for changed in [
+            Announcement {
+                name: "Desktop".to_owned(),
+                ..base.clone()
+            },
+            Announcement {
+                port: 1,
+                ..base.clone()
+            },
+            Announcement {
+                pairing: true,
+                ..base.clone()
+            },
+            base.clone().with_head(1),
+            Announcement {
+                ts: 1,
+                ..base.clone()
+            },
+        ] {
+            assert_ne!(changed.signed_text(), text, "{changed:?}");
+        }
+    }
+
+    #[test]
+    fn local_addresses_leave_out_loopback() {
+        let found = local_ipv4();
+        assert!(found.iter().all(|ip| !ip.is_loopback()));
+        let mut sorted = found.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(found, sorted);
+    }
+
+    /// The listener hands every foreign announcement over, ignores its own,
+    /// answers announcements (not replies) and answers at most once a second.
+    #[test]
+    fn the_listener_answers_others_and_ignores_itself() {
+        let listener = UdpSocket::bind("127.0.0.1:0").unwrap();
+        listener
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        let replies = UdpSocket::bind("127.0.0.1:0").unwrap();
+        replies
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
+        let target = match replies.local_addr().unwrap() {
+            std::net::SocketAddr::V4(address) => address,
+            std::net::SocketAddr::V6(_) => unreachable!(),
+        };
+        let to = listener.local_addr().unwrap();
+        // No sending sockets: replies go out through the listener itself.
+        let interfaces = Arc::new(Mutex::new(Interfaces {
+            joined: HashSet::new(),
+            senders: Vec::new(),
+        }));
+        let me = Announcement::new("me", "Laptop", 53319, "", false);
+        let describe: Describe = Arc::new(move || me.clone());
+        let (heard_tx, heard_rx) = mpsc::channel();
+        let on_peer: OnPeer = Arc::new(move |announcement, ip| {
+            let _ = heard_tx.send((announcement.device_id, ip));
+        });
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (interfaces, stop) = (Arc::clone(&interfaces), Arc::clone(&stop));
+            thread::spawn(move || {
+                listen(&listener, &interfaces, target, &describe, &on_peer, &stop)
+            })
+        };
+        let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let send = |announcement: &Announcement| {
+            sender
+                .send_to(&serde_json::to_vec(announcement).unwrap(), to)
+                .unwrap();
+        };
+        let mut buffer = [0_u8; 4096];
+
+        send(&Announcement::new("me", "Laptop", 53319, "", false));
+        send(&Announcement::new("peer", "Desktop", 53319, "", false));
+        let (device, ip) = heard_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!((device.as_str(), ip.as_str()), ("peer", "127.0.0.1"));
+        let (size, _) = replies.recv_from(&mut buffer).unwrap();
+        let reply = Announcement::decode(&buffer[..size]).unwrap();
+        assert_eq!(reply.device_id, "me");
+        assert!(reply.reply);
+
+        // A reply is heard but not answered; a second announcement within the
+        // second is heard and not answered either.
+        send(&Announcement {
+            reply: true,
+            ..Announcement::new("peer", "Desktop", 53319, "", false)
+        });
+        send(&Announcement::new("third", "Phone", 53319, "", false));
+        assert_eq!(
+            heard_rx.recv_timeout(Duration::from_secs(2)).unwrap().0,
+            "peer"
+        );
+        assert_eq!(
+            heard_rx.recv_timeout(Duration::from_secs(2)).unwrap().0,
+            "third"
+        );
+        assert!(replies.recv_from(&mut buffer).is_err());
+        // Its own announcement never reached the callback.
+        assert!(heard_rx.try_recv().is_err());
+
+        stop.store(true, Ordering::SeqCst);
+        worker.join().unwrap();
+    }
+}

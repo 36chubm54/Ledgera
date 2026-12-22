@@ -174,6 +174,32 @@ class DebtsViewModelTest {
     }
 
     @Test
+    fun anEditDialogSaysWhenAnotherDeviceChangesItsDebt() {
+        val engine = FakeDebtsEngine()
+        val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        viewModel.openEditDialog()
+
+        // A payment elsewhere changes what is left, not what the dialog edits.
+        engine.replaceDebt(debtItem(remainingAmount = "20.00"))
+        viewModel.reloadAfterSync()
+        assertEquals(false, viewModel.state.value.changedElsewhere)
+
+        engine.replaceDebt(debtItem(contactName = "Alicia", remainingAmount = "20.00"))
+        viewModel.reloadAfterSync()
+        assertEquals(true, viewModel.state.value.changedElsewhere)
+        assertEquals("Alice", viewModel.state.value.editDraft?.contactName)
+        viewModel.takeChangedVersion()
+        assertEquals("Alicia", viewModel.state.value.editDraft?.contactName)
+        assertEquals(false, viewModel.state.value.changedElsewhere)
+
+        engine.removeDebt(1)
+        viewModel.reloadAfterSync()
+        assertNull(viewModel.state.value.editDraft)
+        assertEquals(DEBT_CHANGED_ELSEWHERE_GONE_NOTICE, viewModel.state.value.notice)
+    }
+
+    @Test
     fun editDebtSendsCanonicalRequestAndFollowsRenumberedCard() {
         val engine = FakeDebtsEngine(
             debts = listOf(debtItem(id = 1, contactName = "Alice"), debtItem(id = 2, contactName = "Bob", createdAt = "2026-03-10")),
@@ -421,6 +447,16 @@ private class FakeDebtsEngine(
     override suspend fun listDebts(): List<DebtItem> {
         listGate?.await()
         return mutableDebts.toList()
+    }
+
+    /** Another device changed this debt. */
+    fun replaceDebt(debt: DebtItem) {
+        mutableDebts.replaceAll { if (it.id == debt.id) debt else it }
+    }
+
+    /** Another device deleted this debt. */
+    fun removeDebt(debtId: Long) {
+        mutableDebts.removeAll { it.id == debtId }
     }
 
     override suspend fun listDebtPayments(debtId: Long): List<DebtPaymentItem> {

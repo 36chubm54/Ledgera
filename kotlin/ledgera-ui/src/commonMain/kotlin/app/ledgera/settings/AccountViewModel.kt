@@ -425,7 +425,8 @@ internal fun friendlyCloudError(message: String): String {
         "wrong_code" -> "Wrong pairing code"
         "no_answer" -> "No device answered: check that the code is still shown on the other device"
         "not_paired" -> "This device is not paired yet"
-        "other_group" -> "The cloud holds data of another sync group: pair this device again"
+        "other_group" -> "Your other devices moved to a new group key: pair this device again"
+        "stale_device" -> "Changes from a device with an old group key were skipped: pair that device again"
         "base_currency" -> "Devices use different base currencies: sync is not possible"
         "stopped" -> "Cloud sync is not running"
         else -> {

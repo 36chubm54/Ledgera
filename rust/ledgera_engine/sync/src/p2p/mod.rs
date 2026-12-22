@@ -48,6 +48,8 @@ pub fn error_code(message: &str) -> &'static str {
         "needs_code"
     } else if has("pairing is not open") {
         "pairing_closed"
+    } else if has(transport::KEY_CHANGED) {
+        "key_changed"
     } else if has("clocks differ") {
         "clock_skew"
     } else if has(transport::BASE_CURRENCY_MISMATCH) {
@@ -250,6 +252,11 @@ pub fn peers() -> P2pResult<Vec<PeerInfo>> {
 
 pub fn forget_peer(device_id: &str) -> P2pResult<()> {
     with_service(|service| service.forget_peer(device_id))
+}
+
+/// See [`P2pService::revoke_device`]: returns the new group key (base64).
+pub fn revoke_device(device_id: &str) -> P2pResult<String> {
+    with_service(|service| service.revoke_device(device_id))
 }
 
 /// Overwritten local versions kept for 30 days (works with sync stopped;

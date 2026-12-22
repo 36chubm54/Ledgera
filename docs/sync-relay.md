@@ -92,10 +92,18 @@ write at once. Local-network sync must be running first.
   relay sees neither the code nor the key. Both devices then send their whole
   journal again, so the newcomer gets the ledger; `replace` swaps the
   newcomer's entries for the group's after a backup, as on the network.
+- **A new group key.** Revoking a device on the local network moves the
+  group to a new key (`docs/sync-p2p.md`). Each device leaves a marker in
+  the feed when it starts using a key (`entity` = `key:` + 16 hex digits of
+  SHA-256 of the key, empty blob). A device that sees another key's marker
+  is left out: its status says `needs_pairing` (code `other_group`) until it
+  pairs again through the cloud. Changes sealed with a key a device does not
+  have are skipped, never blocking the feed (code `stale_device` on the
+  others); after the new pairing everything is sent again.
 - **Errors** reach Kotlin with ` [relay:<code>]` at the end: `signed_out`,
   `email_not_allowed`, `code_invalid`, `code_expired`, `code_attempts`,
   `rate_limited`, `device_limit`, `quota`, `server_address`, `unreachable`,
-  `wrong_code`, `no_answer`, `not_paired`, `other_group`, `stopped`, and the
+  `wrong_code`, `no_answer`, `not_paired`, `other_group`, `stale_device`, `stopped`, and the
   local-network codes otherwise.
 
 In Kotlin, `AccountViewModel` drives it: the device token in secure storage

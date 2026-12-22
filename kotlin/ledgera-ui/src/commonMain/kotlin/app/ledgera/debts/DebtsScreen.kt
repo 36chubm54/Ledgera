@@ -12,6 +12,7 @@ import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.ui.Caption
+import app.ledgera.ui.ChangedElsewhereNotice
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.DestructiveOutlinedButton
 import app.ledgera.ui.EmptyState
@@ -146,6 +147,8 @@ fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
                 draft = draft,
                 engineError = state.error,
                 submitting = state.editInProgress,
+                changedElsewhere = state.changedElsewhere,
+                onTakeChangedVersion = viewModel::takeChangedVersion,
                 onDraftChange = viewModel::updateEditDraft,
                 onSubmit = viewModel::saveDebtEdit,
                 onCancel = viewModel::closeEditDialog,
@@ -492,6 +495,8 @@ private fun EditDebtDialog(
     draft: DebtEditDraft,
     engineError: String?,
     submitting: Boolean,
+    changedElsewhere: Boolean,
+    onTakeChangedVersion: () -> Unit,
     onDraftChange: (DebtEditDraft) -> Unit,
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
@@ -509,6 +514,7 @@ private fun EditDebtDialog(
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
+                if (changedElsewhere) ChangedElsewhereNotice(onTakeChangedVersion)
                 OutlinedTextField(
                     value = draft.contactName,
                     onValueChange = { onDraftChange(draft.copy(contactName = it.lineSafe())) },

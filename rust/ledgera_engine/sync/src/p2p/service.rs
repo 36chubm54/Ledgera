@@ -502,8 +502,13 @@ impl Shared {
     /// otherwise the 401 answer. A correctly signed request from a device whose
     /// clock is off says so, because "unauthorized" alone gives no hint.
     fn authorized(&self, request: &http::Request) -> Result<String, (u16, Value)> {
-        let unauthorized = || (401, json!({"error": "unauthorized"}));
-        let keys = self.keys().ok_or_else(unauthorized)?;
+        let keys = self.keys();
+        // The group hint is in every announcement anyway. A paired device
+        // whose requests fail here learns from it that this device changed
+        // the group's key (it revoked a device), not merely that it refuses.
+        let hint = keys.as_ref().map(GroupKeys::group_hint);
+        let unauthorized = || (401, json!({"error": "unauthorized", "group": hint}));
+        let keys = keys.ok_or_else(unauthorized)?;
         let ts: i64 = request
             .header("x-ledgera-ts")
             .parse()
@@ -592,6 +597,25 @@ impl Shared {
                     Err(error) => (500, json!({"error": error})),
                 }
             }
+            ("POST", "/v1/ack") => {
+                let peer = match self.authorized(request) {
+                    Ok(peer) => peer,
+                    Err(answer) => return answer,
+                };
+                let Some(cursor) = serde_json::from_slice::<Value>(&request.body)
+                    .ok()
+                    .and_then(|body| body.get("cursor").and_then(Value::as_i64))
+                else {
+                    return (400, json!({"error": "bad ack"}));
+                };
+                match self.read(|engine| {
+                    let cursor = cursor.min(engine.last_lseq()?);
+                    engine.mark_sent(&peer, cursor)
+                }) {
+                    Ok(()) => (200, json!({"ok": true})),
+                    Err(error) => (500, json!({"error": error})),
+                }
+            }
             ("POST", "/v1/notify") => {
                 let peer = match self.authorized(request) {
                     Ok(peer) => peer,
@@ -648,9 +672,10 @@ impl Shared {
         let echo_of = (since > 0).then_some(peer);
         let (changes, has_more) = engine.changes_since(since, limit, echo_of)?;
         let next = changes.last().map_or(since, |change| change.lseq);
-        // Asking from `since` means the peer holds everything before it; the
-        // last page is applied right after it is served.
-        engine.mark_sent(peer, if has_more { since } else { next })?;
+        // Asking from `since` means the peer holds everything before it. The
+        // page itself counts as delivered only once the peer has applied it:
+        // it asks for the next page, or acknowledges the last one.
+        engine.mark_sent(peer, since)?;
         let mut sent = TableCounts::new();
         for change in &changes {
             if !change.hlc.ends_with("-skip") && stamp_device(&change.hlc) != peer {
@@ -1529,8 +1554,15 @@ impl P2pService {
                 adopt_group_base_currency(&self.shared.db_path, group_base)?;
             }
             let engine = SyncEngine::attach(&self.shared.db_path)?;
-            engine.join_existing_group()?;
-            engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
+            // Joining again a device this one already synced with (it changed
+            // the group's key) only takes the new key: the ledgers already
+            // share their rows.
+            if !replace && engine.knows_peer(&answer.device_id)? {
+                engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
+            } else {
+                engine.join_existing_group()?;
+                engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
+            }
             if let Some(cert) = &answer.cert {
                 self.shared.save_pin(&engine, &answer.device_id, cert)?;
             }
@@ -1772,6 +1804,35 @@ impl P2pService {
         lock(&self.shared.pins).remove(device_id);
         Ok(())
     }
+
+    /// Revoke a device (lost or given away): forget it and move this device
+    /// to a new group key, which the revoked device never gets. Returns the
+    /// new key (base64) for the app to keep in secure storage.
+    ///
+    /// The other paired devices keep the old key until they join again with a
+    /// pairing code from this one; their requests meanwhile get the new
+    /// group hint back and say so. Handing them the key without a code would
+    /// need a way to tell this device from the revoked one, which holds the
+    /// same old key.
+    pub fn revoke_device(&self, device_id: &str) -> P2pResult<String> {
+        let key = {
+            let _guard = lock(&self.shared.sync_lock);
+            if self.shared.keys().is_none() {
+                return Err("this device is not paired".to_owned());
+            }
+            self.forget_peer(device_id)?;
+            let key = crypto::new_group_key().to_vec();
+            *lock(&self.shared.group_key) = Some(key.clone());
+            lock(&self.shared.announce_ts).clear();
+            lock(&self.shared.seen_heads).clear();
+            key
+        };
+        self.close_pairing();
+        if let Some(discovery) = lock(&self.discovery).as_ref() {
+            discovery.announce();
+        }
+        Ok(crypto::b64e(&key))
+    }
 }
 
 impl Drop for P2pService {
@@ -1974,4 +2035,185 @@ fn respond(
         headers.push(("X-Ledgera-Sig", keys.sign_response(&nonce, status, &body)));
     }
     let _ = http::write_response(stream, status, &headers, &body);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::p2p::crypto::{b64e, new_group_key};
+
+    fn service(name: &str, group_key: Option<&[u8]>) -> P2pService {
+        let dir = std::env::temp_dir().join(format!(
+            "ledgera-service-unit-{name}-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ledger.db").to_string_lossy().into_owned();
+        ledgera_engine_storage::initialize_database(&path).unwrap();
+        P2pService::start(P2pConfig {
+            port: 0,
+            discovery: false,
+            fast_pairing_kdf: true,
+            auto_exchange_interval_ms: 0,
+            push_delay_ms: 0,
+            group_key: group_key.map(b64e),
+            ..P2pConfig::new(&path, "Laptop")
+        })
+        .unwrap()
+    }
+
+    fn signed(keys: &GroupKeys, device: &str, ts: i64, nonce: &str) -> http::Request {
+        let target = "/v1/push";
+        let mut headers = HashMap::new();
+        headers.insert("x-ledgera-device".to_owned(), device.to_owned());
+        headers.insert("x-ledgera-ts".to_owned(), ts.to_string());
+        headers.insert("x-ledgera-nonce".to_owned(), nonce.to_owned());
+        headers.insert(
+            "x-ledgera-sig".to_owned(),
+            keys.sign_request(device, "GET", target, ts, nonce, b""),
+        );
+        http::Request {
+            method: "GET".to_owned(),
+            target: target.to_owned(),
+            headers,
+            body: Vec::new(),
+            tls: true,
+        }
+    }
+
+    #[test]
+    fn failed_exchanges_back_off_step_by_step_up_to_the_longest_pause() {
+        let service = service("backoff", None);
+        let shared = &service.shared;
+        let mut pauses = Vec::new();
+        for _ in 0..6 {
+            let before = Instant::now();
+            shared.back_off("peer");
+            let (_, until) = lock(&shared.backoff)["peer"];
+            pauses.push((until - before).as_secs());
+        }
+        assert_eq!(pauses, vec![5, 30, 120, 300, 300, 300]);
+        assert_eq!(service.failed_attempts("peer"), 6);
+        assert_eq!(service.failed_attempts("other"), 0);
+    }
+
+    #[test]
+    fn a_nonce_is_accepted_once() {
+        let service = service("nonce", None);
+        assert!(service.shared.remember_nonce("n1"));
+        assert!(!service.shared.remember_nonce("n1"));
+        assert!(service.shared.remember_nonce("n2"));
+    }
+
+    #[test]
+    fn requests_need_the_group_signature_a_fresh_clock_and_a_new_nonce() {
+        let key = new_group_key();
+        let keys = GroupKeys::from_group_key(&key).unwrap();
+        let service = service("authorized", Some(&key));
+        let shared = &service.shared;
+        let now = transport::now_s();
+
+        assert_eq!(
+            shared.authorized(&signed(&keys, "peer", now, "a")),
+            Ok("peer".to_owned())
+        );
+        // The same nonce again is a replay.
+        assert_eq!(
+            shared
+                .authorized(&signed(&keys, "peer", now, "a"))
+                .unwrap_err()
+                .0,
+            401
+        );
+        // Another device id than the one signed.
+        let mut forged = signed(&keys, "peer", now, "b");
+        forged
+            .headers
+            .insert("x-ledgera-device".to_owned(), "other".to_owned());
+        assert_eq!(shared.authorized(&forged).unwrap_err().0, 401);
+        // Another group's key.
+        let stranger = GroupKeys::from_group_key(&new_group_key()).unwrap();
+        assert_eq!(
+            shared
+                .authorized(&signed(&stranger, "peer", now, "c"))
+                .unwrap_err()
+                .0,
+            401
+        );
+        // A correct signature from a device whose clock is off says so.
+        let (status, body) = shared
+            .authorized(&signed(&keys, "peer", now - 3_600, "d"))
+            .unwrap_err();
+        assert_eq!(status, 401);
+        assert_eq!(body["error"], CLOCK_SKEW_ERROR);
+        // Without the device header or a nonce nothing is checked.
+        let mut bare = signed(&keys, "peer", now, "e");
+        bare.headers.remove("x-ledgera-nonce");
+        assert_eq!(shared.authorized(&bare).unwrap_err().0, 401);
+    }
+
+    #[test]
+    fn an_unpaired_device_authorizes_nothing() {
+        let service = service("unpaired", None);
+        let keys = GroupKeys::from_group_key(&new_group_key()).unwrap();
+        let request = signed(&keys, "peer", transport::now_s(), "a");
+        assert_eq!(service.shared.authorized(&request).unwrap_err().0, 401);
+    }
+
+    #[test]
+    fn announcements_claiming_the_group_must_be_signed_fresh_and_newer() {
+        let key = new_group_key();
+        let keys = GroupKeys::from_group_key(&key).unwrap();
+        let service = service("announce", Some(&key));
+        let shared = &service.shared;
+        let signed_at = |ts: i64| {
+            let mut announcement =
+                Announcement::new("peer", "Desktop", 53319, &keys.group_hint(), false);
+            announcement.ts = ts;
+            announcement.sig = keys.sign_announcement(&announcement.signed_text());
+            announcement
+        };
+        let now = now_ms();
+
+        let mut unsigned = Announcement::new("peer", "Desktop", 53319, &keys.group_hint(), false);
+        unsigned.ts = now;
+        assert!(!shared.trust_announcement(&unsigned, Some(&keys)));
+        assert!(shared.trust_announcement(&signed_at(now), Some(&keys)));
+        // Replayed, or older than the last one accepted.
+        assert!(!shared.trust_announcement(&signed_at(now), Some(&keys)));
+        assert!(!shared.trust_announcement(&signed_at(now - 1_000), Some(&keys)));
+        // Far from this device's clock.
+        assert!(!shared.trust_announcement(&signed_at(now + 3_600_000), Some(&keys)));
+        // A changed field breaks the signature.
+        let mut tampered = signed_at(now + 1_000);
+        tampered.port = 1;
+        assert!(!shared.trust_announcement(&tampered, Some(&keys)));
+        assert!(shared.trust_announcement(&signed_at(now + 2_000), Some(&keys)));
+        // Other people's devices and devices offering pairing carry nothing to check.
+        let stranger = Announcement::new("someone", "Phone", 53319, "other-group", true);
+        assert!(shared.trust_announcement(&stranger, Some(&keys)));
+        assert!(shared.trust_announcement(&stranger, None));
+    }
+
+    #[test]
+    fn a_stored_group_key_must_have_the_right_length() {
+        assert_eq!(decode_group_key(None), Ok(None));
+        assert_eq!(decode_group_key(Some("  ")), Ok(None));
+        let key = new_group_key();
+        assert_eq!(decode_group_key(Some(&b64e(&key))), Ok(Some(key.to_vec())));
+        assert!(decode_group_key(Some(&b64e(&key[..16]))).is_err());
+        assert!(decode_group_key(Some("not base64!")).is_err());
+    }
+
+    #[test]
+    fn the_backup_before_replacing_goes_next_to_the_ledger() {
+        let dir = std::env::temp_dir().join(format!("ledgera-backup-path-{}", std::process::id()));
+        let db = dir.join("finance-test.db");
+        let path = backup_path(&db.to_string_lossy()).unwrap();
+        let path = std::path::Path::new(&path);
+        assert_eq!(path.parent().unwrap(), dir.join("backups"));
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("ledgera-before-sync-") && name.ends_with(".json"));
+    }
 }

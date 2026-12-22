@@ -233,3 +233,45 @@ fn a_revoked_device_is_signed_out() {
     let error = cloud_b.account().unwrap_err();
     assert!(error.starts_with(relay::SIGNED_OUT), "{error}");
 }
+
+#[test]
+fn after_a_new_group_key_the_left_out_device_pairs_again_and_nothing_blocks() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("rotate");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    let code = cloud_a.open_pairing().unwrap().code;
+    cloud_b.join(&code, false).unwrap();
+    add_record(&path_a, "Groceries");
+    wait_for("the first record on B", || {
+        categories(&path_b) == ["Groceries"]
+    });
+
+    // A revokes some lost device: the group moves to a new key B does not have.
+    a.revoke_device("lost-device").unwrap();
+    assert_ne!(a.host_link().group_key(), b.host_link().group_key());
+    add_record(&path_a, "Taxi");
+    add_record(&path_b, "Books");
+    wait_for("B to see it is left out", || cloud_b.status().needs_pairing);
+    let error = cloud_b.status().last_error.unwrap_or_default();
+    assert_eq!(relay::error_code(&error), "other_group", "{error}");
+    // A skips B's old-key change instead of stopping at it.
+    wait_for("A to skip the old-key change", || {
+        cloud_a
+            .status()
+            .last_error
+            .is_some_and(|e| relay::error_code(&e) == "stale_device")
+    });
+    add_record(&path_a, "Rent");
+
+    // B pairs again and gets everything, and its own edit reaches A.
+    let code = cloud_a.open_pairing().unwrap().code;
+    cloud_b.join(&code, false).unwrap();
+    assert!(!cloud_b.status().needs_pairing);
+    wait_for("A's records on B", || {
+        categories(&path_b) == ["Books", "Groceries", "Rent", "Taxi"]
+    });
+    wait_for("B's record on A", || {
+        categories(&path_a) == ["Books", "Groceries", "Rent", "Taxi"]
+    });
+}

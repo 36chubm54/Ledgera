@@ -887,7 +887,6 @@ The account has run out of cloud space	Аккаунттың бұлттағы о�
 Enter the server address: it must start with https://	Сервер мекенжайын енгізіңіз: ол https:// деп басталуы керек
 The cloud server is not reachable	Бұлт серверіне қосылу мүмкін емес
 No device answered: check that the code is still shown on the other device	Ешбір құрылғы жауап бермеді: код басқа құрылғыда әлі көрсетіліп тұрғанын тексеріңіз
-The cloud holds data of another sync group: pair this device again	Бұлтта басқа синхрондау тобының деректері бар: бұл құрылғыны қайта жұптаңыз
 Cloud sync is not running	Бұлттық синхрондау іске қосылмаған
 The sign-in could not be saved to secure storage	Кіруді қорғалған қоймаға сақтау мүмкін болмады
 Cloud sync failed	Бұлттық синхрондау сәтсіз аяқталды
@@ -925,3 +924,14 @@ Send a code	Код жіберу
 Signing in with Google or Apple comes in a later version.	Google немесе Apple арқылы кіру келесі нұсқада пайда болады.
 Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.	Аккаунтта басқа құрылғылар бар. Олардың біреуінде Баптауларды ашып, «Аккаунт» картасында «Құрылғы қосу» таңдаңыз да, көрсетілген кодты осында енгізіңіз.
 Secure storage is unavailable: you will have to sign in again after the app closes.	Қорғалған қойма қолжетімсіз: қолданба жабылғаннан кейін қайта кіру керек болады.
+This entry was changed on another device. Saving replaces that change.	Бұл жазба басқа құрылғыда өзгертілді. Сақтау сол өзгерісті ауыстырады.
+Show the new version	Жаңа нұсқасын көрсету
+Another device deleted this entry or moved it out of the current filter	Басқа құрылғы бұл жазбаны жойды немесе ол енді сүзгіге сай келмейді
+Another device deleted this debt or loan	Басқа құрылғы бұл қарызды немесе несиені жойды
+Revoke	Кері қайтару
+Revoke access for this device?	Бұл құрылғының қолжетімділігін кері қайтару керек пе?
+For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	Жоғалған немесе берілген құрылғы үшін. Синхрондау кілті өзгереді және ол құрылғы сіздің өзгерістеріңізді енді алмайды. Басқа құрылғыларды осы құрылғыдағы код арқылы қайта қосу керек болады.
+Access revoked. Join your other devices again with a pairing code from this one	Қолжетімділік кері қайтарылды. Басқа құрылғыларды осы құрылғыдағы код арқылы қайта қосыңыз
+The other device changed the sync key: join its group again with a pairing code	Басқа құрылғы синхрондау кілтін өзгертті: оған код арқылы қайта қосылыңыз
+Your other devices moved to a new group key: pair this device again	Басқа құрылғыларыңыз жаңа топ кілтіне көшті: бұл құрылғыны қайта жұптаңыз
+Changes from a device with an old group key were skipped: pair that device again	Ескі топ кілті бар құрылғының өзгерістері өткізілді: сол құрылғыны қайта жұптаңыз

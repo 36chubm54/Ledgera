@@ -262,6 +262,25 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun revokingADeviceKeepsTheNewKey() {
+        val engine = FakeSyncEngine()
+        engine.peers += SyncPeer("p1", "Lost laptop", "10.0.0.2:53319", null, true)
+        engine.peers += SyncPeer("p2", "Desktop", "10.0.0.3:53319", null, true)
+        val store = InMemorySyncSettingsStore(key = "k1", enabled = true)
+        val vm = viewModel(engine, store)
+        vm.start()
+        vm.revokeDevice("p1")
+        assertEquals(listOf("p1"), engine.revoked)
+        assertEquals("k2", store.loadGroupKey())
+        assertEquals(listOf("p2"), vm.state.value.peers.map { it.deviceId })
+        assertEquals(REVOKED_NOTICE, vm.state.value.notice)
+        assertEquals(
+            "The other device changed the sync key: join its group again with a pairing code",
+            friendlySyncError("GET /v1/changes: the other device changed the sync key [sync:key_changed]"),
+        )
+    }
+
+    @Test
     fun addressesAndErrorsAreNormalized() {
         assertEquals("host:53319", normalizeSyncAddress("host"))
         assertEquals("host:1234", normalizeSyncAddress("host:1234"))
@@ -431,5 +450,11 @@ private class FakeSyncEngine(
     override suspend fun forgetSyncPeer(deviceId: String) {
         forgotten += deviceId
         peers.removeAll { it.deviceId == deviceId }
+    }
+    val revoked = mutableListOf<String>()
+    override suspend fun revokeSyncDevice(deviceId: String): String {
+        revoked += deviceId
+        peers.removeAll { it.deviceId == deviceId }
+        return "k2"
     }
 }

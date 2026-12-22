@@ -887,7 +887,6 @@ The account has run out of cloud space	В аккаунте закончилос�
 Enter the server address: it must start with https://	Введите адрес сервера: он должен начинаться с https://
 The cloud server is not reachable	Облачный сервер недоступен
 No device answered: check that the code is still shown on the other device	Ни одно устройство не ответило: проверьте, что код ещё показан на другом устройстве
-The cloud holds data of another sync group: pair this device again	В облаке данные другой группы синхронизации: свяжите это устройство заново
 Cloud sync is not running	Облачная синхронизация не запущена
 The sign-in could not be saved to secure storage	Не удалось сохранить вход в защищённом хранилище
 Cloud sync failed	Ошибка облачной синхронизации
@@ -925,3 +924,14 @@ Send a code	Отправить код
 Signing in with Google or Apple comes in a later version.	Вход через Google или Apple появится в следующей версии.
 Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.	В аккаунте уже есть другие устройства. На одном из них откройте Настройки, выберите «Добавить устройство» в карточке «Аккаунт» и введите здесь показанный код.
 Secure storage is unavailable: you will have to sign in again after the app closes.	Защищённое хранилище недоступно: после закрытия приложения придётся войти снова.
+This entry was changed on another device. Saving replaces that change.	Эту запись изменили на другом устройстве. Сохранение заменит то изменение.
+Show the new version	Показать новую версию
+Another device deleted this entry or moved it out of the current filter	Другое устройство удалило эту запись или она больше не подходит под фильтр
+Another device deleted this debt or loan	Другое устройство удалило этот долг или займ
+Revoke	Отозвать
+Revoke access for this device?	Отозвать доступ у этого устройства?
+For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	Для потерянного или отданного устройства. Ключ синхронизации сменится, и это устройство больше не получит ваших изменений. Остальные устройства нужно будет снова подключить по коду с этого устройства.
+Access revoked. Join your other devices again with a pairing code from this one	Доступ отозван. Подключите остальные устройства заново по коду с этого устройства
+The other device changed the sync key: join its group again with a pairing code	Другое устройство сменило ключ синхронизации: подключитесь к нему заново по коду
+Your other devices moved to a new group key: pair this device again	Другие ваши устройства перешли на новый ключ группы: свяжите это устройство заново
+Changes from a device with an old group key were skipped: pair that device again	Изменения с устройства со старым ключом группы пропущены: свяжите то устройство заново

@@ -351,6 +351,12 @@ impl LedgeraEngine {
         p2p::forget_peer(&device_id).map_err(sync_error)
     }
 
+    /// Revokes a paired device and moves this one to a new group key, which
+    /// is returned (base64) for secure storage.
+    pub fn sync_revoke_device(&self, device_id: String) -> Result<String, LedgeraEngineError> {
+        p2p::revoke_device(&device_id).map_err(sync_error)
+    }
+
     pub fn sync_conflicts(&self) -> Result<Vec<SyncConflictDto>, LedgeraEngineError> {
         let rows = p2p::conflicts(&self.db_path).map_err(sync_error)?;
         let names = p2p::peer_names(&self.db_path).unwrap_or_default();
