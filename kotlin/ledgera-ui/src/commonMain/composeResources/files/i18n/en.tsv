@@ -29,6 +29,7 @@ All time	All time
 All wallets	All wallets
 Allow negative	Allow negative
 Allow negative balance	Allow negative balance
+Already booked or skipped on another device	Already booked or skipped on another device
 Amber	Amber
 Amount	Amount
 Amount currency	Amount currency
@@ -43,7 +44,6 @@ Analytics generation is unavailable	Analytics generation is unavailable
 API key	API key
 API key is required	API key is required
 Appearance	Appearance
-Apply auto-pay	Apply auto-pay
 Asset	Asset
 Asset structure	Asset structure
 Assets	Assets
@@ -56,10 +56,10 @@ Authentication mode	Authentication mode
 Auto-fixed	Auto-fixed
 Auto-pay anchor	Auto-pay anchor
 Auto-pay anchor {date}	Auto-pay anchor {date}
-Auto-pay applied	Auto-pay applied
 Auto-pay disabled	Auto-pay disabled
 Auto-pay enabled from {date}	Auto-pay enabled from {date}
-Auto-pay failed	Auto-pay failed
+Auto-payments are waiting	Auto-payments are waiting
+Auto-payments booked: {count}	Auto-payments booked: {count}
 Automatic refresh: {status} · {provider} · {date}	Automatic refresh: {status} · {provider} · {date}
 Available providers: {providers}	Available providers: {providers}
 Average monthly expenses	Average monthly expenses
@@ -69,6 +69,7 @@ Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Dis
 Backup file is required	Backup file is required
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries
 Balance	Balance
+Balance after: {amount}	Balance after: {amount}
 Balance unavailable	Balance unavailable
 Bank	Bank
 Base amount	Base amount
@@ -76,6 +77,7 @@ Base currency	Base currency
 Base currency is not loaded yet	Base currency is not loaded yet
 Base currency: {currency}. Provider stays inactive until Test succeeds.	Base currency: {currency}. Provider stays inactive until Test succeeds.
 Beta.1	Beta.1
+Book selected	Book selected
 Budget	Budget
 Budget created	Budget created
 Budget deleted	Budget deleted
@@ -86,6 +88,7 @@ Budgets are unavailable	Budgets are unavailable
 Built-in: {items}	Built-in: {items}
 Burn rate	Burn rate
 Calculating transfer	Calculating transfer
+Can be booked now: {ready} of {count}	Can be booked now: {ready} of {count}
 Cancel	Cancel
 Cannot change the amount of a closed debt	Cannot change the amount of a closed debt
 Capital dynamics	Capital dynamics
@@ -106,10 +109,19 @@ Close debt	Close debt
 Closed	Closed
 Debt payment	Debt payment
 Debt updated (id={id})	Debt updated (id={id})
+Enter a valid date that is not in the future	Enter a valid date that is not in the future
 Final balance	Final balance
 Forward to the next tab	Forward to the next tab
+Later	Later
 Loan payment	Loan payment
 Loan updated (id={id})	Loan updated (id={id})
+Looks already entered: {date} · {category}	Looks already entered: {date} · {category}
+No auto-payments are waiting	No auto-payments are waiting
+No currency rate to compare the amount with the wallet balance	No currency rate to compare the amount with the wallet balance
+Not enough money in the wallet. Choose another wallet, change the amount or top it up.	Not enough money in the wallet. Choose another wallet, change the amount or top it up.
+Nothing is booked until you confirm it. Unchecked payments stay in this list.	Nothing is booked until you confirm it. Unchecked payments stay in this list.
+Planned for {date}	Planned for {date}
+Planned for {from} – {to}	Planned for {from} – {to}
 Scroll sideways to see more columns	Scroll sideways to see more columns
 closed {date}	closed {date}
 Color	Color
@@ -138,8 +150,6 @@ Create income	Create income
 Create mandatory template	Create mandatory template
 Create transfer	Create transfer
 Created	Created
-Created 1 mandatory operation record	Created 1 mandatory operation record
-Created {count} mandatory operation records	Created {count} mandatory operation records
 Creating...	Creating...
 Credential cannot be blank	Credential cannot be blank
 Credential reference	Credential reference
@@ -173,6 +183,12 @@ Current capital based on wallets and tracked assets	Current capital based on wal
 Current mandatory templates will be replaced. Generated operation rows are kept.	Current mandatory templates will be replaced. Generated operation rows are kept.
 Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.
 Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.
+Selected: {count} · {amount}	Selected: {count} · {amount}
+Show record	Show record
+Skip	Skip
+Skip these {count} payments for good? They will not be offered again on any device.	Skip these {count} payments for good? They will not be offered again on any device.
+Skip this payment for good? It will not be offered again on any device.	Skip this payment for good? It will not be offered again on any device.
+The template stays as it is.	The template stays as it is.
 This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.	This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.
 Cycle interface language	Cycle interface language
 Cycle theme mode	Cycle theme mode
@@ -606,6 +622,7 @@ These settings are kept in the provider draft until you save it.	These settings 
 This payment has no linked operation row	This payment has no linked operation row
 This preview has blocking validation errors. Fix the file and run preview again.	This preview has blocking validation errors. Fix the file and run preview again.
 This record cannot be selected for bulk delete	This record cannot be selected for bulk delete
+This wallet is unavailable. Choose another one.	This wallet is unavailable. Choose another one.
 Timeout seconds (1-120)	Timeout seconds (1-120)
 Title	Title
 Title is required	Title is required
@@ -653,6 +670,7 @@ Use a short label such as manual or bank	Use a short label such as manual or ban
 Value	Value
 Value must be zero or greater	Value must be zero or greater
 View report	View report
+Waiting auto-payments: {count}	Waiting auto-payments: {count}
 Wallet	Wallet
 wallet #{id}	wallet #{id}
 Wallet created (id={id})	Wallet created (id={id})

@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -67,6 +67,7 @@ import app.ledgera.mandatory.MandatoryFileActions
 import app.ledgera.mandatory.MandatoryScreen
 import app.ledgera.mandatory.MandatoryViewModel
 import app.ledgera.mandatory.NoMandatoryFileActions
+import app.ledgera.mandatory.PendingPaymentsDialog
 import app.ledgera.operations.OperationsScreen
 import app.ledgera.operations.OperationsFileActions
 import app.ledgera.operations.NoOperationsFileActions
@@ -98,7 +99,6 @@ import app.ledgera.shortcuts.shouldRestoreShellFocus
 import app.ledgera.shortcuts.toShortcutStroke
 import app.ledgera.shortcuts.rememberShortcutController
 import app.ledgera.shortcuts.ShortcutHelpDialog
-import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.ui.ToastHost
 import app.ledgera.resources.Res
 import app.ledgera.resources.ic_analytics
@@ -119,6 +119,8 @@ import app.ledgera.resources.ic_reports
 import app.ledgera.resources.ic_reports_selected
 import app.ledgera.resources.ic_settings
 import app.ledgera.resources.ic_settings_selected
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
@@ -170,15 +172,25 @@ fun AppShell(
     val operationsState by operationsViewModel.state.collectAsState()
     val debtsState by debtsViewModel.state.collectAsState()
     val mandatoryState by mandatoryViewModel.state.collectAsState()
+    val pendingPayments = mandatoryViewModel.pendingPayments
+    val pendingState by pendingPayments.state.collectAsState()
     val settingsState by settingsViewModel.state.collectAsState()
     val reportsState by reportsViewModel.state.collectAsState()
     val budgetState by budgetViewModel.state.collectAsState()
     val analyticsState by analyticsViewModel.state.collectAsState()
     val distributionState by distributionViewModel.state.collectAsState()
-    val shellModalOpen = shortcutController.isModalOpen || showShortcutHelp || mandatoryState.autoPayPopup != null
+    val shellModalOpen = shortcutController.isModalOpen || showShortcutHelp || pendingState.open
     LaunchedEffect(Unit) {
         viewModel.refreshStatus()
-        mandatoryViewModel.applyAutoPaymentsOnStartup()
+    }
+    LaunchedEffect(pendingPayments, shellModalOpen) {
+        // The first screen comes first. After that a new day is noticed within a minute,
+        // also when it began while the computer slept, and right after a dialog closes.
+        operationsViewModel.state.first { !it.loading }
+        while (true) {
+            pendingPayments.check(canOpen = !shellModalOpen)
+            delay(PENDING_PAYMENTS_CHECK_MILLIS)
+        }
     }
     LaunchedEffect(state.selectedSection) {
         // Hidden tabs skip their load at startup; opening one before the deferred warm-up loads it now.
@@ -219,8 +231,8 @@ fun AppShell(
             runCatching { shellFocusRequester.requestFocus() }
         }
     }
-    LaunchedEffect(shortcutController.isModalOpen, showShortcutHelp, mandatoryState.autoPayPopup != null) {
-        if (!shortcutController.isModalOpen && !showShortcutHelp && mandatoryState.autoPayPopup == null) {
+    LaunchedEffect(shortcutController.isModalOpen, showShortcutHelp, pendingState.open) {
+        if (!shortcutController.isModalOpen && !showShortcutHelp && !pendingState.open) {
             androidx.compose.runtime.withFrameNanos { }
             runCatching { shellFocusRequester.requestFocus() }
         }
@@ -249,11 +261,15 @@ fun AppShell(
         dashboardViewModel.refresh()
     }
 
+    LaunchedEffect(pendingState.bookedVersion) {
+        if (pendingState.bookedVersion > 0) refreshAll()
+    }
+
     fun shortcutContext(): ShortcutContext = ShortcutContext(
         section = state.selectedSection,
-        modalOpen = shortcutController.isModalOpen || showShortcutHelp || mandatoryState.autoPayPopup != null,
+        modalOpen = shortcutController.isModalOpen || showShortcutHelp || pendingState.open,
         inputKind = shortcutController.focusTracker.inputKind,
-        activeScope = if (shortcutController.isModalOpen || showShortcutHelp || mandatoryState.autoPayPopup != null) {
+        activeScope = if (shortcutController.isModalOpen || showShortcutHelp || pendingState.open) {
             app.ledgera.shortcuts.ShortcutScope.DIALOG
         } else {
             app.ledgera.shortcuts.ShortcutScope.TAB
@@ -524,7 +540,7 @@ fun AppShell(
 
     ProvideShortcutController(shortcutController) {
         ToastHost(
-        message = shortcutFeedback ?: when (state.selectedSection) {
+        message = shortcutFeedback ?: pendingState.notice ?: when (state.selectedSection) {
             DesktopSection.Operations -> operationsState.notice ?: operationsState.error
             DesktopSection.Debts -> debtsState.notice ?: debtsState.error
             DesktopSection.Mandatory -> mandatoryState.notice ?: mandatoryState.error
@@ -538,6 +554,8 @@ fun AppShell(
         onDismiss = {
             if (shortcutFeedback != null) {
                 shortcutController.clearShortcutFeedback()
+            } else if (pendingState.notice != null) {
+                pendingPayments.clearFeedback()
             } else {
                 when (state.selectedSection) {
                     DesktopSection.Operations -> operationsViewModel.clearFeedback()
@@ -602,10 +620,13 @@ fun AppShell(
                             selected = selected,
                             onClick = { viewModel.select(section) },
                             icon = {
-                                NavigationIcon(
-                                    icons = section.iconResources(),
-                                    selected = selected,
-                                )
+                                val waiting = if (section == DesktopSection.Mandatory) pendingState.waitingCount else 0
+                                BadgedBox(badge = { if (waiting > 0) Badge { Text(badgeText(waiting)) } }) {
+                                    NavigationIcon(
+                                        icons = section.iconResources(),
+                                        selected = selected,
+                                    )
+                                }
                             },
                             label = { LText(section.label) },
                             alwaysShowLabel = true,
@@ -651,21 +672,13 @@ fun AppShell(
                 }
             }
         }
-        mandatoryState.autoPayPopup?.let { popup ->
-            AlertDialog(
-                onDismissRequest = mandatoryViewModel::closeAutoPayPopup,
-                title = { LText(popup.title) },
-                text = {
-                    androidx.compose.foundation.layout.Column(
-                        Modifier.formKeyboardNavigation(mandatoryViewModel::closeAutoPayPopup, mandatoryViewModel::closeAutoPayPopup),
-                    ) {
-                        LErrorText(popup.message)
-                    }
-                },
-                confirmButton = {
-                    Button(onClick = mandatoryViewModel::closeAutoPayPopup) {
-                        LText("OK")
-                    }
+        if (pendingState.open) {
+            PendingPaymentsDialog(
+                viewModel = pendingPayments,
+                onShowRecord = { recordId ->
+                    pendingPayments.close()
+                    viewModel.select(DesktopSection.Operations)
+                    operationsViewModel.reveal(recordId)
                 },
             )
         }
@@ -680,6 +693,10 @@ fun AppShell(
 }
 
 }
+
+private const val PENDING_PAYMENTS_CHECK_MILLIS = 60_000L
+
+private fun badgeText(count: Int): String = if (count > 99) "99+" else count.toString()
 
 private fun String.isMeaningfulStatus(): Boolean =
     trim().isNotEmpty() && !equals("ready", ignoreCase = true)

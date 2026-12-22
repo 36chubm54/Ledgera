@@ -189,6 +189,13 @@ exchange is skipped.
   "already generated" key). Rows with UNIQUE constraints that still collide
   are merged (smaller uuid wins, the other becomes an alias and a tombstone).
   Records are never merged by content: two identical manual records stay two.
+- Auto-payment decisions (`mandatory_decisions`, one row per template and
+  planned date) follow last-writer-wins with three exceptions: "paid" here is
+  kept and re-published against a newer "skipped"; when both devices booked the
+  date as different records, the later decision wins and the device whose record
+  lost deletes it with a tombstone; a decision whose template is deleted is
+  dropped, not parked. The first start with this table resets the peer cursors
+  to 0, because a build without it skipped the decisions it received.
 - **Commission markers** (`note = "[transfer:<id>]"`) travel as
   `[transfer-uuid:<uuid>]` and are mapped back to the local transfer id.
 - **Delete of a still-referenced row** (wallet deleted on one device while

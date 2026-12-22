@@ -20,6 +20,7 @@ import app.ledgera.engine.SyncStatusDto
 import app.ledgera.engine.SyncTableCountDto
 import app.ledgera.engine.DashboardAssetSnapshotUpdate as NativeDashboardAssetSnapshotUpdate
 import app.ledgera.engine.FullBackupResultDto
+import app.ledgera.engine.MandatoryConfirmStateDto
 import app.ledgera.engine.MandatoryExportResultDto
 import app.ledgera.engine.MandatoryImportResultDto
 import app.ledgera.engine.OperationExportResultDto
@@ -79,7 +80,13 @@ import app.ledgera.model.OperationImportResult
 import app.ledgera.model.OperationRecord
 import app.ledgera.model.OperationSuggestions
 import app.ledgera.model.TagColor
-import app.ledgera.model.MandatoryAutoPayResult
+import app.ledgera.model.ConfirmPaymentRequest
+import app.ledgera.model.PaymentPreview
+import app.ledgera.model.PaymentState
+import app.ledgera.model.PendingPayment
+import app.ledgera.model.PendingPaymentList
+import app.ledgera.model.SimilarRecord
+import app.ledgera.model.SkipPaymentRequest
 import app.ledgera.model.MandatoryExportResult
 import app.ledgera.model.MandatoryImportResult
 import app.ledgera.model.MandatoryTemplateItem
@@ -1106,14 +1113,70 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         ).let(::toOperationRecord)
     }
 
-    override suspend fun applyMandatoryAutoPayments(today: String): MandatoryAutoPayResult =
+    override suspend fun pendingPayments(today: String): PendingPaymentList = withContext(Dispatchers.IO) {
+        val list = engine.pendingMandatoryPayments(today)
+        PendingPaymentList(
+            payments = list.payments.map { payment ->
+                PendingPayment(
+                    templateId = payment.templateId,
+                    plannedDate = payment.plannedDate,
+                    walletId = payment.walletId,
+                    amountOriginal = payment.amountOriginal.toMoney(),
+                    amountBase = payment.amountBase.toMoney(),
+                    category = payment.category,
+                    note = payment.note,
+                    period = payment.period,
+                    similarRecord = payment.similarRecord?.let { SimilarRecord(it.id, it.date, it.category) },
+                )
+            },
+            remindedOn = list.remindedOn,
+        )
+    }
+
+    override suspend fun previewPayments(payments: List<ConfirmPaymentRequest>): List<PaymentPreview> =
         withContext(Dispatchers.IO) {
-            engine.applyMandatoryAutoPayments(today).let { result ->
-                MandatoryAutoPayResult(
-                    createdRecords = result.createdRecords.map(::toOperationRecord),
+            engine.previewMandatoryPayments(payments.map(::toNativeConfirmRequest)).map { row ->
+                PaymentPreview(
+                    state = row.state.toPaymentState(),
+                    amountBase = row.amountBase.toMoney(),
+                    balanceAfter = row.balanceAfter?.toMoney(),
                 )
             }
         }
+
+    override suspend fun confirmPayments(payments: List<ConfirmPaymentRequest>): Int = withContext(Dispatchers.IO) {
+        engine.confirmMandatoryPayments(payments.map(::toNativeConfirmRequest)).createdRecords.size
+    }
+
+    override suspend fun skipPayments(payments: List<SkipPaymentRequest>): Unit = withContext(Dispatchers.IO) {
+        engine.skipMandatoryPayments(
+            payments.map { app.ledgera.engine.SkipMandatoryPaymentRequest(it.templateId, it.plannedDate) },
+        )
+        Unit
+    }
+
+    override suspend fun markPaymentsReminded(date: String): Unit = withContext(Dispatchers.IO) {
+        engine.markMandatoryReminded(date)
+    }
+
+    private fun toNativeConfirmRequest(request: ConfirmPaymentRequest) =
+        app.ledgera.engine.ConfirmMandatoryPaymentRequest(
+            templateId = request.templateId,
+            plannedDate = request.plannedDate,
+            date = request.date,
+            walletId = request.walletId,
+            amountOriginal = request.amountOriginal,
+        )
+
+    private fun MandatoryConfirmStateDto.toPaymentState(): PaymentState = when (this) {
+        MandatoryConfirmStateDto.READY -> PaymentState.Ready
+        MandatoryConfirmStateDto.INSUFFICIENT_FUNDS -> PaymentState.InsufficientFunds
+        MandatoryConfirmStateDto.WALLET_UNAVAILABLE -> PaymentState.WalletUnavailable
+        MandatoryConfirmStateDto.INVALID_DATE -> PaymentState.InvalidDate
+        MandatoryConfirmStateDto.INVALID_AMOUNT -> PaymentState.InvalidAmount
+        MandatoryConfirmStateDto.NO_RATE -> PaymentState.NoRate
+        MandatoryConfirmStateDto.ALREADY_DECIDED -> PaymentState.AlreadyDecided
+    }
 
     override suspend fun previewImportMandatoryCsv(path: String): MandatoryImportResult =
         withContext(Dispatchers.IO) {

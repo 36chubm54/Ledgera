@@ -27,7 +27,10 @@ import app.ledgera.model.OperationImportResult
 import app.ledgera.model.OperationRecord
 import app.ledgera.model.OperationSuggestions
 import app.ledgera.model.TagColor
-import app.ledgera.model.MandatoryAutoPayResult
+import app.ledgera.model.ConfirmPaymentRequest
+import app.ledgera.model.PaymentPreview
+import app.ledgera.model.PendingPaymentList
+import app.ledgera.model.SkipPaymentRequest
 import app.ledgera.model.MandatoryExportResult
 import app.ledgera.model.MandatoryImportResult
 import app.ledgera.model.MandatoryTemplateItem
@@ -294,10 +297,23 @@ interface DebtsEngine {
     suspend fun deleteDebtPayment(paymentId: Long, deleteLinkedRecord: Boolean): DebtItem
 }
 
-interface MandatoryEngine {
+/** Auto-payments that wait for the user's decision; nothing is booked without it. */
+interface PendingPaymentsEngine {
     suspend fun baseCurrency(): String
-    suspend fun operationSuggestions(): OperationSuggestions = OperationSuggestions()
     suspend fun listWallets(): List<WalletOption>
+    suspend fun pendingPayments(today: String): PendingPaymentList = PendingPaymentList()
+    suspend fun previewPayments(payments: List<ConfirmPaymentRequest>): List<PaymentPreview> =
+        error("Auto-payments are unavailable")
+    /** Books what can be booked and returns how many payments that was. */
+    suspend fun confirmPayments(payments: List<ConfirmPaymentRequest>): Int = error("Auto-payments are unavailable")
+    suspend fun skipPayments(payments: List<SkipPaymentRequest>): Unit = error("Auto-payments are unavailable")
+    suspend fun markPaymentsReminded(date: String) = Unit
+}
+
+interface MandatoryEngine : PendingPaymentsEngine {
+    override suspend fun baseCurrency(): String
+    suspend fun operationSuggestions(): OperationSuggestions = OperationSuggestions()
+    override suspend fun listWallets(): List<WalletOption>
     suspend fun listMandatoryTemplates(): List<MandatoryTemplateItem>
     suspend fun getMandatoryTemplate(templateId: Long): MandatoryTemplateItem?
     suspend fun createMandatoryTemplate(request: CreateMandatoryTemplateRequest): MandatoryTemplateItem
@@ -307,7 +323,6 @@ interface MandatoryEngine {
     suspend fun deleteMandatoryTemplate(templateId: Long): Boolean
     suspend fun deleteAllMandatoryTemplates(): Long
     suspend fun addMandatoryToRecords(request: AddMandatoryToRecordsRequest): OperationRecord
-    suspend fun applyMandatoryAutoPayments(today: String): MandatoryAutoPayResult
     suspend fun previewImportMandatoryCsv(path: String): MandatoryImportResult
     suspend fun importMandatoryCsv(path: String): MandatoryImportResult
     suspend fun exportMandatoryCsv(path: String): MandatoryExportResult

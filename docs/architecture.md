@@ -104,7 +104,7 @@ Current Kotlin/Rust contract:
   deletion, and payment deletion; debt import/export and debt-card editing
   remain separate beta.1 slices
 - Kotlin Mandatory uses Rust/Kotlin UniFFI for template listing, creation,
-  update, deletion, delete-all, add-to-records, auto-pay application, and
+  update, deletion, delete-all, add-to-records, auto-pay confirmation, and
   previewed CSV/XLSX replace-import/export. `.xls`, JSON backup/export,
   current-rate import, and wallet creation from import remain outside the
   beta.1 Mandatory slice.
@@ -522,7 +522,7 @@ Core modules:
 This subsystem owns reusable mandatory-payment templates, add-to-records flows, startup auto-application, and the dedicated `Mandatory` desktop tab introduced during the final `2.0.0` GUI cleanup wave.
 
 The beta.1 Kotlin Mandatory track exposes live template CRUD, add-to-records,
-auto-pay flows, and CSV/XLSX template migration through Rust/Kotlin UniFFI
+auto-pay confirmation, and CSV/XLSX template migration through Rust/Kotlin UniFFI
 without a Kotlin-to-Python runtime bridge. Rust storage owns validation, wallet
 checks, generated `mandatory_expense` records, duplicate prevention for
 auto-pay, atomic replace-import, template id normalization, Excel styling, and

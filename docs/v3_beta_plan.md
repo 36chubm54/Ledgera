@@ -63,8 +63,8 @@ Current status:
   `debts.id` after debt create/delete flows and remaps debt-linked operation
   rows plus payment history links in the same transaction.
 - Mandatory wiring has started: Kotlin Desktop can list/create/update/delete
-  mandatory templates, add a template to Operations records, apply due
-  auto-payments, and run CSV/XLSX previewed replace-import/export through
+  mandatory templates, add a template to Operations records, confirm
+  or skip waiting auto-payments, and run CSV/XLSX previewed replace-import/export through
   Rust/Kotlin UniFFI. `.xls`, JSON backup/export, current-rate import, and
   wallet creation from import stay pending follow-up slices.
 - Reports foundation is wired through Rust/Kotlin UniFFI: Kotlin Desktop can
