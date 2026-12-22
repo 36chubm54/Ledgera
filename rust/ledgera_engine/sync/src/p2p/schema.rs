@@ -55,6 +55,10 @@ pub struct TableSpec {
     /// uuid wins). Without it (records) rows are never merged by content, so
     /// identical-looking records keep their multiplicity.
     pub merge_duplicates: bool,
+    /// Two versions made from the same one that changed different fields
+    /// (one the amount, the other the category) are merged field by field
+    /// instead of one replacing the other.
+    pub merge_fields: bool,
 }
 
 const fn table(name: &'static str) -> TableSpec {
@@ -66,6 +70,7 @@ const fn table(name: &'static str) -> TableSpec {
         natural_key: &[],
         natural_filter: &[],
         merge_duplicates: false,
+        merge_fields: false,
     }
 }
 
@@ -129,6 +134,7 @@ pub static TABLES: &[TableSpec] = &[
         // storage's own "already generated" check).
         natural_key: &["type", "wallet_id", "category", "note", "period", "date"],
         natural_filter: &[("type", Expected::Text("mandatory_expense"))],
+        merge_fields: true,
         ..table("records")
     },
     TableSpec {

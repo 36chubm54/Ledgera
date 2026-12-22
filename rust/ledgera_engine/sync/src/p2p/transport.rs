@@ -101,6 +101,9 @@ pub fn encrypt_change(keys: &GroupKeys, change: &Change) -> P2pResult<WireChange
     if let Some(base) = &change.base {
         payload["base"] = Value::String(base.clone());
     }
+    if let Some(changed) = &change.changed {
+        payload["changed"] = json!(changed);
+    }
     Ok(WireChange {
         seq: change.lseq,
         blob: keys.seal(&entity, &change.hlc, change.deleted, &payload)?,
@@ -134,6 +137,9 @@ pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> 
             .get("base")
             .and_then(Value::as_str)
             .map(str::to_owned),
+        changed: payload
+            .get("changed")
+            .and_then(|changed| serde_json::from_value(changed.clone()).ok()),
     })
 }
 

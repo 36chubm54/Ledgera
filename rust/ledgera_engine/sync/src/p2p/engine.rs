@@ -14,7 +14,7 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ledgera_engine_storage::sync_metadata::{
     assign_new_device_id, column_names, derived_columns, ensure_sync_metadata, is_sync_column,
@@ -88,6 +88,10 @@ pub struct Change {
     /// back. `None` from builds before it, and for versions not made by an edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    /// The fields this version changed relative to `base` (`"children"` for
+    /// its child rows, such as a record's tags). `None` when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,7 +196,15 @@ const PEER_COLUMNS: &[(&str, &str)] = &[
 
 /// A replaced edit the user restored or chose to keep as it is.
 const CONFLICT_COLUMNS: &[(&str, &str)] = &[("dismissed_at", "TEXT DEFAULT NULL")];
-const ENTITY_COLUMNS: &[(&str, &str)] = &[("base", "TEXT NOT NULL DEFAULT ''")];
+/// `base`: the version an edit was made from. `fields`: short hashes of the
+/// fields of the journaled version (tables with `merge_fields`), to tell
+/// which fields the next local edit changes. `changed`: the fields this version
+/// changed relative to `base`, a JSON list, empty when unknown.
+const ENTITY_COLUMNS: &[(&str, &str)] = &[
+    ("base", "TEXT NOT NULL DEFAULT ''"),
+    ("fields", "TEXT NOT NULL DEFAULT ''"),
+    ("changed", "TEXT NOT NULL DEFAULT ''"),
+];
 
 fn add_missing_columns(conn: &Connection, table: &str, wanted: &[(&str, &str)]) -> P2pResult<()> {
     let existing = column_names(conn, table)?;
@@ -209,7 +221,92 @@ fn add_missing_columns(conn: &Connection, table: &str, wanted: &[(&str, &str)]) 
 
 /// The device part of an HLC stamp (`<ms>-<counter>-<device>`).
 pub fn stamp_device(stamp: &str) -> &str {
-    stamp.splitn(3, '-').nth(2).unwrap_or_default()
+    let newest = stamp.split(MERGE_MARK).next().unwrap_or_default();
+    newest.splitn(3, '-').nth(2).unwrap_or_default()
+}
+
+/// Joins the stamps of a field-by-field merge: `<newer>~<older>`. Sorts after
+/// the newer stamp, and every device that merges the same two versions
+/// builds the same one.
+const MERGE_MARK: char = '~';
+
+/// Whether `stamp` is, or was merged from, every version in `other`.
+fn merges(stamp: &str, other: &str) -> bool {
+    let parts: HashSet<&str> = stamp.split(MERGE_MARK).collect();
+    other.split(MERGE_MARK).all(|part| parts.contains(part))
+}
+
+/// Where a journaled version comes from: the version it was made from, the
+/// hashes of its fields and the fields it changed (see `ENTITY_COLUMNS`).
+#[derive(Clone, Copy)]
+struct Lineage<'a> {
+    base: &'a str,
+    hashes: &'a str,
+    changed: &'a str,
+}
+
+/// A short, stable hash (FNV-1a folded to 32 bits).
+fn short_hash(text: &str) -> u32 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in text.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    (hash ^ (hash >> 32)) as u32
+}
+
+/// A payload's fields (its child rows as `"children"`) by name, each with a
+/// hash of its value.
+fn field_hashes(payload: &Value) -> Vec<(String, u32)> {
+    let mut hashes: Vec<(String, u32)> = payload
+        .get("fields")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(name, value)| (name.clone(), short_hash(&value.to_string())))
+        .collect();
+    if let Some(children) = payload.get("children") {
+        hashes.push(("children".to_owned(), short_hash(&children.to_string())));
+    }
+    hashes.sort();
+    hashes
+}
+
+/// The hashes as they are journaled: a hash of the field names, then one
+/// 8-digit hash per field in name order (about 140 bytes for a record, where
+/// names would triple it).
+fn encode_hashes(hashes: &[(String, u32)]) -> String {
+    let names: Vec<&str> = hashes.iter().map(|(name, _)| name.as_str()).collect();
+    let mut text = format!("{:08x}:", short_hash(&names.join(",")));
+    for (_, hash) in hashes {
+        text.push_str(&format!("{hash:08x}"));
+    }
+    text
+}
+
+/// The fields whose hashes differ from the journaled ones; `None` when the
+/// journaled hashes are missing or have other fields (another schema).
+fn changed_fields(journaled: &str, hashes: &[(String, u32)]) -> Option<Vec<String>> {
+    let current = encode_hashes(hashes);
+    let (layout, old) = journaled.split_once(':')?;
+    let (current_layout, new) = current.split_once(':')?;
+    if layout != current_layout || old.len() != new.len() {
+        return None;
+    }
+    Some(
+        hashes
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| {
+                old.get(index * 8..index * 8 + 8) != new.get(index * 8..index * 8 + 8)
+            })
+            .map(|(_, (name, _))| name.clone())
+            .collect(),
+    )
+}
+
+fn parse_changed(text: &str) -> Option<Vec<String>> {
+    serde_json::from_str(text).ok()
 }
 
 /// Changes per table, as the counters of an exchange are kept.
@@ -419,16 +516,43 @@ impl SyncEngine {
 
     /// Journals a version made here: its base is the version journaled before.
     fn touch(&self, table: &str, uuid: &str, stamp: &str, deleted: bool) -> P2pResult<()> {
-        let base: Option<String> = self
+        let previous: Option<(String, String)> = self
             .conn
             .query_row(
-                "SELECT hlc FROM sync_entities WHERE uuid = ?1",
+                "SELECT hlc, fields FROM sync_entities WHERE uuid = ?1",
                 [uuid],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
             .map_err(sql_err)?;
-        self.journal(table, uuid, stamp, deleted, base.as_deref().unwrap_or(""))
+        if previous.as_ref().is_some_and(|(hlc, _)| hlc == stamp) {
+            // Already journaled (two outbox entries for one row): journaling
+            // it again would make the version its own base.
+            return Ok(());
+        }
+        let (base, old_hashes) = previous.unwrap_or_default();
+        let mut hashes = String::new();
+        let mut changed = String::new();
+        if let Some(spec) = schema::spec(table).filter(|spec| spec.merge_fields && !deleted)
+            && let Some(row) = self.row_by_uuid(spec, uuid)?
+        {
+            let new_hashes = field_hashes(&self.encode(spec, &row)?);
+            if let Some(names) = changed_fields(&old_hashes, &new_hashes) {
+                changed = serde_json::to_string(&names).map_err(|error| error.to_string())?;
+            }
+            hashes = encode_hashes(&new_hashes);
+        }
+        self.journal(
+            table,
+            uuid,
+            stamp,
+            deleted,
+            Lineage {
+                base: &base,
+                hashes: &hashes,
+                changed: &changed,
+            },
+        )
     }
 
     /// Journals a peer's version with the base its author had.
@@ -439,12 +563,27 @@ impl SyncEngine {
         change: &Change,
         deleted: bool,
     ) -> P2pResult<()> {
+        let mut hashes = String::new();
+        let mut changed = String::new();
+        if !deleted
+            && schema::spec(table).is_some_and(|spec| spec.merge_fields)
+            && let Some(payload) = &change.payload
+        {
+            hashes = encode_hashes(&field_hashes(payload));
+            if let Some(names) = &change.changed {
+                changed = serde_json::to_string(names).map_err(|error| error.to_string())?;
+            }
+        }
         self.journal(
             table,
             uuid,
             &change.hlc,
             deleted,
-            change.base.as_deref().unwrap_or(""),
+            Lineage {
+                base: change.base.as_deref().unwrap_or(""),
+                hashes: &hashes,
+                changed: &changed,
+            },
         )
     }
 
@@ -454,8 +593,13 @@ impl SyncEngine {
         uuid: &str,
         stamp: &str,
         deleted: bool,
-        base: &str,
+        lineage: Lineage<'_>,
     ) -> P2pResult<()> {
+        let Lineage {
+            base,
+            hashes,
+            changed,
+        } = lineage;
         let lseq = self.state_int("lseq")? + 1;
         self.conn
             .execute(
@@ -465,12 +609,23 @@ impl SyncEngine {
             .map_err(sql_err)?;
         self.conn
             .execute(
-                "INSERT INTO sync_entities (uuid, table_name, hlc, deleted, lseq, base)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                "INSERT INTO sync_entities
+                    (uuid, table_name, hlc, deleted, lseq, base, fields, changed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT(uuid) DO UPDATE SET
                     table_name = excluded.table_name, hlc = excluded.hlc,
-                    deleted = excluded.deleted, lseq = excluded.lseq, base = excluded.base",
-                (uuid, table, stamp, i64::from(deleted), lseq, base),
+                    deleted = excluded.deleted, lseq = excluded.lseq, base = excluded.base,
+                    fields = excluded.fields, changed = excluded.changed",
+                (
+                    uuid,
+                    table,
+                    stamp,
+                    i64::from(deleted),
+                    lseq,
+                    base,
+                    hashes,
+                    changed,
+                ),
             )
             .map_err(sql_err)?;
         Ok(())
@@ -890,11 +1045,12 @@ impl SyncEngine {
         limit: usize,
         echo_of: Option<&str>,
     ) -> P2pResult<(Vec<Change>, bool)> {
-        let rows: Vec<(String, String, String, bool, i64, String)> = {
+        type Entry = (String, String, String, bool, i64, String, String);
+        let rows: Vec<Entry> = {
             let mut stmt = self
                 .conn
                 .prepare(
-                    "SELECT uuid, table_name, hlc, deleted, lseq, base FROM sync_entities
+                    "SELECT uuid, table_name, hlc, deleted, lseq, base, changed FROM sync_entities
                      WHERE lseq > ?1 ORDER BY lseq LIMIT ?2",
                 )
                 .map_err(sql_err)?;
@@ -908,6 +1064,7 @@ impl SyncEngine {
                         row.get::<_, i64>(3)? != 0,
                         row.get(4)?,
                         row.get(5)?,
+                        row.get(6)?,
                     ))
                 },
             )
@@ -917,8 +1074,9 @@ impl SyncEngine {
         };
         let has_more = rows.len() > limit;
         let mut changes = Vec::new();
-        for (uuid, table, stamp, deleted, row_lseq, base) in rows.into_iter().take(limit) {
+        for (uuid, table, stamp, deleted, row_lseq, base, changed) in rows.into_iter().take(limit) {
             let base = (!base.is_empty()).then_some(base);
+            let changed = parse_changed(&changed);
             let Some(spec) = schema::spec(&table) else {
                 // Unknown table (written by a newer build): send a placeholder
                 // so the peer's cursor still moves past this entry.
@@ -930,6 +1088,7 @@ impl SyncEngine {
                     payload: None,
                     lseq: row_lseq,
                     base: None,
+                    changed: None,
                 });
                 continue;
             };
@@ -941,6 +1100,7 @@ impl SyncEngine {
                 payload: None,
                 lseq: row_lseq,
                 base,
+                changed: None,
             };
             if !deleted {
                 // Deleted locally and not ingested yet: the tombstone comes later,
@@ -951,13 +1111,18 @@ impl SyncEngine {
                     changes.push(change);
                     continue;
                 };
-                if let Some(Value::String(updated_at)) = local.get("updated_at") {
-                    change.hlc = updated_at.clone();
+                match local.get("updated_at") {
+                    Some(Value::String(updated_at)) if *updated_at != change.hlc => {
+                        change.hlc = updated_at.clone();
+                    }
+                    // What changed is known only for the journaled version.
+                    _ => change.changed = changed,
                 }
                 if echo_of.is_some_and(|peer| stamp_device(&change.hlc) == peer) {
                     change.hlc = String::new();
                     change.deleted = true;
                     change.base = None;
+                    change.changed = None;
                     changes.push(change);
                     continue;
                 }
@@ -1168,7 +1333,12 @@ impl SyncEngine {
         {
             local_hlc = Some(known);
         }
-        if local_hlc.is_some_and(|current| current >= change.hlc) {
+        if let Some(local) = &local
+            && let Some(merged) = self.merge_fields(spec, &uuid, local, change)?
+        {
+            return self.apply_upsert(spec, &uuid, &merged, Some(local.clone()));
+        }
+        if local_hlc.is_some_and(|current| current >= change.hlc || merges(&current, &change.hlc)) {
             return Ok(Status::Skipped);
         }
         if change.deleted {
@@ -1371,6 +1541,89 @@ impl SyncEngine {
             .map_err(sql_err)
     }
 
+    /// A peer's version and the local one were both made from the same
+    /// version and changed different fields: the merge of the two, which
+    /// every device that holds both builds the same (fields, author, stamp).
+    /// `None` when they cannot be merged and the newer one wins as a whole.
+    fn merge_fields(
+        &self,
+        spec: &TableSpec,
+        uuid: &str,
+        local: &Row,
+        change: &Change,
+    ) -> P2pResult<Option<Change>> {
+        if !spec.merge_fields || change.deleted {
+            return Ok(None);
+        }
+        let (Some(base), Some(theirs), Some(payload)) =
+            (&change.base, &change.changed, &change.payload)
+        else {
+            return Ok(None);
+        };
+        let Some(local_hlc) = local.get("updated_at").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        if base.is_empty()
+            || theirs.is_empty()
+            || local_hlc == change.hlc
+            || merges(local_hlc, &change.hlc)
+            || merges(&change.hlc, local_hlc)
+        {
+            return Ok(None);
+        }
+        let journaled: Option<(String, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT hlc, base, changed FROM sync_entities WHERE uuid = ?1 AND deleted = 0",
+                [uuid],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        let Some((hlc, local_base, ours)) = journaled else {
+            return Ok(None);
+        };
+        let Some(ours) = parse_changed(&ours) else {
+            return Ok(None);
+        };
+        if hlc != local_hlc || local_base != *base || ours.is_empty() {
+            return Ok(None);
+        }
+        if ours.iter().any(|name| theirs.contains(name)) {
+            return Ok(None);
+        }
+        let mut merged = self.encode(spec, local)?;
+        for name in theirs {
+            if name == "children" {
+                merged["children"] = payload.get("children").cloned().unwrap_or(Value::Null);
+            } else if let Some(value) = payload.get("fields").and_then(|fields| fields.get(name)) {
+                merged["fields"][name] = value.clone();
+            }
+        }
+        let theirs_newer = change.hlc.as_str() > local_hlc;
+        let (newer, older) = if theirs_newer {
+            (change.hlc.as_str(), local_hlc)
+        } else {
+            (local_hlc, change.hlc.as_str())
+        };
+        if theirs_newer {
+            merged["by"] = payload.get("by").cloned().unwrap_or(Value::Null);
+        }
+        let mut names: Vec<String> = ours.into_iter().chain(theirs.iter().cloned()).collect();
+        names.sort();
+        names.dedup();
+        Ok(Some(Change {
+            table: change.table.clone(),
+            uuid: change.uuid.clone(),
+            hlc: format!("{newer}{MERGE_MARK}{older}"),
+            deleted: false,
+            payload: Some(merged),
+            lseq: 0,
+            base: Some(base.clone()),
+            changed: Some(names),
+        }))
+    }
+
     /// A peer replaces (or deletes) an edit made on this device: keep the old
     /// version for 30 days so the user can see it and restore it.
     fn keep_replaced(
@@ -1385,6 +1638,10 @@ impl SyncEngine {
             return Ok(());
         }
         let local_hlc = local.get("updated_at").and_then(Value::as_str);
+        if local_hlc.is_some_and(|stamp| merges(&change.hlc, stamp)) {
+            // Merged field by field from this device's version: nothing lost.
+            return Ok(());
+        }
         if change.base.is_some() && change.base.as_deref() == local_hlc {
             // The author had this device's version and changed it later on
             // purpose: an ordinary edit, not one made without seeing ours.
@@ -2181,6 +2438,7 @@ impl SyncEngine {
             payload: Some(payload),
             lseq: 0,
             base: None,
+            changed: None,
         };
         if self.resolve_fields(spec, &change)?.is_err() {
             return Err(
