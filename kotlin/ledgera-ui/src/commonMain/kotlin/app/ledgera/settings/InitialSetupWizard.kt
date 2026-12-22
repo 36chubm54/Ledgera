@@ -440,12 +440,12 @@ private fun StepIndicator(step: InitialSetupStep, ledgerReady: Boolean) {
             val presence by animateFloatAsState(
                 if (entry in steps) 1f else 0f,
                 LedgeraMotion.enter(),
-                label = "wizard-segment-${entry.name}",
+                label = "wizard-segment-" + entry.name,
             )
             val fill by animateFloatAsState(
                 if (entry.ordinal <= step.ordinal) 1f else 0f,
                 LedgeraMotion.enter(),
-                label = "wizard-fill-${entry.name}",
+                label = "wizard-fill-" + entry.name,
             )
             Box(
                 Modifier
