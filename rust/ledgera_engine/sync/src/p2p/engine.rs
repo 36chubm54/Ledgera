@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS sync_entities (
     lseq INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_entities_lseq ON sync_entities(lseq);
+CREATE INDEX IF NOT EXISTS idx_sync_entities_table ON sync_entities(table_name, deleted);
 
 CREATE TABLE IF NOT EXISTS sync_peers (
     device_id TEXT PRIMARY KEY,
@@ -479,7 +480,7 @@ impl SyncEngine {
     pub fn ingest(&self) -> P2pResult<usize> {
         self.in_tx(|this| {
             this.canonicalize_new_rows()?;
-            let mut count = this.enroll_unknown_rows()?;
+            let mut count = 0;
             let pending: Vec<(String, String, String, String)> = {
                 let mut stmt = this
                     .conn
@@ -525,6 +526,7 @@ impl SyncEngine {
                     [],
                 )
                 .map_err(sql_err)?;
+            count += this.enroll_unknown_rows()?;
             Ok(count)
         })
     }
@@ -599,18 +601,13 @@ impl SyncEngine {
         })
     }
 
-    /// `(uuid, payload fields)` of every row, or of rows outside the journal.
+    /// `(uuid, payload fields)` of every row, or of the rows `filter` keeps.
     fn rows_with_fields(
         &self,
         spec: &TableSpec,
-        only_unknown: Option<()>,
+        filter: Option<&str>,
     ) -> P2pResult<Vec<(String, Row)>> {
-        let filter = if only_unknown.is_some() {
-            " WHERE uuid NOT IN (SELECT uuid FROM sync_entities)"
-        } else {
-            ""
-        };
-        let rows = self.select_rows(spec, filter, &[])?;
+        let rows = self.select_rows(spec, filter.unwrap_or_default(), &[])?;
         rows.into_iter()
             .map(|row| {
                 let uuid = row
@@ -623,10 +620,54 @@ impl SyncEngine {
             .collect()
     }
 
+    /// A `WHERE` clause that keeps the rows of `spec` outside the journal,
+    /// or `None` when there are none.
+    ///
+    /// Runs on every ingest, and a scan of every row costs tens of
+    /// milliseconds on a large ledger. So the counts decide: when the table
+    /// has exactly as many rows as live journal entries plus new rows in
+    /// the outbox, only those outbox rows are looked at. Rows that bypassed
+    /// capture (sync just turned on, a ledger replaced) leave the counts
+    /// apart, and then every row is checked.
+    fn unknown_rows_filter(&self, spec: &TableSpec) -> P2pResult<Option<String>> {
+        let name = spec.name;
+        let outside =
+            format!("NOT EXISTS (SELECT 1 FROM sync_entities e WHERE e.uuid = {name}.uuid)");
+        let in_outbox = format!(
+            "{name}.uuid IN (SELECT o.uuid FROM sync_outbox o \
+             WHERE o.table_name = '{name}' AND o.synced_at IS NULL)"
+        );
+        let (rows, live, new): (i64, i64, i64) = self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT (SELECT COUNT(*) FROM {name}), \
+                     (SELECT COUNT(*) FROM sync_entities WHERE table_name = '{name}' AND deleted = 0), \
+                     (SELECT COUNT(DISTINCT o.uuid) FROM sync_outbox o \
+                      WHERE o.synced_at IS NULL AND +o.table_name = '{name}' \
+                      AND EXISTS (SELECT 1 FROM {name} WHERE {name}.uuid = o.uuid) \
+                      AND NOT EXISTS (SELECT 1 FROM sync_entities e WHERE e.uuid = o.uuid))"
+                ),
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .map_err(sql_err)?;
+        Ok(if rows != live + new {
+            Some(format!(" WHERE {outside}"))
+        } else if new > 0 {
+            Some(format!(" WHERE {in_outbox} AND {outside}"))
+        } else {
+            None
+        })
+    }
+
     /// Give rows with a natural key their deterministic uuid before peers see them.
     fn canonicalize_new_rows(&self) -> P2pResult<()> {
         for spec in TABLES.iter().filter(|spec| !spec.natural_key.is_empty()) {
-            for (old, fields) in self.rows_with_fields(spec, Some(()))? {
+            let Some(filter) = self.unknown_rows_filter(spec)? else {
+                continue;
+            };
+            for (old, fields) in self.rows_with_fields(spec, Some(&filter))? {
                 let Some(canonical) = schema::natural_uuid(spec, &fields) else {
                     continue;
                 };
@@ -669,16 +710,18 @@ impl SyncEngine {
     }
 
     /// Rows that existed before sync was enabled enter the journal once.
+    /// Runs after the outbox, so a row with a local edit is already in.
     fn enroll_unknown_rows(&self) -> P2pResult<usize> {
         let mut count = 0;
         for spec in TABLES {
+            let Some(filter) = self.unknown_rows_filter(spec)? else {
+                continue;
+            };
             let rows: Vec<(String, String)> = {
                 let mut stmt = self
                     .conn
                     .prepare(&format!(
-                        "SELECT uuid, updated_at FROM {} \
-                         WHERE uuid NOT IN (SELECT uuid FROM sync_entities) \
-                         AND uuid NOT IN (SELECT uuid FROM sync_outbox WHERE synced_at IS NULL)",
+                        "SELECT uuid, updated_at FROM {}{filter}",
                         spec.name
                     ))
                     .map_err(sql_err)?;
@@ -988,8 +1031,19 @@ impl SyncEngine {
                 let status = this.apply_one(change)?;
                 report.add_change(status, &change.table);
             }
+            // Parked changes of any table may land in the retry below.
+            let had_pending = this.pending_count()? > 0;
             this.retry_pending(&mut report)?;
-            this.recompute_derived()?;
+            let touched = |tables: &[&str]| {
+                had_pending
+                    || changes
+                        .iter()
+                        .any(|change| tables.contains(&change.table.as_str()))
+            };
+            this.recompute_derived(
+                touched(&["debts", "debt_payments"]),
+                touched(&["tags", "records"]),
+            )?;
             this.conn
                 .execute(
                     &format!(
@@ -1745,13 +1799,16 @@ impl SyncEngine {
     }
 
     /// Derived columns never travel: recompute them from the synced rows.
-    fn recompute_derived(&self) -> P2pResult<()> {
+    /// Only the parts a page touched: rewriting every debt and tag on each
+    /// page made a long first sync slower with every page.
+    fn recompute_derived(&self, debts: bool, tags: bool) -> P2pResult<()> {
         let paid = "COALESCE((SELECT SUM(p.principal_paid_minor) FROM debt_payments p \
                     WHERE p.debt_id = debts.id \
                       AND p.operation_type NOT IN ('debt_take', 'loan_give')), 0)";
         let last_payment =
             "(SELECT MAX(p.payment_date) FROM debt_payments p WHERE p.debt_id = debts.id)";
-        self.conn
+        if debts {
+            self.conn
             .execute(
                 &format!(
                     "UPDATE debts SET
@@ -1763,17 +1820,20 @@ impl SyncEngine {
                 [],
             )
             .map_err(sql_err)?;
-        self.conn
-            .execute(
-                "UPDATE tags SET
+        }
+        if tags {
+            self.conn
+                .execute(
+                    "UPDATE tags SET
                     usage_count = COALESCE(
                         (SELECT COUNT(*) FROM record_tags rt WHERE rt.tag_id = tags.id), 0),
                     last_used_at = COALESCE(
                         (SELECT MAX(r.date) FROM record_tags rt
                          JOIN records r ON r.id = rt.record_id WHERE rt.tag_id = tags.id), '')",
-                [],
-            )
-            .map_err(sql_err)?;
+                    [],
+                )
+                .map_err(sql_err)?;
+        }
         Ok(())
     }
 

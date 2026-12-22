@@ -773,3 +773,47 @@ fn own_versions_do_not_echo_back_to_their_author() {
     sync(&a, &b);
     assert_eq!(a.snapshot(), b.snapshot());
 }
+
+/// Ingest skips the scan for rows outside the journal while the counts
+/// match, yet a row written without capture is still found and sent.
+#[test]
+fn rows_written_without_capture_still_enter_the_journal() {
+    let (a, b) = pair("enroll-gate");
+    let wallet = add_wallet(&a, "Cash");
+    add_record(&a, wallet, "5", "Food", &[]);
+    a.engine.ingest().unwrap();
+    assert_eq!(a.engine.ingest().unwrap(), 0);
+    let conn = a.conn();
+    let columns: Vec<String> = {
+        let mut stmt = conn
+            .prepare("SELECT name FROM pragma_table_info('records')")
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let select: Vec<String> = columns
+        .iter()
+        .map(|column| match column.as_str() {
+            "id" => "NULL".to_owned(),
+            "uuid" => "'enrolled-later'".to_owned(),
+            "category" => "'Books'".to_owned(),
+            _ => column.clone(),
+        })
+        .collect();
+    conn.execute_batch(&format!(
+        "UPDATE sync_state SET value = '0' WHERE key = 'capture_changes';
+         INSERT INTO records ({}) SELECT {} FROM records LIMIT 1;
+         UPDATE sync_state SET value = '1' WHERE key = 'capture_changes';",
+        columns.join(", "),
+        select.join(", ")
+    ))
+    .unwrap();
+    assert_eq!(a.engine.ingest().unwrap(), 1);
+    sync(&a, &b);
+    assert_eq!(
+        b.rows("SELECT category FROM records ORDER BY category"),
+        vec![vec!["Books".to_owned()], vec!["Food".to_owned()]]
+    );
+}
