@@ -399,6 +399,10 @@ tasks.withType<AbstractJLinkTask>().configureEach {
         } finally {
             launcher.delete()
         }
+        // ClassArchives records the app's archive with it: the app's own launcher would show the splash.
+        if (hostOs.contains("win")) {
+            File(jdkHome.get(), "bin/javaw.exe").copyTo(runtimeImage.get().file("bin/javaw.exe").asFile, overwrite = true)
+        }
         // JDK 21 writes the archive read-only, and a rebuild could not replace it on Windows.
         runtimeImage.get().asFile.walk().filter { it.extension == "jsa" }.forEach { it.setWritable(true) }
     }

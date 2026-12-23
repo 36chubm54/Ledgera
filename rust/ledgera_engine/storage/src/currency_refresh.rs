@@ -760,12 +760,15 @@ pub fn test_currency_provider_definition(
     }
 }
 
+/// The bank's feed is RSS: `<title>` is the currency, `<description>` the price in tenge of
+/// `<quant>` units of it. The tag names are the bank's, not Ledgera's.
 pub fn parse_nbk_xml(xml: &str) -> StorageResult<Vec<ProviderRate>> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
     let mut current_tag = String::new();
     let mut title = String::new();
-    let mut note = String::new();
+    let mut price = String::new();
+    let mut quantity = String::new();
     let mut rates = Vec::new();
     loop {
         match reader.read_event() {
@@ -778,25 +781,27 @@ pub fn parse_nbk_xml(xml: &str) -> StorageResult<Vec<ProviderRate>> {
                     .map_err(|_| "NBK XML contains invalid text".to_owned())?
                     .trim()
                     .to_owned();
-                if current_tag == "title" {
-                    title = value.clone();
-                }
-                if current_tag == "note" {
-                    note = value;
+                match current_tag.as_str() {
+                    "title" => title = value,
+                    "description" => price = value,
+                    "quant" => quantity = value,
+                    _ => {}
                 }
             }
             Ok(Event::End(event)) => {
                 let tag = String::from_utf8_lossy(event.name().as_ref()).to_lowercase();
                 if tag == "item" {
+                    let units = if quantity.is_empty() { "1" } else { &quantity };
                     if title.len() == 3
-                        && let Ok(rate_text) = normalize_rate_text(&note) {
+                        && let Ok(rate_text) = divide_decimal_text(&price, units) {
                             rates.push(ProviderRate {
                                 currency: title.to_uppercase(),
                                 rate_text,
                             });
                         }
                     title.clear();
-                    note.clear();
+                    price.clear();
+                    quantity.clear();
                 }
                 current_tag.clear();
             }
@@ -1689,6 +1694,20 @@ fn curl_config_value(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+/// A console program that runs unseen: the desktop app has no console, so Windows
+/// would open a terminal window for it.
+fn background_command(program: &str) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 /// Run curl with the URL and the secret-bearing headers in a config read from
 /// stdin (`--config -`), so neither shows up in the process list.
 fn run_curl_with_secret_config(
@@ -1702,7 +1721,7 @@ fn run_curl_with_secret_config(
     for header in headers {
         config.push_str(&format!("header = {}\n", curl_config_value(header)));
     }
-    let mut child = Command::new("curl")
+    let mut child = background_command("curl")
         .args(arguments)
         .args(["--config", "-"])
         .stdin(Stdio::piped())
@@ -2199,10 +2218,18 @@ mod tests {
 
     #[test]
     fn parses_nbk_fixture() {
-        let xml = r#"<rss><channel><item><title>USD</title><note>457.43</note></item><item><title>EUR</title><note>512.41</note></item></channel></rss>"#;
+        // The layout of https://www.nationalbank.kz/rss/rates_all.xml.
+        let xml = r#"<rss><channel><title>Official exchange rates</title><description>Official exchange rates</description>
+            <item><title>USD</title><pubDate>24.12.2026</pubDate><description>457.43</description><quant>1</quant><change>-1.76</change></item>
+            <item><title>EUR</title><description>512.41</description></item>
+            <item><title>UZS</title><pubDate>24.12.2026</pubDate><description>4.25</description><quant>100</quant></item>
+            </channel></rss>"#;
         let rates = parse_nbk_xml(xml).unwrap();
-        assert_eq!(rates[0].currency, "USD");
-        assert_eq!(rates[1].rate_text, "512.41");
+        let rates: Vec<_> = rates
+            .iter()
+            .map(|rate| (rate.currency.as_str(), rate.rate_text.as_str()))
+            .collect();
+        assert_eq!(rates, [("USD", "457.43"), ("EUR", "512.41"), ("UZS", "0.0425")]);
     }
 
     #[test]
