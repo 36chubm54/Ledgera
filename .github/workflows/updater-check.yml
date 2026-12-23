@@ -43,6 +43,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          export CARGO_TERM_COLOR=never
           cargo test --manifest-path rust/ledgera_engine/Cargo.toml -p ledgera_engine_updater 2>&1 | tee test.log && exit 0
           # Shown on the run's page, without opening the log.
           grep -E -A6 '^error|panicked at|FAILED' test.log | head -60 | paste -sd'~' | sed 's/~/%0A/g; s/^/::error::/'
