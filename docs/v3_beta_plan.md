@@ -105,6 +105,11 @@ Scope:
 - Settings exposes `SettingsEngine`, `UpdaterEngine`, `AuditEngine`,
   persistence, and runtime configuration controls without moving business rules
   into Kotlin.
+  In review: the updater for Windows (`rust/ledgera_engine/updater`,
+  `docs/updater.md`). It stays off until the signing keys are in
+  `updater/keys/update-keys.txt`. Next: the `.deb` through pkexec. With stable
+  3.0.0: an install folder other than `%LOCALAPPDATA%\Ledgera`, because the MSI
+  wipes its own folder and the ledger lives there.
 - Kotlin navigation supports back-stack behavior and deep links where workflows
   cross screens.
 - Kotlin Desktop uses native file dialogs, system tray behavior, and keyboard
