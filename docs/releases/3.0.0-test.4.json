@@ -1,0 +1,14 @@
+{
+  "important": false,
+  "notes": {
+    "ru": [
+      "Тестовый выпуск 4: проверка обновления из программы на Linux."
+    ],
+    "en": [
+      "Test release 4: checks updating from the app on Linux."
+    ],
+    "kk": [
+      "4-сынақ шығарылымы: Linux жүйесінде бағдарламадан жаңартуды тексеру."
+    ]
+  }
+}
