@@ -344,7 +344,7 @@ class AccountViewModel(
                 status = latest,
                 account = account ?: current.account,
                 pairing = if (pairingOpen) current.pairing else null,
-                pairingSecondsLeft = if (pairingOpen) latest?.pairingExpiresInSeconds ?: 0 else 0,
+                pairingSecondsLeft = if (pairingOpen) latest.pairingExpiresInSeconds else 0,
             )
         }
     }
