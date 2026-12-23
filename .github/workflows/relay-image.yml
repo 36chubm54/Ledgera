@@ -1,0 +1,66 @@
+name: Relay Image
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - v3.0.0-beta.1
+      - claude/project-thread-mlgqon
+    tags:
+      - relay-v*
+    paths:
+      - rust/ledgera_engine/relay/**
+      - rust/ledgera_engine/Cargo.lock
+      - .github/workflows/relay-image.yml
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Test the relay
+        working-directory: rust/ledgera_engine
+        run: |
+          cargo test -p ledgera_relay
+          cargo clippy -p ledgera_relay --all-targets -- -D warnings
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Sign in to GitHub Container Registry
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/relay-v')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: tags
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ledgera-relay
+          if [[ "$GITHUB_REF" == refs/tags/relay-v* ]]; then
+            echo "tags=$image:${GITHUB_REF#refs/tags/relay-v},$image:latest" >> "$GITHUB_OUTPUT"
+          else
+            echo "tags=$image:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Built on every change; pushed only when run by hand or on a relay-v* tag.
+      - name: Build (and push)
+        uses: docker/build-push-action@v6
+        with:
+          context: rust/ledgera_engine
+          file: rust/ledgera_engine/relay/Dockerfile
+          push: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/relay-v') }}
+          tags: ${{ steps.tags.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

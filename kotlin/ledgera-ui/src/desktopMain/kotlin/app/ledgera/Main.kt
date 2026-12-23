@@ -42,6 +42,7 @@ import app.ledgera.mandatory.MandatoryFileActions
 import app.ledgera.operations.ImportFileSnapshotProvider
 import app.ledgera.operations.OperationsViewModel
 import app.ledgera.operations.OperationsFileActions
+import app.ledgera.settings.AccountViewModel
 import app.ledgera.settings.SettingsViewModel
 import app.ledgera.settings.SettingsFileActions
 import app.ledgera.settings.SyncViewModel
@@ -136,6 +137,7 @@ private const val TrayCheckMillis = 60_000L
 private class TrayContent(
     val mandatoryViewModel: MandatoryViewModel,
     val syncViewModel: SyncViewModel,
+    val accountViewModel: AccountViewModel,
     val localization: AppLocalization,
 )
 
@@ -172,9 +174,12 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
         val content = trayContent
         if (updates != null && content != null) {
             // Nothing may reach the ledger after its copy is made.
+            // The cloud first: its polling would start it again, and it runs on top of local sync.
+            content.accountViewModel.pauseForUpdate()
             content.syncViewModel.pauseForUpdate()
             if (!updates.handOver(updateMessages(content.localization))) {
                 content.syncViewModel.start()
+                content.accountViewModel.resumeAfterUpdate()
                 trayModel.cancelExit()
                 return@LaunchedEffect
             }
@@ -337,6 +342,13 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             },
                         )
                     }
+                    val accountViewModel = remember(engine) {
+                        app.ledgera.settings.AccountViewModel(
+                            engine = engine,
+                            store = app.ledgera.runtime.DesktopCloudSettingsStore,
+                            host = syncViewModel,
+                        )
+                    }
                     // True once the first screen has its data: background work waits for it.
                     var startupSettled by remember { mutableStateOf(false) }
                     LaunchedEffect(engine) {
@@ -350,12 +362,18 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         distributionViewModel.ensureLoaded()
                     }
                     if (startupSettled) {
-                        LaunchedEffect(syncViewModel) { syncViewModel.start() }
+                        LaunchedEffect(syncViewModel) {
+                            syncViewModel.start()
+                            accountViewModel.start()
+                        }
                         // Seen working by now: an update that was just installed is confirmed.
                         updateViewModel?.let { LaunchedEffect(it) { it.start() } }
                     }
                     DisposableEffect(syncViewModel) {
-                        onDispose { syncViewModel.close() }
+                        onDispose {
+                            accountViewModel.close()
+                            syncViewModel.close()
+                        }
                     }
                     val appShellViewModel = remember(engine) { AppShellViewModel(engine) }
                     var showInitialSetup by remember { mutableStateOf(opening.initialSetupPending) }
@@ -370,8 +388,8 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                     }
                     // The first-launch setup has nothing to keep running in the tray yet.
                     if (!showInitialSetup) {
-                        DisposableEffect(mandatoryViewModel, syncViewModel, appLocalization) {
-                            trayContent = TrayContent(mandatoryViewModel, syncViewModel, appLocalization)
+                        DisposableEffect(mandatoryViewModel, syncViewModel, accountViewModel, appLocalization) {
+                            trayContent = TrayContent(mandatoryViewModel, syncViewModel, accountViewModel, appLocalization)
                             onDispose { trayContent = null }
                         }
                     }
@@ -426,6 +444,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             mandatoryViewModel = mandatoryViewModel,
                             settingsViewModel = settingsViewModel,
                             syncViewModel = syncViewModel,
+                            accountViewModel = accountViewModel,
                             reportsViewModel = reportsViewModel,
                             budgetViewModel = budgetViewModel,
                             analyticsViewModel = analyticsViewModel,
@@ -464,6 +483,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                                     onAppearanceChange = onAppearanceChange,
                                     syncViewModel = syncViewModel,
                                     fileActions = settingsFileActions,
+                                    accountViewModel = accountViewModel,
                                 ) {
                                     showInitialSetup = false
                                     startupNotice = "Initial setup saved"
@@ -712,6 +732,23 @@ private class DesktopSettingsFileActions(
                 isVisible = true
             }
             .selectedPath(defaultExtension = "json")
+
+    override fun saveRecoveryKey(text: String): String? {
+        val path = FileDialog(owner as? Frame, localization.text("Save the recovery key"), FileDialog.SAVE)
+            .apply {
+                file = "ledgera-recovery-key.txt"
+                filenameFilter = FilenameFilter { _, name -> name.endsWith(".txt", ignoreCase = true) }
+                isVisible = true
+            }
+            .selectedPath(defaultExtension = "txt") ?: return null
+        File(path).writeText(text.replace("\n", System.lineSeparator()), Charsets.UTF_8)
+        return path
+    }
+
+    override fun copyText(text: String): Boolean = runCatching {
+        java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            .setContents(java.awt.datatransfer.StringSelection(text), null)
+    }.isSuccess
 }
 
 private object DesktopImportFileSnapshotProvider : ImportFileSnapshotProvider {

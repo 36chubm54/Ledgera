@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "storage", "sync", "ffi", "kotlin_ffi", "updater"]
+members = ["core", "storage", "sync", "ffi", "kotlin_ffi", "updater", "relay"]
 resolver = "3"
 
 [workspace.package]

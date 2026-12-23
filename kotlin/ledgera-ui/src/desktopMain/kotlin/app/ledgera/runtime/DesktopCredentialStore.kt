@@ -18,6 +18,7 @@ object DesktopCredentialStore {
     private const val LEGACY_EXCHANGE_RATE_ENV = "FINACCOUNTING_EXCHANGE_RATE_API_KEY"
     private const val TARGET_PREFIX = "Ledgera.CurrencyProvider."
     private const val SYNC_GROUP_KEY_TARGET = "Ledgera.Sync.GroupKey"
+    private const val CLOUD_DEVICE_TOKEN_TARGET = "Ledgera.Cloud.DeviceToken"
     private const val ERROR_NOT_FOUND = 1168
 
     fun status(providerId: String): String {
@@ -80,29 +81,45 @@ object DesktopCredentialStore {
     }
 
     /** The local-sync group key, or null when this device is in no group. */
-    fun readSyncGroupKey(): String? = when {
-        isWindows() -> readWindowsTarget(SYNC_GROUP_KEY_TARGET)
-        else -> commandLineStore?.takeIf { it.isAvailable }?.read(SYNC_GROUP_KEY_TARGET)
+    private val syncGroupKeyTarget = DesktopProfile.target(SYNC_GROUP_KEY_TARGET)
+    private val cloudDeviceTokenTarget = DesktopProfile.target(CLOUD_DEVICE_TOKEN_TARGET)
+
+    fun readSyncGroupKey(): String? = readTarget(syncGroupKeyTarget)
+
+    fun saveSyncGroupKey(key: String) = saveTarget(syncGroupKeyTarget, key)
+
+    fun deleteSyncGroupKey() = deleteTarget(syncGroupKeyTarget)
+
+    /** This device's token for the cloud sync server. */
+    fun readCloudDeviceToken(): String? = readTarget(cloudDeviceTokenTarget)
+
+    fun saveCloudDeviceToken(token: String) = saveTarget(cloudDeviceTokenTarget, token)
+
+    fun deleteCloudDeviceToken() = deleteTarget(cloudDeviceTokenTarget)
+
+    private fun readTarget(target: String): String? = when {
+        isWindows() -> readWindowsTarget(target)
+        else -> commandLineStore?.takeIf { it.isAvailable }?.read(target)
     }?.takeIf { it.isNotBlank() }
 
-    fun saveSyncGroupKey(key: String) {
-        require(key.isNotBlank()) { "Credential cannot be blank" }
+    private fun saveTarget(target: String, secret: String) {
+        require(secret.isNotBlank()) { "Credential cannot be blank" }
         if (isWindows()) {
-            writeWindowsTarget(SYNC_GROUP_KEY_TARGET, key.trim())
+            writeWindowsTarget(target, secret.trim())
         } else {
             val store = commandLineStore?.takeIf { it.isAvailable } ?: error("Secure storage unavailable")
-            store.save(SYNC_GROUP_KEY_TARGET, key.trim())
+            store.save(target, secret.trim())
         }
     }
 
-    fun deleteSyncGroupKey() {
+    private fun deleteTarget(target: String) {
         if (isWindows()) {
-            if (!api.CredDeleteW(WString(SYNC_GROUP_KEY_TARGET), CRED_TYPE_GENERIC, 0)) {
+            if (!api.CredDeleteW(WString(target), CRED_TYPE_GENERIC, 0)) {
                 val errorCode = Native.getLastError()
                 if (errorCode != ERROR_NOT_FOUND) throw Win32Exception(errorCode)
             }
         } else {
-            commandLineStore?.takeIf { it.isAvailable }?.delete(SYNC_GROUP_KEY_TARGET)
+            commandLineStore?.takeIf { it.isAvailable }?.delete(target)
         }
     }
 

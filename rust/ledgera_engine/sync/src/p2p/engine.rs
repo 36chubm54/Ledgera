@@ -428,6 +428,12 @@ impl SyncEngine {
             // moved on: read their journals once more from the start.
             conn.execute("UPDATE sync_peers SET cursor = 0", [])
                 .map_err(sql_err)?;
+            // The same for the cloud feed (`relay::PULL_KEY`).
+            conn.execute(
+                "UPDATE sync_state SET value = '0' WHERE key = 'relay_pull_seq'",
+                [],
+            )
+            .map_err(sql_err)?;
         }
         // Columns added after the first beta.1 builds.
         add_missing_columns(&conn, "sync_peers", PEER_COLUMNS)?;
@@ -1769,6 +1775,11 @@ impl SyncEngine {
             return Ok(());
         }
         let local_hlc = local.get("updated_at").and_then(Value::as_str);
+        if local_hlc.is_some_and(|stamp| stamp.starts_with(hlc::ZERO_PREFIX)) {
+            // A default this device had before it joined (the floor stamp of
+            // `join_existing_group`): it exists to give way to the group's.
+            return Ok(());
+        }
         if local_hlc.is_some_and(|stamp| merges(&change.hlc, stamp)) {
             // Merged field by field from this device's version: nothing lost.
             return Ok(());

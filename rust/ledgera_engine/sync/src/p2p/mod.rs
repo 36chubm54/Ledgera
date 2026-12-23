@@ -25,8 +25,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 pub use engine::{ApplyReport, Change, ConflictRow, SyncEngine, TableCounts};
 pub use service::{
-    Exchanged, JoinResult, NearbyDevice, P2pConfig, P2pService, P2pStatus, PairingInfo, PeerInfo,
-    PeerSyncResult, Reach,
+    Exchanged, HostLink, JoinResult, NearbyDevice, P2pConfig, P2pService, P2pStatus, PairingInfo,
+    PeerInfo, PeerSyncResult, Reach,
 };
 
 pub type P2pResult<T> = Result<T, String>;
@@ -130,6 +130,11 @@ pub fn status() -> Option<P2pStatus> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
         .map(|service| service.status())
+}
+
+/// The running service's link for the cloud relay (`crate::relay`).
+pub fn host_link() -> P2pResult<HostLink> {
+    with_service(|service| Ok(service.host_link()))
 }
 
 pub fn open_pairing() -> P2pResult<PairingInfo> {

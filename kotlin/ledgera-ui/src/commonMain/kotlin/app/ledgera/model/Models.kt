@@ -1127,3 +1127,64 @@ data class SyncConflict(
     /** Null when the entry was deleted. */
     val wonLabel: String? = null,
 )
+
+/** Cloud sync through the relay. The device token belongs in secure storage, never in settings. */
+data class CloudSignIn(val accountId: String, val email: String, val deviceId: String, val deviceToken: String)
+
+data class CloudDevice(
+    val id: String,
+    val name: String,
+    val createdAtSeconds: Long,
+    val lastSeenSeconds: Long,
+    /** This device. */
+    val current: Boolean,
+)
+
+data class CloudAccount(
+    val accountId: String,
+    val email: String,
+    val devices: List<CloudDevice>,
+    val maxDevices: Long,
+    val usedBytes: Long,
+    val quotaBytes: Long,
+    val hasKeyBackup: Boolean = false,
+)
+
+/** The account's recovery copy of the group key, as this device sees it. */
+enum class RecoveryKeyState {
+    NONE,
+    SAVED,
+    /** The copy holds an older group key: it would not restore the group. */
+    STALE;
+
+    companion object {
+        fun fromEngine(value: String): RecoveryKeyState = when (value) {
+            "saved" -> SAVED
+            "stale" -> STALE
+            else -> NONE
+        }
+    }
+}
+
+data class CloudStatus(
+    val running: Boolean,
+    val server: String,
+    val email: String,
+    /** The last request reached the server. */
+    val online: Boolean,
+    /** The server no longer knows this device (revoked from another one): sign in again. */
+    val signedOut: Boolean,
+    /** This device has no group key yet: pair it with another device of the account. */
+    val needsPairing: Boolean,
+    val syncing: Boolean = false,
+    /** Unix time (s) of the last successful exchange; 0 = none yet. */
+    val lastSyncSeconds: Long = 0,
+    val sent: Long = 0,
+    val received: Long = 0,
+    val pairingOpen: Boolean = false,
+    val pairingExpiresInSeconds: Long = 0,
+    /** Ends with ` [relay:<code>]`. */
+    val lastError: String? = null,
+)
+
+data class CloudPairing(val code: String, val expiresInSeconds: Long)

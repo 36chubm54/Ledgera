@@ -103,6 +103,10 @@ import app.ledgera.validation.currentLedgerDate
 interface SettingsFileActions {
     fun openBackupPath(): String?
     fun saveBackupPath(): String?
+    /** Asks where to save the recovery key and writes [text] there: the path, or null when cancelled. Throws when writing fails. */
+    fun saveRecoveryKey(text: String): String? = null
+    /** Puts [text] on the clipboard; false when there is none. */
+    fun copyText(text: String): Boolean = false
 }
 
 object NoSettingsFileActions : SettingsFileActions {
@@ -129,6 +133,7 @@ fun SettingsScreen(
     onHideOnCloseChange: (Boolean) -> Unit = {},
     updateViewModel: UpdateViewModel? = null,
     onInstallUpdate: () -> Unit = {},
+    accountViewModel: AccountViewModel? = null,
 ) {
     val state by viewModel.state.collectAsState()
     val localization = LocalAppLocalization.current
@@ -297,6 +302,7 @@ fun SettingsScreen(
                 )
             },
         )
+        accountViewModel?.let { AccountSection(it, fileActions) }
         syncViewModel?.let { SyncSection(it) }
         AuditSection(
             running = state.auditRunning,

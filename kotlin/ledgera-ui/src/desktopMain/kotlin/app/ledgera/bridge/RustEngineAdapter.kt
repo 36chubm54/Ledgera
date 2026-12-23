@@ -17,6 +17,7 @@ import app.ledgera.engine.SyncStartRequest as NativeSyncStartRequest
 import app.ledgera.engine.SyncPeerResultDto
 import app.ledgera.engine.SyncJoinResultDto
 import app.ledgera.engine.SyncStatusDto
+import app.ledgera.engine.RelayStatusDto
 import app.ledgera.engine.SyncTableCountDto
 import app.ledgera.engine.DashboardAssetSnapshotUpdate as NativeDashboardAssetSnapshotUpdate
 import app.ledgera.engine.FullBackupResultDto
@@ -38,6 +39,12 @@ import app.ledgera.engine.UpdateTransferRequest as NativeUpdateTransferRequest
 import app.ledgera.engine.TagColorAssignment as NativeTagColorAssignment
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.AuditFinding
+import app.ledgera.model.CloudAccount
+import app.ledgera.model.RecoveryKeyState
+import app.ledgera.model.CloudDevice
+import app.ledgera.model.CloudPairing
+import app.ledgera.model.CloudSignIn
+import app.ledgera.model.CloudStatus
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncNearbyDevice
@@ -363,6 +370,59 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         engine.syncStart(NativeSyncStartRequest(request.deviceName, request.port, request.discovery, request.groupKey, request.autoSync, request.installId)).toModel()
     }
     override suspend fun stopSync() = withContext(Dispatchers.IO) { engine.syncStop() }
+
+    override suspend fun requestCloudCode(server: String, email: String) = withContext(Dispatchers.IO) {
+        engine.relayRequestCode(server, email)
+    }
+    override suspend fun cloudSignIn(server: String, email: String, code: String): CloudSignIn = withContext(Dispatchers.IO) {
+        engine.relaySignIn(server, email, code).let { CloudSignIn(it.accountId, it.email, it.deviceId, it.deviceToken) }
+    }
+    override suspend fun beginGoogleSignIn(server: String): String = withContext(Dispatchers.IO) {
+        engine.relayGoogleBegin(server)
+    }
+    override suspend fun finishGoogleSignIn(signedInText: String, failedText: String): CloudSignIn = withContext(Dispatchers.IO) {
+        engine.relayGoogleFinish(signedInText, failedText).let { CloudSignIn(it.accountId, it.email, it.deviceId, it.deviceToken) }
+    }
+    override suspend fun cancelGoogleSignIn() = withContext(Dispatchers.IO) { engine.relayGoogleCancel() }
+    override suspend fun startCloud(server: String, deviceToken: String): CloudStatus = withContext(Dispatchers.IO) {
+        engine.relayStart(server, deviceToken).toModel()
+    }
+    override suspend fun stopCloud() = withContext(Dispatchers.IO) { engine.relayStop() }
+    override suspend fun cloudStatus(): CloudStatus? = withContext(Dispatchers.IO) { engine.relayStatus()?.toModel() }
+    override suspend fun cloudAccount(): CloudAccount = withContext(Dispatchers.IO) {
+        engine.relayAccount().let { account ->
+            CloudAccount(
+                accountId = account.accountId,
+                email = account.email,
+                devices = account.devices.map { CloudDevice(it.id, it.name, it.createdAtS, it.lastSeenS, it.current) },
+                maxDevices = account.maxDevices,
+                usedBytes = account.usedBytes,
+                quotaBytes = account.quotaBytes,
+                hasKeyBackup = account.hasKeyBackup,
+            )
+        }
+    }
+    override suspend fun revokeCloudDevice(deviceId: String) = withContext(Dispatchers.IO) { engine.relayRevokeDevice(deviceId) }
+    override suspend fun cloudSignOut() = withContext(Dispatchers.IO) { engine.relaySignOut() }
+    override suspend fun deleteCloudAccount() = withContext(Dispatchers.IO) { engine.relayDeleteAccount() }
+    override suspend fun cloudSyncNow(): Pair<Long, Long> = withContext(Dispatchers.IO) {
+        engine.relaySyncNow().let { it.sent to it.received }
+    }
+    override suspend fun openCloudPairing(): CloudPairing = withContext(Dispatchers.IO) {
+        engine.relayOpenPairing().let { CloudPairing(it.code, it.expiresInS) }
+    }
+    override suspend fun closeCloudPairing() = withContext(Dispatchers.IO) { engine.relayClosePairing() }
+    override suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult = withContext(Dispatchers.IO) {
+        engine.relayJoin(code, replace).toModel()
+    }
+    override suspend fun createRecoveryKey(): String = withContext(Dispatchers.IO) { engine.relayCreateRecoveryKey() }
+    override suspend fun deleteRecoveryKey() = withContext(Dispatchers.IO) { engine.relayDeleteRecoveryKey() }
+    override suspend fun recoveryKeyState(): RecoveryKeyState = withContext(Dispatchers.IO) {
+        RecoveryKeyState.fromEngine(engine.relayRecoveryState())
+    }
+    override suspend fun restoreCloudGroup(recoveryKey: String, replace: Boolean): SyncJoinResult = withContext(Dispatchers.IO) {
+        engine.relayRestore(recoveryKey, replace).toModel()
+    }
     override suspend fun setAutoSync(enabled: Boolean) = withContext(Dispatchers.IO) { engine.syncSetAuto(enabled) }
     override suspend fun syncStatus(): SyncStatus? = withContext(Dispatchers.IO) { engine.syncStatus()?.toModel() }
     override suspend fun openSyncPairing(): SyncPairing = withContext(Dispatchers.IO) {
@@ -1576,6 +1636,22 @@ private fun SyncPeerResultDto.toModel() = SyncPeerResult(
 
 private fun SyncJoinResultDto.toModel() =
     SyncJoinResult(groupKey, peerDeviceId, peerName, received, peerFingerprint, backupPath)
+
+private fun RelayStatusDto.toModel() = CloudStatus(
+    running = running,
+    server = server,
+    email = email,
+    online = online,
+    signedOut = signedOut,
+    needsPairing = needsPairing,
+    syncing = syncing,
+    lastSyncSeconds = lastSyncS,
+    sent = sent,
+    received = received,
+    pairingOpen = pairingOpen,
+    pairingExpiresInSeconds = pairingExpiresInS,
+    lastError = lastError,
+)
 
 private fun SyncStatusDto.toModel() = SyncStatus(
     running = running,

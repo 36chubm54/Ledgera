@@ -12,7 +12,7 @@ object DesktopThemePreferences {
     private const val LEGACY_OLED_MODE = "oled"
 
     private val preferences: Preferences by lazy {
-        Preferences.userNodeForPackage(DesktopThemePreferences::class.java)
+        app.ledgera.runtime.DesktopProfile.preferences(DesktopThemePreferences::class.java)
     }
 
     fun load(): AppearanceSettings = load(preferences)

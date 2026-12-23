@@ -156,6 +156,7 @@ fun AppShell(
     reportsFileActions: ReportsFileActions = NoReportsFileActions,
     settingsFileActions: SettingsFileActions = NoSettingsFileActions,
     syncViewModel: app.ledgera.settings.SyncViewModel? = null,
+    accountViewModel: app.ledgera.settings.AccountViewModel? = null,
     shortcutTrace: ShortcutTraceSink = {},
     shortcutRuntime: ShortcutRuntime? = null,
     trayModel: WindowTrayModel? = null,
@@ -718,6 +719,7 @@ fun AppShell(
                             onHideOnCloseChange = { trayModel?.setHideOnClose(it) },
                             updateViewModel = updateViewModel,
                             onInstallUpdate = installUpdate,
+                            accountViewModel = accountViewModel,
                         )
                     }
                 }
