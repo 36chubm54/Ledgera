@@ -116,6 +116,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop installed builds show the country names of the region list in Russian and Kazakh again. The bundled runtime lacked the JDK's locale data, so they were in English whatever the interface language; running from source was not affected.
 - Kotlin Desktop Distribution: the "Selected month" line and the "Fix row" button stay at the bottom of the distribution table card instead of moving up under a short table.
 - Sync: the "Waiting to be sent" count no longer drops to 0 when a peer was served its last page but failed to apply it; the peer now acknowledges what it applied (`POST /v1/ack`). A row edited twice before an exchange is no longer journaled as its own base.
 - Sync: preparing an exchange no longer scans every table of a large ledger (idle ingest on 30,000 records: 40 ms → 5 ms), and applying a page recomputes debts and tag usage only when it touched them.
