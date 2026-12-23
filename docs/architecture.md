@@ -220,6 +220,9 @@ Packaging note:
 
 ### 3.0.1 Application update flow
 
+The Kotlin desktop client has its own updater in `rust/ledgera_engine/updater`: see `docs/updater.md`.
+The rest of this section is about the frozen Tkinter build.
+
 The desktop app now has a packaged-runtime updater surface in `Settings`.
 
 Current flow:

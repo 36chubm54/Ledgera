@@ -2172,9 +2172,11 @@ dependencies = [
 name = "ledgera_engine_updater"
 version = "0.7.0"
 dependencies = [
+ "ledgera_engine_storage",
  "libc",
  "minisign",
  "minisign-verify",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",

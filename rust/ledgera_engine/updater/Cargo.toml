@@ -27,6 +27,8 @@ windows-sys = { workspace = true, features = ["Win32_Security", "Win32_System_Re
 
 [dev-dependencies]
 minisign = "0.11"
+rusqlite.workspace = true
+ledgera_engine_storage.workspace = true
 
 [[bin]]
 name = "ledgera-update-helper"

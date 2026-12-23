@@ -88,7 +88,17 @@ pub struct Trust {
 impl Trust {
     /// The keys built into the app; `None` while the project has none, in
     /// which case the app does not look for updates at all.
+    ///
+    /// CI builds installers for its own check with `LEDGERA_UPDATE_TEST_KEY`
+    /// and `LEDGERA_UPDATE_TEST_SOURCE` set at compile time: these trust only
+    /// that key and take updates from a server on the same computer.
     pub fn built_in() -> Option<Self> {
+        if let Some((key, source)) = Self::test_source() {
+            return Some(Self {
+                keys: vec![key.to_owned()],
+                release_prefix: source.to_owned(),
+            });
+        }
         let keys: Vec<String> = include_str!("../keys/update-keys.txt")
             .lines()
             .map(str::trim)
@@ -99,6 +109,13 @@ impl Trust {
             keys,
             release_prefix: RELEASE_PREFIX.to_owned(),
         })
+    }
+
+    /// (key, address) of a test build.
+    pub(crate) fn test_source() -> Option<(&'static str, &'static str)> {
+        option_env!("LEDGERA_UPDATE_TEST_KEY")
+            .zip(option_env!("LEDGERA_UPDATE_TEST_SOURCE"))
+            .filter(|(key, source)| !key.is_empty() && source.starts_with("http://127.0.0.1:"))
     }
 
     /// Verify and read a channel file.

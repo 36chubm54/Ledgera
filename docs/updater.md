@@ -1,0 +1,72 @@
+# In-app updates (Kotlin desktop client)
+
+Windows (`.msi`) for now; `.deb` follows. Code: `rust/ledgera_engine/updater`, UniFFI surface in
+`kotlin_ffi/src/updater_ffi.rs`, UI in `settings/Update{ViewModel,Section}.kt`.
+
+## How an update goes
+
+1. **Check**, once a day or by button: the app reads `beta.json` from the `update-feed` branch. The file
+   carries the manifest as text and its signature. The signature is checked against the keys in
+   `updater/keys/update-keys.txt` before anything is parsed; a manifest with a lower `sequence` than one
+   seen before is refused.
+2. **Download**, in the background unless turned off: the new installer *and the installer of the running
+   version*, both checked by size and SHA-256. Broken downloads are continued. A build that is not in the
+   feed has no way back, so it is only offered the release page.
+3. **Install**, only by "Restart and update": every ledger is copied (SQLite backup API and an integrity
+   check), `job.json` is written, a copy of `ledgera-update-helper` is started from the updates folder, and
+   the app quits.
+4. **The helper** waits for the app, holds the app's single-instance lock, runs `msiexec` with the current
+   folder as `INSTALLDIR`, and starts the new version.
+5. **Confirmation**: the new version calls `confirm_started` once the first screen has loaded. If it ends
+   with an error twice, or says that it cannot open the ledger, the helper installs the previous version and
+   puts the ledger copies back. The ledger the new version left is kept as `ledger.db.from-update-<id>`.
+   After a confirmed start nothing is rolled back.
+
+An update interrupted by a power cut continues at the next logon (`RunOnce`).
+
+Everything lives in `%LOCALAPPDATA%\Ledgera\updates`: `state.json`, `job.json`, `files/`, `data/` (three
+latest sets of copies).
+
+## Facts about the installer
+
+Measured by `tools/updater/probe-msi.ps1`:
+
+- The jpackage MSI removes the old version **before** it installs the new one: a failure leaves no program.
+- Without `INSTALLDIR` an upgrade goes to the default folder, not to the one the user chose.
+- It deletes **the whole program folder**, foreign files included, on upgrade and on uninstall. Data must
+  never be inside it; the updater refuses to run if it is. The stable build must not be installed to
+  `%LOCALAPPDATA%\Ledgera`, which is the data folder.
+
+## Ledger version
+
+`LEDGER_VERSION` (`storage/src/data_version.rs`, SQLite `user_version`) must be raised when an older build
+could misread or damage the ledger. An older build then refuses to open the file.
+
+## Publishing
+
+One-time setup by the owner:
+
+1. `LEDGERA_UPDATE_KEY_PASSWORD=… cargo run -p ledgera_engine_updater --features release-tool --bin
+   ledgera-release -- keygen update.key update.pub`; the same again for a spare key kept offline.
+2. Both public keys go to `updater/keys/update-keys.txt`, the working one first.
+3. GitHub environment `release` with a required reviewer and the secrets `LEDGERA_UPDATE_KEY` (the text of
+   `update.key`) and `LEDGERA_UPDATE_KEY_PASSWORD`.
+4. Immutable releases turned on in the repository settings.
+
+A release: write `docs/releases/<version>.json`, run "Kotlin Installers" with that version, approve the
+`release` environment. The feed is pushed last. `ledgera-release withdraw` makes a feed that stops offering
+the latest version; whoever installed it keeps it.
+
+```json
+{
+  "important": false,
+  "reason": { "ru": "", "en": "", "kk": "" },
+  "notes": { "ru": ["…"], "en": ["…"], "kk": ["…"] }
+}
+```
+
+## Checks
+
+- `cargo test -p ledgera_engine_updater`: the feed, downloads and every way an installation can end.
+- `.github/workflows/updater-check.yml`: two real installers on Windows, one update confirmed by the app and
+  one taken back together with the ledger.

@@ -78,6 +78,8 @@ val skikoDataDir = rootProject.layout.projectDirectory.dir(".gradle/skiko")
 val buildRustKotlinFfi by tasks.registering(Exec::class) {
     workingDir = rootProject.layout.projectDirectory.asFile
     inputs.files(rustInputs)
+    // Compiled into test installers only (tools/updater/try-update.ps1).
+    inputs.property("updateTestKey", providers.environmentVariable("LEDGERA_UPDATE_TEST_KEY").orElse(""))
     outputs.files(
         rustLibraryDir.file(nativeLibraryName),
         rustLibraryDir.file(uniffiBindgenName),

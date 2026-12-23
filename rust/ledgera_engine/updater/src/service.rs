@@ -41,10 +41,6 @@ pub struct Settings {
 
 impl Settings {
     /// Where releases come from. `None` while the project has no signing key.
-    ///
-    /// CI builds test installers with `LEDGERA_UPDATE_TEST_KEY` and
-    /// `LEDGERA_UPDATE_TEST_SOURCE` set at compile time: they take updates from
-    /// a server on the same computer and trust only the test key.
     pub fn built_in(
         folder: PathBuf,
         version: String,
@@ -52,18 +48,10 @@ impl Settings {
         platform: String,
         channel: String,
     ) -> Option<Self> {
-        let test = option_env!("LEDGERA_UPDATE_TEST_KEY")
-            .zip(option_env!("LEDGERA_UPDATE_TEST_SOURCE"))
-            .filter(|(key, _)| !key.is_empty());
-        let (trust, feed_url) = if let Some((key, source)) = test {
-            let trust = Trust {
-                keys: vec![key.to_owned()],
-                release_prefix: source.to_owned(),
-            };
-            (trust, format!("{source}{channel}.json"))
-        } else {
-            (Trust::built_in()?, format!("{FEED_ADDRESS}{channel}.json"))
-        };
+        let trust = Trust::built_in()?;
+        let test = Trust::test_source();
+        let address = test.map_or(FEED_ADDRESS, |(_, source)| source);
+        let feed_url = format!("{address}{channel}.json");
         Some(Self {
             folder,
             version,

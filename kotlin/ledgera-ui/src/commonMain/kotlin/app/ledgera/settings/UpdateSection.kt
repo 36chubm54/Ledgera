@@ -159,12 +159,14 @@ internal fun ImportantUpdateDialog(viewModel: UpdateViewModel, onInstall: () -> 
     val links = LocalUriHandler.current
     if (offer == null) return
     DialogShortcutMarker()
-    val act = {
+    fun act() {
         viewModel.dismissReminder()
-        when {
-            !offer.installable -> runCatching { links.openUri(offer.page) }
-            state.status.phase == UpdatePhase.Ready -> onInstall()
-            state.status.phase == UpdatePhase.Available -> viewModel.download()
+        if (!offer.installable) {
+            runCatching { links.openUri(offer.page) }
+        } else if (state.status.phase == UpdatePhase.Ready) {
+            onInstall()
+        } else if (state.status.phase == UpdatePhase.Available) {
+            viewModel.download()
         }
     }
     AlertDialog(
@@ -182,7 +184,7 @@ internal fun ImportantUpdateDialog(viewModel: UpdateViewModel, onInstall: () -> 
             }
         },
         confirmButton = {
-            Button(onClick = { act() }) {
+            Button(onClick = ::act) {
                 LText(
                     when {
                         !offer.installable -> "Open the release page"
