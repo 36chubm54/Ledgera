@@ -134,7 +134,7 @@ pub struct Job {
     /// Where the program lives now and stays.
     pub install_dir: PathBuf,
     pub launcher: PathBuf,
-    /// The app's processes: its own and the launcher waiting for it.
+    /// The app's processes: its own, the launcher waiting for it, a class archive being recorded.
     pub processes: Vec<u32>,
     pub app_lock: PathBuf,
     /// The user's files a new version may change, each with its copy.

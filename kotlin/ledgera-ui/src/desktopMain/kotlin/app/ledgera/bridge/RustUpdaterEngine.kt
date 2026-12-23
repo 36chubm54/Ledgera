@@ -82,11 +82,13 @@ internal class RustUpdaterEngine(
     override suspend fun takeAnnouncement(): Boolean = io { service.takeAnnouncement() }
 
     override suspend fun install(messages: UpdateMessages) = io {
-        val process = ProcessHandle.current()
-        // The launcher starts itself a second time and waits; its file is in use until then.
-        val launcher = process.parent().filter { parent ->
-            parent.info().command().map { Path.of(it) == installation.launcher }.orElse(false)
-        }
+        // Everything that keeps the program's files in use: this process, the launcher that waits for
+        // it, and a class archive being recorded in the background (ClassArchives).
+        val own = ProcessHandle.current().pid()
+        val processes = ProcessHandle.allProcesses().filter { process ->
+            process.pid() == own ||
+                process.info().command().map { Path.of(it) == installation.launcher }.orElse(false)
+        }.map { it.pid() }.toList()
         service.install(
             UpdateInstallDto(
                 ledgers = ledgers.map { it.toAbsolutePath().toString() },
@@ -94,7 +96,7 @@ internal class RustUpdaterEngine(
                 launcher = installation.launcher.toString(),
                 installDir = installation.directory.toString(),
                 helper = installation.helper.toString(),
-                processes = listOfNotNull(process.pid(), launcher.map { it.pid() }.orElse(null)),
+                processes = processes,
                 appLock = SingleInstanceSupport.defaultLockPath().toString(),
                 messageTitle = messages.title,
                 messageRestart = messages.restartNeeded,

@@ -1,8 +1,14 @@
 import org.gradle.api.tasks.Copy
 import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.testing.Test
+import org.gradle.process.ExecOperations
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import java.io.ByteArrayOutputStream
+import java.util.UUID
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -349,6 +355,75 @@ compose.desktop {
                 menuGroup = "Office;Finance"
                 shortcut = true
             }
+        }
+    }
+}
+
+interface ExecSupport {
+    @get:Inject
+    val exec: ExecOperations
+}
+
+// Class-data sharing (CDS): the JVM maps parsed classes from archives instead of reading them from the
+// jars, which takes about 1.3 s off the start of an installed build. It needs two archives: the base
+// one for the JDK classes, written here, and one for the app's classes (see below).
+//
+// jlink's own --generate-cds-archive needs bin/java, which Compose strips from the runtime image. Put
+// the launcher back for a moment, let it write the base archive for exactly this image, check that the
+// JVM accepts it, and take the launcher away again.
+tasks.withType<AbstractJLinkTask>().configureEach {
+    val execSupport = objects.newInstance<ExecSupport>()
+    val launcherName = if (hostOs.contains("win")) "java.exe" else "java"
+    val jdkHome = javaHome
+    val runtimeImage = destinationDir
+    doLast {
+        val launcher = runtimeImage.get().file("bin/$launcherName").asFile
+        File(jdkHome.get(), "bin/$launcherName").copyTo(launcher, overwrite = true)
+        launcher.setExecutable(true)
+        try {
+            listOf(listOf("-Xshare:dump"), listOf("-Xshare:on", "-version")).forEach { arguments ->
+                val output = ByteArrayOutputStream()
+                val result = execSupport.exec.exec {
+                    commandLine(listOf(launcher.absolutePath) + arguments)
+                    standardOutput = output
+                    errorOutput = output
+                    isIgnoreExitValue = true
+                }
+                if (result.exitValue != 0) {
+                    throw GradleException("java ${arguments.joinToString(" ")} failed in the runtime image:\n$output")
+                }
+            }
+        } finally {
+            launcher.delete()
+        }
+        // JDK 21 writes the archive read-only, and a rebuild could not replace it on Windows.
+        runtimeImage.get().asFile.walk().filter { it.extension == "jsa" }.forEach { it.setWritable(true) }
+    }
+}
+
+// The archive of the app's classes, written on the user's machine because the JVM checks it against the
+// installed jars. ClassArchives records it in a background process after the first start: a JVM that
+// records starts three times slower. The JVM never replaces an archive that no longer matches the jars,
+// so every set of jars gets its own file name. Windows only: there the per-user install directory is
+// writable, while /opt is not and a macOS bundle would lose its signature.
+if (hostOs.contains("win")) {
+    val nameClassArchive by tasks.registering {
+        val nameFile = layout.buildDirectory.file("cds/archive-name.txt")
+        inputs.files(tasks.named("desktopJar"), configurations.named("desktopRuntimeClasspath"))
+        inputs.property("version", compose.desktop.application.nativeDistributions.packageVersion)
+        outputs.file(nameFile)
+        // Random, not a hash of the jars: the JVM also compares their timestamps.
+        doLast { nameFile.get().asFile.writeText("ledgera-${UUID.randomUUID().toString().take(8)}.jsa") }
+    }
+    val archiveArgs = nameClassArchive.map { task ->
+        val archive = "\$APPDIR/${task.outputs.files.singleFile.readText()}"
+        listOf("-XX:SharedArchiveFile=$archive", "-Dledgera.classArchive=$archive")
+    }
+    // Compose sets launcherJvmArgs after this script has run, so add to it later still.
+    gradle.projectsEvaluated {
+        tasks.withType<AbstractJPackageTask>().configureEach {
+            dependsOn(nameClassArchive)
+            launcherJvmArgs.addAll(archiveArgs)
         }
     }
 }

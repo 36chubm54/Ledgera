@@ -75,6 +75,7 @@ import app.ledgera.theme.AppearanceSettings
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
 import app.ledgera.resources.Res
+import app.ledgera.runtime.ClassArchives
 import app.ledgera.runtime.DefaultDatabasePath
 import app.ledgera.runtime.StartupClassPreloader
 import app.ledgera.runtime.DesktopInstallation
@@ -101,10 +102,15 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
+    if (ClassArchives.isRecording()) {
+        ClassArchives.loadClasses()
+        return
+    }
     // A second launch asks this one for its window; a request may come before the window exists.
     val activations = Channel<Unit>(Channel.CONFLATED)
     val singleInstance = SingleInstanceSupport.acquire(onActivate = { activations.trySend(Unit) })
@@ -356,6 +362,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         delay(DeferredStartupDelayMillis)
                         startupSettled = true
                         StartupClassPreloader.stop()
+                        launch(Dispatchers.IO) { ClassArchives.refresh() }
                         dashboardViewModel.ensureLoaded()
                         budgetViewModel.ensureLoaded()
                         analyticsViewModel.ensureLoaded()
