@@ -1062,3 +1062,6 @@ Account: {email}	Account: {email}
 With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.	With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.
 I saved it	I saved it
 Save the recovery key	Save the recovery key
+General	General
+Synchronization	Synchronization
+Data	Data

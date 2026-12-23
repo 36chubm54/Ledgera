@@ -1,11 +1,17 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package app.ledgera.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -152,7 +158,7 @@ private fun SignedInContent(
     if (state.needsPairing) {
         CloudJoinForm(state, viewModel)
     } else if (status?.running == true) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = viewModel::syncNow, enabled = !state.busy) { LText("Exchange now") }
             TextButton(onClick = viewModel::openPairing, enabled = !state.busy && state.pairing == null) { LText("Add a device") }
         }
@@ -200,7 +206,7 @@ private fun SignedInContent(
         RecoveryKeySection(state, viewModel, onDeleteRecovery)
     }
     HorizontalDivider()
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = onSignOut, enabled = !state.busy) { LText("Sign out") }
         TextButton(onClick = onDelete, enabled = !state.busy) {
             LText("Delete account", color = MaterialTheme.colorScheme.error)
@@ -236,7 +242,7 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
         val googleUrl = state.googleUrl
         if (googleUrl != null) {
             LText("Finish signing in in the browser that opened. Ledgera waits up to 5 minutes.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { runCatching { uriHandler.openUri(googleUrl) } }) { LText("Open the page again") }
                 TextButton(onClick = viewModel::cancelGoogleSignIn) { LText("Cancel") }
             }
@@ -272,7 +278,7 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
                 enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth().shortcutTextInput(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { viewModel.signIn(code) }, enabled = !state.busy && code.length == 6) {
                     LText(if (state.busy) "Signing in…" else "Sign in")
                 }
@@ -354,7 +360,7 @@ fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDel
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.muted,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = viewModel::createRecoveryKey, enabled = !state.busy) { LText("Make a new key") }
                     if (onDelete != null) {
                         TextButton(onClick = onDelete, enabled = !state.busy) {
@@ -394,7 +400,7 @@ fun RecoveryKeyDialog(state: AccountUiState, viewModel: AccountViewModel, fileAc
         onDismissRequest = {},
         title = { LText("Your recovery key") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SelectionContainer {
                     Text(key, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 22.sp)
                 }
@@ -407,7 +413,7 @@ fun RecoveryKeyDialog(state: AccountUiState, viewModel: AccountViewModel, fileAc
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.muted,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { copied = fileActions.copyText(key) }) {
                         LText(if (copied) "Copied" else "Copy")
                     }
@@ -461,14 +467,14 @@ fun CloudJoinChoiceDialog(state: AccountUiState, viewModel: AccountViewModel) {
         text = {
             LText(
                 "Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.",
+                modifier = Modifier.verticalScroll(rememberScrollState()),
                 style = MaterialTheme.typography.bodyMedium,
             )
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { viewModel.confirmJoin(replace = true) }) { LText("Replace with the group's data") }
-                Button(onClick = { viewModel.confirmJoin(replace = false) }) { LText("Merge") }
-            }
+            // No row around them: the dialog wraps its buttons one by one in a narrow window.
+            TextButton(onClick = { viewModel.confirmJoin(replace = true) }) { LText("Replace with the group's data") }
+            Button(onClick = { viewModel.confirmJoin(replace = false) }) { LText("Merge") }
         },
         dismissButton = { TextButton(onClick = viewModel::cancelJoin) { LText("Cancel") } },
     )

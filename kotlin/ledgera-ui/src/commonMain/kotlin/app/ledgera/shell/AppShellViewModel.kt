@@ -1,6 +1,7 @@
 package app.ledgera.shell
 
 import app.ledgera.bridge.RuntimeEngine
+import app.ledgera.settings.SettingsPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +17,8 @@ data class AppShellUiState(
     /** Tabs visited before and after the selected one, nearest last. They live until the app exits. */
     val backStack: List<DesktopSection> = emptyList(),
     val forwardStack: List<DesktopSection> = emptyList(),
+    /** The page the Settings tab shows; kept until the app exits and not part of the tab history. */
+    val settingsPage: SettingsPage = SettingsPage.General,
     val engineMessage: String = "Checking engine",
     val error: String? = null,
 ) {
@@ -42,6 +45,10 @@ class AppShellViewModel(
                 forwardStack = emptyList(),
             )
         }
+    }
+
+    fun selectSettingsPage(page: SettingsPage) {
+        mutableState.update { it.copy(settingsPage = page) }
     }
 
     /** Returns to the tab opened before this one; does nothing at the start of the history. */

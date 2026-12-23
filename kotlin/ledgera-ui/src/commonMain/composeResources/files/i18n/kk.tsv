@@ -1062,3 +1062,6 @@ Account: {email}	Аккаунт: {email}
 With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.	Осы кілтпен басқа құрылғылар қолыңызда болмағанда жаңа құрылғы аккаунтқа қосылады. Осы кілт пен аккаунтқа кіру мүмкіндігі бар кез келген адам деректеріңізді оқи алады: оны қауіпсіз жерде сақтаңыз.
 I saved it	Мен кілтті сақтадым
 Save the recovery key	Қалпына келтіру кілтін сақтау
+General	Жалпы
+Synchronization	Синхрондау
+Data	Деректер

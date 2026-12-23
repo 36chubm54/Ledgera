@@ -1062,3 +1062,6 @@ Account: {email}	Аккаунт: {email}
 With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.	С этим ключом новое устройство подключится к аккаунту, когда других устройств нет под рукой. Любой, у кого есть этот ключ и доступ к аккаунту, сможет прочитать ваши данные: храните его в надёжном месте.
 I saved it	Ключ сохранён
 Save the recovery key	Сохранить ключ восстановления
+General	Общие
+Synchronization	Синхронизация
+Data	Данные

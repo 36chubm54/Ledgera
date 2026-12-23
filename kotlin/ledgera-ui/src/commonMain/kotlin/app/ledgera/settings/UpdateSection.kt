@@ -2,6 +2,8 @@ package app.ledgera.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -119,12 +121,17 @@ private fun OfferDetails(offer: UpdateOffer) {
     offer.notes.inLanguage(language)?.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UpdateActions(state: UpdateUiState, viewModel: UpdateViewModel, onInstall: () -> Unit) {
     val status = state.status
     val offer = status.offer
     val links = LocalUriHandler.current
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
+        verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         when {
             state.installing || state.installRequested -> Button(onClick = {}, enabled = false) { LText("Preparing the update…") }
             status.phase == UpdatePhase.Checking -> Button(onClick = {}, enabled = false) { LText("Checking…") }

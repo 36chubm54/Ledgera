@@ -10,7 +10,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.ScrollState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -82,6 +81,9 @@ import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
 import app.ledgera.reports.NoReportsFileActions
 import app.ledgera.settings.SettingsScreen
+import app.ledgera.settings.SettingsPage
+import app.ledgera.settings.SettingsPageScroll
+import app.ledgera.settings.rememberSettingsPageScroll
 import app.ledgera.settings.SettingsFileActions
 import app.ledgera.settings.NoSettingsFileActions
 import app.ledgera.settings.ImportantUpdateDialog
@@ -173,7 +175,7 @@ fun AppShell(
     val shortcutFeedback by shortcutController.shortcutFeedback
     val shellFocusRequester = remember { FocusRequester() }
     var showShortcutHelp by remember { mutableStateOf(false) }
-    val settingsScrollState = rememberScrollState()
+    val settingsPageScroll = rememberSettingsPageScroll()
     val analyticsScrollState = rememberScrollState()
     val dashboardScrollState = rememberScrollState()
     val reportsScrollState = rememberScrollState()
@@ -638,7 +640,10 @@ fun AppShell(
                     ) {
                         LText("Ledgera", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                         if (updateState?.labelVisible == true) {
-                            UpdateAvailableLabel(settingsScrollState) { viewModel.select(DesktopSection.Settings) }
+                            UpdateAvailableLabel(settingsPageScroll) {
+                                viewModel.select(DesktopSection.Settings)
+                                viewModel.selectSettingsPage(SettingsPage.General)
+                            }
                         } else {
                             LText(
                                 updateState?.app?.shortName.orEmpty(),
@@ -705,7 +710,9 @@ fun AppShell(
                         )
                         DesktopSection.Settings -> SettingsScreen(
                             viewModel = settingsViewModel,
-                            scrollState = settingsScrollState,
+                            page = state.settingsPage,
+                            onPageChange = viewModel::selectSettingsPage,
+                            pageScroll = settingsPageScroll,
                             appearance = appearance,
                             onAppearanceChange = onAppearanceChange,
                             distributionReserveDays = distributionReserveDays,
@@ -829,15 +836,15 @@ private fun UpdateDeclinedEffect(viewModel: UpdateViewModel, tray: WindowTraySta
     }
 }
 
-/** Replaces the version under the app name; opens the update card, the first one in Settings. */
+/** Replaces the version under the app name; opens the update card, the first one on the General page of Settings. */
 @Composable
-private fun UpdateAvailableLabel(settingsScroll: ScrollState, onOpenSettings: () -> Unit) {
+private fun UpdateAvailableLabel(settingsScroll: SettingsPageScroll, onOpenSettings: () -> Unit) {
     val scope = rememberCoroutineScope()
     LText(
         "Update available",
         modifier = Modifier.clickable(role = Role.Button) {
             onOpenSettings()
-            scope.launch { settingsScroll.scrollTo(0) }
+            scope.launch { settingsScroll[SettingsPage.General].scrollTo(0) }
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.primary,
