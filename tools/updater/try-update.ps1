@@ -60,7 +60,9 @@ function Wait-Until([string] $what, [int] $seconds, [scriptblock] $condition) {
 }
 
 function Stop-App {
-    Get-Process LedgeraBeta -ErrorAction SilentlyContinue | Stop-Process -Force
+    # The bundled javaw.exe too: it records the class archive and keeps the program's files in use.
+    Get-Process LedgeraBeta, javaw -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -like "$program\*" } | Stop-Process -Force
     Start-Sleep -Seconds 2
 }
 

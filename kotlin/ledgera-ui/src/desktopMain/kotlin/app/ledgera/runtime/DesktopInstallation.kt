@@ -14,6 +14,9 @@ internal data class DesktopInstallation(
     val build: Long,
     val platform: String,
 ) {
+    /** True for a program that runs from [directory] and so keeps its files in use. */
+    fun owns(program: Path): Boolean = program.normalize().startsWith(directory.normalize())
+
     companion object {
         const val CHANNEL = "beta"
         private const val DEFAULT_VERSION = "3.0.0-beta.1"
