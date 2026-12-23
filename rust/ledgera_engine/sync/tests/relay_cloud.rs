@@ -447,7 +447,11 @@ fn after_a_new_group_key_the_left_out_device_pairs_again_and_nothing_blocks() {
             .last_error
             .is_some_and(|e| relay::error_code(&e) == "stale_device")
     });
+    // The notice outlives the next exchange, so the person sees it.
     add_record(&path_a, "Rent");
+    cloud_a.sync_now().unwrap();
+    let error = cloud_a.status().last_error.unwrap_or_default();
+    assert_eq!(relay::error_code(&error), "stale_device", "{error}");
 
     // B pairs again and gets everything, and its own edit reaches A.
     let code = cloud_a.open_pairing().unwrap().code;
@@ -459,6 +463,9 @@ fn after_a_new_group_key_the_left_out_device_pairs_again_and_nothing_blocks() {
     wait_for("B's record on A", || {
         categories(&path_a) == ["Books", "Groceries", "Rent", "Taxi"]
     });
+    // B is readable again: the notice goes with the next exchange.
+    cloud_a.sync_now().unwrap();
+    assert_eq!(cloud_a.status().last_error, None);
 }
 
 #[test]

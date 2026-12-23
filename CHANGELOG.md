@@ -116,6 +116,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Cloud sync: "Changes from a device with an old group key were skipped" no longer vanishes with the next exchange, often before the app could show it (and made a test flaky on Windows). It stays until that device sends readable changes again, that is until it pairs again.
 - Rates of the National Bank of Kazakhstan load again. The engine looked for the price in the wrong tag of the bank's feed, so every refresh silently fell back to another source. A price quoted for 10, 100, 1000 or 10000 units of a currency is now divided by that number (the Tkinter build does not do this).
 - Kotlin Desktop on Windows no longer opens a terminal window for a moment after the start and at every hourly refresh of exchange rates (`curl` now runs without a console), and the splash image no longer comes back for about 10 seconds after the first start of a new build while its class archive is recorded: the recording runs on the bundled `javaw.exe`, not the app's launcher.
 - Kotlin Desktop installed builds show the country names of the region list in Russian and Kazakh again. The bundled runtime lacked the JDK's locale data, so they were in English whatever the interface language; running from source was not affected.
