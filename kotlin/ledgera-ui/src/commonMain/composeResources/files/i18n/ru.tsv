@@ -877,6 +877,7 @@ Signed out. Your data stays on this device	Вы вышли. Данные ост�
 The account was deleted. Your data stays on this device	Аккаунт удалён. Данные остаются на этом устройстве
 This device was signed out of the cloud. Sign in again to sync through it	Это устройство выведено из облака. Войдите снова, чтобы синхронизироваться через него
 Enter your email address	Введите адрес email
+This email address is not valid: check it for typos	Адрес email указан неверно: проверьте, нет ли опечатки
 This server does not accept this email address	Этот сервер не принимает этот адрес email
 Wrong sign-in code	Неверный код входа
 The sign-in code has expired: ask for a new one	Срок действия кода истёк: запросите новый

@@ -1059,6 +1059,8 @@ pub fn error_code(message: &str) -> &'static str {
         "signed_out"
     } else if has("email_not_allowed") {
         "email_not_allowed"
+    } else if has("email_invalid") {
+        "email_invalid"
     } else if has("code_invalid") {
         "code_invalid"
     } else if has("code_expired") {
@@ -1117,6 +1119,10 @@ mod tests {
         assert_eq!(
             error_code("the cloud server is unreachable (connection refused)"),
             "unreachable"
+        );
+        assert_eq!(
+            error_code("the cloud server refused: email_invalid"),
+            "email_invalid"
         );
         assert_eq!(error_code("wrong code"), "wrong_code");
         let currency = crate::p2p::transport::BASE_CURRENCY_MISMATCH;

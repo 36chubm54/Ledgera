@@ -353,7 +353,8 @@ class AccountViewModel(
         val server = current.server.trim().ifEmpty { current.defaultServer }
         require(server.isNotEmpty()) { "[relay:server_address]" }
         val email = current.email.trim()
-        require(EMAIL_PATTERN.matches(email)) { "[relay:email_required]" }
+        require(email.isNotEmpty()) { "[relay:email_required]" }
+        require(email.length <= MAX_EMAIL_LENGTH && EMAIL_PATTERN.matches(email)) { "[relay:email_invalid]" }
         return server to email
     }
 
@@ -406,7 +407,9 @@ class AccountViewModel(
         const val SIGN_IN_CODE_LENGTH = 6
         const val RESEND_SECONDS = 60L
         const val RECEIVE_ATTEMPTS = 15
-        val EMAIL_PATTERN = Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")
+        /** The server's rule: one "@", and a domain with a dot that neither starts nor ends it. */
+        val EMAIL_PATTERN = Regex("[^@\\s]+@[^@\\s.][^@\\s]*\\.[^@\\s]*[^@\\s.]")
+        const val MAX_EMAIL_LENGTH = 254
     }
 }
 
@@ -416,6 +419,7 @@ internal fun friendlyCloudError(message: String): String {
     return when (code) {
         "signed_out" -> "This device was signed out of the cloud. Sign in again to sync through it"
         "email_required" -> "Enter your email address"
+        "email_invalid" -> "This email address is not valid: check it for typos"
         "email_not_allowed" -> "This server does not accept this email address"
         "code_invalid" -> "Wrong sign-in code"
         "code_expired" -> "The sign-in code has expired: ask for a new one"

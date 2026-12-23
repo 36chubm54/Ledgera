@@ -228,9 +228,10 @@ impl LedgeraEngine {
 /// Problems the user can fix reach Kotlin as `Validation`, the rest as
 /// `Storage`; the message ends with ` [relay:<code>]` for the app's words.
 fn relay_error(message: String) -> LedgeraEngineError {
-    const USER_FIXABLE: [&str; 18] = [
+    const USER_FIXABLE: [&str; 19] = [
         "signed_out",
         "email_not_allowed",
+        "email_invalid",
         "code_invalid",
         "code_expired",
         "code_attempts",

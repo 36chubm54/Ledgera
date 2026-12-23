@@ -162,16 +162,28 @@ class AccountViewModelTest {
         vm.requestCode()
         assertEquals("Enter the server address: it must start with https://", vm.state.value.error)
         vm.setServer("https://relay.example")
-        vm.setEmail("not an email")
+        vm.setEmail("  ")
         vm.requestCode()
         assertEquals("Enter your email address", vm.state.value.error)
+        for (wrong in listOf("not an email", "me@example", "me@example.com.", "me@.example.com", "me@a@b.com")) {
+            vm.setEmail(wrong)
+            vm.requestCode()
+            assertEquals("This email address is not valid: check it for typos", vm.state.value.error, wrong)
+        }
         assertTrue(engine.codeRequests.isEmpty())
+        vm.setEmail(" Me@Mail.example.kz ")
+        vm.requestCode()
+        assertEquals(listOf("https://relay.example" to "Me@Mail.example.kz"), engine.codeRequests)
     }
 
     @Test
     fun cloudErrorsAreShownInTheAppsWords() {
         assertEquals("Wrong sign-in code", friendlyCloudError("the cloud server refused: code_invalid [relay:code_invalid]"))
         assertEquals("The cloud server is not reachable", friendlyCloudError("x [relay:unreachable]"))
+        assertEquals(
+            "This email address is not valid: check it for typos",
+            friendlyCloudError("the cloud server refused: email_invalid [relay:email_invalid]"),
+        )
         assertEquals("Cloud sync failed", friendlyCloudError("the cloud server refused: http 500 [relay:other]"))
     }
 
