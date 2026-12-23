@@ -6,6 +6,8 @@ data class AppBuild(
     val version: String,
     /** The third number of the installed package version; 0 when started without an installer. */
     val build: Long = 0,
+    /** Whether the system asks for the administrator's password to install a version. */
+    val asksForPassword: Boolean = false,
 ) {
     /** `Beta.1` for `3.0.0-beta.1`, otherwise the version itself. */
     val shortName: String
@@ -54,4 +56,10 @@ enum class UpdateOutcome {
 data class UpdateResult(val outcome: UpdateOutcome, val version: String, val reason: String? = null)
 
 /** What the installer's helper may have to say while the app is closed; already translated. */
-data class UpdateMessages(val title: String, val restartNeeded: String, val lost: String)
+data class UpdateMessages(
+    val title: String,
+    val restartNeeded: String,
+    val lost: String,
+    /** Said before the password is asked for a second time; empty where none is needed. */
+    val passwordAgain: String = "",
+)

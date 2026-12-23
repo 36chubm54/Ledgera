@@ -13,6 +13,8 @@ internal data class DesktopInstallation(
     val helper: Path,
     val build: Long,
     val platform: String,
+    /** Packages are installed by root; on Windows the app belongs to the user. */
+    val asksForPassword: Boolean = false,
 ) {
     companion object {
         const val CHANNEL = "beta"
@@ -22,7 +24,11 @@ internal data class DesktopInstallation(
 
         /** The version comes from the build script; Gradle runs show the one under development. */
         val app: AppBuild by lazy {
-            AppBuild(System.getProperty("ledgera.version") ?: DEFAULT_VERSION, current?.build ?: 0)
+            AppBuild(
+                version = System.getProperty("ledgera.version") ?: DEFAULT_VERSION,
+                build = current?.build ?: 0,
+                asksForPassword = current?.asksForPassword == true,
+            )
         }
 
         internal fun find(
@@ -31,13 +37,38 @@ internal data class DesktopInstallation(
         ): DesktopInstallation? {
             val launcher = property("jpackage.app-path")?.let { Path.of(it) } ?: return null
             val build = buildNumber(property("jpackage.app-version")) ?: return null
-            val directory = launcher.parent ?: return null
-            if (!property("os.name").orEmpty().lowercase().contains("win")) return null
-            val helper = property("compose.application.resources.dir")
-                ?.let { Path.of(it, "ledgera-update-helper.exe") }
-                ?.takeIf(exists)
-                ?: return null
-            return DesktopInstallation(launcher, directory, helper, build, "windows-x64-msi")
+            val folder = launcher.parent ?: return null
+            fun helper(name: String) =
+                property("compose.application.resources.dir")?.let { Path.of(it, name) }?.takeIf(exists)
+            val system = property("os.name").orEmpty().lowercase()
+            return when {
+                system.contains("win") -> DesktopInstallation(
+                    launcher,
+                    directory = folder,
+                    helper = helper("ledgera-update-helper.exe") ?: return null,
+                    build = build,
+                    platform = "windows-x64-msi",
+                )
+                system.contains("linux") && property("os.arch") == "amd64" -> {
+                    // `/opt/<package>/bin/<launcher>`; an unpacked copy is not dpkg's to replace.
+                    val directory = folder.parent ?: return null
+                    val needed = listOf(
+                        Path.of("/var/lib/dpkg/info", "${directory.fileName}.list"),
+                        Path.of("/usr/bin/pkexec"),
+                        Path.of("/usr/bin/apt-get"),
+                    )
+                    if (!needed.all(exists)) return null
+                    DesktopInstallation(
+                        launcher,
+                        directory = directory,
+                        helper = helper("ledgera-update-helper") ?: return null,
+                        build = build,
+                        platform = "linux-x64-deb",
+                        asksForPassword = true,
+                    )
+                }
+                else -> null
+            }
         }
 
         /** `3.0.57` → 57. */

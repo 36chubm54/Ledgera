@@ -592,6 +592,13 @@ private fun updateMessages(localization: AppLocalization) = UpdateMessages(
     lost = localization.text(
         "Ledgera could not be installed. Your data is safe. Download the installer from the release page and run it.",
     ),
+    passwordAgain = if (DesktopInstallation.app.asksForPassword) {
+        localization.text(
+            "The new version of Ledgera did not work. To bring the previous one back, the system will ask for the administrator password again.",
+        )
+    } else {
+        ""
+    },
 )
 
 private sealed interface EngineOpening {

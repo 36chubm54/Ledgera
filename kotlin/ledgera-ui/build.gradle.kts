@@ -103,15 +103,15 @@ val buildRustKotlinFfi by tasks.registering(Exec::class) {
     )
 }
 
-// The helper runs from a copy outside the program folder, where the C runtime bundled with the
-// JRE is not found, so it brings its own. Other flags than the engine: its own target folder.
+// The helper runs from a copy outside the program folder. On Windows the C runtime bundled with the
+// JRE is not found there, so it brings its own. Other flags than the engine: its own target folder.
 val updateHelperTargetDir = rootProject.layout.projectDirectory.dir("rust/ledgera_engine/target/update-helper")
+val updateHelperName = if (hostOs.contains("win")) "ledgera-update-helper.exe" else "ledgera-update-helper"
 val buildUpdateHelper by tasks.registering(Exec::class) {
-    onlyIf("in-app updates are Windows only for now") { hostOs.contains("win") }
     workingDir = rootProject.layout.projectDirectory.asFile
     inputs.files(rustInputs)
-    outputs.file(updateHelperTargetDir.file("release/ledgera-update-helper.exe"))
-    environment("RUSTFLAGS", "-C target-feature=+crt-static")
+    outputs.file(updateHelperTargetDir.file("release/$updateHelperName"))
+    if (hostOs.contains("win")) environment("RUSTFLAGS", "-C target-feature=+crt-static")
     commandLine(
         "cargo",
         "build",
@@ -131,9 +131,15 @@ val buildUpdateHelper by tasks.registering(Exec::class) {
 val stageAppResources by tasks.registering(Sync::class) {
     from(layout.projectDirectory.dir("appResources"))
     into(layout.buildDirectory.dir("appResources"))
-    if (hostOs.contains("win")) {
+    // In-app updates work with the .msi and the .deb only.
+    val platform = when {
+        hostOs.contains("win") -> "windows-x64"
+        hostOs.contains("linux") -> "linux-x64"
+        else -> null
+    }
+    if (platform != null) {
         dependsOn(buildUpdateHelper)
-        from(updateHelperTargetDir.file("release/ledgera-update-helper.exe")) { into("windows-x64") }
+        from(updateHelperTargetDir.file("release/$updateHelperName")) { into(platform) }
     }
 }
 

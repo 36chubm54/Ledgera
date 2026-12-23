@@ -90,6 +90,13 @@ internal fun UpdateSection(viewModel: UpdateViewModel, onInstall: () -> Unit) {
                 LErrorText(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
             UpdateActions(state, viewModel, onInstall)
+            if (state.app.asksForPassword && status.phase == UpdatePhase.Ready && offer?.skipped == false) {
+                LText(
+                    "The system will ask for the administrator password after Ledgera closes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     LText("Check daily and download in the background", style = MaterialTheme.typography.bodyMedium)

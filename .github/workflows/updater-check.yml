@@ -1,6 +1,6 @@
 name: Updater Check
 
-# Updates one real installer to the next on Windows and takes a bad one back.
+# Updates one real installer to the next, on Windows and Linux, and takes a bad one back.
 on:
   workflow_dispatch:
   push:
@@ -52,3 +52,32 @@ jobs:
       - name: Update and take back real installers
         shell: pwsh
         run: ./tools/updater/try-update.ps1
+
+  update-linux:
+    # As in kotlin-installers.yml.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/ledgera_engine
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.1"
+      - name: Updater tests and clippy
+        run: |
+          cargo clippy --manifest-path rust/ledgera_engine/Cargo.toml -p ledgera_engine_updater --all-targets -- -D warnings
+          cargo test --manifest-path rust/ledgera_engine/Cargo.toml -p ledgera_engine_updater
+      - name: Tools a desktop has
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdg-utils policykit-1 jq
+          sudo mkdir -p /usr/share/desktop-directories
+      - name: Update and take back real packages
+        run: xvfb-run -a ./tools/updater/try-update.sh

@@ -1,6 +1,6 @@
 # In-app updates (Kotlin desktop client)
 
-Windows (`.msi`) for now; `.deb` follows. Code: `rust/ledgera_engine/updater`, UniFFI surface in
+Windows (`.msi`) and Debian/Ubuntu (`.deb`). Code: `rust/ledgera_engine/updater`, UniFFI surface in
 `kotlin_ffi/src/updater_ffi.rs`, UI in `settings/Update{ViewModel,Section}.kt`.
 
 ## How an update goes
@@ -22,10 +22,26 @@ Windows (`.msi`) for now; `.deb` follows. Code: `rust/ledgera_engine/updater`, U
    puts the ledger copies back. The ledger the new version left is kept as `ledgera.db.from-update-<id>`.
    After a confirmed start nothing is rolled back.
 
-An update interrupted by a power cut continues at the next logon (`RunOnce`).
+An update interrupted by a power cut continues at the next logon (`RunOnce`; on Linux
+`~/.config/autostart/ledgera-update.desktop`).
 
-Everything lives in `%LOCALAPPDATA%\Ledgera\updates`: `state.json`, `job.json`, `files/`, `data/` (three
+Everything lives in `%LOCALAPPDATA%\Ledgera\updates` (`~/.local/share/Ledgera/updates`): `state.json`, `job.json`, `files/`, `data/` (three
 latest sets of copies).
+
+## Linux
+
+- Offered only to a copy that dpkg installed (`/var/lib/dpkg/info/<package>.list`), on amd64, with `pkexec`
+  and `apt-get` present. Any other copy says that it is updated by hand.
+- The helper starts itself through `pkexec` (`--install-package <file> <size> <sha256>`), so the desktop asks
+  for the administrator's password once the app has closed. The part that runs as root copies the package to
+  a folder only root can open, checks the hash there, runs `dpkg --configure -a` and then
+  `apt-get install --reinstall --allow-downgrades`. Its output is in `updates/installer.log`.
+- A closed password dialog (pkexec's 126) means "cancelled": the running version opens again, nothing changed.
+  A wrong password or no password dialog (127) is a failed installation with the same end.
+- Bringing the previous version back needs the password again. A message says so first (zenity, kdialog or
+  notify-send), and a dialog closed by mistake is shown once more.
+- An installation counts as complete only when dpkg says `install ok installed`: a power cut in the middle
+  leaves files of both versions, and the next logon installs the package again.
 
 ## Facts about the installer
 
@@ -70,5 +86,5 @@ the latest version; whoever installed it keeps it.
 ## Checks
 
 - `cargo test -p ledgera_engine_updater`: the feed, downloads and every way an installation can end.
-- `.github/workflows/updater-check.yml`: two real installers on Windows, one update confirmed by the app and
-  one taken back together with the ledger.
+- `.github/workflows/updater-check.yml`: two real installers on Windows and two real packages on Ubuntu, one
+  update confirmed by the app and one taken back together with the ledger.

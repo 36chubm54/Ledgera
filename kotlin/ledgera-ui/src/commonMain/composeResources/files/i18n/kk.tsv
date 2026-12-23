@@ -998,6 +998,7 @@ You have the latest version	Сізде соңғы нұсқа
 Downloaded {done} of {total} MB	{total} МБ-тан {done} МБ жүктелді
 Check daily and download in the background	Күн сайын тексеріп, фонда жүктеу
 Nothing is installed until you choose it.	Өзіңіз таңдамайынша ештеңе орнатылмайды.
+The system will ask for the administrator password after Ledgera closes.	Ledgera жабылғаннан кейін жүйе әкімші құпиясөзін сұрайды.
 Preparing the update…	Жаңарту дайындалуда…
 Checking…	Тексерілуде…
 Stop the download	Жүктеуді тоқтату
@@ -1027,6 +1028,7 @@ This version cannot be updated from the app. Download the installer from the rel
 Your ledger is inside the program folder, which the installer clears. Move the ledger to another folder first.	Деректер базасы бағдарлама қалтасында, ал орнатқыш бұл қалтаны тазалайды. Алдымен базаны басқа қалтаға көшіріңіз.
 The update could not be prepared. Nothing was changed.	Жаңартуды дайындау мүмкін болмады. Ештеңе өзгерген жоқ.
 Restart the computer to finish the update of Ledgera.	Ledgera жаңартуын аяқтау үшін компьютерді қайта іске қосыңыз.
+The new version of Ledgera did not work. To bring the previous one back, the system will ask for the administrator password again.	Ledgera-ның жаңа нұсқасы жұмыс істемеді. Алдыңғысын қайтару үшін жүйе әкімші құпиясөзін тағы бір рет сұрайды.
 Ledgera could not be installed. Your data is safe. Download the installer from the release page and run it.	Ledgera орнатылмады. Деректеріңіз сақтаулы. Орнатқышты шығарылым бетінен жүктеп, іске қосыңыз.
 This ledger was written by a newer version of Ledgera. Install the latest version to open it.	Бұл базаны Ledgera қолданбасының жаңарақ нұсқасы жазған. Оны ашу үшін соңғы нұсқаны орнатыңыз.
 Another device runs a newer Ledgera, so sync is paused. Update Ledgera on this device; edits wait and nothing is lost.	Басқа құрылғыда Ledgera жаңарақ, сондықтан синхрондау кідіртілді. Осы құрылғыда Ledgera қолданбасын жаңартыңыз: өзгертулер күтеді, ештеңе жоғалмайды.

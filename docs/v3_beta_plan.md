@@ -107,7 +107,8 @@ Scope:
   into Kotlin.
   Done: the updater for Windows (`rust/ledgera_engine/updater`,
   `docs/updater.md`), tried on a real computer with the releases 3.0.0-test.1
-  and 3.0.0-test.2. Next: the `.deb` through pkexec. With stable
+  and 3.0.0-test.2. The `.deb` is installed
+  through pkexec, not yet tried on a real desktop. With stable
   3.0.0: an install folder other than `%LOCALAPPDATA%\Ledgera`, because the MSI
   wipes its own folder and the ledger lives there.
 - Kotlin navigation supports back-stack behavior and deep links where workflows

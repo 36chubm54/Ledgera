@@ -998,6 +998,7 @@ You have the latest version	You have the latest version
 Downloaded {done} of {total} MB	Downloaded {done} of {total} MB
 Check daily and download in the background	Check daily and download in the background
 Nothing is installed until you choose it.	Nothing is installed until you choose it.
+The system will ask for the administrator password after Ledgera closes.	The system will ask for the administrator password after Ledgera closes.
 Preparing the update…	Preparing the update…
 Checking…	Checking…
 Stop the download	Stop the download
@@ -1027,6 +1028,7 @@ This version cannot be updated from the app. Download the installer from the rel
 Your ledger is inside the program folder, which the installer clears. Move the ledger to another folder first.	Your ledger is inside the program folder, which the installer clears. Move the ledger to another folder first.
 The update could not be prepared. Nothing was changed.	The update could not be prepared. Nothing was changed.
 Restart the computer to finish the update of Ledgera.	Restart the computer to finish the update of Ledgera.
+The new version of Ledgera did not work. To bring the previous one back, the system will ask for the administrator password again.	The new version of Ledgera did not work. To bring the previous one back, the system will ask for the administrator password again.
 Ledgera could not be installed. Your data is safe. Download the installer from the release page and run it.	Ledgera could not be installed. Your data is safe. Download the installer from the release page and run it.
 This ledger was written by a newer version of Ledgera. Install the latest version to open it.	This ledger was written by a newer version of Ledgera. Install the latest version to open it.
 Another device runs a newer Ledgera, so sync is paused. Update Ledgera on this device; edits wait and nothing is lost.	Another device runs a newer Ledgera, so sync is paused. Update Ledgera on this device; edits wait and nothing is lost.

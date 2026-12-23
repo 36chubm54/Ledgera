@@ -22,10 +22,26 @@ class DesktopInstallationTest {
     }
 
     @Test
+    fun aPackageOnLinuxIsUpdatedWithThePassword() {
+        val deb = installed + mapOf(
+            "jpackage.app-path" to "/opt/ledgera-beta/bin/LedgeraBeta",
+            "os.name" to "Linux",
+            "os.arch" to "amd64",
+        )
+        val found = DesktopInstallation.find(deb::get) { true }
+        assertEquals(Path.of("/opt/ledgera-beta"), found?.directory)
+        assertEquals("linux-x64-deb", found?.platform)
+        assertEquals(true, found?.asksForPassword)
+        val dpkgList = Path.of("/var/lib/dpkg/info/ledgera-beta.list")
+        assertNull(DesktopInstallation.find(deb::get) { it != dpkgList })
+        assertNull(DesktopInstallation.find((deb + ("os.arch" to "aarch64"))::get) { true })
+    }
+
+    @Test
     fun aCopyThatCannotBeUpdatedIsNotAnInstallation() {
         assertNull(DesktopInstallation.find({ null }) { true })
         assertNull(DesktopInstallation.find(installed::get) { false })
-        assertNull(DesktopInstallation.find((installed + ("os.name" to "Linux"))::get) { true })
+        assertNull(DesktopInstallation.find((installed + ("os.name" to "Mac OS X"))::get) { true })
         assertNull(DesktopInstallation.find((installed + ("jpackage.app-version" to "3.0.0"))::get) { true })
     }
 }

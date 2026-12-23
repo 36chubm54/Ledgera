@@ -998,6 +998,7 @@ You have the latest version	У вас последняя версия
 Downloaded {done} of {total} MB	Загружено {done} из {total} МБ
 Check daily and download in the background	Проверять раз в день и загружать в фоне
 Nothing is installed until you choose it.	Ничего не устанавливается, пока вы сами этого не выберете.
+The system will ask for the administrator password after Ledgera closes.	После закрытия Ledgera система спросит пароль администратора.
 Preparing the update…	Подготовка обновления…
 Checking…	Проверка…
 Stop the download	Остановить загрузку
@@ -1027,6 +1028,7 @@ This version cannot be updated from the app. Download the installer from the rel
 Your ledger is inside the program folder, which the installer clears. Move the ledger to another folder first.	База лежит в папке программы, а установщик очищает эту папку. Сначала перенесите базу в другое место.
 The update could not be prepared. Nothing was changed.	Не удалось подготовить обновление. Ничего не изменилось.
 Restart the computer to finish the update of Ledgera.	Перезагрузите компьютер, чтобы завершить обновление Ledgera.
+The new version of Ledgera did not work. To bring the previous one back, the system will ask for the administrator password again.	Новая версия Ledgera не заработала. Чтобы вернуть прежнюю, система ещё раз спросит пароль администратора.
 Ledgera could not be installed. Your data is safe. Download the installer from the release page and run it.	Не удалось установить Ledgera. Данные в сохранности. Загрузите установщик со страницы выпуска и запустите его.
 This ledger was written by a newer version of Ledgera. Install the latest version to open it.	Эту базу записала более новая версия Ledgera. Установите последнюю версию, чтобы открыть её.
 Another device runs a newer Ledgera, so sync is paused. Update Ledgera on this device; edits wait and nothing is lost.	На другом устройстве более новая Ledgera, поэтому синхронизация приостановлена. Обновите Ledgera на этом устройстве: правки подождут, ничего не потеряется.

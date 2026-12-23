@@ -101,6 +101,7 @@ internal class RustUpdaterEngine(
                 messageTitle = messages.title,
                 messageRestart = messages.restartNeeded,
                 messageLost = messages.lost,
+                messagePasswordAgain = messages.passwordAgain,
             ),
         )
     }
