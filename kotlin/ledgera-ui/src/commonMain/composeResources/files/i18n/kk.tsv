@@ -949,3 +949,33 @@ Access revoked. Join your other devices again with a pairing code from this one	
 The other device changed the sync key: join its group again with a pairing code	Басқа құрылғы синхрондау кілтін өзгертті: оған код арқылы қайта қосылыңыз
 Your other devices moved to a new group key: pair this device again	Басқа құрылғыларыңыз жаңа топ кілтіне көшті: бұл құрылғыны қайта жұптаңыз
 Changes from a device with an old group key were skipped: pair that device again	Ескі топ кілті бар құрылғының өзгерістері өткізілді: сол құрылғыны қайта жұптаңыз
+Restored with the recovery key. Your previous entries were saved to {path}. The ledger arrives when another device of the account goes online	Қалпына келтіру кілтімен қалпына келтірілді. Бұрынғы жазбалар {path} файлына сақталды. Есеп аккаунттың басқа құрылғысы желіге қосылғанда келеді
+Restored with the recovery key. The ledger arrives when another device of the account goes online	Қалпына келтіру кілтімен қалпына келтірілді. Есеп аккаунттың басқа құрылғысы желіге қосылғанда келеді
+The recovery key could not be saved to the file	Қалпына келтіру кілтін файлға сақтау мүмкін болмады
+The recovery key was saved to {path}	Қалпына келтіру кілті {path} файлына сақталды
+The recovery key was deleted	Қалпына келтіру кілті жойылды
+Wrong recovery key	Қалпына келтіру кілті қате
+A recovery key has 24 letters and digits: check it for typos	Қалпына келтіру кілтінде 24 әріп пен сан бар: қате жоқ па, тексеріңіз
+This account has no recovery key: join with a code from another device	Аккаунтта қалпына келтіру кілті жоқ: басқа құрылғыдағы кодпен қосылыңыз
+Delete the recovery key?	Қалпына келтіру кілтін жою керек пе?
+The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.	Сервер топ кілтінің көшірмесін ұмытады, ал сіз сақтаған кілт жұмыс істемей қалады. Топтағы құрылғылар синхрондауды жалғастырады.
+Delete the key	Кілтті жою
+No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.	Басқа құрылғы қолыңызда жоқ па? Қалпына келтіру кілтін енгізіңіз. Есеп аккаунттың басқа құрылғысы желіге қосылғанда келеді.
+Recovery key	Қалпына келтіру кілті
+Restore with the key	Кілтпен қалпына келтіру
+A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.	Қалпына келтіру кілті сақталған: онымен жаңа құрылғы басқа құрылғысыз қосылады. Жаңа кілт оны алмастырады.
+Make a new key	Жаңа кілт жасау
+The recovery key belongs to an older group key and no longer works: make a new one.	Қалпына келтіру кілті ескі топ кілтіне тиесілі және енді жұмыс істемейді: жаңасын жасаңыз.
+A recovery key lets a new device join when no other device of the account is at hand. Write it down or save it to a file.	Қалпына келтіру кілті аккаунттың басқа құрылғылары қолыңызда болмағанда жаңа құрылғыны қосуға мүмкіндік береді. Оны жазып алыңыз немесе файлға сақтаңыз.
+Create a recovery key	Қалпына келтіру кілтін жасау
+Your recovery key	Қалпына келтіру кілтіңіз
+Write it down or save it to a file, and keep it safe. It is shown only once: Ledgera does not keep it.	Оны жазып алыңыз немесе файлға сақтап, қауіпсіз жерде ұстаңыз. Ол тек бір рет көрсетіледі: Ledgera оны сақтамайды.
+Anyone with this key and access to your account can read your data.	Осы кілт пен аккаунтыңызға кіру мүмкіндігі бар кез келген адам деректеріңізді оқи алады.
+Copied	Көшірілді
+Copy	Көшіру
+Save to file	Файлға сақтау
+Ledgera recovery key	Ledgera қалпына келтіру кілті
+Account: {email}	Аккаунт: {email}
+With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.	Осы кілтпен басқа құрылғылар қолыңызда болмағанда жаңа құрылғы аккаунтқа қосылады. Осы кілт пен аккаунтқа кіру мүмкіндігі бар кез келген адам деректеріңізді оқи алады: оны қауіпсіз жерде сақтаңыз.
+I saved it	Мен кілтті сақтадым
+Save the recovery key	Қалпына келтіру кілтін сақтау

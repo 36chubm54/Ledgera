@@ -949,3 +949,33 @@ Access revoked. Join your other devices again with a pairing code from this one	
 The other device changed the sync key: join its group again with a pairing code	The other device changed the sync key: join its group again with a pairing code
 Your other devices moved to a new group key: pair this device again	Your other devices moved to a new group key: pair this device again
 Changes from a device with an old group key were skipped: pair that device again	Changes from a device with an old group key were skipped: pair that device again
+Restored with the recovery key. Your previous entries were saved to {path}. The ledger arrives when another device of the account goes online	Restored with the recovery key. Your previous entries were saved to {path}. The ledger arrives when another device of the account goes online
+Restored with the recovery key. The ledger arrives when another device of the account goes online	Restored with the recovery key. The ledger arrives when another device of the account goes online
+The recovery key could not be saved to the file	The recovery key could not be saved to the file
+The recovery key was saved to {path}	The recovery key was saved to {path}
+The recovery key was deleted	The recovery key was deleted
+Wrong recovery key	Wrong recovery key
+A recovery key has 24 letters and digits: check it for typos	A recovery key has 24 letters and digits: check it for typos
+This account has no recovery key: join with a code from another device	This account has no recovery key: join with a code from another device
+Delete the recovery key?	Delete the recovery key?
+The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.	The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.
+Delete the key	Delete the key
+No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.	No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.
+Recovery key	Recovery key
+Restore with the key	Restore with the key
+A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.	A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.
+Make a new key	Make a new key
+The recovery key belongs to an older group key and no longer works: make a new one.	The recovery key belongs to an older group key and no longer works: make a new one.
+A recovery key lets a new device join when no other device of the account is at hand. Write it down or save it to a file.	A recovery key lets a new device join when no other device of the account is at hand. Write it down or save it to a file.
+Create a recovery key	Create a recovery key
+Your recovery key	Your recovery key
+Write it down or save it to a file, and keep it safe. It is shown only once: Ledgera does not keep it.	Write it down or save it to a file, and keep it safe. It is shown only once: Ledgera does not keep it.
+Anyone with this key and access to your account can read your data.	Anyone with this key and access to your account can read your data.
+Copied	Copied
+Copy	Copy
+Save to file	Save to file
+Ledgera recovery key	Ledgera recovery key
+Account: {email}	Account: {email}
+With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.	With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.
+I saved it	I saved it
+Save the recovery key	Save the recovery key

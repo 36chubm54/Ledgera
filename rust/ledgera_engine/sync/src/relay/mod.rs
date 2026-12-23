@@ -19,6 +19,7 @@
 
 pub mod client;
 pub mod google;
+pub mod recovery;
 
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -39,6 +40,10 @@ const PULLER: &str = "ledgera-relay-pull";
 const KEY_FP_KEY: &str = "relay_key_fp";
 const LEFT_OUT_KEY: &str = "relay_left_out";
 const KEY_MARK: &str = "key:";
+/// A device that restored the group with the recovery key asks the others,
+/// through the feed (which keeps it until all of them took it), to send their
+/// whole ledger again: no device handed it over as in pairing.
+const RESYNC_MARK: &str = "resync:";
 const PULL_KEY: &str = "relay_pull_seq";
 const PUSH_KEY: &str = "relay_push_lseq";
 const ACCOUNT_KEY: &str = "relay_account";
@@ -114,6 +119,7 @@ fn announce_key(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P
     {
         return Ok(false);
     }
+    let previous = link.with_db_lock(|| state_str(engine, KEY_FP_KEY));
     client.push(&[RelayChange {
         seq: 0,
         author: String::new(),
@@ -123,6 +129,15 @@ fn announce_key(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P
         blob: String::new(),
     }])?;
     link.with_db_lock(|| set_state(engine, KEY_FP_KEY, &fingerprint))?;
+    // This device moved from the key the recovery copy holds to a new one:
+    // the copy would restore a group nobody uses any more. A device that was
+    // left behind on the old key never gets here with a newer one.
+    if let Some(previous) = previous
+        && let Ok(Some(blob)) = client.key_backup()
+        && recovery::fingerprint(&blob).as_deref() == Some(previous.as_str())
+    {
+        let _ = client.delete_key_backup();
+    }
     Ok(true)
 }
 
@@ -228,6 +243,9 @@ pub struct PullOutcome {
     /// The last key marker seen: `Some(true)` when another device started
     /// using a key this device does not have.
     pub left_out: Option<bool>,
+    /// A device of this group restored it with the recovery key: this one
+    /// sends its whole ledger again.
+    pub resync: bool,
 }
 
 /// Applies what other devices left on the relay. The first request may wait
@@ -268,6 +286,11 @@ pub fn pull_available(
                 outcome.left_out = Some(mine.as_deref() != Some(fingerprint));
                 continue;
             }
+            if let Some(fingerprint) = item.entity.strip_prefix(RESYNC_MARK) {
+                let mine = link.group_key().map(|key| key_fingerprint(&key));
+                outcome.resync |= mine.as_deref() == Some(fingerprint);
+                continue;
+            }
             let wire = WireChange {
                 seq: item.seq,
                 entity: item.entity.clone(),
@@ -298,7 +321,9 @@ pub fn pull_available(
             if let Some(left_out) = outcome.left_out {
                 set_state(engine, LEFT_OUT_KEY, if left_out { "1" } else { "0" })?;
             }
-            if caught_up {
+            if outcome.resync {
+                set_state(engine, PUSH_KEY, "0")?;
+            } else if caught_up {
                 set_state(engine, PUSH_KEY, &engine.last_lseq()?.to_string())?;
             }
             Ok(received)
@@ -917,26 +942,12 @@ impl RelayService {
                             .unwrap_or_default();
                         let key = crypto::b64d(key_text)?;
                         let base = secret.get("base").and_then(Value::as_str);
-                        let backup = shared.link.adopt_group(&key, base, replace)?;
-                        shared.other_group.store(false, Ordering::SeqCst);
-                        *lock(&shared.last_error) = None;
-                        // Everything of this ledger goes up for the group.
-                        let engine = SyncEngine::attach(shared.link.db_path())?;
-                        shared.link.with_db_lock(|| -> P2pResult<()> {
-                            set_state(&engine, PUSH_KEY, "0")?;
-                            set_state(&engine, LEFT_OUT_KEY, "0")
-                        })?;
-                        shared.nudge.store(true, Ordering::SeqCst);
-                        return Ok(RelayJoin {
-                            group_key: crypto::b64e(&key),
-                            peer_device_id: message.sender,
-                            peer_name: body
-                                .get("name")
-                                .and_then(Value::as_str)
-                                .unwrap_or_default()
-                                .to_owned(),
-                            backup,
-                        });
+                        let peer_name = body
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned();
+                        return self.adopt(&key, base, replace, message.sender, peer_name);
                     }
                     _ => {}
                 }
@@ -946,6 +957,127 @@ impl RelayService {
             return Err("no device has a pairing window open".to_owned());
         }
         Err("no device answered: check that the code is still shown".to_owned())
+    }
+
+    /// Takes `key` as this device's group key, as after pairing.
+    fn adopt(
+        &self,
+        key: &[u8],
+        base: Option<&str>,
+        replace: bool,
+        peer_device_id: String,
+        peer_name: String,
+    ) -> P2pResult<RelayJoin> {
+        let shared = &self.shared;
+        let backup = shared.link.adopt_group(key, base, replace)?;
+        shared.other_group.store(false, Ordering::SeqCst);
+        *lock(&shared.last_error) = None;
+        // Everything of this ledger goes up for the group.
+        let engine = SyncEngine::attach(shared.link.db_path())?;
+        shared.link.with_db_lock(|| -> P2pResult<()> {
+            set_state(&engine, PUSH_KEY, "0")?;
+            set_state(&engine, LEFT_OUT_KEY, "0")
+        })?;
+        shared.nudge.store(true, Ordering::SeqCst);
+        Ok(RelayJoin {
+            group_key: crypto::b64e(key),
+            peer_device_id,
+            peer_name,
+            backup,
+        })
+    }
+
+    // ----- recovery key --------------------------------------------------------
+
+    /// Makes a new recovery key and keeps the group key wrapped with it on
+    /// the relay, in place of an earlier copy. The key itself is returned
+    /// once and kept nowhere.
+    pub fn create_recovery_key(&self) -> P2pResult<String> {
+        let shared = &self.shared;
+        let group_key = shared
+            .link
+            .group_key()
+            .ok_or("this device is not paired yet")?;
+        let recovery_key = recovery::generate();
+        let blob = recovery::seal(
+            &recovery_key,
+            &group_key,
+            shared.link.base_currency().as_deref(),
+            &key_fingerprint(&group_key),
+            shared.link.fast_kdf(),
+        )?;
+        shared.client.set_key_backup(&blob)?;
+        Ok(recovery_key)
+    }
+
+    pub fn delete_recovery_key(&self) -> P2pResult<()> {
+        self.shared.client.delete_key_backup()
+    }
+
+    /// Whether the account keeps a recovery copy, and whether it holds this
+    /// device's group key.
+    pub fn recovery_state(&self) -> P2pResult<RecoveryState> {
+        let Some(blob) = self.shared.client.key_backup()? else {
+            return Ok(RecoveryState::None);
+        };
+        let Some(group_key) = self.shared.link.group_key() else {
+            return Ok(RecoveryState::Saved);
+        };
+        Ok(
+            if recovery::fingerprint(&blob).as_deref() == Some(key_fingerprint(&group_key).as_str())
+            {
+                RecoveryState::Saved
+            } else {
+                RecoveryState::Stale
+            },
+        )
+    }
+
+    /// Joins the account's group with the recovery key instead of a pairing
+    /// code: no other device needs to be at hand. `replace` as in [`Self::join`].
+    pub fn restore(&self, recovery_key: &str, replace: bool) -> P2pResult<RelayJoin> {
+        // A typo is told apart before the slow key stretching and the request.
+        recovery::normalize(recovery_key)?;
+        let blob = self.shared.client.key_backup()?.ok_or(recovery::MISSING)?;
+        let opened = recovery::open(recovery_key, &blob, self.shared.link.fast_kdf())?;
+        let joined = self.adopt(
+            &opened.group_key,
+            opened.base.as_deref(),
+            replace,
+            String::new(),
+            String::new(),
+        )?;
+        self.shared.client.push(&[RelayChange {
+            seq: 0,
+            author: String::new(),
+            entity: format!("{RESYNC_MARK}{}", key_fingerprint(&opened.group_key)),
+            hlc: transport::now_s().to_string(),
+            deleted: false,
+            blob: String::new(),
+        }])?;
+        Ok(joined)
+    }
+}
+
+/// The account's recovery copy as this device sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecoveryState {
+    /// None is saved.
+    None,
+    /// One is saved for the group key this device has (or, on a device that
+    /// has none yet, one is saved at all).
+    Saved,
+    /// The saved one holds an older group key: it would not restore the group.
+    Stale,
+}
+
+impl RecoveryState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Saved => "saved",
+            Self::Stale => "stale",
+        }
     }
 }
 
@@ -1095,6 +1227,22 @@ pub fn join(code: &str, replace: bool) -> P2pResult<RelayJoin> {
     with_service(|service| service.join(code, replace))
 }
 
+pub fn create_recovery_key() -> P2pResult<String> {
+    with_service(RelayService::create_recovery_key)
+}
+
+pub fn delete_recovery_key() -> P2pResult<()> {
+    with_service(RelayService::delete_recovery_key)
+}
+
+pub fn recovery_state() -> P2pResult<RecoveryState> {
+    with_service(RelayService::recovery_state)
+}
+
+pub fn restore(recovery_key: &str, replace: bool) -> P2pResult<RelayJoin> {
+    with_service(|service| service.restore(recovery_key, replace))
+}
+
 // ----- error codes for the app ---------------------------------------------------
 
 /// Stable code of a cloud error, for the app's own words (as
@@ -1136,6 +1284,12 @@ pub fn error_code(message: &str) -> &'static str {
         "server_address"
     } else if has("is unreachable") {
         "unreachable"
+    } else if has(recovery::WRONG) {
+        "recovery_wrong"
+    } else if has(recovery::INVALID) {
+        "recovery_invalid"
+    } else if has(recovery::MISSING) {
+        "recovery_missing"
     } else if has("wrong code") {
         "wrong_code"
     } else if has("no device answered") {

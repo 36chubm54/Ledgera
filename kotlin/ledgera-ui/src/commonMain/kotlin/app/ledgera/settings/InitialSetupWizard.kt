@@ -345,6 +345,7 @@ private fun WizardDialog(
                                 accountViewModel = accountViewModel,
                                 useCloud = useCloud,
                                 onUseCloudChange = { useCloud = it; error = null },
+                                fileActions = fileActions,
                             )
                             InitialSetupStep.LEDGER -> {
                                 LedgerSetupFields(
@@ -503,6 +504,7 @@ private fun AccountPage(
     accountViewModel: AccountViewModel?,
     useCloud: Boolean,
     onUseCloudChange: (Boolean) -> Unit,
+    fileActions: SettingsFileActions,
 ) {
     val accountState = accountViewModel?.state?.collectAsState()?.value
     val signedIn = accountState?.stage == AccountStage.SIGNED_IN
@@ -534,6 +536,10 @@ private fun AccountPage(
         if (accountState.needsPairing) {
             CloudJoinForm(accountState, accountViewModel)
             CloudJoinChoiceDialog(accountState, accountViewModel)
+        } else if (accountState.status?.running == true) {
+            // The account's first device: offer the key while the person is setting things up.
+            RecoveryKeySection(accountState, accountViewModel, onDelete = null)
+            RecoveryKeyDialog(accountState, accountViewModel, fileActions)
         }
         if (accountState.receiving || accountState.notice != null || accountState.error != null) {
             accountState.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }

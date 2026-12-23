@@ -39,6 +39,7 @@ import app.ledgera.engine.TagColorAssignment as NativeTagColorAssignment
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.AuditFinding
 import app.ledgera.model.CloudAccount
+import app.ledgera.model.RecoveryKeyState
 import app.ledgera.model.CloudDevice
 import app.ledgera.model.CloudPairing
 import app.ledgera.model.CloudSignIn
@@ -406,6 +407,14 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     override suspend fun closeCloudPairing() = withContext(Dispatchers.IO) { engine.relayClosePairing() }
     override suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult = withContext(Dispatchers.IO) {
         engine.relayJoin(code, replace).toModel()
+    }
+    override suspend fun createRecoveryKey(): String = withContext(Dispatchers.IO) { engine.relayCreateRecoveryKey() }
+    override suspend fun deleteRecoveryKey() = withContext(Dispatchers.IO) { engine.relayDeleteRecoveryKey() }
+    override suspend fun recoveryKeyState(): RecoveryKeyState = withContext(Dispatchers.IO) {
+        RecoveryKeyState.fromEngine(engine.relayRecoveryState())
+    }
+    override suspend fun restoreCloudGroup(recoveryKey: String, replace: Boolean): SyncJoinResult = withContext(Dispatchers.IO) {
+        engine.relayRestore(recoveryKey, replace).toModel()
     }
     override suspend fun setAutoSync(enabled: Boolean) = withContext(Dispatchers.IO) { engine.syncSetAuto(enabled) }
     override suspend fun syncStatus(): SyncStatus? = withContext(Dispatchers.IO) { engine.syncStatus()?.toModel() }

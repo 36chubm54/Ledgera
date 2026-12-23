@@ -949,3 +949,33 @@ Access revoked. Join your other devices again with a pairing code from this one	
 The other device changed the sync key: join its group again with a pairing code	Другое устройство сменило ключ синхронизации: подключитесь к нему заново по коду
 Your other devices moved to a new group key: pair this device again	Другие ваши устройства перешли на новый ключ группы: свяжите это устройство заново
 Changes from a device with an old group key were skipped: pair that device again	Изменения с устройства со старым ключом группы пропущены: свяжите то устройство заново
+Restored with the recovery key. Your previous entries were saved to {path}. The ledger arrives when another device of the account goes online	Восстановлено ключом восстановления. Прежние записи сохранены в {path}. Учёт придёт, когда другое устройство аккаунта будет в сети
+Restored with the recovery key. The ledger arrives when another device of the account goes online	Восстановлено ключом восстановления. Учёт придёт, когда другое устройство аккаунта будет в сети
+The recovery key could not be saved to the file	Не удалось сохранить ключ восстановления в файл
+The recovery key was saved to {path}	Ключ восстановления сохранён в {path}
+The recovery key was deleted	Ключ восстановления удалён
+Wrong recovery key	Неверный ключ восстановления
+A recovery key has 24 letters and digits: check it for typos	В ключе восстановления 24 буквы и цифры: проверьте, нет ли опечатки
+This account has no recovery key: join with a code from another device	У аккаунта нет ключа восстановления: подключитесь по коду с другого устройства
+Delete the recovery key?	Удалить ключ восстановления?
+The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.	Сервер забудет копию ключа группы, и сохранённый вами ключ перестанет работать. Устройства, которые уже в группе, продолжат синхронизироваться.
+Delete the key	Удалить ключ
+No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.	Другого устройства нет под рукой? Введите ключ восстановления. Учёт придёт, когда другое устройство аккаунта будет в сети.
+Recovery key	Ключ восстановления
+Restore with the key	Восстановить по ключу
+A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.	Ключ восстановления сохранён: с ним новое устройство подключится без другого устройства под рукой. Новый ключ заменит его.
+Make a new key	Создать новый ключ
+The recovery key belongs to an older group key and no longer works: make a new one.	Ключ восстановления относится к старому ключу группы и больше не работает: создайте новый.
+A recovery key lets a new device join when no other device of the account is at hand. Write it down or save it to a file.	Ключ восстановления позволяет подключить новое устройство, когда других устройств аккаунта нет под рукой. Запишите его или сохраните в файл.
+Create a recovery key	Создать ключ восстановления
+Your recovery key	Ваш ключ восстановления
+Write it down or save it to a file, and keep it safe. It is shown only once: Ledgera does not keep it.	Запишите его или сохраните в файл и храните в надёжном месте. Он показывается только один раз: Ledgera его не хранит.
+Anyone with this key and access to your account can read your data.	Любой, у кого есть этот ключ и доступ к вашему аккаунту, сможет прочитать ваши данные.
+Copied	Скопировано
+Copy	Копировать
+Save to file	Сохранить в файл
+Ledgera recovery key	Ключ восстановления Ledgera
+Account: {email}	Аккаунт: {email}
+With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.	С этим ключом новое устройство подключится к аккаунту, когда других устройств нет под рукой. Любой, у кого есть этот ключ и доступ к аккаунту, сможет прочитать ваши данные: храните его в надёжном месте.
+I saved it	Ключ сохранён
+Save the recovery key	Сохранить ключ восстановления

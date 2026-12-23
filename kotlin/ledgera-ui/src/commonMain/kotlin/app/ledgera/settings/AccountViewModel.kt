@@ -5,6 +5,8 @@ import app.ledgera.model.CloudAccount
 import app.ledgera.model.CloudPairing
 import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
+import app.ledgera.model.RecoveryKeyState
+import app.ledgera.model.SyncJoinResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -87,6 +89,12 @@ data class AccountUiState(
     val pairingSecondsLeft: Long = 0,
     /** Joining by code with entries of this ledger's own: the code waiting for "merge or replace". */
     val pendingJoinCode: String? = null,
+    /** The code waiting for "merge or replace" is a recovery key, not a pairing code. */
+    val pendingJoinByRecovery: Boolean = false,
+    /** The account's recovery copy of the group key; null until known. */
+    val recoveryKeyState: RecoveryKeyState? = null,
+    /** A recovery key just made: shown once, until the user says it is saved. */
+    val newRecoveryKey: String? = null,
     /** The ledger of the group is coming down after a join. */
     val receiving: Boolean = false,
     /** True when the token could not be kept in secure storage: the next launch asks to sign in again. */
@@ -243,35 +251,55 @@ class AccountViewModel(
         val normalized = code.filter { it.isLetterOrDigit() }.uppercase()
         require(normalized.isNotEmpty()) { "[relay:wrong_code]" }
         if (host.ledgerHasEntries()) {
-            mutableState.update { it.copy(pendingJoinCode = normalized) }
+            mutableState.update { it.copy(pendingJoinCode = normalized, pendingJoinByRecovery = false) }
             return@launchSafely
         }
-        completeJoin(normalized, replace = false)
+        completeJoin(normalized, replace = false, byRecovery = false)
+    }
+
+    /**
+     * Joins the account's group with the recovery key, when no other device of the account is at
+     * hand to show a code. The ledger comes from the other devices when they next go online.
+     */
+    fun restore(recoveryKey: String) = launchSafely(busy = true) {
+        val normalized = recoveryKey.filter { it.isLetterOrDigit() }.uppercase()
+        require(normalized.length == RECOVERY_KEY_LENGTH) { "[relay:recovery_invalid]" }
+        if (host.ledgerHasEntries()) {
+            mutableState.update { it.copy(pendingJoinCode = normalized, pendingJoinByRecovery = true) }
+            return@launchSafely
+        }
+        completeJoin(normalized, replace = false, byRecovery = true)
     }
 
     /** Answer to "merge or replace" before joining. */
     fun confirmJoin(replace: Boolean) {
         val code = state.value.pendingJoinCode ?: return
-        mutableState.update { it.copy(pendingJoinCode = null) }
-        launchSafely(busy = true) { completeJoin(code, replace) }
+        val byRecovery = state.value.pendingJoinByRecovery
+        mutableState.update { it.copy(pendingJoinCode = null, pendingJoinByRecovery = false) }
+        launchSafely(busy = true) { completeJoin(code, replace, byRecovery) }
     }
 
-    fun cancelJoin() = mutableState.update { it.copy(pendingJoinCode = null) }
+    fun cancelJoin() = mutableState.update { it.copy(pendingJoinCode = null, pendingJoinByRecovery = false) }
 
-    private suspend fun completeJoin(code: String, replace: Boolean) {
+    private suspend fun completeJoin(code: String, replace: Boolean, byRecovery: Boolean) {
         // The background pull may take the ledger first, even before the join returns, so a manual
         // exchange then receives nothing: what the status counts since now arrived too.
         val before = runCatching { engine.cloudStatus()?.received }.getOrNull() ?: 0L
-        val result = engine.joinCloudGroup(code, replace)
+        val result: SyncJoinResult =
+            if (byRecovery) engine.restoreCloudGroup(code, replace) else engine.joinCloudGroup(code, replace)
         host.adoptGroupKey(result.groupKey)
         val backup = result.backupPath
         mutableState.update {
             it.copy(
                 receiving = true,
-                notice = if (backup != null) {
-                    "Joined the group of ${result.peerName}. Your previous entries were saved to $backup"
-                } else {
-                    "Joined the group of ${result.peerName}"
+                notice = when {
+                    byRecovery && backup != null ->
+                        "Restored with the recovery key. Your previous entries were saved to $backup. The ledger arrives when another device of the account goes online"
+                    byRecovery ->
+                        "Restored with the recovery key. The ledger arrives when another device of the account goes online"
+                    backup != null ->
+                        "Joined the group of ${result.peerName}. Your previous entries were saved to $backup"
+                    else -> "Joined the group of ${result.peerName}"
                 },
             )
         }
@@ -286,6 +314,33 @@ class AccountViewModel(
             }
         } finally {
             mutableState.update { it.copy(receiving = false) }
+        }
+        refreshNow()
+    }
+
+    /** Makes a new recovery key, in place of an earlier one; it is shown once. */
+    fun createRecoveryKey() = launchSafely(busy = true) {
+        val key = engine.createRecoveryKey()
+        mutableState.update { it.copy(newRecoveryKey = key, recoveryKeyState = RecoveryKeyState.SAVED) }
+        refreshNow()
+    }
+
+    /** The user saved the key shown once: it is not shown again. */
+    fun dismissRecoveryKey() = mutableState.update { it.copy(newRecoveryKey = null) }
+
+    /** After "Save to file": where it went, or null when the user cancelled or saving failed. */
+    fun recoveryKeySaved(path: String?, failed: Boolean = false) = mutableState.update {
+        when {
+            failed -> it.copy(error = "The recovery key could not be saved to the file", notice = null)
+            path != null -> it.copy(notice = "The recovery key was saved to $path", error = null)
+            else -> it
+        }
+    }
+
+    fun deleteRecoveryKey() = launchSafely(busy = true) {
+        engine.deleteRecoveryKey()
+        mutableState.update {
+            it.copy(recoveryKeyState = RecoveryKeyState.NONE, notice = "The recovery key was deleted")
         }
         refreshNow()
     }
@@ -339,9 +394,19 @@ class AccountViewModel(
         val latest = status
         val account = if (latest?.running == true) runCatching { engine.cloudAccount() }.getOrNull() else null
         val pairingOpen = latest?.pairingOpen == true
+        // The copy's state costs a request: asked once it exists, again only when it comes or goes.
+        val known = state.value.recoveryKeyState
+        val recovery = when {
+            account == null -> known
+            !account.hasKeyBackup -> RecoveryKeyState.NONE
+            known == null || known == RecoveryKeyState.NONE ->
+                runCatching { engine.recoveryKeyState() }.getOrNull() ?: known
+            else -> known
+        }
         mutableState.update { current ->
             current.copy(
                 status = latest,
+                recoveryKeyState = recovery,
                 account = account ?: current.account,
                 pairing = if (pairingOpen) current.pairing else null,
                 pairingSecondsLeft = if (pairingOpen) latest.pairingExpiresInSeconds else 0,
@@ -447,6 +512,7 @@ class AccountViewModel(
         const val SIGN_IN_CODE_LENGTH = 6
         const val RESEND_SECONDS = 60L
         const val RECEIVE_ATTEMPTS = 15
+        const val RECOVERY_KEY_LENGTH = 24
         /** The server's rule: one "@", and a domain with a dot that neither starts nor ends it. */
         val EMAIL_PATTERN = Regex("[^@\\s]+@[^@\\s.][^@\\s]*\\.[^@\\s]*[^@\\s.]")
         const val MAX_EMAIL_LENGTH = 254
@@ -476,6 +542,9 @@ internal fun friendlyCloudError(message: String): String {
         "server_address" -> "Enter the server address: it must start with https://"
         "unreachable" -> "The cloud server is not reachable"
         "wrong_code" -> "Wrong pairing code"
+        "recovery_wrong" -> "Wrong recovery key"
+        "recovery_invalid" -> "A recovery key has 24 letters and digits: check it for typos"
+        "recovery_missing" -> "This account has no recovery key: join with a code from another device"
         "no_answer" -> "No device answered: check that the code is still shown on the other device"
         "pairing_closed" -> "The other device is not showing a code: press Add a device there and enter the new code"
         "not_paired" -> "This device is not paired yet"

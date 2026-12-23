@@ -1,6 +1,7 @@
 package app.ledgera.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LText
 import app.ledgera.model.CloudDevice
+import app.ledgera.model.RecoveryKeyState
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.theme.Ledgera
@@ -44,13 +46,15 @@ import app.ledgera.validation.currentEpochSeconds
  * then the account's devices, adding a device by code, signing out and deleting the account.
  */
 @Composable
-fun AccountSection(viewModel: AccountViewModel) {
+fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions = NoSettingsFileActions) {
     val state by viewModel.state.collectAsState()
     var confirmSignOut by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDeleteRecovery by remember { mutableStateOf(false) }
     var deviceToRevoke by remember { mutableStateOf<CloudDevice?>(null) }
     val shortcutController = LocalShortcutController.current
-    val dialogOpen = confirmSignOut || confirmDelete || deviceToRevoke != null || state.pendingJoinCode != null
+    val dialogOpen = confirmSignOut || confirmDelete || confirmDeleteRecovery || deviceToRevoke != null ||
+        state.pendingJoinCode != null || state.newRecoveryKey != null
     DisposableEffect(dialogOpen) {
         if (dialogOpen) shortcutController.openModal()
         onDispose { if (dialogOpen) shortcutController.closeModal() }
@@ -73,6 +77,7 @@ fun AccountSection(viewModel: AccountViewModel) {
                     onSignOut = { confirmSignOut = true },
                     onDelete = { confirmDelete = true },
                     onRevoke = { deviceToRevoke = it },
+                    onDeleteRecovery = { confirmDeleteRecovery = true },
                 )
             } else {
                 LText(
@@ -85,6 +90,16 @@ fun AccountSection(viewModel: AccountViewModel) {
     }
 
     CloudJoinChoiceDialog(state, viewModel)
+    RecoveryKeyDialog(state, viewModel, fileActions)
+    if (confirmDeleteRecovery) {
+        ConfirmDeleteDialog(
+            title = "Delete the recovery key?",
+            message = "The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.",
+            confirmLabel = "Delete the key",
+            onConfirm = { confirmDeleteRecovery = false; viewModel.deleteRecoveryKey() },
+            onDismiss = { confirmDeleteRecovery = false },
+        )
+    }
     if (confirmSignOut) {
         ConfirmDeleteDialog(
             title = "Sign out of the cloud?",
@@ -121,6 +136,7 @@ private fun SignedInContent(
     onSignOut: () -> Unit,
     onDelete: () -> Unit,
     onRevoke: (CloudDevice) -> Unit,
+    onDeleteRecovery: () -> Unit,
 ) {
     val status = state.status
     LText("Signed in as ${state.email}", style = MaterialTheme.typography.bodyMedium)
@@ -178,6 +194,10 @@ private fun SignedInContent(
                 color = Ledgera.colors.muted,
             )
         }
+    }
+    if (!state.needsPairing && status?.running == true) {
+        HorizontalDivider()
+        RecoveryKeySection(state, viewModel, onDeleteRecovery)
     }
     HorizontalDivider()
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -296,7 +316,121 @@ fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
         Button(onClick = { viewModel.join(code) }, enabled = valid && !state.busy) {
             LText(if (state.busy) "Joining…" else "Join")
         }
+        if (state.account?.hasKeyBackup == true) {
+            var recoveryKey by remember { mutableStateOf("") }
+            LText(
+                "No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedTextField(
+                recoveryKey,
+                { recoveryKey = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == ' ' }.take(36) },
+                label = { LText("Recovery key") },
+                singleLine = true,
+                enabled = !state.busy,
+                modifier = Modifier.fillMaxWidth().shortcutTextInput(),
+            )
+            OutlinedButton(
+                onClick = { viewModel.restore(recoveryKey) },
+                enabled = recoveryKey.count { it.isLetterOrDigit() } == RECOVERY_KEY_LENGTH && !state.busy,
+            ) { LText("Restore with the key") }
+        }
     }
+}
+
+/**
+ * The account's recovery key: a copy of the group key on the server, wrapped with a key the user
+ * keeps, so a new device can join when no other device is at hand. [onDelete] is null where
+ * deleting is not offered (the first-launch wizard).
+ */
+@Composable
+fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDelete: (() -> Unit)?) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LText("Recovery key", style = MaterialTheme.typography.labelLarge)
+        when (state.recoveryKeyState) {
+            RecoveryKeyState.SAVED -> {
+                LText(
+                    "A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = viewModel::createRecoveryKey, enabled = !state.busy) { LText("Make a new key") }
+                    if (onDelete != null) {
+                        TextButton(onClick = onDelete, enabled = !state.busy) {
+                            LText("Delete the key", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+            RecoveryKeyState.STALE -> {
+                LText(
+                    "The recovery key belongs to an older group key and no longer works: make a new one.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.warning,
+                )
+                Button(onClick = viewModel::createRecoveryKey, enabled = !state.busy) { LText("Make a new key") }
+            }
+            else -> {
+                LText(
+                    "A recovery key lets a new device join when no other device of the account is at hand. Write it down or save it to a file.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+                OutlinedButton(onClick = viewModel::createRecoveryKey, enabled = !state.busy) { LText("Create a recovery key") }
+            }
+        }
+    }
+}
+
+/** A recovery key just made, shown once: copy it, save it to a file, then confirm it is kept. */
+@Composable
+fun RecoveryKeyDialog(state: AccountUiState, viewModel: AccountViewModel, fileActions: SettingsFileActions) {
+    val key = state.newRecoveryKey ?: return
+    val localization = LocalAppLocalization.current
+    var copied by remember(key) { mutableStateOf(false) }
+    AlertDialog(
+        // Closing by a click outside would lose a key that is never shown again.
+        onDismissRequest = {},
+        title = { LText("Your recovery key") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SelectionContainer {
+                    Text(key, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 22.sp)
+                }
+                LText(
+                    "Write it down or save it to a file, and keep it safe. It is shown only once: Ledgera does not keep it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                LText(
+                    "Anyone with this key and access to your account can read your data.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { copied = fileActions.copyText(key) }) {
+                        LText(if (copied) "Copied" else "Copy")
+                    }
+                    OutlinedButton(onClick = {
+                        val text = listOf(
+                            localization.text("Ledgera recovery key"),
+                            localization.text("Account: ${state.email}"),
+                            key,
+                            localization.text("With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe."),
+                        ).joinToString("\n\n", postfix = "\n")
+                        runCatching { fileActions.saveRecoveryKey(text) }
+                            .onSuccess { viewModel.recoveryKeySaved(it) }
+                            .onFailure { viewModel.recoveryKeySaved(null, failed = true) }
+                    }) { LText("Save to file") }
+                }
+                state.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
+                state.error?.let {
+                    LErrorText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = { Button(onClick = viewModel::dismissRecoveryKey) { LText("I saved it") } },
+    )
 }
 
 @Composable
@@ -341,6 +475,7 @@ fun CloudJoinChoiceDialog(state: AccountUiState, viewModel: AccountViewModel) {
 }
 
 private const val CLOUD_PAIRING_CODE_LENGTH = 10
+private const val RECOVERY_KEY_LENGTH = 24
 
 private fun megabytes(bytes: Long): String {
     val tenths = (bytes * 10 + 524_288) / 1_048_576

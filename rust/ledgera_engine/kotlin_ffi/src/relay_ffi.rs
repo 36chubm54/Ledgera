@@ -256,13 +256,52 @@ impl LedgeraEngine {
             })
             .map_err(relay_error)
     }
+
+    /// Makes a new recovery key and keeps the group key wrapped with it on the
+    /// server (replacing an earlier copy). Shown to the user once, kept nowhere.
+    pub fn relay_create_recovery_key(&self) -> Result<String, LedgeraEngineError> {
+        relay::create_recovery_key().map_err(relay_error)
+    }
+
+    pub fn relay_delete_recovery_key(&self) -> Result<(), LedgeraEngineError> {
+        relay::delete_recovery_key().map_err(relay_error)
+    }
+
+    /// `none`, `saved`, or `stale` (the copy holds an older group key).
+    pub fn relay_recovery_state(&self) -> Result<String, LedgeraEngineError> {
+        relay::recovery_state()
+            .map(|state| state.as_str().to_owned())
+            .map_err(relay_error)
+    }
+
+    /// Joins the account's group with the recovery key instead of a pairing
+    /// code. The other devices send the ledger when they next go online.
+    pub fn relay_restore(
+        &self,
+        recovery_key: String,
+        replace: bool,
+    ) -> Result<crate::sync_ffi::SyncJoinResultDto, LedgeraEngineError> {
+        relay::restore(&recovery_key, replace)
+            .map(|joined| crate::sync_ffi::SyncJoinResultDto {
+                group_key: joined.group_key,
+                peer_device_id: joined.peer_device_id,
+                peer_name: joined.peer_name,
+                received: 0,
+                peer_fingerprint: String::new(),
+                backup_path: joined.backup,
+            })
+            .map_err(relay_error)
+    }
 }
 
 /// Problems the user can fix reach Kotlin as `Validation`, the rest as
 /// `Storage`; the message ends with ` [relay:<code>]` for the app's words.
 fn relay_error(message: String) -> LedgeraEngineError {
-    const USER_FIXABLE: [&str; 25] = [
+    const USER_FIXABLE: [&str; 28] = [
         "signed_out",
+        "recovery_wrong",
+        "recovery_invalid",
+        "recovery_missing",
         "email_not_allowed",
         "email_invalid",
         "google_disabled",

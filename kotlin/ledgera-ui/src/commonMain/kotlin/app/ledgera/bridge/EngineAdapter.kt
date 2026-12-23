@@ -76,6 +76,7 @@ import app.ledgera.model.SettingsSnapshot
 import app.ledgera.model.EXCHANGE_RATE_PROVIDER_ID
 import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.model.CloudAccount
+import app.ledgera.model.RecoveryKeyState
 import app.ledgera.model.CloudPairing
 import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
@@ -411,6 +412,12 @@ interface CloudSyncEngine {
     suspend fun closeCloudPairing() = Unit
     /** Joins the group of the account's device that shows [code]; [replace] swaps this ledger's entries for the group's. */
     suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult = error("Cloud sync is unavailable")
+    /** Makes a new recovery key (replacing an earlier one): shown once, kept nowhere. */
+    suspend fun createRecoveryKey(): String = error("Cloud sync is unavailable")
+    suspend fun deleteRecoveryKey() = Unit
+    suspend fun recoveryKeyState(): RecoveryKeyState = RecoveryKeyState.NONE
+    /** Joins the account's group with the recovery key instead of a pairing code. */
+    suspend fun restoreCloudGroup(recoveryKey: String, replace: Boolean): SyncJoinResult = error("Cloud sync is unavailable")
 }
 
 interface EngineAdapter : RuntimeEngine, ReportsEngine, AnalyticsEngine, DashboardEngine, OperationsEngine, SettingsEngine, DebtsEngine, MandatoryEngine, BudgetEngine, DistributionEngine, LocalSyncEngine, CloudSyncEngine {

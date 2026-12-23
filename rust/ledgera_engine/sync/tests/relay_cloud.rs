@@ -6,7 +6,7 @@ use ledgera_engine_storage::{
     StandaloneRecordCreatePayload, create_standalone_record, initialize_database,
 };
 use ledgera_engine_sync::p2p::{P2pConfig, P2pService};
-use ledgera_engine_sync::relay::{self, RelayService};
+use ledgera_engine_sync::relay::{self, RecoveryState, RelayService};
 use ledgera_relay::{AppState, Config, MailConfig};
 use rusqlite::Connection;
 use std::time::{Duration, Instant};
@@ -459,4 +459,74 @@ fn after_a_new_group_key_the_left_out_device_pairs_again_and_nothing_blocks() {
     wait_for("B's record on A", || {
         categories(&path_a) == ["Books", "Groceries", "Rent", "Taxi"]
     });
+}
+
+#[test]
+fn a_new_device_restores_the_group_with_the_recovery_key() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("recovery");
+    add_record(&path_a, "Groceries");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    wait_for("A's ledger in the cloud", || {
+        cloud_a.status().last_sync_s > 0
+    });
+    assert_eq!(cloud_a.recovery_state().unwrap(), RecoveryState::None);
+    let recovery_key = cloud_a.create_recovery_key().unwrap();
+    assert_eq!(recovery_key.len(), 29);
+    assert_eq!(cloud_a.recovery_state().unwrap(), RecoveryState::Saved);
+    assert!(cloud_a.account().unwrap().has_key_backup);
+
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    assert!(cloud_b.status().needs_pairing);
+    assert_eq!(cloud_b.recovery_state().unwrap(), RecoveryState::Saved);
+    let typo = cloud_b.restore("ABCD-EFGH", false).err().unwrap();
+    assert_eq!(relay::error_code(&typo), "recovery_invalid", "{typo}");
+    let wrong = cloud_b
+        .restore(&relay::recovery::generate(), false)
+        .err()
+        .unwrap();
+    assert_eq!(relay::error_code(&wrong), "recovery_wrong", "{wrong}");
+    assert!(b.host_link().group_key().is_none());
+
+    // Typed by hand, in lower case and without dashes.
+    let typed = recovery_key.replace('-', " ").to_lowercase();
+    cloud_b.restore(&typed, false).unwrap();
+    assert_eq!(b.host_link().group_key(), a.host_link().group_key());
+    assert!(!cloud_b.status().needs_pairing);
+    // Nobody handed the ledger over: A sends it again when it sees the request.
+    wait_for("A's record on B", || categories(&path_b) == ["Groceries"]);
+    add_record(&path_b, "Taxi");
+    wait_for("B's record on A", || {
+        categories(&path_a) == ["Groceries", "Taxi"]
+    });
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
+#[test]
+fn a_new_group_key_drops_the_recovery_copy_of_the_old_one() {
+    let relay = Relay::start();
+    let (_, a, _, b) = grouped_and_new("recovery-rotate");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    let missing = cloud_b
+        .restore(&relay::recovery::generate(), false)
+        .err()
+        .unwrap();
+    assert_eq!(relay::error_code(&missing), "recovery_missing", "{missing}");
+
+    let recovery_key = cloud_a.create_recovery_key().unwrap();
+    wait_for("A's key marker", || cloud_a.status().last_sync_s > 0);
+    a.revoke_device("lost-device").unwrap();
+    wait_for("the old copy to go", || {
+        cloud_a.recovery_state().unwrap() == RecoveryState::None
+    });
+    let gone = cloud_b.restore(&recovery_key, false).err().unwrap();
+    assert_eq!(relay::error_code(&gone), "recovery_missing", "{gone}");
+
+    // A new key can be made for the new group key.
+    cloud_a.create_recovery_key().unwrap();
+    assert_eq!(cloud_a.recovery_state().unwrap(), RecoveryState::Saved);
+    cloud_a.stop();
+    cloud_b.stop();
 }

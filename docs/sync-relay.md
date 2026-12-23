@@ -102,6 +102,24 @@ write at once. Local-network sync must be running first.
   pairs again through the cloud. Changes sealed with a key a device does not
   have are skipped, never blocking the feed (code `stale_device` on the
   others); after the new pairing everything is sent again.
+- **Recovery key.** `relay_create_recovery_key()` makes a key of 24
+  characters of the pairing alphabet (120 bits, shown as six groups of four)
+  and keeps on the relay (`PUT /v1/account/key-backup`, ledger `""`)
+  `{"v":1, fp, salt, wrapped}`: the group key and base currency wrapped by
+  Argon2id(key, random salt), and the key's fingerprint in the clear (the
+  relay already sees it in the key marker). The key itself is returned once
+  and kept nowhere; a new key replaces the copy. `relay_recovery_state()` says
+  `none`, `saved` or `stale` (the copy holds an older group key). On a new
+  device `relay_restore(key, replace)` opens the copy and takes the group key
+  as after pairing, then leaves `resync:<fingerprint>` in the feed: no device
+  handed the ledger over, so each device with that key sends its whole journal
+  again when it sees the marker (the feed keeps it until every device took
+  it, unlike messages, which live 10 minutes). Until another device of the
+  account goes online the newcomer has only what it had. A device that moves
+  to a new group key deletes a copy of the key it left (only that one: a
+  device left behind on the old key never deletes a newer copy). Codes
+  `recovery_invalid` (not 24 characters of the alphabet), `recovery_wrong`,
+  `recovery_missing`.
 - **Errors** reach Kotlin with ` [relay:<code>]` at the end: `signed_out`,
   `email_not_allowed`, `code_invalid`, `code_expired`, `code_attempts`,
   `rate_limited`, `device_limit`, `quota`, `server_address`, `unreachable`,
@@ -114,10 +132,14 @@ build's default server from the Gradle property `ledgera.relayServer`
 (`-Dledgera.relay.server`; empty in the beta, so the page asks for one).
 Signing in turns local-network sync on if it was off. The account's first
 device creates the group key; a later device shows a code field until it
-joins.
+joins, and a recovery key field when the account keeps a copy. The "Account"
+card (and the wizard on the account's first device) offers to create a
+recovery key; it is shown once in a dialog with "Copy" and "Save to file"
+and is never stored by the app.
 
 Tests: `sync/tests/relay_cloud.rs` runs two devices against the relay in the
-same process (pairing, both-way exchange, no echo, wrong code, revoke).
+same process (pairing, both-way exchange, no echo, wrong code, revoke,
+recovery key).
 
 ### Ledgers (profiles)
 

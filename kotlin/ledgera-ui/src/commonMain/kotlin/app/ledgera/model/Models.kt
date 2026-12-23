@@ -1102,6 +1102,22 @@ data class CloudAccount(
     val hasKeyBackup: Boolean = false,
 )
 
+/** The account's recovery copy of the group key, as this device sees it. */
+enum class RecoveryKeyState {
+    NONE,
+    SAVED,
+    /** The copy holds an older group key: it would not restore the group. */
+    STALE;
+
+    companion object {
+        fun fromEngine(value: String): RecoveryKeyState = when (value) {
+            "saved" -> SAVED
+            "stale" -> STALE
+            else -> NONE
+        }
+    }
+}
+
 data class CloudStatus(
     val running: Boolean,
     val server: String,

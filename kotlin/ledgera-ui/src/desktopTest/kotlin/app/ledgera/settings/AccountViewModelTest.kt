@@ -6,6 +6,7 @@ import app.ledgera.model.CloudDevice
 import app.ledgera.model.CloudPairing
 import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
+import app.ledgera.model.RecoveryKeyState
 import app.ledgera.model.SyncJoinResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -225,10 +226,95 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun aRecoveryKeyIsShownOnceAndFollowsTheAccount() {
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true)))
+        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), FakeHost(key = true))
+        vm.setEmail("me@example.com")
+        vm.requestCode()
+        vm.signIn("123456")
+        assertEquals(RecoveryKeyState.NONE, vm.state.value.recoveryKeyState)
+        assertEquals(0, engine.recoveryStateCalls, "no copy: nothing to ask")
+
+        vm.createRecoveryKey()
+        assertEquals(KEY, vm.state.value.newRecoveryKey)
+        assertEquals(RecoveryKeyState.SAVED, vm.state.value.recoveryKeyState)
+        vm.recoveryKeySaved("C:/keys/ledgera-recovery-key.txt")
+        assertEquals("The recovery key was saved to C:/keys/ledgera-recovery-key.txt", vm.state.value.notice)
+        vm.dismissRecoveryKey()
+        assertNull(vm.state.value.newRecoveryKey)
+
+        // Polling does not ask again while the copy stays.
+        val asked = engine.recoveryStateCalls
+        kotlinx.coroutines.runBlocking { vm.refreshNow() }
+        assertEquals(asked, engine.recoveryStateCalls)
+
+        // Another device moved to a new group key and dropped the copy.
+        engine.backup = null
+        kotlinx.coroutines.runBlocking { vm.refreshNow() }
+        assertEquals(RecoveryKeyState.NONE, vm.state.value.recoveryKeyState)
+
+        vm.createRecoveryKey()
+        vm.dismissRecoveryKey()
+        vm.deleteRecoveryKey()
+        assertNull(engine.backup)
+        assertEquals(RecoveryKeyState.NONE, vm.state.value.recoveryKeyState)
+        assertEquals("The recovery key was deleted", vm.state.value.notice)
+        vm.close()
+    }
+
+    @Test
+    fun aNewDeviceRestoresTheGroupWithTheRecoveryKey() {
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
+        engine.backup = "saved"
+        val host = FakeHost(running = true, key = false)
+        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), host)
+        vm.setEmail("me@example.com")
+        vm.requestCode()
+        vm.signIn("123456")
+        assertTrue(vm.state.value.needsPairing)
+        assertEquals(true, vm.state.value.account?.hasKeyBackup)
+
+        vm.restore("ABCD-EFGH")
+        assertEquals("A recovery key has 24 letters and digits: check it for typos", vm.state.value.error)
+        assertNull(engine.restored)
+
+        engine.needsPairing = false
+        vm.restore(KEY.lowercase().replace('-', ' '))
+        assertEquals(KEY.replace("-", "") to false, engine.restored)
+        assertEquals("restored-key", host.adopted)
+        assertEquals(
+            "Restored with the recovery key. The ledger arrives when another device of the account goes online",
+            vm.state.value.notice,
+        )
+        assertEquals("Wrong recovery key", friendlyCloudError("wrong recovery key [relay:recovery_wrong]"))
+    }
+
+    @Test
+    fun aRestoreOnALedgerWithEntriesAsksToMergeOrReplace() {
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
+        engine.backup = "saved"
+        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), FakeHost(key = false, entries = true))
+        vm.setEmail("me@example.com")
+        vm.requestCode()
+        vm.signIn("123456")
+        vm.restore(KEY)
+        assertTrue(vm.state.value.pendingJoinByRecovery)
+        assertNull(engine.restored)
+        vm.confirmJoin(replace = true)
+        assertEquals(KEY.replace("-", "") to true, engine.restored)
+        assertNull(engine.joined, "a recovery key is not sent as a pairing code")
+        assertFalse(vm.state.value.pendingJoinByRecovery)
+    }
+
+    @Test
     fun cloudTimesAreShownAsDates() {
         assertEquals("2026-12-27 10:15", formatCloudTime(1_798_366_500))
         assertEquals("2000-02-29 23:59", formatCloudTime(951_868_799))
         assertEquals("—", formatCloudTime(0))
+    }
+
+    private companion object {
+        const val KEY = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01"
     }
 
     private fun device(id: String, current: Boolean = false) = CloudDevice(id, id.replaceFirstChar { it.uppercase() }, 0, 0, current)
@@ -263,6 +349,10 @@ class AccountViewModelTest {
         var googlePage: Pair<String, String>? = null
         var googleFailure: String? = null
         var onGoogleFinish: () -> Unit = {}
+        /** The account's recovery copy; null when there is none. */
+        var backup: String? = null
+        var restored: Pair<String, Boolean>? = null
+        var recoveryStateCalls = 0
         private var running = false
 
         override suspend fun requestCloudCode(server: String, email: String) { codeRequests += server to email }
@@ -287,7 +377,18 @@ class AccountViewModelTest {
         }
         override suspend fun stopCloud() { running = false }
         override suspend fun cloudStatus(): CloudStatus? = if (running || signedOut) status() else null
-        override suspend fun cloudAccount() = CloudAccount("acc", "me@example.com", devices, 5, 0, 100L * 1024 * 1024)
+        override suspend fun cloudAccount() =
+            CloudAccount("acc", "me@example.com", devices, 5, 0, 100L * 1024 * 1024, hasKeyBackup = backup != null)
+        override suspend fun createRecoveryKey(): String { backup = "copy"; return KEY }
+        override suspend fun deleteRecoveryKey() { backup = null }
+        override suspend fun recoveryKeyState(): RecoveryKeyState {
+            recoveryStateCalls++
+            return if (backup != null) RecoveryKeyState.SAVED else RecoveryKeyState.NONE
+        }
+        override suspend fun restoreCloudGroup(recoveryKey: String, replace: Boolean): SyncJoinResult {
+            restored = recoveryKey to replace
+            return SyncJoinResult("restored-key", "", "", 0L, "", null)
+        }
         override suspend fun cloudSignOut() { signOuts++; running = false }
         override suspend fun cloudSyncNow(): Pair<Long, Long> { syncs++; return 0L to syncReceives }
         override suspend fun openCloudPairing() = CloudPairing("ABCDE12345", 120)

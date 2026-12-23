@@ -556,6 +556,23 @@ private class DesktopSettingsFileActions(
                 isVisible = true
             }
             .selectedPath(defaultExtension = "json")
+
+    override fun saveRecoveryKey(text: String): String? {
+        val path = FileDialog(owner as? Frame, localization.text("Save the recovery key"), FileDialog.SAVE)
+            .apply {
+                file = "ledgera-recovery-key.txt"
+                filenameFilter = FilenameFilter { _, name -> name.endsWith(".txt", ignoreCase = true) }
+                isVisible = true
+            }
+            .selectedPath(defaultExtension = "txt") ?: return null
+        File(path).writeText(text.replace("\n", System.lineSeparator()), Charsets.UTF_8)
+        return path
+    }
+
+    override fun copyText(text: String): Boolean = runCatching {
+        java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            .setContents(java.awt.datatransfer.StringSelection(text), null)
+    }.isSuccess
 }
 
 private object DesktopImportFileSnapshotProvider : ImportFileSnapshotProvider {

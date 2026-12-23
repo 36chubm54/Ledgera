@@ -364,6 +364,28 @@ impl RelayClient {
         self.call("DELETE", "/v1/account", None).map(|_| ())
     }
 
+    // ----- recovery key -----------------------------------------------------
+
+    /// The wrapped group key the account keeps for the default ledger, if any.
+    pub fn key_backup(&self) -> P2pResult<Option<String>> {
+        let body = self.call("GET", "/v1/account/key-backup", None)?;
+        Ok(body.get("blob").and_then(Value::as_str).map(str::to_owned))
+    }
+
+    pub fn set_key_backup(&self, blob: &str) -> P2pResult<()> {
+        self.call(
+            "PUT",
+            "/v1/account/key-backup",
+            Some(json!({ "blob": blob })),
+        )
+        .map(|_| ())
+    }
+
+    pub fn delete_key_backup(&self) -> P2pResult<()> {
+        self.call("DELETE", "/v1/account/key-backup", None)
+            .map(|_| ())
+    }
+
     // ----- change feed ------------------------------------------------------
 
     pub fn push(&self, changes: &[RelayChange]) -> P2pResult<i64> {
