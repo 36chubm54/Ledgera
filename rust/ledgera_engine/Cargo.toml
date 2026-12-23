@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "storage", "sync", "ffi", "kotlin_ffi"]
+members = ["core", "storage", "sync", "ffi", "kotlin_ffi", "updater"]
 resolver = "3"
 
 [workspace.package]
@@ -8,7 +8,7 @@ edition = "2024"
 
 [workspace.dependencies]
 pyo3 = { version = "0.28.3", features = ["extension-module"] }
-rusqlite = { version = "0.37.0", features = ["bundled"] }
+rusqlite = { version = "0.37.0", features = ["bundled", "backup"] }
 criterion = "0.7.0"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.150", features = ["preserve_order"] }
@@ -27,3 +27,4 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Stora
 ledgera_engine_core = { path = "core" }
 ledgera_engine_storage = { path = "storage" }
 ledgera_engine_sync = { path = "sync" }
+ledgera_engine_updater = { path = "updater" }
