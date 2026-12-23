@@ -1,0 +1,19 @@
+{
+  "important": false,
+  "reason": {
+    "ru": "",
+    "en": "",
+    "kk": ""
+  },
+  "notes": {
+    "ru": [
+      "Тестовое обновление: проверяем, что Ledgera обновляется сама. Других изменений нет."
+    ],
+    "en": [
+      "A test update: it checks that Ledgera updates itself. Nothing else has changed."
+    ],
+    "kk": [
+      "Сынақ жаңартуы: Ledgera өзі жаңара алатынын тексереміз. Басқа өзгеріс жоқ."
+    ]
+  }
+}

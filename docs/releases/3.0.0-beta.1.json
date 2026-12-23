@@ -1,0 +1,31 @@
+{
+  "important": false,
+  "reason": {
+    "ru": "",
+    "en": "",
+    "kk": ""
+  },
+  "notes": {
+    "ru": [
+      "Первая бета новой Ledgera: операции, отчёты, аналитика, бюджет, долги, распределение и обязательные платежи в новом интерфейсе на русском, английском и казахском.",
+      "Синхронизация между компьютерами в одной сети и через облако. Облаку пока нужен свой сервер.",
+      "Автоплатежи записываются только после вашего подтверждения.",
+      "Программа может остаться в трее, чтобы синхронизироваться и напоминать о платежах.",
+      "Обновления приходят в самой программе: раздел «Обновления» в настройках."
+    ],
+    "en": [
+      "The first beta of the new Ledgera: operations, reports, analytics, budget, debts, distribution and mandatory payments in a new interface in Russian, English and Kazakh.",
+      "Sync between computers on one network and through the cloud. The cloud needs a server of your own for now.",
+      "Auto-payments are booked only after you confirm them.",
+      "The app can stay in the tray to keep syncing and remind you about payments.",
+      "Updates arrive in the app itself: see Updates in Settings."
+    ],
+    "kk": [
+      "Жаңа Ledgera-ның алғашқы бетасы: операциялар, есептер, талдау, бюджет, қарыздар, бөлу және міндетті төлемдер орыс, ағылшын және қазақ тілдеріндегі жаңа интерфейсте.",
+      "Бір желідегі компьютерлер арасында және бұлт арқылы синхрондау. Бұлтқа әзірге өз серверіңіз керек.",
+      "Автотөлемдер сіз растағаннан кейін ғана жазылады.",
+      "Бағдарлама синхрондау және төлемдерді еске салу үшін трейде қала алады.",
+      "Жаңартулар бағдарламаның өзінде келеді: параметрлердегі «Жаңартулар» бөлімі."
+    ]
+  }
+}
