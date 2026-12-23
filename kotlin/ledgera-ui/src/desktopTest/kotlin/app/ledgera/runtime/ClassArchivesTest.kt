@@ -47,6 +47,16 @@ class ClassArchivesTest {
     }
 
     @Test
+    fun recordsWithoutTheSplashImage() {
+        val command = ClassArchives.recordingCommand("app/ledgera-0a1b2c.jsa")
+
+        assertTrue(command.first().endsWith("javaw.exe"), "a console or the launcher would show a window")
+        assertTrue(command.none { it.startsWith("-splash") })
+        assertTrue("-XX:SharedArchiveFile=app/ledgera-0a1b2c.jsa" in command)
+        assertEquals(System.getProperty("java.class.path"), command[command.indexOf("-cp") + 1])
+    }
+
+    @Test
     fun listedAppClassesStillExist() {
         val loader = ClassArchives::class.java.classLoader
         val text = loader.getResourceAsStream(ClassArchives.RESOURCE)?.use { it.readBytes().decodeToString() }

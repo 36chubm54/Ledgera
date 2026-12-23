@@ -116,6 +116,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop on Windows no longer opens a terminal window for a moment after the start and at every hourly refresh of exchange rates (`curl` now runs without a console), and the splash image no longer comes back for about 10 seconds after the first start of a new build while its class archive is recorded: the recording runs on the bundled `javaw.exe`, not the app's launcher.
 - Kotlin Desktop installed builds show the country names of the region list in Russian and Kazakh again. The bundled runtime lacked the JDK's locale data, so they were in English whatever the interface language; running from source was not affected.
 - Kotlin Desktop Distribution: the "Selected month" line and the "Fix row" button stay at the bottom of the distribution table card instead of moving up under a short table.
 - Sync: the "Waiting to be sent" count no longer drops to 0 when a peer was served its last page but failed to apply it; the peer now acknowledges what it applied (`POST /v1/ack`). A row edited twice before an exchange is no longer journaled as its own base.

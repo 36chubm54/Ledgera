@@ -1689,6 +1689,20 @@ fn curl_config_value(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+/// A console program that runs unseen: the desktop app has no console, so Windows
+/// would open a terminal window for it.
+fn background_command(program: &str) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 /// Run curl with the URL and the secret-bearing headers in a config read from
 /// stdin (`--config -`), so neither shows up in the process list.
 fn run_curl_with_secret_config(
@@ -1702,7 +1716,7 @@ fn run_curl_with_secret_config(
     for header in headers {
         config.push_str(&format!("header = {}\n", curl_config_value(header)));
     }
-    let mut child = Command::new("curl")
+    let mut child = background_command("curl")
         .args(arguments)
         .args(["--config", "-"])
         .stdin(Stdio::piped())

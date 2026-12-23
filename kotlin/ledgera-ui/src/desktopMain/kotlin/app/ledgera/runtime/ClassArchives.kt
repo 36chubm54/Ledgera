@@ -53,7 +53,7 @@ object ClassArchives {
             deleteStale(archive)
             // The app may be restarted while the first start's recording is still running.
             val free = lockRecording()?.also { it.channel().close() } != null
-            if (free && needsRecording(archive)) record()
+            if (free && needsRecording(archive)) record(archive)
         }
     }
 
@@ -83,16 +83,24 @@ object ClassArchives {
     // The JVM writes archives read-only, and Windows does not delete such files.
     private fun delete(file: File): Boolean = file.setWritable(true) && file.delete()
 
-    private fun record() {
-        val launcher = ProcessHandle.current().info().command().orElse(null) ?: return
-        ProcessBuilder(launcher)
+    /**
+     * The JVM of this installation without the app's launcher: the launcher config asks for the
+     * splash image, which would stay on screen until the recording ends.
+     */
+    fun recordingCommand(archive: String): List<String> = listOf(
+        File(System.getProperty("java.home"), "bin/javaw.exe").path,
+        "-XX:+AutoCreateSharedArchive",
+        "-XX:SharedArchiveFile=$archive",
+        // The JVM accepts the archive only for the class path it was recorded with.
+        "-cp", System.getProperty("java.class.path"),
+        "app.ledgera.MainKt",
+    )
+
+    private fun record(archive: File) {
+        ProcessBuilder(recordingCommand(archive.path))
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
             .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .apply {
-                environment()[RECORDING_ENV] = "1"
-                // Read by the JVM itself; the archive's path comes from the launcher config.
-                environment()["JAVA_TOOL_OPTIONS"] = "-XX:+AutoCreateSharedArchive"
-            }
+            .apply { environment()[RECORDING_ENV] = "1" }
             .start()
     }
 }
