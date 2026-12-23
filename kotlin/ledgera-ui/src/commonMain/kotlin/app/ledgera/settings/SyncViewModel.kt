@@ -469,6 +469,8 @@ internal fun friendlySyncError(message: String): String {
         "restore_deleted" -> "This edit refers to an entry deleted since and cannot be restored"
         "restore_expired" -> "This replaced edit is no longer kept"
         "key_changed" -> KEY_CHANGED_MESSAGE
+        "update_app" ->
+            "Another device runs a newer Ledgera, so sync is paused. Update Ledgera on this device; edits wait and nothing is lost."
         else -> {
             // Secure storage errors come from this app, not from the sync engine.
             val text = message.lowercase()

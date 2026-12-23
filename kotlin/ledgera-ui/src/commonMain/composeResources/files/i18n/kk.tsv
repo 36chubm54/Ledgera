@@ -955,3 +955,4 @@ The update could not be prepared. Nothing was changed.	Жаңартуды дай
 Restart the computer to finish the update of Ledgera.	Ledgera жаңартуын аяқтау үшін компьютерді қайта іске қосыңыз.
 Ledgera could not be installed. Your data is safe. Download the installer from the release page and run it.	Ledgera орнатылмады. Деректеріңіз сақтаулы. Орнатқышты шығарылым бетінен жүктеп, іске қосыңыз.
 This ledger was written by a newer version of Ledgera. Install the latest version to open it.	Бұл базаны Ledgera қолданбасының жаңарақ нұсқасы жазған. Оны ашу үшін соңғы нұсқаны орнатыңыз.
+Another device runs a newer Ledgera, so sync is paused. Update Ledgera on this device; edits wait and nothing is lost.	Басқа құрылғыда Ledgera жаңарақ, сондықтан синхрондау кідіртілді. Осы құрылғыда Ledgera қолданбасын жаңартыңыз: өзгертулер күтеді, ештеңе жоғалмайды.

@@ -955,3 +955,4 @@ The update could not be prepared. Nothing was changed.	Не удалось по�
 Restart the computer to finish the update of Ledgera.	Перезагрузите компьютер, чтобы завершить обновление Ledgera.
 Ledgera could not be installed. Your data is safe. Download the installer from the release page and run it.	Не удалось установить Ledgera. Данные в сохранности. Загрузите установщик со страницы выпуска и запустите его.
 This ledger was written by a newer version of Ledgera. Install the latest version to open it.	Эту базу записала более новая версия Ledgera. Установите последнюю версию, чтобы открыть её.
+Another device runs a newer Ledgera, so sync is paused. Update Ledgera on this device; edits wait and nothing is lost.	На другом устройстве более новая Ledgera, поэтому синхронизация приостановлена. Обновите Ledgera на этом устройстве: правки подождут, ничего не потеряется.

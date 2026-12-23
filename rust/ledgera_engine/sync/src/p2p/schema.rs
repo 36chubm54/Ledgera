@@ -3,6 +3,11 @@
 use serde_json::Value;
 use uuid::Uuid;
 
+/// The format of change payloads.
+///
+/// Raise it with every new synced table or changed meaning of a field: a build
+/// with a lower number then pauses sync and asks for an update, instead of
+/// silently passing over what it does not know. Edits wait on both sides.
 pub const PAYLOAD_VERSION: i64 = 1;
 
 /// Fixed namespace for deterministic (UUIDv5) identities of natural keys.

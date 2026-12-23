@@ -100,7 +100,7 @@ jobs:
             ${VERSION:+-Pledgera.version=$VERSION} \
             --no-daemon 2>&1 | tee build.log && exit 0
           # Shown on the run's page, without opening the log.
-          grep -E '^(e: |error(\[|:))|FAILED$|^\s+(java|kotlin|org)\.[A-Za-z.]+(Error|Exception)' build.log | head -9 | sed 's/^/::error::/'
+          grep -E '^(e: |error(\[|:))|FAILED$|^\s+(java|kotlin|org)\.[A-Za-z.]+(Error|Exception)' build.log | head -60 | paste -sd'~' | sed 's/~/%0A/g; s/^/::error::/'
           exit 1
 
       - name: Upload installers

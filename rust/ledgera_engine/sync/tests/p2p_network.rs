@@ -1303,6 +1303,10 @@ fn sync_errors_have_stable_codes() {
         ("cannot start the sync server: address in use", "port_busy"),
         ("sync is not running", "stopped"),
         ("database disk image is malformed", "other"),
+        (
+            "a peer runs a newer Ledgera: update the app before syncing",
+            "update_app",
+        ),
     ] {
         assert_eq!(error_code(message), code, "{message}");
     }

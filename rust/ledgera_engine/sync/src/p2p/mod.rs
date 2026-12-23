@@ -48,6 +48,8 @@ pub fn error_code(message: &str) -> &'static str {
         "needs_code"
     } else if has("pairing is not open") {
         "pairing_closed"
+    } else if has("runs a newer ledgera") {
+        "update_app"
     } else if has(transport::KEY_CHANGED) {
         "key_changed"
     } else if has("clocks differ") {
