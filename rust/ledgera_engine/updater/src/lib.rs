@@ -10,6 +10,8 @@
 //! The crate knows nothing about the ledger: the caller hands over a verified
 //! copy of it before an installation. See `docs/updater.md`.
 
+#[cfg(target_os = "linux")]
+pub mod deb;
 pub mod download;
 pub mod files;
 pub mod install;

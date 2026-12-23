@@ -73,6 +73,8 @@ pub struct UpdateInstallDto {
     pub message_title: String,
     pub message_restart: String,
     pub message_lost: String,
+    /// Empty where the installer asks for no password.
+    pub message_password_again: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -222,6 +224,7 @@ impl UpdateService {
                     title: request.message_title,
                     restart_needed: request.message_restart,
                     lost: request.message_lost,
+                    password_again: request.message_password_again,
                 },
             })
             .map_err(update_error)

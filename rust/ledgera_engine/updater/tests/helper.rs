@@ -72,6 +72,7 @@ impl Computer {
                 title: "title".to_owned(),
                 restart_needed: "restart".to_owned(),
                 lost: "lost".to_owned(),
+                password_again: String::new(),
             },
             stage: Stage::Prepared,
             starts: 0,
@@ -130,8 +131,8 @@ impl Host for Computer {
         true
     }
 
-    fn install(&self, installer: &Path, _install_dir: &Path) -> io::Result<i32> {
-        self.say(installer.file_stem().unwrap().to_str().unwrap());
+    fn install(&self, installer: &VerifiedFile, _install_dir: &Path) -> io::Result<i32> {
+        self.say(installer.path.file_stem().unwrap().to_str().unwrap());
         assert!(
             FileLock::try_acquire(&self.folder.join("app.lock"))
                 .unwrap()
@@ -249,6 +250,22 @@ fn a_version_that_cannot_open_the_ledger_is_not_tried_twice() {
     let (stage, reason, _) = computer.run();
     assert_eq!(stage, Stage::RolledBack);
     assert_eq!(reason, Some(Reason::LedgerNotOpened));
+}
+
+#[test]
+fn a_password_needed_again_is_announced_and_asked_for_twice() {
+    let computer = Computer::new("password")
+        .installs(&[(0, Some(NEW)), (1602, Some(NEW)), (0, Some(OLD))])
+        .starts(&[FirstStart::Refused]);
+    let mut job = computer.job();
+    job.messages.password_again = "again".to_owned();
+    files::write_json(&computer.folder.join(JOB_FILE), &job).unwrap();
+    let (stage, _, log) = computer.run();
+    assert_eq!(stage, Stage::RolledBack);
+    assert_eq!(
+        log,
+        "wait resume-on new first-start show:again old old resume-off start"
+    );
 }
 
 #[test]

@@ -1,7 +1,8 @@
 //! The installation itself, done by `ledgera-update-helper` after the app quit.
 //!
 //! The Windows installer removes the old program before it writes the new one,
-//! so a failure in the middle leaves nothing behind. The helper therefore only
+//! so a failure in the middle leaves nothing behind. On Linux apt replaces the
+//! package after the desktop has asked for the administrator's password. The helper therefore only
 //! starts with everything it needs to go back on disk and verified: the
 //! installer of the running version and copies of the ledgers.
 //!
@@ -30,9 +31,9 @@ const APP_EXIT_LIMIT: Duration = Duration::from_secs(120);
 const FIRST_START_LIMIT: Duration = Duration::from_secs(15 * 60);
 const INSTALLER_ATTEMPTS: u32 = 6;
 
-// Windows Installer exit codes.
+// Windows Installer exit codes; the Linux installer is translated to them.
 const SUCCESS: i32 = 0;
-const USER_CANCELLED: i32 = 1602;
+pub(crate) const INSTALLER_CANCELLED: i32 = 1602;
 const ANOTHER_INSTALLATION: i32 = 1618;
 const RESTART_STARTED: i32 = 1641;
 const RESTART_NEEDED: i32 = 3010;
@@ -79,6 +80,10 @@ pub struct Messages {
     pub restart_needed: String,
     /// Neither the new nor the old version could be installed.
     pub lost: String,
+    /// The previous version comes back and the system will ask for the password
+    /// again. Empty where the installer asks nothing.
+    #[serde(default)]
+    pub password_again: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,7 +175,7 @@ pub enum FirstStart {
 pub trait Host {
     fn wait_for_exit(&self, pid: u32, limit: Duration) -> bool;
     /// Run the installer and return its exit code.
-    fn install(&self, installer: &Path, install_dir: &Path) -> io::Result<i32>;
+    fn install(&self, installer: &VerifiedFile, install_dir: &Path) -> io::Result<i32>;
     /// The build in the program folder, `None` when there is no complete program.
     fn installed_build(&self, job: &Job) -> Option<u64>;
     fn first_start(&self, job: &Job, updates: &Path) -> io::Result<FirstStart>;
@@ -244,7 +249,7 @@ impl Runner<'_> {
                 }
                 let installed = self.host.installed_build(&self.job);
                 if code != Some(SUCCESS) || installed != Some(self.job.to.build) {
-                    let reason = if code == Some(USER_CANCELLED) {
+                    let reason = if code == Some(INSTALLER_CANCELLED) {
                         Reason::InstallerCancelled
                     } else {
                         Reason::InstallerFailed
@@ -324,7 +329,15 @@ impl Runner<'_> {
         self.enter(Stage::RollingBack)?;
         let from = self.job.from.build;
         if self.host.installed_build(&self.job) != Some(from) {
-            let code = self.install(&self.job.previous_installer.clone());
+            let messages = &self.job.messages;
+            if !messages.password_again.is_empty() {
+                self.host.show(&messages.title, &messages.password_again);
+            }
+            let mut code = self.install(&self.job.previous_installer);
+            if code == Some(INSTALLER_CANCELLED) {
+                // Perhaps by mistake, and without it there is no working program.
+                code = self.install(&self.job.previous_installer);
+            }
             self.job.installer_code = code;
             if matches!(code, Some(RESTART_NEEDED | RESTART_STARTED)) {
                 self.enter(Stage::RollingBack)?;
@@ -359,10 +372,7 @@ impl Runner<'_> {
             if attempt > 0 {
                 self.host.pause(Duration::from_secs(20));
             }
-            code = self
-                .host
-                .install(&installer.path, &self.job.install_dir)
-                .ok();
+            code = self.host.install(installer, &self.job.install_dir).ok();
             if code != Some(ANOTHER_INSTALLATION) {
                 break;
             }
@@ -442,14 +452,17 @@ pub struct System<'a> {
 impl System<'_> {
     fn program(job: &Job) -> Command {
         let mut command = Command::new(&job.launcher);
-        // The launcher adds its folder to PATH and takes it for a sign that it
+        // The launcher adds its folder to these and takes it for a sign that it
         // was already set up; the helper inherited that from the old version.
-        if let Some(path) = std::env::var_os("PATH") {
+        for name in ["PATH", "LD_LIBRARY_PATH"] {
+            let Some(path) = std::env::var_os(name) else {
+                continue;
+            };
             let kept = std::env::split_paths(&path)
                 .filter(|entry| !entry.starts_with(&job.install_dir))
                 .collect::<Vec<_>>();
             if let Ok(path) = std::env::join_paths(kept) {
-                command.env("PATH", path);
+                command.env(name, path);
             }
         }
         command.env_remove(JOB_VARIABLE);
@@ -463,7 +476,7 @@ impl Host for System<'_> {
     }
 
     #[cfg(windows)]
-    fn install(&self, installer: &Path, install_dir: &Path) -> io::Result<i32> {
+    fn install(&self, installer: &VerifiedFile, install_dir: &Path) -> io::Result<i32> {
         use std::os::windows::process::CommandExt;
         let system = std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
         let quoted = |path: &Path| {
@@ -473,7 +486,7 @@ impl Host for System<'_> {
         // msiexec reads its own command line: only the value may be quoted.
         let status = Command::new(Path::new(&system).join("System32").join("msiexec.exe"))
             .raw_arg("/i")
-            .raw_arg(quoted(installer))
+            .raw_arg(quoted(&installer.path))
             .raw_arg("/passive /norestart")
             .raw_arg(format!("INSTALLDIR={}", quoted(install_dir)))
             .current_dir(self.updates)
@@ -481,12 +494,22 @@ impl Host for System<'_> {
         status.code().ok_or_else(|| io::ErrorKind::Other.into())
     }
 
-    #[cfg(not(windows))]
-    fn install(&self, _installer: &Path, _install_dir: &Path) -> io::Result<i32> {
+    /// The package knows its folder; the caller checks that the program is in it.
+    #[cfg(target_os = "linux")]
+    fn install(&self, installer: &VerifiedFile, _install_dir: &Path) -> io::Result<i32> {
+        crate::deb::install(installer, self.updates)
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
+    fn install(&self, _installer: &VerifiedFile, _install_dir: &Path) -> io::Result<i32> {
         Err(io::ErrorKind::Unsupported.into())
     }
 
     fn installed_build(&self, job: &Job) -> Option<u64> {
+        #[cfg(target_os = "linux")]
+        if !crate::deb::installed_completely(&job.launcher) {
+            return None;
+        }
         program_build(&job.launcher)
     }
 

@@ -59,7 +59,7 @@ mod platform {
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::process::CommandExt;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
     /// Java locks with `fcntl`, which does not see `flock` (what `File::try_lock` uses).
@@ -106,10 +106,61 @@ mod platform {
         }
     }
 
-    /// apt completes or repairs an interrupted installation itself.
-    pub fn resume_after_logon(_command: Option<(&Path, &Path)>) {}
+    /// Start `command` with its argument at the next logon, or no longer.
+    pub fn resume_after_logon(command: Option<(&Path, &Path)>) {
+        let settings = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
+        let Some(folder) = settings.map(|settings| settings.join("autostart")) else {
+            return;
+        };
+        let entry = folder.join("ledgera-update.desktop");
+        let _ = match command {
+            Some((program, argument)) => std::fs::create_dir_all(&folder)
+                .and_then(|()| std::fs::write(entry, autostart_entry(program, argument))),
+            None => std::fs::remove_file(entry),
+        };
+    }
 
-    pub fn show_message(_title: &str, _text: &str) {}
+    /// The delay lets the desktop start the part that asks for passwords.
+    pub(super) fn autostart_entry(program: &Path, argument: &Path) -> String {
+        let quoted = |path: &Path| {
+            let mut text = String::from("\"");
+            for symbol in path.to_string_lossy().chars() {
+                match symbol {
+                    // Escaped once for the quotes and once more for the file format.
+                    '"' | '`' | '$' => text.extend(["\\\\", &symbol.to_string()]),
+                    '\\' => text.push_str("\\\\\\\\"),
+                    '%' => text.push_str("%%"),
+                    _ => text.push(symbol),
+                }
+            }
+            text + "\""
+        };
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Ledgera\nExec={} {}\nNoDisplay=true\nX-GNOME-Autostart-Delay=10\n",
+            quoted(program),
+            quoted(argument),
+        )
+    }
+
+    /// With the first of the usual tools that is installed; returns when it is closed.
+    pub fn show_message(title: &str, text: &str) {
+        let tools: [(&str, &[&str]); 3] = [
+            (
+                "zenity",
+                &["--info", "--no-markup", "--title", title, "--text", text],
+            ),
+            ("kdialog", &["--title", title, "--msgbox", text]),
+            ("notify-send", &["--app-name", "Ledgera", title, text]),
+        ];
+        for (tool, arguments) in tools {
+            if Command::new(tool).args(arguments).status().is_ok() {
+                return;
+            }
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -213,5 +264,20 @@ mod platform {
                 MB_ICONINFORMATION | MB_SETFOREGROUND,
             );
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::path::Path;
+
+    #[test]
+    fn a_path_with_any_symbols_survives_the_autostart_file() {
+        let entry =
+            super::platform::autostart_entry(Path::new("/home/Имя Ф/helper"), Path::new("/a%b$c"));
+        assert!(
+            entry.contains("\nExec=\"/home/Имя Ф/helper\" \"/a%%b\\\\$c\"\n"),
+            "{entry}"
+        );
     }
 }

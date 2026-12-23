@@ -410,6 +410,12 @@ impl Updater {
             .ok_or_else(|| Error::new(Code::State, "an update is already running"))?;
         let helper = folder.join(request.helper.file_name().unwrap_or_default());
         fs::copy(&request.helper, &helper).map_err(io)?;
+        // Packages do not always keep the permission.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).map_err(io)?;
+        }
         let data = request
             .data
             .into_iter()
