@@ -49,9 +49,11 @@ One-time setup by the owner:
 1. `tools/updater/setup-keys.ps1` makes `working.key` and `spare.key` with their public halves in
    `Documents\Ledgera-update-keys`. The spare one is moved offline.
 2. Both public keys go to `updater/keys/update-keys.txt`, the working one first.
-3. GitHub environment `release` with a required reviewer and the secrets `LEDGERA_UPDATE_KEY` (the text of
+3. GitHub environment `release` with a required reviewer (check that it is saved: without it a release goes out at once) and the secrets `LEDGERA_UPDATE_KEY` (the text of
    `working.key`) and `LEDGERA_UPDATE_KEY_PASSWORD`.
 4. Immutable releases turned on in the repository settings.
+
+Releases get the tag `ledgera-<version>`; `v3.0.0-beta.1` is a branch name.
 
 A release: write `docs/releases/<version>.json`, run "Kotlin Installers" with that version, approve the
 `release` environment. The feed is pushed last. `ledgera-release withdraw` makes a feed that stops offering
