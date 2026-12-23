@@ -12,6 +12,7 @@ on:
       - "rust/ledgera_engine/kotlin_ffi/src/updater_ffi.rs"
       - "kotlin/ledgera-ui/build.gradle.kts"
       - "kotlin/ledgera-ui/src/desktopMain/**"
+      - "kotlin/ledgera-ui/src/commonMain/kotlin/**"
       - "tools/updater/**"
       - ".github/workflows/updater-check.yml"
 
