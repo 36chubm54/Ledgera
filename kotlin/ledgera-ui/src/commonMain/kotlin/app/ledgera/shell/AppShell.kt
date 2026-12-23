@@ -77,6 +77,7 @@ import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
 import app.ledgera.reports.NoReportsFileActions
 import app.ledgera.settings.SettingsScreen
+import app.ledgera.settings.rememberSettingsPageScroll
 import app.ledgera.settings.SettingsFileActions
 import app.ledgera.settings.NoSettingsFileActions
 import app.ledgera.settings.SettingsViewModel
@@ -165,7 +166,7 @@ fun AppShell(
     val shortcutFeedback by shortcutController.shortcutFeedback
     val shellFocusRequester = remember { FocusRequester() }
     var showShortcutHelp by remember { mutableStateOf(false) }
-    val settingsScrollState = rememberScrollState()
+    val settingsPageScroll = rememberSettingsPageScroll()
     val analyticsScrollState = rememberScrollState()
     val dashboardScrollState = rememberScrollState()
     val reportsScrollState = rememberScrollState()
@@ -685,7 +686,9 @@ fun AppShell(
                         )
                         DesktopSection.Settings -> SettingsScreen(
                             viewModel = settingsViewModel,
-                            scrollState = settingsScrollState,
+                            page = state.settingsPage,
+                            onPageChange = viewModel::selectSettingsPage,
+                            pageScroll = settingsPageScroll,
                             appearance = appearance,
                             onAppearanceChange = onAppearanceChange,
                             distributionReserveDays = distributionReserveDays,

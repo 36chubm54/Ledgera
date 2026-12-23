@@ -2,6 +2,7 @@ package app.ledgera.shell
 
 import app.ledgera.bridge.RuntimeEngine
 import app.ledgera.model.EngineStatus
+import app.ledgera.settings.SettingsPage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -38,6 +39,20 @@ class AppShellViewModelTest {
         viewModel.select(DesktopSection.Reports)
 
         assertEquals(DesktopSection.Reports, viewModel.state.value.selectedSection)
+    }
+
+    @Test
+    fun settingsPageSurvivesLeavingTheTabAndStaysOutOfTheHistory() {
+        val viewModel = AppShellViewModel(FakeRuntimeEngine(), CoroutineScope(Dispatchers.Unconfined))
+        viewModel.select(DesktopSection.Settings)
+        viewModel.selectSettingsPage(SettingsPage.Currencies)
+        viewModel.select(DesktopSection.Reports)
+
+        viewModel.goBack()
+
+        assertEquals(DesktopSection.Settings, viewModel.state.value.selectedSection)
+        assertEquals(SettingsPage.Currencies, viewModel.state.value.settingsPage)
+        assertEquals(listOf(DesktopSection.Operations), viewModel.state.value.backStack)
     }
 
     @Test

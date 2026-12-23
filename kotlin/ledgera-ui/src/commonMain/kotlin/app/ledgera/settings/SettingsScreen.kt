@@ -18,7 +18,6 @@ import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.FormErrors
-import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.LedgeraCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
@@ -117,7 +116,9 @@ object NoSettingsFileActions : SettingsFileActions {
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    scrollState: androidx.compose.foundation.ScrollState,
+    page: SettingsPage,
+    onPageChange: (SettingsPage) -> Unit,
+    pageScroll: SettingsPageScroll,
     appearance: AppearanceSettings = AppearanceSettings(),
     onAppearanceChange: (AppearanceSettings) -> Unit = {},
     distributionReserveDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
@@ -194,127 +195,143 @@ fun SettingsScreen(
         }
     }
 
-    PageScaffold(modifier = modifier, scrollState = scrollState) {
-
-        LocalizationSection(
-            language = localization.language,
-            region = localization.region,
-            regionOptions = regionOptions,
-            onLanguageChange = onLanguageChange,
-            onRegionChange = onRegionChange,
-        )
-
-        AppearanceSection(appearance = appearance, onAppearanceChange = onAppearanceChange)
-
-        hideOnClose?.let { TraySection(hideOnClose = it, onHideOnCloseChange = onHideOnCloseChange) }
-
-        DistributionReserveSection(
-            reserveDays = distributionReserveDays,
-            onReserveDaysChange = onDistributionReserveDaysChange,
-        )
-
-        WalletsSection(
-            wallets = state.wallets,
-            loading = state.loading,
-            onAddWallet = {
-                viewModel.clearFeedback()
-                showCreateWalletDialog = true
-            },
-            onDeleteWallet = { wallet ->
-                viewModel.clearFeedback()
-                walletPendingDelete = wallet
-            },
-            onEditWallet = { wallet ->
-                viewModel.clearFeedback()
-                walletPendingEdit = wallet
-            },
-        )
-        CurrencySection(
-            baseCurrency = state.baseCurrency,
-            currencies = state.supportedCurrencies,
-            rates = state.currencyRates,
-            refreshStatus = state.currencyRefreshStatus,
-            providerStatuses = state.currencyProviderStatuses,
-            loading = state.loading,
-            error = state.error,
-            onAddRate = { viewModel.clearFeedback(); editingCurrencyRate = null; showCurrencyRateDialog = true },
-            onUpdateRate = { rate ->
-                viewModel.clearFeedback()
-                editingCurrencyRate = rate
-                showCurrencyRateDialog = true
-            },
-            onDeleteRate = viewModel::deleteCurrencyRate,
-            onSetBase = viewModel::setBaseCurrency,
-            onRefresh = viewModel::refreshCurrencyRates,
-            onShowHistory = { showCurrencyRateHistory = true },
-        )
-        OnlineProvidersSection(
-            definitions = state.currencyProviderDefinitions,
-            statuses = state.currencyProviderStatuses,
-            settings = state.currencyProviderSettings,
-            credentialStatuses = state.currencyProviderCredentialStatuses,
-            exchangeRateCredentialStatus = state.exchangeRateCredentialStatus,
-            loading = state.loading || state.currencyProviderUpdating,
-            onAdd = { viewModel.clearFeedback(); editingProvider = null; showProviderDialog = true },
-            onEdit = { provider -> viewModel.clearFeedback(); editingProvider = provider; showProviderDialog = true },
-            onDelete = viewModel::deleteCurrencyProvider,
-            onConfigureExchangeRate = { viewModel.clearFeedback(); showExchangeRateCredentialDialog = true },
-            onConfigureCredential = { provider ->
-                viewModel.clearFeedback()
-                credentialProvider = provider
-            },
-            onSetMode = { provider, mode ->
-                viewModel.setCurrencyProviderMode(
-                    CurrencyProviderSettingRequest(
-                        providerId = provider.providerId,
-                        mode = mode,
-                        primaryEnabled = mode == "primary",
-                        fallbackEnabled = mode == "fallback",
-                        credentialStatus = state.currencyProviderCredentialStatuses[provider.providerId]
-                            .toProviderCredentialStatus(),
-                    )
+    val syncBadge = syncViewModel?.let { syncPageBadge(it.state.collectAsState().value) }
+    SettingsPagesLayout(
+        page = page,
+        onPageChange = onPageChange,
+        scroll = pageScroll,
+        badges = syncBadge?.let { mapOf(SettingsPage.Sync to it) }.orEmpty(),
+        modifier = modifier,
+    ) { shown ->
+        when (shown) {
+            SettingsPage.General -> {
+                LocalizationSection(
+                    language = localization.language,
+                    region = localization.region,
+                    regionOptions = regionOptions,
+                    onLanguageChange = onLanguageChange,
+                    onRegionChange = onRegionChange,
                 )
-            },
-            onSetBuiltinMode = { providerId, mode ->
-                viewModel.setCurrencyProviderMode(
-                    CurrencyProviderSettingRequest(
-                        providerId = providerId,
-                        mode = mode,
-                        primaryEnabled = mode == "primary",
-                        fallbackEnabled = mode == "fallback",
-                        credentialStatus = state.currencyProviderCredentialStatuses[providerId]
-                            .toProviderCredentialStatus(),
-                    )
+                hideOnClose?.let { TraySection(hideOnClose = it, onHideOnCloseChange = onHideOnCloseChange) }
+                DistributionReserveSection(
+                    reserveDays = distributionReserveDays,
+                    onReserveDaysChange = onDistributionReserveDaysChange,
                 )
-            },
-            onTest = { provider ->
-                viewModel.testCurrencyProvider(
-                    CurrencyProviderTestRequest(
-                        providerId = provider.providerId,
-                        baseCurrency = state.baseCurrency,
-                        effectiveDate = currentSettingsDate(),
-                        testedAt = currentSettingsDate(),
-                    )
+            }
+            SettingsPage.Appearance -> {
+                AppearanceSection(appearance = appearance, onAppearanceChange = onAppearanceChange)
+            }
+            SettingsPage.Wallets -> {
+                WalletsSection(
+                    wallets = state.wallets,
+                    loading = state.loading,
+                    onAddWallet = {
+                        viewModel.clearFeedback()
+                        showCreateWalletDialog = true
+                    },
+                    onDeleteWallet = { wallet ->
+                        viewModel.clearFeedback()
+                        walletPendingDelete = wallet
+                    },
+                    onEditWallet = { wallet ->
+                        viewModel.clearFeedback()
+                        walletPendingEdit = wallet
+                    },
                 )
-            },
-        )
-        accountViewModel?.let { AccountSection(it, fileActions) }
-        syncViewModel?.let { SyncSection(it) }
-        AuditSection(
-            running = state.auditRunning,
-            summary = state.auditSummary,
-            hasFindings = state.auditFindings.isNotEmpty(),
-            onRunAudit = {
-                viewModel.clearFeedback()
-                viewModel.runAudit()
-            },
-            onViewReport = { showAuditReport = true },
-        )
-        BackupSection(
-            loading = state.loading,
-            onRestore = { viewModel.previewBackup(fileActions.openBackupPath()) },
-            onExport = { viewModel.exportBackup(fileActions.saveBackupPath()) },
-        )
+            }
+            SettingsPage.Currencies -> {
+                CurrencySection(
+                    baseCurrency = state.baseCurrency,
+                    currencies = state.supportedCurrencies,
+                    rates = state.currencyRates,
+                    refreshStatus = state.currencyRefreshStatus,
+                    providerStatuses = state.currencyProviderStatuses,
+                    loading = state.loading,
+                    error = state.error,
+                    onAddRate = { viewModel.clearFeedback(); editingCurrencyRate = null; showCurrencyRateDialog = true },
+                    onUpdateRate = { rate ->
+                        viewModel.clearFeedback()
+                        editingCurrencyRate = rate
+                        showCurrencyRateDialog = true
+                    },
+                    onDeleteRate = viewModel::deleteCurrencyRate,
+                    onSetBase = viewModel::setBaseCurrency,
+                    onRefresh = viewModel::refreshCurrencyRates,
+                    onShowHistory = { showCurrencyRateHistory = true },
+                )
+                OnlineProvidersSection(
+                    definitions = state.currencyProviderDefinitions,
+                    statuses = state.currencyProviderStatuses,
+                    settings = state.currencyProviderSettings,
+                    credentialStatuses = state.currencyProviderCredentialStatuses,
+                    exchangeRateCredentialStatus = state.exchangeRateCredentialStatus,
+                    loading = state.loading || state.currencyProviderUpdating,
+                    onAdd = { viewModel.clearFeedback(); editingProvider = null; showProviderDialog = true },
+                    onEdit = { provider -> viewModel.clearFeedback(); editingProvider = provider; showProviderDialog = true },
+                    onDelete = viewModel::deleteCurrencyProvider,
+                    onConfigureExchangeRate = { viewModel.clearFeedback(); showExchangeRateCredentialDialog = true },
+                    onConfigureCredential = { provider ->
+                        viewModel.clearFeedback()
+                        credentialProvider = provider
+                    },
+                    onSetMode = { provider, mode ->
+                        viewModel.setCurrencyProviderMode(
+                            CurrencyProviderSettingRequest(
+                                providerId = provider.providerId,
+                                mode = mode,
+                                primaryEnabled = mode == "primary",
+                                fallbackEnabled = mode == "fallback",
+                                credentialStatus = state.currencyProviderCredentialStatuses[provider.providerId]
+                                    .toProviderCredentialStatus(),
+                            )
+                        )
+                    },
+                    onSetBuiltinMode = { providerId, mode ->
+                        viewModel.setCurrencyProviderMode(
+                            CurrencyProviderSettingRequest(
+                                providerId = providerId,
+                                mode = mode,
+                                primaryEnabled = mode == "primary",
+                                fallbackEnabled = mode == "fallback",
+                                credentialStatus = state.currencyProviderCredentialStatuses[providerId]
+                                    .toProviderCredentialStatus(),
+                            )
+                        )
+                    },
+                    onTest = { provider ->
+                        viewModel.testCurrencyProvider(
+                            CurrencyProviderTestRequest(
+                                providerId = provider.providerId,
+                                baseCurrency = state.baseCurrency,
+                                effectiveDate = currentSettingsDate(),
+                                testedAt = currentSettingsDate(),
+                            )
+                        )
+                    },
+                )
+            }
+            SettingsPage.Sync -> {
+                accountViewModel?.let { AccountSection(it, fileActions) }
+                syncViewModel?.let { SyncSection(it) }
+            }
+            SettingsPage.Data -> {
+                BackupSection(
+                    loading = state.loading,
+                    onRestore = { viewModel.previewBackup(fileActions.openBackupPath()) },
+                    onExport = { viewModel.exportBackup(fileActions.saveBackupPath()) },
+                )
+                AuditSection(
+                    running = state.auditRunning,
+                    summary = state.auditSummary,
+                    hasFindings = state.auditFindings.isNotEmpty(),
+                    onRunAudit = {
+                        viewModel.clearFeedback()
+                        viewModel.runAudit()
+                    },
+                    onViewReport = { showAuditReport = true },
+                )
+            }
+        }
     }
 
     if (showCreateWalletDialog) {
@@ -577,6 +594,7 @@ private fun TraySection(hideOnClose: Boolean, onHideOnCloseChange: (Boolean) -> 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DistributionReserveSection(
     reserveDays: Int,
@@ -593,7 +611,7 @@ private fun DistributionReserveSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = Ledgera.colors.muted,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
                 (0..MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS).forEach { days ->
                     FilterChip(
                         selected = reserveDays == days,
@@ -643,7 +661,7 @@ private fun CurrencySection(
 ) {
     val localization = LocalAppLocalization.current
     var requestedBase by remember(baseCurrency) { mutableStateOf(baseCurrency) }
-    LedgeraCard(Modifier.fillMaxWidth().height(360.dp)) {
+    LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Currencies", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -681,16 +699,13 @@ private fun CurrencySection(
                     )
                 }
             }
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val visibleRates = rates
                     .groupBy { it.baseCurrency.uppercase() to it.currency.uppercase() }
                     .values
                     .mapNotNull { group -> group.maxWithOrNull(compareBy<CurrencyRate> { it.effectiveDate }.thenBy { it.id }) }
                     .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.currency })
-                items(visibleRates, key = { it.id }) { rate ->
+                visibleRates.forEach { rate ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("${rate.currency}/${rate.baseCurrency} = ${rate.rate.regionNumber()} · ${DateValidation.formatForDisplay(rate.effectiveDate)}")
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -699,7 +714,7 @@ private fun CurrencySection(
                         }
                     }
                 }
-                error?.let { message -> item { LErrorText(message, color = MaterialTheme.colorScheme.error) } }
+                error?.let { message -> LErrorText(message, color = MaterialTheme.colorScheme.error) }
             }
         }
     }
@@ -775,7 +790,7 @@ private fun OnlineProvidersSection(
                 LText("No custom providers configured", style = MaterialTheme.typography.bodySmall)
             } else {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     definitions.forEach { provider ->
@@ -1201,13 +1216,8 @@ private fun WalletsSection(
             } else if (wallets.isEmpty()) {
                 LText("No wallets found in the selected database")
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 450.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(wallets, key = { it.id }) { wallet ->
-                        WalletRow(wallet, onDeleteWallet, onEditWallet)
-                    }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    wallets.forEach { wallet -> WalletRow(wallet, onDeleteWallet, onEditWallet) }
                 }
             }
         }
