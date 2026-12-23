@@ -535,3 +535,70 @@ async fn google_sign_in_joins_the_email_account() {
         );
     }
 }
+
+#[tokio::test]
+async fn ledgers_are_named_in_the_body_or_the_query() {
+    let relay = Relay::private();
+    let (_, laptop) = relay.sign_in("laptop").await;
+    let (_, phone) = relay.sign_in("phone").await;
+    let (status, _) = relay
+        .call(
+            "POST",
+            "/v1/changes",
+            Some(&laptop),
+            Some(json!({ "ledger": "home-1", "changes": [change("e1")] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = relay
+        .call("GET", "/v1/changes?since=0", Some(&phone), None)
+        .await;
+    assert_eq!(
+        body["changes"].as_array().unwrap().len(),
+        0,
+        "other clients see the default ledger"
+    );
+    let (_, body) = relay
+        .call(
+            "GET",
+            "/v1/changes?since=0&ledger=home-1",
+            Some(&phone),
+            None,
+        )
+        .await;
+    assert_eq!(body["changes"].as_array().unwrap().len(), 1);
+    let (status, body) = relay
+        .call(
+            "GET",
+            "/v1/changes?since=0&ledger=no%20spaces",
+            Some(&phone),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("ledger_invalid"))
+    );
+    let (status, _) = relay
+        .call(
+            "PUT",
+            "/v1/account/key-backup",
+            Some(&phone),
+            Some(json!({ "ledger": "home-1", "blob": "wrapped" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, body) = relay
+        .call("GET", "/v1/account/key-backup", Some(&phone), None)
+        .await;
+    assert_eq!(body["blob"], Value::Null);
+    let (_, body) = relay
+        .call(
+            "GET",
+            "/v1/account/key-backup?ledger=home-1",
+            Some(&phone),
+            None,
+        )
+        .await;
+    assert_eq!(body["blob"], "wrapped");
+}

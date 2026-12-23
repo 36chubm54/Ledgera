@@ -119,6 +119,21 @@ joins.
 Tests: `sync/tests/relay_cloud.rs` runs two devices against the relay in the
 same process (pairing, both-way exchange, no echo, wrong code, revoke).
 
+### Ledgers (profiles)
+
+An account may sync several ledgers later (profiles, each its own database,
+base currency and group key). The relay already keeps them apart by an opaque
+`ledger` id the devices choose (up to 64 letters, digits, `-`, `_`): in the
+body of `POST /v1/changes`, `POST /v1/changes/ack` and `PUT
+/v1/account/key-backup`, in the query of `GET /v1/changes` and `GET`/`DELETE
+/v1/account/key-backup`. Without it a request is about the ledger `""`, which
+is what today's app uses. Cursors (`ledger_cursors`) and purging of confirmed
+changes are per device and ledger; a device that confirmed nothing of a ledger
+counts from where it joined the account. Quotas, devices and messages stay per
+account: pairing does not know the ledger in advance. How the app picks and
+shares a stable ledger id (across key changes, and for groups paired on the
+local network) is decided with the profiles.
+
 ### Sign in with Google
 
 The app opens Google's consent page in the system browser with PKCE (S256)

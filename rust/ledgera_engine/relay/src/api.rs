@@ -11,8 +11,12 @@
 //! | `POST /v1/auth/logout` | access | sign this device out |
 //! | `GET /v1/account`, `DELETE /v1/account` | access | account, devices, usage; delete all |
 //! | `DELETE /v1/devices/{id}` | access | revoke another device |
-//! | `GET/PUT/DELETE /v1/account/key-backup` | access | wrapped group key (recovery key) |
-//! | `POST /v1/changes`, `GET /v1/changes`, `POST /v1/changes/ack` | access | encrypted change feed |
+//! | `GET/PUT/DELETE /v1/account/key-backup` | access | wrapped group key (recovery key), per ledger |
+//! | `POST /v1/changes`, `GET /v1/changes`, `POST /v1/changes/ack` | access | encrypted change feed, per ledger |
+//!
+//! An account may sync several ledgers (profiles), each with its own group
+//! key; the feed, cursors and key backups take an opaque `ledger` id (in the
+//! body, or the query for GET/DELETE). Leaving it out means the ledger `""`.
 //! | `POST /v1/messages`, `GET /v1/messages` | access | short-lived device-to-device messages |
 
 use crate::config::{Config, normalize_email};
@@ -578,7 +582,7 @@ async fn account(
         "max_devices": state.config.max_devices,
         "used_bytes": store.used_bytes(&session.account_id)?,
         "quota_bytes": state.config.quota_bytes,
-        "has_key_backup": store.key_backup(&session.account_id)?.is_some(),
+        "has_key_backup": store.has_key_backup(&session.account_id)?,
     })))
 }
 
@@ -603,14 +607,38 @@ async fn revoke_device(
 #[derive(Deserialize)]
 struct KeyBackup {
     blob: String,
+    #[serde(default)]
+    ledger: String,
+}
+
+#[derive(Deserialize)]
+struct LedgerQuery {
+    #[serde(default)]
+    ledger: String,
+}
+
+/// An opaque ledger (profile) id: empty for the account's only ledger, else
+/// up to 64 letters, digits, `-` and `_`. The relay never learns more of it.
+fn ledger_id(ledger: &str) -> ApiResult<&str> {
+    let valid = ledger.len() <= 64
+        && ledger
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if valid {
+        Ok(ledger)
+    } else {
+        Err(ApiError::bad("ledger_invalid"))
+    }
 }
 
 async fn get_key_backup(
     State(state): State<AppState>,
     Device(session): Device,
+    Query(query): Query<LedgerQuery>,
 ) -> ApiResult<impl IntoResponse> {
+    let ledger = ledger_id(&query.ledger)?;
     Ok(Json(
-        json!({ "blob": state.store.key_backup(&session.account_id)? }),
+        json!({ "blob": state.store.key_backup(&session.account_id, ledger)? }),
     ))
 }
 
@@ -624,6 +652,7 @@ async fn put_key_backup(
     }
     state.store.set_key_backup(
         &session.account_id,
+        ledger_id(&body.ledger)?,
         Some(&body.blob),
         state.config.quota_bytes,
     )?;
@@ -633,10 +662,14 @@ async fn put_key_backup(
 async fn delete_key_backup(
     State(state): State<AppState>,
     Device(session): Device,
+    Query(query): Query<LedgerQuery>,
 ) -> ApiResult<StatusCode> {
-    state
-        .store
-        .set_key_backup(&session.account_id, None, state.config.quota_bytes)?;
+    state.store.set_key_backup(
+        &session.account_id,
+        ledger_id(&query.ledger)?,
+        None,
+        state.config.quota_bytes,
+    )?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -645,6 +678,8 @@ async fn delete_key_backup(
 #[derive(Deserialize)]
 struct PushChanges {
     changes: Vec<NewChange>,
+    #[serde(default)]
+    ledger: String,
 }
 
 async fn push_changes(
@@ -663,6 +698,7 @@ async fn push_changes(
     let seq = state.store.push_changes(
         &session.account_id,
         &session.device_id,
+        ledger_id(&body.ledger)?,
         &body.changes,
         now(),
         state.config.quota_bytes,
@@ -679,6 +715,8 @@ struct PullQuery {
     /// Seconds to hold the request open when nothing is new (long poll).
     #[serde(default)]
     wait: u64,
+    #[serde(default)]
+    ledger: String,
 }
 
 async fn pull_changes(
@@ -687,21 +725,26 @@ async fn pull_changes(
     Query(query): Query<PullQuery>,
 ) -> ApiResult<impl IntoResponse> {
     let limit = query.limit.unwrap_or(MAX_PAGE).clamp(1, MAX_PAGE);
+    let ledger = ledger_id(&query.ledger)?;
     let waiter = state.waiter(&session.account_id);
     let notified = waiter.notified();
     tokio::pin!(notified);
     // Registered before reading, so a push between the read and the wait is not missed.
     notified.as_mut().enable();
-    let mut page =
-        state
-            .store
-            .changes_since(&session.account_id, &session.device_id, query.since, limit)?;
+    let mut page = state.store.changes_since(
+        &session.account_id,
+        &session.device_id,
+        ledger,
+        query.since,
+        limit,
+    )?;
     if page.0.is_empty() && !page.2 && query.wait > 0 {
         let wait = Duration::from_secs(query.wait.min(MAX_WAIT_S));
         if tokio::time::timeout(wait, notified).await.is_ok() {
             page = state.store.changes_since(
                 &session.account_id,
                 &session.device_id,
+                ledger,
                 query.since,
                 limit,
             )?;
@@ -716,6 +759,8 @@ async fn pull_changes(
 #[derive(Deserialize)]
 struct Ack {
     seq: i64,
+    #[serde(default)]
+    ledger: String,
 }
 
 async fn ack_changes(
@@ -723,9 +768,12 @@ async fn ack_changes(
     Device(session): Device,
     Json(body): Json<Ack>,
 ) -> ApiResult<StatusCode> {
-    state
-        .store
-        .ack(&session.account_id, &session.device_id, body.seq)?;
+    state.store.ack(
+        &session.account_id,
+        &session.device_id,
+        ledger_id(&body.ledger)?,
+        body.seq,
+    )?;
     Ok(StatusCode::NO_CONTENT)
 }
 

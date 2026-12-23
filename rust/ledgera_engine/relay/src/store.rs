@@ -104,6 +104,8 @@ CREATE TABLE IF NOT EXISTS devices (
     token_hash TEXT NOT NULL UNIQUE,
     created_at INTEGER NOT NULL,
     last_seen INTEGER NOT NULL,
+    -- Where the device joined the feed: its cursor in a ledger it has not
+    -- confirmed anything of yet (see ledger_cursors).
     cursor INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (account_id, id)
 );
@@ -136,7 +138,43 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS messages_recipient ON messages(account_id, recipient);
+-- One account may sync several ledgers (profiles), each with its own group
+-- key. The relay knows a ledger only by an opaque id the devices choose; ''
+-- is the ledger of clients that name none.
+CREATE TABLE IF NOT EXISTS ledger_cursors (
+    account_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    ledger_id TEXT NOT NULL,
+    cursor INTEGER NOT NULL,
+    PRIMARY KEY (account_id, device_id, ledger_id),
+    FOREIGN KEY (account_id, device_id) REFERENCES devices(account_id, id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS key_backups (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    ledger_id TEXT NOT NULL,
+    blob TEXT NOT NULL,
+    PRIMARY KEY (account_id, ledger_id)
+);
 ";
+
+/// Brings a database made by an older relay up to date.
+fn migrate(conn: &Connection) -> StoreResult<()> {
+    let has_ledger: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info('changes') WHERE name = 'ledger_id'",
+        [],
+        |r| r.get(0),
+    )?;
+    if has_ledger == 0 {
+        conn.execute_batch("ALTER TABLE changes ADD COLUMN ledger_id TEXT NOT NULL DEFAULT '';")?;
+    }
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS changes_ledger_seq ON changes(account_id, ledger_id, seq);
+         INSERT OR IGNORE INTO key_backups (account_id, ledger_id, blob)
+             SELECT id, '', key_backup FROM accounts WHERE key_backup IS NOT NULL;
+         UPDATE accounts SET key_backup = NULL WHERE key_backup IS NOT NULL;",
+    )?;
+    Ok(())
+}
 
 impl Store {
     pub fn open(path: &str) -> StoreResult<Self> {
@@ -145,6 +183,7 @@ impl Store {
             "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
         )?;
         conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -390,7 +429,17 @@ impl Store {
         if removed == 0 {
             return Err(StoreError::NotFound);
         }
-        self.purge_confirmed(account_id)
+        let ledgers: Vec<String> = {
+            let conn = self.conn();
+            let mut stmt =
+                conn.prepare("SELECT DISTINCT ledger_id FROM changes WHERE account_id = ?1")?;
+            stmt.query_map([account_id], |r| r.get(0))?
+                .collect::<Result<_, _>>()?
+        };
+        for ledger in ledgers {
+            self.purge_confirmed(account_id, &ledger)?;
+        }
+        Ok(())
     }
 
     pub fn delete_account(&self, account_id: &str) -> StoreResult<()> {
@@ -402,42 +451,55 @@ impl Store {
     pub fn set_key_backup(
         &self,
         account_id: &str,
+        ledger: &str,
         blob: Option<&str>,
         quota: i64,
     ) -> StoreResult<()> {
         let incoming = blob.map_or(0, |b| b.len() as i64);
-        let current_backup: i64 = self.conn().query_row(
-            "SELECT COALESCE(LENGTH(key_backup), 0) FROM accounts WHERE id = ?1",
-            [account_id],
-            |r| r.get(0),
-        )?;
-        if self.used_bytes(account_id)? - current_backup + incoming > quota {
+        let current = self
+            .key_backup(account_id, ledger)?
+            .map_or(0, |b| b.len() as i64);
+        if self.used_bytes(account_id)? - current + incoming > quota {
             return Err(StoreError::QuotaExceeded);
         }
-        self.conn().execute(
-            "UPDATE accounts SET key_backup = ?2 WHERE id = ?1",
-            params![account_id, blob],
-        )?;
+        match blob {
+            Some(blob) => self.conn().execute(
+                "INSERT INTO key_backups (account_id, ledger_id, blob) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(account_id, ledger_id) DO UPDATE SET blob = ?3",
+                params![account_id, ledger, blob],
+            )?,
+            None => self.conn().execute(
+                "DELETE FROM key_backups WHERE account_id = ?1 AND ledger_id = ?2",
+                params![account_id, ledger],
+            )?,
+        };
         Ok(())
     }
 
-    pub fn key_backup(&self, account_id: &str) -> StoreResult<Option<String>> {
+    pub fn key_backup(&self, account_id: &str, ledger: &str) -> StoreResult<Option<String>> {
         Ok(self
             .conn()
             .query_row(
-                "SELECT key_backup FROM accounts WHERE id = ?1",
-                [account_id],
+                "SELECT blob FROM key_backups WHERE account_id = ?1 AND ledger_id = ?2",
+                params![account_id, ledger],
                 |r| r.get(0),
             )
-            .optional()?
-            .flatten())
+            .optional()?)
     }
 
-    /// Bytes counted against the quota: waiting changes and the key backup.
+    pub fn has_key_backup(&self, account_id: &str) -> StoreResult<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM key_backups WHERE account_id = ?1)",
+            [account_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Bytes counted against the quota: waiting changes and the key backups.
     pub fn used_bytes(&self, account_id: &str) -> StoreResult<i64> {
         Ok(self.conn().query_row(
             "SELECT COALESCE((SELECT SUM(size) FROM changes WHERE account_id = ?1), 0)
-                  + COALESCE((SELECT LENGTH(key_backup) FROM accounts WHERE id = ?1), 0)",
+                  + COALESCE((SELECT SUM(LENGTH(blob)) FROM key_backups WHERE account_id = ?1), 0)",
             [account_id],
             |r| r.get(0),
         )?)
@@ -445,11 +507,12 @@ impl Store {
 
     // ----- change feed --------------------------------------------------
 
-    /// Appends a page of changes; returns the last sequence number.
+    /// Appends a page of changes to `ledger`; returns the last sequence number.
     pub fn push_changes(
         &self,
         account_id: &str,
         author: &str,
+        ledger: &str,
         changes: &[NewChange],
         now: i64,
         quota: i64,
@@ -463,12 +526,13 @@ impl Store {
         let mut last = 0;
         {
             let mut stmt = tx.prepare(
-                "INSERT INTO changes (account_id, author, entity, hlc, deleted, blob, size, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO changes (account_id, ledger_id, author, entity, hlc, deleted, blob, size, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )?;
             for change in changes {
                 stmt.execute(params![
                     account_id,
+                    ledger,
                     author,
                     change.entity,
                     change.hlc,
@@ -481,33 +545,39 @@ impl Store {
             }
         }
         // The author has its own changes; nothing to send back to it.
-        tx.execute(
-            "UPDATE devices SET cursor = ?3 WHERE account_id = ?1 AND id = ?2 AND cursor < ?3
-               AND NOT EXISTS (SELECT 1 FROM changes WHERE account_id = ?1 AND author <> ?2 AND seq > cursor)",
-            params![account_id, author, last],
+        let cursor = ledger_cursor(&tx, account_id, author, ledger)?;
+        let waiting: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM changes
+                 WHERE account_id = ?1 AND ledger_id = ?2 AND author <> ?3 AND seq > ?4)",
+            params![account_id, ledger, author, cursor],
+            |r| r.get(0),
         )?;
+        if !waiting {
+            set_ledger_cursor(&tx, account_id, author, ledger, last)?;
+        }
         tx.commit()?;
         Ok(last)
     }
 
-    /// Changes after `since` from other devices, at most `limit`. Returns them
-    /// with the cursor to ask from next (past this device's own changes too)
-    /// and whether more are waiting.
+    /// Changes of `ledger` after `since` from other devices, at most `limit`.
+    /// Returns them with the cursor to ask from next (past this device's own
+    /// changes too) and whether more are waiting.
     pub fn changes_since(
         &self,
         account_id: &str,
         device_id: &str,
+        ledger: &str,
         since: i64,
         limit: usize,
     ) -> StoreResult<(Vec<StoredChange>, i64, bool)> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT seq, author, entity, hlc, deleted, blob FROM changes
-             WHERE account_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
+             WHERE account_id = ?1 AND ledger_id = ?2 AND seq > ?3 ORDER BY seq LIMIT ?4",
         )?;
         let fetch = i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1);
         let rows: Vec<StoredChange> = stmt
-            .query_map(params![account_id, since, fetch], |r| {
+            .query_map(params![account_id, ledger, since, fetch], |r| {
                 Ok(StoredChange {
                     seq: r.get(0)?,
                     author: r.get(1)?,
@@ -525,28 +595,45 @@ impl Store {
         Ok((theirs, next, more))
     }
 
-    /// The device confirms it applied everything up to `seq`.
-    pub fn ack(&self, account_id: &str, device_id: &str, seq: i64) -> StoreResult<()> {
-        self.conn().execute(
-            "UPDATE devices SET cursor = MAX(cursor, ?3) WHERE account_id = ?1 AND id = ?2",
-            params![account_id, device_id, seq],
-        )?;
-        self.purge_confirmed(account_id)
+    /// The device confirms it applied everything of `ledger` up to `seq`.
+    pub fn ack(
+        &self,
+        account_id: &str,
+        device_id: &str,
+        ledger: &str,
+        seq: i64,
+    ) -> StoreResult<()> {
+        {
+            let conn = self.conn();
+            let known: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM devices WHERE account_id = ?1 AND id = ?2)",
+                params![account_id, device_id],
+                |r| r.get(0),
+            )?;
+            if known {
+                set_ledger_cursor(&conn, account_id, device_id, ledger, seq)?;
+            }
+        }
+        self.purge_confirmed(account_id, ledger)
     }
 
-    /// Drops changes every device of the account has confirmed.
-    fn purge_confirmed(&self, account_id: &str) -> StoreResult<()> {
+    /// Drops changes of `ledger` every device of the account has confirmed. A
+    /// device that confirmed nothing of it yet counts from where it joined.
+    fn purge_confirmed(&self, account_id: &str, ledger: &str) -> StoreResult<()> {
         let conn = self.conn();
         let floor: Option<i64> = conn.query_row(
-            "SELECT MIN(cursor) FROM devices WHERE account_id = ?1",
-            [account_id],
+            "SELECT MIN(COALESCE(l.cursor, d.cursor)) FROM devices d
+             LEFT JOIN ledger_cursors l
+               ON l.account_id = d.account_id AND l.device_id = d.id AND l.ledger_id = ?2
+             WHERE d.account_id = ?1",
+            params![account_id, ledger],
             |r| r.get(0),
         )?;
         // With no device left, nothing waits for these changes.
         let floor = floor.unwrap_or(i64::MAX);
         conn.execute(
-            "DELETE FROM changes WHERE account_id = ?1 AND seq <= ?2",
-            params![account_id, floor],
+            "DELETE FROM changes WHERE account_id = ?1 AND ledger_id = ?2 AND seq <= ?3",
+            params![account_id, ledger, floor],
         )?;
         Ok(())
     }
@@ -634,6 +721,40 @@ impl Store {
     }
 }
 
+/// The device's cursor in `ledger` (where it joined the feed, before it confirmed anything).
+fn ledger_cursor(
+    conn: &Connection,
+    account_id: &str,
+    device_id: &str,
+    ledger: &str,
+) -> StoreResult<i64> {
+    Ok(conn.query_row(
+        "SELECT COALESCE(
+             (SELECT cursor FROM ledger_cursors WHERE account_id = ?1 AND device_id = ?2 AND ledger_id = ?3),
+             (SELECT cursor FROM devices WHERE account_id = ?1 AND id = ?2),
+             0)",
+        params![account_id, device_id, ledger],
+        |r| r.get(0),
+    )?)
+}
+
+/// Moves the device's cursor in `ledger` forward (never back).
+fn set_ledger_cursor(
+    conn: &Connection,
+    account_id: &str,
+    device_id: &str,
+    ledger: &str,
+    seq: i64,
+) -> StoreResult<()> {
+    let current = ledger_cursor(conn, account_id, device_id, ledger)?;
+    conn.execute(
+        "INSERT INTO ledger_cursors (account_id, device_id, ledger_id, cursor) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(account_id, device_id, ledger_id) DO UPDATE SET cursor = MAX(cursor, ?4)",
+        params![account_id, device_id, ledger, current.max(seq)],
+    )?;
+    Ok(())
+}
+
 fn change_size(change: &NewChange) -> i64 {
     (change.entity.len() + change.hlc.len() + change.blob.len()) as i64
 }
@@ -675,28 +796,160 @@ mod tests {
     }
 
     #[test]
+    fn ledgers_of_one_account_keep_their_own_feeds_and_backups() {
+        let (store, account) = store_with_devices();
+        let home = store
+            .push_changes(&account, "laptop", "home", &[change("h1")], 10, 1 << 20)
+            .unwrap();
+        let work = store
+            .push_changes(
+                &account,
+                "laptop",
+                "work",
+                &[change("w1"), change("w2")],
+                10,
+                1 << 20,
+            )
+            .unwrap();
+        let (seen, _, _) = store
+            .changes_since(&account, "phone", "home", 0, 100)
+            .unwrap();
+        assert_eq!(
+            seen.iter().map(|c| c.entity.as_str()).collect::<Vec<_>>(),
+            ["h1"]
+        );
+        let (seen, _, _) = store
+            .changes_since(&account, "phone", "work", 0, 100)
+            .unwrap();
+        assert_eq!(seen.len(), 2);
+        assert!(
+            store
+                .changes_since(&account, "phone", "", 0, 100)
+                .unwrap()
+                .0
+                .is_empty()
+        );
+
+        // Confirming one ledger frees only that one.
+        store.ack(&account, "phone", "home", home).unwrap();
+        assert!(
+            store
+                .changes_since(&account, "laptop", "home", 0, 100)
+                .unwrap()
+                .1
+                == 0
+        );
+        assert_eq!(
+            store
+                .changes_since(&account, "phone", "work", 0, 100)
+                .unwrap()
+                .0
+                .len(),
+            2
+        );
+        store.ack(&account, "phone", "work", work).unwrap();
+        assert_eq!(store.used_bytes(&account).unwrap(), 0);
+
+        store
+            .set_key_backup(&account, "home", Some("kh"), 1 << 20)
+            .unwrap();
+        store
+            .set_key_backup(&account, "work", Some("kw"), 1 << 20)
+            .unwrap();
+        assert_eq!(
+            store.key_backup(&account, "home").unwrap().as_deref(),
+            Some("kh")
+        );
+        assert_eq!(store.key_backup(&account, "").unwrap(), None);
+        assert_eq!(store.used_bytes(&account).unwrap(), 4);
+        store
+            .set_key_backup(&account, "home", None, 1 << 20)
+            .unwrap();
+        assert!(store.has_key_backup(&account).unwrap());
+    }
+
+    #[test]
+    fn an_older_relay_database_moves_into_the_default_ledger() {
+        let path = std::env::temp_dir().join(format!(
+            "ledgera-relay-migrate-{}-{}.db",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let path = path.to_string_lossy().into_owned();
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE,
+                     created_at INTEGER NOT NULL, key_backup TEXT);
+                 CREATE TABLE devices (account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                     id TEXT NOT NULL, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+                     created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+                     cursor INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (account_id, id));
+                 CREATE TABLE changes (seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                     account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                     author TEXT NOT NULL, entity TEXT NOT NULL, hlc TEXT NOT NULL,
+                     deleted INTEGER NOT NULL, blob TEXT NOT NULL, size INTEGER NOT NULL,
+                     created_at INTEGER NOT NULL);
+                 INSERT INTO accounts VALUES ('acc', 'me@example.com', 0, 'wrapped');
+                 INSERT INTO devices VALUES ('acc', 'laptop', 'Laptop', 't1', 0, 0, 1);
+                 INSERT INTO devices VALUES ('acc', 'phone', 'Phone', 't2', 0, 0, 0);
+                 INSERT INTO changes (account_id, author, entity, hlc, deleted, blob, size, created_at)
+                     VALUES ('acc', 'laptop', 'e1', 'h', 0, 'b', 3, 0);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.key_backup("acc", "").unwrap().as_deref(),
+            Some("wrapped")
+        );
+        let (changes, next, _) = store.changes_since("acc", "phone", "", 0, 10).unwrap();
+        assert_eq!(changes.len(), 1);
+        store.ack("acc", "phone", "", next).unwrap();
+        assert!(
+            store
+                .changes_since("acc", "phone", "", 0, 10)
+                .unwrap()
+                .0
+                .is_empty()
+        );
+        drop(store);
+        // Opening it again changes nothing.
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.key_backup("acc", "").unwrap().as_deref(),
+            Some("wrapped")
+        );
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn feed_skips_own_changes_and_purges_what_everyone_confirmed() {
         let (store, account) = store_with_devices();
         let last = store
             .push_changes(
                 &account,
                 "laptop",
+                "",
                 &[change("e1"), change("e2")],
                 10,
                 1 << 20,
             )
             .unwrap();
-        let (mine, next, more) = store.changes_since(&account, "laptop", 0, 100).unwrap();
+        let (mine, next, more) = store.changes_since(&account, "laptop", "", 0, 100).unwrap();
         assert!(mine.is_empty());
         assert_eq!(next, last);
         assert!(!more);
-        let (theirs, next, _) = store.changes_since(&account, "phone", 0, 1).unwrap();
+        let (theirs, next, _) = store.changes_since(&account, "phone", "", 0, 1).unwrap();
         assert_eq!(theirs.len(), 1);
         assert_eq!(theirs[0].entity, "e1");
-        let (rest, _, more) = store.changes_since(&account, "phone", next, 1).unwrap();
+        let (rest, _, more) = store.changes_since(&account, "phone", "", next, 1).unwrap();
         assert_eq!(rest[0].entity, "e2");
         assert!(!more);
-        store.ack(&account, "phone", last).unwrap();
+        store.ack(&account, "phone", "", last).unwrap();
         assert_eq!(
             store.used_bytes(&account).unwrap(),
             0,
@@ -708,7 +961,7 @@ mod tests {
     fn quota_and_device_limit() {
         let (store, account) = store_with_devices();
         assert_eq!(
-            store.push_changes(&account, "laptop", &[change("e1")], 0, 5),
+            store.push_changes(&account, "laptop", "", &[change("e1")], 0, 5),
             Err(StoreError::QuotaExceeded)
         );
         assert_eq!(
@@ -760,7 +1013,7 @@ mod tests {
     fn removing_a_device_releases_changes_only_it_waited_for() {
         let (store, account) = store_with_devices();
         store
-            .push_changes(&account, "laptop", &[change("e1")], 0, 1 << 20)
+            .push_changes(&account, "laptop", "", &[change("e1")], 0, 1 << 20)
             .unwrap();
         assert!(store.used_bytes(&account).unwrap() > 0);
         store.remove_device(&account, "phone").unwrap();
@@ -775,7 +1028,7 @@ mod tests {
     fn retention_drops_old_changes() {
         let (store, account) = store_with_devices();
         store
-            .push_changes(&account, "laptop", &[change("e1")], 0, 1 << 20)
+            .push_changes(&account, "laptop", "", &[change("e1")], 0, 1 << 20)
             .unwrap();
         store.purge_expired(91 * 86_400, 90, 600).unwrap();
         assert_eq!(store.used_bytes(&account).unwrap(), 0);
