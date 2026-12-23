@@ -293,8 +293,9 @@ compose.desktop {
             description = "Ledgera personal finance (v3 beta)"
             vendor = "Ledgera"
             // The jlink runtime holds only these modules (checked with suggestRuntimeModules);
-            // jdk.unsupported is for JNA and Skiko.
-            modules("java.desktop", "java.instrument", "java.prefs", "jdk.unsupported")
+            // jdk.unsupported is for JNA and Skiko. jdk.localedata names the countries in Russian and
+            // Kazakh; suggestRuntimeModules does not see it, and without it they silently turn English.
+            modules("java.desktop", "java.instrument", "java.prefs", "jdk.unsupported", "jdk.localedata")
             val icons = layout.projectDirectory.dir("packaging/icons")
             windows {
                 iconFile.set(icons.file("ledgera.ico"))
@@ -333,6 +334,8 @@ tasks.withType<AbstractJLinkTask>().configureEach {
     val launcherName = if (hostOs.contains("win")) "java.exe" else "java"
     val jdkHome = javaHome
     val runtimeImage = destinationDir
+    // Only the interface languages: the data of every other locale would add about 10 MB.
+    freeArgs.add("--include-locales=en,ru,kk")
     doLast {
         val launcher = runtimeImage.get().file("bin/$launcherName").asFile
         File(jdkHome.get(), "bin/$launcherName").copyTo(launcher, overwrite = true)
