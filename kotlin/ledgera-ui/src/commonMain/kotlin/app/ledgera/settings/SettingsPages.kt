@@ -22,9 +22,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.ledgera.localization.LText
 import app.ledgera.theme.LedgeraSpacing
@@ -60,13 +63,12 @@ private val PageListWidth = 200.dp
 private val PageListItemHeight = 40.dp
 
 /** Below this width the page list moves above the content as a row of chips. */
-internal val SettingsWideWidth = 760.dp
+internal val SettingsWideWidth = 840.dp
 
 /**
  * Page list on the left and the selected page on the right; in a narrow window the list becomes
  * chips above the page. [badges] marks pages that hold something waiting for the user.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsPagesLayout(
     page: SettingsPage,
@@ -96,12 +98,11 @@ internal fun SettingsPagesLayout(
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                FlowRow(
+                CompactChipFlow(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = LedgeraSpacing.page, end = LedgeraSpacing.page, top = LedgeraSpacing.lg)
+                        .padding(horizontal = LedgeraSpacing.page, vertical = LedgeraSpacing.md)
                         .selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                 ) {
                     SettingsPage.entries.forEach { item ->
                         FilterChip(
@@ -119,6 +120,22 @@ internal fun SettingsPagesLayout(
                 PageContent(page, scroll, Modifier.weight(1f), content = content)
             }
         }
+    }
+}
+
+/**
+ * Chips at their drawn size, wrapping onto more lines. Without this each chip reserves a 48dp touch
+ * target, which leaves wide gaps between lines and shifts narrow chips away from the text edge.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CompactChipFlow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        FlowRow(
+            modifier,
+            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+        ) { content() }
     }
 }
 

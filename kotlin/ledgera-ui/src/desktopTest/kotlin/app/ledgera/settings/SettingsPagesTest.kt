@@ -48,6 +48,14 @@ class SettingsPagesTest {
         assertEquals("!", syncPageBadge(SyncUiState(enabled = true, conflictTotal = 3, error = "Sync failed")))
     }
 
+    @Test
+    fun customProviderOffersOnlyTheOtherModes() {
+        assertEquals(listOf("fallback", "manual-only"), otherProviderModes("primary").map { it.first })
+        assertEquals(listOf("primary", "manual-only"), otherProviderModes("fallback").map { it.first })
+        assertEquals(listOf("primary", "fallback"), otherProviderModes("manual-only").map { it.first })
+        assertEquals(listOf("primary", "fallback"), otherProviderModes(null).map { it.first })
+    }
+
     private class Rendered(val page: SettingsPage, val content: Offset)
 
     private fun render(width: Int, actions: Pointer.() -> Unit = {}): Rendered {

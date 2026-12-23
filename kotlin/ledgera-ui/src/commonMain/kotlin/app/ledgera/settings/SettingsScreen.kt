@@ -437,7 +437,7 @@ fun SettingsScreen(
             title = { LText("Restore backup?") },
             text = {
                 Column(
-                    Modifier.formKeyboardNavigation(
+                    Modifier.verticalScroll(rememberScrollState()).formKeyboardNavigation(
                         viewModel::cancelBackupPreview,
                         { if (!state.loading) viewModel.restoreBackup() },
                     ),
@@ -594,7 +594,6 @@ private fun TraySection(hideOnClose: Boolean, onHideOnCloseChange: (Boolean) -> 
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DistributionReserveSection(
     reserveDays: Int,
@@ -611,7 +610,7 @@ private fun DistributionReserveSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = Ledgera.colors.muted,
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+            CompactChipFlow {
                 (0..MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS).forEach { days ->
                     FilterChip(
                         selected = reserveDays == days,
@@ -727,6 +726,7 @@ private fun String?.toProviderCredentialStatus(): String = when {
     else -> "missing"
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OnlineProvidersSection(
     definitions: List<CurrencyProviderDefinition>,
@@ -796,43 +796,49 @@ private fun OnlineProvidersSection(
                     definitions.forEach { provider ->
                         val status = statuses.firstOrNull { it.name == provider.providerId }
                         val setting = settings.firstOrNull { it.providerId == provider.providerId }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(provider.displayName, fontWeight = FontWeight.Medium)
-                                LText("${provider.providerId} · ${localization.text(provider.authMode)} · ${localization.text(if (provider.active) "active" else "test required")}", style = MaterialTheme.typography.bodySmall)
-                                if (provider.authMode != "none") {
-                                    LText("Credential: ${localization.text(credentialStatuses[provider.providerId] ?: "Missing")}", style = MaterialTheme.typography.bodySmall)
-                                }
-                                status?.let { providerStatus ->
-                                    LText("Status: ${localization.text(providerStatus.lastStatus)}", style = MaterialTheme.typography.bodySmall)
-                                    if (providerStatus.diagnostic.isNotBlank()) {
-                                        Text(providerStatus.diagnostic, style = MaterialTheme.typography.bodySmall)
+                        AdaptiveRow(
+                            Modifier.fillMaxWidth(),
+                            minLeadingWidth = 240.dp,
+                            leading = {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(provider.displayName, fontWeight = FontWeight.Medium)
+                                    LText("${provider.providerId} · ${localization.text(provider.authMode)} · ${localization.text(if (provider.active) "active" else "test required")}", style = MaterialTheme.typography.bodySmall)
+                                    if (provider.authMode != "none") {
+                                        LText("Credential: ${localization.text(credentialStatuses[provider.providerId] ?: "Missing")}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    status?.let { providerStatus ->
+                                        LText("Status: ${localization.text(providerStatus.lastStatus)}", style = MaterialTheme.typography.bodySmall)
+                                        if (providerStatus.diagnostic.isNotBlank()) {
+                                            Text(providerStatus.diagnostic, style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                 }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (provider.authMode != "none") {
-                                    TextButton(onClick = { onConfigureCredential(provider) }, enabled = !loading) { LText("Configure key") }
+                            },
+                            trailing = {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+                                    if (provider.authMode != "none") {
+                                        TextButton(onClick = { onConfigureCredential(provider) }, enabled = !loading) { LText("Configure key") }
+                                    }
+                                    otherProviderModes(setting?.mode).forEach { (mode, label) ->
+                                        TextButton(onClick = { onSetMode(provider, mode) }, enabled = !loading && provider.active) { LText(label) }
+                                    }
+                                    TextButton(onClick = { onTest(provider) }, enabled = !loading) { LText("Test") }
+                                    TextButton(onClick = { onEdit(provider) }, enabled = !loading) { LText("Edit") }
+                                    TextButton(onClick = { onDelete(provider.providerId) }, enabled = !loading) { LText("Delete") }
                                 }
-                                TextButton(
-                                    onClick = { onSetMode(provider, if (setting?.mode == "primary") "fallback" else "primary") },
-                                    enabled = !loading && provider.active,
-                                ) { LText(if (setting?.mode == "primary") "Fallback" else "Primary") }
-                                TextButton(
-                                    onClick = { onSetMode(provider, if (setting?.mode == "fallback") "manual-only" else "fallback") },
-                                    enabled = !loading && provider.active,
-                                ) { LText(if (setting?.mode == "fallback") "Manual" else "Fallback") }
-                                TextButton(onClick = { onTest(provider) }, enabled = !loading) { LText("Test") }
-                                TextButton(onClick = { onEdit(provider) }, enabled = !loading) { LText("Edit") }
-                                TextButton(onClick = { onDelete(provider.providerId) }, enabled = !loading) { LText("Delete") }
-                            }
-                        }
+                            },
+                        )
                     }
                 }
             }
         }
     }
 }
+
+/** The modes a custom provider can switch to, as mode id and button label; no mode yet means manual-only. */
+internal fun otherProviderModes(current: String?): List<Pair<String, String>> =
+    listOf("primary" to "Primary", "fallback" to "Fallback", "manual-only" to "Manual")
+        .filter { (mode, _) -> mode != (current ?: "manual-only") }
 
 @Composable
 private fun ExchangeRateCredentialDialog(
@@ -1095,23 +1101,25 @@ private fun CurrencyRateHistoryDialog(
                     ) {
                         items(history, key = { it.id }) { rate ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
+                                AdaptiveRow(
                                     Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("${rate.currency}/${rate.baseCurrency} = ${rate.rate.regionNumber()}")
-                                        Text(
-                                            "${DateValidation.formatForDisplay(rate.effectiveDate)} · ${rate.source}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                        )
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        TextButton(onClick = { onUpdate(rate) }, enabled = !loading) { LText("Update") }
-                                        TextButton(onClick = { onDelete(rate.id) }, enabled = !loading) { LText("Delete") }
-                                    }
-                                }
+                                    minLeadingWidth = 240.dp,
+                                    leading = {
+                                        Column {
+                                            Text("${rate.currency}/${rate.baseCurrency} = ${rate.rate.regionNumber()}")
+                                            Text(
+                                                "${DateValidation.formatForDisplay(rate.effectiveDate)} · ${rate.source}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                    },
+                                    trailing = {
+                                        Row {
+                                            TextButton(onClick = { onUpdate(rate) }, enabled = !loading) { LText("Update") }
+                                            TextButton(onClick = { onDelete(rate.id) }, enabled = !loading) { LText("Delete") }
+                                        }
+                                    },
+                                )
                                 HorizontalDivider()
                             }
                         }
@@ -1161,7 +1169,12 @@ private fun CurrencyRateDialog(
         onDismissRequest = onCancel,
         title = { LText(if (existingRate == null) "Add currency rate" else "Update currency rate") },
         text = {
-        Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onCancel, { if (valid && !submitting) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.width(DialogContentWidth)
+                    .verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(onCancel, { if (valid && !submitting) submit() }),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { LText("Currency") }, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus), singleLine = true)
                 OutlinedTextField(rate, { rate = it }, label = { LText("Rate to $baseCurrency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 LedgerDateField(
@@ -1207,7 +1220,7 @@ private fun WalletsSection(
 ) {
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 LText("Wallets", style = MaterialTheme.typography.titleMedium)
                 Button(onClick = onAddWallet) { LText("Add wallet") }
             }
@@ -1236,17 +1249,23 @@ private fun WalletRow(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(Modifier.padding(LedgeraSpacing.lg), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    WalletBadge(wallet)
-                    Text(wallet.name.systemDisplayName(), fontWeight = FontWeight.Medium)
-                }
-                if (wallet.balanceAvailable) {
-                    Text("${wallet.balance.regionAmount()} ${wallet.balance.currency}")
-                } else {
-                    LText("Balance unavailable", color = MaterialTheme.colorScheme.error)
-                }
-            }
+            AdaptiveRow(
+                Modifier.fillMaxWidth(),
+                minLeadingWidth = 200.dp,
+                leading = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WalletBadge(wallet)
+                        Text(wallet.name.systemDisplayName(), fontWeight = FontWeight.Medium)
+                    }
+                },
+                trailing = {
+                    if (wallet.balanceAvailable) {
+                        Text("${wallet.balance.regionAmount()} ${wallet.balance.currency}")
+                    } else {
+                        LText("Balance unavailable", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+            )
             LText("Initial ${wallet.initialBalance.regionAmount()} ${wallet.initialBalance.currency}")
             LText(
                 listOfNotNull(

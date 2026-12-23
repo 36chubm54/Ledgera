@@ -1,12 +1,18 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package app.ledgera.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -26,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,6 +52,7 @@ import app.ledgera.validation.currentEpochSeconds
 import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.AdaptiveRow
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LedgeraCard
@@ -103,7 +111,7 @@ fun SyncSection(viewModel: SyncViewModel) {
                         color = Ledgera.colors.warning,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = viewModel::exchangeAll, enabled = !state.busy && state.peers.isNotEmpty()) {
                         LText("Exchange with all devices")
                     }
@@ -272,14 +280,14 @@ fun SyncSection(viewModel: SyncViewModel) {
             text = {
                 LText(
                     "Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.",
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { viewModel.confirmJoin(replace = true) }) { LText("Replace with the group's data") }
-                    Button(onClick = { viewModel.confirmJoin(replace = false) }) { LText("Merge") }
-                }
+                // No row around them: the dialog wraps its buttons one by one in a narrow window.
+                TextButton(onClick = { viewModel.confirmJoin(replace = true) }) { LText("Replace with the group's data") }
+                Button(onClick = { viewModel.confirmJoin(replace = false) }) { LText("Merge") }
             },
             dismissButton = { TextButton(onClick = viewModel::cancelJoin) { LText("Cancel") } },
         )
@@ -341,56 +349,66 @@ private fun PeerRow(
 ) {
     val localization = LocalAppLocalization.current
     var expanded by remember(peer.deviceId) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(peer.name.ifBlank { peer.deviceId.take(8) }, fontWeight = FontWeight.Medium)
-            LText(
-                when (peer.reach) {
-                    SyncReach.Direct -> "Online"
-                    SyncReach.Inbound -> "Exchanges from its side"
-                    SyncReach.Offline -> "Offline"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (peer.reach == SyncReach.Offline) Ledgera.colors.muted else Ledgera.colors.success,
-            )
-            val pending = peer.pending ?: 0
-            if (pending > 0) {
-                LText("Waiting to be sent: $pending", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.warning)
-            }
-            peer.lastExchangeAt?.let { at ->
-                TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+    AdaptiveRow(
+        Modifier.fillMaxWidth(),
+        minLeadingWidth = 280.dp,
+        leading = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(peer.name.ifBlank { peer.deviceId.take(8) }, fontWeight = FontWeight.Medium)
+                LText(
+                    when (peer.reach) {
+                        SyncReach.Direct -> "Online"
+                        SyncReach.Inbound -> "Exchanges from its side"
+                        SyncReach.Offline -> "Offline"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (peer.reach == SyncReach.Offline) Ledgera.colors.muted else Ledgera.colors.success,
+                )
+                val pending = peer.pending ?: 0
+                if (pending > 0) {
+                    LText("Waiting to be sent: $pending", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.warning)
+                }
+                peer.lastExchangeAt?.let { at ->
+                    // Plain text, not a button: a button's rounded shape cuts the letters when the line wraps.
                     LText(
                         "Last exchange: ${formatSyncTime(at)} · ↓ ${peer.lastReceived} · ↑ ${peer.lastSent}",
+                        modifier = Modifier
+                            .clickable(role = Role.Button) { expanded = !expanded }
+                            .padding(vertical = LedgeraSpacing.xs),
                         style = MaterialTheme.typography.bodySmall,
                         color = Ledgera.colors.muted,
                     )
+                    if (expanded) {
+                        if (peer.lastReceived == 0L && peer.lastSent == 0L) {
+                            LText("Nothing changed", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (peer.lastReceivedByTable.isNotEmpty()) {
+                            LText(
+                                "Received: ${breakdown(peer.lastReceivedByTable) { localization.text(it) }}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        if (peer.lastSentByTable.isNotEmpty()) {
+                            LText(
+                                "Sent: ${breakdown(peer.lastSentByTable) { localization.text(it) }}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                 }
-                if (expanded) {
-                    if (peer.lastReceived == 0L && peer.lastSent == 0L) {
-                        LText("Nothing changed", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (peer.lastReceivedByTable.isNotEmpty()) {
-                        LText(
-                            "Received: ${breakdown(peer.lastReceivedByTable) { localization.text(it) }}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    if (peer.lastSentByTable.isNotEmpty()) {
-                        LText(
-                            "Sent: ${breakdown(peer.lastSentByTable) { localization.text(it) }}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
+                error?.let {
+                    LErrorText(friendlySyncError(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
-            error?.let {
-                LErrorText(friendlySyncError(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        },
+        trailing = {
+            FlowRow {
+                TextButton(onClick = onExchange, enabled = !busy) { LText("Exchange") }
+                TextButton(onClick = onForget, enabled = !busy) { LText("Forget") }
+                TextButton(onClick = onRevoke, enabled = !busy) { LText("Revoke") }
             }
-        }
-        TextButton(onClick = onExchange, enabled = !busy) { LText("Exchange") }
-        TextButton(onClick = onForget, enabled = !busy) { LText("Forget") }
-        TextButton(onClick = onRevoke, enabled = !busy) { LText("Revoke") }
-    }
+        },
+    )
 }
 
 private enum class BulkReplaced { Restore, Keep }
@@ -419,34 +437,42 @@ private fun ReplacedEdits(
         color = Ledgera.colors.muted,
     )
     if (count > 1) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onDismissAll, enabled = !busy) { LText("Keep all as is") }
             TextButton(onClick = onRestoreAll, enabled = !busy) { LText("Restore all mine") }
         }
     }
     conflicts.take(shown).forEach { conflict ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val section = localization.text(syncTableLabel(conflict.tableName))
-                val device = conflict.wonByName.ifBlank { localization.text("another device") }
-                LText(
-                    "$section · replaced by $device · ${formatSyncTime(conflict.recordedAt)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ledgera.colors.muted,
-                )
-                if (conflict.lostLabel.isNotBlank()) {
-                    LText("Your version: ${conflict.lostLabel}", style = MaterialTheme.typography.bodySmall)
+        AdaptiveRow(
+            Modifier.fillMaxWidth(),
+            minLeadingWidth = 280.dp,
+            leading = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val section = localization.text(syncTableLabel(conflict.tableName))
+                    val device = conflict.wonByName.ifBlank { localization.text("another device") }
+                    LText(
+                        "$section · replaced by $device · ${formatSyncTime(conflict.recordedAt)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ledgera.colors.muted,
+                    )
+                    if (conflict.lostLabel.isNotBlank()) {
+                        LText("Your version: ${conflict.lostLabel}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    val won = conflict.wonLabel
+                    if (won == null) {
+                        LText("Now: deleted", style = MaterialTheme.typography.bodySmall)
+                    } else if (won.isNotBlank()) {
+                        LText("Now: $won", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                val won = conflict.wonLabel
-                if (won == null) {
-                    LText("Now: deleted", style = MaterialTheme.typography.bodySmall)
-                } else if (won.isNotBlank()) {
-                    LText("Now: $won", style = MaterialTheme.typography.bodySmall)
+            },
+            trailing = {
+                FlowRow {
+                    TextButton(onClick = { onRestore(conflict.id) }, enabled = !busy) { LText("Restore mine") }
+                    TextButton(onClick = { onDismiss(conflict.id) }, enabled = !busy) { LText("Keep as is") }
                 }
-            }
-            TextButton(onClick = { onRestore(conflict.id) }, enabled = !busy) { LText("Restore mine") }
-            TextButton(onClick = { onDismiss(conflict.id) }, enabled = !busy) { LText("Keep as is") }
-        }
+            },
+        )
     }
     if (conflicts.size > shown) {
         TextButton(onClick = { shown += REPLACED_EDITS_PAGE }) { LText("Show more (${conflicts.size - shown})") }
