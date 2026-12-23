@@ -204,8 +204,8 @@ class LocalizationCoverageTest {
             "--session", "--timeout", "--dest", "org.freedesktop.portal.Desktop", "--object-path",
             "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.Read",
             "uint32 (\\d+)", "Ledgera: tray menu failed: {x}",
-            // Updates: helper file name, and release notes shown as they come from the channel
-            "ledgera-update-helper.exe", "[update:", "[update:unsupported]", "• {x}",
+            // Updates: version of a build without the packaging property, helper file name, and release notes shown as they come from the channel
+            "3.0.0-beta.1", "ledgera-update-helper.exe", "[update:", "[update:unsupported]", "• {x}",
             // Secure-storage service label and per-user lock directories
             "Ledgera {x}", "Ledgera", "Library", "Application Support", "AppData", "Local", "ledgera-{x}", "--label",
             "ledgera-engine-native-{x}", "SHA-256",

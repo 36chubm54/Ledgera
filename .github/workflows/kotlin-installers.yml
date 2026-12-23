@@ -101,6 +101,9 @@ jobs:
             --no-daemon 2>&1 | tee build.log && exit 0
           # Shown on the run's page, without opening the log.
           grep -E '^(e: |error(\[|:))|FAILED$|^\s+(java|kotlin|org)\.[A-Za-z.]+(Error|Exception)' build.log | head -60 | paste -sd'~' | sed 's/~/%0A/g; s/^/::error::/'
+          # What each failed test said.
+          grep -rhoE '<failure message="[^"]*"' kotlin/ledgera-ui/build/test-results 2>/dev/null \
+            | cut -c1-1500 | sed 's/&#10;/%0A/g; s/^<failure message=/::error::/' | head -8 || true
           exit 1
 
       - name: Upload installers

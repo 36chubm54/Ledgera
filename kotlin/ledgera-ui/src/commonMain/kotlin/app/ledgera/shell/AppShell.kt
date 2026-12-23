@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ScrollState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -177,7 +178,6 @@ fun AppShell(
     val reportsScrollState = rememberScrollState()
     val distributionScrollState = rememberScrollState()
     val navigationScrollState = rememberScrollState()
-    val navigationScope = rememberCoroutineScope()
     val operationsState by operationsViewModel.state.collectAsState()
     val debtsState by debtsViewModel.state.collectAsState()
     val mandatoryState by mandatoryViewModel.state.collectAsState()
@@ -196,11 +196,7 @@ fun AppShell(
     val updateState = updateViewModel?.state?.collectAsState()?.value
     // Restarting closes the app the same way as "Exit" in the tray menu: a form with input asks first.
     val installUpdate: () -> Unit = { trayModel?.let { updateViewModel?.requestInstall(it::requestExit) } }
-    LaunchedEffect(trayState?.question, trayState?.exiting) {
-        if (updateState?.installRequested == true && trayState?.question == null && trayState?.exiting == false) {
-            updateViewModel?.installDeclined()
-        }
-    }
+    if (updateViewModel != null && trayState != null) UpdateDeclinedEffect(updateViewModel, trayState)
     LaunchedEffect(pendingPayments, shellModalOpen, trayState?.shownVersion) {
         // The first screen comes first. After that a new day is noticed within a minute,
         // also when it began while the computer slept, and right after a dialog closes.
@@ -641,15 +637,7 @@ fun AppShell(
                     ) {
                         LText("Ledgera", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                         if (updateState?.labelVisible == true) {
-                            LText(
-                                "Update available",
-                                modifier = Modifier.clickable(role = Role.Button) {
-                                    viewModel.select(DesktopSection.Settings)
-                                    navigationScope.launch { settingsScrollState.scrollTo(0) }
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            UpdateAvailableLabel(settingsScrollState) { viewModel.select(DesktopSection.Settings) }
                         } else {
                             LText(
                                 updateState?.app?.shortName.orEmpty(),
@@ -827,4 +815,29 @@ private fun StatusBanner(message: String, error: String?) {
         LText(message, color = textColor, style = MaterialTheme.typography.bodyMedium)
         error?.let { LErrorText(it, color = textColor, style = MaterialTheme.typography.bodyMedium) }
     }
+}
+
+/** Staying in the app after "Restart and update", because of a form with input, calls the update off. */
+@Composable
+private fun UpdateDeclinedEffect(viewModel: UpdateViewModel, tray: WindowTrayState) {
+    LaunchedEffect(tray.question, tray.exiting) {
+        if (viewModel.state.value.installRequested && tray.question == null && !tray.exiting) {
+            viewModel.installDeclined()
+        }
+    }
+}
+
+/** Replaces the version under the app name; opens the update card, the first one in Settings. */
+@Composable
+private fun UpdateAvailableLabel(settingsScroll: ScrollState, onOpenSettings: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    LText(
+        "Update available",
+        modifier = Modifier.clickable(role = Role.Button) {
+            onOpenSettings()
+            scope.launch { settingsScroll.scrollTo(0) }
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
