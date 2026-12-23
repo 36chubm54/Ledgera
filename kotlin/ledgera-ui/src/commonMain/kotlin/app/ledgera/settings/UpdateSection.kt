@@ -79,7 +79,7 @@ internal fun UpdateSection(viewModel: UpdateViewModel, onInstall: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 LText(
-                    "Downloaded ${megabytes(status.downloadedBytes)} of ${megabytes(offer.sizeBytes)} MB",
+                    "Downloaded ${updateMegabytes(status.downloadedBytes)} of ${updateMegabytes(offer.sizeBytes)} MB",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.muted,
                 )
@@ -133,7 +133,7 @@ private fun UpdateActions(state: UpdateUiState, viewModel: UpdateViewModel, onIn
             offer == null || offer.skipped -> Button(onClick = viewModel::checkNow) { LText("Check for updates") }
             !offer.installable -> Button(onClick = { runCatching { links.openUri(offer.page) } }) { LText("Open the release page") }
             status.phase == UpdatePhase.Ready -> Button(onClick = onInstall) { LText("Restart and update") }
-            else -> Button(onClick = viewModel::download) { LText("Download (${megabytes(offer.sizeBytes)} MB)") }
+            else -> Button(onClick = viewModel::download) { LText("Download (${updateMegabytes(offer.sizeBytes)} MB)") }
         }
         if (offer != null && !state.installing && !state.installRequested) {
             when {

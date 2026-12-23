@@ -216,7 +216,7 @@ internal fun updateResultText(result: UpdateResult): String = when (result.outco
 /** Texts of a release in the app's language, English when there is no translation. */
 internal fun <T> Map<String, T>.inLanguage(code: String): T? = this[code] ?: this["en"]
 
-internal fun megabytes(bytes: Long): Long = (bytes + 999_999) / 1_000_000
+internal fun updateMegabytes(bytes: Long): Long = (bytes + 999_999) / 1_000_000
 
 /** `last check` as a catalog key. */
 internal fun lastCheckText(lastCheckSeconds: Long?, nowSeconds: Long): String {
