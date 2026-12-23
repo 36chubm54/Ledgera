@@ -15,6 +15,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 ledgera_engine_core.workspace = true
 ledgera_engine_storage.workspace = true
 ledgera_engine_sync.workspace = true
+ledgera_engine_updater.workspace = true
 uniffi = { workspace = true, features = ["cli"] }
 
 [dev-dependencies]

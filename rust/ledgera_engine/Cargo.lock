@@ -2119,6 +2119,7 @@ dependencies = [
  "ledgera_engine_core",
  "ledgera_engine_storage",
  "ledgera_engine_sync",
+ "ledgera_engine_updater",
  "rusqlite",
  "uniffi",
 ]

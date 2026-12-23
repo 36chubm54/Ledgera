@@ -69,6 +69,8 @@ use std::fmt;
 use std::path::Path;
 
 mod sync_ffi;
+mod updater_ffi;
+pub use updater_ffi::*;
 pub use sync_ffi::{
     SyncConflictDto, SyncJoinResultDto, SyncNearbyDeviceDto, SyncPairingDto, SyncPeerDto,
     SyncPeerResultDto, SyncStartRequest, SyncStatusDto,

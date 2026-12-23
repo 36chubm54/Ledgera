@@ -3,7 +3,7 @@
 //! The Windows installer removes the old program before it writes the new one,
 //! so a failure in the middle leaves nothing behind. The helper therefore only
 //! starts with everything it needs to go back on disk and verified: the
-//! installer of the running version and a copy of the ledger.
+//! installer of the running version and copies of the ledgers.
 //!
 //! `job.json` is written by the helper alone once it runs. The new version
 //! answers through a file of its own ([`confirm_path`], [`failure_path`]), so
@@ -63,6 +63,13 @@ impl VerifiedFile {
     pub fn intact(&self) -> bool {
         files::matches(&self.path, self.size, &self.sha256)
     }
+}
+
+/// A file of the user and the copy of it made before the update.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DataCopy {
+    pub original: PathBuf,
+    pub copy: VerifiedFile,
 }
 
 /// Texts the helper may have to show itself, in the language of the app.
@@ -130,8 +137,8 @@ pub struct Job {
     /// The app's processes: its own and the launcher waiting for it.
     pub processes: Vec<u32>,
     pub app_lock: PathBuf,
-    pub ledger: PathBuf,
-    pub ledger_copy: VerifiedFile,
+    /// The user's files a new version may change, each with its copy.
+    pub data: Vec<DataCopy>,
     pub messages: Messages,
     pub stage: Stage,
     pub starts: u32,
@@ -213,13 +220,11 @@ impl Runner<'_> {
             return Ok(self.job.stage);
         }
         if self.job.stage == Stage::Prepared {
-            if ![
-                &self.job.installer,
-                &self.job.previous_installer,
-                &self.job.ledger_copy,
-            ]
-            .iter()
-            .all(|file| file.intact())
+            let copies = self.job.data.iter().map(|data| &data.copy);
+            if ![&self.job.installer, &self.job.previous_installer]
+                .into_iter()
+                .chain(copies)
+                .all(VerifiedFile::intact)
             {
                 return self.keep_old(Reason::FilesDamaged, lock);
             }
@@ -328,9 +333,9 @@ impl Runner<'_> {
                 return Ok(self.job.stage);
             }
         }
-        // A new version that has run may have changed the ledger.
-        let ledger_back = self.job.starts == 0 || self.restore_ledger().is_ok();
-        if self.host.installed_build(&self.job) != Some(from) || !ledger_back {
+        // A new version that has run may have changed the ledgers.
+        let data_back = self.job.starts == 0 || self.restore_data().is_ok();
+        if self.host.installed_build(&self.job) != Some(from) || !data_back {
             self.host.resume_after_logon(false);
             self.enter(Stage::Lost)?;
             self.host
@@ -365,15 +370,20 @@ impl Runner<'_> {
         code
     }
 
-    /// Put the copy back. The ledger the new version left is kept next to it,
-    /// so nothing entered there is destroyed. Safe to repeat.
-    fn restore_ledger(&self) -> io::Result<()> {
-        let ledger = &self.job.ledger;
-        if !self.job.ledger_copy.intact() {
+    /// Put every copy back, or none when one of them is damaged. Safe to repeat.
+    fn restore_data(&self) -> io::Result<()> {
+        if !self.job.data.iter().all(|data| data.copy.intact()) {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        self.job.data.iter().try_for_each(|data| self.restore(data))
+    }
+
+    /// The file the new version left is kept next to the restored one, so
+    /// nothing entered there is destroyed.
+    fn restore(&self, data: &DataCopy) -> io::Result<()> {
+        let ledger = &data.original;
         let incoming = with_suffix(ledger, ".restoring");
-        fs::copy(&self.job.ledger_copy.path, &incoming)?;
+        fs::copy(&data.copy.path, &incoming)?;
         fs::File::options()
             .write(true)
             .open(&incoming)?

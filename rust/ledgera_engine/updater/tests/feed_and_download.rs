@@ -425,8 +425,7 @@ fn request(fixture: &Fixture, helper: &str) -> PrepareRequest {
         helper: program.join("helper"),
         processes: Vec::new(),
         app_lock: data.join("app.lock"),
-        ledger: data.join("ledger.db"),
-        ledger_copy: data.join("copy.db"),
+        data: vec![(data.join("ledger.db"), data.join("copy.db"))],
         messages: Messages::default(),
     }
 }
@@ -453,13 +452,19 @@ fn installing_hands_a_complete_job_to_the_helper() {
     updater.download().unwrap();
 
     let mut inside = request.clone();
-    inside.ledger = request.install_dir.join("v3/ledger.db");
+    inside.data[0].0 = request.install_dir.join("v3/ledger.db");
     assert_eq!(
         updater.install(inside).unwrap_err().code,
         Code::DataInProgramFolder
     );
 
     updater.install(request).unwrap();
+    for _ in 0..5 {
+        updater.new_copy_folder().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let sets = std::fs::read_dir(settings_folder.join("data")).unwrap();
+    assert_eq!(sets.count(), 3);
     let ran = settings_folder.join("ran");
     for _ in 0..100 {
         if ran.exists() {

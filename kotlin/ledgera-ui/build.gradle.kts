@@ -57,6 +57,7 @@ val rustInputs = rootProject.fileTree(rustWorkspaceDir) {
     include("**/build.rs")
     include("**/src/**")
     include("**/uniffi.toml")
+    include("**/keys/**")
     exclude("target/**")
 }
 val hostOs = System.getProperty("os.name").lowercase()
@@ -93,6 +94,42 @@ val buildRustKotlinFfi by tasks.registering(Exec::class) {
         "typst-pdf",
     )
 }
+
+// The helper runs from a copy outside the program folder, where the C runtime bundled with the
+// JRE is not found, so it brings its own. Other flags than the engine: its own target folder.
+val updateHelperTargetDir = rootProject.layout.projectDirectory.dir("rust/ledgera_engine/target/update-helper")
+val buildUpdateHelper by tasks.registering(Exec::class) {
+    onlyIf("in-app updates are Windows only for now") { hostOs.contains("win") }
+    workingDir = rootProject.layout.projectDirectory.asFile
+    inputs.files(rustInputs)
+    outputs.file(updateHelperTargetDir.file("release/ledgera-update-helper.exe"))
+    environment("RUSTFLAGS", "-C target-feature=+crt-static")
+    commandLine(
+        "cargo",
+        "build",
+        "--release",
+        "--manifest-path",
+        rustManifest.asFile.absolutePath,
+        "-p",
+        "ledgera_engine_updater",
+        "--bin",
+        "ledgera-update-helper",
+        "--target-dir",
+        updateHelperTargetDir.asFile.absolutePath,
+    )
+}
+
+/** Files next to the installed program: the splash image and the update helper. */
+val stageAppResources by tasks.registering(Sync::class) {
+    from(layout.projectDirectory.dir("appResources"))
+    into(layout.buildDirectory.dir("appResources"))
+    if (hostOs.contains("win")) {
+        dependsOn(buildUpdateHelper)
+        from(updateHelperTargetDir.file("release/ledgera-update-helper.exe")) { into("windows-x64") }
+    }
+}
+
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(stageAppResources) }
 
 val generateUniffiKotlin by tasks.registering(Exec::class) {
     dependsOn(buildRustKotlinFfi)
@@ -271,9 +308,13 @@ val splashImage = layout.projectDirectory.file("appResources/common/splash.png")
 compose.desktop {
     application {
         mainClass = "app.ledgera.MainKt"
-        jvmArgs += listOf("-splash:\$APPDIR/resources/splash.png")
+        jvmArgs += listOf(
+            "-splash:\$APPDIR/resources/splash.png",
+            // Shown to people; updates compare the third number of packageVersion.
+            "-Dledgera.version=${providers.gradleProperty("ledgera.version").orElse("3.0.0-beta.1").get()}",
+        )
         nativeDistributions {
-            appResourcesRootDir.set(layout.projectDirectory.dir("appResources"))
+            appResourcesRootDir.set(layout.buildDirectory.dir("appResources"))
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
             // A name of its own, so the beta installs next to the Tkinter build instead of over it.
             packageName = "LedgeraBeta"

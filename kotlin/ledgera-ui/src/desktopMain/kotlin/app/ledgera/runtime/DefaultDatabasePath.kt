@@ -14,6 +14,15 @@ object DefaultDatabasePath {
         osName: String = System.getProperty("os.name").orEmpty(),
         env: (String) -> String? = System::getenv,
         userHome: String = System.getProperty("user.home").orEmpty(),
+    ): Path = dataFolder(osName, env, userHome).resolve("v3").resolve(FILE_NAME)
+
+    /** Downloaded installers, ledger copies and the state of an update; never in the program folder. */
+    fun updatesFolder(): Path = dataFolder().resolve("updates")
+
+    private fun dataFolder(
+        osName: String = System.getProperty("os.name").orEmpty(),
+        env: (String) -> String? = System::getenv,
+        userHome: String = System.getProperty("user.home").orEmpty(),
     ): Path {
         val os = osName.lowercase()
         val home = Path.of(userHome.ifBlank { "." })
@@ -25,7 +34,7 @@ object DefaultDatabasePath {
             else -> env("XDG_DATA_HOME").nonBlankPath()
                 ?: home.resolve(".local").resolve("share")
         }
-        return dataRoot.resolve("Ledgera").resolve("v3").resolve(FILE_NAME)
+        return dataRoot.resolve("Ledgera")
     }
 
     private fun String?.nonBlankPath(): Path? = this?.takeIf { it.isNotBlank() }?.let { Path.of(it) }

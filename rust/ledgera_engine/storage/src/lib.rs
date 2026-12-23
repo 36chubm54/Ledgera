@@ -3,6 +3,7 @@ mod connection_pool;
 mod csv;
 mod currency_refresh;
 mod dashboard;
+mod data_version;
 mod excel;
 pub mod sync_metadata;
 mod tag_palette;
@@ -31,6 +32,7 @@ pub use records::*;
 pub use currency::*;
 pub use tags::*;
 use renumber::*;
+pub use data_version::{LedgerCompatibility, copy_ledger, ledger_compatibility};
 pub use dates::*;
 
 use write_unit::{IdSequence, Setup};
@@ -617,6 +619,7 @@ pub fn initialize_database(db_path: &str) -> StorageResult<()> {
     }
     let created = !Path::new(db_path).exists();
     let conn = open_sqlite_connection(db_path)?;
+    data_version::refuse_newer(&conn)?;
     conn.execute_batch(INITIAL_SCHEMA).map_err(sqlite_err)?;
     ensure_currency_refresh_schema(&conn)?;
     ensure_transfer_currency_columns_on_conn(&conn)?;
@@ -645,7 +648,7 @@ pub fn initialize_database(db_path: &str) -> StorageResult<()> {
     if created {
         mark_initial_setup_pending(&conn)?;
     }
-    Ok(())
+    data_version::mark_current(&conn)
 }
 
 thread_local! {

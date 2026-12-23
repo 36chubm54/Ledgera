@@ -2,8 +2,8 @@
 
 use ledgera_engine_updater::files;
 use ledgera_engine_updater::install::{
-    FirstStart, HELPER_LOCK, Host, JOB_FILE, Job, Messages, Reason, Stage, VerifiedFile, Version,
-    build_number, confirm_path, program_build, run,
+    DataCopy, FirstStart, HELPER_LOCK, Host, JOB_FILE, Job, Messages, Reason, Stage, VerifiedFile,
+    Version, build_number, confirm_path, program_build, run,
 };
 use ledgera_engine_updater::process::FileLock;
 use std::cell::{Cell, RefCell};
@@ -38,6 +38,8 @@ impl Computer {
             ("old.msi", "old installer"),
             ("copy.db", "ledger before"),
             ("ledger.db", "ledger before"),
+            ("second.db", "second before"),
+            ("second-copy.db", "second before"),
         ] {
             fs::write(folder.join(file), content).unwrap();
         }
@@ -56,8 +58,16 @@ impl Computer {
             launcher: folder.join("program/Ledgera.exe"),
             processes: vec![1],
             app_lock: folder.join("app.lock"),
-            ledger: folder.join("ledger.db"),
-            ledger_copy: known("copy.db"),
+            data: vec![
+                DataCopy {
+                    original: folder.join("ledger.db"),
+                    copy: known("copy.db"),
+                },
+                DataCopy {
+                    original: folder.join("second.db"),
+                    copy: known("second-copy.db"),
+                },
+            ],
             messages: Messages {
                 title: "title".to_owned(),
                 restart_needed: "restart".to_owned(),
@@ -141,6 +151,7 @@ impl Host for Computer {
     fn first_start(&self, _job: &Job, _updates: &Path) -> io::Result<FirstStart> {
         self.say("first-start");
         fs::write(self.folder.join("ledger.db"), "ledger changed").unwrap();
+        fs::write(self.folder.join("second.db"), "second changed").unwrap();
         fs::write(self.folder.join("ledger.db-journal"), "journal").unwrap();
         Ok(self.starts.borrow_mut().pop_front().unwrap())
     }
@@ -215,6 +226,7 @@ fn a_version_that_does_not_start_is_replaced_with_its_ledger() {
         "wait resume-on new first-start first-start old resume-off start"
     );
     assert_eq!(computer.read("ledger.db").unwrap(), "ledger before");
+    assert_eq!(computer.read("second.db").unwrap(), "second before");
     assert_eq!(computer.read("ledger.db-journal"), None);
     // What the new version wrote is kept aside.
     assert_eq!(

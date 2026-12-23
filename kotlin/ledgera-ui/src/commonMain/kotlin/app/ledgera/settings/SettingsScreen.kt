@@ -127,6 +127,8 @@ fun SettingsScreen(
     /** Null where there is no tray to hide to. */
     hideOnClose: Boolean? = null,
     onHideOnCloseChange: (Boolean) -> Unit = {},
+    updateViewModel: UpdateViewModel? = null,
+    onInstallUpdate: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
     val localization = LocalAppLocalization.current
@@ -190,6 +192,8 @@ fun SettingsScreen(
     }
 
     PageScaffold(modifier = modifier, scrollState = scrollState) {
+
+        updateViewModel?.let { UpdateSection(it, onInstall = onInstallUpdate) }
 
         LocalizationSection(
             language = localization.language,

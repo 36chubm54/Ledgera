@@ -78,7 +78,6 @@ Base amount	Базалық сома
 Base currency	Базалық валюта
 Base currency is not loaded yet	Негізгі валюта әлі жүктелмеді
 Base currency: {currency}. Provider stays inactive until Test succeeds.	Негізгі валюта: {currency}. Тексеру сәтті өтпейінше провайдер белсенді болмайды.
-Beta.1	Beta.1
 Book selected	Таңдалғандарын өткізу
 Budget	Бюджет
 Budget created	Бюджет құрылды
@@ -910,3 +909,49 @@ Open window	Ашу
 Sync needs your answer	Синхрондау шешіміңізді күтеді
 The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.	Жабу түймесі Ledgera-ны сағат жанында жұмыс істеуге қалдырады: ол синхрондауды жалғастырып, автотөлемдер туралы еске салады.
 What you entered in the open window is not saved and will be lost.	Ашық терезеге енгізілгендер сақталмаған және жоғалады.
+Beta.{number}	Бета {number}
+Updates	Жаңартулар
+Update available	Жаңарту бар
+Version {version}	{version} нұсқасы
+Version {version}, build {build}	{version} нұсқасы, {build}-жинақ
+Version {version} is available	{version} нұсқасы қолжетімді
+Version {version} is skipped	{version} нұсқасы өткізіп жіберілді
+Version {version} is ready. Open Settings to install it	{version} нұсқасы дайын. Орнату үшін параметрлерді ашыңыз
+This copy does not update itself: install new versions by hand.	Бұл көшірме өздігінен жаңармайды: жаңа нұсқаларды қолмен орнатыңыз.
+Got it	Түсінікті
+Updates have not been checked yet	Жаңартулар әлі тексерілген жоқ
+You have the latest version	Сізде соңғы нұсқа
+Downloaded {done} of {total} MB	{total} МБ-тан {done} МБ жүктелді
+Check daily and download in the background	Күн сайын тексеріп, фонда жүктеу
+Nothing is installed until you choose it.	Өзіңіз таңдамайынша ештеңе орнатылмайды.
+Preparing the update…	Жаңарту дайындалуда…
+Checking…	Тексерілуде…
+Stop the download	Жүктеуді тоқтату
+Check for updates	Жаңартуларды тексеру
+Open the release page	Шығарылым бетін ашу
+Restart and update	Қайта іске қосып, жаңарту
+Download	Жүктеу
+Download ({size} MB)	Жүктеу ({size} МБ)
+Offer it again	Қайта ұсыну
+Skip this version	Бұл нұсқаны өткізіп жіберу
+Checked just now	Жаңа ғана тексерілді
+Checked {hours} h ago	{hours} сағ бұрын тексерілді
+Checked {days} days ago	{days} күн бұрын тексерілді
+Important update {version}	Маңызды жаңарту {version}
+You can keep working and update later.	Жұмысты жалғастырып, кейінірек жаңартуға болады.
+Ledgera was updated to {version}	Ledgera {version} нұсқасына жаңартылды
+Version {version} did not work on this computer, so the previous one was brought back. Your data is as it was before the update.	{version} нұсқасы бұл компьютерде жұмыс істемеді, сондықтан алдыңғысы қайтарылды. Деректеріңіз жаңартуға дейінгі күйінде.
+The update was cancelled. Nothing was changed.	Жаңарту тоқтатылды. Ештеңе өзгерген жоқ.
+The update did not start because Ledgera was still running. Try again.	Ledgera әлі жұмыс істеп тұрғандықтан, жаңарту басталмады. Қайталап көріңіз.
+The update to {version} was not installed. Nothing was changed.	{version} нұсқасына жаңарту орнатылмады. Ештеңе өзгерген жоқ.
+The update server cannot be reached. Check the connection and try again.	Жаңарту серверіне қосылу мүмкін емес. Байланысты тексеріп, қайталап көріңіз.
+The update information did not pass the signature check, so nothing was downloaded.	Жаңарту туралы мәлімет қолтаңба тексерісінен өтпеді, сондықтан ештеңе жүктелмеді.
+The downloaded file did not pass the check and was removed. Download it again.	Жүктелген файл тексерістен өтпей, жойылды. Оны қайта жүктеңіз.
+Not enough free disk space for the update.	Жаңартуға дискіде бос орын жеткіліксіз.
+An update operation is already running.	Жаңарту әрекеті орындалып жатыр.
+This version cannot be updated from the app. Download the installer from the release page.	Бұл нұсқаны қолданбадан жаңарту мүмкін емес. Орнатқышты шығарылым бетінен жүктеңіз.
+Your ledger is inside the program folder, which the installer clears. Move the ledger to another folder first.	Деректер базасы бағдарлама қалтасында, ал орнатқыш бұл қалтаны тазалайды. Алдымен базаны басқа қалтаға көшіріңіз.
+The update could not be prepared. Nothing was changed.	Жаңартуды дайындау мүмкін болмады. Ештеңе өзгерген жоқ.
+Restart the computer to finish the update of Ledgera.	Ledgera жаңартуын аяқтау үшін компьютерді қайта іске қосыңыз.
+Ledgera could not be installed. Your data is safe. Download the installer from the release page and run it.	Ledgera орнатылмады. Деректеріңіз сақтаулы. Орнатқышты шығарылым бетінен жүктеп, іске қосыңыз.
+This ledger was written by a newer version of Ledgera. Install the latest version to open it.	Бұл базаны Ledgera қолданбасының жаңарақ нұсқасы жазған. Оны ашу үшін соңғы нұсқаны орнатыңыз.

@@ -92,6 +92,12 @@ class WindowTrayModel(private val store: TraySettingsStore, available: Boolean) 
         mutableState.value = mutableState.value.copy(question = null, exiting = true)
     }
 
+    /** The app could not close after all (an update did not begin): the window stays. */
+    fun cancelExit() {
+        mutableState.value = mutableState.value.copy(exiting = false)
+        show()
+    }
+
     /** Leaves the window as it is; an unanswered first close asks again next time. */
     fun dismissQuestion() {
         mutableState.value = mutableState.value.copy(question = null)

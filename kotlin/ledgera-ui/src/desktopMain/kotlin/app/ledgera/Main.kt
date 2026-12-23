@@ -28,6 +28,8 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.ledgera.bridge.RustEngineAdapter
+import app.ledgera.bridge.RustUpdaterEngine
+import app.ledgera.model.UpdateMessages
 import app.ledgera.settings.InitialSetupWizard
 import app.ledgera.analytics.AnalyticsViewModel
 import app.ledgera.budget.BudgetViewModel
@@ -43,6 +45,7 @@ import app.ledgera.operations.OperationsFileActions
 import app.ledgera.settings.SettingsViewModel
 import app.ledgera.settings.SettingsFileActions
 import app.ledgera.settings.SyncViewModel
+import app.ledgera.settings.UpdateViewModel
 import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.DesktopLocalizationPreferences
@@ -73,6 +76,7 @@ import app.ledgera.theme.DesktopThemePreferences
 import app.ledgera.resources.Res
 import app.ledgera.runtime.DefaultDatabasePath
 import app.ledgera.runtime.StartupClassPreloader
+import app.ledgera.runtime.DesktopInstallation
 import app.ledgera.runtime.DesktopWindowIcons
 import app.ledgera.runtime.DesktopShortcutTrace
 import app.ledgera.runtime.DesktopTray
@@ -87,6 +91,7 @@ import java.awt.Frame
 import java.awt.event.ComponentEvent
 import java.io.File
 import java.io.FilenameFilter
+import java.nio.file.Path
 import java.time.LocalDateTime
 import java.util.Locale
 import javax.swing.SwingUtilities
@@ -96,6 +101,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
     // A second launch asks this one for its window; a request may come before the window exists.
@@ -157,18 +163,35 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
     var trayContent by remember { mutableStateOf<TrayContent?>(null) }
     var mainWindow by remember { mutableStateOf<Frame?>(null) }
     // Everything about the tray lives outside the window: a hidden window does not recompose.
-    LaunchedEffect(trayState.exiting) { if (trayState.exiting) exitApplication() }
+    val updateViewModel by produceState<UpdateViewModel?>(null) {
+        value = UpdateViewModel(RustUpdaterEngine.open(DesktopInstallation.app, listOf(Path.of(dbPath))), DesktopInstallation.app)
+    }
+    LaunchedEffect(trayState.exiting) {
+        if (!trayState.exiting) return@LaunchedEffect
+        val updates = updateViewModel?.takeIf { it.state.value.installRequested }
+        val content = trayContent
+        if (updates != null && content != null) {
+            // Nothing may reach the ledger after its copy is made.
+            content.syncViewModel.pauseForUpdate()
+            if (!updates.handOver(updateMessages(content.localization))) {
+                content.syncViewModel.start()
+                trayModel.cancelExit()
+                return@LaunchedEffect
+            }
+        }
+        exitApplication()
+    }
     LaunchedEffect(Unit) { for (request in activations) trayModel.show() }
     LaunchedEffect(trayState.shownVersion) {
         if (trayState.shownVersion > 0 && windowShown) mainWindow?.let(::bringToFront)
     }
-    trayContent?.let { content -> TrayPresence(trayModel, trayState, content) }
+    trayContent?.let { content -> TrayPresence(trayModel, trayState, content, updateViewModel) }
 
     Window(
         onCloseRequest = { trayModel.requestClose(canHide = trayContent != null) },
         state = windowState,
         visible = windowShown && !trayState.hidden,
-        title = "Ledgera Beta.1",
+        title = "Ledgera ${DesktopInstallation.app.shortName}",
         onPreviewKeyEvent = shortcutRuntime::previewKeyEvent,
     ) {
         // Set during the first composition, before the window is shown, so the taskbar never shows
@@ -236,7 +259,14 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                     val opening = engineOpening
                     // An early return@key here compiled into an illegal "<anonymous>" method name.
                     if (opening !is EngineOpening.Ready) {
-                        LaunchSplash(failed = opening is EngineOpening.Failed)
+                        if (opening is EngineOpening.TooNew) {
+                            LaunchSplash(
+                                failed = true,
+                                failure = "This ledger was written by a newer version of Ledgera. Install the latest version to open it.",
+                            )
+                        } else {
+                            LaunchSplash(failed = opening is EngineOpening.Failed)
+                        }
                     } else {
                     val engine = opening.engine
                     val operationsViewModel = remember(engine) {
@@ -321,6 +351,8 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                     }
                     if (startupSettled) {
                         LaunchedEffect(syncViewModel) { syncViewModel.start() }
+                        // Seen working by now: an update that was just installed is confirmed.
+                        updateViewModel?.let { LaunchedEffect(it) { it.start() } }
                     }
                     DisposableEffect(syncViewModel) {
                         onDispose { syncViewModel.close() }
@@ -417,6 +449,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             shortcutTrace = DesktopShortcutTrace.sink(),
                             shortcutRuntime = shortcutRuntime,
                             trayModel = trayModel,
+                            updateViewModel = updateViewModel,
                             )
                             if (showInitialSetup) {
                                 InitialSetupWizard(
@@ -461,7 +494,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
 
 /** The tray icon with its menu, tooltip and notifications, while hiding to the tray is on. */
 @Composable
-private fun TrayPresence(model: WindowTrayModel, state: WindowTrayState, content: TrayContent) {
+private fun TrayPresence(model: WindowTrayModel, state: WindowTrayState, content: TrayContent, updates: UpdateViewModel?) {
     val payments by content.mandatoryViewModel.pendingPayments.state.collectAsState()
     val sync by content.syncViewModel.state.collectAsState()
     val notices = remember { TrayNotices() }
@@ -519,14 +552,27 @@ private fun TrayPresence(model: WindowTrayModel, state: WindowTrayState, content
         groupKeyChanged = sync.groupKeyChanged(),
     )
     // Runs while the icon is off too: what the open window showed is not news later.
-    LaunchedEffect(snapshot) {
-        notices.next(snapshot).forEach { tray.notify(text(it.title), text(it.text)) }
+    val updateState = updates?.state?.collectAsState()?.value
+    LaunchedEffect(snapshot, updateState?.labelVisible) {
+        val newVersion = updateState?.visibleOffer?.version.takeIf { snapshot.hidden && updates?.takeAnnouncement() == true }
+        notices.next(snapshot.copy(newVersion = newVersion)).forEach { tray.notify(text(it.title), text(it.text)) }
     }
 }
+
+private fun updateMessages(localization: AppLocalization) = UpdateMessages(
+    title = localization.text("Updates"),
+    restartNeeded = localization.text("Restart the computer to finish the update of Ledgera."),
+    lost = localization.text(
+        "Ledgera could not be installed. Your data is safe. Download the installer from the release page and run it.",
+    ),
+)
 
 private sealed interface EngineOpening {
     data object Pending : EngineOpening
     data object Failed : EngineOpening
+
+    /** A newer version of the app wrote the ledger; opening it here could damage it. */
+    data object TooNew : EngineOpening
     class Ready(val engine: RustEngineAdapter, val initialSetupPending: Boolean) : EngineOpening
 }
 
@@ -539,8 +585,9 @@ private sealed interface EngineOpening {
 private fun rememberEngineOpening(dbPath: String): EngineOpening =
     produceState<EngineOpening>(EngineOpening.Pending, dbPath) {
         value = withContext(Dispatchers.IO) {
-            runCatching {
+            runCatching<EngineOpening> {
                 File(dbPath).parentFile?.mkdirs()
+                if (!RustUpdaterEngine.canOpenLedger(dbPath)) return@runCatching EngineOpening.TooNew
                 val engine = RustEngineAdapter(dbPath)
                 // The engine marks a ledger it creates; the mark stays until setup completes, so
                 // closing the app during the first launch asks again next time.
@@ -549,6 +596,11 @@ private fun rememberEngineOpening(dbPath: String): EngineOpening =
                 // Seam log: the exception type only, never the message (it may carry the DB path).
                 System.err.println("Ledgera: engine failed to open: ${failure::class.simpleName}")
                 EngineOpening.Failed
+            }.also { opening ->
+                // The first start of an update that cannot open the ledger: the helper restores the old version.
+                if (opening !is EngineOpening.Ready && runCatching { RustUpdaterEngine.reportFailedStart() }.getOrDefault(false)) {
+                    exitProcess(1)
+                }
             }
         }
     }.value

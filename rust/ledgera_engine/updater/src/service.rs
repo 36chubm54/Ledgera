@@ -2,7 +2,7 @@
 
 use crate::download::Client;
 use crate::install::{
-    self, HELPER_LOCK, JOB_FILE, Job, Messages, Reason, Stage, VerifiedFile, Version,
+    self, DataCopy, HELPER_LOCK, JOB_FILE, Job, Messages, Reason, Stage, VerifiedFile, Version,
 };
 use crate::manifest::{MAX_BYTES, Manifest, Release, ReleaseFile, Trust};
 use crate::process::{self, FileLock};
@@ -16,7 +16,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 const STATE_FILE: &str = "state.json";
+/// Read as a plain file: the GitHub API limits anonymous requests per address.
+const FEED_ADDRESS: &str = "https://raw.githubusercontent.com/36chubm54/Ledgera/update-feed/";
 const DAY: i64 = 24 * 60 * 60;
+/// Sets of ledger copies kept, the new one included.
+const KEPT_COPIES: usize = 3;
 /// Room for the unpacked program and the installer's own copy of itself.
 const INSTALL_ROOM: u64 = 4;
 
@@ -33,6 +37,44 @@ pub struct Settings {
     pub trust: Trust,
     /// Off only in tests.
     pub https_only: bool,
+}
+
+impl Settings {
+    /// Where releases come from. `None` while the project has no signing key.
+    ///
+    /// CI builds test installers with `LEDGERA_UPDATE_TEST_KEY` and
+    /// `LEDGERA_UPDATE_TEST_SOURCE` set at compile time: they take updates from
+    /// a server on the same computer and trust only the test key.
+    pub fn built_in(
+        folder: PathBuf,
+        version: String,
+        build: u64,
+        platform: String,
+        channel: String,
+    ) -> Option<Self> {
+        let test = option_env!("LEDGERA_UPDATE_TEST_KEY")
+            .zip(option_env!("LEDGERA_UPDATE_TEST_SOURCE"))
+            .filter(|(key, _)| !key.is_empty());
+        let (trust, feed_url) = if let Some((key, source)) = test {
+            let trust = Trust {
+                keys: vec![key.to_owned()],
+                release_prefix: source.to_owned(),
+            };
+            (trust, format!("{source}{channel}.json"))
+        } else {
+            (Trust::built_in()?, format!("{FEED_ADDRESS}{channel}.json"))
+        };
+        Some(Self {
+            folder,
+            version,
+            build,
+            platform,
+            channel,
+            feed_url,
+            trust,
+            https_only: test.is_none(),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -104,9 +146,9 @@ pub struct PrepareRequest {
     pub helper: PathBuf,
     pub processes: Vec<u32>,
     pub app_lock: PathBuf,
-    pub ledger: PathBuf,
-    /// A verified copy of the ledger, made a moment ago.
-    pub ledger_copy: PathBuf,
+    /// Every ledger and the files that belong to them, with verified copies made
+    /// a moment ago in the folder from [`Updater::new_copy_folder`].
+    pub data: Vec<(PathBuf, PathBuf)>,
     pub messages: Messages,
 }
 
@@ -119,7 +161,7 @@ pub struct Updater {
     downloading: AtomicBool,
     cancel: AtomicBool,
     downloaded: AtomicU64,
-    /// The build whose files have been verified since the app started.
+    /// The build whose files are downloaded.
     ready: AtomicU64,
 }
 
@@ -161,10 +203,11 @@ impl Updater {
             downloaded: AtomicU64::new(0),
             ready: AtomicU64::new(0),
         };
+        // Only the size, to keep the start fast; the hash is checked before the installation.
         if let Ok(wanted) = updater.wanted_files()
             && wanted
                 .iter()
-                .all(|(file, path)| files::matches(path, file.size, &file.sha256))
+                .all(|(file, path)| fs::metadata(path).is_ok_and(|meta| meta.len() == file.size))
         {
             updater.mark_ready();
         }
@@ -305,6 +348,31 @@ impl Updater {
         due
     }
 
+    /// An empty folder for the copies of one update; the oldest ones are removed.
+    pub fn new_copy_folder(&self) -> Result<PathBuf> {
+        let io = |error: std::io::Error| Error::io("preparing the update", &error);
+        let all = self.settings.folder.join("data");
+        // Fixed width: names sort by time.
+        let folder = all.join(format!("before-update-{:015}", unique()));
+        fs::create_dir_all(&folder).map_err(io)?;
+        let mut sets: Vec<PathBuf> = fs::read_dir(&all)
+            .map_err(io)?
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("before-update-"))
+            })
+            .collect();
+        sets.sort();
+        let excess = sets.len().saturating_sub(KEPT_COPIES);
+        for old in sets.drain(..excess) {
+            let _ = fs::remove_dir_all(old);
+        }
+        Ok(folder)
+    }
+
     /// Hand over to the helper. The app has to quit right after this.
     pub fn install(&self, request: PrepareRequest) -> Result<()> {
         let folder = &self.settings.folder;
@@ -323,8 +391,11 @@ impl Updater {
             return Err(Error::new(Code::Unsupported, "this copy is not installed"));
         }
         // The installer empties the program folder, whatever else is in it.
-        if [&request.ledger, folder, &request.app_lock]
+        if request
+            .data
             .iter()
+            .map(|(original, _)| original)
+            .chain([folder, &request.app_lock])
             .any(|path| is_inside(path, &request.install_dir))
         {
             return Err(Error::new(
@@ -351,6 +422,15 @@ impl Updater {
             .ok_or_else(|| Error::new(Code::State, "an update is already running"))?;
         let helper = folder.join(request.helper.file_name().unwrap_or_default());
         fs::copy(&request.helper, &helper).map_err(io)?;
+        let data = request
+            .data
+            .into_iter()
+            .map(|(original, copy)| {
+                let copy = VerifiedFile::describe(&copy)?;
+                Ok(DataCopy { original, copy })
+            })
+            .collect::<std::io::Result<Vec<_>>>()
+            .map_err(io)?;
         let id = format!("{}-{}", release.build, unique());
         let job = Job {
             id,
@@ -368,8 +448,7 @@ impl Updater {
             launcher: request.launcher,
             processes: request.processes,
             app_lock: request.app_lock,
-            ledger: request.ledger,
-            ledger_copy: VerifiedFile::describe(&request.ledger_copy).map_err(io)?,
+            data,
             messages: request.messages,
             stage: Stage::Prepared,
             starts: 0,

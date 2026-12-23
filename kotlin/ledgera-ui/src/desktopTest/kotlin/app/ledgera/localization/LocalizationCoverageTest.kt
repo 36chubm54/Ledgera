@@ -204,6 +204,8 @@ class LocalizationCoverageTest {
             "--session", "--timeout", "--dest", "org.freedesktop.portal.Desktop", "--object-path",
             "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.Read",
             "uint32 (\\d+)", "Ledgera: tray menu failed: {x}",
+            // Updates: helper file name, and release notes shown as they come from the channel
+            "ledgera-update-helper.exe", "[update:", "[update:unsupported]", "• {x}",
             // Secure-storage service label and per-user lock directories
             "Ledgera {x}", "Ledgera", "Library", "Application Support", "AppData", "Local", "ledgera-{x}", "--label",
             "ledgera-engine-native-{x}", "SHA-256",
@@ -215,7 +217,7 @@ class LocalizationCoverageTest {
             """^Transaction statement \((\d{4}-\d{2}-\d{2}) - (\d{4}-\d{2}-\d{2})\)$""",
             "MM/dd/yyyy", "dd/MM/yyyy",
             // Lookup keys and native names shown as-is
-            "mandatory expense", "English", "Ledgera Beta.1", "Ctrl", "Alt", "Shift", "Meta",
+            "mandatory expense", "English", "Ctrl", "Alt", "Shift", "Meta",
             // Prefix checks on English notice/status sources (the shown text is translated separately)
             "Wallet created", "Wallet deleted", "Wallet deactivated", "Wallet profile saved", "Provider saved",
             "Environment", "Invalid", "Joined the group", "Connected to",

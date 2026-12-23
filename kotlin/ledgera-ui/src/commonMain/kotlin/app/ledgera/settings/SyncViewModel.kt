@@ -145,6 +145,12 @@ class SyncViewModel(
         }
     }
 
+    /** Stops exchanges while the app closes to be updated; [start] resumes them if it stays open. */
+    suspend fun pauseForUpdate() {
+        stopPolling()
+        runCatching { engine.stopSync() }
+    }
+
     fun openPairing() = launchSafely(busy = true) {
         val pairing = engine.openSyncPairing()
         rememberKey(pairing.groupKey)

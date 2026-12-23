@@ -47,7 +47,11 @@ const val AppDisplayName = "Ledgera"
  * the ledger cannot be opened the progress bar gives way to the error.
  */
 @Composable
-fun LaunchSplash(failed: Boolean, modifier: Modifier = Modifier) {
+fun LaunchSplash(
+    failed: Boolean,
+    modifier: Modifier = Modifier,
+    failure: String = "The ledger database could not be opened",
+) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(
@@ -70,7 +74,7 @@ fun LaunchSplash(failed: Boolean, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(LedgeraSpacing.xxl))
             if (failed) {
                 LText(
-                    "The ledger database could not be opened",
+                    failure,
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                 )

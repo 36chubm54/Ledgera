@@ -20,6 +20,8 @@ data class TraySnapshot(
     val paymentsRemindedOn: String,
     val replacedEdits: Long,
     val groupKeyChanged: Boolean,
+    /** A new version waits and has not been announced yet. */
+    val newVersion: String? = null,
 )
 
 /**
@@ -46,6 +48,9 @@ class TrayNotices {
             }
             if (now.groupKeyChanged && !knownKeyChange) {
                 add(TrayNotice("Sync needs your answer", KEY_CHANGED_MESSAGE))
+            }
+            if (now.newVersion != null) {
+                add(TrayNotice("Update available", "Version ${now.newVersion} is ready. Open Settings to install it"))
             }
         }
         knownReplacedEdits = now.replacedEdits

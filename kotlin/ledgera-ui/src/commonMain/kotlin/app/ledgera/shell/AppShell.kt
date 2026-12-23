@@ -6,6 +6,10 @@ import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraMotion
 
+import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -79,7 +83,9 @@ import app.ledgera.reports.NoReportsFileActions
 import app.ledgera.settings.SettingsScreen
 import app.ledgera.settings.SettingsFileActions
 import app.ledgera.settings.NoSettingsFileActions
+import app.ledgera.settings.ImportantUpdateDialog
 import app.ledgera.settings.SettingsViewModel
+import app.ledgera.settings.UpdateViewModel
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.RegionOption
 import app.ledgera.theme.AppearanceSettings
@@ -152,6 +158,7 @@ fun AppShell(
     shortcutTrace: ShortcutTraceSink = {},
     shortcutRuntime: ShortcutRuntime? = null,
     trayModel: WindowTrayModel? = null,
+    updateViewModel: UpdateViewModel? = null,
 ) {
     val state by viewModel.state.collectAsState()
     val currentLanguage = LocalAppLocalization.current.language
@@ -170,6 +177,7 @@ fun AppShell(
     val reportsScrollState = rememberScrollState()
     val distributionScrollState = rememberScrollState()
     val navigationScrollState = rememberScrollState()
+    val navigationScope = rememberCoroutineScope()
     val operationsState by operationsViewModel.state.collectAsState()
     val debtsState by debtsViewModel.state.collectAsState()
     val mandatoryState by mandatoryViewModel.state.collectAsState()
@@ -185,6 +193,14 @@ fun AppShell(
         viewModel.refreshStatus()
     }
     val trayState = trayModel?.state?.collectAsState()?.value
+    val updateState = updateViewModel?.state?.collectAsState()?.value
+    // Restarting closes the app the same way as "Exit" in the tray menu: a form with input asks first.
+    val installUpdate: () -> Unit = { trayModel?.let { updateViewModel?.requestInstall(it::requestExit) } }
+    LaunchedEffect(trayState?.question, trayState?.exiting) {
+        if (updateState?.installRequested == true && trayState?.question == null && trayState?.exiting == false) {
+            updateViewModel?.installDeclined()
+        }
+    }
     LaunchedEffect(pendingPayments, shellModalOpen, trayState?.shownVersion) {
         // The first screen comes first. After that a new day is noticed within a minute,
         // also when it began while the computer slept, and right after a dialog closes.
@@ -624,7 +640,23 @@ fun AppShell(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         LText("Ledgera", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                        LText("Beta.1", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+                        if (updateState?.labelVisible == true) {
+                            LText(
+                                "Update available",
+                                modifier = Modifier.clickable(role = Role.Button) {
+                                    viewModel.select(DesktopSection.Settings)
+                                    navigationScope.launch { settingsScrollState.scrollTo(0) }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            LText(
+                                updateState?.app?.shortName.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Ledgera.colors.muted,
+                            )
+                        }
                     }
                 },
             ) {
@@ -696,6 +728,8 @@ fun AppShell(
                             syncViewModel = syncViewModel,
                             hideOnClose = trayState?.takeIf { it.available }?.hideOnClose,
                             onHideOnCloseChange = { trayModel?.setHideOnClose(it) },
+                            updateViewModel = updateViewModel,
+                            onInstallUpdate = installUpdate,
                         )
                     }
                 }
@@ -717,6 +751,9 @@ fun AppShell(
                 context = helpShortcutContext(state.selectedSection),
                 onDismiss = { showShortcutHelp = false },
             )
+        }
+        if (updateState?.reminder == true && trayState?.question == null && !pendingState.open && !showShortcutHelp) {
+            updateViewModel?.let { ImportantUpdateDialog(it, onInstall = installUpdate) }
         }
         trayModel?.let { model -> trayState?.question?.let { CloseQuestionDialog(it, model) } }
     }
