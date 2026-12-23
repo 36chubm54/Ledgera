@@ -32,9 +32,9 @@ ledgera_engine_storage.workspace = true
 
 [[bin]]
 name = "ledgera-update-helper"
-path = "src/bin/update_helper.rs"
+path = "src/programs/update_helper.rs"
 
 [[bin]]
 name = "ledgera-release"
-path = "src/bin/release.rs"
+path = "src/programs/release.rs"
 required-features = ["release-tool"]
