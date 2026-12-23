@@ -366,8 +366,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 500.dp)
-                        .weight(1f, fill = false)
+                        .weight(1f)
                         .horizontalScroll(tableScrollState),
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs),
                 ) {
