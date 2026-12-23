@@ -83,11 +83,11 @@ internal class RustUpdaterEngine(
 
     override suspend fun install(messages: UpdateMessages) = io {
         // Everything that keeps the program's files in use: this process, the launcher that waits for
-        // it, and a class archive being recorded in the background (ClassArchives).
+        // it, and the bundled javaw.exe recording a class archive in the background (ClassArchives).
         val own = ProcessHandle.current().pid()
         val processes = ProcessHandle.allProcesses().filter { process ->
             process.pid() == own ||
-                process.info().command().map { Path.of(it) == installation.launcher }.orElse(false)
+                process.info().command().map { installation.owns(Path.of(it)) }.orElse(false)
         }.map { it.pid() }.toList()
         service.install(
             UpdateInstallDto(

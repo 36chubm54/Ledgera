@@ -16,6 +16,9 @@ internal data class DesktopInstallation(
     /** Packages are installed by root; on Windows the app belongs to the user. */
     val asksForPassword: Boolean = false,
 ) {
+    /** True for a program that runs from [directory] and so keeps its files in use. */
+    fun owns(program: Path): Boolean = program.normalize().startsWith(directory.normalize())
+
     companion object {
         const val CHANNEL = "beta"
         private const val DEFAULT_VERSION = "3.0.0-beta.1"
