@@ -204,6 +204,8 @@ class LocalizationCoverageTest {
             "--session", "--timeout", "--dest", "org.freedesktop.portal.Desktop", "--object-path",
             "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.Read",
             "uint32 (\\d+)", "Ledgera: tray menu failed: {x}",
+            // The JVM class archive of an installed build
+            "ledgera.classArchive", "ledgera-[0-9a-f]+\\.jsa", "-XX:+AutoCreateSharedArchive",
             // Secure-storage service label and per-user lock directories
             "Ledgera {x}", "Ledgera", "Library", "Application Support", "AppData", "Local", "ledgera-{x}", "--label",
             "ledgera-engine-native-{x}", "SHA-256",
