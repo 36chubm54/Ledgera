@@ -5,12 +5,6 @@ name: Updater Probe
 # relies on these answers. Results are printed as notices, one per check.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - claude/project-thread-mpxnha
-    paths:
-      - "tools/updater/**"
-      - ".github/workflows/updater-probe.yml"
 
 permissions:
   contents: read

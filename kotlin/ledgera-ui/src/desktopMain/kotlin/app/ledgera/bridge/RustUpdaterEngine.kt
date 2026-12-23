@@ -31,6 +31,7 @@ internal class RustUpdaterEngine(
     private val folder: Path = DefaultDatabasePath.updatesFolder(),
 ) : UpdaterEngine {
     private val service: UpdateService by lazy {
+        NativeLibraryLoader.ensureAvailable()
         updateServiceOpen(
             UpdateSettingsDto(
                 folder = folder.toString(),
@@ -126,11 +127,17 @@ internal class RustUpdaterEngine(
             return engine.takeIf { runCatching { it.status() }.isSuccess }
         }
 
-        /** False when a newer version of the app wrote the ledger. */
-        fun canOpenLedger(path: String): Boolean = ledgerSupported(path)
+        /** False when a newer version of the app wrote the ledger. The first engine call of a start. */
+        fun canOpenLedger(path: String): Boolean {
+            NativeLibraryLoader.ensureAvailable()
+            return ledgerSupported(path)
+        }
 
         /** True when this was the first start after an update: quit, the previous version comes back. */
-        fun reportFailedStart(): Boolean =
-            DesktopInstallation.current != null && updateReportFailedStart(DefaultDatabasePath.updatesFolder().toString())
+        fun reportFailedStart(): Boolean {
+            if (DesktopInstallation.current == null) return false
+            NativeLibraryLoader.ensureAvailable()
+            return updateReportFailedStart(DefaultDatabasePath.updatesFolder().toString())
+        }
     }
 }

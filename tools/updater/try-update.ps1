@@ -18,6 +18,7 @@ $data = Join-Path $env:LOCALAPPDATA 'Ledgera'
 $ledger = Join-Path $data 'v3\ledgera.db'
 $updates = Join-Path $data 'updates'
 $lock = Join-Path $data 'ledgera-desktop.lock'
+$appLog = Join-Path $work 'app.log'
 $source = 'http://127.0.0.1:8765/'
 New-Item $served -ItemType Directory -Force | Out-Null
 
@@ -34,6 +35,15 @@ function Get-InstalledBuild {
     [int]([regex]::Match((Get-Content $settings -Raw), 'app-version=3\.0\.(\d+)').Groups[1].Value)
 }
 
+function Get-DataFiles {
+    @(Get-ChildItem $data -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($data.Length + 1) } | Select-Object -First 20) -join ', '
+}
+
+# What the app started by this script wrote to its error stream.
+function Get-AppLog {
+    (@(Get-Content $appLog -Tail 8 -ErrorAction SilentlyContinue) -join ' | ')
+}
+
 function Wait-Until([string] $what, [int] $seconds, [scriptblock] $condition) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     while (-not (& $condition)) {
@@ -41,7 +51,7 @@ function Wait-Until([string] $what, [int] $seconds, [scriptblock] $condition) {
             $job = Join-Path $updates 'job.json'
             $stage = if (Test-Path $job) { (Get-Content $job -Raw | ConvertFrom-Json | Select-Object stage, starts, reason, installer_code | ConvertTo-Json -Compress) } else { 'no job' }
             $running = @(Get-Process LedgeraBeta, ledgera-update-helper, msiexec -ErrorAction SilentlyContinue | ForEach-Object Name) -join ','
-            Write-Host "::error title=$what::not within $seconds s; installed=$(Get-InstalledBuild) job=$stage running=$running"
+            Write-Host "::error title=$what::not within $seconds s; installed=$(Get-InstalledBuild) job=$stage running=$running files=$(Get-DataFiles) log=$(Get-AppLog)"
             exit 1
         }
         Start-Sleep -Milliseconds 500
@@ -93,7 +103,7 @@ $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bin
 try {
     # The old version makes a ledger of its own.
     Install-Old
-    Start-Process $launcher
+    Start-Process $launcher -RedirectStandardError $appLog
     $seconds = Wait-Until 'first start' 90 { Test-Path $ledger }
     Start-Sleep -Seconds 10
     if (-not (Get-Process LedgeraBeta -ErrorAction SilentlyContinue)) { throw 'the old version did not stay open' }
