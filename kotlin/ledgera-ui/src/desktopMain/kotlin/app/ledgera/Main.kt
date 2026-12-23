@@ -307,6 +307,13 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             },
                         )
                     }
+                    val accountViewModel = remember(engine) {
+                        app.ledgera.settings.AccountViewModel(
+                            engine = engine,
+                            store = app.ledgera.runtime.DesktopCloudSettingsStore,
+                            host = syncViewModel,
+                        )
+                    }
                     // True once the first screen has its data: background work waits for it.
                     var startupSettled by remember { mutableStateOf(false) }
                     LaunchedEffect(engine) {
@@ -320,10 +327,16 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         distributionViewModel.ensureLoaded()
                     }
                     if (startupSettled) {
-                        LaunchedEffect(syncViewModel) { syncViewModel.start() }
+                        LaunchedEffect(syncViewModel) {
+                            syncViewModel.start()
+                            accountViewModel.start()
+                        }
                     }
                     DisposableEffect(syncViewModel) {
-                        onDispose { syncViewModel.close() }
+                        onDispose {
+                            accountViewModel.close()
+                            syncViewModel.close()
+                        }
                     }
                     val appShellViewModel = remember(engine) { AppShellViewModel(engine) }
                     var showInitialSetup by remember { mutableStateOf(opening.initialSetupPending) }
@@ -394,6 +407,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             mandatoryViewModel = mandatoryViewModel,
                             settingsViewModel = settingsViewModel,
                             syncViewModel = syncViewModel,
+                            accountViewModel = accountViewModel,
                             reportsViewModel = reportsViewModel,
                             budgetViewModel = budgetViewModel,
                             analyticsViewModel = analyticsViewModel,
@@ -431,6 +445,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                                     onAppearanceChange = onAppearanceChange,
                                     syncViewModel = syncViewModel,
                                     fileActions = settingsFileActions,
+                                    accountViewModel = accountViewModel,
                                 ) {
                                     showInitialSetup = false
                                     startupNotice = "Initial setup saved"
@@ -660,6 +675,23 @@ private class DesktopSettingsFileActions(
                 isVisible = true
             }
             .selectedPath(defaultExtension = "json")
+
+    override fun saveRecoveryKey(text: String): String? {
+        val path = FileDialog(owner as? Frame, localization.text("Save the recovery key"), FileDialog.SAVE)
+            .apply {
+                file = "ledgera-recovery-key.txt"
+                filenameFilter = FilenameFilter { _, name -> name.endsWith(".txt", ignoreCase = true) }
+                isVisible = true
+            }
+            .selectedPath(defaultExtension = "txt") ?: return null
+        File(path).writeText(text.replace("\n", System.lineSeparator()), Charsets.UTF_8)
+        return path
+    }
+
+    override fun copyText(text: String): Boolean = runCatching {
+        java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            .setContents(java.awt.datatransfer.StringSelection(text), null)
+    }.isSuccess
 }
 
 private object DesktopImportFileSnapshotProvider : ImportFileSnapshotProvider {

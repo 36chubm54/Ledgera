@@ -221,6 +221,8 @@ class LocalizationCoverageTest {
             "Environment", "Invalid", "Joined the group", "Connected to",
             // Marker of the sync engine's error code (friendlySyncError) and app-side secure-storage checks
             "[sync:", "[sync:address_required]", "secure storage", "Ledgera.Sync.GroupKey",
+            "[relay:", "[relay:email_required]", "[relay:email_invalid]", "[relay:google_cancelled]", "[relay:recovery_invalid]", "[relay:server_address]", "[relay:code_invalid]", "[relay:wrong_code]",
+            "Ledgera.Cloud.DeviceToken",
             "Secure storage refused to remove the credential (exit {x})",
             // Fragments of notices assembled from catalog templates
             "{x}. Skipped {x} rows", "{x}. Skipped {x} rows. First error: {x}",

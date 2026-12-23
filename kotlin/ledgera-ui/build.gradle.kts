@@ -252,7 +252,7 @@ tasks.withType<JavaExec>().configureEach {
     jvmArgs("-Dskiko.data.path=${skikoDataDir.asFile.absolutePath}")
     // GRADLE_OPTS -D values belong to the Gradle JVM, not to forked JavaExec
     // processes, so forward the trace settings explicitly as project properties.
-    listOf("ledgera.trace.hotkeys", "ledgera.trace.hotkeys.file").forEach { key ->
+    listOf("ledgera.trace.hotkeys", "ledgera.trace.hotkeys.file", "ledgera.profile", "ledgera.relay.server").forEach { key ->
         providers.gradleProperty(key).orNull?.takeIf { it.isNotBlank() }?.let { value ->
             systemProperty(key, value)
         }
@@ -272,6 +272,10 @@ compose.desktop {
     application {
         mainClass = "app.ledgera.MainKt"
         jvmArgs += listOf("-splash:\$APPDIR/resources/splash.png")
+        // The cloud sync server this build offers by default; empty (the beta) asks for one.
+        providers.gradleProperty("ledgera.relayServer").orNull?.takeIf { it.isNotBlank() }?.let { server ->
+            jvmArgs += "-Dledgera.relay.server=$server"
+        }
         nativeDistributions {
             appResourcesRootDir.set(layout.projectDirectory.dir("appResources"))
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)

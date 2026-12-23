@@ -7,3 +7,4 @@
 //! status, which now reads "Sync: off".
 
 pub mod p2p;
+pub mod relay;

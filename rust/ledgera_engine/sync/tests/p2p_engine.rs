@@ -579,6 +579,25 @@ fn far_future_stamp_is_parked_not_fatal() {
 /// The other device edits entries it got from this one after seeing them:
 /// ordinary edits, not this device's edits replaced behind its back. Only
 /// edits made without seeing the other version are listed.
+/// The newcomer's own defaults (the system wallet before the group's version
+/// came) exist only to give way: losing them is not a replaced edit.
+#[test]
+fn a_newcomers_defaults_are_not_listed_as_replaced() {
+    let dir = temp_dir("newcomer-defaults");
+    let a = Device::new(&dir, "a", false);
+    a.sql(
+        "UPDATE wallets SET initial_balance = 100000, name = 'Wallet' WHERE system = 1",
+        &[],
+    );
+    let b = Device::new(&dir, "b", true);
+    sync(&a, &b);
+    assert_eq!(
+        b.one("SELECT name FROM wallets WHERE system = 1"),
+        vec!["Wallet"]
+    );
+    assert!(b.engine.conflicts().unwrap().is_empty());
+}
+
 #[test]
 fn later_edits_of_seen_versions_are_not_listed_as_replaced() {
     let (a, b) = pair("seen-edits");

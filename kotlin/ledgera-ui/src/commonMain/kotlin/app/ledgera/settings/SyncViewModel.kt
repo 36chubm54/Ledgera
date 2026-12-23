@@ -19,10 +19,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Where the sync group key and the on/off choice live. The key belongs in the
@@ -102,7 +104,7 @@ class SyncViewModel(
     private val pollIntervalMillis: Long? = 2_000,
     /** Secure storage may start a process or wait for a keychain: keep it off the UI thread. */
     private val storeDispatcher: CoroutineDispatcher = Dispatchers.Default,
-) {
+) : CloudSyncHost {
     private val mutableState = MutableStateFlow(SyncUiState())
     val state: StateFlow<SyncUiState> = mutableState.asStateFlow()
 
@@ -321,6 +323,45 @@ class SyncViewModel(
         mutableState.update { it.copy(error = null, notice = null) }
     }
 
+    // ----- for cloud sync, which runs on top of this service -----
+
+    override fun isRunning(): Boolean = state.value.status?.running == true
+
+    /** Turns sync on (remembered, as the switch does) and waits until the service runs. */
+    override suspend fun ensureRunning() {
+        if (isRunning()) return
+        // Sync is starting already (launch resumes it): wait for that instead of starting twice.
+        if (state.value.enabled) {
+            withTimeoutOrNull(SERVICE_START_WAIT_MILLIS) { state.first { it.status != null || it.error != null } }
+            if (isRunning()) return
+        }
+        runCatching { store.setEnabled(true) }
+        mutableState.update { it.copy(enabled = true, error = null) }
+        startService()
+    }
+
+    override fun hasGroupKey(): Boolean = groupKey != null
+
+    /**
+     * Starts a group on this device: the first device of a cloud account has no other device to
+     * pair with. The key comes from a pairing window that closes at once.
+     */
+    override suspend fun createGroupKey() {
+        if (groupKey != null) return
+        val pairing = engine.openSyncPairing()
+        runCatching { engine.closeSyncPairing() }
+        rememberKey(pairing.groupKey)
+        refreshNow()
+    }
+
+    /** The group key a cloud pairing brought: kept like one from a local pairing. */
+    override suspend fun adoptGroupKey(key: String) {
+        rememberKey(key)
+        refreshNow()
+    }
+
+    override suspend fun ledgerHasEntries(): Boolean = runCatching { engine.ledgerHasEntries() }.getOrDefault(false)
+
     fun dismissJoinedFingerprint() {
         mutableState.update { it.copy(joinedFingerprint = null) }
     }
@@ -430,6 +471,7 @@ class SyncViewModel(
 }
 
 private const val DEFAULT_SYNC_PORT = 53319
+private const val SERVICE_START_WAIT_MILLIS = 15_000L
 
 /** "192.168.1.5" becomes "192.168.1.5:53319"; an address with a port is kept; bare IPv6 gets brackets. */
 internal fun normalizeSyncAddress(address: String): String {

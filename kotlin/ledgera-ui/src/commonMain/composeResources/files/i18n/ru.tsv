@@ -876,7 +876,6 @@ Sync is not available in this build.	Синхронизация недоступ
 Choose how to use Ledgera on this device.	Выберите, как пользоваться Ledgera на этом устройстве.
 Use without an account	Без аккаунта
 Your data stays on this device. Devices on the same network can still sync directly.	Данные хранятся только на этом устройстве. Устройства в одной сети по-прежнему могут синхронизироваться напрямую.
-Signing in with Google, Apple or email to sync through the cloud is coming in a later version.	Вход через Google, Apple или email для синхронизации через облако появится в следующей версии.
 Everything is ready. Here is what will be saved:	Всё готово. Будет сохранено:
 Base currency: {code}	Базовая валюта: {code}
 Wallet: {name}	Кошелёк: {name}
@@ -886,6 +885,81 @@ The ledger was received from another device.	Учёт получен с друг
 Sync is off. You can turn it on in Settings.	Синхронизация выключена. Её можно включить в Настройках.
 Sync is on. Paired devices: {count}	Синхронизация включена. Связанных устройств: {count}
 Sync is on. No paired devices yet	Синхронизация включена. Связанных устройств пока нет
+Cloud sync is unavailable	Облачная синхронизация недоступна
+Finish signing in, or choose to use Ledgera without an account	Завершите вход или выберите работу без аккаунта
+Enter the code from your other device first	Сначала введите код с другого вашего устройства
+Signing in to sync through the cloud is not available in this build.	Вход для синхронизации через облако недоступен в этой сборке.
+Sign in with Google or email	Войти через Google или по email
+Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.	Синхронизируйте устройства через облако, где бы они ни были. Сервер хранит только зашифрованные изменения.
+Signed in as {email}	Вы вошли как {email}
+Receiving the ledger…	Получение учёта…
+We sent a code to {email}	Мы отправили код на {email}
+The device was signed out	Устройство выведено из аккаунта
+Signed out. Your data stays on this device	Вы вышли. Данные остаются на этом устройстве
+The account was deleted. Your data stays on this device	Аккаунт удалён. Данные остаются на этом устройстве
+This device was signed out of the cloud. Sign in again to sync through it	Это устройство выведено из облака. Войдите снова, чтобы синхронизироваться через него
+Enter your email address	Введите адрес email
+This email address is not valid: check it for typos	Адрес email указан неверно: проверьте, нет ли опечатки
+Finish signing in in the browser that opened. Ledgera waits up to 5 minutes.	Завершите вход в открывшемся браузере. Ledgera ждёт до 5 минут.
+Open the page again	Открыть страницу ещё раз
+Continue with Google	Продолжить с Google
+Or get a sign-in code by email:	Или получите код для входа по email:
+You are signed in to Ledgera. You can close this tab.	Вы вошли в Ledgera. Эту вкладку можно закрыть.
+Signing in to Ledgera did not finish. Go back to the app and try again.	Вход в Ledgera не завершён. Вернитесь в приложение и попробуйте ещё раз.
+This server does not offer signing in with Google	Этот сервер не поддерживает вход через Google
+The browser did not come back from Google in 5 minutes: try again	Браузер не вернулся от Google за 5 минут: попробуйте ещё раз
+Google did not confirm the sign-in: try again	Google не подтвердил вход: попробуйте ещё раз
+The email address of this Google account is not verified	Адрес почты этого аккаунта Google не подтверждён
+Google could not be reached from the server: try again later	Сервер не смог связаться с Google: попробуйте позже
+Signing in with Google was cancelled	Вход через Google отменён
+This server does not accept this email address	Этот сервер не принимает этот адрес email
+Wrong sign-in code	Неверный код входа
+The sign-in code has expired: ask for a new one	Срок действия кода истёк: запросите новый
+Too many wrong codes: ask for a new one	Слишком много неверных кодов: запросите новый
+Too many attempts: wait a minute and try again	Слишком много попыток: подождите минуту и попробуйте снова
+This account already has the most devices it can have: sign one out first	В аккаунте уже максимум устройств: сначала выведите одно из них
+The account has run out of cloud space	В аккаунте закончилось место в облаке
+Enter the server address: it must start with https://	Введите адрес сервера: он должен начинаться с https://
+The cloud server is not reachable	Облачный сервер недоступен
+No device answered: check that the code is still shown on the other device	Ни одно устройство не ответило: проверьте, что код ещё показан на другом устройстве
+The other device is not showing a code: press Add a device there and enter the new code	Другое устройство не показывает код: нажмите там «Добавить устройство» и введите новый код
+Cloud sync is not running	Облачная синхронизация не запущена
+The sign-in could not be saved to secure storage	Не удалось сохранить вход в защищённом хранилище
+Cloud sync failed	Ошибка облачной синхронизации
+Account	Аккаунт
+Sign in to sync your devices through the cloud when they are not on one network. The server only keeps encrypted changes: it cannot read your ledger.	Войдите, чтобы синхронизировать устройства через облако, когда они не в одной сети. Сервер хранит только зашифрованные изменения и не может прочитать ваш учёт.
+Without an account your data stays on this device. Devices on the same network can still sync directly.	Без аккаунта данные остаются на этом устройстве. Устройства в одной сети всё равно могут синхронизироваться напрямую.
+Sign out of the cloud?	Выйти из облака?
+This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.	Это устройство перестанет синхронизироваться через облако. Данные останутся на нём, а устройства в одной сети продолжат синхронизироваться напрямую.
+Sign out	Выйти
+Delete the account?	Удалить аккаунт?
+The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.	Сервер забудет аккаунт, его устройства и хранимые изменения. Все устройства будут выведены из аккаунта. Данные на ваших устройствах останутся.
+Delete account	Удалить аккаунт
+Sign this device out?	Вывести это устройство?
+It stops syncing through the cloud until it signs in again. Its data stays on it.	Оно перестанет синхронизироваться через облако, пока не войдёт снова. Его данные останутся на нём.
+Cloud sync starts when sync between devices is on	Облачная синхронизация запустится, когда включена синхронизация между устройствами
+The cloud server is not reachable: changes wait on this device	Облачный сервер недоступен: изменения ждут на этом устройстве
+Exchange now	Обменяться сейчас
+On the other device sign in to the same account and enter this code. Expires in {seconds} s	На другом устройстве войдите в тот же аккаунт и введите этот код. Истекает через {seconds} с
+Devices of the account: {count} of {max}	Устройства аккаунта: {count} из {max}
+This device	Это устройство
+Last seen {time}	Был в сети {time}
+Cloud space used: {used} of {total} MB	Использовано места в облаке: {used} из {total} МБ
+Server address	Адрес сервера
+Your own Ledgera sync server, for example https://sync.example.com	Ваш сервер синхронизации Ledgera, например https://sync.example.com
+Use your own server	Использовать свой сервер
+Email	Email
+Code from the email	Код из письма
+The code is valid for 10 minutes	Код действует 10 минут
+Signing in…	Вход…
+Send again in {seconds} s	Отправить снова через {seconds} с
+Send again	Отправить снова
+Change email	Изменить email
+Sending…	Отправка…
+Send a code	Отправить код
+Signing in with Apple comes in a later version.	Вход через Apple появится в следующей версии.
+Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.	В аккаунте уже есть другие устройства. На одном из них откройте Настройки, выберите «Добавить устройство» в карточке «Аккаунт» и введите здесь показанный код.
+Secure storage is unavailable: you will have to sign in again after the app closes.	Защищённое хранилище недоступно: после закрытия приложения придётся войти снова.
 This entry was changed on another device. Saving replaces that change.	Эту запись изменили на другом устройстве. Сохранение заменит то изменение.
 Show the new version	Показать новую версию
 Another device deleted this entry or moved it out of the current filter	Другое устройство удалило эту запись или она больше не подходит под фильтр
@@ -910,3 +984,35 @@ Open window	Открыть
 Sync needs your answer	Синхронизация ждёт вашего решения
 The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.	Крестик оставит Ledgera работать рядом с часами: она продолжит синхронизироваться и напомнит об автоплатежах.
 What you entered in the open window is not saved and will be lost.	Введённое в открытом окне не сохранено и будет потеряно.
+Your other devices moved to a new group key: pair this device again	Другие ваши устройства перешли на новый ключ группы: свяжите это устройство заново
+Changes from a device with an old group key were skipped: pair that device again	Изменения с устройства со старым ключом группы пропущены: свяжите то устройство заново
+Restored with the recovery key. Your previous entries were saved to {path}. The ledger arrives when another device of the account goes online	Восстановлено ключом восстановления. Прежние записи сохранены в {path}. Учёт придёт, когда другое устройство аккаунта будет в сети
+Restored with the recovery key. The ledger arrives when another device of the account goes online	Восстановлено ключом восстановления. Учёт придёт, когда другое устройство аккаунта будет в сети
+The recovery key could not be saved to the file	Не удалось сохранить ключ восстановления в файл
+The recovery key was saved to {path}	Ключ восстановления сохранён в {path}
+The recovery key was deleted	Ключ восстановления удалён
+Wrong recovery key	Неверный ключ восстановления
+A recovery key has 24 letters and digits: check it for typos	В ключе восстановления 24 буквы и цифры: проверьте, нет ли опечатки
+This account has no recovery key: join with a code from another device	У аккаунта нет ключа восстановления: подключитесь по коду с другого устройства
+Delete the recovery key?	Удалить ключ восстановления?
+The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.	Сервер забудет копию ключа группы, и сохранённый вами ключ перестанет работать. Устройства, которые уже в группе, продолжат синхронизироваться.
+Delete the key	Удалить ключ
+No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.	Другого устройства нет под рукой? Введите ключ восстановления. Учёт придёт, когда другое устройство аккаунта будет в сети.
+Recovery key	Ключ восстановления
+Restore with the key	Восстановить по ключу
+A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.	Ключ восстановления сохранён: с ним новое устройство подключится без другого устройства под рукой. Новый ключ заменит его.
+Make a new key	Создать новый ключ
+The recovery key belongs to an older group key and no longer works: make a new one.	Ключ восстановления относится к старому ключу группы и больше не работает: создайте новый.
+A recovery key lets a new device join when no other device of the account is at hand. Write it down or save it to a file.	Ключ восстановления позволяет подключить новое устройство, когда других устройств аккаунта нет под рукой. Запишите его или сохраните в файл.
+Create a recovery key	Создать ключ восстановления
+Your recovery key	Ваш ключ восстановления
+Write it down or save it to a file, and keep it safe. It is shown only once: Ledgera does not keep it.	Запишите его или сохраните в файл и храните в надёжном месте. Он показывается только один раз: Ledgera его не хранит.
+Anyone with this key and access to your account can read your data.	Любой, у кого есть этот ключ и доступ к вашему аккаунту, сможет прочитать ваши данные.
+Copied	Скопировано
+Copy	Копировать
+Save to file	Сохранить в файл
+Ledgera recovery key	Ключ восстановления Ledgera
+Account: {email}	Аккаунт: {email}
+With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.	С этим ключом новое устройство подключится к аккаунту, когда других устройств нет под рукой. Любой, у кого есть этот ключ и доступ к аккаунту, сможет прочитать ваши данные: храните его в надёжном месте.
+I saved it	Ключ сохранён
+Save the recovery key	Сохранить ключ восстановления

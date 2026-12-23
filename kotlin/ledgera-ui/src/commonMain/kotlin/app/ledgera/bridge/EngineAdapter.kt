@@ -78,6 +78,11 @@ import app.ledgera.model.OperationsSnapshot
 import app.ledgera.model.SettingsSnapshot
 import app.ledgera.model.EXCHANGE_RATE_PROVIDER_ID
 import app.ledgera.model.DashboardAssetSnapshotUpdate
+import app.ledgera.model.CloudAccount
+import app.ledgera.model.RecoveryKeyState
+import app.ledgera.model.CloudPairing
+import app.ledgera.model.CloudSignIn
+import app.ledgera.model.CloudStatus
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncNearbyDevice
@@ -392,7 +397,45 @@ interface LocalSyncEngine {
     suspend fun restoreAllSyncConflicts(): Pair<Long, Long> = error("Sync is unavailable")
 }
 
-interface EngineAdapter : RuntimeEngine, ReportsEngine, AnalyticsEngine, DashboardEngine, OperationsEngine, SettingsEngine, DebtsEngine, MandatoryEngine, BudgetEngine, DistributionEngine, LocalSyncEngine {
+/**
+ * Cloud sync through the relay (Rust `ledgera_engine_sync::relay`). It runs next to local-network
+ * sync and uses its group key, so [LocalSyncEngine.startSync] comes first. Sign-in returns the
+ * device token; the caller keeps it in secure storage and passes it to [startCloud].
+ */
+interface CloudSyncEngine {
+    suspend fun requestCloudCode(server: String, email: String): Unit = error("Cloud sync is unavailable")
+    suspend fun cloudSignIn(server: String, email: String, code: String): CloudSignIn = error("Cloud sync is unavailable")
+    /** Starts "Sign in with Google": the consent page to open in the system browser. */
+    suspend fun beginGoogleSignIn(server: String): String = error("Cloud sync is unavailable")
+    /**
+     * Waits (up to five minutes) for the browser to come back from Google and signs this device in.
+     * The texts are what the browser tab shows afterwards.
+     */
+    suspend fun finishGoogleSignIn(signedInText: String, failedText: String): CloudSignIn = error("Cloud sync is unavailable")
+    suspend fun cancelGoogleSignIn() = Unit
+    suspend fun startCloud(server: String, deviceToken: String): CloudStatus = error("Cloud sync is unavailable")
+    suspend fun stopCloud() = Unit
+    suspend fun cloudStatus(): CloudStatus? = null
+    suspend fun cloudAccount(): CloudAccount = error("Cloud sync is unavailable")
+    suspend fun revokeCloudDevice(deviceId: String) = Unit
+    /** Signs this device out; the ledger and local-network sync stay. */
+    suspend fun cloudSignOut() = Unit
+    suspend fun deleteCloudAccount(): Unit = error("Cloud sync is unavailable")
+    /** Sends this device's changes, then takes what waits: (sent, received). */
+    suspend fun cloudSyncNow(): Pair<Long, Long> = 0L to 0L
+    suspend fun openCloudPairing(): CloudPairing = error("Cloud sync is unavailable")
+    suspend fun closeCloudPairing() = Unit
+    /** Joins the group of the account's device that shows [code]; [replace] swaps this ledger's entries for the group's. */
+    suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult = error("Cloud sync is unavailable")
+    /** Makes a new recovery key (replacing an earlier one): shown once, kept nowhere. */
+    suspend fun createRecoveryKey(): String = error("Cloud sync is unavailable")
+    suspend fun deleteRecoveryKey() = Unit
+    suspend fun recoveryKeyState(): RecoveryKeyState = RecoveryKeyState.NONE
+    /** Joins the account's group with the recovery key instead of a pairing code. */
+    suspend fun restoreCloudGroup(recoveryKey: String, replace: Boolean): SyncJoinResult = error("Cloud sync is unavailable")
+}
+
+interface EngineAdapter : RuntimeEngine, ReportsEngine, AnalyticsEngine, DashboardEngine, OperationsEngine, SettingsEngine, DebtsEngine, MandatoryEngine, BudgetEngine, DistributionEngine, LocalSyncEngine, CloudSyncEngine {
     override suspend fun currencyRates(): List<CurrencyRate> = emptyList()
     override suspend fun operationSuggestions(): OperationSuggestions = OperationSuggestions()
 }

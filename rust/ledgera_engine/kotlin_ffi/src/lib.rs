@@ -68,6 +68,7 @@ use ledgera_engine_storage::{
 use std::fmt;
 use std::path::Path;
 
+mod relay_ffi;
 mod sync_ffi;
 pub use sync_ffi::{
     SyncConflictDto, SyncJoinResultDto, SyncNearbyDeviceDto, SyncPairingDto, SyncPeerDto,
