@@ -68,11 +68,13 @@ printf 'polkit.addRule(function(action, subject) { if (action.id == "org.freedes
 # The key and the packages that trust it.
 export LEDGERA_UPDATE_KEY_PASSWORD='only for this run'
 cargo build -q --release --manifest-path "$engine/Cargo.toml" -p ledgera_engine_updater --features release-tool --bin ledgera-release
-cp "$engine/target/release/ledgera-release" "$work/"
-"$work/ledgera-release" keygen "$work/secret.key" "$work/public.key"
+"$engine/target/release/ledgera-release" keygen "$work/secret.key" "$work/public.key"
 LEDGERA_UPDATE_KEY=$(cat "$work/secret.key")
 LEDGERA_UPDATE_TEST_KEY=$(cat "$work/public.key")
 export LEDGERA_UPDATE_KEY LEDGERA_UPDATE_TEST_KEY LEDGERA_UPDATE_TEST_SOURCE=$source
+# Again: the trusted key is compiled in, and the tool checks its own feed with it.
+cargo build -q --release --manifest-path "$engine/Cargo.toml" -p ledgera_engine_updater --features release-tool --bin ledgera-release
+cp "$engine/target/release/ledgera-release" "$work/"
 echo '{"notes":{"ru":["Проверка"],"en":["Test"],"kk":["Тексеру"]}}' >"$work/notes.json"
 for build in "$old_build" "$new_build"; do
   ./gradlew :ledgera-ui:packageDeb "-Pledgera.packageVersion=3.0.$build" "-Pledgera.version=3.0.0-test.$build" --no-daemon

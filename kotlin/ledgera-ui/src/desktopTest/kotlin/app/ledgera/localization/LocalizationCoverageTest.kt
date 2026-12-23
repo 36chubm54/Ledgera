@@ -206,6 +206,7 @@ class LocalizationCoverageTest {
             "uint32 (\\d+)", "Ledgera: tray menu failed: {x}",
             // Updates: version of a build without the packaging property, helper file name, and release notes shown as they come from the channel
             "3.0.0-beta.1", "ledgera-update-helper.exe", "[update:", "[update:unsupported]", "• {x}",
+            "/var/lib/dpkg/info", "{x}.list", "/usr/bin/pkexec", "/usr/bin/apt-get",
             // The JVM class archive of an installed build
             "ledgera.classArchive", "ledgera-[0-9a-f]+\\.jsa", "-XX:+AutoCreateSharedArchive", "-XX:SharedArchiveFile={x}",
             "bin/javaw.exe", "-cp", "app.ledgera.MainKt",
