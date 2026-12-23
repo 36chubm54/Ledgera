@@ -49,3 +49,6 @@ jobs:
       - name: Running application
         if: always()
         run: ./tools/updater/probe-msi.ps1 -Step running
+      - name: User files in the program folder
+        if: always()
+        run: ./tools/updater/probe-msi.ps1 -Step leftovers

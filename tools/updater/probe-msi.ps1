@@ -6,7 +6,7 @@
 #>
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('build', 'upgrade', 'folder', 'failure', 'killed', 'running')]
+    [ValidateSet('build', 'upgrade', 'folder', 'failure', 'killed', 'running', 'leftovers')]
     [string] $Step
 )
 
@@ -172,6 +172,20 @@ public class Probe {
         Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force
         Report 'upgrade while the program runs' "code=$code processesLeft=$alive after: $(Get-State)"
         Reset-Probe
+    }
+    'leftovers' {
+        # Would user data next to the program survive an upgrade and an uninstall?
+        Reset-Probe
+        [void](Invoke-Msi '/i' (Msi '3.0.1'))
+        $data = Join-Path $defaultDir 'v3\ledgera.db'
+        New-Item (Split-Path $data) -ItemType Directory -Force | Out-Null
+        Set-Content $data 'user data'
+        [void](Invoke-Msi '/i' (Msi '3.0.2'))
+        $afterUpgrade = Test-Path $data
+        New-Item (Split-Path $data) -ItemType Directory -Force | Out-Null
+        Set-Content $data 'user data'
+        [void](Invoke-Msi '/x' (Msi '3.0.2'))
+        Report 'foreign files in the program folder' "keptByUpgrade=$afterUpgrade keptByUninstall=$(Test-Path $data)"
     }
 }
 exit 0
