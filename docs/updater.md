@@ -46,11 +46,11 @@ could misread or damage the ledger. An older build then refuses to open the file
 
 One-time setup by the owner:
 
-1. `LEDGERA_UPDATE_KEY_PASSWORD=… cargo run -p ledgera_engine_updater --features release-tool --bin
-   ledgera-release -- keygen update.key update.pub`; the same again for a spare key kept offline.
+1. `tools/updater/setup-keys.ps1` makes `working.key` and `spare.key` with their public halves in
+   `Documents\Ledgera-update-keys`. The spare one is moved offline.
 2. Both public keys go to `updater/keys/update-keys.txt`, the working one first.
 3. GitHub environment `release` with a required reviewer and the secrets `LEDGERA_UPDATE_KEY` (the text of
-   `update.key`) and `LEDGERA_UPDATE_KEY_PASSWORD`.
+   `working.key`) and `LEDGERA_UPDATE_KEY_PASSWORD`.
 4. Immutable releases turned on in the repository settings.
 
 A release: write `docs/releases/<version>.json`, run "Kotlin Installers" with that version, approve the
