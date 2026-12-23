@@ -113,9 +113,18 @@ impl Trust {
 
     /// (key, address) of a test build.
     pub(crate) fn test_source() -> Option<(&'static str, &'static str)> {
-        option_env!("LEDGERA_UPDATE_TEST_KEY")
-            .zip(option_env!("LEDGERA_UPDATE_TEST_SOURCE"))
-            .filter(|(key, source)| !key.is_empty() && source.starts_with("http://127.0.0.1:"))
+        // Not `zip`: with the variables unset clippy sees a constant `None`.
+        match (
+            option_env!("LEDGERA_UPDATE_TEST_KEY"),
+            option_env!("LEDGERA_UPDATE_TEST_SOURCE"),
+        ) {
+            (Some(key), Some(source))
+                if !key.is_empty() && source.starts_with("http://127.0.0.1:") =>
+            {
+                Some((key, source))
+            }
+            _ => None,
+        }
     }
 
     /// Verify and read a channel file.
