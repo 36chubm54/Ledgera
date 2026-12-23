@@ -15,7 +15,7 @@ $engine = 'rust/ledgera_engine'
 $program = Join-Path $env:LOCALAPPDATA 'LedgeraBeta'
 $launcher = Join-Path $program 'LedgeraBeta.exe'
 $data = Join-Path $env:LOCALAPPDATA 'Ledgera'
-$ledger = Join-Path $data 'v3\ledger.db'
+$ledger = Join-Path $data 'v3\ledgera.db'
 $updates = Join-Path $data 'updates'
 $lock = Join-Path $data 'ledgera-desktop.lock'
 $source = 'http://127.0.0.1:8765/'
@@ -111,7 +111,7 @@ try {
     Install-Old
     Invoke-Checked { & $driver $updates $launcher $ledger $lock 'spoil' }
     $back = Wait-Until 'previous version brought back' 300 {
-        $aside = @(Get-ChildItem (Split-Path $ledger) -Filter 'ledger.db.from-update-*' -ErrorAction SilentlyContinue)
+        $aside = @(Get-ChildItem (Split-Path $ledger) -Filter 'ledgera.db.from-update-*' -ErrorAction SilentlyContinue)
         $aside.Count -gt 0 -and (Get-InstalledBuild) -eq $OldBuild
     }
     $seen = Wait-Until 'old version reports the return' 120 { -not (Test-Path (Join-Path $updates 'job.json')) }

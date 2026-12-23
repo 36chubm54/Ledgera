@@ -19,7 +19,7 @@ Windows (`.msi`) for now; `.deb` follows. Code: `rust/ledgera_engine/updater`, U
    folder as `INSTALLDIR`, and starts the new version.
 5. **Confirmation**: the new version calls `confirm_started` once the first screen has loaded. If it ends
    with an error twice, or says that it cannot open the ledger, the helper installs the previous version and
-   puts the ledger copies back. The ledger the new version left is kept as `ledger.db.from-update-<id>`.
+   puts the ledger copies back. The ledger the new version left is kept as `ledgera.db.from-update-<id>`.
    After a confirmed start nothing is rolled back.
 
 An update interrupted by a power cut continues at the next logon (`RunOnce`).

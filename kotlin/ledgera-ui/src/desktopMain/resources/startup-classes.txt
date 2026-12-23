@@ -120,7 +120,6 @@ androidx.compose.ui.focus.FocusRequesterModifierKt
 androidx.compose.ui.focus.FocusRequesterElement
 androidx.compose.foundation.FocusableKt
 androidx.compose.foundation.FocusableElement
-app.ledgera.shell.ComposableSingletons$AppShellKt
 androidx.compose.material3.NavigationRailKt
 androidx.compose.material3.tokens.NavigationRailCollapsedTokens
 androidx.compose.material3.tokens.ElevationTokens
