@@ -369,6 +369,13 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     override suspend fun cloudSignIn(server: String, email: String, code: String): CloudSignIn = withContext(Dispatchers.IO) {
         engine.relaySignIn(server, email, code).let { CloudSignIn(it.accountId, it.email, it.deviceId, it.deviceToken) }
     }
+    override suspend fun beginGoogleSignIn(server: String): String = withContext(Dispatchers.IO) {
+        engine.relayGoogleBegin(server)
+    }
+    override suspend fun finishGoogleSignIn(signedInText: String, failedText: String): CloudSignIn = withContext(Dispatchers.IO) {
+        engine.relayGoogleFinish(signedInText, failedText).let { CloudSignIn(it.accountId, it.email, it.deviceId, it.deviceToken) }
+    }
+    override suspend fun cancelGoogleSignIn() = withContext(Dispatchers.IO) { engine.relayGoogleCancel() }
     override suspend fun startCloud(server: String, deviceToken: String): CloudStatus = withContext(Dispatchers.IO) {
         engine.relayStart(server, deviceToken).toModel()
     }

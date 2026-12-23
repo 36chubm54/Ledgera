@@ -1,5 +1,6 @@
 //! Relay settings, read from `LEDGERA_RELAY_*` environment variables.
 
+use crate::google::{self, GoogleConfig};
 use std::net::SocketAddr;
 
 /// How login codes reach people.
@@ -42,6 +43,8 @@ pub struct Config {
     pub access_ttl_s: i64,
     /// Device-to-device messages (pairing through the relay) live this long.
     pub message_ttl_s: i64,
+    /// "Sign in with Google": off unless an OAuth client is configured.
+    pub google: Option<GoogleConfig>,
 }
 
 impl Default for Config {
@@ -61,6 +64,7 @@ impl Default for Config {
             code_resend_s: 60,
             access_ttl_s: 60 * 60,
             message_ttl_s: 10 * 60,
+            google: None,
         }
     }
 }
@@ -131,6 +135,24 @@ impl Config {
                 ));
             }
         };
+        config.google = match (
+            var("LEDGERA_RELAY_GOOGLE_CLIENT_ID"),
+            var("LEDGERA_RELAY_GOOGLE_CLIENT_SECRET"),
+        ) {
+            (None, None) => None,
+            (Some(client_id), Some(client_secret)) => Some(GoogleConfig {
+                client_id,
+                client_secret,
+                token_url: var("LEDGERA_RELAY_GOOGLE_TOKEN_URL")
+                    .unwrap_or_else(|| google::TOKEN_URL.to_owned()),
+            }),
+            _ => {
+                return Err(
+                    "LEDGERA_RELAY_GOOGLE_CLIENT_ID and LEDGERA_RELAY_GOOGLE_CLIENT_SECRET go together"
+                        .to_owned(),
+                );
+            }
+        };
         Ok(config)
     }
 
@@ -191,6 +213,32 @@ mod tests {
                 ..
             }
         ));
+        assert_eq!(config.google, None);
+    }
+
+    #[test]
+    fn google_sign_in_needs_the_client_id_and_secret() {
+        let google = |pairs: &'static [(&'static str, &'static str)]| {
+            Config::from_lookup(move |name| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| (*v).to_owned())
+            })
+        };
+        let config = google(&[
+            (
+                "LEDGERA_RELAY_GOOGLE_CLIENT_ID",
+                "id.apps.googleusercontent.com",
+            ),
+            ("LEDGERA_RELAY_GOOGLE_CLIENT_SECRET", "secret"),
+        ])
+        .unwrap()
+        .google
+        .unwrap();
+        assert_eq!(config.client_id, "id.apps.googleusercontent.com");
+        assert_eq!(config.token_url, google::TOKEN_URL);
+        assert!(google(&[("LEDGERA_RELAY_GOOGLE_CLIENT_ID", "id")]).is_err());
     }
 
     #[test]

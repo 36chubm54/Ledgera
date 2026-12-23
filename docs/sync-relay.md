@@ -11,9 +11,9 @@ Status: the server (`rust/ledgera_engine/relay`, binary `ledgera-relay`) and
 the cloud transport in the engine (`ledgera_engine_sync::relay`, Kotlin:
 `LedgeraEngine.relay_*`) are done, and so are the Kotlin sign-in page in
 the first-launch wizard and the "Account" card in Settings
-(`AccountViewModel`, `AccountSection`). Google sign-in and the recovery key
-come next. The plan and decisions:
-one account is one ledger; sign-in by a 6-digit email code, Google later,
+(`AccountViewModel`, `AccountSection`), and Google sign-in. The recovery key
+comes next. The plan and decisions:
+one account is one ledger; sign-in by a 6-digit email code or with Google,
 Apple once there is a developer account; no passwords; local mode without an
 account stays the default.
 
@@ -42,6 +42,8 @@ JSON over HTTP/1.1; TLS is the reverse proxy's job. Errors are
 | --- | --- |
 | `POST /v1/auth/email/start {email}` | 202 `{expires_in, resend_after}`; 403 `email_not_allowed`; 429 `code_sent_recently` |
 | `POST /v1/auth/email/verify {email, code, device_id, device_name}` | `{account_id, email, device_id, device_token, access_token, expires_in}`; 401 `code_invalid` / `code_expired` / `code_attempts_exceeded`; 409 `device_limit` |
+| `GET /v1/auth/methods` | `{email: true, google: {client_id, auth_url} \| null}` |
+| `POST /v1/auth/google {code, code_verifier, redirect_uri, device_id, device_name}` | as `email/verify`; 404 `google_disabled`; 400 `google_request_invalid` (the redirect must be `http://127.0.0.1:<port>`); 401 `google_refused`; 403 `google_email_unverified` / `email_not_allowed`; 502 `google_unavailable` |
 | `POST /v1/auth/refresh {device_token}` | `{access_token, expires_in}`; 401 `signed_out` when the device was revoked |
 | `POST /v1/auth/logout` | 204: this device is removed |
 | `GET /v1/account` | `{email, devices[{id, name, created_at, last_seen, current}], used_bytes, quota_bytes, max_devices, has_key_backup}` |
@@ -117,6 +119,33 @@ joins.
 Tests: `sync/tests/relay_cloud.rs` runs two devices against the relay in the
 same process (pairing, both-way exchange, no echo, wrong code, revoke).
 
+### Sign in with Google
+
+The app opens Google's consent page in the system browser with PKCE (S256)
+and a loopback redirect to a one-time listener on `127.0.0.1` (RFC 8252). The
+browser comes back there with the authorization code; the app sends the code,
+its PKCE verifier and the redirect address to `POST /v1/auth/google`. The relay
+trades the code at Google's token endpoint with its OAuth client secret, so the
+secret never ships with the app, and reads the verified email from the ID
+token it got straight from Google over TLS (OpenID Connect Core 3.1.3.7: no
+signature check is needed then; issuer, audience and expiry are checked). The
+email is the account: signing in with Google and by a mailed code to the same
+address reach the same account, and the allow-list applies to both.
+
+Setting it up, once per server:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/) create a
+   project, then under *Google Auth Platform* fill in *Branding* (app name,
+   support email) and add the scopes `openid` and `email` under *Data access*.
+   While the app is in *Testing*, add the people who may sign in under
+   *Audience → Test users*.
+2. Under *Clients* create an OAuth client of type **Desktop app**. Loopback
+   redirects on any port are allowed for this type; nothing else to register.
+3. Give the server `LEDGERA_RELAY_GOOGLE_CLIENT_ID` and
+   `LEDGERA_RELAY_GOOGLE_CLIENT_SECRET`. The app learns the client id from
+   `/v1/auth/methods`; a server without them hides nothing but answers
+   "this server does not offer signing in with Google".
+
 ## Running it
 
 Configuration is environment variables:
@@ -130,6 +159,8 @@ Configuration is environment variables:
 | `LEDGERA_RELAY_MAIL` | `log` | `log` prints codes to the server log (testing only); `smtp` mails them |
 | `LEDGERA_RELAY_SMTP_HOST`, `_PORT`, `_USER`, `_PASSWORD` | port 587 | SMTP server; STARTTLS, or `LEDGERA_RELAY_SMTP_TLS=implicit` for port 465 |
 | `LEDGERA_RELAY_MAIL_FROM` | — | sender, e.g. `Ledgera <ledgera@example.com>` |
+| `LEDGERA_RELAY_GOOGLE_CLIENT_ID`, `_CLIENT_SECRET` | — | "Sign in with Google" (an OAuth client of type Desktop app); both or neither |
+| `LEDGERA_RELAY_GOOGLE_TOKEN_URL` | Google's | token endpoint, for tests |
 | `LEDGERA_RELAY_TRUST_FORWARDED_FOR` | `false` | take the client address from `X-Forwarded-For` (behind a proxy) |
 | `LEDGERA_RELAY_QUOTA_MB`, `_MAX_DEVICES`, `_RETENTION_DAYS` | 100, 5, 90 | limits per account |
 

@@ -867,7 +867,7 @@ Cloud sync is unavailable	Бұлттық синхрондау қолжетімс
 Finish signing in, or choose to use Ledgera without an account	Кіруді аяқтаңыз немесе Ledgera-ны аккаунтсыз пайдалануды таңдаңыз
 Enter the code from your other device first	Алдымен басқа құрылғыңыздағы кодты енгізіңіз
 Signing in to sync through the cloud is not available in this build.	Бұлт арқылы синхрондауға кіру бұл жинақта қолжетімсіз.
-Sign in with email	Email арқылы кіру
+Sign in with Google or email	Google немесе email арқылы кіру
 Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.	Құрылғыларыңызды қай жерде болса да бұлт арқылы синхрондаңыз. Сервер тек шифрланған өзгерістерді сақтайды.
 Signed in as {email}	Сіз {email} ретінде кірдіңіз
 Receiving the ledger…	Есеп алынуда…
@@ -878,6 +878,18 @@ The account was deleted. Your data stays on this device	Аккаунт жойы�
 This device was signed out of the cloud. Sign in again to sync through it	Бұл құрылғы бұлттан шығарылды. Ол арқылы синхрондау үшін қайта кіріңіз
 Enter your email address	Email мекенжайын енгізіңіз
 This email address is not valid: check it for typos	Email мекенжайы қате: қате жазылмағанын тексеріңіз
+Finish signing in in the browser that opened. Ledgera waits up to 5 minutes.	Ашылған браузерде кіруді аяқтаңыз. Ledgera 5 минутқа дейін күтеді.
+Open the page again	Бетті қайта ашу
+Continue with Google	Google арқылы жалғастыру
+Or get a sign-in code by email:	Немесе кіру кодын email арқылы алыңыз:
+You are signed in to Ledgera. You can close this tab.	Сіз Ledgera-ға кірдіңіз. Бұл қойындыны жабуға болады.
+Signing in to Ledgera did not finish. Go back to the app and try again.	Ledgera-ға кіру аяқталмады. Қолданбаға оралып, қайталап көріңіз.
+This server does not offer signing in with Google	Бұл сервер Google арқылы кіруді қолдамайды
+The browser did not come back from Google in 5 minutes: try again	Браузер Google-дан 5 минут ішінде оралмады: қайталап көріңіз
+Google did not confirm the sign-in: try again	Google кіруді растамады: қайталап көріңіз
+The email address of this Google account is not verified	Бұл Google аккаунтының email мекенжайы расталмаған
+Google could not be reached from the server: try again later	Сервер Google-мен байланыса алмады: кейінірек қайталап көріңіз
+Signing in with Google was cancelled	Google арқылы кіру тоқтатылды
 This server does not accept this email address	Бұл сервер бұл email мекенжайын қабылдамайды
 Wrong sign-in code	Кіру коды қате
 The sign-in code has expired: ask for a new one	Кіру кодының мерзімі өтті: жаңасын сұраңыз
@@ -923,7 +935,7 @@ Send again	Қайта жіберу
 Change email	Email-ді өзгерту
 Sending…	Жіберілуде…
 Send a code	Код жіберу
-Signing in with Google or Apple comes in a later version.	Google немесе Apple арқылы кіру келесі нұсқада пайда болады.
+Signing in with Apple comes in a later version.	Apple арқылы кіру келесі нұсқада пайда болады.
 Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.	Аккаунтта басқа құрылғылар бар. Олардың біреуінде Баптауларды ашып, «Аккаунт» картасында «Құрылғы қосу» таңдаңыз да, көрсетілген кодты осында енгізіңіз.
 Secure storage is unavailable: you will have to sign in again after the app closes.	Қорғалған қойма қолжетімсіз: қолданба жабылғаннан кейін қайта кіру керек болады.
 This entry was changed on another device. Saving replaces that change.	Бұл жазба басқа құрылғыда өзгертілді. Сақтау сол өзгерісті ауыстырады.

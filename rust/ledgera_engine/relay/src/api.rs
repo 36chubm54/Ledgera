@@ -5,6 +5,8 @@
 //! | `GET /v1/health` | anyone | liveness |
 //! | `POST /v1/auth/email/start` | anyone | mail a 6-digit code |
 //! | `POST /v1/auth/email/verify` | anyone | code → device token + access token |
+//! | `GET /v1/auth/methods` | anyone | sign-in methods (Google's client id when it is on) |
+//! | `POST /v1/auth/google` | anyone | Google authorization code → device token + access token |
 //! | `POST /v1/auth/refresh` | device token | new access token |
 //! | `POST /v1/auth/logout` | access | sign this device out |
 //! | `GET /v1/account`, `DELETE /v1/account` | access | account, devices, usage; delete all |
@@ -14,6 +16,7 @@
 //! | `POST /v1/messages`, `GET /v1/messages` | access | short-lived device-to-device messages |
 
 use crate::config::{Config, normalize_email};
+use crate::google::{Google, GoogleError};
 use crate::limits::{self, RateLimiter};
 use crate::mail::Mailer;
 use crate::store::{NewChange, Session, Store, StoreError};
@@ -46,12 +49,15 @@ pub struct AppState {
     pub store: Arc<Store>,
     pub mailer: Mailer,
     pub limiter: Arc<RateLimiter>,
+    pub google: Option<Google>,
     waiters: Arc<Mutex<HashMap<String, Arc<Notify>>>>,
 }
 
 impl AppState {
     pub fn new(config: Config, store: Store, mailer: Mailer) -> Self {
+        let google = config.google.clone().map(Google::new);
         Self {
+            google,
             config: Arc::new(config),
             store: Arc::new(store),
             mailer,
@@ -75,6 +81,8 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/auth/email/start", post(email_start))
         .route("/v1/auth/email/verify", post(email_verify))
+        .route("/v1/auth/methods", get(auth_methods))
+        .route("/v1/auth/google", post(google_sign_in))
         .route("/v1/auth/refresh", post(refresh))
         .route("/v1/auth/logout", post(logout))
         .route("/v1/account", get(account).delete(delete_account))
@@ -399,11 +407,22 @@ async fn email_verify(
     if !state.config.email_allowed(&email) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "email_not_allowed"));
     }
+    finish_sign_in(&state, email, body.device_id, name, now).map(Json)
+}
+
+/// Signs `device_id` in to the account of `email` (created on first sign-in).
+fn finish_sign_in(
+    state: &AppState,
+    email: String,
+    device_id: String,
+    name: &str,
+    now: i64,
+) -> ApiResult<SignedIn> {
     let account_id = state.store.account_for_email(&email, &new_token(), now)?;
     let device_token = new_token();
     state.store.register_device(
         &account_id,
-        &body.device_id,
+        &device_id,
         name,
         &hash_secret(&device_token),
         now,
@@ -411,17 +430,85 @@ async fn email_verify(
     )?;
     let session = Session {
         account_id: account_id.clone(),
-        device_id: body.device_id.clone(),
+        device_id: device_id.clone(),
     };
-    let access_token = issue_access(&state, &session, now)?;
-    Ok(Json(SignedIn {
+    let access_token = issue_access(state, &session, now)?;
+    Ok(SignedIn {
         account_id,
         email,
-        device_id: body.device_id,
+        device_id,
         device_token,
         access_token,
         expires_in: state.config.access_ttl_s,
+    })
+}
+
+async fn auth_methods(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(json!({
+        "email": true,
+        "google": state.google.as_ref().map(|google| json!({
+            "client_id": google.client_id(),
+            "auth_url": crate::google::AUTH_URL,
+        })),
     }))
+}
+
+#[derive(Deserialize)]
+struct GoogleSignIn {
+    code: String,
+    code_verifier: String,
+    redirect_uri: String,
+    device_id: String,
+    device_name: String,
+}
+
+async fn google_sign_in(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    Json(body): Json<GoogleSignIn>,
+) -> ApiResult<Json<SignedIn>> {
+    let now = now();
+    state
+        .limiter
+        .check(&format!("ip:{}", ip.0), limits::AUTH_PER_IP, now)
+        .map_err(ApiError::too_many)?;
+    let Some(google) = state.google.as_ref() else {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "google_disabled"));
+    };
+    let name = body.device_name.trim();
+    if !valid_device_id(&body.device_id) {
+        return Err(ApiError::bad("device_id_invalid"));
+    }
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(ApiError::bad("device_name_invalid"));
+    }
+    // The app's own loopback listener is the only redirect it may name.
+    let loopback = body
+        .redirect_uri
+        .strip_prefix("http://127.0.0.1:")
+        .is_some_and(|rest| rest.chars().next().is_some_and(|c| c.is_ascii_digit()));
+    if body.code.is_empty() || body.code.len() > 2048 || !loopback || body.code_verifier.len() < 43
+    {
+        return Err(ApiError::bad("google_request_invalid"));
+    }
+    let email = google
+        .exchange(&body.code, &body.code_verifier, &body.redirect_uri, now)
+        .await
+        .map_err(|error| match error {
+            GoogleError::Refused => ApiError::new(StatusCode::UNAUTHORIZED, "google_refused"),
+            GoogleError::Unavailable => {
+                ApiError::new(StatusCode::BAD_GATEWAY, "google_unavailable")
+            }
+            GoogleError::BadToken => ApiError::new(StatusCode::UNAUTHORIZED, "google_refused"),
+            GoogleError::EmailUnverified => {
+                ApiError::new(StatusCode::FORBIDDEN, "google_email_unverified")
+            }
+        })?;
+    let email = normalize_email(&email);
+    if !state.config.email_allowed(&email) {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "email_not_allowed"));
+    }
+    finish_sign_in(&state, email, body.device_id, name, now).map(Json)
 }
 
 fn issue_access(state: &AppState, session: &Session, now: i64) -> ApiResult<String> {

@@ -31,6 +31,43 @@ class AccountViewModelTest {
     )
 
     @Test
+    fun googleSignInOpensTheBrowserAndSignsIn() {
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true)))
+        val host = FakeHost(running = false, key = false)
+        val store = InMemoryCloudSettingsStore(default = "https://relay.example")
+        val vm = viewModel(engine, store, host)
+        val opened = mutableListOf<String>()
+        engine.onGoogleFinish = { assertEquals("https://accounts.google.com/x", vm.state.value.googleUrl) }
+        vm.signInWithGoogle(opened::add, "done", "failed")
+        assertEquals(listOf("https://accounts.google.com/x"), opened)
+        assertEquals("https://relay.example", engine.googleServer)
+        assertEquals("done" to "failed", engine.googlePage)
+        assertTrue(host.running, "local-network sync runs under cloud sync")
+        assertEquals(AccountStage.SIGNED_IN, vm.state.value.stage)
+        assertEquals("me@gmail.com", vm.state.value.email)
+        assertEquals("token", store.loadDeviceToken())
+        assertNull(vm.state.value.googleUrl)
+        assertTrue(host.key)
+        vm.close()
+    }
+
+    @Test
+    fun aCancelledGoogleSignInIsNotAnError() {
+        val engine = FakeCloudEngine()
+        engine.googleFailure = "google sign-in was cancelled [relay:google_cancelled]"
+        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"))
+        vm.signInWithGoogle({ error("no browser here") }, "done", "failed")
+        assertEquals(AccountStage.SIGNED_OUT, vm.state.value.stage)
+        assertNull(vm.state.value.error)
+        assertNull(vm.state.value.googleUrl)
+        assertFalse(vm.state.value.busy)
+
+        engine.googleFailure = "the cloud server refused: google_disabled [relay:google_disabled]"
+        vm.signInWithGoogle({}, "done", "failed")
+        assertEquals("This server does not offer signing in with Google", vm.state.value.error)
+    }
+
+    @Test
     fun startStaysSignedOutWithoutAToken() {
         val engine = FakeCloudEngine()
         val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"))
@@ -222,12 +259,26 @@ class AccountViewModelTest {
         /** Changes the background pull received, as the status counts them. */
         var backgroundReceived = 0L
         var onJoin: () -> Unit = {}
+        var googleServer: String? = null
+        var googlePage: Pair<String, String>? = null
+        var googleFailure: String? = null
+        var onGoogleFinish: () -> Unit = {}
         private var running = false
 
         override suspend fun requestCloudCode(server: String, email: String) { codeRequests += server to email }
         override suspend fun cloudSignIn(server: String, email: String, code: String): CloudSignIn {
             signedInWith = code
             return CloudSignIn("acc", email, "me", "token")
+        }
+        override suspend fun beginGoogleSignIn(server: String): String {
+            googleServer = server
+            return "https://accounts.google.com/x"
+        }
+        override suspend fun finishGoogleSignIn(signedInText: String, failedText: String): CloudSignIn {
+            googlePage = signedInText to failedText
+            onGoogleFinish()
+            googleFailure?.let { throw IllegalStateException(it) }
+            return CloudSignIn("acc", "me@gmail.com", "me", "token")
         }
         override suspend fun startCloud(server: String, deviceToken: String): CloudStatus {
             starts += server to deviceToken

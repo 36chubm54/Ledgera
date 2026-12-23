@@ -867,7 +867,7 @@ Cloud sync is unavailable	Облачная синхронизация недос
 Finish signing in, or choose to use Ledgera without an account	Завершите вход или выберите работу без аккаунта
 Enter the code from your other device first	Сначала введите код с другого вашего устройства
 Signing in to sync through the cloud is not available in this build.	Вход для синхронизации через облако недоступен в этой сборке.
-Sign in with email	Войти по email
+Sign in with Google or email	Войти через Google или по email
 Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.	Синхронизируйте устройства через облако, где бы они ни были. Сервер хранит только зашифрованные изменения.
 Signed in as {email}	Вы вошли как {email}
 Receiving the ledger…	Получение учёта…
@@ -878,6 +878,18 @@ The account was deleted. Your data stays on this device	Аккаунт удал�
 This device was signed out of the cloud. Sign in again to sync through it	Это устройство выведено из облака. Войдите снова, чтобы синхронизироваться через него
 Enter your email address	Введите адрес email
 This email address is not valid: check it for typos	Адрес email указан неверно: проверьте, нет ли опечатки
+Finish signing in in the browser that opened. Ledgera waits up to 5 minutes.	Завершите вход в открывшемся браузере. Ledgera ждёт до 5 минут.
+Open the page again	Открыть страницу ещё раз
+Continue with Google	Продолжить с Google
+Or get a sign-in code by email:	Или получите код для входа по email:
+You are signed in to Ledgera. You can close this tab.	Вы вошли в Ledgera. Эту вкладку можно закрыть.
+Signing in to Ledgera did not finish. Go back to the app and try again.	Вход в Ledgera не завершён. Вернитесь в приложение и попробуйте ещё раз.
+This server does not offer signing in with Google	Этот сервер не поддерживает вход через Google
+The browser did not come back from Google in 5 minutes: try again	Браузер не вернулся от Google за 5 минут: попробуйте ещё раз
+Google did not confirm the sign-in: try again	Google не подтвердил вход: попробуйте ещё раз
+The email address of this Google account is not verified	Адрес почты этого аккаунта Google не подтверждён
+Google could not be reached from the server: try again later	Сервер не смог связаться с Google: попробуйте позже
+Signing in with Google was cancelled	Вход через Google отменён
 This server does not accept this email address	Этот сервер не принимает этот адрес email
 Wrong sign-in code	Неверный код входа
 The sign-in code has expired: ask for a new one	Срок действия кода истёк: запросите новый
@@ -923,7 +935,7 @@ Send again	Отправить снова
 Change email	Изменить email
 Sending…	Отправка…
 Send a code	Отправить код
-Signing in with Google or Apple comes in a later version.	Вход через Google или Apple появится в следующей версии.
+Signing in with Apple comes in a later version.	Вход через Apple появится в следующей версии.
 Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.	В аккаунте уже есть другие устройства. На одном из них откройте Настройки, выберите «Добавить устройство» в карточке «Аккаунт» и введите здесь показанный код.
 Secure storage is unavailable: you will have to sign in again after the app closes.	Защищённое хранилище недоступно: после закрытия приложения придётся войти снова.
 This entry was changed on another device. Saving replaces that change.	Эту запись изменили на другом устройстве. Сохранение заменит то изменение.

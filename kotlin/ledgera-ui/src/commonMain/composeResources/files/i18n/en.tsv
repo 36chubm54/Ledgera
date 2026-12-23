@@ -867,7 +867,7 @@ Cloud sync is unavailable	Cloud sync is unavailable
 Finish signing in, or choose to use Ledgera without an account	Finish signing in, or choose to use Ledgera without an account
 Enter the code from your other device first	Enter the code from your other device first
 Signing in to sync through the cloud is not available in this build.	Signing in to sync through the cloud is not available in this build.
-Sign in with email	Sign in with email
+Sign in with Google or email	Sign in with Google or email
 Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.	Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.
 Signed in as {email}	Signed in as {email}
 Receiving the ledger…	Receiving the ledger…
@@ -878,6 +878,18 @@ The account was deleted. Your data stays on this device	The account was deleted.
 This device was signed out of the cloud. Sign in again to sync through it	This device was signed out of the cloud. Sign in again to sync through it
 Enter your email address	Enter your email address
 This email address is not valid: check it for typos	This email address is not valid: check it for typos
+Finish signing in in the browser that opened. Ledgera waits up to 5 minutes.	Finish signing in in the browser that opened. Ledgera waits up to 5 minutes.
+Open the page again	Open the page again
+Continue with Google	Continue with Google
+Or get a sign-in code by email:	Or get a sign-in code by email:
+You are signed in to Ledgera. You can close this tab.	You are signed in to Ledgera. You can close this tab.
+Signing in to Ledgera did not finish. Go back to the app and try again.	Signing in to Ledgera did not finish. Go back to the app and try again.
+This server does not offer signing in with Google	This server does not offer signing in with Google
+The browser did not come back from Google in 5 minutes: try again	The browser did not come back from Google in 5 minutes: try again
+Google did not confirm the sign-in: try again	Google did not confirm the sign-in: try again
+The email address of this Google account is not verified	The email address of this Google account is not verified
+Google could not be reached from the server: try again later	Google could not be reached from the server: try again later
+Signing in with Google was cancelled	Signing in with Google was cancelled
 This server does not accept this email address	This server does not accept this email address
 Wrong sign-in code	Wrong sign-in code
 The sign-in code has expired: ask for a new one	The sign-in code has expired: ask for a new one
@@ -923,7 +935,7 @@ Send again	Send again
 Change email	Change email
 Sending…	Sending…
 Send a code	Send a code
-Signing in with Google or Apple comes in a later version.	Signing in with Google or Apple comes in a later version.
+Signing in with Apple comes in a later version.	Signing in with Apple comes in a later version.
 Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.	Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.
 Secure storage is unavailable: you will have to sign in again after the app closes.	Secure storage is unavailable: you will have to sign in again after the app closes.
 This entry was changed on another device. Saving replaces that change.	This entry was changed on another device. Saving replaces that change.

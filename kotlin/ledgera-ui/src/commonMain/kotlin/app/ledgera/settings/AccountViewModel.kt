@@ -3,6 +3,7 @@ package app.ledgera.settings
 import app.ledgera.bridge.CloudSyncEngine
 import app.ledgera.model.CloudAccount
 import app.ledgera.model.CloudPairing
+import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -90,6 +91,8 @@ data class AccountUiState(
     val receiving: Boolean = false,
     /** True when the token could not be kept in secure storage: the next launch asks to sign in again. */
     val tokenNotStored: Boolean = false,
+    /** "Sign in with Google" waits for the browser; the page, for opening it again. */
+    val googleUrl: String? = null,
     val error: String? = null,
     val notice: String? = null,
 ) {
@@ -170,7 +173,35 @@ class AccountViewModel(
         require(digits.length == SIGN_IN_CODE_LENGTH) { "[relay:code_invalid]" }
         val (server, email) = validated()
         host.ensureRunning()
-        val signIn = engine.cloudSignIn(server, email, digits)
+        completeSignIn(server, engine.cloudSignIn(server, email, digits))
+    }
+
+    /**
+     * Signs in with Google: [openBrowser] opens the consent page in the system browser, and the
+     * device is signed in when the browser comes back. The texts are what the browser tab shows then.
+     */
+    fun signInWithGoogle(openBrowser: (String) -> Unit, signedInText: String, failedText: String) =
+        launchSafely(busy = true) {
+            val server = validatedServer()
+            host.ensureRunning()
+            val url = engine.beginGoogleSignIn(server)
+            mutableState.update { it.copy(googleUrl = url) }
+            // Without a browser the page stays on screen to be opened by hand.
+            runCatching { openBrowser(url) }
+            val signIn = try {
+                engine.finishGoogleSignIn(signedInText, failedText)
+            } finally {
+                mutableState.update { it.copy(googleUrl = null) }
+            }
+            completeSignIn(server, signIn)
+        }
+
+    /** Stops waiting for the browser; the wait ends with "cancelled", which is not an error. */
+    fun cancelGoogleSignIn() {
+        scope.launch { runCatching { engine.cancelGoogleSignIn() } }
+    }
+
+    private suspend fun completeSignIn(server: String, signIn: CloudSignIn) {
         token = signIn.deviceToken
         val saved = withContext(storeDispatcher) {
             runCatching { store.saveDeviceToken(signIn.deviceToken) }.isSuccess
@@ -348,11 +379,16 @@ class AccountViewModel(
         }
     }
 
-    private fun validated(): Pair<String, String> {
+    private fun validatedServer(): String {
         val current = state.value
         val server = current.server.trim().ifEmpty { current.defaultServer }
         require(server.isNotEmpty()) { "[relay:server_address]" }
-        val email = current.email.trim()
+        return server
+    }
+
+    private fun validated(): Pair<String, String> {
+        val server = validatedServer()
+        val email = state.value.email.trim()
         require(email.isNotEmpty()) { "[relay:email_required]" }
         require(email.length <= MAX_EMAIL_LENGTH && EMAIL_PATTERN.matches(email)) { "[relay:email_invalid]" }
         return server to email
@@ -396,7 +432,11 @@ class AccountViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                mutableState.update { it.copy(error = friendlyCloudError(error.message.orEmpty()), notice = null) }
+                val message = error.message.orEmpty()
+                mutableState.update {
+                    if (message.endsWith("[relay:google_cancelled]")) it.copy(error = null, notice = null)
+                    else it.copy(error = friendlyCloudError(message), notice = null)
+                }
             } finally {
                 if (busy) mutableState.update { it.copy(busy = false) }
             }
@@ -420,6 +460,12 @@ internal fun friendlyCloudError(message: String): String {
         "signed_out" -> "This device was signed out of the cloud. Sign in again to sync through it"
         "email_required" -> "Enter your email address"
         "email_invalid" -> "This email address is not valid: check it for typos"
+        "google_disabled" -> "This server does not offer signing in with Google"
+        "google_timeout" -> "The browser did not come back from Google in 5 minutes: try again"
+        "google_refused" -> "Google did not confirm the sign-in: try again"
+        "google_email_unverified" -> "The email address of this Google account is not verified"
+        "google_unavailable" -> "Google could not be reached from the server: try again later"
+        "google_cancelled" -> "Signing in with Google was cancelled"
         "email_not_allowed" -> "This server does not accept this email address"
         "code_invalid" -> "Wrong sign-in code"
         "code_expired" -> "The sign-in code has expired: ask for a new one"

@@ -392,3 +392,146 @@ async fn messages_between_devices() {
         "handed out once"
     );
 }
+
+/// A stand-in for Google's token endpoint on 127.0.0.1: the code decides the
+/// answer ("me", "stranger", "unverified"; anything else is refused).
+async fn fake_google() -> String {
+    use base64::Engine as _;
+    async fn token(body: String) -> (StatusCode, axum::Json<Value>) {
+        let field = |name: &str| {
+            body.split('&')
+                .find_map(|pair| pair.strip_prefix(&format!("{name}=")))
+                .unwrap_or_default()
+                .to_owned()
+        };
+        if field("client_secret") != "secret" || field("code_verifier").len() < 43 {
+            return (
+                StatusCode::BAD_REQUEST,
+                axum::Json(json!({ "error": "invalid_client" })),
+            );
+        }
+        let (email, verified) = match field("code").as_str() {
+            "me" => ("Me@Example.com", true),
+            "stranger" => ("stranger@example.com", true),
+            "unverified" => ("me@example.com", false),
+            _ => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    axum::Json(json!({ "error": "invalid_grant" })),
+                );
+            }
+        };
+        let b64 = |v: Value| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string());
+        let id_token = format!(
+            "{}.{}.sig",
+            b64(json!({ "alg": "RS256" })),
+            b64(json!({
+                "iss": "https://accounts.google.com",
+                "aud": "client.apps.googleusercontent.com",
+                "exp": ledgera_relay::api::now() + 3600,
+                "email": email,
+                "email_verified": verified,
+            }))
+        );
+        (
+            StatusCode::OK,
+            axum::Json(json!({ "id_token": id_token, "access_token": "x" })),
+        )
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/token", listener.local_addr().unwrap());
+    let app = Router::new().route("/token", axum::routing::post(token));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
+#[tokio::test]
+async fn google_sign_in_joins_the_email_account() {
+    let (status, body) = Relay::private()
+        .call("GET", "/v1/auth/methods", None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["google"], Value::Null);
+
+    let relay = Relay::new(Config {
+        allowed_emails: vec!["me@example.com".into()],
+        google: Some(ledgera_relay::GoogleConfig {
+            client_id: "client.apps.googleusercontent.com".into(),
+            client_secret: "secret".into(),
+            token_url: fake_google().await,
+        }),
+        ..Config::default()
+    });
+    let (_, body) = relay.call("GET", "/v1/auth/methods", None, None).await;
+    assert_eq!(
+        body["google"]["client_id"],
+        "client.apps.googleusercontent.com"
+    );
+
+    let google = |code: &str, device: &str, redirect: &str| {
+        json!({
+            "code": code,
+            "code_verifier": "v".repeat(43),
+            "redirect_uri": redirect,
+            "device_id": device,
+            "device_name": device,
+        })
+    };
+    let loopback = "http://127.0.0.1:51234";
+    // The same person by email on one device and by Google on another: one account.
+    let (_, access) = relay.sign_in("laptop").await;
+    let (status, body) = relay
+        .call(
+            "POST",
+            "/v1/auth/google",
+            None,
+            Some(google("me", "phone", loopback)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["email"], "me@example.com");
+    assert!(body["device_token"].as_str().is_some_and(|t| !t.is_empty()));
+    let (_, account) = relay.call("GET", "/v1/account", Some(&access), None).await;
+    assert_eq!(account["devices"].as_array().unwrap().len(), 2, "{account}");
+
+    for (code, redirect, status, error) in [
+        (
+            "wrong",
+            loopback,
+            StatusCode::UNAUTHORIZED,
+            "google_refused",
+        ),
+        (
+            "unverified",
+            loopback,
+            StatusCode::FORBIDDEN,
+            "google_email_unverified",
+        ),
+        (
+            "stranger",
+            loopback,
+            StatusCode::FORBIDDEN,
+            "email_not_allowed",
+        ),
+        (
+            "me",
+            "https://evil.example/callback",
+            StatusCode::BAD_REQUEST,
+            "google_request_invalid",
+        ),
+    ] {
+        let (got, body) = relay
+            .call(
+                "POST",
+                "/v1/auth/google",
+                None,
+                Some(google(code, "tablet", redirect)),
+            )
+            .await;
+        assert_eq!(
+            (got, body["error"].as_str()),
+            (status, Some(error)),
+            "{code}"
+        );
+    }
+}

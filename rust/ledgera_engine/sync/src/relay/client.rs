@@ -25,6 +25,19 @@ pub struct SignIn {
     pub device_token: String,
 }
 
+/// "Sign in with Google" as the relay offers it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GoogleMethod {
+    pub client_id: String,
+    pub auth_url: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct SignInMethods {
+    #[serde(default)]
+    pub google: Option<GoogleMethod>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RelayDevice {
     pub id: String,
@@ -277,6 +290,40 @@ impl RelayClient {
     }
 
     // ----- sign-in ----------------------------------------------------------
+
+    /// How the relay lets people sign in. An older relay without the list
+    /// offers the email code only.
+    pub fn sign_in_methods(&self) -> P2pResult<SignInMethods> {
+        let (status, body) = self.send("GET", "/v1/auth/methods", None, None)?;
+        if status == 404 {
+            return Ok(SignInMethods::default());
+        }
+        serde_json::from_value(Self::check(status, body)?).map_err(|e| e.to_string())
+    }
+
+    /// Trades a Google authorization code (with its PKCE verifier and the
+    /// loopback address it was sent to) for this device's token.
+    pub fn google_sign_in(
+        &self,
+        code: &str,
+        code_verifier: &str,
+        redirect_uri: &str,
+        device_id: &str,
+        device_name: &str,
+    ) -> P2pResult<SignIn> {
+        let body = self.anonymous_call(
+            "POST",
+            "/v1/auth/google",
+            json!({
+                "code": code,
+                "code_verifier": code_verifier,
+                "redirect_uri": redirect_uri,
+                "device_id": device_id,
+                "device_name": device_name,
+            }),
+        )?;
+        serde_json::from_value(body).map_err(|error| error.to_string())
+    }
 
     /// Mails a 6-digit code to `email`.
     pub fn request_code(&self, email: &str) -> P2pResult<()> {

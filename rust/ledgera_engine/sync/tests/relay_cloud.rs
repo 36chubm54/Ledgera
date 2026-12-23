@@ -12,6 +12,73 @@ use rusqlite::Connection;
 use std::time::{Duration, Instant};
 
 const EMAIL: &str = "me@example.com";
+const GOOGLE_CLIENT: &str = "client.apps.googleusercontent.com";
+
+/// Google's token endpoint as far as the relay can tell: code "me" is this
+/// test's person, anything else is refused.
+fn fake_google(runtime: &tokio::runtime::Runtime) -> String {
+    use base64::Engine as _;
+    async fn token(body: String) -> (axum::http::StatusCode, axum::Json<serde_json::Value>) {
+        let has = |pair: &str| body.split('&').any(|p| p == pair);
+        if !has("code=me") || !has("client_secret=secret") {
+            return (
+                axum::http::StatusCode::BAD_REQUEST,
+                axum::Json(serde_json::json!({ "error": "invalid_grant" })),
+            );
+        }
+        let b64 = |v: serde_json::Value| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())
+        };
+        let claims = serde_json::json!({
+            "iss": "https://accounts.google.com",
+            "aud": GOOGLE_CLIENT,
+            "exp": ledgera_relay::api::now() + 3600,
+            "email": "Me@Example.com",
+            "email_verified": true,
+        });
+        let id_token = format!("{}.{}.sig", b64(serde_json::json!({})), b64(claims));
+        (
+            axum::http::StatusCode::OK,
+            axum::Json(serde_json::json!({ "id_token": id_token })),
+        )
+    }
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let url = format!("http://{}/token", listener.local_addr().unwrap());
+    let app = axum::Router::new().route("/token", axum::routing::post(token));
+    runtime.spawn(async move { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
+/// What the browser does after the consent page: goes to the loopback
+/// address with `code` and the page's `state`. Returns the page it got.
+fn browser_returns(auth_url: &str, code: &str) -> String {
+    use std::io::{Read, Write};
+    let param = |name: &str| {
+        auth_url
+            .split(['?', '&'])
+            .find_map(|pair| pair.strip_prefix(&format!("{name}=")))
+            .unwrap()
+            .to_owned()
+    };
+    let port = param("redirect_uri")
+        .rsplit("%3A")
+        .next()
+        .unwrap()
+        .to_owned();
+    let mut stream =
+        std::net::TcpStream::connect(("127.0.0.1", port.parse::<u16>().unwrap())).unwrap();
+    write!(
+        stream,
+        "GET /?state={}&code={code}&scope=email HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        param("state")
+    )
+    .unwrap();
+    let mut page = String::new();
+    stream.read_to_string(&mut page).unwrap();
+    page
+}
 
 struct Relay {
     state: AppState,
@@ -21,18 +88,34 @@ struct Relay {
 
 impl Relay {
     fn start() -> Self {
-        let (state, app) = ledgera_relay::build(Config {
-            db_path: ":memory:".into(),
-            mail: MailConfig::Memory,
-            allowed_emails: vec![EMAIL.into()],
-            ..Config::default()
-        })
-        .unwrap();
+        Self::start_with(None)
+    }
+
+    /// A relay that also offers "Sign in with Google", with a stand-in for
+    /// Google's token endpoint (see [`fake_google`]).
+    fn with_google() -> Self {
+        Self::start_with(Some(fake_google))
+    }
+
+    fn start_with(google: Option<fn(&tokio::runtime::Runtime) -> String>) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .unwrap();
+        let google = google.map(|start| ledgera_relay::GoogleConfig {
+            client_id: GOOGLE_CLIENT.into(),
+            client_secret: "secret".into(),
+            token_url: start(&runtime),
+        });
+        let (state, app) = ledgera_relay::build(Config {
+            db_path: ":memory:".into(),
+            mail: MailConfig::Memory,
+            allowed_emails: vec![EMAIL.into()],
+            google,
+            ..Config::default()
+        })
+        .unwrap();
         let listener = runtime
             .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
             .unwrap();
@@ -254,6 +337,74 @@ fn a_closed_window_is_told_at_once() {
         "{:?}",
         started.elapsed()
     );
+}
+
+#[test]
+fn google_sign_in_goes_through_the_browser_and_the_relay() {
+    use ledgera_engine_sync::relay::google::{GoogleSignIn, ReturnPage};
+    let page = ReturnPage {
+        signed_in: "Signed in <ok>".into(),
+        failed: "Not signed in".into(),
+    };
+    // A relay without Google says so before the browser opens.
+    let plain = Relay::start();
+    let error = GoogleSignIn::begin(&plain.url).err().unwrap();
+    assert_eq!(relay::error_code(&error), "google_disabled");
+
+    let relay = Relay::with_google();
+    let flow = GoogleSignIn::begin(&relay.url).unwrap();
+    let url = flow.auth_url().to_owned();
+    assert!(
+        url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?"),
+        "{url}"
+    );
+    for part in [
+        "code_challenge_method=S256",
+        "scope=openid%20email",
+        "redirect_uri=http%3A%2F%2F127.0.0.1%3A",
+    ] {
+        assert!(url.contains(part), "{part} in {url}");
+    }
+    let browser = std::thread::spawn(move || browser_returns(&url, "me"));
+    let signed = flow
+        .finish(
+            "dev-google",
+            "Phone",
+            &page,
+            Duration::from_secs(10),
+            &|| false,
+        )
+        .unwrap();
+    assert_eq!(signed.email, EMAIL);
+    assert_eq!(signed.device_id, "dev-google");
+    assert!(browser.join().unwrap().contains("Signed in &lt;ok&gt;"));
+
+    // A refused code is the relay's error; a closed dialog stops the wait.
+    let flow = GoogleSignIn::begin(&relay.url).unwrap();
+    let url = flow.auth_url().to_owned();
+    let browser = std::thread::spawn(move || browser_returns(&url, "stolen"));
+    let error = flow
+        .finish(
+            "dev-other",
+            "Tablet",
+            &page,
+            Duration::from_secs(10),
+            &|| false,
+        )
+        .unwrap_err();
+    assert_eq!(relay::error_code(&error), "google_refused", "{error}");
+    browser.join().unwrap();
+    let flow = GoogleSignIn::begin(&relay.url).unwrap();
+    let error = flow
+        .finish(
+            "dev-other",
+            "Tablet",
+            &page,
+            Duration::from_secs(10),
+            &|| true,
+        )
+        .unwrap_err();
+    assert_eq!(relay::error_code(&error), "google_cancelled");
 }
 
 #[test]

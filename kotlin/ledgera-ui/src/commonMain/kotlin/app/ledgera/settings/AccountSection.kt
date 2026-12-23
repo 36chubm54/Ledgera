@@ -22,11 +22,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ledgera.localization.LErrorText
+import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LText
 import app.ledgera.model.CloudDevice
 import app.ledgera.shortcuts.LocalShortcutController
@@ -195,6 +197,8 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
     val state by viewModel.state.collectAsState()
     var code by remember { mutableStateOf("") }
     var showServer by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
+    val localization = LocalAppLocalization.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.defaultServer.isEmpty() || showServer) {
             OutlinedTextField(
@@ -209,6 +213,27 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
         } else {
             TextButton(onClick = { showServer = true }) { LText("Use your own server") }
         }
+        val googleUrl = state.googleUrl
+        if (googleUrl != null) {
+            LText("Finish signing in in the browser that opened. Ledgera waits up to 5 minutes.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { runCatching { uriHandler.openUri(googleUrl) } }) { LText("Open the page again") }
+                TextButton(onClick = viewModel::cancelGoogleSignIn) { LText("Cancel") }
+            }
+        } else {
+            OutlinedButton(
+                onClick = {
+                    viewModel.signInWithGoogle(
+                        openBrowser = uriHandler::openUri,
+                        signedInText = localization.text("You are signed in to Ledgera. You can close this tab."),
+                        failedText = localization.text("Signing in to Ledgera did not finish. Go back to the app and try again."),
+                    )
+                },
+                enabled = !state.busy && state.stage == AccountStage.SIGNED_OUT,
+                modifier = Modifier.fillMaxWidth(),
+            ) { LText("Continue with Google") }
+        }
+        LText("Or get a sign-in code by email:", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
         OutlinedTextField(
             state.email,
             viewModel::setEmail,
@@ -242,7 +267,7 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
             }
         }
         LText(
-            "Signing in with Google or Apple comes in a later version.",
+            "Signing in with Apple comes in a later version.",
             style = MaterialTheme.typography.bodySmall,
             color = Ledgera.colors.muted,
         )

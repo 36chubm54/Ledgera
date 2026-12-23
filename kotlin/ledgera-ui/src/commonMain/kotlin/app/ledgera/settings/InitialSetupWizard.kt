@@ -525,7 +525,7 @@ private fun AccountPage(
     AccountChoice(
         selected = useCloud || signedIn,
         enabled = true,
-        title = "Sign in with email",
+        title = "Sign in with Google or email",
         description = "Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.",
         onSelect = { onUseCloudChange(true) },
     )

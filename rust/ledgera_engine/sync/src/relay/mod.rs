@@ -18,6 +18,7 @@
 //! on the local network. See `docs/sync-relay.md`.
 
 pub mod client;
+pub mod google;
 
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -968,6 +969,52 @@ pub fn sign_in_this_device(server: &str, email: &str, code: &str) -> P2pResult<S
     sign_in(server, email, code, link.device_id(), link.device_name())
 }
 
+// ----- Google sign-in, one at a time per process ------------------------------
+
+struct PendingGoogle {
+    flow: google::GoogleSignIn,
+    generation: u64,
+}
+
+fn google_slot() -> &'static Mutex<Option<PendingGoogle>> {
+    static PENDING: OnceLock<Mutex<Option<PendingGoogle>>> = OnceLock::new();
+    PENDING.get_or_init(|| Mutex::new(None))
+}
+
+/// Bumped by every begin and cancel: a wait of an older sign-in stops.
+static GOOGLE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Starts "Sign in with Google": returns the page to open in the browser.
+/// A sign-in still waiting for its browser is dropped.
+pub fn google_begin(server: &str) -> P2pResult<String> {
+    let generation = GOOGLE_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let flow = google::GoogleSignIn::begin(server)?;
+    let url = flow.auth_url().to_owned();
+    *lock(google_slot()) = Some(PendingGoogle { flow, generation });
+    Ok(url)
+}
+
+/// Waits (up to five minutes) for the browser of [`google_begin`] and signs
+/// the device running local-network sync in.
+pub fn google_finish(page: &google::ReturnPage) -> P2pResult<SignIn> {
+    let pending = lock(google_slot()).take().ok_or(google::CANCELLED)?;
+    let link = crate::p2p::host_link()?;
+    let generation = pending.generation;
+    pending.flow.finish(
+        link.device_id(),
+        link.device_name(),
+        page,
+        google::WAIT,
+        &|| GOOGLE_GENERATION.load(Ordering::SeqCst) != generation,
+    )
+}
+
+/// Stops waiting for the browser (the person closed the dialog).
+pub fn google_cancel() {
+    GOOGLE_GENERATION.fetch_add(1, Ordering::SeqCst);
+    *lock(google_slot()) = None;
+}
+
 /// Trades the mailed code for this device's token.
 pub fn sign_in(
     server: &str,
@@ -1061,6 +1108,18 @@ pub fn error_code(message: &str) -> &'static str {
         "email_not_allowed"
     } else if has("email_invalid") {
         "email_invalid"
+    } else if has("google_disabled") || has(google::DISABLED) {
+        "google_disabled"
+    } else if has(google::CANCELLED) {
+        "google_cancelled"
+    } else if has(google::TIMED_OUT) {
+        "google_timeout"
+    } else if has("google_email_unverified") {
+        "google_email_unverified"
+    } else if has("google_refused") || has("google_request_invalid") {
+        "google_refused"
+    } else if has("google_unavailable") {
+        "google_unavailable"
     } else if has("code_invalid") {
         "code_invalid"
     } else if has("code_expired") {

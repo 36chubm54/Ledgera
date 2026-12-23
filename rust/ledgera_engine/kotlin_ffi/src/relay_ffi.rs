@@ -145,6 +145,39 @@ impl LedgeraEngine {
             .map_err(relay_error)
     }
 
+    /// Starts "Sign in with Google": returns the consent page to open in the
+    /// system browser. The relay must offer Google (`google_disabled` if not).
+    pub fn relay_google_begin(&self, server: String) -> Result<String, LedgeraEngineError> {
+        relay::google_begin(&server).map_err(relay_error)
+    }
+
+    /// Waits up to five minutes for the browser to come back from Google,
+    /// then signs this device in (local-network sync must be running). The
+    /// two texts are what the browser tab shows afterwards.
+    pub fn relay_google_finish(
+        &self,
+        signed_in_text: String,
+        failed_text: String,
+    ) -> Result<RelaySignInDto, LedgeraEngineError> {
+        let page = relay::google::ReturnPage {
+            signed_in: signed_in_text,
+            failed: failed_text,
+        };
+        relay::google_finish(&page)
+            .map(|signed| RelaySignInDto {
+                account_id: signed.account_id,
+                email: signed.email,
+                device_id: signed.device_id,
+                device_token: signed.device_token,
+            })
+            .map_err(relay_error)
+    }
+
+    /// Stops waiting for the browser.
+    pub fn relay_google_cancel(&self) {
+        relay::google_cancel();
+    }
+
     /// Starts cloud sync with the token from secure storage.
     pub fn relay_start(
         &self,
@@ -228,10 +261,16 @@ impl LedgeraEngine {
 /// Problems the user can fix reach Kotlin as `Validation`, the rest as
 /// `Storage`; the message ends with ` [relay:<code>]` for the app's words.
 fn relay_error(message: String) -> LedgeraEngineError {
-    const USER_FIXABLE: [&str; 19] = [
+    const USER_FIXABLE: [&str; 25] = [
         "signed_out",
         "email_not_allowed",
         "email_invalid",
+        "google_disabled",
+        "google_cancelled",
+        "google_timeout",
+        "google_refused",
+        "google_email_unverified",
+        "google_unavailable",
         "code_invalid",
         "code_expired",
         "code_attempts",

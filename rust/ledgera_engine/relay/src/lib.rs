@@ -8,12 +8,14 @@
 
 pub mod api;
 pub mod config;
+pub mod google;
 pub mod limits;
 pub mod mail;
 pub mod store;
 
 pub use api::{AppState, router};
 pub use config::{Config, MailConfig};
+pub use google::GoogleConfig;
 
 /// Builds the app from a config: opens the database and the mailer.
 pub fn build(config: Config) -> Result<(AppState, axum::Router), String> {

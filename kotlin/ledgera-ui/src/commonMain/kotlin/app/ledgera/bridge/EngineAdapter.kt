@@ -389,6 +389,14 @@ interface LocalSyncEngine {
 interface CloudSyncEngine {
     suspend fun requestCloudCode(server: String, email: String): Unit = error("Cloud sync is unavailable")
     suspend fun cloudSignIn(server: String, email: String, code: String): CloudSignIn = error("Cloud sync is unavailable")
+    /** Starts "Sign in with Google": the consent page to open in the system browser. */
+    suspend fun beginGoogleSignIn(server: String): String = error("Cloud sync is unavailable")
+    /**
+     * Waits (up to five minutes) for the browser to come back from Google and signs this device in.
+     * The texts are what the browser tab shows afterwards.
+     */
+    suspend fun finishGoogleSignIn(signedInText: String, failedText: String): CloudSignIn = error("Cloud sync is unavailable")
+    suspend fun cancelGoogleSignIn() = Unit
     suspend fun startCloud(server: String, deviceToken: String): CloudStatus = error("Cloud sync is unavailable")
     suspend fun stopCloud() = Unit
     suspend fun cloudStatus(): CloudStatus? = null
