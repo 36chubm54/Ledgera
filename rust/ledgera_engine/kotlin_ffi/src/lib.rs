@@ -9,7 +9,8 @@ use ledgera_engine_storage::{
     CurrencyTransferQuoteRow, CurrencyTransferRow, DashboardPayload, DebtCreatePayload,
     DebtPayload, DebtPaymentPayload, DebtPaymentRequestPayload, DebtUpdatePayload, DistributionItemPayload,
     DistributionMonthlyPayload, DistributionSubitemPayload, FrozenDistributionPayload, GoalPayload,
-    MandatoryAddToRecordsPayload, MandatoryAutoPayResult, MandatoryExpenseRow,
+    MandatoryAddToRecordsPayload, MandatoryConfirmPayload, MandatoryConfirmRow,
+    MandatoryConfirmState, MandatoryExpenseRow, MandatoryPendingRow, MandatorySkipPayload,
     MandatoryExportResult, MandatoryImportResult, MandatoryTemplateCreatePayload,
     MandatoryTemplateQuotePayload, MandatoryTemplateUpdatePayload, OperationDeleteResult,
     OperationExportResult, OperationImportResult, RecordFilterPayload, RecordRow,
@@ -46,7 +47,8 @@ use ledgera_engine_storage::{
     goal_create, goal_delete, goal_rows, goal_set_completed, import_full_backup_json,
     import_mandatory_csv, import_mandatory_xlsx, import_records_csv, import_records_xlsx,
     initialize_database, latest_currency_refresh_status, mandatory_add_to_records,
-    mandatory_apply_auto_payments, mandatory_expense_row, mandatory_expense_rows,
+    mandatory_confirm_payments, mandatory_confirm_preview, mandatory_mark_reminded,
+    mandatory_pending_payments, mandatory_skip_payments, mandatory_expense_row, mandatory_expense_rows,
     mandatory_template_create, mandatory_template_delete, mandatory_template_delete_all,
     mandatory_template_quote, mandatory_template_update, normalize_tag_colors,
     operation_suggestions, preview_full_backup_json, preview_import_mandatory_csv,
@@ -544,8 +546,76 @@ pub struct MandatoryTemplateDto {
     pub auto_pay: bool,
 }
 
+/// A planned auto-payment that waits for the user's decision.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct MandatoryAutoPayResultDto {
+pub struct MandatoryPendingDto {
+    pub template_id: i64,
+    pub planned_date: String,
+    pub wallet_id: i64,
+    pub amount_original: MoneyDto,
+    pub amount_base: MoneyDto,
+    pub category: String,
+    pub note: String,
+    pub period: String,
+    /// A record that looks like this payment, already in the journal.
+    pub similar_record: Option<SimilarRecordDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SimilarRecordDto {
+    pub id: i64,
+    pub date: String,
+    pub category: String,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MandatoryPendingListDto {
+    pub payments: Vec<MandatoryPendingDto>,
+    /// The day the list was last shown by itself on this device; may be empty.
+    pub reminded_on: String,
+}
+
+/// A planned payment as the user wants it booked; the amount is in the
+/// template's currency.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ConfirmMandatoryPaymentRequest {
+    pub template_id: i64,
+    pub planned_date: String,
+    pub date: String,
+    pub wallet_id: i64,
+    pub amount_original: String,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SkipMandatoryPaymentRequest {
+    pub template_id: i64,
+    pub planned_date: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MandatoryConfirmStateDto {
+    Ready,
+    InsufficientFunds,
+    WalletUnavailable,
+    InvalidDate,
+    InvalidAmount,
+    NoRate,
+    AlreadyDecided,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MandatoryConfirmRowDto {
+    pub template_id: i64,
+    pub planned_date: String,
+    pub state: MandatoryConfirmStateDto,
+    pub amount_base: MoneyDto,
+    /// The wallet's balance with this payment and the ones before it booked.
+    pub balance_after: Option<MoneyDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MandatoryConfirmResultDto {
+    pub payments: Vec<MandatoryConfirmRowDto>,
     pub created_records: Vec<RecordDto>,
 }
 
@@ -2752,14 +2822,77 @@ impl LedgeraEngine {
             .map_err(storage_error)
     }
 
-    pub fn apply_mandatory_auto_payments(
+    /// Planned auto-payments up to `today` that are neither booked nor skipped.
+    pub fn pending_mandatory_payments(
         &self,
         today: String,
-    ) -> Result<MandatoryAutoPayResultDto, LedgeraEngineError> {
+    ) -> Result<MandatoryPendingListDto, LedgeraEngineError> {
         let base = base_currency_code(&self.db_path).map_err(storage_error)?;
-        mandatory_apply_auto_payments(&self.db_path, &today)
-            .map(|result| mandatory_auto_pay_to_dto(result, &base))
-            .map_err(storage_error)
+        let list = mandatory_pending_payments(&self.db_path, &today).map_err(storage_error)?;
+        Ok(MandatoryPendingListDto {
+            payments: list
+                .payments
+                .into_iter()
+                .map(|row| mandatory_pending_to_dto(row, &base))
+                .collect(),
+            reminded_on: list.reminded_on,
+        })
+    }
+
+    /// What booking the payments would do: nothing is written.
+    pub fn preview_mandatory_payments(
+        &self,
+        payments: Vec<ConfirmMandatoryPaymentRequest>,
+    ) -> Result<Vec<MandatoryConfirmRowDto>, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
+        let rows = mandatory_confirm_preview(&self.db_path, &confirm_payloads(payments))
+            .map_err(storage_error)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| mandatory_confirm_row_to_dto(row, &base))
+            .collect())
+    }
+
+    /// Books the payments that can be booked; the others keep waiting.
+    pub fn confirm_mandatory_payments(
+        &self,
+        payments: Vec<ConfirmMandatoryPaymentRequest>,
+    ) -> Result<MandatoryConfirmResultDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
+        let result = mandatory_confirm_payments(&self.db_path, &confirm_payloads(payments))
+            .map_err(storage_error)?;
+        Ok(MandatoryConfirmResultDto {
+            payments: result
+                .payments
+                .into_iter()
+                .map(|row| mandatory_confirm_row_to_dto(row, &base))
+                .collect(),
+            created_records: result
+                .created_records
+                .into_iter()
+                .map(|row| record_to_dto(row, &base))
+                .collect(),
+        })
+    }
+
+    /// Never offers these dates again, on any device. Returns how many were skipped.
+    pub fn skip_mandatory_payments(
+        &self,
+        payments: Vec<SkipMandatoryPaymentRequest>,
+    ) -> Result<i64, LedgeraEngineError> {
+        let items: Vec<MandatorySkipPayload> = payments
+            .into_iter()
+            .map(|item| MandatorySkipPayload {
+                template_id: item.template_id,
+                planned_date: item.planned_date,
+            })
+            .collect();
+        mandatory_skip_payments(&self.db_path, &items).map_err(storage_error)
+    }
+
+    /// Remembers that the list was shown on `date`: it opens by itself once a day.
+    pub fn mark_mandatory_reminded(&self, date: String) -> Result<(), LedgeraEngineError> {
+        mandatory_mark_reminded(&self.db_path, &date).map_err(storage_error)
     }
 
     pub fn preview_import_mandatory_csv(
@@ -3595,16 +3728,56 @@ fn mandatory_template_to_dto(row: MandatoryExpenseRow, base: &str) -> MandatoryT
     }
 }
 
-fn mandatory_auto_pay_to_dto(
-    result: MandatoryAutoPayResult,
-    base: &str,
-) -> MandatoryAutoPayResultDto {
-    MandatoryAutoPayResultDto {
-        created_records: result
-            .created_records
-            .into_iter()
-            .map(|row| record_to_dto(row, base))
-            .collect(),
+fn mandatory_pending_to_dto(row: MandatoryPendingRow, base: &str) -> MandatoryPendingDto {
+    MandatoryPendingDto {
+        template_id: row.template_id,
+        planned_date: row.planned_date,
+        wallet_id: row.wallet_id,
+        amount_original: minor_money(row.amount_original, &row.currency),
+        amount_base: minor_money(row.amount_base, base),
+        category: row.category,
+        note: row.note,
+        period: row.period,
+        similar_record: row.similar_record.map(|record| SimilarRecordDto {
+            id: record.id,
+            date: record.date,
+            category: record.category,
+        }),
+    }
+}
+
+fn confirm_payloads(
+    payments: Vec<ConfirmMandatoryPaymentRequest>,
+) -> Vec<MandatoryConfirmPayload> {
+    payments
+        .into_iter()
+        .map(|item| MandatoryConfirmPayload {
+            template_id: item.template_id,
+            planned_date: item.planned_date,
+            date: item.date,
+            wallet_id: item.wallet_id,
+            amount_original: item.amount_original,
+        })
+        .collect()
+}
+
+fn mandatory_confirm_row_to_dto(row: MandatoryConfirmRow, base: &str) -> MandatoryConfirmRowDto {
+    MandatoryConfirmRowDto {
+        template_id: row.template_id,
+        planned_date: row.planned_date,
+        state: match row.state {
+            MandatoryConfirmState::Ready => MandatoryConfirmStateDto::Ready,
+            MandatoryConfirmState::InsufficientFunds => MandatoryConfirmStateDto::InsufficientFunds,
+            MandatoryConfirmState::WalletUnavailable => MandatoryConfirmStateDto::WalletUnavailable,
+            MandatoryConfirmState::InvalidDate => MandatoryConfirmStateDto::InvalidDate,
+            MandatoryConfirmState::InvalidAmount => MandatoryConfirmStateDto::InvalidAmount,
+            MandatoryConfirmState::NoRate => MandatoryConfirmStateDto::NoRate,
+            MandatoryConfirmState::AlreadyDecided => MandatoryConfirmStateDto::AlreadyDecided,
+        },
+        amount_base: minor_money(row.amount_base, base),
+        balance_after: row
+            .balance_after
+            .map(|balance| minor_money(balance, &row.wallet_currency)),
     }
 }
 
@@ -5540,10 +5713,12 @@ expense,,1,Wrong,10,KZT,1,10,Wrong,monthly\n",
     }
 
     #[test]
-    fn engine_applies_mandatory_auto_payments() {
+    fn engine_books_auto_payments_only_when_confirmed() {
         let db_path = fixture_db();
         let engine = LedgeraEngine::new(db_path.clone());
-        engine
+        let (year, month, day) = ledgera_engine_storage::current_local_date();
+        let today = format!("{year:04}-{month:02}-{day:02}");
+        let template = engine
             .create_mandatory_template(CreateMandatoryTemplateRequest {
                 wallet_id: 1,
                 amount_original: "5".to_owned(),
@@ -5554,18 +5729,40 @@ expense,,1,Wrong,10,KZT,1,10,Wrong,monthly\n",
                 date: "2026-02-01".to_owned(),
             })
             .unwrap();
+        let waiting = || engine.pending_mandatory_payments(today.clone()).unwrap();
+        let list = waiting();
+        assert_eq!(list.payments.len(), 1);
+        assert_eq!(list.payments[0].planned_date, today);
+        assert_eq!(list.reminded_on, "");
+        engine.mark_mandatory_reminded(today.clone()).unwrap();
+        assert_eq!(waiting().reminded_on, today);
 
-        let result = engine
-            .apply_mandatory_auto_payments("2026-02-05".to_owned())
+        let request = ConfirmMandatoryPaymentRequest {
+            template_id: template.id,
+            planned_date: today.clone(),
+            date: today.clone(),
+            wallet_id: 1,
+            amount_original: "6".to_owned(),
+        };
+        let preview = engine
+            .preview_mandatory_payments(vec![request.clone()])
             .unwrap();
+        assert_eq!(preview[0].state, MandatoryConfirmStateDto::Ready);
+        assert_eq!(preview[0].amount_base.minor, 600);
+        assert_eq!(waiting().payments.len(), 1);
+
+        let result = engine.confirm_mandatory_payments(vec![request]).unwrap();
         assert_eq!(result.created_records.len(), 1);
-        assert_eq!(result.created_records[0].date, "2026-02-05");
+        assert_eq!(result.created_records[0].date, today);
         assert_eq!(result.created_records[0].record_type, "mandatory_expense");
-
-        let duplicate = engine
-            .apply_mandatory_auto_payments("2026-02-05".to_owned())
+        assert!(waiting().payments.is_empty());
+        let skipped = engine
+            .skip_mandatory_payments(vec![SkipMandatoryPaymentRequest {
+                template_id: template.id,
+                planned_date: today.clone(),
+            }])
             .unwrap();
-        assert!(duplicate.created_records.is_empty());
+        assert_eq!(skipped, 0, "a booked payment is not skipped");
         fs::remove_file(db_path).ok();
     }
 

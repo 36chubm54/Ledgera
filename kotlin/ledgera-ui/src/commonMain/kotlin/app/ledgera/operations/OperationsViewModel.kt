@@ -440,6 +440,14 @@ class OperationsViewModel(
         }
     }
 
+    /** Brings a record into view and flashes it, dropping a filter that hides it. */
+    fun reveal(recordId: Long) {
+        val current = mutableState.value
+        val key = recordJournalKey(recordId)
+        val filter = if (journalKeyShown(current.records, key)) current.filter else OperationFilter()
+        refresh(filter = filter, notice = null, highlightKey = key)
+    }
+
     fun selectFirst() {
         mutableState.value.records.firstOrNull()?.let { select(it.id) }
     }

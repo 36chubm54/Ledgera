@@ -5,7 +5,6 @@ import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.CreateMandatoryTemplateRequest
 import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.MandatoryAddToRecordsDraft
-import app.ledgera.model.MandatoryAutoPayPopup
 import app.ledgera.model.MandatoryImportResult
 import app.ledgera.model.MandatoryTemplateDraft
 import app.ledgera.model.MandatoryTemplateItem
@@ -16,7 +15,6 @@ import app.ledgera.shell.LatestLoad
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
-import app.ledgera.validation.currentLedgerDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,7 +40,6 @@ data class MandatoryUiState(
     val inProgress: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
-    val autoPayPopup: MandatoryAutoPayPopup? = null,
 )
 
 class MandatoryViewModel(
@@ -55,9 +52,13 @@ class MandatoryViewModel(
     private val loads = LatestLoad(scope)
     private val quoteLoads = LatestLoad(scope)
 
+    /** Auto-payments of these templates that wait for the user's decision. */
+    val pendingPayments = PendingPaymentsViewModel(engine, scope)
+
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
         fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
+        pendingPayments.onRegionChanged(previousRegion)
         val current = mutableState.value
         mutableState.value = current.copy(
             editDraft = current.editDraft?.let { it.copy(date = it.date.reformat()) },
@@ -80,6 +81,7 @@ class MandatoryViewModel(
 
     private fun refresh(notice: String?, keepError: String? = null) {
         mutableState.value = mutableState.value.copy(loading = true, error = keepError, notice = notice)
+        pendingPayments.reload()
         loads.launch(onFailure = { error ->
             mutableState.value = mutableState.value.copy(
                 loading = false,
@@ -305,56 +307,6 @@ class MandatoryViewModel(
                 mutableState.value = mutableState.value.copy(
                     inProgress = false,
                     error = error.message ?: error::class.simpleName ?: "Unknown error",
-                    notice = null,
-                )
-            }
-        }
-    }
-
-    fun applyAutoPayments() {
-        applyAutoPayments(showWhenEmpty = true)
-    }
-
-    fun applyAutoPaymentsOnStartup() {
-        applyAutoPayments(showWhenEmpty = false)
-    }
-
-    private fun applyAutoPayments(showWhenEmpty: Boolean) {
-        val state = mutableState.value
-        val today = todayStorageText()
-        mutableState.value = state.copy(
-            inProgress = true,
-            editDraft = null,
-            addToRecordsDraft = null,
-            deleteTemplateId = null,
-            confirmDeleteAll = false,
-            importPreview = null,
-            importPath = null,
-            importFileSnapshot = null,
-            error = null,
-            notice = null,
-        )
-        launchSafely {
-            runCatching {
-                val result = engine.applyMandatoryAutoPayments(today)
-                val popup = if (result.createdRecords.isNotEmpty() || showWhenEmpty) {
-                    autoPayPopup(result.createdRecords.size)
-                } else {
-                    null
-                }
-                mutableState.value = mutableState.value.copy(
-                    inProgress = false,
-                    autoPayPopup = popup,
-                )
-                refresh(notice = null)
-            }.onFailure { error ->
-                mutableState.value = mutableState.value.copy(
-                    inProgress = false,
-                    error = null,
-                    autoPayPopup = MandatoryAutoPayPopup(
-                        title = "Auto-pay failed",
-                        message = error.message ?: error::class.simpleName ?: "Unknown error",
-                    ),
                     notice = null,
                 )
             }
@@ -590,20 +542,6 @@ class MandatoryViewModel(
         mutableState.value = mutableState.value.copy(error = null, notice = null)
     }
 
-    fun closeAutoPayPopup() {
-        mutableState.value = mutableState.value.copy(autoPayPopup = null)
-    }
-
-    private fun autoPayPopup(createdCount: Int): MandatoryAutoPayPopup =
-        MandatoryAutoPayPopup(
-            title = "Auto-pay applied",
-            message = if (createdCount == 1) {
-                "Created 1 mandatory operation record"
-            } else {
-                "Created $createdCount mandatory operation records"
-            },
-        )
-
     private fun launchSafely(block: suspend () -> Unit) {
         scope.launch { block() }
     }
@@ -623,9 +561,6 @@ class MandatoryViewModel(
         )
 
     private fun todayDisplayText(): String = DateValidation.todayForDisplay()
-
-    private fun todayStorageText(): String =
-        currentLedgerDate().let { "%04d-%02d-%02d".format(it.year, it.month, it.day) }
 
     private fun String.toStorageDate(): String =
         DateValidation.formatGuiDateToYmd(this) ?: trim()

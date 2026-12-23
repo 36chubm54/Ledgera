@@ -569,7 +569,7 @@ private fun syncTableLabel(table: String): String = when (table) {
     "transfers" -> "Transfer"
     "wallets" -> "Wallet"
     "debts", "debt_payments" -> "Debt"
-    "mandatory_expenses" -> "Mandatory"
+    "mandatory_expenses", "mandatory_decisions" -> "Mandatory"
     "budgets" -> "Budget"
     "assets", "asset_snapshots" -> "Asset"
     "goals" -> "Goals"

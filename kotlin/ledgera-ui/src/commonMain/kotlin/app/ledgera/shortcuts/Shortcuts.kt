@@ -37,7 +37,7 @@ enum class ShortcutScope { GLOBAL, TAB, DIALOG }
 enum class ShortcutInputKind { NONE, TEXT, DATE }
 
 enum class ShortcutId {
-    HELP, REFRESH_ALL, SWITCH_TAB, CYCLE_THEME, CYCLE_LANGUAGE,
+    HELP, REFRESH_ALL, SWITCH_TAB, GO_BACK, GO_FORWARD, CYCLE_THEME, CYCLE_LANGUAGE,
     OPERATION_INCOME, OPERATION_EXPENSE, OPERATION_TRANSFER, OPERATION_FIRST, OPERATION_LAST,
     OPERATION_DELETE, OPERATION_DELETE_ALL, OPERATION_EDIT,
     REPORT_GENERATE, REPORT_EXPORT_CSV, REPORT_EXPORT_XLSX, REPORT_EXPORT_PDF,
@@ -433,6 +433,8 @@ private fun defaultShortcutBindings(): List<ShortcutBinding> = buildList {
     ).forEach { (key, section) ->
         add(ShortcutBinding(ShortcutId.SWITCH_TAB, "Switch to ${section.label}", ShortcutStroke(key, alt = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
     }
+    add(ShortcutBinding(ShortcutId.GO_BACK, "Back to the previous tab", ShortcutStroke(ShortcutKey.LEFT, alt = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
+    add(ShortcutBinding(ShortcutId.GO_FORWARD, "Forward to the next tab", ShortcutStroke(ShortcutKey.RIGHT, alt = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
     tab(
         DesktopSection.Operations,
         ShortcutId.OPERATION_INCOME,

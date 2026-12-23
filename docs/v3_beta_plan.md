@@ -63,8 +63,8 @@ Current status:
   `debts.id` after debt create/delete flows and remaps debt-linked operation
   rows plus payment history links in the same transaction.
 - Mandatory wiring has started: Kotlin Desktop can list/create/update/delete
-  mandatory templates, add a template to Operations records, apply due
-  auto-payments, and run CSV/XLSX previewed replace-import/export through
+  mandatory templates, add a template to Operations records, confirm
+  or skip waiting auto-payments, and run CSV/XLSX previewed replace-import/export through
   Rust/Kotlin UniFFI. `.xls`, JSON backup/export, current-rate import, and
   wallet creation from import stay pending follow-up slices.
 - Reports foundation is wired through Rust/Kotlin UniFFI: Kotlin Desktop can
@@ -109,6 +109,10 @@ Scope:
   cross screens.
 - Kotlin Desktop uses native file dialogs, system tray behavior, and keyboard
   handling appropriate for repeated desktop use.
+  Done: tab history (`shell/AppShellViewModel`) and the tray
+  (`shell/WindowTrayModel`, `runtime/DesktopTray`). A hidden Compose window does
+  not recompose, so everything about the tray lives in the application scope of
+  `Main.kt`. Later: autostart, a small quick-entry window, `ledgera://` links.
 - Windows and Linux Kotlin Desktop artifacts build reproducibly in CI,
   including the beta.1 installer/package formats chosen for the branch.
 

@@ -2,9 +2,12 @@
 //! changes directly through `changes_since` / `apply`, without the network.
 
 use ledgera_engine_storage::{
+    MandatoryConfirmPayload, MandatorySkipPayload, MandatoryTemplateCreatePayload,
     StandaloneRecordCreatePayload, TransferCreatePayload, WalletCreatePayload,
     create_standalone_record, create_transfer, create_wallet, delete_operations_selection,
-    delete_standalone_record, initialize_database,
+    delete_standalone_record, initialize_database, mandatory_confirm_payments,
+    mandatory_pending_payments, mandatory_skip_payments, mandatory_template_create,
+    mandatory_template_delete,
 };
 use ledgera_engine_sync::p2p::SyncEngine;
 use rusqlite::{Connection, params_from_iter};
@@ -123,6 +126,11 @@ impl Device {
                  JOIN tags t ON t.id = rt.tag_id",
             ),
             self.rows("SELECT uuid, remaining_amount_minor, status FROM debts"),
+            self.rows(
+                "SELECT d.uuid, m.uuid, d.planned_date, d.status, r.uuid \
+                 FROM mandatory_decisions d JOIN mandatory_expenses m ON m.id = d.template_id \
+                 LEFT JOIN records r ON r.id = d.record_id",
+            ),
             self.rows(
                 "SELECT t.uuid, f.uuid, w.uuid, t.amount_original FROM transfers t \
                  JOIN wallets f ON f.id = t.from_wallet_id JOIN wallets w ON w.id = t.to_wallet_id",
@@ -915,4 +923,185 @@ fn a_third_device_builds_the_same_merge() {
         a.one("SELECT updated_at FROM records"),
         c.one("SELECT updated_at FROM records")
     );
+}
+
+const PLANNED: &str = "2026-12-05";
+
+/// A pair of devices with a monthly template that asks from [`PLANNED`] on.
+fn pair_with_template(name: &str) -> (Device, Device) {
+    let (a, b) = pair(name);
+    let wallet = add_wallet(&a, "Card");
+    add_wallet(&a, "Cash box");
+    mandatory_template_create(
+        &a.path,
+        &MandatoryTemplateCreatePayload {
+            wallet_id: wallet,
+            amount_original: "900".to_owned(),
+            currency: "KZT".to_owned(),
+            category: "Housing".to_owned(),
+            note: "Rent".to_owned(),
+            period: "monthly".to_owned(),
+            date: PLANNED.to_owned(),
+        },
+    )
+    .unwrap();
+    a.sql(
+        "UPDATE mandatory_expenses SET confirm_from = ?1",
+        &[&PLANNED],
+    );
+    sync(&a, &b);
+    assert_eq!(pending(&a), [PLANNED]);
+    assert_eq!(pending(&b), [PLANNED]);
+    (a, b)
+}
+
+fn pending(device: &Device) -> Vec<String> {
+    mandatory_pending_payments(&device.path, "2026-12-20")
+        .unwrap()
+        .payments
+        .into_iter()
+        .map(|row| row.planned_date)
+        .collect()
+}
+
+fn book(device: &Device, wallet: &str, date: &str, amount: &str) {
+    let result = mandatory_confirm_payments(
+        &device.path,
+        &[MandatoryConfirmPayload {
+            template_id: 1,
+            planned_date: PLANNED.to_owned(),
+            date: date.to_owned(),
+            wallet_id: wallet_id(device, wallet),
+            amount_original: amount.to_owned(),
+        }],
+    )
+    .unwrap();
+    assert_eq!(result.created_records.len(), 1);
+}
+
+fn skip(device: &Device) {
+    let item = MandatorySkipPayload {
+        template_id: 1,
+        planned_date: PLANNED.to_owned(),
+    };
+    assert_eq!(mandatory_skip_payments(&device.path, &[item]).unwrap(), 1);
+}
+
+/// Lets the next change have a later stamp than the previous one.
+fn later() {
+    std::thread::sleep(std::time::Duration::from_millis(5));
+}
+
+fn amounts(device: &Device) -> Vec<Vec<String>> {
+    device.rows("SELECT date, CAST(amount_original AS INTEGER) FROM records")
+}
+
+#[test]
+fn a_decision_made_on_one_device_holds_on_the_other() {
+    let (a, b) = pair_with_template("decision");
+    skip(&a);
+    sync(&a, &b);
+    assert!(pending(&b).is_empty());
+    assert!(amounts(&b).is_empty());
+    assert_eq!(a.snapshot(), b.snapshot());
+
+    let (a, b) = pair_with_template("decision-paid");
+    book(&a, "Card", PLANNED, "900");
+    sync(&a, &b);
+    assert!(pending(&b).is_empty());
+    // Deleted on the other device: offered on neither.
+    let id: i64 = b.one("SELECT id FROM records")[0].parse().unwrap();
+    delete_standalone_record(&b.path, id).unwrap();
+    sync(&a, &b);
+    assert!(amounts(&a).is_empty());
+    assert!(pending(&a).is_empty() && pending(&b).is_empty());
+    assert_eq!(a.snapshot(), b.snapshot());
+}
+
+#[test]
+fn a_payment_booked_on_two_devices_is_one_record_and_the_later_wins() {
+    // Different wallets and dates: two records with identities of their own.
+    let (a, b) = pair_with_template("booked-twice");
+    book(&a, "Card", PLANNED, "900");
+    later();
+    book(&b, "Cash box", "2026-12-06", "950");
+    sync(&a, &b);
+    assert_eq!(amounts(&a), [["2026-12-06", "950"]]);
+    assert_eq!(a.snapshot(), b.snapshot());
+    assert!(b.engine.conflicts().unwrap().is_empty());
+
+    // The same wallet and date: one record from the start.
+    let (a, b) = pair_with_template("booked-same");
+    book(&b, "Card", PLANNED, "950");
+    later();
+    book(&a, "Card", PLANNED, "900");
+    sync(&a, &b);
+    assert_eq!(amounts(&b), [[PLANNED, "900"]]);
+    assert_eq!(a.snapshot(), b.snapshot());
+}
+
+#[test]
+fn booked_beats_skipped_whichever_came_later() {
+    for paid_first in [true, false] {
+        let (a, b) = pair_with_template(&format!("beats-{paid_first}"));
+        if paid_first {
+            book(&a, "Card", PLANNED, "900");
+            later();
+            skip(&b);
+        } else {
+            skip(&b);
+            later();
+            book(&a, "Card", PLANNED, "900");
+        }
+        sync(&a, &b);
+        assert_eq!(a.rows("SELECT status FROM mandatory_decisions"), [["paid"]]);
+        assert_eq!(amounts(&b), [[PLANNED, "900"]]);
+        assert_eq!(a.snapshot(), b.snapshot());
+    }
+}
+
+#[test]
+fn deleting_the_template_takes_its_decisions_everywhere() {
+    let (a, b) = pair_with_template("template-gone");
+    book(&a, "Card", PLANNED, "900");
+    sync(&a, &b);
+    mandatory_template_delete(&a.path, 1).unwrap();
+    sync(&a, &b);
+    assert!(b.rows("SELECT id FROM mandatory_decisions").is_empty());
+    assert_eq!(amounts(&b).len(), 1, "a booked payment stays");
+    assert_eq!(a.snapshot(), b.snapshot());
+
+    // Decided here while the template was deleted there: nothing is parked.
+    let (a, b) = pair_with_template("template-gone-late");
+    mandatory_template_delete(&a.path, 1).unwrap();
+    skip(&b);
+    a.engine.ingest().unwrap();
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert!(device.rows("SELECT id FROM mandatory_decisions").is_empty());
+        assert!(device.rows("SELECT uuid FROM sync_pending").is_empty());
+    }
+}
+
+#[test]
+fn an_updated_device_reads_the_decisions_it_used_to_skip() {
+    let (a, b) = pair_with_template("updated");
+    skip(&a);
+    sync(&a, &b);
+    // As a build without the table leaves the ledger: cursors past the
+    // decision, no table and no trace of it in the journal.
+    b.conn()
+        .execute_batch(
+            "DROP TABLE mandatory_decisions;
+             DELETE FROM sync_entities WHERE table_name = 'mandatory_decisions';",
+        )
+        .unwrap();
+    initialize_database(&b.path).unwrap();
+    assert_eq!(pending(&b), [PLANNED]);
+    let b = Device {
+        engine: SyncEngine::open(&b.path).unwrap(),
+        path: b.path.clone(),
+    };
+    sync(&a, &b);
+    assert!(pending(&b).is_empty());
 }

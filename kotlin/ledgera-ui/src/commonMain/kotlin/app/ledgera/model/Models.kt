@@ -638,13 +638,61 @@ data class AddMandatoryToRecordsRequest(
     val walletId: Long,
 )
 
-data class MandatoryAutoPayResult(
-    val createdRecords: List<OperationRecord>,
+/** A planned auto-payment that waits for the user's decision; dates are YYYY-MM-DD. */
+data class PendingPayment(
+    val templateId: Long,
+    val plannedDate: String,
+    val walletId: Long,
+    val amountOriginal: Money,
+    val amountBase: Money,
+    val category: String,
+    val note: String,
+    val period: String,
+    /** A record that looks like this payment, already in the journal. */
+    val similarRecord: SimilarRecord? = null,
 )
 
-data class MandatoryAutoPayPopup(
-    val title: String,
-    val message: String,
+data class SimilarRecord(
+    val id: Long,
+    val date: String,
+    val category: String,
+)
+
+data class PendingPaymentList(
+    val payments: List<PendingPayment> = emptyList(),
+    /** The day the list was last shown on this device; empty when it never was. */
+    val remindedOn: String = "",
+)
+
+data class ConfirmPaymentRequest(
+    val templateId: Long,
+    val plannedDate: String,
+    val date: String,
+    val walletId: Long,
+    val amountOriginal: String,
+)
+
+data class SkipPaymentRequest(
+    val templateId: Long,
+    val plannedDate: String,
+)
+
+enum class PaymentState {
+    Ready,
+    InsufficientFunds,
+    WalletUnavailable,
+    InvalidDate,
+    InvalidAmount,
+    NoRate,
+    AlreadyDecided,
+}
+
+/** What booking one payment would do. */
+data class PaymentPreview(
+    val state: PaymentState,
+    val amountBase: Money,
+    /** In the wallet's currency; `null` when there is no rate to compute it. */
+    val balanceAfter: Money? = null,
 )
 
 data class AuditFinding(

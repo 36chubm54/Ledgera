@@ -10,11 +10,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -40,6 +42,7 @@ import app.ledgera.operations.OperationsViewModel
 import app.ledgera.operations.OperationsFileActions
 import app.ledgera.settings.SettingsViewModel
 import app.ledgera.settings.SettingsFileActions
+import app.ledgera.settings.SyncViewModel
 import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.DesktopLocalizationPreferences
@@ -55,6 +58,14 @@ import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
 import app.ledgera.shell.AppShell
 import app.ledgera.shell.AppShellViewModel
+import app.ledgera.shell.TrayCommand
+import app.ledgera.shell.TrayNotices
+import app.ledgera.shell.TraySnapshot
+import app.ledgera.shell.WindowTrayModel
+import app.ledgera.shell.WindowTrayState
+import app.ledgera.shell.groupKeyChanged
+import app.ledgera.shell.trayError
+import app.ledgera.shell.trayTooltipLines
 import app.ledgera.shortcuts.ShortcutRuntime
 import app.ledgera.theme.AppearanceSettings
 import app.ledgera.theme.LedgeraTheme
@@ -64,6 +75,10 @@ import app.ledgera.runtime.DefaultDatabasePath
 import app.ledgera.runtime.StartupClassPreloader
 import app.ledgera.runtime.DesktopWindowIcons
 import app.ledgera.runtime.DesktopShortcutTrace
+import app.ledgera.runtime.DesktopTray
+import app.ledgera.runtime.DesktopTraySettingsStore
+import app.ledgera.runtime.TrayActions
+import app.ledgera.runtime.TrayTexts
 import java.awt.Window as AwtWindow
 import java.awt.Dimension
 import java.awt.FileDialog
@@ -72,15 +87,20 @@ import java.awt.Frame
 import java.awt.event.ComponentEvent
 import java.io.File
 import java.io.FilenameFilter
+import java.time.LocalDateTime
 import java.util.Locale
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 fun main(args: Array<String>) {
-    val singleInstance = SingleInstanceSupport.acquire()
+    // A second launch asks this one for its window; a request may come before the window exists.
+    val activations = Channel<Unit>(Channel.CONFLATED)
+    val singleInstance = SingleInstanceSupport.acquire(onActivate = { activations.trySend(Unit) })
     if (singleInstance == null) {
         SingleInstanceSupport.requestActivation()
         return
@@ -90,7 +110,7 @@ fun main(args: Array<String>) {
     StartupClassPreloader.start()
 
     singleInstance.use {
-        runApplication(args)
+        runApplication(args, activations)
     }
 }
 
@@ -103,8 +123,17 @@ private const val MinWindowWidth = 640
 /** Pause after the first screen has loaded before the hidden tabs, sync and rates start. */
 private const val DeferredStartupDelayMillis = 1_000L
 private const val MinWindowHeight = 480
+/** How often the tray looks for a new day and for the reminder hour. */
+private const val TrayCheckMillis = 60_000L
 
-private fun runApplication(args: Array<String>) = application {
+/** What the tray needs from the open ledger. */
+private class TrayContent(
+    val mandatoryViewModel: MandatoryViewModel,
+    val syncViewModel: SyncViewModel,
+    val localization: AppLocalization,
+)
+
+private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit>) = application {
     val dbPath = args.asList().windowed(2, 1)
         .firstOrNull { it.first() == "--db-path" }
         ?.last()
@@ -122,10 +151,23 @@ private fun runApplication(args: Array<String>) = application {
     // The window starts hidden and is shown once its native background has the theme colour.
     var windowShown by remember { mutableStateOf(false) }
 
+    val trayModel = remember { WindowTrayModel(DesktopTraySettingsStore(), available = DesktopTray.isSupported()) }
+    val trayState by trayModel.state.collectAsState()
+    // Set while a ledger is on screen; before that the close button just quits.
+    var trayContent by remember { mutableStateOf<TrayContent?>(null) }
+    var mainWindow by remember { mutableStateOf<Frame?>(null) }
+    // Everything about the tray lives outside the window: a hidden window does not recompose.
+    LaunchedEffect(trayState.exiting) { if (trayState.exiting) exitApplication() }
+    LaunchedEffect(Unit) { for (request in activations) trayModel.show() }
+    LaunchedEffect(trayState.shownVersion) {
+        if (trayState.shownVersion > 0 && windowShown) mainWindow?.let(::bringToFront)
+    }
+    trayContent?.let { content -> TrayPresence(trayModel, trayState, content) }
+
     Window(
-        onCloseRequest = ::exitApplication,
+        onCloseRequest = { trayModel.requestClose(canHide = trayContent != null) },
         state = windowState,
-        visible = windowShown,
+        visible = windowShown && !trayState.hidden,
         title = "Ledgera Beta.1",
         onPreviewKeyEvent = shortcutRuntime::previewKeyEvent,
     ) {
@@ -133,6 +175,10 @@ private fun runApplication(args: Array<String>) = application {
         // the Java icon.
         remember(window) { window.iconImages = DesktopWindowIcons.load() }
         RefreshDpiAfterStartup(window)
+        DisposableEffect(window) {
+            mainWindow = window
+            onDispose { mainWindow = null }
+        }
         // Below this size the navigation rail leaves too little room for the two-pane screens.
         LaunchedEffect(window) { window.minimumSize = Dimension(MinWindowWidth, MinWindowHeight) }
         var appearance by remember { mutableStateOf(DesktopThemePreferences.load()) }
@@ -290,6 +336,13 @@ private fun runApplication(args: Array<String>) = application {
                             onDispose { settingsViewModel.stopCurrencyRefresh() }
                         }
                     }
+                    // The first-launch setup has nothing to keep running in the tray yet.
+                    if (!showInitialSetup) {
+                        DisposableEffect(mandatoryViewModel, syncViewModel, appLocalization) {
+                            trayContent = TrayContent(mandatoryViewModel, syncViewModel, appLocalization)
+                            onDispose { trayContent = null }
+                        }
+                    }
                     DisposableEffect(dashboardViewModel) {
                         onDispose { dashboardViewModel.close() }
                     }
@@ -363,6 +416,7 @@ private fun runApplication(args: Array<String>) = application {
                             settingsFileActions = settingsFileActions,
                             shortcutTrace = DesktopShortcutTrace.sink(),
                             shortcutRuntime = shortcutRuntime,
+                            trayModel = trayModel,
                             )
                             if (showInitialSetup) {
                                 InitialSetupWizard(
@@ -402,6 +456,71 @@ private fun runApplication(args: Array<String>) = application {
             }
             }
         }
+    }
+}
+
+/** The tray icon with its menu, tooltip and notifications, while hiding to the tray is on. */
+@Composable
+private fun TrayPresence(model: WindowTrayModel, state: WindowTrayState, content: TrayContent) {
+    val payments by content.mandatoryViewModel.pendingPayments.state.collectAsState()
+    val sync by content.syncViewModel.state.collectAsState()
+    val notices = remember { TrayNotices() }
+    val currentContent by rememberUpdatedState(content)
+    val tray = remember {
+        DesktopTray(
+            object : TrayActions {
+                override fun open() = model.show()
+                override fun addExpense() = model.show(TrayCommand.AddExpense)
+                override fun addIncome() = model.show(TrayCommand.AddIncome)
+                override fun sync() {
+                    currentContent.syncViewModel.exchangeAll()
+                }
+                override fun exit() = model.requestExit()
+            },
+        )
+    }
+    if (state.iconVisible) {
+        DisposableEffect(tray) {
+            if (!tray.install()) model.trayUnavailable()
+            onDispose { tray.remove() }
+        }
+    }
+    val text = content.localization::text
+    val tooltip = (listOf(DesktopTray.APP_NAME) + trayTooltipLines(payments.waitingCount, sync.trayError()).map(text))
+        .joinToString("\n")
+    SideEffect {
+        tray.update(
+            TrayTexts(
+                tooltip = tooltip,
+                open = text("Open window"),
+                addExpense = text("Add expense"),
+                addIncome = text("Add income"),
+                sync = text("Sync now"),
+                exit = text("Exit"),
+            ),
+            syncEnabled = sync.enabled && sync.status != null && !sync.busy,
+        )
+    }
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalDateTime.now()
+            if (model.state.value.hidden) currentContent.mandatoryViewModel.pendingPayments.reloadOnNewDay()
+            delay(TrayCheckMillis)
+        }
+    }
+    val snapshot = TraySnapshot(
+        hidden = state.hidden,
+        today = now.toLocalDate().toString(),
+        hour = now.hour,
+        waitingPayments = payments.waitingCount,
+        paymentsRemindedOn = payments.remindedOn,
+        replacedEdits = sync.conflictTotal,
+        groupKeyChanged = sync.groupKeyChanged(),
+    )
+    // Runs while the icon is off too: what the open window showed is not news later.
+    LaunchedEffect(snapshot) {
+        notices.next(snapshot).forEach { tray.notify(text(it.title), text(it.text)) }
     }
 }
 

@@ -462,7 +462,7 @@ internal fun friendlySyncError(message: String): String {
         "port_busy" -> "The sync port is busy: another copy of Ledgera may be running"
         "restore_deleted" -> "This edit refers to an entry deleted since and cannot be restored"
         "restore_expired" -> "This replaced edit is no longer kept"
-        "key_changed" -> "The other device changed the sync key: join its group again with a pairing code"
+        "key_changed" -> KEY_CHANGED_MESSAGE
         else -> {
             // Secure storage errors come from this app, not from the sync engine.
             val text = message.lowercase()
@@ -476,6 +476,9 @@ internal fun friendlySyncError(message: String): String {
 }
 
 private const val SYNC_ERROR_CODE_MARK = "[sync:"
+
+internal const val KEY_CHANGED_MESSAGE =
+    "The other device changed the sync key: join its group again with a pairing code"
 
 internal const val REVOKED_NOTICE =
     "Access revoked. Join your other devices again with a pairing code from this one"

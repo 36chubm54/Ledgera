@@ -124,6 +124,9 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     fileActions: SettingsFileActions = NoSettingsFileActions,
     syncViewModel: SyncViewModel? = null,
+    /** Null where there is no tray to hide to. */
+    hideOnClose: Boolean? = null,
+    onHideOnCloseChange: (Boolean) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
     val localization = LocalAppLocalization.current
@@ -197,6 +200,8 @@ fun SettingsScreen(
         )
 
         AppearanceSection(appearance = appearance, onAppearanceChange = onAppearanceChange)
+
+        hideOnClose?.let { TraySection(hideOnClose = it, onHideOnCloseChange = onHideOnCloseChange) }
 
         DistributionReserveSection(
             reserveDays = distributionReserveDays,
@@ -541,6 +546,27 @@ internal fun LocalizationSection(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TraySection(hideOnClose: Boolean, onHideOnCloseChange: (Boolean) -> Unit) {
+    LedgeraCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(LedgeraSpacing.card),
+            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+                LText("Hide to tray when closed", style = MaterialTheme.typography.titleMedium)
+                LText(
+                    "The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+            }
+            Switch(checked = hideOnClose, onCheckedChange = onHideOnCloseChange)
         }
     }
 }

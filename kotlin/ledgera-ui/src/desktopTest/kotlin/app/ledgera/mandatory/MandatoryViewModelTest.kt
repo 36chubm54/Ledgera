@@ -6,7 +6,6 @@ import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.CreateMandatoryTemplateRequest
 import app.ledgera.model.MandatoryTemplateQuote
 import app.ledgera.model.MandatoryTemplateQuoteRequest
-import app.ledgera.model.MandatoryAutoPayResult
 import app.ledgera.model.MandatoryExportResult
 import app.ledgera.model.MandatoryImportResult
 import app.ledgera.model.MandatoryTemplateItem
@@ -219,80 +218,6 @@ class MandatoryViewModelTest {
     }
 
     @Test
-    fun autoPaySuccessShowsCreatedCount() {
-        val engine = FakeMandatoryEngine(autoPayRecords = listOf(operationRecord(id = 8), operationRecord(id = 9)))
-        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
-
-        viewModel.refresh()
-        viewModel.applyAutoPayments()
-
-        assertEquals(1, engine.autoPayCalls)
-        assertNull(viewModel.state.value.notice)
-        assertEquals("Auto-pay applied", viewModel.state.value.autoPayPopup?.title)
-        assertEquals("Created 2 mandatory operation records", viewModel.state.value.autoPayPopup?.message)
-    }
-
-    @Test
-    fun autoPayIgnoresFutureTemplateAnchorValidation() {
-        val engine = FakeMandatoryEngine(
-            templates = mutableListOf(mandatoryTemplate(date = "2099-01-01")),
-            autoPayRecords = emptyList(),
-        )
-        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
-
-        viewModel.refresh()
-        viewModel.selectTemplate(1)
-        viewModel.applyAutoPayments()
-
-        assertEquals(1, engine.autoPayCalls)
-        assertNull(viewModel.state.value.editDraft)
-        assertNull(viewModel.state.value.error)
-        assertNull(viewModel.state.value.notice)
-        assertEquals("Auto-pay applied", viewModel.state.value.autoPayPopup?.title)
-        assertEquals("Created 0 mandatory operation records", viewModel.state.value.autoPayPopup?.message)
-    }
-
-    @Test
-    fun startupAutoPaySkipsPopupWhenNoRecordsWereCreated() {
-        val engine = FakeMandatoryEngine(autoPayRecords = emptyList())
-        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
-
-        viewModel.refresh()
-        viewModel.applyAutoPaymentsOnStartup()
-
-        assertEquals(1, engine.autoPayCalls)
-        assertNull(viewModel.state.value.notice)
-        assertNull(viewModel.state.value.error)
-        assertNull(viewModel.state.value.autoPayPopup)
-    }
-
-    @Test
-    fun startupAutoPayShowsPopupWhenRecordsWereCreated() {
-        val engine = FakeMandatoryEngine(autoPayRecords = listOf(operationRecord(id = 8)))
-        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
-
-        viewModel.refresh()
-        viewModel.applyAutoPaymentsOnStartup()
-
-        assertEquals(1, engine.autoPayCalls)
-        assertNull(viewModel.state.value.notice)
-        assertEquals("Auto-pay applied", viewModel.state.value.autoPayPopup?.title)
-        assertEquals("Created 1 mandatory operation record", viewModel.state.value.autoPayPopup?.message)
-    }
-
-    @Test
-    fun closeAutoPayPopupClearsPopup() {
-        val engine = FakeMandatoryEngine(autoPayRecords = listOf(operationRecord(id = 8)))
-        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
-
-        viewModel.refresh()
-        viewModel.applyAutoPayments()
-        viewModel.closeAutoPayPopup()
-
-        assertNull(viewModel.state.value.autoPayPopup)
-    }
-
-    @Test
     fun deleteSelectedSuccessRefreshesAndShowsNotice() {
         val engine = FakeMandatoryEngine()
         val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
@@ -412,12 +337,10 @@ class MandatoryViewModelTest {
 private class FakeMandatoryEngine(
     private val templates: MutableList<MandatoryTemplateItem> = mutableListOf(mandatoryTemplate()),
     private val createError: Throwable? = null,
-    private val autoPayRecords: List<OperationRecord> = emptyList(),
 ) : MandatoryEngine {
     var createCalls = 0
     var updateCalls = 0
     var addToRecordsCalls = 0
-    var autoPayCalls = 0
     var deleteCalls = 0
     var deleteAllCalls = 0
     var previewCsvCalls = 0
@@ -508,11 +431,6 @@ private class FakeMandatoryEngine(
         addToRecordsCalls += 1
         lastAddToRecordsRequest = request
         return operationRecord(id = 7, date = request.date, walletId = request.walletId)
-    }
-
-    override suspend fun applyMandatoryAutoPayments(today: String): MandatoryAutoPayResult {
-        autoPayCalls += 1
-        return MandatoryAutoPayResult(createdRecords = autoPayRecords)
     }
 
     override suspend fun previewImportMandatoryCsv(path: String): MandatoryImportResult {

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use ledgera_engine_storage::ensure_mandatory_confirm_schema;
 use ledgera_engine_storage::sync_metadata::{
     assign_new_device_id, column_names, derived_columns, ensure_sync_metadata, is_sync_column,
     sync_metadata_enabled,
@@ -413,10 +414,21 @@ impl SyncEngine {
             .map_err(sql_err)?;
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(sql_err)?;
+        let mut decisions_are_new = false;
         if ensure || !sync_metadata_enabled(&conn)? {
+            ensure_mandatory_confirm_schema(&conn)?;
+            decisions_are_new = !column_names(&conn, schema::DECISIONS)?
+                .iter()
+                .any(|column| column == "uuid");
             ensure_sync_metadata(&mut conn)?;
         }
         conn.execute_batch(ENGINE_DDL).map_err(sql_err)?;
+        if decisions_are_new {
+            // A build without this table skipped the decisions of its peers and
+            // moved on: read their journals once more from the start.
+            conn.execute("UPDATE sync_peers SET cursor = 0", [])
+                .map_err(sql_err)?;
+        }
         // Columns added after the first beta.1 builds.
         add_missing_columns(&conn, "sync_peers", PEER_COLUMNS)?;
         add_missing_columns(&conn, "sync_conflicts", CONFLICT_COLUMNS)?;
@@ -1341,6 +1353,9 @@ impl SyncEngine {
         if local_hlc.is_some_and(|current| current >= change.hlc || merges(&current, &change.hlc)) {
             return Ok(Status::Skipped);
         }
+        if spec.name == schema::DECISIONS && !change.deleted {
+            return self.apply_decision(spec, &uuid, change, local);
+        }
         if change.deleted {
             if let Some(local) = &local {
                 self.keep_replaced(spec, &uuid, local, change)?;
@@ -1351,6 +1366,109 @@ impl SyncEngine {
         }
     }
 
+    /// A newer decision about a planned auto-payment.
+    ///
+    /// * A payment booked here is not undone by "skip" on another device.
+    /// * Booked on both devices as two records (another date or wallet): the
+    ///   later one stays and this device's record goes, so it is paid once.
+    /// * A template or record that is already deleted never arrives, so the
+    ///   decision must not wait for it.
+    fn apply_decision(
+        &self,
+        spec: &TableSpec,
+        uuid: &str,
+        change: &Change,
+        local: Option<Row>,
+    ) -> P2pResult<Status> {
+        let mut change = change.clone();
+        let incoming = change
+            .payload
+            .as_mut()
+            .and_then(|payload| payload.get_mut("fields"))
+            .and_then(Value::as_object_mut);
+        let Some(incoming) = incoming else {
+            return Ok(Status::Skipped);
+        };
+        if self.is_tombstoned(incoming.get("template_id"))? {
+            return Ok(Status::Skipped);
+        }
+        if self.is_tombstoned(incoming.get("record_id"))? {
+            incoming.insert("record_id".to_owned(), Value::Null);
+        }
+        let text = |row: &Row, column: &str| {
+            row.get(column)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let paid_here = local.as_ref().is_some_and(|row| text(row, "status") == "paid");
+        if paid_here && text(incoming, "status") == "skipped" {
+            self.restamp(spec, uuid)?;
+            return Ok(Status::Kept);
+        }
+        let replaced = match local.as_ref().and_then(|row| row.get("record_id")) {
+            Some(record_id) if incoming.get("record_id").is_some_and(Value::is_string) => {
+                self.uuid_of("records", record_id)?
+            }
+            _ => Value::Null,
+        };
+        let status = self.apply_upsert(spec, uuid, &change, local)?;
+        if status == Status::Applied
+            && let Value::String(replaced) = replaced
+        {
+            let current = self
+                .row_by_uuid(spec, uuid)?
+                .and_then(|row| row.get("record_id").cloned())
+                .unwrap_or(Value::Null);
+            if self.uuid_of("records", &current)? != Value::String(replaced.clone()) {
+                self.delete_local("records", &replaced)?;
+            }
+        }
+        Ok(status)
+    }
+
+    /// Whether a referenced row is known to be deleted.
+    fn is_tombstoned(&self, uuid: Option<&Value>) -> P2pResult<bool> {
+        let Some(Value::String(uuid)) = uuid else {
+            return Ok(false);
+        };
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT deleted FROM sync_entities WHERE uuid = ?1",
+                [self.resolve_alias(uuid)?],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(sql_err)?
+            == Some(1))
+    }
+
+    /// Re-publishes a row as it is here under a newer stamp, so that peers
+    /// with another version take this one.
+    fn restamp(&self, spec: &TableSpec, uuid: &str) -> P2pResult<()> {
+        let stamp = hlc::tick(&self.conn, hlc::wall_ms())?;
+        self.conn
+            .execute(
+                &format!(
+                    "UPDATE {} SET updated_at = ?1, updated_by = ?2 WHERE uuid = ?3",
+                    spec.name
+                ),
+                (&stamp, &self.device_id, uuid),
+            )
+            .map_err(sql_err)?;
+        self.touch(spec.name, uuid, &stamp, false)
+    }
+
+    /// Deletes a row as this device's own change, with a tombstone for peers.
+    fn delete_local(&self, table: &str, uuid: &str) -> P2pResult<()> {
+        self.conn
+            .execute(&format!("DELETE FROM {table} WHERE uuid = ?1"), [uuid])
+            .map_err(sql_err)?;
+        let stamp = hlc::tick(&self.conn, hlc::wall_ms())?;
+        self.touch(table, uuid, &stamp, true)
+    }
+
     fn apply_delete(
         &self,
         spec: &TableSpec,
@@ -1358,6 +1476,25 @@ impl SyncEngine {
         change: &Change,
         exists: bool,
     ) -> P2pResult<Status> {
+        if exists && spec.name == "mandatory_expenses" {
+            // A trigger drops the template's decisions while capture is off;
+            // delete them here so that the journal knows.
+            let decisions: Vec<String> = self
+                .conn
+                .prepare(&format!(
+                    "SELECT d.uuid FROM {} d JOIN mandatory_expenses m ON m.id = d.template_id
+                     WHERE m.uuid = ?1",
+                    schema::DECISIONS
+                ))
+                .map_err(sql_err)?
+                .query_map([uuid], |row| row.get(0))
+                .map_err(sql_err)?
+                .collect::<Result<_, _>>()
+                .map_err(sql_err)?;
+            for decision in decisions {
+                self.delete_local(schema::DECISIONS, &decision)?;
+            }
+        }
         if exists {
             // RESTRICT must fire now, not at commit: check this delete eagerly.
             self.conn
@@ -1385,17 +1522,7 @@ impl SyncEngine {
                              PRAGMA defer_foreign_keys = ON;",
                         )
                         .map_err(sql_err)?;
-                    let stamp = hlc::tick(&self.conn, hlc::wall_ms())?;
-                    self.conn
-                        .execute(
-                            &format!(
-                                "UPDATE {} SET updated_at = ?1, updated_by = ?2 WHERE uuid = ?3",
-                                spec.name
-                            ),
-                            (&stamp, &self.device_id, uuid),
-                        )
-                        .map_err(sql_err)?;
-                    self.touch(spec.name, uuid, &stamp, false)?;
+                    self.restamp(spec, uuid)?;
                     return Ok(Status::Kept);
                 }
                 Err(error) => {
@@ -1633,6 +1760,10 @@ impl SyncEngine {
         local: &Row,
         change: &Change,
     ) -> P2pResult<()> {
+        if spec.name == schema::DECISIONS {
+            // Not an entry the user could look at or restore.
+            return Ok(());
+        }
         let local_by = local.get("updated_by").and_then(Value::as_str);
         if local_by != Some(self.device_id.as_str()) {
             return Ok(());

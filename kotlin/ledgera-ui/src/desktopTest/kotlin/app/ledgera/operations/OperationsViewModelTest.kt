@@ -23,7 +23,6 @@ import app.ledgera.model.OperationImportResult
 import app.ledgera.model.OperationRecord
 import app.ledgera.model.OperationSuggestions
 import app.ledgera.model.TagColor
-import app.ledgera.model.MandatoryAutoPayResult
 import app.ledgera.model.MandatoryExportResult
 import app.ledgera.model.MandatoryImportResult
 import app.ledgera.model.MandatoryTemplateItem
@@ -2076,9 +2075,6 @@ private class FakeEngineAdapter(
 
     override suspend fun addMandatoryToRecords(request: AddMandatoryToRecordsRequest): OperationRecord =
         operationRecord(id = 1, type = "mandatory_expense", walletId = request.walletId, date = request.date)
-
-    override suspend fun applyMandatoryAutoPayments(today: String): MandatoryAutoPayResult =
-        MandatoryAutoPayResult(createdRecords = emptyList())
 
     override suspend fun previewImportMandatoryCsv(path: String): MandatoryImportResult =
         MandatoryImportResult(imported = 0, skipped = 0, errors = emptyList(), dryRun = true)

@@ -47,6 +47,7 @@ pub const SYNCED_TABLES: &[&str] = &[
     "asset_snapshots",
     "goals",
     "mandatory_expenses",
+    "mandatory_decisions",
     "budgets",
     "distribution_items",
     "distribution_subitems",

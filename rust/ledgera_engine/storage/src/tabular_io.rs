@@ -421,7 +421,7 @@ pub(crate) fn import_mandatory_plan(
         return Err("Mandatory import contains no templates".to_owned());
     }
 
-    write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+    write_unit::write_with(db_path, confirm_setup(), |tx| {
         tx.execute("DELETE FROM mandatory_expenses", [])
             .map_err(sqlite_err)?;
         reset_sqlite_sequence_to_max_id_in_tx(tx, "mandatory_expenses")?;

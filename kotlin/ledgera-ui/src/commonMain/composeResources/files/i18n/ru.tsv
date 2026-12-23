@@ -29,6 +29,7 @@ All time	За все время
 All wallets	Все кошельки
 Allow negative	Разрешён отрицательный остаток
 Allow negative balance	Разрешить отрицательный баланс
+Already booked or skipped on another device	Уже проведено или пропущено на другом устройстве
 Amber	Янтарь
 Amount	Сумма
 Amount currency	Валюта суммы
@@ -43,7 +44,6 @@ Analytics generation is unavailable	Расчёт аналитики недост
 API key	Ключ API
 API key is required	Укажите ключ API
 Appearance	Внешний вид
-Apply auto-pay	Применить автоплатежи
 Asset	Актив
 Asset structure	Структура активов
 Assets	Активы
@@ -56,18 +56,22 @@ Authentication mode	Способ авторизации
 Auto-fixed	Исправлено автоматически
 Auto-pay anchor	Дата автоплатежа
 Auto-pay anchor {date}	Автоплатёж от {date}
-Auto-pay applied	Автоплатёж выполнен
 Auto-pay disabled	Автоплатёж отключён
 Auto-pay enabled from {date}	Автоплатёж включён с {date}
-Auto-pay failed	Не удалось выполнить автоплатёж
+Auto-payments are waiting	Автоплатежи ждут решения
+Auto-payments are unavailable	Автоплатежи недоступны
+Auto-payments booked: {count}	Проведено автоплатежей: {count}
 Automatic refresh: {status} · {provider} · {date}	Автоматическое обновление: {status} · {provider} · {date}
 Available providers: {providers}	Доступные источники: {providers}
 Average monthly expenses	Средние расходы за месяц
 Average monthly income	Средний доход за месяц
+Back to the previous tab	Назад к предыдущей вкладке
 Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия экспортирована: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
 Backup file is required	Выберите файл резервной копии
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия восстановлена: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
 Balance	Баланс
+Balance: {amount}	Баланс: {amount}
+Balance after: {amount}	Останется: {amount}
 Balance unavailable	Баланс недоступен
 Bank	Банк
 Base amount	Базовая сумма
@@ -75,6 +79,7 @@ Base currency	Базовая валюта
 Base currency is not loaded yet	Базовая валюта ещё не загружена
 Base currency: {currency}. Provider stays inactive until Test succeeds.	Базовая валюта: {currency}. Источник останется неактивным, пока проверка не пройдёт.
 Beta.1	Бета 1
+Book selected	Провести выбранные
 Budget	Бюджет
 Budget created	Бюджет создан
 Budget deleted	Бюджет удалён
@@ -85,6 +90,7 @@ Budgets are unavailable	Бюджеты недоступны
 Built-in: {items}	Встроенные: {items}
 Burn rate	Скорость расходования
 Calculating transfer	Расчёт перевода…
+Can be booked now: {ready} of {count}	Сейчас можно провести: {ready} из {count}
 Cancel	Отмена
 Cannot change the amount of a closed debt	Сумму закрытого долга изменить нельзя
 Capital dynamics	Динамика капитала
@@ -105,9 +111,19 @@ Close debt	Закрыть долг
 Closed	Закрыт
 Debt payment	Платёж по долгу
 Debt updated (id={id})	Долг изменён (id={id})
+Enter a valid date that is not in the future	Введите дату не позже сегодняшней
 Final balance	Итоговый баланс
+Forward to the next tab	Вперёд к следующей вкладке
+Later	Позже
 Loan payment	Платёж по займу
 Loan updated (id={id})	Заём изменён (id={id})
+Looks already entered: {date} · {category}	Похоже, уже внесено: {date} · {category}
+No auto-payments are waiting	Нет автоплатежей, которые ждут решения
+No currency rate to compare the amount with the wallet balance	Нет курса валюты, чтобы сравнить сумму с остатком кошелька
+Not enough money in the wallet. Choose another wallet, change the amount or top it up.	В кошельке не хватает денег. Выберите другой кошелёк, измените сумму или пополните его.
+Nothing is booked until you confirm it. Unchecked payments stay in this list.	Без вашего подтверждения ничего не проводится. Неотмеченные платежи останутся в этом списке.
+Planned for {date}	Запланировано на {date}
+Planned for {from} – {to}	Запланировано на {from} – {to}
 Scroll sideways to see more columns	Прокрутите вбок, чтобы увидеть остальные колонки
 closed {date}	закрыт {date}
 Color	Цвет
@@ -136,8 +152,6 @@ Create income	Создать доход
 Create mandatory template	Создать обязательный шаблон
 Create transfer	Создать перевод
 Created	Создан
-Created 1 mandatory operation record	Создана 1 запись обязательной операции
-Created {count} mandatory operation records	Создано записей обязательных операций: {count}
 Creating...	Создание...
 Credential cannot be blank	Учётные данные не могут быть пустыми
 Credential reference	Ссылка на учетные данные
@@ -171,6 +185,12 @@ Current capital based on wallets and tracked assets	Текущий капита�
 Current mandatory templates will be replaced. Generated operation rows are kept.	Текущие обязательные шаблоны будут заменены. Созданные строки операций сохранятся.
 Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Текущие отдельные операции и переводы будут заменены. Проверенные строки, связанные с долгами, заменят исходные операции; неподдерживаемые связи сохранятся.
 Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Текущие кошельки, операции, долги, обязательные шаблоны, теги, бюджеты и распределение будут заменены.
+Selected: {count} · {amount}	Выбрано: {count} · {amount}
+Show record	Показать запись
+Skip	Пропустить
+Skip these {count} payments for good? They will not be offered again on any device.	Пропустить эти платежи навсегда ({count})? Они больше не будут предлагаться ни на одном устройстве.
+Skip this payment for good? It will not be offered again on any device.	Пропустить этот платёж навсегда? Он больше не будет предлагаться ни на одном устройстве.
+The template stays as it is.	Сам шаблон не изменится.
 This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.	Этот учёт синхронизируется с другими устройствами: их данные тоже будут заменены, а записи, добавленные там после этого бэкапа, удалятся.
 Cycle interface language	Переключить язык интерфейса
 Cycle theme mode	Переключить тему
@@ -604,6 +624,7 @@ These settings are kept in the provider draft until you save it.	Эти пара
 This payment has no linked operation row	У этого платежа нет связанной операции
 This preview has blocking validation errors. Fix the file and run preview again.	В предварительной проверке есть блокирующие ошибки. Исправьте файл и запустите проверку повторно.
 This record cannot be selected for bulk delete	Эту запись нельзя включить в массовое удаление
+This wallet is unavailable. Choose another one.	Этот кошелёк недоступен. Выберите другой.
 Timeout seconds (1-120)	Тайм-аут в секундах (1–120)
 Title	Название
 Title is required	Укажите заголовок
@@ -651,6 +672,7 @@ Use a short label such as manual or bank	Укажите короткую мет�
 Value	Значение
 Value must be zero or greater	Значение должно быть не меньше нуля
 View report	Посмотреть отчет
+Waiting auto-payments: {count}	Ожидают автоплатежи: {count}
 Wallet	Кошелек
 wallet #{id}	кошелёк №{id}
 Wallet created (id={id})	Кошелёк создан (id={id})
@@ -873,3 +895,18 @@ Revoke access for this device?	Отозвать доступ у этого ус�
 For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	Для потерянного или отданного устройства. Ключ синхронизации сменится, и это устройство больше не получит ваших изменений. Остальные устройства нужно будет снова подключить по коду с этого устройства.
 Access revoked. Join your other devices again with a pairing code from this one	Доступ отозван. Подключите остальные устройства заново по коду с этого устройства
 The other device changed the sync key: join its group again with a pairing code	Другое устройство сменило ключ синхронизации: подключитесь к нему заново по коду
+Another device replaced your edits. Keep or restore them in Settings	Другое устройство заменило ваши правки. Оставьте или верните их в Настройках
+Add expense	Добавить расход
+Add income	Добавить доход
+Back to the form	Вернуться к форме
+Close Ledgera?	Закрыть Ledgera?
+Close the app	Закрыть приложение
+Exit	Выход
+Hide to tray	Свернуть в трей
+Hide to tray when closed	Сворачивать в трей при закрытии
+In the tray it keeps syncing and reminds you about auto-payments. You can change this later in Settings.	В трее она продолжит синхронизироваться и напомнит об автоплатежах. Изменить это можно в Настройках.
+Keep Ledgera running in the tray?	Оставить Ledgera работать в трее?
+Open window	Открыть
+Sync needs your answer	Синхронизация ждёт вашего решения
+The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.	Крестик оставит Ledgera работать рядом с часами: она продолжит синхронизироваться и напомнит об автоплатежах.
+What you entered in the open window is not saved and will be lost.	Введённое в открытом окне не сохранено и будет потеряно.

@@ -29,6 +29,7 @@ All time	Барлық уақыт
 All wallets	Барлық әмиян
 Allow negative	Теріс қалдыққа рұқсат
 Allow negative balance	Теріс қалдыққа рұқсат беру
+Already booked or skipped on another device	Басқа құрылғыда өткізілген немесе өткізіп жіберілген
 Amber	Кәріптас
 Amount	Сома
 Amount currency	Сома валютасы
@@ -43,7 +44,6 @@ Analytics generation is unavailable	Аналитиканы есептеу қол
 API key	API кілті
 API key is required	API кілтін енгізіңіз
 Appearance	Сыртқы көрініс
-Apply auto-pay	Автоматты төлемдерді қолдану
 Asset	Актив
 Asset structure	Актив құрылымы
 Assets	Активтер
@@ -56,18 +56,22 @@ Authentication mode	Аутентификация тәсілі
 Auto-fixed	Автоматты түзетілді
 Auto-pay anchor	Автотөлем күні
 Auto-pay anchor {date}	Автотөлем күні: {date}
-Auto-pay applied	Автотөлем қолданылды
 Auto-pay disabled	Автотөлем өшірулі
 Auto-pay enabled from {date}	Автотөлем {date} күнінен бастап қосылған
-Auto-pay failed	Автотөлем орындалмады
+Auto-payments are waiting	Автотөлемдер шешімді күтуде
+Auto-payments are unavailable	Автотөлемдер қолжетімсіз
+Auto-payments booked: {count}	Өткізілген автотөлемдер: {count}
 Automatic refresh: {status} · {provider} · {date}	Автоматты жаңарту: {status} · {provider} · {date}
 Available providers: {providers}	Қолжетімді провайдерлер: {providers}
 Average monthly expenses	Айлық орташа шығыс
 Average monthly income	Айлық орташа кіріс
+Back to the previous tab	Алдыңғы қойындыға оралу
 Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме экспортталды: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
 Backup file is required	Сақтық көшірме файлын таңдаңыз
 Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме қалпына келтірілді: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
 Balance	Қалдық
+Balance: {amount}	Қалдық: {amount}
+Balance after: {amount}	Қалады: {amount}
 Balance unavailable	Баланс қолжетімсіз
 Bank	Банк
 Base amount	Базалық сома
@@ -75,6 +79,7 @@ Base currency	Базалық валюта
 Base currency is not loaded yet	Негізгі валюта әлі жүктелмеді
 Base currency: {currency}. Provider stays inactive until Test succeeds.	Негізгі валюта: {currency}. Тексеру сәтті өтпейінше провайдер белсенді болмайды.
 Beta.1	Beta.1
+Book selected	Таңдалғандарын өткізу
 Budget	Бюджет
 Budget created	Бюджет құрылды
 Budget deleted	Бюджет жойылды
@@ -85,6 +90,7 @@ Budgets are unavailable	Бюджеттер қолжетімсіз
 Built-in: {items}	Кірістірілген: {items}
 Burn rate	Шығын қарқыны
 Calculating transfer	Аударым есептелуде…
+Can be booked now: {ready} of {count}	Қазір өткізуге болады: {count} ішінен {ready}
 Cancel	Болдырмау
 Cannot change the amount of a closed debt	Жабылған қарыздың сомасын өзгертуге болмайды
 Capital dynamics	Капитал динамикасы
@@ -105,9 +111,19 @@ Close debt	Қарызды жабу
 Closed	Жабық
 Debt payment	Қарыз бойынша төлем
 Debt updated (id={id})	Қарыз өзгертілді (id={id})
+Enter a valid date that is not in the future	Бүгіннен кеш емес күнді енгізіңіз
 Final balance	Соңғы қалдық
+Forward to the next tab	Келесі қойындыға өту
+Later	Кейінірек
 Loan payment	Заём бойынша төлем
 Loan updated (id={id})	Несие өзгертілді (id={id})
+Looks already entered: {date} · {category}	Енгізілген сияқты: {date} · {category}
+No auto-payments are waiting	Шешімді күтіп тұрған автотөлем жоқ
+No currency rate to compare the amount with the wallet balance	Соманы әмиян қалдығымен салыстыру үшін валюта бағамы жоқ
+Not enough money in the wallet. Choose another wallet, change the amount or top it up.	Әмиянда ақша жеткіліксіз. Басқа әмиянды таңдаңыз, соманы өзгертіңіз немесе толықтырыңыз.
+Nothing is booked until you confirm it. Unchecked payments stay in this list.	Сіз растамайынша ештеңе өткізілмейді. Белгіленбеген төлемдер осы тізімде қалады.
+Planned for {date}	Жоспарланған күні: {date}
+Planned for {from} – {to}	Жоспарланған күндері: {from} – {to}
 Scroll sideways to see more columns	Басқа бағандарды көру үшін көлденеңінен айналдырыңыз
 closed {date}	жабылған күні {date}
 Color	Түс
@@ -136,8 +152,6 @@ Create income	Кіріс жасау
 Create mandatory template	Міндетті үлгі жасау
 Create transfer	Аударым жасау
 Created	Жасалды
-Created 1 mandatory operation record	1 міндетті операция жазбасы жасалды
-Created {count} mandatory operation records	Міндетті операция жазбалары жасалды: {count}
 Creating...	Жасалуда...
 Credential cannot be blank	Тіркелгі деректері бос болмауы керек
 Credential reference	Тіркелгі деректеріне сілтеме
@@ -171,6 +185,12 @@ Current capital based on wallets and tracked assets	Әмияндар мен ба
 Current mandatory templates will be replaced. Generated operation rows are kept.	Ағымдағы міндетті үлгілер ауыстырылады. Жасалған операция жолдары сақталады.
 Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Ағымдағы жеке операциялар мен аударымдар ауыстырылады. Тексерілген қарызға байланысқан жолдар бастапқы операцияларды алмастырады; қолдау көрсетілмейтін байланыстар сақталады.
 Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Ағымдағы әмияндар, операциялар, қарыздар, міндетті үлгілер, тегтер, бюджеттер және үлестіру деректері ауыстырылады.
+Selected: {count} · {amount}	Таңдалды: {count} · {amount}
+Show record	Жазбаны көрсету
+Skip	Өткізіп жіберу
+Skip these {count} payments for good? They will not be offered again on any device.	Бұл төлемдерді біржола өткізіп жіберу керек пе ({count})? Олар ешбір құрылғыда қайта ұсынылмайды.
+Skip this payment for good? It will not be offered again on any device.	Бұл төлемді біржола өткізіп жіберу керек пе? Ол ешбір құрылғыда қайта ұсынылмайды.
+The template stays as it is.	Үлгінің өзі өзгермейді.
 This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.	Бұл есеп басқа құрылғылармен синхрондалады: олардағы деректер де ауыстырылады, ал осы сақтық көшірмеден кейін онда қосылған жазбалар жойылады.
 Cycle interface language	Интерфейс тілін ауыстыру
 Cycle theme mode	Тақырыпты ауыстыру
@@ -604,6 +624,7 @@ These settings are kept in the provider draft until you save it.	Бұл пара
 This payment has no linked operation row	Бұл төлемге байланыстырылған операция жоқ
 This preview has blocking validation errors. Fix the file and run preview again.	Алдын ала тексеруде бөгет болатын қателер бар. Файлды түзетіп, тексеруді қайта бастаңыз.
 This record cannot be selected for bulk delete	Бұл жазбаны жаппай жою үшін таңдауға болмайды
+This wallet is unavailable. Choose another one.	Бұл әмиян қолжетімсіз. Басқасын таңдаңыз.
 Timeout seconds (1-120)	Күту уақыты (секунд, 1–120)
 Title	Тақырып
 Title is required	Тақырыпты енгізіңіз
@@ -651,6 +672,7 @@ Use a short label such as manual or bank	manual немесе bank сияқты �
 Value	Мән
 Value must be zero or greater	Мән нөлден кем болмауы керек
 View report	Есепті көру
+Waiting auto-payments: {count}	Күтіп тұрған автотөлемдер: {count}
 Wallet	Әмиян
 wallet #{id}	№{id} әмиян
 Wallet created (id={id})	Әмиян құрылды (id={id})
@@ -873,3 +895,18 @@ Revoke access for this device?	Бұл құрылғының қолжетімді�
 For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	Жоғалған немесе берілген құрылғы үшін. Синхрондау кілті өзгереді және ол құрылғы сіздің өзгерістеріңізді енді алмайды. Басқа құрылғыларды осы құрылғыдағы код арқылы қайта қосу керек болады.
 Access revoked. Join your other devices again with a pairing code from this one	Қолжетімділік кері қайтарылды. Басқа құрылғыларды осы құрылғыдағы код арқылы қайта қосыңыз
 The other device changed the sync key: join its group again with a pairing code	Басқа құрылғы синхрондау кілтін өзгертті: оған код арқылы қайта қосылыңыз
+Another device replaced your edits. Keep or restore them in Settings	Басқа құрылғы түзетулеріңізді ауыстырды. Оларды Баптауларда қалдырыңыз немесе қайтарыңыз
+Add expense	Шығыс қосу
+Add income	Кіріс қосу
+Back to the form	Пішінге оралу
+Close Ledgera?	Ledgera жабылсын ба?
+Close the app	Қолданбаны жабу
+Exit	Шығу
+Hide to tray	Трейге жасыру
+Hide to tray when closed	Жапқанда трейге жасыру
+In the tray it keeps syncing and reminds you about auto-payments. You can change this later in Settings.	Трейде ол синхрондауды жалғастырып, автотөлемдер туралы еске салады. Мұны кейін Баптауларда өзгертуге болады.
+Keep Ledgera running in the tray?	Ledgera трейде жұмыс істей берсін бе?
+Open window	Ашу
+Sync needs your answer	Синхрондау шешіміңізді күтеді
+The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.	Жабу түймесі Ledgera-ны сағат жанында жұмыс істеуге қалдырады: ол синхрондауды жалғастырып, автотөлемдер туралы еске салады.
+What you entered in the open window is not saved and will be lost.	Ашық терезеге енгізілгендер сақталмаған және жоғалады.

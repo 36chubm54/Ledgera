@@ -89,6 +89,7 @@ fun MandatoryScreen(
     fileActions: MandatoryFileActions = NoMandatoryFileActions,
 ) {
     val state by viewModel.state.collectAsState()
+    val pendingState by viewModel.pendingPayments.state.collectAsState()
     val shortcutController = LocalShortcutController.current
     val pendingShortcut by shortcutController.pendingCommand
     val dialogOpen = state.editDraft != null || state.addToRecordsDraft != null || state.deleteTemplateId != null || state.confirmDeleteAll || state.importPreview != null
@@ -113,7 +114,9 @@ fun MandatoryScreen(
     Box(modifier = modifier.fillMaxSize()) {
         PageScaffold(loading = state.loading, toolbar = {
             Button(onClick = viewModel::openCreateDialog) { LText("Add mandatory template") }
-            OutlinedButton(onClick = viewModel::applyAutoPayments, enabled = !state.inProgress) { LText("Apply auto-pay") }
+            OutlinedButton(onClick = viewModel.pendingPayments::open, enabled = !state.inProgress) {
+                LText("Waiting auto-payments: ${pendingState.waitingCount}")
+            }
             MoreActionsButton(
                 items = listOf(
                     "Import" to { viewModel.previewImportMandatory(fileActions.openImportPath()) },
@@ -552,7 +555,7 @@ private fun formatDateForInputHint(value: String): String =
     DateValidation.formatYmdToDmy(value).ifBlank { value }
 
 @Composable
-private fun WalletChips(
+internal fun WalletChips(
     title: String,
     wallets: List<WalletOption>,
     selectedWalletId: Long,
@@ -604,7 +607,7 @@ private fun PeriodChips(selectedPeriod: String, onSelected: (String) -> Unit) {
 }
 
 @Composable
-private fun SingleLineField(
+internal fun SingleLineField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,

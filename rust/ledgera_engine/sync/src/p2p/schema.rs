@@ -74,6 +74,10 @@ const fn table(name: &'static str) -> TableSpec {
     }
 }
 
+/// What the user decided about each planned auto-payment (`storage`,
+/// `mandatory_confirm`). The engine applies it with rules of its own.
+pub const DECISIONS: &str = "mandatory_decisions";
+
 /// Parents first: upserts are applied in this order, deletes in reverse.
 pub static TABLES: &[TableSpec] = &[
     TableSpec {
@@ -144,6 +148,16 @@ pub static TABLES: &[TableSpec] = &[
     TableSpec {
         fks: &[("wallet_id", "wallets")],
         ..table("mandatory_expenses")
+    },
+    TableSpec {
+        // One decision per template and planned date on all devices.
+        fks: &[
+            ("template_id", "mandatory_expenses"),
+            ("record_id", "records"),
+        ],
+        natural_key: &["template_id", "planned_date"],
+        merge_duplicates: true,
+        ..table(DECISIONS)
     },
     TableSpec {
         fks: &[("asset_id", "assets")],
@@ -225,5 +239,7 @@ mod tests {
         assert!(order("transfers") < order("records"));
         assert!(order("records") < order("debt_payments"));
         assert!(order("debts") < order("records"));
+        assert!(order("records") < order(DECISIONS));
+        assert!(order("mandatory_expenses") < order(DECISIONS));
     }
 }

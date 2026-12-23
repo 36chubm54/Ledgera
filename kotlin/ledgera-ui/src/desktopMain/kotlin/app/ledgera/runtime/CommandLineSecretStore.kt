@@ -107,7 +107,7 @@ internal class CommandLineSecretStore(
     }
 }
 
-private object ProcessCommandRunner : CommandLineSecretStore.CommandRunner {
+internal object ProcessCommandRunner : CommandLineSecretStore.CommandRunner {
     override fun run(command: List<String>, stdin: String?): CommandLineSecretStore.CommandResult? {
         val process = runCatching {
             ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start()
