@@ -320,6 +320,8 @@ mod tests {
         let done = copy_data(&copies, &ledgers, &others).unwrap();
         assert_eq!(done.len(), 3);
         assert!(done.iter().all(|(_, copy)| copy.exists()));
+        // Another test may have turned the connection pool on, which keeps the ledgers open.
+        ledgera_engine_storage::storage_close_idle_connections();
         std::fs::write(path("b.db"), "damaged").unwrap();
         assert!(copy_data(&copies, &ledgers, &[]).is_err());
         std::fs::remove_dir_all(&folder).unwrap();
