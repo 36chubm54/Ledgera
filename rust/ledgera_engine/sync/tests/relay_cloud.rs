@@ -551,6 +551,41 @@ fn a_device_away_longer_than_the_relay_keeps_changes_catches_up() {
 }
 
 #[test]
+fn a_device_that_signed_out_catches_up_when_it_signs_in_again() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("again");
+    add_record(&path_a, "Groceries");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    let pairing = cloud_a.open_pairing().unwrap();
+    cloud_b.join(&pairing.code, false).unwrap();
+    wait_for("A's record on B", || categories(&path_b) == ["Groceries"]);
+    cloud_b.stop();
+    // The relay forgets the device, so it keeps nothing for it.
+    cloud_a.revoke_device(b.device_id()).unwrap();
+    add_record(&path_a, "Books");
+    wait_for("A's edit to leave A", || {
+        cloud_a.sync_now().unwrap().sent == 0 && cloud_a.account().unwrap().used_bytes == 0
+    });
+    // A new registration is told apart by its time, in seconds.
+    std::thread::sleep(Duration::from_millis(1100));
+
+    add_record(&path_b, "Taxi");
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    let all = ["Books", "Groceries", "Taxi"];
+    wait_for("B's edit on A", || categories(&path_a) == all);
+    wait_for("the missed edit on B", || categories(&path_b) == all);
+
+    std::thread::sleep(Duration::from_secs(3));
+    for cloud in [&cloud_a, &cloud_b] {
+        let quiet = cloud.sync_now().unwrap();
+        assert_eq!((quiet.sent, quiet.received), (0, 0), "{quiet:?}");
+    }
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
+#[test]
 fn a_new_group_key_drops_the_recovery_copy_of_the_old_one() {
     let relay = Relay::start();
     let (_, a, _, b) = grouped_and_new("recovery-rotate");

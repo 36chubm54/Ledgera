@@ -119,6 +119,7 @@ This project adheres to Semantic Versioning.
 ### Fixed
 
 - Cloud sync: a device that was away longer than the relay keeps changes (90 days) no longer misses them silently. The relay tells it so (`missed` in `GET /v1/changes`), and the devices of the group send their ledgers again.
+- Cloud sync: a device that signed out and in again also gets the changes made in between, which it used to miss silently.
 - A test run of Kotlin Desktop with `ledgera.profile` opens a ledger of its own (`test-profiles/<name>/v3/ledgera.db` in the Ledgera data folder) instead of the real one. Its tray settings and exchange-rate keys are separate too, it runs next to the real app, and a name that cannot be used stops the start instead of being ignored. `--db-path` still wins.
 - Deleting one operation closes the gap in the numbers of the journal at once, as deleting several does. The gap stayed until the next new or edited operation.
 - A waiting auto-payment no longer disappears because of another template with the same wallet, category, note and period: a record now stands for one template and one planned date, matched by amount first. A payment booked for one planned day with the date of another planned day does not hide that other day either.

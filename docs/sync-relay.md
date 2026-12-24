@@ -102,6 +102,11 @@ write at once. Local-network sync must be running first.
   request itself). The cursor moves past the expired changes only after that,
   so a lost connection repeats the request. A device that joins later has
   missed nothing: pairing brings it the ledger.
+- **Signing in again.** The relay forgets a device that signs out and starts
+  it at the end of the feed when it comes back. A device that already has the
+  group key does not pair, so it asks for the ledger itself: when `created_at`
+  of its registration differs from the one it remembers (`relay_joined`), it
+  sends its journal again and leaves `resync:<fingerprint>` in the feed.
 - **A new group key.** Revoking a device on the local network moves the
   group to a new key (`docs/sync-p2p.md`). Each device leaves a marker in
   the feed when it starts using a key (`entity` = `key:` + 16 hex digits of

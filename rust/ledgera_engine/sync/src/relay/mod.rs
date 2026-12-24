@@ -41,13 +41,18 @@ const PULLER: &str = "ledgera-relay-pull";
 const KEY_FP_KEY: &str = "relay_key_fp";
 const LEFT_OUT_KEY: &str = "relay_left_out";
 const KEY_MARK: &str = "key:";
-/// A device that restored the group with the recovery key, or was away longer
-/// than the relay keeps changes, asks the others, through the feed (which keeps
+/// A device that restored the group with the recovery key, was away longer than
+/// the relay keeps changes or signed in with a group key it already had, asks the others, through the feed (which keeps
 /// it until all of them took it), to send their whole ledger again.
 const RESYNC_MARK: &str = "resync:";
 const PULL_KEY: &str = "relay_pull_seq";
 const PUSH_KEY: &str = "relay_push_lseq";
 const ACCOUNT_KEY: &str = "relay_account";
+/// When the relay registered this device. Another time means that it was signed
+/// out in between and the relay kept nothing for it.
+const JOINED_KEY: &str = "relay_joined";
+/// "1" until this device has asked the others for their whole ledger.
+const ASK_KEY: &str = "relay_ask_resync";
 /// A local edit goes to the relay this long after it was made (as on the network).
 const PUSH_DELAY: Duration = Duration::from_secs(2);
 const PAIRING_TTL: Duration = Duration::from_secs(120);
@@ -169,7 +174,10 @@ fn set_state(engine: &SyncEngine, key: &str, value: &str) -> P2pResult<()> {
 
 /// Forgets both cursors when this ledger meets the relay through another
 /// account (or for the first time): everything goes up again from the start.
-fn bind_account(engine: &SyncEngine, account_id: &str) -> P2pResult<()> {
+/// A device the relay registered anew starts at the end of the feed, so it also
+/// asks the others for what it missed, unless it pairs, which brings everything.
+fn bind_account(engine: &SyncEngine, account: &Account) -> P2pResult<()> {
+    let account_id = account.account_id.as_str();
     let current: Option<String> = engine
         .connection()
         .query_row(
@@ -184,6 +192,14 @@ fn bind_account(engine: &SyncEngine, account_id: &str) -> P2pResult<()> {
         set_state(engine, PUSH_KEY, "0")?;
         set_state(engine, KEY_FP_KEY, "")?;
         set_state(engine, LEFT_OUT_KEY, "0")?;
+    }
+    if let Some(device) = account.devices.iter().find(|device| device.current) {
+        let joined = device.created_at.to_string();
+        if state_str(engine, JOINED_KEY).as_deref() != Some(joined.as_str()) {
+            set_state(engine, PUSH_KEY, "0")?;
+            set_state(engine, ASK_KEY, "1")?;
+            set_state(engine, JOINED_KEY, &joined)?;
+        }
     }
     Ok(())
 }
@@ -203,6 +219,12 @@ pub fn push_pending(
     keys: &GroupKeys,
 ) -> P2pResult<u64> {
     announce_key(link, engine, client)?;
+    if link.with_db_lock(|| state_int(engine, ASK_KEY))? == 1
+        && let Some(group_key) = link.group_key()
+    {
+        ask_resync(client, &group_key)?;
+        link.with_db_lock(|| set_state(engine, ASK_KEY, "0"))?;
+    }
     let mut sent = 0;
     loop {
         let (changes, cursor) = link.with_db_lock(|| -> P2pResult<_> {
@@ -380,7 +402,9 @@ fn has_pending(link: &HostLink, engine: &SyncEngine) -> P2pResult<bool> {
     link.with_db_lock(|| -> P2pResult<bool> {
         engine.ingest()?;
         Ok(engine.last_lseq()? > state_int(engine, PUSH_KEY)?
-            || (fingerprint.is_some() && state_str(engine, KEY_FP_KEY) != fingerprint))
+            || (fingerprint.is_some()
+                && (state_str(engine, KEY_FP_KEY) != fingerprint
+                    || state_int(engine, ASK_KEY)? == 1)))
     })
 }
 
@@ -807,7 +831,7 @@ impl RelayService {
         let left_out = {
             let engine = SyncEngine::attach(link.db_path())?;
             link.with_db_lock(|| -> P2pResult<bool> {
-                bind_account(&engine, &account.account_id)?;
+                bind_account(&engine, &account)?;
                 Ok(state_int(&engine, LEFT_OUT_KEY)? == 1)
             })?
         };
@@ -1038,6 +1062,7 @@ impl RelayService {
         let engine = SyncEngine::attach(shared.link.db_path())?;
         shared.link.with_db_lock(|| -> P2pResult<()> {
             set_state(&engine, PUSH_KEY, "0")?;
+            set_state(&engine, ASK_KEY, "0")?;
             set_state(&engine, LEFT_OUT_KEY, "0")
         })?;
         shared.nudge.store(true, Ordering::SeqCst);
