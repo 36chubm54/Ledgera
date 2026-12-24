@@ -211,7 +211,7 @@ class LocalizationCoverageTest {
             "ledgera.classArchive", "ledgera-[0-9a-f]+\\.jsa", "-XX:+AutoCreateSharedArchive", "-XX:SharedArchiveFile={x}",
             "bin/javaw.exe", "-cp", "app.ledgera.MainKt",
             // Secure-storage service label and per-user lock directories
-            "Ledgera {x}", "Ledgera", "Library", "Application Support", "AppData", "Local", "ledgera-{x}", "--label",
+            "Ledgera {x}", "Ledgera", "Library", "Application Support", "AppData", "Local", "ledgera-{x}", "--label", "secret-tool: ",
             "ledgera-engine-native-{x}", "SHA-256",
             // Regex and date patterns
             "\\{([A-Za-z_][A-Za-z0-9_]*)}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]",
