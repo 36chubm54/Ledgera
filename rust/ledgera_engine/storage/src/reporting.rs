@@ -1020,13 +1020,7 @@ pub fn report_generate(db_path: &str, filters: &ReportFilters) -> StorageResult<
     let mut period_records = Vec::new();
     let mut opening_balance = 0_i64;
     let wallet_initial = with_cached_read_connection(db_path, |conn| {
-        if let Some(wallet_id) = normalized.wallet_id {
-            conn.query_row("SELECT COALESCE(initial_balance_minor, ROUND(initial_balance * 100.0), 0) FROM wallets WHERE id = ?1", [wallet_id], |row| row.get::<_, i64>(0))
-                .map_err(sqlite_err)
-        } else {
-            conn.query_row("SELECT COALESCE(SUM(COALESCE(initial_balance_minor, ROUND(initial_balance * 100.0), 0)), 0) FROM wallets WHERE is_active = 1", [], |row| row.get::<_, i64>(0))
-                .map_err(sqlite_err)
-        }
+        crate::wallets::initial_balance_base_minor(db_path, conn, normalized.wallet_id)
     })?;
     for record in all_records.iter().filter(|r| r.transfer_id.is_none()) {
         if normalized
@@ -4257,6 +4251,55 @@ mod tests {
         assert_eq!(source_report.summary.final_balance_fixed, 7500);
 
         std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn opening_balance_converts_foreign_wallets_and_needs_their_rate() {
+        let db_path = crate::test_support::wallet_series_test_db("report_foreign_opening");
+        let before = report_generate(&db_path, &ReportFilters::default()).expect("report");
+        crate::test_support::insert_series_wallet(&db_path, 2, "USD", 0.0, true);
+        crate::test_support::insert_series_wallet(&db_path, 3, "USD", 100.0, true);
+        crate::storage_clear_read_connection_cache();
+        let error = report_generate(&db_path, &ReportFilters::default()).expect_err("no USD rate");
+        assert!(error.contains("unavailable for currency USD"), "{error}");
+        // A wallet with nothing on it needs no rate.
+        let empty = ReportFilters {
+            wallet_id: Some(2),
+            ..ReportFilters::default()
+        };
+        assert_eq!(report_generate(&db_path, &empty).expect("empty").summary.initial_balance, 0);
+
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .expect("save USD rate");
+        for totals_mode in ["fixed", "current"] {
+            let filters = ReportFilters {
+                totals_mode: totals_mode.to_owned(),
+                ..ReportFilters::default()
+            };
+            let all = report_generate(&db_path, &filters).expect("report").summary;
+            assert_eq!(all.initial_balance, before.summary.initial_balance + 5_000_000);
+            assert_eq!(all.final_balance_fixed, before.summary.final_balance_fixed + 5_000_000);
+            let one = report_generate(
+                &db_path,
+                &ReportFilters {
+                    wallet_id: Some(3),
+                    ..filters
+                },
+            )
+            .expect("wallet report")
+            .summary;
+            assert_eq!((one.initial_balance, one.final_balance_current), (5_000_000, 5_000_000));
+        }
+        crate::test_support::remove_test_db(&db_path);
     }
 
     #[test]

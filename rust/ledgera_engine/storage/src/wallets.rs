@@ -620,6 +620,55 @@ pub(crate) fn wallet_current_balances(db_path: &str) -> StorageResult<Vec<Wallet
     Ok(result)
 }
 
+/// Opening balances in the base currency, in minor units: of one wallet, or of all active
+/// ones. As in the Python contract (`wallet_initial_balance_base`), each wallet's balance
+/// is converted at its current rate and rounded before the wallets are added up. Rates are
+/// read only when a wallet in another currency has an opening balance.
+pub(crate) fn initial_balance_base_minor(
+    db_path: &str,
+    conn: &Connection,
+    wallet_id: Option<i64>,
+) -> StorageResult<i64> {
+    let wallets = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0),
+                        UPPER(TRIM(currency))
+                 FROM wallets
+                 WHERE (?1 IS NULL AND is_active = 1) OR id = ?1",
+            )
+            .map_err(sqlite_err)?;
+        stmt.query_map([wallet_id], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(sqlite_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sqlite_err)?
+    };
+    if let Some(wallet_id) = wallet_id
+        && wallets.is_empty()
+    {
+        return Err(format!("Wallet not found: {wallet_id}"));
+    }
+    let base = base_currency_code_in_tx(conn)?;
+    let mut rates: Option<HashMap<String, f64>> = None;
+    let mut total = 0;
+    for (initial_minor, currency) in wallets {
+        if initial_minor == 0 || currency.eq_ignore_ascii_case(&base) {
+            total += initial_minor;
+            continue;
+        }
+        let rates = match &mut rates {
+            Some(rates) => rates,
+            empty => empty.insert(current_currency_rates(db_path)?),
+        };
+        let rate = current_rate_of(rates, &currency)
+            .ok_or_else(|| format!("Current wallet rate is unavailable for currency {currency}"))?;
+        total += CurrentAmount::at_rate(initial_minor, rate).minor();
+    }
+    Ok(total)
+}
+
 /// Active wallets in the base currency at the current rates. The balance (initial plus
 /// change) is the exact total rounded once; the change is that balance minus the
 /// rounded initial balance.

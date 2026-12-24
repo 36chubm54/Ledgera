@@ -642,6 +642,7 @@ fn summary(
     conn: &Connection,
     filters: &AnalyticsFilters,
     monthly: &[AnalyticsMonthlyRow],
+    initial_minor: i64,
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<AnalyticsSummary> {
     let (predicate, params) = record_predicate(filters, "");
@@ -654,9 +655,6 @@ fn summary(
             (filters.period_start.as_str(), filters.period_end.as_str()),
             |row| row.get(0),
         )
-        .map_err(sqlite_err)?;
-    let initial_minor: i64 = conn
-        .query_row("SELECT COALESCE(SUM(COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0)), 0) FROM wallets WHERE is_active = 1", [], |row| row.get(0))
         .map_err(sqlite_err)?;
     // Net worth at the period end is the last point of the running balance.
     let mut through_end = filters.clone();
@@ -761,13 +759,7 @@ pub fn analytics_generate(
         let monthly_filters = with_period(filters, monthly_range.0, monthly_range.1);
         let infographic_daily = daily_rows(conn, &daily_filters, rates)?;
         let infographic_monthly = monthly_rows(conn, &monthly_filters, rates)?;
-        let initial_minor: i64 = conn
-            .query_row(
-                "SELECT COALESCE(SUM(COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0)), 0) FROM wallets WHERE is_active = 1",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(sqlite_err)?;
+        let initial_minor = crate::wallets::initial_balance_base_minor(db_path, conn, None)?;
         let capital = capital_rows(conn, filters, rates)?
             .into_iter()
             .map(|row| AnalyticsCapitalPoint {
@@ -781,7 +773,7 @@ pub fn analytics_generate(
         let infographic_months = months_from_conn(conn)?;
         let infographic_years = years_from_conn(conn)?;
         Ok(AnalyticsSnapshot {
-            summary: summary(conn, filters, &monthly, rates)?,
+            summary: summary(conn, filters, &monthly, initial_minor, rates)?,
             capital,
             categories: category_rows,
             grouped_categories,
@@ -1003,6 +995,51 @@ mod tests {
         assert!(snapshot.daily.iter().all(|row| row.expenses_base == 0));
         assert_eq!(snapshot.capital.last().map(|point| point.balance_base), Some(-1));
 
+        crate::test_support::remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn capital_and_net_worth_convert_foreign_opening_balances() {
+        let db_path = crate::test_support::wallet_series_test_db("analytics_foreign_opening");
+        crate::test_support::insert_series_wallet(&db_path, 2, "USD", 100.0, true);
+        crate::upsert_currency_rate(
+            &db_path,
+            &crate::CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .expect("save USD rate");
+        crate::test_support::insert_series_record(&db_path, 2, "income", "2026-01-02", 1.0, "KZT");
+        for totals_mode in ["fixed", "current"] {
+            let snapshot = analytics_generate(
+                &db_path,
+                &AnalyticsFilters {
+                    period_start: "2026-01-01".to_owned(),
+                    period_end: "2026-01-31".to_owned(),
+                    wallet_id: None,
+                    category: String::new(),
+                    tag: String::new(),
+                    tag_mode: "or".to_owned(),
+                    totals_mode: totals_mode.to_owned(),
+                    group_by_category: false,
+                    breakdown_mode: "category".to_owned(),
+                    pie_period: "all_time".to_owned(),
+                    daily_month: "2026-01".to_owned(),
+                    monthly_year: "2026".to_owned(),
+                },
+            )
+            .expect("generate analytics snapshot");
+            // 100 USD at 500 and 1 KZT of income.
+            assert_eq!(snapshot.summary.net_worth_base, 5_000_100);
+            assert_eq!(
+                snapshot.capital.last().map(|point| point.balance_base),
+                Some(5_000_100)
+            );
+        }
         crate::test_support::remove_test_db(&db_path);
     }
 }
