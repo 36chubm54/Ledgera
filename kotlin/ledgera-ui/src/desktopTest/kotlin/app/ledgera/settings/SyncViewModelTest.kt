@@ -24,13 +24,11 @@ class SyncViewModelTest {
     private fun viewModel(
         engine: FakeSyncEngine,
         store: SyncSettingsStore = InMemorySyncSettingsStore(),
-        onChanges: () -> Unit = {},
     ) = SyncViewModel(
         engine = engine,
         store = store,
         deviceName = "Desk",
         scope = CoroutineScope(Dispatchers.Unconfined),
-        onChangesReceived = { onChanges() },
         pollIntervalMillis = null,
         storeDispatcher = Dispatchers.Unconfined,
     )
@@ -191,22 +189,6 @@ class SyncViewModelTest {
     }
 
     @Test
-    fun backgroundChangesReloadTheOtherScreens() = runBlocking {
-        val engine = FakeSyncEngine()
-        var reloads = 0
-        val vm = viewModel(engine, onChanges = { reloads++ })
-        vm.enable()
-        vm.refreshNow()
-        assertEquals(0, reloads)
-
-        engine.changesReceived = 3
-        vm.refreshNow()
-        assertEquals(1, reloads)
-        vm.refreshNow()
-        assertEquals(1, reloads)
-    }
-
-    @Test
     fun wrongCodeIsShownAsAFriendlyMessage() {
         val engine = FakeSyncEngine(joinError = IllegalStateException("POST /v1/pair -> 403: wrong code [sync:wrong_code]"))
         val vm = viewModel(engine)
@@ -251,16 +233,14 @@ class SyncViewModelTest {
     }
 
     @Test
-    fun restoringAReplacedEditReloadsTheScreens() {
+    fun restoringAReplacedEditPutsItBack() {
         val engine = FakeSyncEngine()
         engine.conflicts += SyncConflict("records", "u1", "h1", "h2", "2026-12-17T10:00:00Z", id = 7)
-        var reloads = 0
-        val vm = viewModel(engine, onChanges = { reloads++ })
+        val vm = viewModel(engine)
         vm.enable()
         assertEquals(1, vm.state.value.conflicts.size)
         vm.restoreConflict(7)
         assertEquals(listOf(7L), engine.restored)
-        assertEquals(1, reloads)
         assertTrue(vm.state.value.conflicts.isEmpty())
         assertEquals("Your version is back and will reach your other devices", vm.state.value.notice)
     }
@@ -280,12 +260,10 @@ class SyncViewModelTest {
         val engine = FakeSyncEngine()
         repeat(3) { engine.conflicts += SyncConflict("records", "u$it", "h1", "h2", "2026-12-17T10:00:00Z", id = it.toLong()) }
         engine.extraConflicts = 2_997
-        var reloads = 0
-        val vm = viewModel(engine, onChanges = { reloads++ })
+        val vm = viewModel(engine)
         vm.enable()
         assertEquals(3_000, vm.state.value.conflictTotal)
         vm.restoreAllConflicts()
-        assertEquals(1, reloads)
         assertEquals("Restored: 3000. Your versions will reach your other devices", vm.state.value.notice)
         assertEquals(0, vm.state.value.conflictTotal)
 
@@ -487,7 +465,6 @@ private class FakeSyncEngine(
     var stops = 0
     var running = false
     var pairingOpen = false
-    var changesReceived = 0L
     var joinedAddress: String? = null
     var joinedCode: String? = null
     val peers = mutableListOf<SyncPeer>()
@@ -500,13 +477,12 @@ private class FakeSyncEngine(
     private fun status() = SyncStatus(
         running = running, deviceId = "me", deviceName = starts.lastOrNull()?.deviceName.orEmpty(), port = 53319,
         paired = peers.isNotEmpty(), pairingOpen = pairingOpen, pairingExpiresInSeconds = if (pairingOpen) 120 else 0,
-        discoveryActive = true, lastError = null, changesReceived = changesReceived,
+        discoveryActive = true, lastError = null,
     )
 
     override suspend fun startSync(request: SyncStartRequest): SyncStatus {
         starts += request
         running = true
-        changesReceived = 0
         return status()
     }
     override suspend fun stopSync() { stops++; running = false }

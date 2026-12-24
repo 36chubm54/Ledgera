@@ -1,17 +1,19 @@
 package app.ledgera.mandatory
 
 import app.ledgera.bridge.MandatoryEngine
+import app.ledgera.bridge.currentVersion
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.CreateMandatoryTemplateRequest
-import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.MandatoryAddToRecordsDraft
 import app.ledgera.model.MandatoryImportResult
 import app.ledgera.model.MandatoryTemplateDraft
 import app.ledgera.model.MandatoryTemplateItem
+import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.UpdateMandatoryTemplateRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.operations.ImportFileSnapshotProvider
 import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
@@ -46,10 +48,11 @@ class MandatoryViewModel(
     private val engine: MandatoryEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val importFileSnapshotProvider: ImportFileSnapshotProvider = NoMandatoryImportFileSnapshotProvider,
-) {
+) : LedgerScreen {
     private val mutableState = MutableStateFlow(MandatoryUiState(loading = true))
     val state: StateFlow<MandatoryUiState> = mutableState.asStateFlow()
-    private val loads = LatestLoad(scope)
+    private val loads = LatestLoad(scope, engine::currentVersion)
+    override val ledgerLoads get() = loads
     private val quoteLoads = LatestLoad(scope)
 
     /** Auto-payments of these templates that wait for the user's decision. */
@@ -66,25 +69,29 @@ class MandatoryViewModel(
         )
     }
 
-    fun refresh() {
+    override fun refresh() {
         refresh(null)
     }
 
     /**
-     * Reload after another device's changes arrived: open dialogs, drafts and the message
-     * on screen stay as they are.
+     * The ledger changed: open dialogs, drafts and the message on screen stay as they are.
+     * [pendingPayments] is kept up to date on its own, also while this tab is closed.
      */
-    fun reloadAfterSync() {
-        val current = mutableState.value
-        refresh(notice = current.notice, keepError = current.error)
+    override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        load(quiet = true, reportFailure = reportFailure)
+        return true
     }
 
-    private fun refresh(notice: String?, keepError: String? = null) {
-        mutableState.value = mutableState.value.copy(loading = true, error = keepError, notice = notice)
-        pendingPayments.reload()
-        loads.launch(onFailure = { error ->
+    private fun refresh(notice: String?) {
+        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice)
+        pendingPayments.refresh()
+        load()
+    }
+
+    private fun load(quiet: Boolean = false, reportFailure: Boolean = true) {
+        loads.launch(quiet = quiet, reportFailure = reportFailure, onFailure = { error ->
             mutableState.value = mutableState.value.copy(
-                loading = false,
+                loading = loads.loadingAfter(mutableState.value.loading),
                 error = error.message ?: error::class.simpleName ?: "Unknown error",
                 notice = null,
             )
@@ -98,7 +105,8 @@ class MandatoryViewModel(
             // while loading survive the refresh.
             val current = mutableState.value
             mutableState.value = current.copy(
-                loading = false,
+                loading = loads.loadingAfter(current.loading),
+                error = loads.errorAfter(current.error),
                 templates = templates,
                 selectedTemplateId = current.selectedTemplateId?.takeIf { id ->
                     templates.any { it.id == id }
@@ -113,8 +121,6 @@ class MandatoryViewModel(
                 deleteTemplateId = current.deleteTemplateId?.takeIf { id ->
                     templates.any { it.id == id }
                 },
-                error = keepError,
-                notice = notice,
             )
         }
     }

@@ -1,5 +1,6 @@
 package app.ledgera.mandatory
 
+import app.ledgera.bridge.LedgerVersion
 import app.ledgera.bridge.PendingPaymentsEngine
 import app.ledgera.model.ConfirmPaymentRequest
 import app.ledgera.model.Money
@@ -11,6 +12,7 @@ import app.ledgera.model.SkipPaymentRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.model.sum
 import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.validation.currentLedgerDate
@@ -64,8 +66,6 @@ data class PendingPaymentsUiState(
     val notice: String? = null,
     /** The day the list was last shown by itself or opened, on this device. */
     val remindedOn: String = "",
-    /** Grows with every booking, so that the other screens reload. */
-    val bookedVersion: Long = 0,
 ) {
     /** Planned dates that wait for a decision. */
     val waitingCount: Int get() = rows.sumOf { it.payments.size }
@@ -84,17 +84,15 @@ class PendingPaymentsViewModel(
     private val engine: PendingPaymentsEngine,
     private val scope: CoroutineScope,
     private val today: () -> String = { DateValidation.formatYmd(currentLedgerDate()) },
-) {
+) : LedgerScreen {
     private val mutableState = MutableStateFlow(PendingPaymentsUiState())
     val state: StateFlow<PendingPaymentsUiState> = mutableState.asStateFlow()
-    private val loads = LatestLoad(scope)
+    private val loads = LatestLoad(scope) { LedgerVersion(engine.ledgerRevision.value, today()) }
+    override val ledgerLoads get() = loads
     private val previewLoads = LatestLoad(scope)
 
     /** The day the list was last checked on its own; the next day it is checked again. */
     private var checkedDay: String? = null
-
-    /** The day the list on hand was read for. */
-    private var loadedDay: String? = null
 
     /** The day whose check waits for the list to be read, by whichever load finishes first. */
     private var dueDay: String? = null
@@ -135,11 +133,14 @@ class PendingPaymentsViewModel(
     }
 
     /** Rereads the list; what the user changed in it stays. */
-    fun reload() = load {}
+    override fun refresh() = load {}
 
-    /** While the window is in the tray nothing opens, but a new day still brings its payments. */
-    fun reloadOnNewDay() {
-        if (loadedDay != today()) reload()
+    /** The ledger changed or a new day began; nothing opens because of it. */
+    override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        // The booking under way reads the list again when it is done.
+        if (mutableState.value.inProgress) return false
+        load(reportFailure) {}
+        return true
     }
 
     /** The button on the Mandatory tab: opens the list whenever there is something in it. */
@@ -227,11 +228,9 @@ class PendingPaymentsViewModel(
         if (current.inProgress || current.readyCount == 0) return
         submit {
             val booked = engine.confirmPayments(current.rows.filter { it.checked }.flatMap { it.requests() })
-            val latest = mutableState.value
-            mutableState.value = latest.copy(
+            mutableState.value = mutableState.value.copy(
                 open = false,
                 notice = "Auto-payments booked: $booked",
-                bookedVersion = latest.bookedVersion + 1,
             )
         }
     }
@@ -247,10 +246,10 @@ class PendingPaymentsViewModel(
         }
     }
 
-    private fun load(then: suspend () -> Unit) {
+    private fun load(reportFailure: Boolean = true, then: suspend () -> Unit) {
         // The booking under way reads the list again when it is done.
         if (mutableState.value.inProgress) return
-        loads.launch(onFailure = ::fail) { isCurrent ->
+        loads.launch(onFailure = ::fail, reportFailure = reportFailure) { isCurrent ->
             val reminded = read()
             if (!isCurrent()) return@launch
             openWhenDue(reminded)
@@ -270,7 +269,6 @@ class PendingPaymentsViewModel(
         val wallets = engine.listWallets()
         val day = today()
         val list = engine.pendingPayments(day)
-        loadedDay = day
         val current = mutableState.value
         val rows = buildRows(list.payments, if (current.open) current.rows else emptyList())
         mutableState.value = current.copy(

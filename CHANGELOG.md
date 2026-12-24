@@ -123,6 +123,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop: Dashboard, Budget, Analytics and Distribution show a saved operation, debt or payment without F5. The engine now says that the ledger changed (new UniFFI call `ledger_revision`): the open tab reloads at once without a loading state, the others when they are opened, and a tab whose data did not change opens without reading the ledger. Dialogs, drafts, filters and selection stay. A built report is not replaced: "The ledger has changed since this report" with "Refresh" appears above it. See ADR 0010.
 - Auto-payments: only a planned date that still waits can be booked or skipped. An empty, wrong or future date used to be booked and its decision synced to the other devices.
 - Auto-payments in another currency are booked at the rate of the payment's date, like debts, not at the rate saved when the template was made. Without a rate for that date the payment keeps waiting and says so. Booked records do not change.
 - Budgets: the pace is judged by the share as shown, rounded to one decimal, and a budget with a limit of 0 is no longer always "overspent". Both as in v2.6.

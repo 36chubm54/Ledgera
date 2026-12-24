@@ -108,7 +108,8 @@ fun MandatoryScreen(
     }
     var confirmExport by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        viewModel.refresh()
+        // The data is LedgerRefresh's business; a message from the last visit is not shown again.
+        viewModel.clearFeedback()
     }
 
     Box(modifier = modifier.fillMaxSize()) {

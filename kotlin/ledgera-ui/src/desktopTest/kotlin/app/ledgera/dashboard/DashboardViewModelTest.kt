@@ -43,29 +43,16 @@ class DashboardViewModelTest {
     }
 
     @Test
-    fun deferredFirstLoadWaitsForEnsureLoadedAndRunsOnce() {
+    fun aDeferredFirstLoadShowsLoadingUntilItRan() {
         val engine = FakeDashboardEngine()
         val viewModel = DashboardViewModel(engine, CoroutineScope(Dispatchers.Unconfined), loadOnStart = false)
-
         assertEquals(0, engine.snapshotLoads)
         assertEquals(true, viewModel.state.value.loading)
 
-        viewModel.ensureLoaded()
-        viewModel.ensureLoaded()
+        viewModel.reloadQuietly(reportFailure = true)
 
         assertEquals(1, engine.snapshotLoads)
         assertEquals(false, viewModel.state.value.loading)
-    }
-
-    @Test
-    fun ensureLoadedSkipsWhenARefreshAlreadyRan() {
-        val engine = FakeDashboardEngine()
-        val viewModel = DashboardViewModel(engine, CoroutineScope(Dispatchers.Unconfined), loadOnStart = false)
-
-        viewModel.refresh()
-        viewModel.ensureLoaded()
-
-        assertEquals(1, engine.snapshotLoads)
     }
 }
 

@@ -159,7 +159,8 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.refresh()
+        // The data is LedgerRefresh's business; a message from the last visit is not shown again.
+        viewModel.clearFeedback()
     }
     LaunchedEffect(showCreateWalletDialog, state.notice) {
         if (showCreateWalletDialog && state.notice?.startsWith("Wallet created") == true) {

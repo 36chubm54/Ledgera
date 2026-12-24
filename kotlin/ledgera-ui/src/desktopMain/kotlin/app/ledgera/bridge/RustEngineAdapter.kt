@@ -150,7 +150,12 @@ import app.ledgera.model.Money
 import app.ledgera.model.MandatoryTemplateQuote
 import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.SettingsSnapshot
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 class RustEngineAdapter(dbPath: String) : EngineAdapter {
@@ -164,11 +169,28 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         engine.normalizeTagColors()
     }
 
-    override suspend fun status(): EngineStatus = withContext(Dispatchers.IO) {
+    private val mutableRevision = MutableStateFlow(engine.ledgerRevision())
+    override val ledgerRevision: StateFlow<Long> = mutableRevision.asStateFlow()
+
+    /**
+     * Every engine call goes through here. After it, also after a failed or cancelled one, the
+     * revision is read again: a new write cannot forget to report its change. Changes sync makes
+     * in the background are noticed by the status poll, which is such a call too.
+     */
+    private suspend fun <T> onEngine(call: suspend CoroutineScope.() -> T): T = withContext(Dispatchers.IO) {
+        try {
+            call()
+        } finally {
+            val now = engine.ledgerRevision()
+            mutableRevision.update { maxOf(it, now) }
+        }
+    }
+
+    override suspend fun status(): EngineStatus = onEngine {
         engine.engineStatus().let { EngineStatus(it.ok, it.dbPath, it.message) }
     }
 
-    override suspend fun generateReport(filters: ReportFilters): ReportResult = withContext(Dispatchers.IO) {
+    override suspend fun generateReport(filters: ReportFilters): ReportResult = onEngine {
         engine.generateReport(
             NativeReportFiltersDto(
                 walletId = filters.walletId,
@@ -255,7 +277,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
     }
 
-    override suspend fun generateAnalyticsSnapshot(filters: AnalyticsFilters): AnalyticsSnapshot = withContext(Dispatchers.IO) {
+    override suspend fun generateAnalyticsSnapshot(filters: AnalyticsFilters): AnalyticsSnapshot = onEngine {
         engine.generateAnalyticsSnapshot(
             NativeAnalyticsFiltersDto(
                 filters.periodStart,
@@ -319,77 +341,77 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             details = details.map { app.ledgera.model.AnalyticsBreakdownDetail(it.label, it.amountBase.toMoney(), it.recordCount) },
         )
 
-    override suspend fun listAnalyticsCategories(periodStart: String, periodEnd: String): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun listAnalyticsCategories(periodStart: String, periodEnd: String): List<String> = onEngine {
         engine.listAnalyticsCategories(periodStart, periodEnd)
     }
 
-    override suspend fun listAnalyticsTags(periodStart: String, periodEnd: String): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun listAnalyticsTags(periodStart: String, periodEnd: String): List<String> = onEngine {
         engine.listAnalyticsTags(periodStart, periodEnd)
     }
 
-    override suspend fun listAnalyticsMonths(): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun listAnalyticsMonths(): List<String> = onEngine {
         engine.listAnalyticsMonths()
     }
 
-    override suspend fun listAnalyticsYears(): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun listAnalyticsYears(): List<String> = onEngine {
         engine.listAnalyticsYears()
     }
 
-    override suspend fun dashboardSnapshot(): DashboardSnapshot = withContext(Dispatchers.IO) {
+    override suspend fun dashboardSnapshot(): DashboardSnapshot = onEngine {
         engine.dashboardSnapshot().toDashboardSnapshot()
     }
-    override suspend fun dashboardAssets(activeOnly: Boolean): List<DashboardAsset> = withContext(Dispatchers.IO) {
+    override suspend fun dashboardAssets(activeOnly: Boolean): List<DashboardAsset> = onEngine {
         engine.dashboardAssets(activeOnly).map(::toDashboardAsset)
     }
-    override suspend fun createDashboardAsset(name: String, category: String, currency: String, value: String, snapshotDate: String, note: String): DashboardAsset = withContext(Dispatchers.IO) {
+    override suspend fun createDashboardAsset(name: String, category: String, currency: String, value: String, snapshotDate: String, note: String): DashboardAsset = onEngine {
         engine.dashboardCreateAsset(name, category, currency, value, snapshotDate, note).let(::toDashboardAsset)
     }
-    override suspend fun updateDashboardAsset(assetId: Long, name: String, category: String, currency: String, value: String, snapshotDate: String, note: String): DashboardAsset = withContext(Dispatchers.IO) {
+    override suspend fun updateDashboardAsset(assetId: Long, name: String, category: String, currency: String, value: String, snapshotDate: String, note: String): DashboardAsset = onEngine {
         engine.dashboardUpdateAsset(assetId, name, category, currency, value, snapshotDate, note).let(::toDashboardAsset)
     }
-    override suspend fun addDashboardAssetSnapshot(assetId: Long, value: String, snapshotDate: String, note: String): DashboardAsset = withContext(Dispatchers.IO) {
+    override suspend fun addDashboardAssetSnapshot(assetId: Long, value: String, snapshotDate: String, note: String): DashboardAsset = onEngine {
         engine.dashboardAddAssetSnapshot(assetId, value, snapshotDate, note).let(::toDashboardAsset)
     }
-    override suspend fun addDashboardAssetSnapshots(updates: List<DashboardAssetSnapshotUpdate>, snapshotDate: String): List<DashboardAsset> = withContext(Dispatchers.IO) {
+    override suspend fun addDashboardAssetSnapshots(updates: List<DashboardAssetSnapshotUpdate>, snapshotDate: String): List<DashboardAsset> = onEngine {
         engine.dashboardAddAssetSnapshots(
             updates.map { update -> NativeDashboardAssetSnapshotUpdate(update.assetId, update.value, update.note) },
             snapshotDate,
         ).map(::toDashboardAsset)
     }
-    override suspend fun setDashboardAssetActive(assetId: Long, active: Boolean): DashboardAsset = withContext(Dispatchers.IO) {
+    override suspend fun setDashboardAssetActive(assetId: Long, active: Boolean): DashboardAsset = onEngine {
         engine.dashboardSetAssetActive(assetId, active).let(::toDashboardAsset)
     }
-    override suspend fun dashboardGoals(): List<DashboardGoal> = withContext(Dispatchers.IO) { engine.dashboardGoals().map(::toDashboardGoal) }
-    override suspend fun createDashboardGoal(title: String, targetAmount: String, currency: String, targetDate: String?, note: String): DashboardGoal = withContext(Dispatchers.IO) {
+    override suspend fun dashboardGoals(): List<DashboardGoal> = onEngine { engine.dashboardGoals().map(::toDashboardGoal) }
+    override suspend fun createDashboardGoal(title: String, targetAmount: String, currency: String, targetDate: String?, note: String): DashboardGoal = onEngine {
         engine.dashboardCreateGoal(title, targetAmount, currency, targetDate, note).let(::toDashboardGoal)
     }
-    override suspend fun setDashboardGoalCompleted(goalId: Long, completed: Boolean) = withContext(Dispatchers.IO) { engine.dashboardSetGoalCompleted(goalId, completed) }
-    override suspend fun deleteDashboardGoal(goalId: Long) = withContext(Dispatchers.IO) { engine.dashboardDeleteGoal(goalId) }
+    override suspend fun setDashboardGoalCompleted(goalId: Long, completed: Boolean) = onEngine { engine.dashboardSetGoalCompleted(goalId, completed) }
+    override suspend fun deleteDashboardGoal(goalId: Long) = onEngine { engine.dashboardDeleteGoal(goalId) }
 
-    override suspend fun startSync(request: SyncStartRequest): SyncStatus = withContext(Dispatchers.IO) {
+    override suspend fun startSync(request: SyncStartRequest): SyncStatus = onEngine {
         engine.syncStart(NativeSyncStartRequest(request.deviceName, request.port, request.discovery, request.groupKey, request.autoSync, request.installId)).toModel()
     }
-    override suspend fun stopSync() = withContext(Dispatchers.IO) { engine.syncStop() }
+    override suspend fun stopSync() = onEngine { engine.syncStop() }
 
-    override suspend fun requestCloudCode(server: String, email: String) = withContext(Dispatchers.IO) {
+    override suspend fun requestCloudCode(server: String, email: String) = onEngine {
         engine.relayRequestCode(server, email)
     }
-    override suspend fun cloudSignIn(server: String, email: String, code: String): CloudSignIn = withContext(Dispatchers.IO) {
+    override suspend fun cloudSignIn(server: String, email: String, code: String): CloudSignIn = onEngine {
         engine.relaySignIn(server, email, code).let { CloudSignIn(it.accountId, it.email, it.deviceId, it.deviceToken) }
     }
-    override suspend fun beginGoogleSignIn(server: String): String = withContext(Dispatchers.IO) {
+    override suspend fun beginGoogleSignIn(server: String): String = onEngine {
         engine.relayGoogleBegin(server)
     }
-    override suspend fun finishGoogleSignIn(signedInText: String, failedText: String): CloudSignIn = withContext(Dispatchers.IO) {
+    override suspend fun finishGoogleSignIn(signedInText: String, failedText: String): CloudSignIn = onEngine {
         engine.relayGoogleFinish(signedInText, failedText).let { CloudSignIn(it.accountId, it.email, it.deviceId, it.deviceToken) }
     }
-    override suspend fun cancelGoogleSignIn() = withContext(Dispatchers.IO) { engine.relayGoogleCancel() }
-    override suspend fun startCloud(server: String, deviceToken: String): CloudStatus = withContext(Dispatchers.IO) {
+    override suspend fun cancelGoogleSignIn() = onEngine { engine.relayGoogleCancel() }
+    override suspend fun startCloud(server: String, deviceToken: String): CloudStatus = onEngine {
         engine.relayStart(server, deviceToken).toModel()
     }
-    override suspend fun stopCloud() = withContext(Dispatchers.IO) { engine.relayStop() }
-    override suspend fun cloudStatus(): CloudStatus? = withContext(Dispatchers.IO) { engine.relayStatus()?.toModel() }
-    override suspend fun cloudAccount(): CloudAccount = withContext(Dispatchers.IO) {
+    override suspend fun stopCloud() = onEngine { engine.relayStop() }
+    override suspend fun cloudStatus(): CloudStatus? = onEngine { engine.relayStatus()?.toModel() }
+    override suspend fun cloudAccount(): CloudAccount = onEngine {
         engine.relayAccount().let { account ->
             CloudAccount(
                 accountId = account.accountId,
@@ -402,59 +424,59 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             )
         }
     }
-    override suspend fun revokeCloudDevice(deviceId: String) = withContext(Dispatchers.IO) { engine.relayRevokeDevice(deviceId) }
-    override suspend fun cloudSignOut() = withContext(Dispatchers.IO) { engine.relaySignOut() }
-    override suspend fun deleteCloudAccount() = withContext(Dispatchers.IO) { engine.relayDeleteAccount() }
-    override suspend fun cloudSyncNow(): Pair<Long, Long> = withContext(Dispatchers.IO) {
+    override suspend fun revokeCloudDevice(deviceId: String) = onEngine { engine.relayRevokeDevice(deviceId) }
+    override suspend fun cloudSignOut() = onEngine { engine.relaySignOut() }
+    override suspend fun deleteCloudAccount() = onEngine { engine.relayDeleteAccount() }
+    override suspend fun cloudSyncNow(): Pair<Long, Long> = onEngine {
         engine.relaySyncNow().let { it.sent to it.received }
     }
-    override suspend fun openCloudPairing(): CloudPairing = withContext(Dispatchers.IO) {
+    override suspend fun openCloudPairing(): CloudPairing = onEngine {
         engine.relayOpenPairing().let { CloudPairing(it.code, it.expiresInS) }
     }
-    override suspend fun closeCloudPairing() = withContext(Dispatchers.IO) { engine.relayClosePairing() }
-    override suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult = withContext(Dispatchers.IO) {
+    override suspend fun closeCloudPairing() = onEngine { engine.relayClosePairing() }
+    override suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult = onEngine {
         engine.relayJoin(code, replace).toModel()
     }
-    override suspend fun createRecoveryKey(): String = withContext(Dispatchers.IO) { engine.relayCreateRecoveryKey() }
-    override suspend fun deleteRecoveryKey() = withContext(Dispatchers.IO) { engine.relayDeleteRecoveryKey() }
-    override suspend fun recoveryKeyState(): RecoveryKeyState = withContext(Dispatchers.IO) {
+    override suspend fun createRecoveryKey(): String = onEngine { engine.relayCreateRecoveryKey() }
+    override suspend fun deleteRecoveryKey() = onEngine { engine.relayDeleteRecoveryKey() }
+    override suspend fun recoveryKeyState(): RecoveryKeyState = onEngine {
         RecoveryKeyState.fromEngine(engine.relayRecoveryState())
     }
-    override suspend fun restoreCloudGroup(recoveryKey: String, replace: Boolean): SyncJoinResult = withContext(Dispatchers.IO) {
+    override suspend fun restoreCloudGroup(recoveryKey: String, replace: Boolean): SyncJoinResult = onEngine {
         engine.relayRestore(recoveryKey, replace).toModel()
     }
-    override suspend fun setAutoSync(enabled: Boolean) = withContext(Dispatchers.IO) { engine.syncSetAuto(enabled) }
-    override suspend fun syncStatus(): SyncStatus? = withContext(Dispatchers.IO) { engine.syncStatus()?.toModel() }
-    override suspend fun openSyncPairing(): SyncPairing = withContext(Dispatchers.IO) {
+    override suspend fun setAutoSync(enabled: Boolean) = onEngine { engine.syncSetAuto(enabled) }
+    override suspend fun syncStatus(): SyncStatus? = onEngine { engine.syncStatus()?.toModel() }
+    override suspend fun openSyncPairing(): SyncPairing = onEngine {
         engine.syncOpenPairing().let { SyncPairing(it.code, it.expiresInS, it.groupKey, it.fingerprint) }
     }
-    override suspend fun closeSyncPairing() = withContext(Dispatchers.IO) { engine.syncClosePairing() }
-    override suspend fun joinSyncGroup(address: String, code: String): SyncJoinResult = withContext(Dispatchers.IO) {
+    override suspend fun closeSyncPairing() = onEngine { engine.syncClosePairing() }
+    override suspend fun joinSyncGroup(address: String, code: String): SyncJoinResult = onEngine {
         engine.syncJoin(address, code).toModel()
     }
-    override suspend fun joinSyncGroupReplacing(address: String, code: String): SyncJoinResult = withContext(Dispatchers.IO) {
+    override suspend fun joinSyncGroupReplacing(address: String, code: String): SyncJoinResult = onEngine {
         engine.syncJoinReplacing(address, code).toModel()
     }
-    override suspend fun ledgerHasEntries(): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun ledgerHasEntries(): Boolean = onEngine {
         engine.syncLedgerHasEntries()
     }
-    override suspend fun syncNow(): List<SyncPeerResult> = withContext(Dispatchers.IO) {
+    override suspend fun syncNow(): List<SyncPeerResult> = onEngine {
         engine.syncNow().map { it.toModel() }
     }
-    override suspend fun syncWithPeer(deviceId: String): SyncPeerResult = withContext(Dispatchers.IO) {
+    override suspend fun syncWithPeer(deviceId: String): SyncPeerResult = onEngine {
         engine.syncWithPeer(deviceId).toModel()
     }
-    override suspend fun restoreSyncConflict(id: Long) = withContext(Dispatchers.IO) { engine.syncRestoreConflict(id) }
-    override suspend fun dismissSyncConflict(id: Long) = withContext(Dispatchers.IO) { engine.syncDismissConflict(id) }
-    override suspend fun syncConflictCount(): Long = withContext(Dispatchers.IO) { engine.syncConflictCount() }
-    override suspend fun dismissAllSyncConflicts(): Long = withContext(Dispatchers.IO) { engine.syncDismissAllConflicts() }
-    override suspend fun restoreAllSyncConflicts(): Pair<Long, Long> = withContext(Dispatchers.IO) {
+    override suspend fun restoreSyncConflict(id: Long) = onEngine { engine.syncRestoreConflict(id) }
+    override suspend fun dismissSyncConflict(id: Long) = onEngine { engine.syncDismissConflict(id) }
+    override suspend fun syncConflictCount(): Long = onEngine { engine.syncConflictCount() }
+    override suspend fun dismissAllSyncConflicts(): Long = onEngine { engine.syncDismissAllConflicts() }
+    override suspend fun restoreAllSyncConflicts(): Pair<Long, Long> = onEngine {
         engine.syncRestoreAllConflicts().let { it.restored to it.failed }
     }
-    override suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = withContext(Dispatchers.IO) {
+    override suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = onEngine {
         engine.syncNearbyDevices().map { SyncNearbyDevice(it.deviceId, it.name, it.address, it.sameGroup, it.pairingOpen) }
     }
-    override suspend fun syncPeers(): List<SyncPeer> = withContext(Dispatchers.IO) {
+    override suspend fun syncPeers(): List<SyncPeer> = onEngine {
         engine.syncPeers().map {
             SyncPeer(
                 deviceId = it.deviceId,
@@ -472,10 +494,10 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             )
         }
     }
-    override suspend fun forgetSyncPeer(deviceId: String) = withContext(Dispatchers.IO) { engine.syncForgetPeer(deviceId) }
+    override suspend fun forgetSyncPeer(deviceId: String) = onEngine { engine.syncForgetPeer(deviceId) }
     override suspend fun revokeSyncDevice(deviceId: String): String =
-        withContext(Dispatchers.IO) { engine.syncRevokeDevice(deviceId) }
-    override suspend fun syncConflicts(): List<SyncConflict> = withContext(Dispatchers.IO) {
+        onEngine { engine.syncRevokeDevice(deviceId) }
+    override suspend fun syncConflicts(): List<SyncConflict> = onEngine {
         engine.syncConflicts().map {
             SyncConflict(
                 tableName = it.tableName,
@@ -500,36 +522,36 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         listTagColors().associate { it.name.lowercase() to it.color }
 
     override suspend fun exportReportCsv(filters: ReportFilters, path: String): ReportExportResult =
-        withContext(Dispatchers.IO) { engine.exportReportCsv(filters.toNative(), path).toModel() }
+        onEngine { engine.exportReportCsv(filters.toNative(), path).toModel() }
     override suspend fun exportReportXlsx(filters: ReportFilters, path: String): ReportExportResult =
-        withContext(Dispatchers.IO) { engine.exportReportXlsx(filters.toNative(), path).toModel() }
+        onEngine { engine.exportReportXlsx(filters.toNative(), path).toModel() }
     override suspend fun exportReportPdf(filters: ReportFilters, path: String, palette: ReportPdfPalette?): ReportExportResult =
-        withContext(Dispatchers.IO) { engine.exportReportPdf(filters.toNative(), path, palette?.toNative()).toModel() }
+        onEngine { engine.exportReportPdf(filters.toNative(), path, palette?.toNative()).toModel() }
 
-    override suspend fun baseCurrency(): String = withContext(Dispatchers.IO) {
+    override suspend fun baseCurrency(): String = onEngine {
         engine.baseCurrency()
     }
-    override suspend fun currencyProviderCredentialStatus(providerId: String): String = withContext(Dispatchers.IO) {
+    override suspend fun currencyProviderCredentialStatus(providerId: String): String = onEngine {
         DesktopCredentialStore.status(providerId)
     }
-    override suspend fun resolveCurrencyProviderCredential(providerId: String): String = withContext(Dispatchers.IO) {
+    override suspend fun resolveCurrencyProviderCredential(providerId: String): String = onEngine {
         DesktopCredentialStore.resolve(providerId)
     }
-    override suspend fun setCurrencyProviderCredential(providerId: String, secret: String): String = withContext(Dispatchers.IO) {
+    override suspend fun setCurrencyProviderCredential(providerId: String, secret: String): String = onEngine {
         DesktopCredentialStore.save(providerId, secret)
         DesktopCredentialStore.status(providerId)
     }
-    override suspend fun setBaseCurrency(currency: String): String = withContext(Dispatchers.IO) { engine.setBaseCurrency(currency) }
-    override suspend fun supportedCurrencies(): List<String> = withContext(Dispatchers.IO) { engine.supportedCurrencies() }
-    override suspend fun currencyRates(): List<CurrencyRate> = withContext(Dispatchers.IO) {
+    override suspend fun setBaseCurrency(currency: String): String = onEngine { engine.setBaseCurrency(currency) }
+    override suspend fun supportedCurrencies(): List<String> = onEngine { engine.supportedCurrencies() }
+    override suspend fun currencyRates(): List<CurrencyRate> = onEngine {
         engine.currencyRates().map { it.toModel() }
     }
-    override suspend fun upsertCurrencyRate(baseCurrency: String, currency: String, rate: String, effectiveDate: String, source: String): CurrencyRate = withContext(Dispatchers.IO) {
+    override suspend fun upsertCurrencyRate(baseCurrency: String, currency: String, rate: String, effectiveDate: String, source: String): CurrencyRate = onEngine {
         engine.upsertCurrencyRate(app.ledgera.engine.CurrencyRateRequest(baseCurrency, currency, rate, effectiveDate, source)).toModel()
     }
-    override suspend fun deleteCurrencyRate(rateId: Long): Boolean = withContext(Dispatchers.IO) { engine.deleteCurrencyRate(rateId) }
+    override suspend fun deleteCurrencyRate(rateId: Long): Boolean = onEngine { engine.deleteCurrencyRate(rateId) }
 
-    override suspend fun refreshCurrencyRates(request: CurrencyRefreshRequest): CurrencyRefreshResult = withContext(Dispatchers.IO) {
+    override suspend fun refreshCurrencyRates(request: CurrencyRefreshRequest): CurrencyRefreshResult = onEngine {
         engine.refreshCurrencyRates(
             app.ledgera.engine.CurrencyRefreshRequest(
                 refreshId = request.refreshId,
@@ -551,33 +573,33 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
     }
 
-    override suspend fun currencyRefreshStatus(): CurrencyRefreshStatus = withContext(Dispatchers.IO) {
+    override suspend fun currencyRefreshStatus(): CurrencyRefreshStatus = onEngine {
         engine.currencyRefreshStatus().toCurrencyRefreshStatus()
     }
 
-    override suspend fun currencyRateSnapshots(): List<CurrencyRateSnapshot> = withContext(Dispatchers.IO) {
+    override suspend fun currencyRateSnapshots(): List<CurrencyRateSnapshot> = onEngine {
         engine.currencyRateSnapshots().map {
             CurrencyRateSnapshot(it.id, it.refreshId, it.provider, it.baseCurrency, it.currency, it.rate, it.effectiveDate, it.fetchedAt, it.status, it.diagnostic)
         }
     }
 
-    override suspend fun currencyProviderStatuses(): List<CurrencyProviderStatus> = withContext(Dispatchers.IO) {
+    override suspend fun currencyProviderStatuses(): List<CurrencyProviderStatus> = onEngine {
         engine.currencyProviderStatuses().map { it.toCurrencyProviderStatus() }
     }
 
-    override suspend fun currencyProviderDefinitions(): List<CurrencyProviderDefinition> = withContext(Dispatchers.IO) {
+    override suspend fun currencyProviderDefinitions(): List<CurrencyProviderDefinition> = onEngine {
         engine.currencyProviderDefinitions().map {
             it.toModel()
         }
     }
 
-    override suspend fun currencyProviderSettings(): List<CurrencyProviderSetting> = withContext(Dispatchers.IO) {
+    override suspend fun currencyProviderSettings(): List<CurrencyProviderSetting> = onEngine {
         engine.currencyProviderSettings().map {
             it.toModel()
         }
     }
 
-    override suspend fun upsertCurrencyProviderSetting(request: CurrencyProviderSettingRequest): CurrencyProviderSetting = withContext(Dispatchers.IO) {
+    override suspend fun upsertCurrencyProviderSetting(request: CurrencyProviderSettingRequest): CurrencyProviderSetting = onEngine {
         engine.upsertCurrencyProviderSetting(
             app.ledgera.engine.CurrencyProviderSettingRequest(
                 providerId = request.providerId,
@@ -591,12 +613,12 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
     }
 
-    override suspend fun upsertCurrencyProviderDefinition(request: CurrencyProviderDefinitionRequest): CurrencyProviderDefinition = withContext(Dispatchers.IO) {
+    override suspend fun upsertCurrencyProviderDefinition(request: CurrencyProviderDefinitionRequest): CurrencyProviderDefinition = onEngine {
         engine.upsertCurrencyProviderDefinition(request.toNative()).toModel()
     }
 
     override suspend fun checkCurrencyProviderDefinition(request: CurrencyProviderDefinitionRequest): List<String> =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.checkCurrencyProviderDefinition(request.toNative())
         }
 
@@ -620,11 +642,11 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         redirectLimit = redirectLimit,
     )
 
-    override suspend fun deleteCurrencyProviderDefinition(providerId: String): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun deleteCurrencyProviderDefinition(providerId: String): Boolean = onEngine {
         engine.deleteCurrencyProviderDefinition(providerId)
     }
 
-    override suspend fun testCurrencyProvider(request: CurrencyProviderTestRequest): CurrencyProviderTestResult = withContext(Dispatchers.IO) {
+    override suspend fun testCurrencyProvider(request: CurrencyProviderTestRequest): CurrencyProviderTestResult = onEngine {
         engine.testCurrencyProvider(
             app.ledgera.engine.CurrencyProviderTestRequest(
                 providerId = request.providerId,
@@ -638,23 +660,23 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun listRecords(filter: OperationFilter): List<OperationRecord> =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.listRecords(filter.toRecordFilterDto()).map(::toOperationRecord)
         }
 
-    override suspend fun getRecord(recordId: Long): OperationRecord? = withContext(Dispatchers.IO) {
+    override suspend fun getRecord(recordId: Long): OperationRecord? = onEngine {
         engine.getRecord(recordId)?.let(::toOperationRecord)
     }
 
     override suspend fun createRecord(request: CreateOperationRequest): OperationRecord =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.createRecord(
                 request.toNative(),
             ).let(::toOperationRecord)
         }
 
     override suspend fun createRecordWithTagColors(request: CreateOperationRequest): OperationRecord =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.createRecordWithTagColors(
                 request.toNative(),
                 request.tagColors.toNativeTagColors(),
@@ -662,7 +684,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
 
     override suspend fun updateRecord(recordId: Long, request: UpdateOperationRequest): OperationRecord =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.updateRecord(
                 recordId,
                 request.toNative(),
@@ -672,7 +694,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     override suspend fun updateRecordWithTagColors(
         recordId: Long,
         request: UpdateOperationRequest,
-    ): OperationRecord = withContext(Dispatchers.IO) {
+    ): OperationRecord = onEngine {
         engine.updateRecordWithTagColors(
             recordId,
             request.toNative(),
@@ -680,12 +702,12 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         ).let(::toOperationRecord)
     }
 
-    override suspend fun deleteRecord(recordId: Long): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun deleteRecord(recordId: Long): Boolean = onEngine {
         engine.deleteRecord(recordId)
     }
 
     override suspend fun createTransfer(request: CreateTransferRequest): CreateTransferResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.createTransfer(
                 NativeCreateTransferRequest(
                     fromWalletId = request.fromWalletId,
@@ -700,7 +722,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             ).let { CreateTransferResult(transferId = it.transferId) }
         }
 
-    override suspend fun createCurrencyTransfer(request: CurrencyTransferRequest): CurrencyTransferResult = withContext(Dispatchers.IO) {
+    override suspend fun createCurrencyTransfer(request: CurrencyTransferRequest): CurrencyTransferResult = onEngine {
         engine.createCurrencyTransfer(
             request.toNative()
         ).let {
@@ -708,20 +730,20 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
     }
 
-    override suspend fun quoteCurrencyTransfer(request: CurrencyTransferRequest): CurrencyTransferQuote = withContext(Dispatchers.IO) {
+    override suspend fun quoteCurrencyTransfer(request: CurrencyTransferRequest): CurrencyTransferQuote = onEngine {
         engine.quoteCurrencyTransfer(
             request.toNative()
         ).let { CurrencyTransferQuote(it.sourceAmount.toMoney(), it.sourceCurrency, it.targetAmount.toMoney(), it.targetCurrency, it.conversionRate, it.sourceRate, it.targetRate) }
     }
 
-    override suspend fun getTransfer(transferId: Long): TransferDetails? = withContext(Dispatchers.IO) {
+    override suspend fun getTransfer(transferId: Long): TransferDetails? = onEngine {
         engine.getTransfer(transferId)?.let(::toTransferDetails)
     }
 
     override suspend fun updateTransfer(
         transferId: Long,
         request: UpdateTransferRequest,
-    ): UpdateTransferResult = withContext(Dispatchers.IO) {
+    ): UpdateTransferResult = onEngine {
         engine.updateTransfer(
             transferId,
             NativeUpdateTransferRequest(
@@ -735,82 +757,82 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         ).let { UpdateTransferResult(transferId = it.transferId) }
     }
 
-    override suspend fun deleteTransfer(transferId: Long): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun deleteTransfer(transferId: Long): Boolean = onEngine {
         engine.deleteTransfer(transferId)
     }
 
-    override suspend fun deleteAllOperations(): OperationDeleteResult = withContext(Dispatchers.IO) {
+    override suspend fun deleteAllOperations(): OperationDeleteResult = onEngine {
         engine.deleteAllOperations().toModel()
     }
 
     override suspend fun deleteOperationsSelection(
         recordIds: List<Long>,
         transferIds: List<Long>,
-    ): OperationDeleteResult = withContext(Dispatchers.IO) {
+    ): OperationDeleteResult = onEngine {
         engine.deleteOperationsSelection(recordIds, transferIds).toModel()
     }
 
     override suspend fun previewImportRecordsCsv(path: String): OperationImportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.previewImportRecordsCsv(path).toModel()
         }
 
     override suspend fun importRecordsCsv(path: String): OperationImportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.importRecordsCsv(path).toModel()
         }
 
     override suspend fun exportRecordsCsv(path: String): OperationExportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.exportRecordsCsv(path).toModel()
         }
 
     override suspend fun previewImportRecordsXlsx(path: String): OperationImportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.previewImportRecordsXlsx(path).toModel()
         }
 
     override suspend fun importRecordsXlsx(path: String): OperationImportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.importRecordsXlsx(path).toModel()
         }
 
     override suspend fun exportRecordsXlsx(path: String): OperationExportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.exportRecordsXlsx(path).toModel()
         }
 
-    override suspend fun listTags(): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun listTags(): List<String> = onEngine {
         engine.listTags()
     }
 
-    override suspend fun listCategories(recordType: String): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun listCategories(recordType: String): List<String> = onEngine {
         engine.listCategories(recordType)
     }
 
-    override suspend fun listRecordNotes(recordType: String?): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun listRecordNotes(recordType: String?): List<String> = onEngine {
         engine.listRecordNotes(recordType)
     }
 
-    override suspend fun operationSuggestions(): OperationSuggestions = withContext(Dispatchers.IO) {
+    override suspend fun operationSuggestions(): OperationSuggestions = onEngine {
         engine.operationSuggestions().toOperationSuggestions()
     }
 
-    override suspend fun listTagColors(): List<TagColor> = withContext(Dispatchers.IO) {
+    override suspend fun listTagColors(): List<TagColor> = onEngine {
         engine.listTagColors().map { it.toTagColor() }
     }
 
-    override suspend fun tagColorPalette(): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun tagColorPalette(): List<String> = onEngine {
         engine.tagColorPalette()
     }
 
-    override suspend fun listWallets(): List<WalletOption> = withContext(Dispatchers.IO) {
+    override suspend fun listWallets(): List<WalletOption> = onEngine {
         engine.listWallets().filter { it.isActive }.map {
             WalletOption(id = it.id, name = it.name, currency = it.currency, color = it.color, iconKey = it.icon)
         }
     }
 
-    override suspend fun walletBalances(): List<WalletOption> = withContext(Dispatchers.IO) {
+    override suspend fun walletBalances(): List<WalletOption> = onEngine {
         engine.walletBalances().map {
             WalletOption(
                 id = it.walletId,
@@ -823,16 +845,16 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
     }
 
-    override suspend fun walletCurrentBalances(): List<WalletOption> = withContext(Dispatchers.IO) {
+    override suspend fun walletCurrentBalances(): List<WalletOption> = onEngine {
         currentWalletOptions(engine.listWallets(), engine.walletCurrentBalances())
     }
 
-    override suspend fun walletBalanceSeries(days: Int): List<WalletBalanceSeries> = withContext(Dispatchers.IO) {
+    override suspend fun walletBalanceSeries(days: Int): List<WalletBalanceSeries> = onEngine {
         engine.walletBalanceSeries(days.toLong()).map { it.toWalletBalanceSeries() }
     }
 
     override suspend fun operationsSnapshot(filter: OperationFilter, sparklineDays: Int): OperationsSnapshot =
-        withContext(Dispatchers.IO) {
+        onEngine {
             val snapshot = engine.operationsSnapshot(filter.toRecordFilterDto(), sparklineDays.toLong())
             val currentWallets = currentWalletOptions(snapshot.wallets, snapshot.walletBalances)
             OperationsSnapshot(
@@ -852,7 +874,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             )
         }
 
-    override suspend fun settingsSnapshot(): SettingsSnapshot = withContext(Dispatchers.IO) {
+    override suspend fun settingsSnapshot(): SettingsSnapshot = onEngine {
         val snapshot = engine.settingsSnapshot()
         val definitions = snapshot.currencyProviderDefinitions.map { it.toModel() }
         SettingsSnapshot(
@@ -870,7 +892,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         )
     }
 
-    override suspend fun listWalletsForSettings(): List<WalletSettingsItem> = withContext(Dispatchers.IO) {
+    override suspend fun listWalletsForSettings(): List<WalletSettingsItem> = onEngine {
         // The wallet list stays usable when balances cannot be computed (for example a missing
         // rate), but a missing balance is reported as unavailable, never as the initial balance.
         val balances = runCatching { engine.walletCurrentBalances() }.getOrNull()
@@ -878,7 +900,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun createWallet(request: CreateWalletRequest): WalletSettingsItem =
-        withContext(Dispatchers.IO) {
+        onEngine {
             val created = engine.createWalletWithProfile(
                 NativeCreateWalletProfileRequest(
                     name = request.name,
@@ -893,7 +915,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
 
     override suspend fun updateWalletProfile(request: UpdateWalletProfileRequest): WalletSettingsItem =
-        withContext(Dispatchers.IO) {
+        onEngine {
             val updated = engine.updateWalletProfile(
                 NativeWalletProfileRequest(
                     walletId = request.walletId,
@@ -905,33 +927,33 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             updated.toSettingsItemWithoutBalance()
         }
 
-    override suspend fun walletColorPalette(): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun walletColorPalette(): List<String> = onEngine {
         engine.walletColorPalette()
     }
 
-    override suspend fun walletIconCatalog(): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun walletIconCatalog(): List<String> = onEngine {
         engine.walletIconCatalog()
     }
 
     override suspend fun setSystemWalletInitialBalance(initialBalance: String): WalletSettingsItem =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.setSystemWalletInitialBalance(initialBalance).toSettingsItemWithoutBalance()
         }
 
-    override suspend fun initialSetupPending(): Boolean = withContext(Dispatchers.IO) { engine.initialSetupPending() }
+    override suspend fun initialSetupPending(): Boolean = onEngine { engine.initialSetupPending() }
 
     override suspend fun completeInitialSetup(input: app.ledgera.settings.InitialSetupInput): WalletSettingsItem =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.completeInitialSetup(input.baseCurrency, input.walletName, input.initialBalance)
                 .toSettingsItemWithoutBalance()
         }
 
     override suspend fun setSystemWalletDetails(name: String, initialBalance: String): WalletSettingsItem =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.setSystemWalletDetails(name, initialBalance).toSettingsItemWithoutBalance()
         }
 
-    override suspend fun deleteWallet(walletId: Long): WalletDeleteResult = withContext(Dispatchers.IO) {
+    override suspend fun deleteWallet(walletId: Long): WalletDeleteResult = onEngine {
         val result = engine.deleteWallet(walletId)
         WalletDeleteResult(
             walletId = result.walletId,
@@ -939,16 +961,16 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         )
     }
 
-    override suspend fun listBudgets(): List<BudgetItem> = withContext(Dispatchers.IO) {
+    override suspend fun listBudgets(): List<BudgetItem> = onEngine {
         engine.listBudgets().map(::toBudgetItem)
     }
 
-    override suspend fun budgetScopeSuggestions(scopeType: String): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun budgetScopeSuggestions(scopeType: String): List<String> = onEngine {
         if (scopeType == "tag") engine.listTags()
         else (engine.listCategories("expense") + engine.listCategories("mandatory_expense")).distinct().sorted()
     }
 
-    override suspend fun listBudgetResults(today: String?): List<BudgetResultItem> = withContext(Dispatchers.IO) {
+    override suspend fun listBudgetResults(today: String?): List<BudgetResultItem> = onEngine {
         engine.listBudgetResults(today).map { result ->
             BudgetResultItem(
                 budget = toBudgetItem(result.budget),
@@ -967,7 +989,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
     }
 
-    override suspend fun createBudget(request: CreateBudgetRequest): BudgetItem = withContext(Dispatchers.IO) {
+    override suspend fun createBudget(request: CreateBudgetRequest): BudgetItem = onEngine {
         engine.createBudget(
             NativeCreateBudgetRequest(
                 category = request.category,
@@ -981,81 +1003,81 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         ).let(::toBudgetItem)
     }
 
-    override suspend fun updateBudgetLimit(budgetId: Long, limitBase: String): BudgetItem = withContext(Dispatchers.IO) {
+    override suspend fun updateBudgetLimit(budgetId: Long, limitBase: String): BudgetItem = onEngine {
         engine.updateBudgetLimit(budgetId, limitBase).let(::toBudgetItem)
     }
 
-    override suspend fun deleteBudget(budgetId: Long): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun deleteBudget(budgetId: Long): Boolean = onEngine {
         engine.deleteBudget(budgetId)
     }
 
-    override suspend fun distributionItems(activeOnly: Boolean): List<DistributionItem> = withContext(Dispatchers.IO) {
+    override suspend fun distributionItems(activeOnly: Boolean): List<DistributionItem> = onEngine {
         engine.distributionItems(activeOnly).map(::toDistributionItem)
     }
 
-    override suspend fun distributionSubitems(itemId: Long, activeOnly: Boolean): List<DistributionSubitem> = withContext(Dispatchers.IO) {
+    override suspend fun distributionSubitems(itemId: Long, activeOnly: Boolean): List<DistributionSubitem> = onEngine {
         engine.distributionSubitems(itemId, activeOnly).map(::toDistributionSubitem)
     }
 
-    override suspend fun createDistributionItem(request: CreateDistributionItemRequest): DistributionItem = withContext(Dispatchers.IO) {
+    override suspend fun createDistributionItem(request: CreateDistributionItemRequest): DistributionItem = onEngine {
         engine.distributionCreateItem(NativeCreateDistributionItemRequest(request.name, request.groupName, request.sortOrder, request.pct)).let(::toDistributionItem)
     }
 
-    override suspend fun createDistributionSubitem(request: CreateDistributionSubitemRequest): DistributionSubitem = withContext(Dispatchers.IO) {
+    override suspend fun createDistributionSubitem(request: CreateDistributionSubitemRequest): DistributionSubitem = onEngine {
         engine.distributionCreateSubitem(NativeCreateDistributionSubitemRequest(request.itemId, request.name, request.sortOrder, request.pct)).let(::toDistributionSubitem)
     }
 
-    override suspend fun updateDistributionItemPct(itemId: Long, pct: Double): DistributionItem = withContext(Dispatchers.IO) {
+    override suspend fun updateDistributionItemPct(itemId: Long, pct: Double): DistributionItem = onEngine {
         engine.distributionUpdateItemPct(itemId, pct).let(::toDistributionItem)
     }
 
-    override suspend fun updateDistributionSubitemPct(subitemId: Long, pct: Double): DistributionSubitem = withContext(Dispatchers.IO) {
+    override suspend fun updateDistributionSubitemPct(subitemId: Long, pct: Double): DistributionSubitem = onEngine {
         engine.distributionUpdateSubitemPct(subitemId, pct).let(::toDistributionSubitem)
     }
-    override suspend fun updateDistributionItem(itemId: Long, name: String, pct: Double): DistributionItem = withContext(Dispatchers.IO) {
+    override suspend fun updateDistributionItem(itemId: Long, name: String, pct: Double): DistributionItem = onEngine {
         engine.distributionUpdateItem(itemId, name, pct).let(::toDistributionItem)
     }
-    override suspend fun updateDistributionSubitem(subitemId: Long, name: String, pct: Double): DistributionSubitem = withContext(Dispatchers.IO) {
+    override suspend fun updateDistributionSubitem(subitemId: Long, name: String, pct: Double): DistributionSubitem = onEngine {
         engine.distributionUpdateSubitem(subitemId, name, pct).let(::toDistributionSubitem)
     }
 
-    override suspend fun renameDistributionItem(itemId: Long, name: String): DistributionItem = withContext(Dispatchers.IO) {
+    override suspend fun renameDistributionItem(itemId: Long, name: String): DistributionItem = onEngine {
         engine.distributionUpdateItemName(itemId, name).let(::toDistributionItem)
     }
 
-    override suspend fun renameDistributionSubitem(subitemId: Long, name: String): DistributionSubitem = withContext(Dispatchers.IO) {
+    override suspend fun renameDistributionSubitem(subitemId: Long, name: String): DistributionSubitem = onEngine {
         engine.distributionUpdateSubitemName(subitemId, name).let(::toDistributionSubitem)
     }
 
-    override suspend fun updateDistributionItemOrder(itemId: Long, order: Long) = withContext(Dispatchers.IO) { engine.distributionUpdateItemOrder(itemId, order) }
-    override suspend fun updateDistributionSubitemOrder(subitemId: Long, order: Long) = withContext(Dispatchers.IO) { engine.distributionUpdateSubitemOrder(subitemId, order) }
-    override suspend fun deleteDistributionItem(itemId: Long): Boolean = withContext(Dispatchers.IO) { engine.distributionDeleteItem(itemId); true }
-    override suspend fun deleteDistributionSubitem(subitemId: Long): Boolean = withContext(Dispatchers.IO) { engine.distributionDeleteSubitem(subitemId); true }
-    override suspend fun validateDistribution(): List<DistributionValidationError> = withContext(Dispatchers.IO) {
+    override suspend fun updateDistributionItemOrder(itemId: Long, order: Long) = onEngine { engine.distributionUpdateItemOrder(itemId, order) }
+    override suspend fun updateDistributionSubitemOrder(subitemId: Long, order: Long) = onEngine { engine.distributionUpdateSubitemOrder(subitemId, order) }
+    override suspend fun deleteDistributionItem(itemId: Long): Boolean = onEngine { engine.distributionDeleteItem(itemId); true }
+    override suspend fun deleteDistributionSubitem(subitemId: Long): Boolean = onEngine { engine.distributionDeleteSubitem(subitemId); true }
+    override suspend fun validateDistribution(): List<DistributionValidationError> = onEngine {
         engine.distributionValidate().map { DistributionValidationError(it.level, it.message) }
     }
-    override suspend fun distributionHistory(startMonth: String, endMonth: String): List<DistributionMonthlyResult> = withContext(Dispatchers.IO) {
+    override suspend fun distributionHistory(startMonth: String, endMonth: String): List<DistributionMonthlyResult> = onEngine {
         engine.distributionHistory(startMonth, endMonth).map(::toDistributionMonthly)
     }
-    override suspend fun distributionAvailableMonths(): List<String> = withContext(Dispatchers.IO) { engine.distributionAvailableMonths() }
-    override suspend fun freezeClosedDistributionMonths(cutoffMonth: String): List<String> = withContext(Dispatchers.IO) { engine.distributionFreezeClosedMonths(cutoffMonth) }
-    override suspend fun isDistributionMonthFixed(month: String): Boolean = withContext(Dispatchers.IO) { engine.distributionIsMonthFixed(month) }
-    override suspend fun isDistributionMonthAutoFixed(month: String): Boolean = withContext(Dispatchers.IO) { engine.distributionIsMonthAutoFixed(month) }
-    override suspend fun freezeDistributionMonth(month: String, autoFixed: Boolean): DistributionFrozenRow = withContext(Dispatchers.IO) { engine.distributionFreezeMonth(month, autoFixed).let(::toDistributionFrozenRow) }
-    override suspend fun unfreezeDistributionMonth(month: String) = withContext(Dispatchers.IO) { engine.distributionUnfreezeMonth(month) }
-    override suspend fun frozenDistributionRows(startMonth: String?, endMonth: String?): List<DistributionFrozenRow> = withContext(Dispatchers.IO) {
+    override suspend fun distributionAvailableMonths(): List<String> = onEngine { engine.distributionAvailableMonths() }
+    override suspend fun freezeClosedDistributionMonths(cutoffMonth: String): List<String> = onEngine { engine.distributionFreezeClosedMonths(cutoffMonth) }
+    override suspend fun isDistributionMonthFixed(month: String): Boolean = onEngine { engine.distributionIsMonthFixed(month) }
+    override suspend fun isDistributionMonthAutoFixed(month: String): Boolean = onEngine { engine.distributionIsMonthAutoFixed(month) }
+    override suspend fun freezeDistributionMonth(month: String, autoFixed: Boolean): DistributionFrozenRow = onEngine { engine.distributionFreezeMonth(month, autoFixed).let(::toDistributionFrozenRow) }
+    override suspend fun unfreezeDistributionMonth(month: String) = onEngine { engine.distributionUnfreezeMonth(month) }
+    override suspend fun frozenDistributionRows(startMonth: String?, endMonth: String?): List<DistributionFrozenRow> = onEngine {
         engine.distributionFrozenRows(startMonth, endMonth).map(::toDistributionFrozenRow)
     }
 
-    override suspend fun listDebts(): List<DebtItem> = withContext(Dispatchers.IO) {
+    override suspend fun listDebts(): List<DebtItem> = onEngine {
         engine.listDebts().map(::toDebtItem)
     }
 
-    override suspend fun listDebtPayments(debtId: Long): List<DebtPaymentItem> = withContext(Dispatchers.IO) {
+    override suspend fun listDebtPayments(debtId: Long): List<DebtPaymentItem> = onEngine {
         engine.listDebtPayments(debtId).map(::toDebtPaymentItem)
     }
 
-    override suspend fun createDebt(request: CreateDebtRequest): DebtItem = withContext(Dispatchers.IO) {
+    override suspend fun createDebt(request: CreateDebtRequest): DebtItem = onEngine {
         engine.createDebt(
             NativeCreateDebtRequest(
                 kind = request.kind,
@@ -1069,7 +1091,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         ).let(::toDebtItem)
     }
 
-    override suspend fun updateDebt(request: UpdateDebtRequest): DebtItem = withContext(Dispatchers.IO) {
+    override suspend fun updateDebt(request: UpdateDebtRequest): DebtItem = onEngine {
         engine.updateDebt(
             NativeUpdateDebtRequest(
                 debtId = request.debtId,
@@ -1081,39 +1103,39 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun registerDebtPayment(request: RegisterDebtPaymentRequest): DebtPaymentItem =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.registerDebtPayment(request.toNative()).let(::toDebtPaymentItem)
         }
 
     override suspend fun registerDebtWriteOff(request: RegisterDebtPaymentRequest): DebtPaymentItem =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.registerDebtWriteOff(request.toNative()).let(::toDebtPaymentItem)
         }
 
-    override suspend fun closeDebt(request: RegisterDebtPaymentRequest): DebtItem = withContext(Dispatchers.IO) {
+    override suspend fun closeDebt(request: RegisterDebtPaymentRequest): DebtItem = onEngine {
         engine.closeDebt(request.toNative()).let(::toDebtItem)
     }
 
-    override suspend fun deleteDebt(debtId: Long): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun deleteDebt(debtId: Long): Boolean = onEngine {
         engine.deleteDebt(debtId)
     }
 
     override suspend fun deleteDebtPayment(paymentId: Long, deleteLinkedRecord: Boolean): DebtItem =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.deleteDebtPayment(paymentId, deleteLinkedRecord).let(::toDebtItem)
         }
 
-    override suspend fun listMandatoryTemplates(): List<MandatoryTemplateItem> = withContext(Dispatchers.IO) {
+    override suspend fun listMandatoryTemplates(): List<MandatoryTemplateItem> = onEngine {
         engine.listMandatoryTemplates().map(::toMandatoryTemplateItem)
     }
 
-    override suspend fun getMandatoryTemplate(templateId: Long): MandatoryTemplateItem? = withContext(Dispatchers.IO) {
+    override suspend fun getMandatoryTemplate(templateId: Long): MandatoryTemplateItem? = onEngine {
         engine.getMandatoryTemplate(templateId)?.let(::toMandatoryTemplateItem)
     }
 
     override suspend fun createMandatoryTemplate(
         request: CreateMandatoryTemplateRequest,
-    ): MandatoryTemplateItem = withContext(Dispatchers.IO) {
+    ): MandatoryTemplateItem = onEngine {
         engine.createMandatoryTemplate(
             NativeCreateMandatoryTemplateRequest(
                 walletId = request.walletId,
@@ -1128,7 +1150,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun quoteMandatoryTemplate(request: MandatoryTemplateQuoteRequest): MandatoryTemplateQuote =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.quoteMandatoryTemplate(
                 app.ledgera.engine.MandatoryTemplateQuoteRequest(
                     amountOriginal = request.amountOriginal,
@@ -1141,7 +1163,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     override suspend fun updateMandatoryTemplate(
         templateId: Long,
         request: UpdateMandatoryTemplateRequest,
-    ): MandatoryTemplateItem = withContext(Dispatchers.IO) {
+    ): MandatoryTemplateItem = onEngine {
         engine.updateMandatoryTemplate(
             templateId,
             NativeUpdateMandatoryTemplateRequest(
@@ -1153,17 +1175,17 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         ).let(::toMandatoryTemplateItem)
     }
 
-    override suspend fun deleteMandatoryTemplate(templateId: Long): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun deleteMandatoryTemplate(templateId: Long): Boolean = onEngine {
         engine.deleteMandatoryTemplate(templateId)
     }
 
-    override suspend fun deleteAllMandatoryTemplates(): Long = withContext(Dispatchers.IO) {
+    override suspend fun deleteAllMandatoryTemplates(): Long = onEngine {
         engine.deleteAllMandatoryTemplates()
     }
 
     override suspend fun addMandatoryToRecords(
         request: AddMandatoryToRecordsRequest,
-    ): OperationRecord = withContext(Dispatchers.IO) {
+    ): OperationRecord = onEngine {
         engine.addMandatoryToRecords(
             NativeAddMandatoryToRecordsRequest(
                 templateId = request.templateId,
@@ -1173,7 +1195,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         ).let(::toOperationRecord)
     }
 
-    override suspend fun pendingPayments(today: String): PendingPaymentList = withContext(Dispatchers.IO) {
+    override suspend fun pendingPayments(today: String): PendingPaymentList = onEngine {
         val list = engine.pendingMandatoryPayments(today)
         PendingPaymentList(
             payments = list.payments.map { payment ->
@@ -1194,7 +1216,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun previewPayments(payments: List<ConfirmPaymentRequest>): List<PaymentPreview> =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.previewMandatoryPayments(payments.map(::toNativeConfirmRequest)).map { row ->
                 PaymentPreview(
                     state = row.state.toPaymentState(),
@@ -1204,18 +1226,18 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             }
         }
 
-    override suspend fun confirmPayments(payments: List<ConfirmPaymentRequest>): Int = withContext(Dispatchers.IO) {
+    override suspend fun confirmPayments(payments: List<ConfirmPaymentRequest>): Int = onEngine {
         engine.confirmMandatoryPayments(payments.map(::toNativeConfirmRequest)).createdRecords.size
     }
 
-    override suspend fun skipPayments(payments: List<SkipPaymentRequest>): Unit = withContext(Dispatchers.IO) {
+    override suspend fun skipPayments(payments: List<SkipPaymentRequest>): Unit = onEngine {
         engine.skipMandatoryPayments(
             payments.map { app.ledgera.engine.SkipMandatoryPaymentRequest(it.templateId, it.plannedDate) },
         )
         Unit
     }
 
-    override suspend fun markPaymentsReminded(date: String): Unit = withContext(Dispatchers.IO) {
+    override suspend fun markPaymentsReminded(date: String): Unit = onEngine {
         engine.markMandatoryReminded(date)
     }
 
@@ -1239,36 +1261,36 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     }
 
     override suspend fun previewImportMandatoryCsv(path: String): MandatoryImportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.previewImportMandatoryCsv(path).toModel()
         }
 
     override suspend fun importMandatoryCsv(path: String): MandatoryImportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.importMandatoryCsv(path).toModel()
         }
 
     override suspend fun exportMandatoryCsv(path: String): MandatoryExportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.exportMandatoryCsv(path).toModel()
         }
 
     override suspend fun previewImportMandatoryXlsx(path: String): MandatoryImportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.previewImportMandatoryXlsx(path).toModel()
         }
 
     override suspend fun importMandatoryXlsx(path: String): MandatoryImportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.importMandatoryXlsx(path).toModel()
         }
 
     override suspend fun exportMandatoryXlsx(path: String): MandatoryExportResult =
-        withContext(Dispatchers.IO) {
+        onEngine {
             engine.exportMandatoryXlsx(path).toModel()
         }
 
-    override suspend fun runAudit(): List<AuditFinding> = withContext(Dispatchers.IO) {
+    override suspend fun runAudit(): List<AuditFinding> = onEngine {
         engine.auditRun().map {
             AuditFinding(
                 check = it.check,
@@ -1279,15 +1301,15 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
     }
 
-    override suspend fun previewFullBackup(path: String): FullBackupResult = withContext(Dispatchers.IO) {
+    override suspend fun previewFullBackup(path: String): FullBackupResult = onEngine {
         engine.previewFullBackupJson(path).toModel()
     }
 
-    override suspend fun importFullBackup(path: String): FullBackupResult = withContext(Dispatchers.IO) {
+    override suspend fun importFullBackup(path: String): FullBackupResult = onEngine {
         engine.importFullBackupJson(path).toModel()
     }
 
-    override suspend fun exportFullBackup(path: String): FullBackupResult = withContext(Dispatchers.IO) {
+    override suspend fun exportFullBackup(path: String): FullBackupResult = onEngine {
         engine.exportFullBackupJson(path).toModel()
     }
 
@@ -1663,7 +1685,6 @@ private fun SyncStatusDto.toModel() = SyncStatus(
     pairingExpiresInSeconds = pairingExpiresInS,
     discoveryActive = discoveryActive,
     lastError = lastError,
-    changesReceived = changesReceived,
     fingerprint = fingerprint,
     autoSync = autoSync,
     syncing = syncing,

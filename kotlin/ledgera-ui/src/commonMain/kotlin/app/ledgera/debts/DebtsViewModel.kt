@@ -1,6 +1,7 @@
 package app.ledgera.debts
 
 import app.ledgera.bridge.DebtsEngine
+import app.ledgera.bridge.currentVersion
 import app.ledgera.model.CreateDebtRequest
 import app.ledgera.model.DebtActionDraft
 import app.ledgera.model.DebtDraft
@@ -11,6 +12,7 @@ import app.ledgera.model.RegisterDebtPaymentRequest
 import app.ledgera.model.UpdateDebtRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import kotlinx.coroutines.CoroutineScope
@@ -61,13 +63,14 @@ internal const val DEBT_CHANGED_ELSEWHERE_GONE_NOTICE = "Another device deleted 
 class DebtsViewModel(
     private val engine: DebtsEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-) {
+) : LedgerScreen {
     private val mutableState = MutableStateFlow(DebtsUiState(loading = true))
     val state: StateFlow<DebtsUiState> = mutableState.asStateFlow()
 
     /** The debt as its edit dialog last showed it, to tell when another device changes it. */
     private var editSource: DebtItem? = null
-    private val listLoads = LatestLoad(scope)
+    private val listLoads = LatestLoad(scope, engine::currentVersion)
+    override val ledgerLoads get() = listLoads
     private val historyLoads = LatestLoad(scope)
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
@@ -81,22 +84,29 @@ class DebtsViewModel(
         )
     }
 
-    fun refresh() {
+    override fun refresh() {
         refresh(notice = null)
     }
 
     /**
-     * Reload after another device's changes arrived: open dialogs, drafts and the message
-     * on screen stay as they are.
+     * The ledger changed: open dialogs, drafts and the message on screen stay as they are.
      */
-    fun reloadAfterSync() {
-        val current = mutableState.value
-        refresh(notice = current.notice, keepError = current.error)
+    override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        load(quiet = true, reportFailure = reportFailure)
+        return true
     }
 
-    private fun refresh(notice: String?, keepError: String? = null) {
-        mutableState.value = mutableState.value.copy(loading = true, error = keepError, notice = notice)
-        listLoads.launch(onFailure = ::showLoadError) { isCurrent ->
+    private fun refresh(notice: String?) {
+        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice)
+        load()
+    }
+
+    private fun load(quiet: Boolean = false, reportFailure: Boolean = true) {
+        listLoads.launch(
+            quiet = quiet,
+            reportFailure = reportFailure,
+            onFailure = { error -> showLoadError(error, listLoads.loadingAfter(mutableState.value.loading)) },
+        ) { isCurrent ->
             val baseCurrency = engine.baseCurrency()
             val wallets = engine.listWallets()
             val debts = engine.listDebts()
@@ -121,7 +131,8 @@ class DebtsViewModel(
                 )
             if (editNow != null) editSource = editNow
             mutableState.value = current.copy(
-                loading = false,
+                loading = listLoads.loadingAfter(current.loading),
+                error = listLoads.errorAfter(current.error),
                 debts = debts,
                 selectedDebtId = selectedDebtId,
                 selectedHistory = selectedHistory,
@@ -137,8 +148,7 @@ class DebtsViewModel(
                 deletePayment = current.deletePayment?.takeIf { payment ->
                     selectedHistory.any { it.id == payment.id }
                 },
-                error = keepError,
-                notice = if (editGone) DEBT_CHANGED_ELSEWHERE_GONE_NOTICE else notice,
+                notice = if (editGone) DEBT_CHANGED_ELSEWHERE_GONE_NOTICE else current.notice,
             )
         }
     }
@@ -158,7 +168,7 @@ class DebtsViewModel(
         )
         // Fast clicks cancel older history loads, so a slow answer for the previous
         // debt can never bring its selection (and its payment actions) back.
-        historyLoads.launch(onFailure = ::showLoadError) { isCurrent ->
+        historyLoads.launch(onFailure = { error -> showLoadError(error) }) { isCurrent ->
             val history = engine.listDebtPayments(debtId)
             if (!isCurrent() || mutableState.value.selectedDebtId != debtId) return@launch
             mutableState.value = mutableState.value.copy(
@@ -168,9 +178,9 @@ class DebtsViewModel(
         }
     }
 
-    private fun showLoadError(error: Throwable) {
+    private fun showLoadError(error: Throwable, loading: Boolean = false) {
         mutableState.value = mutableState.value.copy(
-            loading = false,
+            loading = loading,
             error = error.message ?: error::class.simpleName ?: "Unknown error",
             notice = null,
         )

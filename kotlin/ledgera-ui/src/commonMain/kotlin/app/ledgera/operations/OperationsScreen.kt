@@ -149,7 +149,8 @@ fun OperationsScreen(
         onDispose { if (dialogOpen) shortcutController.closeModal() }
     }
     LaunchedEffect(Unit) {
-        viewModel.refreshOnShow()
+        // The data is LedgerRefresh's business; a message from the last visit is not shown again.
+        viewModel.clearFeedback()
     }
     LaunchedEffect(pendingShortcut) {
         when (pendingShortcut) {

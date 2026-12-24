@@ -1,6 +1,7 @@
 package app.ledgera.distribution
 
 import app.ledgera.bridge.DistributionEngine
+import app.ledgera.bridge.currentVersion
 import app.ledgera.model.CreateDistributionItemRequest
 import app.ledgera.model.CreateDistributionSubitemRequest
 import app.ledgera.model.DistributionFrozenRow
@@ -8,6 +9,7 @@ import app.ledgera.model.DistributionItem
 import app.ledgera.model.DistributionMonthlyResult
 import app.ledgera.model.DistributionValidationError
 import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.LedgerDate
 import app.ledgera.validation.currentLedgerDate
@@ -77,24 +79,15 @@ class DistributionViewModel(
     autoFreezeGraceDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
     private val today: () -> LedgerDate = ::currentLedgerDate,
     loadOnStart: Boolean = true,
-) {
+) : LedgerScreen {
     private var autoFreezeGraceDays = coerceDistributionAutoFreezeGraceDays(autoFreezeGraceDays)
     private val mutableState = MutableStateFlow(DistributionUiState(loading = true))
-    private val loads = LatestLoad(scope)
+    private val loads = LatestLoad(scope, engine::currentVersion)
+    override val ledgerLoads get() = loads
     private var automaticFreezeInitialized = false
     val state: StateFlow<DistributionUiState> = mutableState.asStateFlow()
 
-    private var firstLoadStarted = false
-
-    init { if (loadOnStart) ensureLoaded() }
-
-    /**
-     * Starts the first load unless one already ran. At startup the app defers hidden tabs:
-     * they load when opened or once the first screen has settled.
-     */
-    fun ensureLoaded() {
-        if (!firstLoadStarted) refresh()
-    }
+    init { if (loadOnStart) refresh() }
 
     fun updateStartMonth(value: String) = mutableState.update { it.copy(startMonth = value, error = null) }
     fun updateEndMonth(value: String) = mutableState.update { it.copy(endMonth = value, error = null) }
@@ -196,29 +189,42 @@ class DistributionViewModel(
     }
 
     /** Reloads the period; [notice] is the toast to show (a mutation's result), kept through the reload. */
-    /**
-     * Reload after another device's changes arrived: open dialogs, drafts and the message
-     * on screen stay as they are.
-     */
-    fun reloadAfterSync() {
-        val current = mutableState.value
-        // A period still being typed reloads once it is complete, not now with an error.
-        if (!validMonth(current.startMonth) || !validMonth(current.endMonth) || current.startMonth > current.endMonth) return
-        refresh(notice = current.notice, keepError = current.error)
-    }
+    override fun refresh() = refresh(notice = null)
 
-    fun refresh(notice: String? = null, keepError: String? = null) {
-        firstLoadStarted = true
+    private fun refresh(notice: String?) {
         loads.cancel()
         val current = mutableState.value
-        if (!validMonth(current.startMonth) || !validMonth(current.endMonth) || current.startMonth > current.endMonth) {
+        if (!current.periodComplete()) {
             mutableState.value = current.copy(error = "Period must use YYYY-MM and start must not be after end", loading = false)
             return
         }
-        mutableState.value = current.copy(loading = true, error = keepError, notice = notice)
+        mutableState.value = current.copy(loading = true, error = null, notice = notice)
+        load()
+    }
+
+    /**
+     * The ledger changed: open dialogs, drafts and the message on screen stay as they are.
+     * A period still being typed reloads once it is complete, not now with an error.
+     */
+    override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        if (!mutableState.value.periodComplete()) return false
+        load(quiet = true, reportFailure = reportFailure)
+        return true
+    }
+
+    private fun DistributionUiState.periodComplete(): Boolean =
+        validMonth(startMonth) && validMonth(endMonth) && startMonth <= endMonth
+
+    private fun load(quiet: Boolean = false, reportFailure: Boolean = true) {
+        val current = mutableState.value
         loads.launch(
+            quiet = quiet,
+            reportFailure = reportFailure,
             onFailure = { error ->
-                mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to load Distribution")
+                mutableState.value = mutableState.value.copy(
+                    loading = loads.loadingAfter(mutableState.value.loading),
+                    error = error.message ?: "Failed to load Distribution",
+                )
             },
         ) { isCurrent ->
             if (!automaticFreezeInitialized) {
@@ -251,8 +257,8 @@ class DistributionViewModel(
                 history = payload.history,
                 frozenRows = payload.frozenRows,
                 validation = payload.validation,
-                loading = false,
-                error = keepError,
+                loading = loads.loadingAfter(latest.loading),
+                error = loads.errorAfter(latest.error),
                 expandedIds = validExpandedIds,
                 collapsedGroups = latest.collapsedGroups.intersect(existingGroups),
                 selectedItemId = selectedItem?.id,

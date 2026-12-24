@@ -163,6 +163,7 @@ fun AppShell(
     shortcutRuntime: ShortcutRuntime? = null,
     trayModel: WindowTrayModel? = null,
     updateViewModel: UpdateViewModel? = null,
+    onRefreshAll: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
     val currentLanguage = LocalAppLocalization.current.language
@@ -213,14 +214,6 @@ fun AppShell(
         }
     }
     LaunchedEffect(state.selectedSection) {
-        // Hidden tabs skip their load at startup; opening one before the deferred warm-up loads it now.
-        when (state.selectedSection) {
-            DesktopSection.Dashboard -> dashboardViewModel.ensureLoaded()
-            DesktopSection.Analytics -> analyticsViewModel.ensureLoaded()
-            DesktopSection.Budget -> budgetViewModel.ensureLoaded()
-            DesktopSection.Distribution -> distributionViewModel.ensureLoaded()
-            else -> Unit
-        }
         shortcutController.clearPending()
         shortcutController.focusTracker.clearAll()
         if (!shellModalOpen) {
@@ -275,33 +268,6 @@ fun AppShell(
             runCatching { shellFocusRequester.requestFocus() }
         }
     }
-    LaunchedEffect(settingsState.restoreVersion) {
-        if (settingsState.restoreVersion > 0) {
-            operationsViewModel.refresh()
-            debtsViewModel.refresh()
-            mandatoryViewModel.refresh()
-            reportsViewModel.refreshLookups()
-            budgetViewModel.refresh()
-            analyticsViewModel.generate()
-            distributionViewModel.refresh()
-            dashboardViewModel.refresh()
-        }
-    }
-
-    fun refreshAll() {
-        operationsViewModel.refresh()
-        debtsViewModel.refresh()
-        mandatoryViewModel.refresh()
-        reportsViewModel.refreshLookups()
-        budgetViewModel.refresh()
-        analyticsViewModel.generate()
-        distributionViewModel.refresh()
-        dashboardViewModel.refresh()
-    }
-
-    LaunchedEffect(pendingState.bookedVersion) {
-        if (pendingState.bookedVersion > 0) refreshAll()
-    }
 
     fun shortcutContext(): ShortcutContext = ShortcutContext(
         section = state.selectedSection,
@@ -328,7 +294,7 @@ fun AppShell(
                     true
                 }
                 ShortcutId.REFRESH_ALL -> {
-                    refreshAll()
+                    onRefreshAll()
                     true
                 }
                 ShortcutId.CYCLE_THEME -> {

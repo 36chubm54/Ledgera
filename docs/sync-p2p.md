@@ -13,8 +13,9 @@ devices", `settings/SyncViewModel.kt` + `SyncSection.kt`) are in place.
 The group key lives in OS secure storage (`Ledgera.Sync.GroupKey`: Windows
 Credential Manager, libsecret, Keychain); the on/off choice in user
 preferences, and sync resumes at launch when it was on. The UI polls the
-status every 2 s; `changes_received` (counted for every pull, background
-ones included) tells it when to reload the other screens.
+status every 2 s. Changes received from another device advance the ledger
+revision, and the screens reload by it (ADR 0010); `changes_received`
+(counted for every pull, background ones included) stays in the status.
 
 ## Layers
 
@@ -133,9 +134,10 @@ by its stamp; a one-way action would only leave a device behind.
     coming back after silence, or a manual "Exchange" resets the pause.
 - **Status.** `syncing` (an exchange is running) and `last_sync_s` (last
   successful exchange with anyone) give "Syncing…" / "Synced N min ago"
-  under the switch. Changes received in the background reload the other
-  screens through `reloadAfterSync()`: open dialogs, drafts, the message on
-  screen and a filter or period still being typed stay as they are.
+  under the switch. Changes received in the background advance the ledger
+  revision, so the open tab reloads and the others do when they are opened
+  (ADR 0010): open dialogs, drafts, the message on screen and a filter or
+  period still being typed stay as they are.
 
 ## Base currency
 

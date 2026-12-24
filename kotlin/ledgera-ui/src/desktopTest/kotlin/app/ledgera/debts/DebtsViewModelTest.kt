@@ -182,11 +182,11 @@ class DebtsViewModelTest {
 
         // A payment elsewhere changes what is left, not what the dialog edits.
         engine.replaceDebt(debtItem(remainingAmount = "20.00"))
-        viewModel.reloadAfterSync()
+        viewModel.reloadQuietly(reportFailure = true)
         assertEquals(false, viewModel.state.value.changedElsewhere)
 
         engine.replaceDebt(debtItem(contactName = "Alicia", remainingAmount = "20.00"))
-        viewModel.reloadAfterSync()
+        viewModel.reloadQuietly(reportFailure = true)
         assertEquals(true, viewModel.state.value.changedElsewhere)
         assertEquals("Alice", viewModel.state.value.editDraft?.contactName)
         viewModel.takeChangedVersion()
@@ -194,7 +194,7 @@ class DebtsViewModelTest {
         assertEquals(false, viewModel.state.value.changedElsewhere)
 
         engine.removeDebt(1)
-        viewModel.reloadAfterSync()
+        viewModel.reloadQuietly(reportFailure = true)
         assertNull(viewModel.state.value.editDraft)
         assertEquals(DEBT_CHANGED_ELSEWHERE_GONE_NOTICE, viewModel.state.value.notice)
     }

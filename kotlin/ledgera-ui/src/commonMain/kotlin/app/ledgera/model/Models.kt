@@ -1038,7 +1038,6 @@ data class SyncStatus(
     val discoveryActive: Boolean,
     val lastError: String?,
     /** Changes received from peers since the service started, background pulls included. */
-    val changesReceived: Long = 0,
     /** Short TLS fingerprint of this device (`7F3A-91C2`), to compare by eye when pairing. */
     val fingerprint: String = "",
     val autoSync: Boolean = true,

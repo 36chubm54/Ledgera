@@ -1,15 +1,16 @@
 package app.ledgera.budget
 
 import app.ledgera.bridge.BudgetEngine
+import app.ledgera.bridge.currentVersion
 import app.ledgera.model.BudgetItem
 import app.ledgera.model.BudgetResultItem
 import app.ledgera.model.CreateBudgetRequest
 import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
-import app.ledgera.validation.currentLedgerDate
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -45,10 +46,11 @@ class BudgetViewModel(
     private val engine: BudgetEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     loadOnStart: Boolean = true,
-) {
+) : LedgerScreen {
     private val mutableState = MutableStateFlow(BudgetUiState(loading = true))
     val state: StateFlow<BudgetUiState> = mutableState.asStateFlow()
-    private val loads = LatestLoad(scope)
+    private val loads = LatestLoad(scope, engine::currentVersion)
+    override val ledgerLoads get() = loads
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
@@ -61,33 +63,31 @@ class BudgetViewModel(
     private var suggestionsJob: Job? = null
     private var suggestionsGeneration = 0L
 
-    private var firstLoadStarted = false
+    init { if (loadOnStart) refresh() }
 
-    init { if (loadOnStart) ensureLoaded() }
-
-    /**
-     * Starts the first load unless one already ran. At startup the app defers hidden tabs:
-     * they load when opened or once the first screen has settled.
-     */
-    fun ensureLoaded() {
-        if (!firstLoadStarted) refresh(reloadSuggestions = true)
+    override fun refresh() {
+        mutableState.value = mutableState.value.copy(loading = true, error = null)
+        load()
     }
 
     /**
-     * Reload after another device's changes arrived: open dialogs, drafts and the message
-     * on screen stay as they are.
+     * The ledger changed: open dialogs, drafts and the message on screen stay as they are.
      */
-    fun reloadAfterSync() = refresh(keepError = true)
+    override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        load(quiet = true, reportFailure = reportFailure)
+        return true
+    }
 
-    fun refresh(reloadSuggestions: Boolean = false, keepError: Boolean = false) {
-        firstLoadStarted = true
+    private fun load(quiet: Boolean = false, reportFailure: Boolean = true) {
         val previous = mutableState.value
-        mutableState.value = previous.copy(loading = true, error = if (keepError) previous.error else null)
-        loads.launch(onFailure = { error ->
-            mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to load budgets")
+        loads.launch(quiet = quiet, reportFailure = reportFailure, onFailure = { error ->
+            mutableState.value = mutableState.value.copy(
+                loading = loads.loadingAfter(mutableState.value.loading),
+                error = error.message ?: "Failed to load budgets",
+            )
         }) { isCurrent ->
             val suggestionScopeType = previous.createDraft?.scopeType ?: "category"
-            val suggestions = if (reloadSuggestions || previous.suggestions.isEmpty()) {
+            val suggestions = if (previous.suggestions.isEmpty()) {
                 engine.budgetScopeSuggestions(suggestionScopeType)
             } else {
                 null
@@ -99,7 +99,8 @@ class BudgetViewModel(
             // loading is kept, not replaced by the snapshot taken before the load.
             val current = mutableState.value
             mutableState.value = current.copy(
-                loading = false,
+                loading = loads.loadingAfter(current.loading),
+                error = loads.errorAfter(current.error),
                 budgets = budgets,
                 results = results,
                 suggestions = suggestions ?: current.suggestions,

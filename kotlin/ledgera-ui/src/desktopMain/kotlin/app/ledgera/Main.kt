@@ -62,6 +62,8 @@ import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
 import app.ledgera.shell.AppShell
 import app.ledgera.shell.AppShellViewModel
+import app.ledgera.shell.DesktopSection
+import app.ledgera.shell.LedgerRefresh
 import app.ledgera.shell.TrayCommand
 import app.ledgera.shell.TrayNotices
 import app.ledgera.shell.TraySnapshot
@@ -101,6 +103,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -306,46 +309,12 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         )
                     }
                     val dashboardViewModel = remember(engine) { DashboardViewModel(engine, loadOnStart = false) }
-                    val settingsViewModel = remember(engine) {
-                        SettingsViewModel(
-                            engine,
-                            onCurrencyRefreshSuccess = {
-                                operationsViewModel.refresh()
-                                debtsViewModel.refresh()
-                                mandatoryViewModel.refresh()
-                                reportsViewModel.refreshLookups()
-                                budgetViewModel.refresh()
-                                analyticsViewModel.generate()
-                                distributionViewModel.refresh()
-                                dashboardViewModel.refresh()
-                            },
-                            onWalletProfileChanged = {
-                                operationsViewModel.refresh()
-                                debtsViewModel.refresh()
-                                mandatoryViewModel.refresh()
-                                reportsViewModel.refreshLookups()
-                                dashboardViewModel.refresh()
-                            },
-                        )
-                    }
+                    val settingsViewModel = remember(engine) { SettingsViewModel(engine) }
                     val syncViewModel = remember(engine) {
                         app.ledgera.settings.SyncViewModel(
                             engine = engine,
                             store = app.ledgera.runtime.DesktopSyncSettingsStore,
                             deviceName = app.ledgera.runtime.DesktopSyncSettingsStore.deviceName(),
-                            // Another device's changes landed in this ledger: reload every screen,
-                            // keeping open dialogs, drafts and messages as the user left them.
-                            onChangesReceived = {
-                                operationsViewModel.reloadAfterSync()
-                                debtsViewModel.reloadAfterSync()
-                                mandatoryViewModel.reloadAfterSync()
-                                reportsViewModel.refreshLookups()
-                                budgetViewModel.reloadAfterSync()
-                                analyticsViewModel.reloadAfterSync()
-                                distributionViewModel.reloadAfterSync()
-                                dashboardViewModel.refresh()
-                                settingsViewModel.reloadAfterSync()
-                            },
                             // A locked keyring may hold a thread for as long as its password dialog is open.
                             storeDispatcher = Dispatchers.IO,
                         )
@@ -358,6 +327,32 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             storeDispatcher = Dispatchers.IO,
                         )
                     }
+                    val appShellViewModel = remember(engine) { AppShellViewModel(engine) }
+                    val ledgerRefresh = remember(engine) {
+                        LedgerRefresh(
+                            revision = engine.ledgerRevision,
+                            screens = mapOf(
+                                DesktopSection.Operations to operationsViewModel,
+                                DesktopSection.Debts to debtsViewModel,
+                                DesktopSection.Mandatory to mandatoryViewModel,
+                                DesktopSection.Reports to reportsViewModel,
+                                DesktopSection.Budget to budgetViewModel,
+                                DesktopSection.Analytics to analyticsViewModel,
+                                DesktopSection.Distribution to distributionViewModel,
+                                DesktopSection.Dashboard to dashboardViewModel,
+                                DesktopSection.Settings to settingsViewModel,
+                            ),
+                            always = listOf(mandatoryViewModel.pendingPayments),
+                        )
+                    }
+                    LaunchedEffect(ledgerRefresh) {
+                        // Flows, not composition: a hidden window does not recompose.
+                        ledgerRefresh.run(
+                            combine(appShellViewModel.state, trayModel.state) { shell, tray ->
+                                shell.selectedSection.takeUnless { tray.hidden }
+                            },
+                        )
+                    }
                     // True once the first screen has its data: background work waits for it.
                     var startupSettled by remember { mutableStateOf(false) }
                     LaunchedEffect(engine) {
@@ -366,10 +361,12 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         startupSettled = true
                         StartupClassPreloader.stop()
                         launch(Dispatchers.IO) { ClassArchives.refresh() }
-                        dashboardViewModel.ensureLoaded()
-                        budgetViewModel.ensureLoaded()
-                        analyticsViewModel.ensureLoaded()
-                        distributionViewModel.ensureLoaded()
+                        ledgerRefresh.preload(
+                            DesktopSection.Dashboard,
+                            DesktopSection.Budget,
+                            DesktopSection.Analytics,
+                            DesktopSection.Distribution,
+                        )
                     }
                     if (startupSettled) {
                         LaunchedEffect(syncViewModel) {
@@ -385,10 +382,9 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             syncViewModel.close()
                         }
                     }
-                    val appShellViewModel = remember(engine) { AppShellViewModel(engine) }
                     var showInitialSetup by remember { mutableStateOf(opening.initialSetupPending) }
                     // Rates are fetched against the base currency, so the refresh waits until the
-                    // first-launch setup has chosen it. A successful refresh reloads every screen,
+                    // first-launch setup has chosen it. A successful refresh reloads the open screen,
                     // so it also waits for the first screen to settle.
                     if (!showInitialSetup && startupSettled) {
                         DisposableEffect(settingsViewModel) {
@@ -479,6 +475,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             shortcutRuntime = shortcutRuntime,
                             trayModel = trayModel,
                             updateViewModel = updateViewModel,
+                            onRefreshAll = ledgerRefresh::refreshAll,
                             )
                             if (showInitialSetup) {
                                 InitialSetupWizard(
@@ -497,18 +494,6 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                                 ) {
                                     showInitialSetup = false
                                     startupNotice = "Initial setup saved"
-                                    // Every screen loaded its first snapshot from the empty database
-                                    // while this dialog was open; reload them so the base currency,
-                                    // dashboard and wallet totals reflect the setup.
-                                    settingsViewModel.refresh()
-                                    operationsViewModel.refresh()
-                                    debtsViewModel.refresh()
-                                    mandatoryViewModel.refresh()
-                                    reportsViewModel.refreshLookups()
-                                    budgetViewModel.refresh()
-                                    analyticsViewModel.generate()
-                                    distributionViewModel.refresh()
-                                    dashboardViewModel.refresh()
                                 }
                             }
                         }
@@ -568,7 +553,6 @@ private fun TrayPresence(model: WindowTrayModel, state: WindowTrayState, content
     LaunchedEffect(Unit) {
         while (true) {
             now = LocalDateTime.now()
-            if (model.state.value.hidden) currentContent.mandatoryViewModel.pendingPayments.reloadOnNewDay()
             delay(TrayCheckMillis)
         }
     }

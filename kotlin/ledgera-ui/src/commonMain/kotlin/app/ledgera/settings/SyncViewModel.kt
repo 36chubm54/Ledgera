@@ -106,7 +106,6 @@ class SyncViewModel(
     private val store: SyncSettingsStore,
     private val deviceName: String,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-    private val onChangesReceived: suspend () -> Unit = {},
     /** How often the status is polled while sync runs; null polls only on demand (tests). */
     pollIntervalMillis: Long? = 2_000,
     /** Secure storage may start a process or wait for a keychain: keep it off the UI thread. */
@@ -116,7 +115,6 @@ class SyncViewModel(
     val state: StateFlow<SyncUiState> = mutableState.asStateFlow()
 
     private var groupKey: String? = null
-    private var seenChanges = 0L
     private val tasks = SyncTasks(
         scope = scope,
         pollIntervalMillis = pollIntervalMillis,
@@ -271,7 +269,6 @@ class SyncViewModel(
         engine.restoreSyncConflict(id)
         mutableState.update { it.copy(notice = "Your version is back and will reach your other devices") }
         refreshNow()
-        onChangesReceived()
     }
 
     /** Keeps the version in the ledger and drops the replaced edit from the list. */
@@ -302,7 +299,6 @@ class SyncViewModel(
         }
         mutableState.update { it.copy(notice = notice) }
         refreshNow()
-        onChangesReceived()
     }
 
     private fun waitingNotice(name: String) =
@@ -399,9 +395,6 @@ class SyncViewModel(
             mutableState.update { it.copy(status = null, pairing = null, nearby = emptyList()) }
             return
         }
-        if (status.changesReceived < seenChanges) seenChanges = 0
-        val arrived = status.changesReceived > seenChanges
-        seenChanges = status.changesReceived
         val nearby = runCatching { engine.nearbySyncDevices() }.getOrDefault(state.value.nearby)
         val peers = runCatching { engine.syncPeers() }.getOrDefault(state.value.peers)
         val conflicts = runCatching { engine.syncConflicts() }.getOrDefault(state.value.conflicts)
@@ -421,7 +414,6 @@ class SyncViewModel(
                 notice = if (newPeer) "Device paired" else current.notice,
             )
         }
-        if (arrived) onChangesReceived()
     }
 
     fun close() {
@@ -436,7 +428,6 @@ class SyncViewModel(
         val status = engine.startSync(
             SyncStartRequest(deviceName = deviceName, groupKey = groupKey, autoSync = autoSync, installId = installId),
         )
-        seenChanges = status.changesReceived
         mutableState.update {
             it.copy(
                 enabled = true,

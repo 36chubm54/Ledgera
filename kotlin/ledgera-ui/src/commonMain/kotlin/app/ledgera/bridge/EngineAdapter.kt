@@ -91,12 +91,35 @@ import app.ledgera.model.SyncPeer
 import app.ledgera.model.SyncPeerResult
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
+import app.ledgera.validation.DateValidation
+import app.ledgera.validation.currentLedgerDate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Which state of the ledger a screen shows. The [day] belongs to it: overdue debts, budgets
+ * and waiting payments change at midnight without anything being written.
+ */
+data class LedgerVersion(val revision: Long, val day: String)
+
+/** Says when the ledger's data changed, whoever changed it (ADR 0010). */
+interface LedgerSource {
+    /** Grows with every change made here or received from another device. */
+    val ledgerRevision: StateFlow<Long> get() = UNCHANGING_LEDGER
+
+    companion object {
+        private val UNCHANGING_LEDGER = MutableStateFlow(0L)
+    }
+}
+
+fun LedgerSource.currentVersion(): LedgerVersion =
+    LedgerVersion(ledgerRevision.value, DateValidation.formatYmd(currentLedgerDate()))
 
 interface RuntimeEngine {
     suspend fun status(): EngineStatus
 }
 
-interface ReportsEngine {
+interface ReportsEngine : LedgerSource {
     suspend fun generateReport(filters: ReportFilters): ReportResult = error("Reports generation is unavailable")
     suspend fun reportWallets(): List<WalletOption> = emptyList()
     suspend fun reportCategories(): List<String> = emptyList()
@@ -108,7 +131,7 @@ interface ReportsEngine {
         error("Reports export is unavailable")
 }
 
-interface AnalyticsEngine {
+interface AnalyticsEngine : LedgerSource {
     suspend fun generateAnalyticsSnapshot(filters: AnalyticsFilters): AnalyticsSnapshot =
         error("Analytics generation is unavailable")
     suspend fun listAnalyticsCategories(periodStart: String, periodEnd: String): List<String> = emptyList()
@@ -117,7 +140,7 @@ interface AnalyticsEngine {
     suspend fun listAnalyticsYears(): List<String> = emptyList()
 }
 
-interface DashboardEngine {
+interface DashboardEngine : LedgerSource {
     suspend fun dashboardSnapshot(): DashboardSnapshot = error("Dashboard is unavailable")
     suspend fun dashboardAssets(activeOnly: Boolean = true): List<DashboardAsset> = emptyList()
     suspend fun createDashboardAsset(name: String, category: String, currency: String, value: String, snapshotDate: String, note: String): DashboardAsset = error("Dashboard is unavailable")
@@ -131,7 +154,7 @@ interface DashboardEngine {
     suspend fun deleteDashboardGoal(goalId: Long) = Unit
 }
 
-interface OperationsEngine {
+interface OperationsEngine : LedgerSource {
     suspend fun baseCurrency(): String
     suspend fun listRecords(filter: OperationFilter): List<OperationRecord>
     suspend fun getRecord(recordId: Long): OperationRecord?
@@ -192,7 +215,7 @@ interface OperationsEngine {
     }
 }
 
-interface SettingsEngine {
+interface SettingsEngine : LedgerSource {
     suspend fun baseCurrency(): String
     suspend fun setBaseCurrency(currency: String): String = error("Currency settings are unavailable")
     suspend fun supportedCurrencies(): List<String> = emptyList()
@@ -279,7 +302,7 @@ internal suspend fun SettingsEngine.credentialStatuses(
         } + (EXCHANGE_RATE_PROVIDER_ID to exchangeRate)
 }
 
-interface BudgetEngine {
+interface BudgetEngine : LedgerSource {
     suspend fun budgetScopeSuggestions(scopeType: String): List<String> = emptyList()
     suspend fun listBudgets(): List<BudgetItem> = emptyList()
     suspend fun listBudgetResults(today: String? = null): List<BudgetResultItem> = emptyList()
@@ -288,7 +311,7 @@ interface BudgetEngine {
     suspend fun deleteBudget(budgetId: Long): Boolean = false
 }
 
-interface DebtsEngine {
+interface DebtsEngine : LedgerSource {
     suspend fun baseCurrency(): String
     suspend fun listWallets(): List<WalletOption>
     suspend fun listDebts(): List<DebtItem>
@@ -303,7 +326,7 @@ interface DebtsEngine {
 }
 
 /** Auto-payments that wait for the user's decision; nothing is booked without it. */
-interface PendingPaymentsEngine {
+interface PendingPaymentsEngine : LedgerSource {
     suspend fun baseCurrency(): String
     suspend fun listWallets(): List<WalletOption>
     suspend fun pendingPayments(today: String): PendingPaymentList = PendingPaymentList()
@@ -336,7 +359,7 @@ interface MandatoryEngine : PendingPaymentsEngine {
     suspend fun exportMandatoryXlsx(path: String): MandatoryExportResult
 }
 
-interface DistributionEngine {
+interface DistributionEngine : LedgerSource {
     suspend fun distributionItems(activeOnly: Boolean = true): List<DistributionItem> = emptyList()
     suspend fun distributionSubitems(itemId: Long, activeOnly: Boolean = true): List<DistributionSubitem> = emptyList()
     suspend fun createDistributionItem(request: CreateDistributionItemRequest): DistributionItem = error("Distribution is unavailable")

@@ -1,10 +1,12 @@
 package app.ledgera.dashboard
 
 import app.ledgera.bridge.DashboardEngine
+import app.ledgera.bridge.currentVersion
 import app.ledgera.model.DashboardAsset
-import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.DashboardAssetSnapshotUpdate
+import app.ledgera.model.DashboardSnapshot
 import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.MoneyValidation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -32,33 +34,39 @@ class DashboardViewModel(
     private val engine: DashboardEngine,
     scope: CoroutineScope? = null,
     loadOnStart: Boolean = true,
-) {
+) : LedgerScreen {
     private val ownsScope = scope == null
     private val workScope = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val mutationSupervisor = SupervisorJob(workScope.coroutineContext[Job])
     private val mutationScope = CoroutineScope(workScope.coroutineContext + mutationSupervisor)
     private val mutableState = MutableStateFlow(DashboardUiState(loading = true))
-    private val loads = LatestLoad(workScope)
+    private val loads = LatestLoad(workScope, engine::currentVersion)
+    override val ledgerLoads get() = loads
     val state: StateFlow<DashboardUiState> = mutableState.asStateFlow()
 
-    private var firstLoadStarted = false
+    init { if (loadOnStart) refresh() }
 
-    init { if (loadOnStart) ensureLoaded() }
-
-    /**
-     * Starts the first load unless one already ran. At startup the app defers hidden tabs:
-     * they load when opened or once the first screen has settled.
-     */
-    fun ensureLoaded() {
-        if (!firstLoadStarted) refresh()
-    }
+    override fun refresh() = refresh(notice = null)
 
     /** Reloads the dashboard; [notice] is the toast to show (a mutation's result), kept through the reload. */
-    fun refresh(notice: String? = null) {
-        firstLoadStarted = true
+    private fun refresh(notice: String?) {
         mutableState.update { it.copy(loading = true, error = null, notice = notice) }
+        load()
+    }
+
+    /**
+     * The ledger changed: open dialogs, drafts and the message on screen stay as they are.
+     */
+    override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        load(quiet = true, reportFailure = reportFailure)
+        return true
+    }
+
+    private fun load(quiet: Boolean = false, reportFailure: Boolean = true) {
         loads.launch(
-            onFailure = { error -> mutableState.update { it.copy(loading = false, error = error.message ?: "Dashboard loading failed") } },
+            quiet = quiet,
+            reportFailure = reportFailure,
+            onFailure = { error -> mutableState.update { it.copy(loading = loads.loadingAfter(it.loading), error = error.message ?: "Dashboard loading failed") } },
         ) { isCurrent ->
             val snapshot = engine.dashboardSnapshot()
             if (!isCurrent()) return@launch
@@ -67,8 +75,8 @@ class DashboardViewModel(
                     snapshot = snapshot,
                     selectedAssetId = current.selectedAssetId?.takeIf { id -> snapshot.assets.any { it.id == id } },
                     selectedGoalId = current.selectedGoalId?.takeIf { id -> snapshot.goals.any { it.id == id } },
-                    loading = false,
-                    error = null,
+                    loading = loads.loadingAfter(current.loading),
+                    error = loads.errorAfter(current.error),
                 )
             }
         }

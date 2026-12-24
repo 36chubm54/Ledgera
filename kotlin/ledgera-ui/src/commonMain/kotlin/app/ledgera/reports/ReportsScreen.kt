@@ -51,6 +51,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -125,6 +126,15 @@ fun ReportsScreen(
                     if (state.totalsMode == "current") "Current amounts using export-time rates"
                     else "Fixed amounts using operation-time rates",
                 )
+        }
+        if (state.result != null && state.resultOutdated) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LText("The ledger has changed since this report")
+                TextButton(onClick = viewModel::regenerate, enabled = !state.loading) { LText("Refresh") }
+            }
         }
         state.result?.let { result ->
             ReportSummaryCard(result)

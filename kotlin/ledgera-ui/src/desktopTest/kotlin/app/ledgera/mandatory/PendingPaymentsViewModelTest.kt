@@ -61,7 +61,7 @@ class PendingPaymentsViewModelTest {
     }
 
     @Test
-    fun aNewDayInTheTrayReloadsWithoutOpening() {
+    fun aNewDayIsNoticedAndReloadsWithoutOpening() {
         val engine = FakePendingEngine(payment(1, "2026-12-20"))
         val viewModel = viewModel(engine)
         viewModel.check(canOpen = true)
@@ -69,10 +69,11 @@ class PendingPaymentsViewModelTest {
         assertEquals("2026-12-22", viewModel.state.value.remindedOn)
 
         engine.waiting += payment(2, "2026-12-23")
-        viewModel.reloadOnNewDay()
-        assertEquals(1, viewModel.state.value.waitingCount)
+        assertFalse(viewModel.ledgerLoads.stale)
         today = "2026-12-23"
-        viewModel.reloadOnNewDay()
+        assertTrue(viewModel.ledgerLoads.stale)
+        assertTrue(viewModel.reloadQuietly(reportFailure = false))
+        assertFalse(viewModel.ledgerLoads.stale)
 
         assertEquals(2, viewModel.state.value.waitingCount)
         assertEquals("2026-12-22", viewModel.state.value.remindedOn)
@@ -126,7 +127,7 @@ class PendingPaymentsViewModelTest {
         viewModel.setDate("1:2026-12-20", DateValidation.formatForDisplay("2026-12-19"))
         viewModel.setWallet("1:2026-12-20", 2)
         viewModel.setChecked("2:2026-12-21", false)
-        viewModel.reload()
+        viewModel.refresh()
         assertEquals(1, viewModel.state.value.readyCount)
         assertEquals(money("12.50"), viewModel.state.value.readyTotal)
         viewModel.book()
@@ -139,7 +140,6 @@ class PendingPaymentsViewModelTest {
         assertFalse(state.open)
         assertFalse(state.inProgress)
         assertEquals("Auto-payments booked: 1", state.notice)
-        assertEquals(1, state.bookedVersion)
         assertEquals(1, state.waitingCount)
     }
 
@@ -150,7 +150,7 @@ class PendingPaymentsViewModelTest {
         viewModel.open()
 
         engine.waiting[0] = engine.waiting[0].copy(walletId = 2, amountOriginal = money("11.00"))
-        viewModel.reload()
+        viewModel.refresh()
 
         val row = viewModel.state.value.rows.single()
         assertEquals(2, row.walletId)
@@ -207,7 +207,7 @@ class PendingPaymentsViewModelTest {
         viewModel.open()
 
         engine.waiting.clear()
-        viewModel.reload()
+        viewModel.refresh()
 
         assertFalse(viewModel.state.value.open)
     }
@@ -224,7 +224,6 @@ class PendingPaymentsViewModelTest {
         assertTrue(viewModel.state.value.open)
         assertFalse(viewModel.state.value.inProgress)
         assertEquals("disk full", viewModel.state.value.error)
-        assertEquals(0, viewModel.state.value.bookedVersion)
     }
 }
 

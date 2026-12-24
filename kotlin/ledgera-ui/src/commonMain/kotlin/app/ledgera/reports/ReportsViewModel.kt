@@ -1,10 +1,13 @@
 package app.ledgera.reports
 
 import app.ledgera.bridge.ReportsEngine
+import app.ledgera.bridge.currentVersion
 import app.ledgera.model.ReportFilters
 import app.ledgera.model.ReportPdfPalette
 import app.ledgera.model.ReportResult
 import app.ledgera.model.WalletOption
+import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.DateValidation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +32,8 @@ data class ReportsUiState(
     val totalsMode: String = "fixed",
     val groupByCategory: Boolean = false,
     val result: ReportResult? = null,
+    /** The ledger changed since, and the same report would come out different now. */
+    val resultOutdated: Boolean = false,
     val periodStartError: String? = null,
     val periodEndError: String? = null,
     val error: String? = null,
@@ -38,9 +43,12 @@ data class ReportsUiState(
 class ReportsViewModel(
     private val engine: ReportsEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-) {
+) : LedgerScreen {
     private val mutableState = MutableStateFlow(ReportsUiState(loading = true))
     val state: StateFlow<ReportsUiState> = mutableState.asStateFlow()
+
+    private val loads = LatestLoad(scope, engine::currentVersion)
+    override val ledgerLoads get() = loads
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
@@ -49,7 +57,7 @@ class ReportsViewModel(
         mutableState.value = current.copy(periodStart = current.periodStart.reformat(), periodEnd = current.periodEnd.reformat())
     }
 
-    init { refreshLookups() }
+    init { refresh() }
 
     fun clearFeedback() { mutableState.value = mutableState.value.copy(error = null, notice = null) }
     fun updatePeriodStart(value: String) { mutableState.value = mutableState.value.copy(periodStart = value, periodStartError = null, periodEndError = null, error = null) }
@@ -61,24 +69,51 @@ class ReportsViewModel(
     fun updateTotalsMode(value: String) { mutableState.value = mutableState.value.copy(totalsMode = value) }
     fun updateGrouping(value: Boolean) { mutableState.value = mutableState.value.copy(groupByCategory = value) }
 
-    fun refreshLookups() {
-        scope.launch {
-            runCatching {
-                engine.reportWallets()
-            }.onSuccess { wallets ->
-                mutableState.value = mutableState.value.copy(
-                    loading = false,
-                    wallets = wallets,
-                    categories = runCatching { engine.reportCategories() }.getOrDefault(emptyList()),
-                    tags = runCatching { engine.reportTags() }.getOrDefault(emptyList()),
-                    tagColors = runCatching { engine.reportTagColors() }.getOrDefault(emptyMap()),
-                    // Lookups reload after hourly rate refreshes; the generated report stays
-                    // on screen until the user generates a new one.
-                )
-            }.onFailure { error ->
-                mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to load Reports")
-            }
+    /** The filters of the report on screen; the form may have moved on since. */
+    private var generatedFilters: ReportFilters? = null
+
+    override fun refresh() = load()
+
+    override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        load(quiet = true, reportFailure = reportFailure)
+        return true
+    }
+
+    /**
+     * Rereads the lists of the form. The generated report stays on screen as it is, and is only
+     * marked when it would come out different now: an export computes it again.
+     */
+    private fun load(quiet: Boolean = false, reportFailure: Boolean = true) {
+        loads.launch(quiet = quiet, reportFailure = reportFailure, onFailure = { error ->
+            mutableState.value = mutableState.value.copy(
+                loading = loads.loadingAfter(mutableState.value.loading),
+                error = error.message ?: "Failed to load Reports",
+            )
+        }) { isCurrent ->
+            val wallets = engine.reportWallets()
+            val categories = runCatching { engine.reportCategories() }.getOrDefault(emptyList())
+            val tags = runCatching { engine.reportTags() }.getOrDefault(emptyList())
+            val tagColors = runCatching { engine.reportTagColors() }.getOrDefault(emptyMap())
+            val shown = mutableState.value.result
+            val now = generatedFilters?.takeIf { shown != null }
+                ?.let { filters -> runCatching { engine.generateReport(filters) }.getOrNull() }
+            if (!isCurrent()) return@launch
+            val current = mutableState.value
+            mutableState.value = current.copy(
+                loading = loads.loadingAfter(current.loading),
+                error = loads.errorAfter(current.error),
+                wallets = wallets,
+                categories = categories,
+                tags = tags,
+                tagColors = tagColors,
+                resultOutdated = if (now != null && current.result === shown) now != shown else current.resultOutdated,
+            )
         }
+    }
+
+    /** Builds the report on screen again, for the same filters. */
+    fun regenerate() {
+        generatedFilters?.let(::generate)
     }
 
     fun generate() {
@@ -94,12 +129,17 @@ class ReportsViewModel(
         if (start.isNotBlank() && startYmd == null) return setPeriodError(start = "Period dates must use the selected regional date format")
         if (end.isNotBlank() && endYmd == null) return setPeriodError(end = "Period dates must use the selected regional date format")
         if (startYmd == null && endYmd != null) return setPeriodError(start = "Start date is required when an end date is set")
-        mutableState.value = current.copy(loading = true, periodStartError = null, periodEndError = null, error = null, notice = null)
+        generate(ReportFilters(current.walletId, startYmd, endYmd, current.category, current.tag, current.tagMode, current.totalsMode, current.groupByCategory))
+    }
+
+    private fun generate(filters: ReportFilters) {
+        mutableState.value = mutableState.value.copy(loading = true, periodStartError = null, periodEndError = null, error = null, notice = null)
         scope.launch {
             runCatching {
-                engine.generateReport(ReportFilters(current.walletId, startYmd, endYmd, current.category, current.tag, current.tagMode, current.totalsMode, current.groupByCategory))
+                engine.generateReport(filters)
             }.onSuccess { result ->
-                mutableState.value = mutableState.value.copy(loading = false, result = result, error = null, notice = "Report generated")
+                generatedFilters = filters
+                mutableState.value = mutableState.value.copy(loading = false, result = result, resultOutdated = false, error = null, notice = "Report generated")
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to generate report", notice = null)
             }

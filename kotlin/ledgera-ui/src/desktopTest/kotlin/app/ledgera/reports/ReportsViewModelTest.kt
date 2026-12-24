@@ -63,13 +63,39 @@ class ReportsViewModelTest {
 
         assertEquals(palette, engine.exportedPalette)
     }
+
+    @Test
+    fun aReportThatWouldComeOutDifferentIsMarkedNotReplaced() {
+        val engine = FakeReportsEngine()
+        val viewModel = ReportsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.updateCategory("Food")
+        viewModel.generate()
+        val shown = viewModel.state.value.result
+
+        // Something changed, but not in this report.
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals(false, viewModel.state.value.resultOutdated)
+
+        engine.title = "Other numbers"
+        viewModel.updateCategory("Rent")
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals(true, viewModel.state.value.resultOutdated)
+        assertEquals(shown, viewModel.state.value.result)
+
+        // The same report again, not one for the filters typed since.
+        viewModel.regenerate()
+        assertEquals(false, viewModel.state.value.resultOutdated)
+        assertEquals("Other numbers", viewModel.state.value.result?.title)
+        assertEquals("Food", viewModel.state.value.result?.filters?.category)
+    }
 }
 
 private class FakeReportsEngine : ReportsEngine {
+    var title = "Transaction statement"
     var exportedFilters: ReportFilters? = null
     var exportedPalette: ReportPdfPalette? = null
 
-    override suspend fun generateReport(filters: ReportFilters): ReportResult = reportResult(filters)
+    override suspend fun generateReport(filters: ReportFilters): ReportResult = reportResult(filters).copy(title = title)
 
     override suspend fun exportReportCsv(filters: ReportFilters, path: String): ReportExportResult {
         exportedFilters = filters

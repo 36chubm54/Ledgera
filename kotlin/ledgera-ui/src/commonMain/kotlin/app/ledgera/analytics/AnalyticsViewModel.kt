@@ -1,9 +1,11 @@
 package app.ledgera.analytics
 
 import app.ledgera.bridge.AnalyticsEngine
+import app.ledgera.bridge.currentVersion
 import app.ledgera.model.AnalyticsFilters
 import app.ledgera.model.AnalyticsSnapshot
 import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentLedgerDate
 import kotlinx.coroutines.CoroutineScope
@@ -47,10 +49,11 @@ class AnalyticsViewModel(
     private val engine: AnalyticsEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     loadOnStart: Boolean = true,
-) {
+) : LedgerScreen {
     // A deferred first load shows the loading state, not an empty report, until it starts.
     private val mutableState = MutableStateFlow(AnalyticsUiState(loading = !loadOnStart))
-    private val loads = LatestLoad(scope)
+    private val loads = LatestLoad(scope, engine::currentVersion)
+    override val ledgerLoads get() = loads
     val state: StateFlow<AnalyticsUiState> = mutableState.asStateFlow()
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
@@ -60,17 +63,7 @@ class AnalyticsViewModel(
         mutableState.value = current.copy(periodStart = current.periodStart.reformat(), periodEnd = current.periodEnd.reformat())
     }
 
-    private var firstLoadStarted = false
-
-    init { if (loadOnStart) ensureLoaded() }
-
-    /**
-     * Starts the first load unless one already ran. At startup the app defers hidden tabs:
-     * they load when opened or once the first screen has settled.
-     */
-    fun ensureLoaded() {
-        if (!firstLoadStarted) generate()
-    }
+    init { if (loadOnStart) generate() }
 
     fun updatePeriodStart(value: String) = mutableState.update { it.copy(periodStart = value, error = null) }
     fun updatePeriodEnd(value: String) = mutableState.update { it.copy(periodEnd = value, error = null) }
@@ -84,44 +77,49 @@ class AnalyticsViewModel(
     fun updateDailyMonth(value: String) = mutableState.update { it.copy(dailyMonth = value, error = null) }
     fun updateMonthlyYear(value: String) = mutableState.update { it.copy(monthlyYear = value, error = null) }
 
-    /**
-     * Reload after another device's changes arrived: a period still being typed
-     * is left alone; the next complete one regenerates.
-     */
-    fun reloadAfterSync() {
-        val current = mutableState.value
-        if (DateValidation.validateGuiNotFuture(current.periodStart) != null) return
-        if (DateValidation.validateGuiNotFuture(current.periodEnd) != null) return
-        generate()
-    }
+    override fun refresh() = generate()
 
     fun generate() {
-        firstLoadStarted = true
+        load()
+    }
+
+    /** The ledger changed: a period still being typed waits for the next complete one. */
+    override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        val current = mutableState.value
+        if (DateValidation.validateGuiNotFuture(current.periodStart) != null) return false
+        if (DateValidation.validateGuiNotFuture(current.periodEnd) != null) return false
+        return load(quiet = true, reportFailure = reportFailure)
+    }
+
+    /** False when the period on screen cannot be loaded. */
+    private fun load(quiet: Boolean = false, reportFailure: Boolean = true): Boolean {
         // Cancelling the previous load means it will not clear `loading`; every early
         // return below must do that itself.
-        loads.cancel()
+        if (!quiet) loads.cancel()
         val current = mutableState.value
         val startError = DateValidation.validateGuiNotFuture(current.periodStart)
         val endError = DateValidation.validateGuiNotFuture(current.periodEnd)
         if (startError != null || endError != null) {
-            mutableState.value = current.copy(loading = false, error = startError ?: endError)
-            return
+            if (!quiet) mutableState.value = current.copy(loading = false, error = startError ?: endError)
+            return false
         }
         val start = DateValidation.formatGuiDateToYmd(current.periodStart)
         val end = DateValidation.formatGuiDateToYmd(current.periodEnd)
         if (start == null || end == null) {
-            mutableState.value = current.copy(loading = false, error = "Period dates must use the selected regional date format")
-            return
+            if (!quiet) mutableState.value = current.copy(loading = false, error = "Period dates must use the selected regional date format")
+            return false
         }
         if (DateValidation.parseYmd(start)!! > DateValidation.parseYmd(end)!!) {
-            mutableState.value = current.copy(loading = false, error = "Start date must not be after end date")
-            return
+            if (!quiet) mutableState.value = current.copy(loading = false, error = "Start date must not be after end date")
+            return false
         }
-        mutableState.value = current.copy(loading = true, error = null)
+        if (!quiet) mutableState.value = current.copy(loading = true, error = null)
         loads.launch(
+            quiet = quiet,
+            reportFailure = reportFailure,
             onFailure = { error ->
                 mutableState.value = mutableState.value.copy(
-                    loading = false,
+                    loading = loads.loadingAfter(mutableState.value.loading),
                     error = error.message ?: "Failed to generate Analytics",
                 )
             },
@@ -148,15 +146,17 @@ class AnalyticsViewModel(
                 snapshot.infographicYears,
             )
             if (!isCurrent()) return@launch
-            mutableState.value = mutableState.value.copy(
-                loading = false,
+            val latest = mutableState.value
+            mutableState.value = latest.copy(
+                loading = loads.loadingAfter(latest.loading),
                 snapshot = payload.snapshot,
                 categories = payload.categories,
                 tags = payload.tags,
                 infographicMonths = payload.months,
                 infographicYears = payload.years,
-                error = null,
+                error = loads.errorAfter(latest.error),
             )
         }
+        return true
     }
 }

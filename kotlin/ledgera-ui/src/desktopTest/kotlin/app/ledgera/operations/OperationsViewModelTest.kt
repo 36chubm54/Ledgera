@@ -347,29 +347,16 @@ class OperationsViewModelTest {
     }
 
     @Test
-    fun startupLoadIsNotRepeatedWhenTheScreenFirstAppears() {
+    fun theStartupLoadIsWhatTheScreenNeeds() {
         val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+        assertEquals(true, viewModel.ledgerLoads.stale)
 
         viewModel.startStartupLoad()
-        viewModel.refreshOnShow()
 
+        assertEquals(false, viewModel.ledgerLoads.stale)
         assertEquals(1, adapter.refreshCalls)
         assertEquals(false, viewModel.state.value.loading)
-        assertEquals(1, viewModel.state.value.records.size)
-
-        viewModel.refreshOnShow()
-        assertEquals(2, adapter.refreshCalls)
-    }
-
-    @Test
-    fun screenAppearingWithoutAStartupLoadLoads() {
-        val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
-        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
-
-        viewModel.refreshOnShow()
-
-        assertEquals(1, adapter.refreshCalls)
         assertEquals(1, viewModel.state.value.records.size)
     }
 
@@ -487,12 +474,12 @@ class OperationsViewModelTest {
     }
 
     @Test
-    fun syncReloadDoesNotHighlight() {
+    fun aQuietReloadDoesNotHighlight() {
         val adapter = FakeEngineAdapter()
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
 
         viewModel.refresh()
-        viewModel.reloadAfterSync()
+        viewModel.reloadQuietly(reportFailure = true)
 
         assertEquals(null, viewModel.state.value.journalHighlight)
     }
@@ -604,7 +591,7 @@ class OperationsViewModelTest {
     }
 
     @Test
-    fun reloadAfterSyncKeepsTheMessageAndAHalfTypedFilter() {
+    fun aQuietReloadKeepsTheMessageAndAHalfTypedFilter() {
         val adapter = FakeEngineAdapter(records = mutableListOf())
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
         viewModel.refresh()
@@ -625,13 +612,13 @@ class OperationsViewModelTest {
         val loads = adapter.refreshCalls
 
         // Another device's changes arrive while the user reads the error.
-        viewModel.reloadAfterSync()
+        viewModel.reloadQuietly(reportFailure = true)
         assertEquals(loads + 1, adapter.refreshCalls)
         assertEquals(error, viewModel.state.value.error)
 
         // A filter date still being typed waits for the user instead of reloading.
         viewModel.changeFilter(OperationFilter(startDate = "01.0"))
-        viewModel.reloadAfterSync()
+        viewModel.reloadQuietly(reportFailure = true)
         assertEquals(loads + 1, adapter.refreshCalls)
         assertEquals("01.0", viewModel.state.value.filter.startDate)
     }
@@ -646,11 +633,11 @@ class OperationsViewModelTest {
         viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(note = "typed here"))
 
         // Nothing changed elsewhere: no warning.
-        viewModel.reloadAfterSync()
+        viewModel.reloadQuietly(reportFailure = true)
         assertEquals(false, viewModel.state.value.changedElsewhere)
 
         records[0] = operationRecord(id = 1, category = "Groceries")
-        viewModel.reloadAfterSync()
+        viewModel.reloadQuietly(reportFailure = true)
         val state = viewModel.state.value
         assertEquals(true, state.changedElsewhere)
         // What the user typed stays until they choose.
@@ -664,7 +651,7 @@ class OperationsViewModelTest {
 
         // Deleted elsewhere: the dialog closes and says why.
         records.clear()
-        viewModel.reloadAfterSync()
+        viewModel.reloadQuietly(reportFailure = true)
         assertNull(viewModel.state.value.editDraft)
         assertEquals(CHANGED_ELSEWHERE_GONE_NOTICE, viewModel.state.value.notice)
         assertEquals(false, viewModel.state.value.changedElsewhere)

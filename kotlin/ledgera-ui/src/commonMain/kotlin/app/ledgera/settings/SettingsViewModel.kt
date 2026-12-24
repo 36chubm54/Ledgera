@@ -1,29 +1,32 @@
 package app.ledgera.settings
 
 import app.ledgera.bridge.SettingsEngine
+import app.ledgera.bridge.currentVersion
 import app.ledgera.model.AuditFinding
-import app.ledgera.model.EXCHANGE_RATE_PROVIDER_ID
 import app.ledgera.model.AuditSummary
 import app.ledgera.model.CreateWalletRequest
-import app.ledgera.model.UpdateWalletProfileRequest
-import app.ledgera.model.FullBackupResult
-import app.ledgera.model.WalletSettingsItem
-import app.ledgera.model.CurrencyRate
-import app.ledgera.model.CurrencyProviderStatus
 import app.ledgera.model.CurrencyProviderDefinition
 import app.ledgera.model.CurrencyProviderDefinitionRequest
 import app.ledgera.model.CurrencyProviderSetting
 import app.ledgera.model.CurrencyProviderSettingRequest
+import app.ledgera.model.CurrencyProviderStatus
 import app.ledgera.model.CurrencyProviderTestRequest
 import app.ledgera.model.CurrencyProviderTestResult
-import app.ledgera.model.CurrencyRefreshStatus
+import app.ledgera.model.CurrencyRate
 import app.ledgera.model.CurrencyRefreshRequest
 import app.ledgera.model.CurrencyRefreshResult
+import app.ledgera.model.CurrencyRefreshStatus
+import app.ledgera.model.EXCHANGE_RATE_PROVIDER_ID
+import app.ledgera.model.FullBackupResult
+import app.ledgera.model.UpdateWalletProfileRequest
+import app.ledgera.model.WalletSettingsItem
+import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentLedgerDate
 import app.ledgera.validation.currentUtcTimestamp
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
-import app.ledgera.shell.LatestLoad
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,7 +34,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlin.random.Random
 
 /** The engine's verdict on one version of the custom provider form; empty [problems] = can be saved. */
 data class ProviderDefinitionCheck(
@@ -61,18 +63,16 @@ data class SettingsUiState(
     val notice: String? = null,
     val backupPreview: FullBackupResult? = null,
     val backupPath: String? = null,
-    val restoreVersion: Long = 0,
     val providerDefinitionCheck: ProviderDefinitionCheck? = null,
 )
 
 class SettingsViewModel(
     private val engine: SettingsEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-    private val onCurrencyRefreshSuccess: suspend () -> Unit = {},
-    private val onWalletProfileChanged: suspend () -> Unit = {},
-) {
+) : LedgerScreen {
     private val mutableState = MutableStateFlow(SettingsUiState(loading = true))
-    private val refreshLoads = LatestLoad(scope)
+    private val refreshLoads = LatestLoad(scope, engine::currentVersion)
+    override val ledgerLoads get() = refreshLoads
     private val providerChecks = LatestLoad(scope)
     val state: StateFlow<SettingsUiState> = mutableState.asStateFlow()
     private val currencyRefreshCoordinator = CurrencyRefreshCoordinator(
@@ -83,27 +83,36 @@ class SettingsViewModel(
         onFailure = ::handleCurrencyRefreshFailure,
     )
 
+    override fun refresh() = refresh(preserveNotice = null)
+
+    /**
+     * The ledger changed: open dialogs, drafts and the message on screen stay as they are.
+     */
+    override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        load(quiet = true, reportFailure = reportFailure)
+        return true
+    }
+
     /**
      * Reloads the screen. [preserveError] keeps a provider diagnostic (for example an
      * HTTP 401 from a test or refresh) visible instead of clearing it with the reload.
      */
-    /**
-     * Reload after another device's changes arrived: open dialogs, drafts and the message
-     * on screen stay as they are.
-     */
-    fun reloadAfterSync() {
-        val current = mutableState.value
-        refresh(preserveNotice = current.notice, preserveError = current.error)
+    private fun refresh(preserveNotice: String?, preserveError: String? = null) {
+        mutableState.value = mutableState.value.copy(loading = true, error = preserveError, notice = preserveNotice)
+        load()
     }
 
-    fun refresh(preserveNotice: String? = null, preserveError: String? = null) {
-        mutableState.value = mutableState.value.copy(loading = true, error = preserveError, notice = preserveNotice)
-        refreshLoads.launch(onFailure = ::showError) { isCurrent ->
+    private fun load(quiet: Boolean = false, reportFailure: Boolean = true) {
+        refreshLoads.launch(quiet = quiet, reportFailure = reportFailure, onFailure = { error ->
+            if (quiet) showLoadError(error) else showError(error)
+        }) { isCurrent ->
             val snapshot = engine.settingsSnapshot()
             if (!isCurrent()) return@launch
-            mutableState.value = mutableState.value.copy(
-                loading = false,
-                currencyProviderUpdating = false,
+            val current = mutableState.value
+            mutableState.value = current.copy(
+                loading = refreshLoads.loadingAfter(current.loading),
+                error = refreshLoads.errorAfter(current.error),
+                currencyProviderUpdating = quiet && current.currencyProviderUpdating,
                 wallets = snapshot.wallets,
                 walletColorPalette = snapshot.walletColorPalette,
                 walletIconCatalog = snapshot.walletIconCatalog.ifEmpty {
@@ -307,7 +316,6 @@ class SettingsViewModel(
                     baseCurrency = data.first,
                     backupPreview = null,
                     backupPath = null,
-                    restoreVersion = mutableState.value.restoreVersion + 1,
                         notice = "Backup restored: ${result.importedRows} rows, ${result.assetRows} assets, ${result.goalRows} goals, ${result.distributionRows} Distribution entries",
                 )
             }.onFailure(::showError)
@@ -345,7 +353,6 @@ class SettingsViewModel(
             runCatching {
                 val created = engine.createWallet(request.copy(initialBalance = request.initialBalance.ifBlank { "0" }))
                 refresh("Wallet created (id=${created.id})")
-                onWalletProfileChanged()
             }.onFailure(::showError)
         }
     }
@@ -356,7 +363,6 @@ class SettingsViewModel(
             runCatching {
                 val updated = engine.updateWalletProfile(request)
                 refresh("Wallet profile saved (id=${updated.id})")
-                onWalletProfileChanged()
             }.onFailure(::showError)
         }
     }
@@ -390,6 +396,14 @@ class SettingsViewModel(
                 )
             }.onFailure(::showError)
         }
+    }
+
+    /** A save, a provider test or an audit running next to a quiet reload goes on. */
+    private fun showLoadError(error: Throwable) {
+        mutableState.value = mutableState.value.copy(
+            loading = refreshLoads.loadingAfter(mutableState.value.loading),
+            error = error.message ?: error::class.simpleName ?: "Unknown error",
+        )
     }
 
     private fun showError(error: Throwable) {
@@ -441,7 +455,6 @@ class SettingsViewModel(
             preserveNotice = "Currency refresh completed: ${result.ratesCount} rates",
             preserveError = result.diagnostic.ifBlank { null },
         )
-        onCurrencyRefreshSuccess()
     }
 
     private suspend fun handleCurrencyRefreshFailure(error: Throwable) {

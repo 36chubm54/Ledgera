@@ -1,12 +1,13 @@
 package app.ledgera.operations
 
 import app.ledgera.bridge.OperationsEngine
+import app.ledgera.bridge.currentVersion
 import app.ledgera.model.CreateOperationRequest
 import app.ledgera.model.CreateTransferRequest
-import app.ledgera.model.CurrencyTransferRequest
 import app.ledgera.model.CurrencyTransferQuote
-import app.ledgera.model.OperationDraft
+import app.ledgera.model.CurrencyTransferRequest
 import app.ledgera.model.OperationDeleteResult
+import app.ledgera.model.OperationDraft
 import app.ledgera.model.OperationFilter
 import app.ledgera.model.OperationImportResult
 import app.ledgera.model.OperationRecord
@@ -16,10 +17,13 @@ import app.ledgera.model.UpdateOperationRequest
 import app.ledgera.model.UpdateTransferRequest
 import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.WalletOption
-import app.ledgera.validation.DateValidation
-import app.ledgera.validation.CurrencyValidation
-import app.ledgera.validation.MoneyValidation
 import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LedgerScreen
+import app.ledgera.validation.CurrencyValidation
+import app.ledgera.validation.DateValidation
+import app.ledgera.validation.MoneyValidation
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +34,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
 
 data class OperationsUiState(
     val loading: Boolean = false,
@@ -125,10 +127,11 @@ class OperationsViewModel(
     private val importFileSnapshotProvider: ImportFileSnapshotProvider = NoImportFileSnapshotProvider,
     /** Where a load builds the journal rows; tests pass [EmptyCoroutineContext] to stay synchronous. */
     private val journalContext: CoroutineContext = Dispatchers.Default,
-) {
+) : LedgerScreen {
     private val mutableState = MutableStateFlow(OperationsUiState(loading = true))
     private val quoteLoads = LatestLoad(scope)
-    private val refreshLoads = LatestLoad(scope)
+    private val refreshLoads = LatestLoad(scope, engine::currentVersion)
+    override val ledgerLoads get() = refreshLoads
 
     /**
      * The row saved last, waiting for the reload that shows it. Kept outside the state so a
@@ -160,45 +163,33 @@ class OperationsViewModel(
         )
     }
 
-    fun refresh(filter: OperationFilter = mutableState.value.filter) {
-        refresh(filter = filter, notice = null)
+    override fun refresh() {
+        refresh(filter = mutableState.value.filter, notice = null)
     }
 
-    /** Set by [startStartupLoad]: the screen's first appearance must not load the ledger again. */
-    private var startupLoadStarted = false
+    fun refresh(filter: OperationFilter) {
+        refresh(filter = filter, notice = null)
+    }
 
     /**
      * Starts the first load as soon as the view model exists, so the engine reads the ledger
      * while the window composes its first frame instead of after it.
      */
     fun startStartupLoad() {
-        startupLoadStarted = true
         // Undispatched: the engine call leaves for its background thread right away instead of
         // waiting in the UI queue behind the first composition.
         refresh(filter = mutableState.value.filter, notice = null, start = CoroutineStart.UNDISPATCHED)
     }
 
     /**
-     * The screen appeared: reload, except right after [startStartupLoad], whose load (running
-     * or done) already has what the screen needs.
+     * The ledger changed: open dialogs, drafts and the message on screen stay as they are.
+     * A filter still being typed reloads once it is complete, not now with an error.
      */
-    fun refreshOnShow() {
-        if (startupLoadStarted) {
-            startupLoadStarted = false
-            return
-        }
-        refresh()
-    }
-
-    /**
-     * Reload after another device's changes arrived: open dialogs, drafts and the message
-     * on screen stay as they are.
-     */
-    fun reloadAfterSync() {
-        val current = mutableState.value
-        // A filter still being typed reloads once it is complete, not now with an error.
-        if (validateFilter(current.filter) != null) return
-        refresh(filter = current.filter, notice = current.notice, keepError = current.error)
+    override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        val filter = mutableState.value.filter
+        if (validateFilter(filter) != null) return false
+        load(filter, quiet = true, reportFailure = reportFailure)
+        return true
     }
 
     /**
@@ -217,7 +208,6 @@ class OperationsViewModel(
     private fun refresh(
         filter: OperationFilter = mutableState.value.filter,
         notice: String?,
-        keepError: String? = null,
         highlightKey: String? = null,
         start: CoroutineStart = CoroutineStart.DEFAULT,
     ) {
@@ -232,12 +222,23 @@ class OperationsViewModel(
             )
             return
         }
+        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice, filter = filter)
+        load(filter, start = start)
+    }
+
+    private fun load(
+        filter: OperationFilter,
+        start: CoroutineStart = CoroutineStart.DEFAULT,
+        quiet: Boolean = false,
+        reportFailure: Boolean = true,
+    ) {
         val engineFilter = filter.normalizedForStorage()
-        mutableState.value = mutableState.value.copy(loading = true, error = keepError, notice = notice, filter = filter)
         refreshLoads.launch(
+            quiet = quiet,
+            reportFailure = reportFailure,
             onFailure = { error ->
                 mutableState.value = mutableState.value.copy(
-                    loading = false,
+                    loading = refreshLoads.loadingAfter(mutableState.value.loading),
                     error = error.message ?: error::class.simpleName ?: "Unknown error",
                     notice = null,
                 )
@@ -300,12 +301,13 @@ class OperationsViewModel(
             if (!transferNow.isNullOrEmpty()) transferSource = transferNow
             val loadedNotice = when {
                 editGone -> CHANGED_ELSEWHERE_GONE_NOTICE
-                savedKey == null || savedShown -> notice
-                notice == OPERATION_ADDED_NOTICE -> OPERATION_ADDED_HIDDEN_NOTICE
+                savedKey == null || savedShown -> currentState.notice
+                currentState.notice == OPERATION_ADDED_NOTICE -> OPERATION_ADDED_HIDDEN_NOTICE
                 else -> SAVED_HIDDEN_NOTICE
             }
             mutableState.value = currentState.copy(
-                loading = false,
+                loading = refreshLoads.loadingAfter(currentState.loading),
+                error = refreshLoads.errorAfter(currentState.error),
                 records = records,
                 journal = journal,
                 wallets = wallets,
@@ -320,7 +322,6 @@ class OperationsViewModel(
                 expenseCategories = suggestions.expenseCategories,
                 incomeNoteSuggestions = suggestions.incomeNotes,
                 expenseNoteSuggestions = suggestions.expenseNotes,
-                filter = filter,
                 selectedRecordId = currentState.selectedRecordId?.takeIf { selectedId ->
                     records.any { it.id == selectedId }
                 },
@@ -339,7 +340,6 @@ class OperationsViewModel(
                 transferDraft = currentState.transferDraft?.takeIf { editedTransfer == null || !editGone },
                 changedElsewhere = changedElsewhere && !editGone &&
                     (currentState.editDraft != null || currentState.transferDraft != null),
-                error = keepError,
                 notice = loadedNotice,
                 journalHighlight = journalHighlight,
             )
