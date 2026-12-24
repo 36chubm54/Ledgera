@@ -93,6 +93,24 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun aKeyThatCouldNotBeStoredIsStoredByTheNextPairing() {
+        val memory = InMemorySyncSettingsStore()
+        var available = false
+        val store = object : SyncSettingsStore by memory {
+            override fun saveGroupKey(key: String) = if (available) memory.saveGroupKey(key) else error("Secure storage unavailable")
+        }
+        val vm = viewModel(FakeSyncEngine(), store)
+        vm.enable()
+        vm.openPairing()
+        assertTrue(vm.state.value.keyNotStored)
+
+        available = true
+        vm.openPairing()
+        assertFalse(vm.state.value.keyNotStored)
+        assertEquals("new-key", memory.loadGroupKey())
+    }
+
+    @Test
     fun pairingStoresTheGroupKeyAndDisableIsRemembered() {
         val engine = FakeSyncEngine()
         val store = InMemorySyncSettingsStore()

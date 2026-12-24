@@ -455,7 +455,8 @@ class SyncViewModel(
     }
 
     private suspend fun rememberKey(key: String) {
-        if (key == groupKey) return
+        // A key that could not be stored before gets another try: secure storage may work by now.
+        if (key == groupKey && !state.value.keyNotStored) return
         groupKey = key
         val saved = withContext(storeDispatcher) { runCatching { store.saveGroupKey(key) }.isSuccess }
         mutableState.update { it.copy(inGroup = true, keyNotStored = !saved) }
