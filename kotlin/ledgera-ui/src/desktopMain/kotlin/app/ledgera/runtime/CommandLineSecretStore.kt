@@ -1,9 +1,11 @@
 package app.ledgera.runtime
 
 import java.io.File
+import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * Secure storage on Linux (libsecret through `secret-tool`) and macOS (Keychain through
@@ -12,13 +14,13 @@ import java.util.concurrent.TimeUnit
  */
 internal class CommandLineSecretStore(
     private val platform: Platform,
-    private val runner: CommandRunner = ProcessCommandRunner,
+    private val runner: CommandRunner = ProcessCommandRunner(KEYRING_TIMEOUT_MILLIS),
     private val userName: String = System.getProperty("user.name").orEmpty(),
 ) {
     enum class Platform { LINUX, MAC }
 
     fun interface CommandRunner {
-        /** Runs [command] with [stdin], returning the exit code and output, or null if it cannot start. */
+        /** Runs [command] with [stdin], returning the exit code and output, or null if it cannot start or takes too long. */
         fun run(command: List<String>, stdin: String?): CommandResult?
     }
 
@@ -98,6 +100,9 @@ internal class CommandLineSecretStore(
             .any { directory -> directory.isNotBlank() && File(directory, tool).canExecute() }
 
     companion object {
+        /** A locked keyring asks for its password first: long enough to type it, not for ever. */
+        private const val KEYRING_TIMEOUT_MILLIS = 60_000L
+
         fun forCurrentOs(): CommandLineSecretStore? {
             val os = System.getProperty("os.name").orEmpty().lowercase()
             return when {
@@ -109,21 +114,45 @@ internal class CommandLineSecretStore(
     }
 }
 
-internal object ProcessCommandRunner : CommandLineSecretStore.CommandRunner {
+/** Runs a command and stops waiting for it after [timeoutMillis]. */
+internal class ProcessCommandRunner(
+    private val timeoutMillis: Long = 10_000,
+) : CommandLineSecretStore.CommandRunner {
     override fun run(command: List<String>, stdin: String?): CommandLineSecretStore.CommandResult? {
         val process = runCatching { ProcessBuilder(command).start() }.getOrNull() ?: return null
-        // Read next to stdout: a full pipe would stop the command.
-        val stderr = CompletableFuture.supplyAsync {
-            process.errorStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
-        }
+        // Both are read beside the wait: a full pipe would stop the command, and reading here
+        // would last as long as the command does, whatever the timeout.
+        val stdout = readInBackground(process.inputStream)
+        val stderr = readInBackground(process.errorStream)
         process.outputStream.use { input ->
             if (stdin != null) input.write(stdin.toByteArray(StandardCharsets.UTF_8))
         }
-        val stdout = process.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
-        if (!process.waitFor(10, TimeUnit.SECONDS)) {
+        if (!process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) {
             process.destroyForcibly()
             return null
         }
-        return CommandLineSecretStore.CommandResult(process.exitValue(), stdout, stderr.join())
+        // A child the command left behind may keep the pipes open after it.
+        return runCatching {
+            CommandLineSecretStore.CommandResult(
+                process.exitValue(),
+                stdout.get(OUTPUT_WAIT_MILLIS, TimeUnit.MILLISECONDS),
+                stderr.get(OUTPUT_WAIT_MILLIS, TimeUnit.MILLISECONDS),
+            )
+        }.getOrNull()
+    }
+
+    // Its own thread: one stuck on a hung command must not take a place in a shared pool.
+    private fun readInBackground(stream: InputStream): CompletableFuture<String> {
+        val text = CompletableFuture<String>()
+        thread(isDaemon = true, name = "ledgera-command-output") {
+            runCatching { stream.use { it.readBytes().toString(StandardCharsets.UTF_8) } }
+                .onSuccess(text::complete)
+                .onFailure(text::completeExceptionally)
+        }
+        return text
+    }
+
+    private companion object {
+        const val OUTPUT_WAIT_MILLIS = 2_000L
     }
 }

@@ -109,15 +109,26 @@ pub fn normalize_server(server: &str) -> P2pResult<String> {
     } else {
         format!("https://{trimmed}")
     };
-    let rest = with_scheme
-        .strip_prefix("https://")
-        .or_else(|| with_scheme.strip_prefix("http://"))
-        .ok_or("the cloud server address must start with https://")?;
-    let host = rest.split(['/', ':']).next().unwrap_or_default();
-    if host.is_empty() || rest.contains(char::is_whitespace) {
-        return Err("the cloud server address is not valid".to_owned());
+    let invalid = || "the cloud server address is not valid".to_owned();
+    if !with_scheme.starts_with("https://") && !with_scheme.starts_with("http://") {
+        return Err("the cloud server address must start with https://".to_owned());
     }
-    if with_scheme.starts_with("http://") && !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
+    // Parsed the way the requests parse it, so the host checked here is the
+    // one the device token goes to. `http` keeps user info in the authority
+    // and drops a fragment: neither belongs in this address.
+    if with_scheme.contains(['@', '?', '#', '\\']) {
+        return Err(invalid());
+    }
+    let uri: ureq::http::Uri = with_scheme.parse().map_err(|_| invalid())?;
+    let authority = uri.authority().ok_or_else(invalid)?;
+    let host = authority.host();
+    let port = authority.as_str().strip_prefix(host).unwrap_or_default();
+    if host.is_empty() || (!port.is_empty() && authority.port_u16().is_none()) {
+        return Err(invalid());
+    }
+    let this_computer =
+        host.eq_ignore_ascii_case("localhost") || matches!(host, "127.0.0.1" | "[::1]");
+    if uri.scheme_str() == Some("http") && !this_computer {
         return Err("the cloud server must use https://".to_owned());
     }
     Ok(with_scheme)
@@ -449,5 +460,29 @@ mod tests {
         assert!(normalize_server("http://relay.example.com").is_err());
         assert!(normalize_server("ftp://relay").is_err());
         assert!(normalize_server("  ").is_err());
+        for local in ["http://localhost:8787", "http://[::1]:8787"] {
+            assert_eq!(normalize_server(local).unwrap(), local);
+        }
+    }
+
+    #[test]
+    fn a_server_address_names_no_other_host() {
+        for address in [
+            "http://localhost:1@evil.example",
+            "http://127.0.0.1@evil.example",
+            "http://localhost@evil.example:80",
+            "http://localhost\\@evil.example",
+            "http://localhost.evil.example",
+            "http://[::1].evil.example",
+            "https://relay.example.com@evil.example",
+            "https://relay.example.com?x=1",
+            "https://relay.example.com#x",
+            "https://relay.example.com:",
+            "https://relay.example.com:99999",
+            "https://relay example.com",
+            "https://:8443",
+        ] {
+            assert!(normalize_server(address).is_err(), "{address}");
+        }
     }
 }

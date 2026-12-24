@@ -2,11 +2,13 @@ package app.ledgera.runtime
 
 import app.ledgera.runtime.CommandLineSecretStore.CommandResult
 import app.ledgera.runtime.CommandLineSecretStore.Platform
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class CommandLineSecretStoreTest {
     private class RecordingRunner(private val result: CommandResult?) : CommandLineSecretStore.CommandRunner {
@@ -82,5 +84,23 @@ class CommandLineSecretStoreTest {
         assertFailsWith<IllegalStateException> {
             CommandLineSecretStore(Platform.LINUX, RecordingRunner(CommandResult(2, "")), "max").delete("svc")
         }
+    }
+
+    @Test
+    fun aCommandThatHangsIsStoppedAfterTheTimeout() {
+        if (!File("/bin/sh").canExecute()) return // Windows has its own secure storage
+        val started = System.nanoTime()
+        assertNull(ProcessCommandRunner(timeoutMillis = 300).run(listOf("/bin/sh", "-c", "exec sleep 20"), stdin = null))
+        // The command is gone, but a child of it still holds the pipes.
+        assertNull(ProcessCommandRunner(timeoutMillis = 5_000).run(listOf("/bin/sh", "-c", "sleep 20 & exit 0"), stdin = null))
+        assertTrue((System.nanoTime() - started) / 1_000_000_000 < 10)
+    }
+
+    @Test
+    fun aCommandGetsItsInputAndItsWholeOutputIsRead() {
+        if (!File("/bin/sh").canExecute()) return
+        val script = "cat; head -c 300000 /dev/zero | tr '\\0' e >&2; exit 3"
+        val result = ProcessCommandRunner().run(listOf("/bin/sh", "-c", script), stdin = "secret")
+        assertEquals(CommandResult(3, "secret", "e".repeat(300_000)), result)
     }
 }

@@ -5,7 +5,7 @@ package app.ledgera.runtime
  * others; GNOME's own settings are asked where there is no portal or it has no preference.
  */
 internal class LinuxTheme(
-    private val runner: CommandLineSecretStore.CommandRunner = ProcessCommandRunner,
+    private val runner: CommandLineSecretStore.CommandRunner = ProcessCommandRunner(),
 ) {
     fun isDark(): Boolean =
         when (portalScheme()) {

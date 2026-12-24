@@ -320,6 +320,54 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun aKeyThatCannotBeDeletedDoesNotBringTheGroupBack() {
+        val memory = InMemorySyncSettingsStore(key = "k1", enabled = true)
+        var locked = false
+        val store = object : SyncSettingsStore by memory {
+            override fun clearGroupKey() = if (locked) error("Secure storage is locked") else memory.clearGroupKey()
+        }
+        val engine = FakeSyncEngine()
+        val vm = viewModel(engine, store)
+        vm.start()
+        assertTrue(vm.state.value.inGroup)
+
+        locked = true
+        vm.leaveGroup()
+        assertEquals("k1", memory.loadGroupKey())
+        assertNull(engine.starts.last().groupKey)
+        assertFalse(vm.state.value.inGroup)
+
+        // Nor does the next launch take it back; once storage works, the key is deleted.
+        val next = viewModel(engine, store)
+        next.start()
+        assertNull(engine.starts.last().groupKey)
+        assertFalse(next.state.value.inGroup)
+        locked = false
+        viewModel(engine, store).start()
+        assertNull(memory.loadGroupKey())
+
+        // A new group's key is stored and used as usual.
+        next.openPairing()
+        viewModel(engine, store).start()
+        assertEquals("new-key", engine.starts.last().groupKey)
+    }
+
+    @Test
+    fun aNewGroupReplacesAKeyThatCouldNotBeDeleted() {
+        val memory = InMemorySyncSettingsStore(key = "k1", enabled = true)
+        val store = object : SyncSettingsStore by memory {
+            override fun clearGroupKey() = error("Secure storage refused")
+        }
+        val engine = FakeSyncEngine()
+        val vm = viewModel(engine, store)
+        vm.start()
+        vm.leaveGroup()
+        vm.openPairing()
+        viewModel(engine, store).start()
+        assertEquals("new-key", engine.starts.last().groupKey)
+    }
+
+    @Test
     fun revokingADeviceKeepsTheNewKey() {
         val engine = FakeSyncEngine()
         engine.peers += SyncPeer("p1", "Lost laptop", "10.0.0.2:53319", null, true)

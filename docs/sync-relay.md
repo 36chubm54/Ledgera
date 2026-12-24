@@ -73,7 +73,8 @@ write at once. Local-network sync must be running first.
   `relay_sign_in(server, email, code)` returns the device token; Kotlin keeps
   it in secure storage and passes it to `relay_start(server, token)` on every
   launch. Only `https://` servers are accepted (plain `http://` for
-  `localhost` only).
+  `localhost`, `127.0.0.1` and `[::1]` only), without a user name, a query
+  or a fragment.
 - **Exchange.** Changes are encrypted exactly as on the network
   (`p2p::transport::encrypt_change`). A pusher sends this device's journal
   2 s after an edit, in pages within the network's body budget; a puller

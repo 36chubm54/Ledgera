@@ -35,6 +35,12 @@ interface SyncSettingsStore {
     fun loadGroupKey(): String?
     fun saveGroupKey(key: String)
     fun clearGroupKey()
+    /**
+     * True after the group was left until its key is deleted or replaced. Secure storage may
+     * refuse to delete it: the key still there then no longer counts, after a restart too.
+     */
+    fun isGroupKeyDiscarded(): Boolean
+    fun setGroupKeyDiscarded(discarded: Boolean)
     fun isEnabled(): Boolean
     fun setEnabled(enabled: Boolean)
     /** Exchange on its own (on by default); off = only the "Exchange" buttons. */
@@ -53,11 +59,14 @@ class InMemorySyncSettingsStore(
     private var enabled: Boolean = false,
     private var autoSync: Boolean = true,
 ) : SyncSettingsStore {
+    private var keyDiscarded = false
     override fun isAutoSync(): Boolean = autoSync
     override fun setAutoSync(enabled: Boolean) { autoSync = enabled }
     override fun loadGroupKey(): String? = key
     override fun saveGroupKey(key: String) { this.key = key }
     override fun clearGroupKey() { key = null }
+    override fun isGroupKeyDiscarded(): Boolean = keyDiscarded
+    override fun setGroupKeyDiscarded(discarded: Boolean) { keyDiscarded = discarded }
     override fun isEnabled(): Boolean = enabled
     override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
 }
@@ -324,9 +333,12 @@ class SyncViewModel(
         runCatching { engine.syncPeers() }.getOrDefault(emptyList()).forEach { engine.forgetSyncPeer(it.deviceId) }
         engine.stopSync()
         groupKey = null
-        val cleared = withContext(storeDispatcher) { runCatching { store.clearGroupKey() }.isSuccess }
+        withContext(storeDispatcher) {
+            store.setGroupKeyDiscarded(true)
+            deleteDiscardedKey()
+        }
         mutableState.update {
-            it.copy(inGroup = false, keyNotStored = !cleared, pairing = null, peers = emptyList(), lastResults = emptyList())
+            it.copy(inGroup = false, keyNotStored = false, pairing = null, peers = emptyList(), lastResults = emptyList())
         }
         if (state.value.enabled) startService()
         mutableState.update { it.copy(notice = "Left the sync group") }
@@ -418,7 +430,7 @@ class SyncViewModel(
     }
 
     private suspend fun startService() {
-        val keyResult = withContext(storeDispatcher) { runCatching { groupKey ?: store.loadGroupKey() } }
+        val keyResult = withContext(storeDispatcher) { runCatching { groupKey ?: loadStoredKey() } }
         groupKey = keyResult.getOrNull()
         val autoSync = runCatching { store.isAutoSync() }.getOrDefault(true)
         val installId = withContext(storeDispatcher) { runCatching { store.installId() }.getOrNull() }
@@ -446,7 +458,7 @@ class SyncViewModel(
      */
     private suspend fun recoverKey(): Boolean {
         if (!state.value.keyLost) return true
-        val key = withContext(storeDispatcher) { runCatching { store.loadGroupKey() }.getOrNull() } ?: return false
+        val key = withContext(storeDispatcher) { runCatching { loadStoredKey() }.getOrNull() } ?: return false
         engine.stopSync()
         groupKey = key
         mutableState.update { it.copy(keyNotStored = false) }
@@ -454,11 +466,31 @@ class SyncViewModel(
         return true
     }
 
+    /** The key in secure storage, unless it belongs to a group this device left. */
+    private fun loadStoredKey(): String? {
+        if (!store.isGroupKeyDiscarded()) return store.loadGroupKey()
+        deleteDiscardedKey()
+        return null
+    }
+
+    /** Deletes the key of a group this device left; one that stays is tried again at the next start. */
+    private fun deleteDiscardedKey() {
+        runCatching {
+            store.clearGroupKey()
+            store.setGroupKeyDiscarded(false)
+        }
+    }
+
     private suspend fun rememberKey(key: String) {
         // A key that could not be stored before gets another try: secure storage may work by now.
         if (key == groupKey && !state.value.keyNotStored) return
         groupKey = key
-        val saved = withContext(storeDispatcher) { runCatching { store.saveGroupKey(key) }.isSuccess }
+        val saved = withContext(storeDispatcher) {
+            runCatching {
+                store.saveGroupKey(key)
+                store.setGroupKeyDiscarded(false)
+            }.isSuccess
+        }
         mutableState.update { it.copy(inGroup = true, keyNotStored = !saved) }
     }
 

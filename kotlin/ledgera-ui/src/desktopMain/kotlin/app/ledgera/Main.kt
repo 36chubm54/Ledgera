@@ -346,6 +346,8 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                                 dashboardViewModel.refresh()
                                 settingsViewModel.reloadAfterSync()
                             },
+                            // A locked keyring may hold a thread for as long as its password dialog is open.
+                            storeDispatcher = Dispatchers.IO,
                         )
                     }
                     val accountViewModel = remember(engine) {
@@ -353,6 +355,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             engine = engine,
                             store = app.ledgera.runtime.DesktopCloudSettingsStore,
                             host = syncViewModel,
+                            storeDispatcher = Dispatchers.IO,
                         )
                     }
                     // True once the first screen has its data: background work waits for it.

@@ -11,6 +11,7 @@ This project adheres to Semantic Versioning.
 
 ### Security
 
+- Cloud sync checks the server address by the host a request really goes to. `http://localhost:1@other.host` passed as "this computer", so the device token would have gone to another server without encryption. Addresses with a user name, a query or a fragment are refused; `http://[::1]` now works.
 - Kotlin Desktop updates on Linux: after the administrator's password, only the helper in the program folder runs as root, not its copy in the user's data folder, which another program of the user could have replaced. It checks the signature of the channel file itself and installs only a package listed there.
 - Sync: a lost or given-away device can be revoked ("Revoke" next to a paired device). The device is forgotten and this one moves to a new group key that the revoked device never gets; the other devices see "The other device changed the sync key: join its group again with a pairing code" and keep their ledgers when they do. New UniFFI call `sync_revoke_device`.
 - Sync runs over TLS only: the plain-HTTP fallback for builds before TLS is gone, so an unsigned `/v1/info` can no longer keep an exchange or a pairing out of TLS. Plain HTTP on port 53319 gets the public info and `426` for the rest. Request signatures now cover `X-Ledgera-Device`, so a request cannot be passed off as another device's. Both devices need this build to sync.
@@ -118,6 +119,9 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Cloud sync writes nothing to the ledger once it has stopped, so a copy made before an update cannot miss changes that the relay already counts as delivered.
+- Kotlin Desktop on Linux and macOS: a keyring that does not answer no longer holds sync back for ever. The app waits a minute, long enough to type the keyring password, and goes on without the key.
+- Leaving a sync group holds when secure storage does not delete the group key: the device no longer comes back to the group at once or after a restart, and deletes the key as soon as it can.
 - Cloud sync: a device that was away longer than the relay keeps changes (90 days) no longer misses them silently. The relay tells it so (`missed` in `GET /v1/changes`), and the devices of the group send their ledgers again.
 - Cloud sync: a device that signed out and in again also gets the changes made in between, which it used to miss silently.
 - A test run of Kotlin Desktop with `ledgera.profile` opens a ledger of its own (`test-profiles/<name>/v3/ledgera.db` in the Ledgera data folder) instead of the real one. Its tray settings and exchange-rate keys are separate too, it runs next to the real app, and a name that cannot be used stops the start instead of being ignored. `--db-path` still wins.

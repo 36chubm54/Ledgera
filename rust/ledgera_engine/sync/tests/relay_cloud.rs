@@ -551,6 +551,46 @@ fn a_device_away_longer_than_the_relay_keeps_changes_catches_up() {
 }
 
 #[test]
+fn a_stopped_service_writes_nothing_more() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("stopped");
+    add_record(&path_a, "Groceries");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let token_b = relay.sign_in(&b);
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &token_b).unwrap();
+    let pairing = cloud_a.open_pairing().unwrap();
+    cloud_b.join(&pairing.code, false).unwrap();
+    wait_for("A's record on B", || categories(&path_b) == ["Groceries"]);
+    // B's puller is back in its long poll.
+    std::thread::sleep(Duration::from_secs(1));
+
+    // The page with A's edit reaches B while its ledger is busy; the service
+    // is stopped before the page gets its turn.
+    std::thread::scope(|scope| {
+        let stopping = b.host_link().with_db_lock(|| {
+            add_record(&path_a, "Books");
+            cloud_a.sync_now().unwrap();
+            std::thread::sleep(Duration::from_secs(1));
+            let stopping = scope.spawn(|| cloud_b.stop());
+            std::thread::sleep(Duration::from_millis(500));
+            assert!(!stopping.is_finished(), "stop waits for the ledger");
+            stopping
+        });
+        stopping.join().unwrap();
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(categories(&path_b), ["Groceries"]);
+
+    // Nothing is lost: the edit was not confirmed to the relay.
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &token_b).unwrap();
+    wait_for("A's edit on B after a restart", || {
+        categories(&path_b) == ["Books", "Groceries"]
+    });
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
+#[test]
 fn a_device_that_signed_out_catches_up_when_it_signs_in_again() {
     let relay = Relay::start();
     let (path_a, a, path_b, b) = grouped_and_new("again");

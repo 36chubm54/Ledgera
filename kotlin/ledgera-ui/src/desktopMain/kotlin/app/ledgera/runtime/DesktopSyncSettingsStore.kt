@@ -12,6 +12,7 @@ import java.util.prefs.Preferences
 object DesktopSyncSettingsStore : SyncSettingsStore {
     private const val ENABLED_KEY = "sync_enabled"
     private const val AUTO_KEY = "sync_auto"
+    private const val KEY_DISCARDED_KEY = "sync_key_discarded"
     private const val INSTALL_KEY = "sync_install_id"
     private val preferences: Preferences by lazy {
         app.ledgera.runtime.DesktopProfile.preferences(DesktopSyncSettingsStore::class.java)
@@ -22,6 +23,16 @@ object DesktopSyncSettingsStore : SyncSettingsStore {
     override fun saveGroupKey(key: String) = DesktopCredentialStore.saveSyncGroupKey(key)
 
     override fun clearGroupKey() = DesktopCredentialStore.deleteSyncGroupKey()
+
+    override fun isGroupKeyDiscarded(): Boolean =
+        runCatching { preferences.getBoolean(KEY_DISCARDED_KEY, false) }.getOrDefault(false)
+
+    override fun setGroupKeyDiscarded(discarded: Boolean) {
+        runCatching {
+            preferences.putBoolean(KEY_DISCARDED_KEY, discarded)
+            preferences.flush()
+        }
+    }
 
     override fun isEnabled(): Boolean = runCatching { preferences.getBoolean(ENABLED_KEY, false) }.getOrDefault(false)
 

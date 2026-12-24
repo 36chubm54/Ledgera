@@ -365,7 +365,12 @@ pub fn pull_available(
         if page.more && page.next <= since {
             return Err("the cloud's change feed does not advance; try again later".to_owned());
         }
-        let applied = link.with_db_lock(|| -> P2pResult<u64> {
+        let applied = link.with_db_lock(|| -> P2pResult<Option<u64>> {
+            // Asked again under the lock: `RelayService::stop` waits for it,
+            // so nothing is written once the service has stopped.
+            if cancelled() {
+                return Ok(None);
+            }
             engine.ingest()?;
             // Nothing of this device's own is waiting: what is applied now
             // came from the relay and must not go back up to it.
@@ -384,8 +389,11 @@ pub fn pull_available(
             } else if caught_up {
                 set_state(engine, PUSH_KEY, &engine.last_lseq()?.to_string())?;
             }
-            Ok(received)
+            Ok(Some(received))
         })?;
+        let Some(applied) = applied else {
+            return Ok(outcome);
+        };
         if page.next > since {
             client.ack(page.next)?;
         }
@@ -876,7 +884,9 @@ impl RelayService {
     }
 
     /// Stops the background work. The puller may still be in a long poll:
-    /// it is not waited for, and applies nothing when the poll returns.
+    /// it is not waited for, and applies nothing when the poll returns. A
+    /// page being applied right now is waited for: the caller may copy the
+    /// ledger next (see `docs/updater.md`).
     pub fn stop(&self) {
         self.shared.stop.store(true, Ordering::SeqCst);
         for handle in lock(&self.threads).drain(..) {
@@ -884,6 +894,7 @@ impl RelayService {
                 let _ = handle.join();
             }
         }
+        self.shared.link.with_db_lock(|| ());
     }
 
     pub fn status(&self) -> RelayStatus {
