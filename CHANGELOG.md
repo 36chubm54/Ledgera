@@ -117,6 +117,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- A test run of Kotlin Desktop with `ledgera.profile` opens a ledger of its own (`test-profiles/<name>/v3/ledgera.db` in the Ledgera data folder) instead of the real one. Its tray settings and exchange-rate keys are separate too, it runs next to the real app, and a name that cannot be used stops the start instead of being ignored. `--db-path` still wins.
 - Deleting one operation closes the gap in the numbers of the journal at once, as deleting several does. The gap stayed until the next new or edited operation.
 - A waiting auto-payment no longer disappears because of another template with the same wallet, category, note and period: a record now stands for one template and one planned date, matched by amount first. A payment booked for one planned day with the date of another planned day does not hide that other day either.
 - "Restore from backup" (first-launch wizard and Settings) reads the JSON backup of the Tkinter build, plain or a read-only snapshot, whose checksum is verified. It was refused as an unsupported format, although a move from v2.6 starts with it. Records, notes, tags, transfers, templates, debts, assets, goals, budgets and the distribution history all come over. The file does not name its base currency: it is taken from the system wallet, and a file that contradicts it is refused rather than read in the wrong currency. Rate providers set up in this app stay, and so do its rates when the base currency is the same.

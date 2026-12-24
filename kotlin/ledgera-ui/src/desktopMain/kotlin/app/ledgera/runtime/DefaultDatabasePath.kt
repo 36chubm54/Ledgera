@@ -5,7 +5,7 @@ import java.nio.file.Path
 /**
  * Where the ledger lives when the app starts without `--db-path`, as it does from an installer
  * shortcut. A `v3` folder inside the per-user Ledgera data directory keeps the beta's database
- * apart from the Tkinter build's files there.
+ * apart from the Tkinter build's files there, and a [DesktopProfile] has a folder of its own.
  */
 object DefaultDatabasePath {
     const val FILE_NAME = "ledgera.db"
@@ -14,7 +14,12 @@ object DefaultDatabasePath {
         osName: String = System.getProperty("os.name").orEmpty(),
         env: (String) -> String? = System::getenv,
         userHome: String = System.getProperty("user.home").orEmpty(),
-    ): Path = dataFolder(osName, env, userHome).resolve("v3").resolve(FILE_NAME)
+        profile: String? = DesktopProfile.name,
+    ): Path {
+        val data = dataFolder(osName, env, userHome)
+        val folder = profile?.let { data.resolve("test-profiles").resolve(it) } ?: data
+        return folder.resolve("v3").resolve(FILE_NAME)
+    }
 
     /** Downloaded installers, ledger copies and the state of an update; never in the program folder. */
     fun updatesFolder(): Path = dataFolder().resolve("updates")

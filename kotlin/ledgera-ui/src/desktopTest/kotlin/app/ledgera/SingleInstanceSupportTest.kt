@@ -5,6 +5,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -61,6 +62,21 @@ class SingleInstanceSupportTest {
             Path.of("/tmp", "ledgera-max", "ledgera-desktop.lock"),
             SingleInstanceSupport.defaultLockPath("Linux", noEnv, "", "/tmp", "max"),
         )
+    }
+
+    @Test
+    fun aTestProfileRunsNextToTheRealApp() {
+        val noEnv: (String) -> String? = { null }
+        assertEquals(
+            Path.of("/home/max", ".cache", "ledgera", "test-profiles", "relay", "ledgera-desktop.lock"),
+            SingleInstanceSupport.defaultLockPath("Linux", noEnv, "/home/max", "/tmp", "max", profile = "relay"),
+        )
+        val real = SingleInstanceSupport.defaultActivationPort(null)
+        for (profile in listOf("relay", "a", "zz-9")) {
+            val port = SingleInstanceSupport.defaultActivationPort(profile)
+            assertNotEquals(real, port)
+            assertTrue(port in 1_024..65_535)
+        }
     }
 
     @Test

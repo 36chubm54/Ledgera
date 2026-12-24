@@ -5,7 +5,7 @@ import java.util.prefs.Preferences
 
 /** Keeps the close button's meaning per OS user. */
 class DesktopTraySettingsStore(
-    private val preferences: Preferences = Preferences.userNodeForPackage(DesktopTraySettingsStore::class.java),
+    private val preferences: Preferences = DesktopProfile.preferences(DesktopTraySettingsStore::class.java),
 ) : TraySettingsStore {
     override fun hideOnClose(): Boolean = read(HIDE_ON_CLOSE_KEY)
 

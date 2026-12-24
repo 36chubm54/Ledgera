@@ -1,5 +1,6 @@
 package app.ledgera
 
+import app.ledgera.runtime.DesktopProfile
 import java.awt.Frame
 import java.io.Closeable
 import java.net.InetAddress
@@ -15,6 +16,8 @@ import kotlin.concurrent.thread
 
 private const val LOCK_FILE_NAME = "ledgera-desktop.lock"
 private const val ACTIVATION_PORT = 47321
+/** Ports after [ACTIVATION_PORT] shared out among the test profiles. */
+private const val PROFILE_PORTS = 1_000
 private const val ACTIVATION_TOKEN = "LEDGERA_ACTIVATE"
 private const val ACTIVATION_READ_TIMEOUT_MS = 1_000
 /** Any process may take the foreground once. */
@@ -31,7 +34,7 @@ internal object SingleInstanceSupport {
      */
     fun acquire(
         lockPath: Path = defaultLockPath(),
-        activationPort: Int = ACTIVATION_PORT,
+        activationPort: Int = defaultActivationPort(),
         onActivate: () -> Unit,
     ): SingleInstanceHandle? {
         val channel = runCatching {
@@ -52,7 +55,7 @@ internal object SingleInstanceSupport {
         return SingleInstanceHandle(lock, channel, activation)
     }
 
-    fun requestActivation(port: Int = ACTIVATION_PORT) {
+    fun requestActivation(port: Int = defaultActivationPort()) {
         allowForegroundWindow()
         runCatching {
             Socket().use { socket ->
@@ -63,13 +66,21 @@ internal object SingleInstanceSupport {
         }
     }
 
-    /** A per-user location, so two OS users never share (or block) one lock file. */
+    /** A test profile listens on a port of its own, so it never brings the real app to the front. */
+    internal fun defaultActivationPort(profile: String? = DesktopProfile.name): Int =
+        if (profile == null) ACTIVATION_PORT else ACTIVATION_PORT + 1 + profile.hashCode().mod(PROFILE_PORTS)
+
+    /**
+     * A per-user location, so two OS users never share (or block) one lock file. A test profile
+     * has its own lock and runs next to the real app.
+     */
     internal fun defaultLockPath(
         osName: String = System.getProperty("os.name").orEmpty(),
         env: (String) -> String? = System::getenv,
         userHome: String = System.getProperty("user.home").orEmpty(),
         tmpDir: String = System.getProperty("java.io.tmpdir").orEmpty(),
         userName: String = System.getProperty("user.name").orEmpty(),
+        profile: String? = DesktopProfile.name,
     ): Path {
         val os = osName.lowercase()
         val directory = when {
@@ -79,7 +90,8 @@ internal object SingleInstanceSupport {
             else -> env("XDG_RUNTIME_DIR")?.takeIf { it.isNotBlank() }?.let { Path.of(it, "ledgera") }
                 ?: userHome.takeIf { it.isNotBlank() }?.let { Path.of(it, ".cache", "ledgera") }
         } ?: Path.of(tmpDir, "ledgera-${userName.ifBlank { "user" }}")
-        return directory.resolve(LOCK_FILE_NAME)
+        val folder = profile?.let { directory.resolve("test-profiles").resolve(it) } ?: directory
+        return folder.resolve(LOCK_FILE_NAME)
     }
 }
 

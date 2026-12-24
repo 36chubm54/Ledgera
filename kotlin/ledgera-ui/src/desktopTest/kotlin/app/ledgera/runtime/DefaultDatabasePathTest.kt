@@ -37,6 +37,14 @@ class DefaultDatabasePathTest {
     }
 
     @Test
+    fun aTestProfileHasItsOwnLedger() {
+        assertEquals(
+            Path.of("/home/max", ".local", "share", "Ledgera", "test-profiles", "relay", "v3", "ledgera.db"),
+            DefaultDatabasePath.resolve("Linux", noEnv, "/home/max", profile = "relay"),
+        )
+    }
+
+    @Test
     fun macUsesApplicationSupport() {
         assertEquals(
             Path.of("/Users/max", "Library", "Application Support", "Ledgera", "v3", "ledgera.db"),

@@ -157,7 +157,8 @@ object DesktopCredentialStore {
         }
     }
 
-    private fun targetName(providerId: String): String = "$TARGET_PREFIX${normalizeProviderId(providerId)}"
+    private fun targetName(providerId: String): String =
+        DesktopProfile.target("$TARGET_PREFIX${normalizeProviderId(providerId)}")
 
     private fun normalizeProviderId(providerId: String): String {
         val normalized = providerId.trim().lowercase()
