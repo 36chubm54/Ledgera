@@ -3,8 +3,8 @@
 //! A write unit is a single IMMEDIATE transaction. The operation body says
 //! which local id sequences it disturbed; on commit the unit renumbers them
 //! (with sync change capture paused, inside the same transaction, together
-//! with the link remap) and then drops the cached read connections. Callers
-//! get back the id maps so they can translate the ids they inserted.
+//! with the link remap), then drops the cached read connections and advances
+//! the ledger revision. Callers get back the id maps so they can translate the ids they inserted.
 //!
 //! Nothing outside this module opens a connection for writing or calls
 //! `storage_clear_read_connection_cache` after a write: the
@@ -151,6 +151,7 @@ pub(crate) fn write_with<T>(
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(sqlite_err)?;
     }
+    let rows_changed_before = conn.total_changes();
     let tx = conn.transaction().map_err(sqlite_err)?;
     let mut unit = WriteTx {
         tx,
@@ -165,8 +166,14 @@ pub(crate) fn write_with<T>(
             ids.maps.insert(sequence, map);
         }
     }
+    let changed_rows = tx.total_changes() != rows_changed_before;
     tx.commit().map_err(sqlite_err)?;
     storage_clear_read_connection_cache();
+    // A write that touched no row (nothing left to delete, a tag already normal)
+    // leaves every number on screen as it was.
+    if changed_rows {
+        crate::advance_ledger_revision(db_path);
+    }
     Ok(Committed { value, ids })
 }
 
@@ -232,6 +239,37 @@ mod tests {
         let path = path.to_string_lossy().into_owned();
         crate::initialize_database(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn only_committed_changes_advance_the_revision() {
+        let db = temp_db();
+        let add_goal = |tx: &mut WriteTx<'_>| {
+            tx.execute(
+                "INSERT INTO goals (title, target_amount_minor, currency, created_at, note) VALUES ('x', 100, 'KZT', '2026-01-01', '')",
+                [],
+            )
+            .map(|_| ())
+            .map_err(sqlite_err)
+        };
+        let start = crate::ledger_revision(&db);
+        write(&db, |tx| add_goal(tx)).map(|_| ()).unwrap();
+        assert_eq!(crate::ledger_revision(&db), start + 1);
+
+        let failed = write(&db, |tx| {
+            add_goal(tx)?;
+            Err::<(), _>("stop".to_owned())
+        });
+        assert!(failed.is_err());
+        write(&db, |tx| {
+            tx.execute("DELETE FROM goals WHERE id = 999", [])
+                .map(|_| ())
+                .map_err(sqlite_err)
+        })
+        .map(|_| ())
+        .unwrap();
+        assert_eq!(crate::ledger_revision(&db), start + 1);
+        let _ = std::fs::remove_file(&db);
     }
 
     #[test]

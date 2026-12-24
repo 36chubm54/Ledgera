@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use ledgera_engine_storage::ensure_mandatory_confirm_schema;
+use ledgera_engine_storage::{advance_ledger_revision, ensure_mandatory_confirm_schema};
 use ledgera_engine_storage::sync_metadata::{
     assign_new_device_id, column_names, derived_columns, ensure_sync_metadata, is_sync_column,
     sync_metadata_enabled,
@@ -381,6 +381,7 @@ fn to_sql(value: &Value) -> SqlValue {
 type Row = Map<String, Value>;
 
 pub struct SyncEngine {
+    db_path: String,
     conn: Connection,
     device_id: String,
     columns: HashMap<&'static str, Vec<String>>,
@@ -462,6 +463,7 @@ impl SyncEngine {
             }
         }
         Ok(Self {
+            db_path: db_path.to_owned(),
             conn,
             device_id,
             columns,
@@ -771,7 +773,9 @@ impl SyncEngine {
                      DELETE FROM sync_conflicts;",
                 )
                 .map_err(sql_err)
-        })
+        })?;
+        advance_ledger_revision(&self.db_path);
+        Ok(())
     }
 
     /// `(uuid, payload fields)` of every row, or of the rows `filter` keeps.
@@ -1201,7 +1205,7 @@ impl SyncEngine {
             .collect();
         deletes.sort_by_key(|change| std::cmp::Reverse(schema::order(&change.table)));
         let now = hlc::wall_ms();
-        self.in_tx(|this| {
+        let report = self.in_tx(|this| {
             let mut report = ApplyReport::default();
             for change in upserts.into_iter().chain(deletes) {
                 if let Err(reason) = hlc::observe(&this.conn, &change.hlc, now) {
@@ -1237,7 +1241,12 @@ impl SyncEngine {
                 )
                 .map_err(sql_err)?;
             Ok(report)
-        })
+        })?;
+        // Echoes of what this device already holds change nothing on screen.
+        if !report.received_by_table.is_empty() {
+            advance_ledger_revision(&self.db_path);
+        }
+        Ok(report)
     }
 
     fn retry_pending(&self, report: &mut ApplyReport) -> P2pResult<()> {

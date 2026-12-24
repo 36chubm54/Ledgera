@@ -2,6 +2,7 @@
 //! changes directly through `changes_since` / `apply`, without the network.
 
 use ledgera_engine_storage::{
+    ledger_revision,
     MandatoryConfirmPayload, MandatorySkipPayload, MandatoryTemplateCreatePayload,
     StandaloneRecordCreatePayload, TransferCreatePayload, WalletCreatePayload,
     create_standalone_record, create_transfer, create_wallet, delete_operations_selection,
@@ -755,6 +756,27 @@ fn apply_counts_what_took_effect_by_table() {
         .save_peer(a.engine.device_id(), None, Some(0), None)
         .unwrap();
     assert_eq!(b.pull_from(&a).received(), 0);
+}
+
+/// The screens reload when the revision moves: for what another device really
+/// changed here, not for echoes of versions this device already holds.
+#[test]
+fn applied_changes_advance_the_ledger_revision() {
+    let (a, b) = pair("revision");
+    add_wallet(&a, "Card");
+    let before = ledger_revision(&b.path);
+    b.pull_from(&a);
+    let received = ledger_revision(&b.path);
+    assert!(received > before);
+
+    b.engine
+        .save_peer(a.engine.device_id(), None, Some(0), None)
+        .unwrap();
+    b.pull_from(&a);
+    assert_eq!(ledger_revision(&b.path), received);
+
+    b.engine.clear_for_replace().unwrap();
+    assert!(ledger_revision(&b.path) > received);
 }
 
 /// A version goes back to its author only as a placeholder that moves the

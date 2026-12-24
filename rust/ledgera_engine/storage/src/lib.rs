@@ -5,6 +5,7 @@ mod currency_refresh;
 mod dashboard;
 mod data_version;
 mod excel;
+mod ledger_revision;
 pub mod sync_metadata;
 mod tag_palette;
 mod wallet_profile;
@@ -35,6 +36,7 @@ pub use tags::*;
 use renumber::*;
 pub use data_version::{LedgerCompatibility, copy_ledger, ledger_compatibility};
 pub use dates::*;
+pub use ledger_revision::{advance_ledger_revision, ledger_revision};
 
 use write_unit::{IdSequence, Setup};
 

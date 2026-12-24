@@ -46,7 +46,7 @@ use ledgera_engine_storage::{
     export_mandatory_xlsx, export_records_csv, export_records_xlsx, filtered_record_list_rows,
     goal_create, goal_delete, goal_rows, goal_set_completed, import_full_backup_json,
     import_mandatory_csv, import_mandatory_xlsx, import_records_csv, import_records_xlsx,
-    initialize_database, latest_currency_refresh_status, mandatory_add_to_records,
+    initialize_database, latest_currency_refresh_status, ledger_revision, mandatory_add_to_records,
     mandatory_confirm_payments, mandatory_confirm_preview, mandatory_mark_reminded,
     mandatory_pending_payments, mandatory_skip_payments, mandatory_expense_row, mandatory_expense_rows,
     mandatory_template_create, mandatory_template_delete, mandatory_template_delete_all,
@@ -1215,6 +1215,12 @@ impl LedgeraEngine {
         storage_set_connection_pooling(true);
         let _ = initialize_database(&db_path);
         Self { db_path }
+    }
+
+    /// Grows with every change to this ledger's data in this process, whether
+    /// made here or received from another device. Reads no database.
+    pub fn ledger_revision(&self) -> i64 {
+        ledger_revision(&self.db_path)
     }
 
     pub fn engine_status(&self) -> EngineStatusDto {
@@ -4435,6 +4441,81 @@ mod tests {
         assert_eq!(settings.wallet_icon_catalog, engine.wallet_icon_catalog());
 
         fs::remove_file(path).ok();
+    }
+
+    /// The app reloads a screen when the revision moves, so a read that moved
+    /// it would reload that screen forever.
+    #[test]
+    fn reading_the_screens_leaves_the_ledger_revision_alone() {
+        let db_path = fixture_db();
+        let engine = LedgeraEngine::new(db_path.clone());
+        let read_every_screen = || {
+            engine
+                .operations_snapshot(RecordFilterDto::default(), 30)
+                .unwrap();
+            engine.settings_snapshot().unwrap();
+            engine.dashboard_snapshot().unwrap();
+            engine.list_debts().unwrap();
+            engine.list_mandatory_templates().unwrap();
+            engine
+                .pending_mandatory_payments("2026-06-15".to_owned())
+                .unwrap();
+            engine.list_budgets().unwrap();
+            engine.list_budget_results(None).unwrap();
+            engine
+                .distribution_freeze_closed_months("2026-02".to_owned())
+                .unwrap();
+            engine.distribution_items(true).unwrap();
+            engine
+                .distribution_history("2026-01".to_owned(), "2026-06".to_owned())
+                .unwrap();
+            engine.distribution_frozen_rows(None, None).unwrap();
+            engine.distribution_validate().unwrap();
+            engine
+                .generate_report(ReportFiltersDto {
+                    wallet_id: None,
+                    period_start: None,
+                    period_end: None,
+                    category: String::new(),
+                    tag: String::new(),
+                    tag_mode: "or".to_owned(),
+                    totals_mode: "fixed".to_owned(),
+                    group_by_category: false,
+                    language: "en".to_owned(),
+                    region: "KZ".to_owned(),
+                })
+                .unwrap();
+            engine
+                .generate_analytics_snapshot(AnalyticsFiltersDto {
+                    period_start: "2026-01-01".to_owned(),
+                    period_end: "2026-06-15".to_owned(),
+                    wallet_id: None,
+                    category: String::new(),
+                    tag: String::new(),
+                    tag_mode: "or".to_owned(),
+                    totals_mode: "fixed".to_owned(),
+                    group_by_category: false,
+                    breakdown_mode: "category".to_owned(),
+                    pie_period: "all_time".to_owned(),
+                    daily_month: "2026-06".to_owned(),
+                    monthly_year: "2026".to_owned(),
+                })
+                .unwrap();
+        };
+        // The first pass may still upgrade the schema or freeze closed months.
+        read_every_screen();
+        let settled = engine.ledger_revision();
+        read_every_screen();
+        assert_eq!(engine.ledger_revision(), settled);
+
+        engine.create_wallet(CreateWalletRequest {
+            name: "Card".to_owned(),
+            currency: "KZT".to_owned(),
+            initial_balance: "0".to_owned(),
+            allow_negative: false,
+        }).unwrap();
+        assert!(engine.ledger_revision() > settled);
+        fs::remove_file(db_path).ok();
     }
 
     #[test]
