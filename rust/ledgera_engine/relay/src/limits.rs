@@ -20,9 +20,17 @@ pub const AUTH_PER_IP: Rule = Rule {
     max: 20,
     window_s: 10 * 60,
 };
-/// Code checks for one email, on top of the attempts each code allows.
-pub const VERIFY_PER_EMAIL: Rule = Rule {
-    max: 15,
+/// Codes mailed to one email. With the attempts each code allows this bounds
+/// guessing (40 an hour), and it keeps the mailbox from being flooded. Wrong
+/// codes are counted only against the sign-in they name: a limit per email
+/// would let anyone who knows the address lock its owner out.
+pub const CODES_PER_EMAIL: Rule = Rule {
+    max: 8,
+    window_s: 60 * 60,
+};
+/// The part of [`CODES_PER_EMAIL`] one address may use up.
+pub const CODES_PER_EMAIL_AND_IP: Rule = Rule {
+    max: 5,
     window_s: 60 * 60,
 };
 /// Everything a signed-in device does.

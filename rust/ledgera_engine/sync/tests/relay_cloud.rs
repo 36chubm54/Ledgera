@@ -12,6 +12,7 @@ use rusqlite::Connection;
 use std::time::{Duration, Instant};
 
 const EMAIL: &str = "me@example.com";
+const QUOTA: i64 = 2_000_000;
 const GOOGLE_CLIENT: &str = "client.apps.googleusercontent.com";
 
 /// Google's token endpoint as far as the relay can tell: code "me" is this
@@ -113,6 +114,9 @@ impl Relay {
             mail: MailConfig::Memory,
             allowed_emails: vec![EMAIL.into()],
             google,
+            // Tests sign in back to back.
+            code_resend_s: 0,
+            quota_bytes: QUOTA,
             ..Config::default()
         })
         .unwrap();
@@ -137,8 +141,6 @@ impl Relay {
 
     /// Signs the device of `service` in and returns its device token.
     fn sign_in(&self, service: &P2pService) -> String {
-        // A code can be asked for once a minute; tests sign in back to back.
-        self.state.store.cancel_login(EMAIL).unwrap();
         relay::request_code(&self.url, EMAIL).unwrap();
         let code = self.state.mailer.sent().last().unwrap().1.clone();
         let signed = relay::sign_in(
@@ -476,7 +478,6 @@ fn markers_from_outside_the_group_are_ignored() {
     let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
     let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
     // Signed in to the account, but never given the group key.
-    relay.state.store.cancel_login(EMAIL).unwrap();
     relay::request_code(&relay.url, EMAIL).unwrap();
     let code = relay.state.mailer.sent().last().unwrap().1.clone();
     let token = relay::sign_in(&relay.url, EMAIL, &code, "dev-outside", "Old phone")
@@ -695,6 +696,71 @@ fn a_device_that_signed_out_catches_up_when_it_signs_in_again() {
     }
     cloud_a.stop();
     cloud_b.stop();
+}
+
+#[test]
+fn a_restore_holds_when_the_relay_does_not_take_the_request() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("restore-broken");
+    add_record(&path_a, "Groceries");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let recovery = cloud_a.create_recovery_key().unwrap();
+    wait_for("A's record in the cloud", || {
+        cloud_a.sync_now().unwrap().sent == 0
+    });
+    let account = cloud_a.account().unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+
+    // The account is full: the relay takes nothing more.
+    let filler = ledgera_relay::store::NewChange {
+        entity: "filler".into(),
+        hlc: "1".into(),
+        deleted: false,
+        blob: "x".repeat((QUOTA - account.used_bytes - 20) as usize),
+    };
+    let now = ledgera_relay::api::now();
+    relay
+        .state
+        .store
+        .push_changes(
+            &account.account_id,
+            a.device_id(),
+            "",
+            &[filler],
+            now,
+            QUOTA,
+        )
+        .unwrap();
+    let joined = cloud_b.restore(&recovery, false).unwrap();
+    assert!(!joined.group_key.is_empty());
+    assert_eq!(a.host_link().group_key(), b.host_link().group_key());
+
+    // Once there is room, the request goes out by itself.
+    relay
+        .state
+        .store
+        .purge_expired(now + 91 * 86_400, 90, 600)
+        .unwrap();
+    wait_for("the ledger on B", || categories(&path_b) == ["Groceries"]);
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
+#[test]
+fn guesses_of_others_do_not_spend_this_sign_in() {
+    let relay = Relay::start();
+    relay::request_code(&relay.url, EMAIL).unwrap();
+    let code = relay.state.mailer.sent().last().unwrap().1.clone();
+    // Somebody who knows only the email asks for a code too and guesses.
+    let other = relay::RelayClient::anonymous(&relay.url).unwrap();
+    let login_id = other.request_code(EMAIL).unwrap();
+    for id in [login_id.as_str(), "made-up"] {
+        for _ in 0..7 {
+            assert!(other.sign_in(EMAIL, id, "000000", "dev-x", "X").is_err());
+        }
+    }
+    let signed = relay::sign_in(&relay.url, EMAIL, &code, "dev-owner", "Laptop").unwrap();
+    assert_eq!(signed.email, EMAIL);
 }
 
 #[test]

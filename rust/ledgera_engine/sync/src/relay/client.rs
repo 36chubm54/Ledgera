@@ -134,11 +134,15 @@ pub fn normalize_server(server: &str) -> P2pResult<String> {
 }
 
 // Same reasoning as `p2p::tls::provider`: ring builds on Windows without
-// cmake/NASM; the relay never sees anything but sealed payloads.
+// cmake/NASM; the relay never sees anything but sealed payloads. Certificates
+// are checked by the operating system, as in the updater: sync works behind an
+// antivirus that re-signs HTTPS traffic and with a relay under a private CA the
+// computer trusts.
 #[allow(deprecated)]
 fn agent() -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::Rustls)
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .build();
     ureq::Agent::config_builder()
@@ -154,6 +158,14 @@ fn agent() -> ureq::Agent {
 fn network_error(error: &ureq::Error) -> String {
     let detail = match error {
         ureq::Error::Tls(_) | ureq::Error::Rustls(_) => "certificate or secure connection failed",
+        // A refused certificate arrives as an I/O error of the handshake.
+        ureq::Error::Io(io)
+            if io
+                .get_ref()
+                .is_some_and(|inner| inner.is::<rustls::Error>()) =>
+        {
+            "certificate or secure connection failed"
+        }
         ureq::Error::Timeout(_) => "timed out",
         _ => "no connection",
     };
@@ -338,15 +350,23 @@ impl RelayClient {
         serde_json::from_value(body).map_err(|error| error.to_string())
     }
 
-    /// Mails a 6-digit code to `email`.
-    pub fn request_code(&self, email: &str) -> P2pResult<()> {
-        self.anonymous_call("POST", "/v1/auth/email/start", json!({ "email": email }))
-            .map(|_| ())
+    /// Mails a 6-digit code to `email`; returns the id of this sign-in, which
+    /// goes back with the code.
+    pub fn request_code(&self, email: &str) -> P2pResult<String> {
+        let body =
+            self.anonymous_call("POST", "/v1/auth/email/start", json!({ "email": email }))?;
+        // A relay before sign-in ids sends none and asks for none.
+        Ok(body
+            .get("login_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned())
     }
 
     pub fn sign_in(
         &self,
         email: &str,
+        login_id: &str,
         code: &str,
         device_id: &str,
         device_name: &str,
@@ -354,7 +374,7 @@ impl RelayClient {
         let body = self.anonymous_call(
             "POST",
             "/v1/auth/email/verify",
-            json!({ "email": email, "code": code, "device_id": device_id, "device_name": device_name }),
+            json!({ "email": email, "login_id": login_id, "code": code, "device_id": device_id, "device_name": device_name }),
         )?;
         serde_json::from_value(body).map_err(|error| error.to_string())
     }

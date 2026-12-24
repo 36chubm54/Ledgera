@@ -22,7 +22,7 @@ account stays the default.
 | Table | What | Lifetime |
 | --- | --- | --- |
 | `accounts` | email, optional wrapped group key (recovery key) | until "Delete account" |
-| `login_codes` | hash of the current code, attempts | 10 min, 5 attempts, a new one after 60 s |
+| `logins` | per code asked for: hashes of its sign-in id, of the asking address and of the code, attempts | 10 min, 5 attempts, a new one for the same address after 60 s |
 | `devices` | device id (its sync id), name, hash of its device token, feed cursor | until sign-out or revoke |
 | `access_tokens` | hashes of short tokens | 1 hour |
 | `changes` | `entity`, `hlc`, `deleted`, sealed `blob`, author device | until every device confirmed it, at most 90 days |
@@ -41,8 +41,8 @@ JSON over HTTP/1.1; TLS is the reverse proxy's job. Errors are
 
 | Request | Answer |
 | --- | --- |
-| `POST /v1/auth/email/start {email}` | 202 `{expires_in, resend_after}`; 403 `email_not_allowed`; 429 `code_sent_recently` |
-| `POST /v1/auth/email/verify {email, code, device_id, device_name}` | `{account_id, email, device_id, device_token, access_token, expires_in}`; 401 `code_invalid` / `code_expired` / `code_attempts_exceeded`; 409 `device_limit` |
+| `POST /v1/auth/email/start {email}` | 202 `{login_id, expires_in, resend_after}`; 403 `email_not_allowed`; 429 `code_sent_recently` / `rate_limited` (8 codes an hour per email, 5 of them for one address) |
+| `POST /v1/auth/email/verify {email, login_id, code, device_id, device_name}` | `{account_id, email, device_id, device_token, access_token, expires_in}`; 400 `login_id_missing`; 401 `code_invalid` / `code_expired` / `code_attempts_exceeded`; 409 `device_limit` |
 | `GET /v1/auth/methods` | `{email: true, google: {client_id, auth_url} \| null}`; the app ignores `auth_url` and opens only Google's own page |
 | `POST /v1/auth/google {code, code_verifier, redirect_uri, device_id, device_name}` | as `email/verify`; 404 `google_disabled`; 400 `google_request_invalid` (the redirect must be `http://127.0.0.1:<port>`); 401 `google_refused`; 403 `google_email_unverified` / `email_not_allowed`; 502 `google_unavailable` |
 | `POST /v1/auth/refresh {device_token}` | `{access_token, expires_in}`; 401 `signed_out` when the device was revoked |
@@ -74,7 +74,12 @@ write at once. Local-network sync must be running first.
   it in secure storage and passes it to `relay_start(server, token)` on every
   launch. Only `https://` servers are accepted (plain `http://` for
   `localhost`, `127.0.0.1` and `[::1]` only), without a user name, a query
-  or a fragment.
+  or a fragment. The certificate is checked by the operating system, so a
+  relay under a private CA works on computers that trust that CA. Wrong codes
+  count only against the `login_id` the engine got with the mailed code: who
+  knows only the email cannot spend the owner's attempts. Whoever keeps asking
+  for codes from several addresses can still use up the hourly limit of codes
+  for that email; devices already signed in are not affected.
 - **Exchange.** Changes are encrypted exactly as on the network
   (`p2p::transport::encrypt_change`). A pusher sends this device's journal
   2 s after an edit, in pages within the network's body budget; a puller
@@ -133,7 +138,9 @@ write at once. Local-network sync must be running first.
   and kept nowhere; a new key replaces the copy. `relay_recovery_state()` says
   `none`, `saved` or `stale` (the copy holds an older group key). On a new
   device `relay_restore(key, replace)` opens the copy and takes the group key
-  as after pairing, then leaves `resync:<fingerprint>` in the feed: no device
+  as after pairing, then leaves `resync:<fingerprint>` in the feed (the pusher
+  repeats that until the relay takes it, so a lost connection does not fail
+  the restore): no device
   handed the ledger over, so each device with that key sends its whole journal
   again when it sees the marker (the feed keeps it until every device took
   it, unlike messages, which live 10 minutes). Until another device of the

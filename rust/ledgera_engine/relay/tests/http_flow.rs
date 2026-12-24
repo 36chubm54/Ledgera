@@ -29,6 +29,8 @@ impl Relay {
     fn private() -> Self {
         Self::new(Config {
             allowed_emails: vec!["me@example.com".into()],
+            // Tests sign in back to back.
+            code_resend_s: 0,
             ..Config::default()
         })
     }
@@ -68,7 +70,7 @@ impl Relay {
 
     /// Signs `device` in and returns (device token, access token).
     async fn sign_in(&self, device: &str) -> (String, String) {
-        let (status, _) = self
+        let (status, started) = self
             .call(
                 "POST",
                 "/v1/auth/email/start",
@@ -83,7 +85,7 @@ impl Relay {
                 "POST",
                 "/v1/auth/email/verify",
                 None,
-                Some(json!({ "email": "me@example.com", "code": code, "device_id": device, "device_name": device })),
+                Some(json!({ "email": "me@example.com", "login_id": started["login_id"], "code": code, "device_id": device, "device_name": device })),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -102,9 +104,7 @@ fn change(entity: &str) -> Value {
 #[tokio::test]
 async fn two_devices_exchange_changes_through_the_relay() {
     let relay = Relay::private();
-    // Each code can be asked for once a minute.
     let (_, laptop) = relay.sign_in("laptop").await;
-    relay.state.store.cancel_login("me@example.com").unwrap();
     let (_, phone) = relay.sign_in("phone").await;
 
     let (status, body) = relay
@@ -166,7 +166,6 @@ async fn two_devices_exchange_changes_through_the_relay() {
 async fn long_poll_wakes_on_a_new_change() {
     let relay = Relay::private();
     let (_, laptop) = relay.sign_in("laptop").await;
-    relay.state.store.cancel_login("me@example.com").unwrap();
     let (_, phone) = relay.sign_in("phone").await;
 
     let waiting = {
@@ -200,7 +199,10 @@ async fn long_poll_wakes_on_a_new_change() {
 
 #[tokio::test]
 async fn sign_in_rules() {
-    let relay = Relay::private();
+    let relay = Relay::new(Config {
+        allowed_emails: vec!["me@example.com".into()],
+        ..Config::default()
+    });
     let (status, body) = relay
         .call(
             "POST",
@@ -214,7 +216,7 @@ async fn sign_in_rules() {
         (StatusCode::FORBIDDEN, Some("email_not_allowed"))
     );
 
-    relay
+    let (_, started) = relay
         .call(
             "POST",
             "/v1/auth/email/start",
@@ -233,7 +235,7 @@ async fn sign_in_rules() {
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     assert!(body["retry_after"].as_i64().unwrap() > 0);
 
-    let wrong = json!({ "email": "me@example.com", "code": "000000", "device_id": "laptop", "device_name": "Laptop" });
+    let wrong = json!({ "email": "me@example.com", "login_id": started["login_id"], "code": "000000", "device_id": "laptop", "device_name": "Laptop" });
     let right_code = relay.last_code();
     if right_code != "000000" {
         let (status, body) = relay
@@ -254,7 +256,6 @@ async fn sign_in_rules() {
 async fn refresh_logout_and_revoke() {
     let relay = Relay::private();
     let (laptop_device, laptop) = relay.sign_in("laptop").await;
-    relay.state.store.cancel_login("me@example.com").unwrap();
     let (phone_device, _) = relay.sign_in("phone").await;
 
     let (status, body) = relay
@@ -298,13 +299,13 @@ async fn quota_device_limit_and_key_backup() {
     let relay = Relay::new(Config {
         allowed_emails: vec!["me@example.com".into()],
         max_devices: 1,
+        code_resend_s: 0,
         quota_bytes: 200,
         ..Config::default()
     });
     let (_, laptop) = relay.sign_in("laptop").await;
-    relay.state.store.cancel_login("me@example.com").unwrap();
 
-    relay
+    let (_, started) = relay
         .call(
             "POST",
             "/v1/auth/email/start",
@@ -314,7 +315,7 @@ async fn quota_device_limit_and_key_backup() {
         .await;
     let code = relay.last_code();
     let (status, body) = relay
-        .call("POST", "/v1/auth/email/verify", None, Some(json!({ "email": "me@example.com", "code": code, "device_id": "phone", "device_name": "Phone" })))
+        .call("POST", "/v1/auth/email/verify", None, Some(json!({ "email": "me@example.com", "login_id": started["login_id"], "code": code, "device_id": "phone", "device_name": "Phone" })))
         .await;
     assert_eq!(
         (status, body["error"].as_str()),
@@ -360,7 +361,6 @@ async fn quota_device_limit_and_key_backup() {
 async fn messages_between_devices() {
     let relay = Relay::private();
     let (_, laptop) = relay.sign_in("laptop").await;
-    relay.state.store.cancel_login("me@example.com").unwrap();
     let (_, phone) = relay.sign_in("phone").await;
 
     let (status, _) = relay

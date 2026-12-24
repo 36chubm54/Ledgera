@@ -21,8 +21,9 @@ pub mod client;
 pub mod google;
 pub mod recovery;
 
+use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread::{self, JoinHandle};
@@ -83,19 +84,15 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// A failed read is an error, not 0: a busy ledger must not look like one that
+/// was never synced, or this device would send or fetch everything again.
 fn state_int(engine: &SyncEngine, key: &str) -> P2pResult<i64> {
-    let value: Option<String> = engine
-        .connection()
-        .query_row(
-            "SELECT value FROM sync_state WHERE key = ?1",
-            [key],
-            |row| row.get(0),
-        )
-        .ok();
-    Ok(value.and_then(|v| v.parse().ok()).unwrap_or(0))
+    Ok(state_str(engine, key)?
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0))
 }
 
-fn state_str(engine: &SyncEngine, key: &str) -> Option<String> {
+fn state_str(engine: &SyncEngine, key: &str) -> P2pResult<Option<String>> {
     engine
         .connection()
         .query_row(
@@ -103,7 +100,8 @@ fn state_str(engine: &SyncEngine, key: &str) -> Option<String> {
             [key],
             |row| row.get(0),
         )
-        .ok()
+        .optional()
+        .map_err(|error| error.to_string())
 }
 
 /// Short public id of a group key, for the key marker in the feed. It tells
@@ -163,7 +161,7 @@ impl Mark {
 /// need it. The old key itself is not kept.
 pub(crate) fn note_key_move(engine: &SyncEngine, old: &[u8], new: &[u8]) -> P2pResult<()> {
     let mark = Mark::new(format!("{KEY_MARK}{}", key_fingerprint(new)), old)?;
-    let mut moves = state_str(engine, KEY_MOVES_KEY).unwrap_or_default();
+    let mut moves = state_str(engine, KEY_MOVES_KEY)?.unwrap_or_default();
     moves.push_str(&format!(
         "{} {} {}\n",
         mark.entity, mark.hlc, mark.signatures
@@ -176,13 +174,13 @@ pub(crate) fn note_key_move(engine: &SyncEngine, old: &[u8], new: &[u8]) -> P2pR
 /// group moved on without it (a revoke elsewhere gave the group a new key).
 fn announce_key(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P2pResult<bool> {
     // Together: a key change writes both under the same lock.
-    let (key, previous, moves) = link.with_db_lock(|| {
-        (
+    let (key, previous, moves) = link.with_db_lock(|| -> P2pResult<_> {
+        Ok((
             link.group_key(),
-            state_str(engine, KEY_FP_KEY),
-            state_str(engine, KEY_MOVES_KEY).unwrap_or_default(),
-        )
-    });
+            state_str(engine, KEY_FP_KEY)?,
+            state_str(engine, KEY_MOVES_KEY)?.unwrap_or_default(),
+        ))
+    })?;
     let Some(key) = key else {
         return Ok(false);
     };
@@ -208,7 +206,7 @@ fn announce_key(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P
     link.with_db_lock(|| -> P2pResult<()> {
         set_state(engine, KEY_FP_KEY, &fingerprint)?;
         // The key may have changed again meanwhile: that move stays.
-        let now = state_str(engine, KEY_MOVES_KEY).unwrap_or_default();
+        let now = state_str(engine, KEY_MOVES_KEY)?.unwrap_or_default();
         set_state(
             engine,
             KEY_MOVES_KEY,
@@ -246,7 +244,7 @@ fn ask_resync(
 /// Whether one of `requests` (signatures of `resync:` markers) was not
 /// answered yet, remembering them: the same marker sent again asks for nothing.
 fn note_resync_requests(engine: &SyncEngine, requests: &[String]) -> P2pResult<bool> {
-    let seen = state_str(engine, RESYNC_SEEN_KEY).unwrap_or_default();
+    let seen = state_str(engine, RESYNC_SEEN_KEY)?.unwrap_or_default();
     let mut seen: Vec<&str> = seen.lines().collect();
     let before = seen.len();
     for request in requests {
@@ -279,14 +277,7 @@ fn set_state(engine: &SyncEngine, key: &str, value: &str) -> P2pResult<()> {
 /// asks the others for what it missed, unless it pairs, which brings everything.
 fn bind_account(engine: &SyncEngine, account: &Account) -> P2pResult<()> {
     let account_id = account.account_id.as_str();
-    let current: Option<String> = engine
-        .connection()
-        .query_row(
-            "SELECT value FROM sync_state WHERE key = ?1",
-            [ACCOUNT_KEY],
-            |row| row.get(0),
-        )
-        .ok();
+    let current = state_str(engine, ACCOUNT_KEY)?;
     if current.as_deref() != Some(account_id) {
         set_state(engine, ACCOUNT_KEY, account_id)?;
         set_state(engine, PULL_KEY, "0")?;
@@ -296,7 +287,7 @@ fn bind_account(engine: &SyncEngine, account: &Account) -> P2pResult<()> {
     }
     if let Some(device) = account.devices.iter().find(|device| device.current) {
         let joined = device.created_at.to_string();
-        if state_str(engine, JOINED_KEY).as_deref() != Some(joined.as_str()) {
+        if state_str(engine, JOINED_KEY)?.as_deref() != Some(joined.as_str()) {
             set_state(engine, PUSH_KEY, "0")?;
             set_state(engine, ASK_KEY, "1")?;
             set_state(engine, JOINED_KEY, &joined)?;
@@ -515,7 +506,7 @@ fn has_pending(link: &HostLink, engine: &SyncEngine) -> P2pResult<bool> {
         engine.ingest()?;
         Ok(engine.last_lseq()? > state_int(engine, PUSH_KEY)?
             || (fingerprint.is_some()
-                && (state_str(engine, KEY_FP_KEY) != fingerprint
+                && (state_str(engine, KEY_FP_KEY)? != fingerprint
                     || state_int(engine, ASK_KEY)? == 1)))
     })
 }
@@ -1148,7 +1139,7 @@ impl RelayService {
                             .and_then(Value::as_str)
                             .unwrap_or_default()
                             .to_owned();
-                        return self.adopt(&key, base, replace, message.sender, peer_name);
+                        return self.adopt(&key, base, replace, false, message.sender, peer_name);
                     }
                     _ => {}
                 }
@@ -1160,12 +1151,16 @@ impl RelayService {
         Err("no device answered: check that the code is still shown".to_owned())
     }
 
-    /// Takes `key` as this device's group key, as after pairing.
+    /// Takes `key` as this device's group key, as after pairing. With
+    /// `ask_ledger` the pusher asks the others for their whole ledger, and
+    /// repeats that until it gets through: a lost connection must not fail
+    /// here, when this device already uses the key.
     fn adopt(
         &self,
         key: &[u8],
         base: Option<&str>,
         replace: bool,
+        ask_ledger: bool,
         peer_device_id: String,
         peer_name: String,
     ) -> P2pResult<RelayJoin> {
@@ -1177,7 +1172,7 @@ impl RelayService {
         let engine = SyncEngine::attach(shared.link.db_path())?;
         shared.link.with_db_lock(|| -> P2pResult<()> {
             set_state(&engine, PUSH_KEY, "0")?;
-            set_state(&engine, ASK_KEY, "0")?;
+            set_state(&engine, ASK_KEY, if ask_ledger { "1" } else { "0" })?;
             set_state(&engine, LEFT_OUT_KEY, "0")
         })?;
         shared.nudge.store(true, Ordering::SeqCst);
@@ -1242,20 +1237,15 @@ impl RelayService {
         recovery::normalize(recovery_key)?;
         let blob = self.shared.client.key_backup()?.ok_or(recovery::MISSING)?;
         let opened = recovery::open(recovery_key, &blob, self.shared.link.fast_kdf())?;
-        let joined = self.adopt(
+        // No device handed the ledger over: the others are asked for it.
+        self.adopt(
             &opened.group_key,
             opened.base.as_deref(),
             replace,
+            true,
             String::new(),
             String::new(),
-        )?;
-        ask_resync(
-            &self.shared.link,
-            &SyncEngine::attach(self.shared.link.db_path())?,
-            &self.shared.client,
-            &opened.group_key,
-        )?;
-        Ok(joined)
+        )
     }
 }
 
@@ -1289,9 +1279,24 @@ impl Drop for RelayService {
 
 // ----- sign-in, before the service runs --------------------------------------
 
+/// The sign-ins whose code was mailed, by server and email. The relay counts
+/// wrong codes against the sign-in they name, so nobody else's guesses can
+/// spend the attempts of this one.
+fn mailed_logins() -> &'static Mutex<BTreeMap<(String, String), String>> {
+    static LOGINS: OnceLock<Mutex<BTreeMap<(String, String), String>>> = OnceLock::new();
+    LOGINS.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn login_key(client: &RelayClient, email: &str) -> (String, String) {
+    (client.server().to_owned(), email.trim().to_lowercase())
+}
+
 /// Mails a sign-in code.
 pub fn request_code(server: &str, email: &str) -> P2pResult<()> {
-    RelayClient::anonymous(server)?.request_code(email)
+    let client = RelayClient::anonymous(server)?;
+    let login_id = client.request_code(email)?;
+    lock(mailed_logins()).insert(login_key(&client, email), login_id);
+    Ok(())
 }
 
 /// Trades the mailed code for a token of the device running local-network
@@ -1355,7 +1360,12 @@ pub fn sign_in(
     device_id: &str,
     device_name: &str,
 ) -> P2pResult<SignIn> {
-    RelayClient::anonymous(server)?.sign_in(email, code, device_id, device_name)
+    let client = RelayClient::anonymous(server)?;
+    let key = login_key(&client, email);
+    let login_id = lock(mailed_logins()).get(&key).cloned().unwrap_or_default();
+    let signed = client.sign_in(email, &login_id, code, device_id, device_name)?;
+    lock(mailed_logins()).remove(&key);
+    Ok(signed)
 }
 
 // ----- one relay service per process ------------------------------------------
@@ -1470,7 +1480,7 @@ pub fn error_code(message: &str) -> &'static str {
         "google_unavailable"
     } else if has("code_invalid") {
         "code_invalid"
-    } else if has("code_expired") {
+    } else if has("code_expired") || has("login_id_missing") {
         "code_expired"
     } else if has("code_attempts_exceeded") {
         "code_attempts"
@@ -1517,6 +1527,25 @@ pub fn coded(message: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_state_that_cannot_be_read_is_not_taken_for_none() {
+        let path = std::env::temp_dir().join(format!("ledgera-relay-state-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        let db = path.join("ledger.db").to_string_lossy().into_owned();
+        ledgera_engine_storage::initialize_database(&db).unwrap();
+        let engine = SyncEngine::attach(&db).unwrap();
+        assert_eq!(state_int(&engine, PULL_KEY), Ok(0));
+        set_state(&engine, PULL_KEY, "7").unwrap();
+        assert_eq!(state_int(&engine, PULL_KEY), Ok(7));
+        engine
+            .connection()
+            .execute_batch("ALTER TABLE sync_state RENAME TO sync_state_gone")
+            .unwrap();
+        assert!(state_int(&engine, PULL_KEY).is_err());
+        assert!(state_str(&engine, KEY_FP_KEY).is_err());
+    }
 
     #[test]
     fn cloud_errors_have_codes() {

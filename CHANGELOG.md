@@ -11,6 +11,7 @@ This project adheres to Semantic Versioning.
 
 ### Security
 
+- Sync server: wrong sign-in codes count only against the sign-in they were typed for. Anyone who knew the email could lock its owner out for an hour, or replace a mailed code with a new one. Signing in by email now needs this build of both the server and the app; devices already signed in stay signed in.
 - Cloud sync: the service markers in the feed ("the group has a new key", "send your ledger again") are signed with the group key, and unsigned ones are ignored. The sync server, or a revoked device still signed in to the account, could ask every device to pair again or to upload everything over and over. Markers of earlier builds are ignored too: update every device.
 - "Sign in with Google" always opens Google's own page. The address came from the sync server, which could have named a look-alike.
 - Cloud sync checks the server address by the host a request really goes to. `http://localhost:1@other.host` passed as "this computer", so the device token would have gone to another server without encryption. Addresses with a user name, a query or a fragment are refused; `http://[::1]` now works.
@@ -121,6 +122,9 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Cloud sync works behind an antivirus that checks HTTPS traffic and with an own server under a private certificate authority: certificates are checked by the operating system, as for updates. A refused certificate is named as such instead of "no connection".
+- Restoring with the recovery key no longer fails half-way when the connection breaks: the device keeps the group key and asks the other devices for the ledger once it is online.
+- Cloud sync: a ledger that is busy for a moment is no longer taken for one that was never synced, which sent or fetched everything again.
 - Cloud sync writes nothing to the ledger once it has stopped, so a copy made before an update cannot miss changes that the relay already counts as delivered.
 - Kotlin Desktop on Linux and macOS: a keyring that does not answer no longer holds sync back for ever. The app waits a minute, long enough to type the keyring password, and goes on without the key.
 - Leaving a sync group holds when secure storage does not delete the group key: the device no longer comes back to the group at once or after a restart, and deletes the key as soon as it can.

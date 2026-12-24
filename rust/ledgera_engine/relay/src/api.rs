@@ -331,14 +331,33 @@ async fn email_start(
     if !state.config.email_allowed(&email) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "email_not_allowed"));
     }
-    let code = new_code();
     let config = &state.config;
+    let requester = hash_secret(&format!("login-from\0{email}\0{}", ip.0));
+    // Before the limits, so that asking too soon does not use them up.
+    state
+        .store
+        .check_resend(&email, &requester, now, config.code_resend_s)?;
+    for (key, rule) in [
+        (
+            format!("codes:{email}:{}", ip.0),
+            limits::CODES_PER_EMAIL_AND_IP,
+        ),
+        (format!("codes:{email}"), limits::CODES_PER_EMAIL),
+    ] {
+        state
+            .limiter
+            .check(&key, rule, now)
+            .map_err(ApiError::too_many)?;
+    }
+    let code = new_code();
+    let login_id = new_token();
     state.store.start_login(
+        &hash_secret(&login_id),
         &email,
+        &requester,
         &code_hash(&email, &code),
         now,
         config.code_ttl_s,
-        config.code_resend_s,
     )?;
     if let Err(error) = state
         .mailer
@@ -346,18 +365,25 @@ async fn email_start(
         .await
     {
         tracing::error!("could not send a login code: {error}");
-        state.store.cancel_login(&email)?;
+        state.store.cancel_login(&hash_secret(&login_id))?;
         return Err(ApiError::new(StatusCode::BAD_GATEWAY, "mail_failed"));
     }
     Ok((
         StatusCode::ACCEPTED,
-        Json(json!({ "expires_in": config.code_ttl_s, "resend_after": config.code_resend_s })),
+        Json(json!({
+            "login_id": login_id,
+            "expires_in": config.code_ttl_s,
+            "resend_after": config.code_resend_s,
+        })),
     ))
 }
 
 #[derive(Deserialize)]
 struct EmailVerify {
     email: String,
+    /// From `email/start`: only the device that asked for the code knows it.
+    #[serde(default)]
+    login_id: String,
     code: String,
     /// The device's sync id, so the relay and local-network sync name it the same way.
     device_id: String,
@@ -386,10 +412,9 @@ async fn email_verify(
         .check(&format!("ip:{}", ip.0), limits::AUTH_PER_IP, now)
         .map_err(ApiError::too_many)?;
     let email = normalize_email(&body.email);
-    state
-        .limiter
-        .check(&format!("verify:{email}"), limits::VERIFY_PER_EMAIL, now)
-        .map_err(ApiError::too_many)?;
+    if body.login_id.is_empty() {
+        return Err(ApiError::bad("login_id_missing"));
+    }
     let code: String = body.code.chars().filter(char::is_ascii_digit).collect();
     let name = body.device_name.trim();
     if !valid_device_id(&body.device_id) {
@@ -402,6 +427,7 @@ async fn email_verify(
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "code_invalid"));
     }
     state.store.verify_login(
+        &hash_secret(&body.login_id),
         &email,
         &code_hash(&email, &code),
         now,

@@ -90,13 +90,20 @@ CREATE TABLE IF NOT EXISTS accounts (
     created_at INTEGER NOT NULL,
     key_backup TEXT
 );
-CREATE TABLE IF NOT EXISTS login_codes (
-    email TEXT PRIMARY KEY,
+-- One row per code asked for: several may wait for the same email, and a wrong
+-- code counts only against the sign-in it names.
+CREATE TABLE IF NOT EXISTS logins (
+    id_hash TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    requester TEXT NOT NULL,
     code_hash TEXT NOT NULL,
     sent_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS logins_email ON logins(email, requester);
+-- Of relays before `logins`; its codes lived ten minutes.
+DROP TABLE IF EXISTS login_codes;
 CREATE TABLE IF NOT EXISTS devices (
     account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     id TEXT NOT NULL,
@@ -207,49 +214,55 @@ impl Store {
 
     // ----- login codes -------------------------------------------------
 
-    /// Stores a fresh code for `email`, unless the last one was sent less than
-    /// `resend_s` ago.
-    pub fn start_login(
+    /// Refuses a new code when `requester` (a hash of its address) was sent one
+    /// for `email` less than `resend_s` ago. Somebody else asking does not count.
+    pub fn check_resend(
         &self,
         email: &str,
+        requester: &str,
+        now: i64,
+        resend_s: i64,
+    ) -> StoreResult<()> {
+        let sent: Option<i64> = self.conn().query_row(
+            "SELECT MAX(sent_at) FROM logins WHERE email = ?1 AND requester = ?2",
+            [email, requester],
+            |r| r.get(0),
+        )?;
+        match sent.map(|sent| sent + resend_s - now) {
+            Some(wait) if wait > 0 => Err(StoreError::TooSoon(wait)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Stores a fresh code for `email` under the sign-in `id_hash`.
+    pub fn start_login(
+        &self,
+        id_hash: &str,
+        email: &str,
+        requester: &str,
         code_hash: &str,
         now: i64,
         ttl_s: i64,
-        resend_s: i64,
     ) -> StoreResult<()> {
-        let conn = self.conn();
-        let sent: Option<i64> = conn
-            .query_row(
-                "SELECT sent_at FROM login_codes WHERE email = ?1",
-                [email],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(sent) = sent {
-            let wait = sent + resend_s - now;
-            if wait > 0 {
-                return Err(StoreError::TooSoon(wait));
-            }
-        }
-        conn.execute(
-            "INSERT INTO login_codes (email, code_hash, sent_at, expires_at, attempts)
-             VALUES (?1, ?2, ?3, ?4, 0)
-             ON CONFLICT(email) DO UPDATE SET code_hash = ?2, sent_at = ?3, expires_at = ?4, attempts = 0",
-            params![email, code_hash, now, now + ttl_s],
+        self.conn().execute(
+            "INSERT INTO logins (id_hash, email, requester, code_hash, sent_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id_hash, email, requester, code_hash, now, now + ttl_s],
         )?;
         Ok(())
     }
 
     /// Forgets a code whose mail could not be sent, so it can be asked for again at once.
-    pub fn cancel_login(&self, email: &str) -> StoreResult<()> {
+    pub fn cancel_login(&self, id_hash: &str) -> StoreResult<()> {
         self.conn()
-            .execute("DELETE FROM login_codes WHERE email = ?1", [email])?;
+            .execute("DELETE FROM logins WHERE id_hash = ?1", [id_hash])?;
         Ok(())
     }
 
     /// Checks a code; a right code is used up, a wrong one counts an attempt.
     pub fn verify_login(
         &self,
+        id_hash: &str,
         email: &str,
         code_hash: &str,
         now: i64,
@@ -258,36 +271,34 @@ impl Store {
         let conn = self.conn();
         let row: Option<(String, i64, i64)> = conn
             .query_row(
-                "SELECT code_hash, expires_at, attempts FROM login_codes WHERE email = ?1",
-                [email],
+                "SELECT code_hash, expires_at, attempts FROM logins WHERE id_hash = ?1 AND email = ?2",
+                [id_hash, email],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
         let Some((stored, expires_at, attempts)) = row else {
             return Err(StoreError::CodeInvalid);
         };
-        if expires_at <= now {
-            conn.execute("DELETE FROM login_codes WHERE email = ?1", [email])?;
-            return Err(StoreError::CodeExpired);
-        }
-        if attempts >= max_attempts {
-            conn.execute("DELETE FROM login_codes WHERE email = ?1", [email])?;
-            return Err(StoreError::TooManyAttempts);
-        }
-        if !constant_time_eq(stored.as_bytes(), code_hash.as_bytes()) {
-            let attempts = attempts + 1;
-            if attempts >= max_attempts {
-                conn.execute("DELETE FROM login_codes WHERE email = ?1", [email])?;
-                return Err(StoreError::TooManyAttempts);
-            }
-            conn.execute(
-                "UPDATE login_codes SET attempts = ?2 WHERE email = ?1",
-                params![email, attempts],
-            )?;
-            return Err(StoreError::CodeInvalid);
-        }
-        conn.execute("DELETE FROM login_codes WHERE email = ?1", [email])?;
-        Ok(())
+        let (result, done) = if expires_at <= now {
+            (Err(StoreError::CodeExpired), true)
+        } else if attempts >= max_attempts {
+            (Err(StoreError::TooManyAttempts), true)
+        } else if constant_time_eq(stored.as_bytes(), code_hash.as_bytes()) {
+            (Ok(()), true)
+        } else if attempts + 1 >= max_attempts {
+            (Err(StoreError::TooManyAttempts), true)
+        } else {
+            (Err(StoreError::CodeInvalid), false)
+        };
+        conn.execute(
+            if done {
+                "DELETE FROM logins WHERE id_hash = ?1"
+            } else {
+                "UPDATE logins SET attempts = attempts + 1 WHERE id_hash = ?1"
+            },
+            [id_hash],
+        )?;
+        result
     }
 
     // ----- accounts and devices -----------------------------------------
@@ -684,7 +695,7 @@ impl Store {
             [cutoff],
         )?;
         let mut removed = conn.execute("DELETE FROM changes WHERE created_at < ?1", [cutoff])?;
-        removed += conn.execute("DELETE FROM login_codes WHERE expires_at <= ?1", [now])?;
+        removed += conn.execute("DELETE FROM logins WHERE expires_at <= ?1", [now])?;
         removed += conn.execute("DELETE FROM access_tokens WHERE expires_at <= ?1", [now])?;
         removed += conn.execute(
             "DELETE FROM messages WHERE created_at < ?1",
@@ -1023,35 +1034,32 @@ mod tests {
     #[test]
     fn login_codes_expire_and_count_attempts() {
         let store = Store::open(":memory:").unwrap();
-        store.start_login("a@b", "h", 0, 600, 60).unwrap();
+        let start = |id: &str, now| store.start_login(id, "a@b", "ip", "h", now, 600).unwrap();
+        let verify = |id: &str, code: &str, now| store.verify_login(id, "a@b", code, now, 3);
+        start("one", 0);
         assert_eq!(
-            store.start_login("a@b", "h", 30, 600, 60),
+            store.check_resend("a@b", "ip", 30, 60),
             Err(StoreError::TooSoon(30))
         );
+        assert_eq!(store.check_resend("a@b", "other ip", 30, 60), Ok(()));
+        assert_eq!(verify("one", "bad", 1), Err(StoreError::CodeInvalid));
+        assert_eq!(verify("one", "bad", 1), Err(StoreError::CodeInvalid));
+        assert_eq!(verify("one", "bad", 1), Err(StoreError::TooManyAttempts));
         assert_eq!(
-            store.verify_login("a@b", "bad", 1, 3),
-            Err(StoreError::CodeInvalid)
-        );
-        assert_eq!(
-            store.verify_login("a@b", "bad", 1, 3),
-            Err(StoreError::CodeInvalid)
-        );
-        assert_eq!(
-            store.verify_login("a@b", "bad", 1, 3),
-            Err(StoreError::TooManyAttempts)
-        );
-        assert_eq!(
-            store.verify_login("a@b", "h", 1, 3),
+            verify("one", "h", 1),
             Err(StoreError::CodeInvalid),
             "the code is gone"
         );
-        store.start_login("a@b", "h", 100, 600, 60).unwrap();
+        start("two", 100);
+        assert_eq!(verify("two", "h", 800), Err(StoreError::CodeExpired));
+        start("three", 900);
         assert_eq!(
-            store.verify_login("a@b", "h", 800, 3),
-            Err(StoreError::CodeExpired)
+            store.verify_login("three", "c@d", "h", 901, 3),
+            Err(StoreError::CodeInvalid),
+            "a sign-in belongs to its email"
         );
-        store.start_login("a@b", "h", 900, 600, 60).unwrap();
-        store.verify_login("a@b", "h", 901, 3).unwrap();
+        verify("three", "h", 901).unwrap();
+        assert_eq!(verify("three", "h", 902), Err(StoreError::CodeInvalid));
     }
 
     #[test]
