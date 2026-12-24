@@ -372,6 +372,24 @@ compose.desktop {
 // install by default; without it they are lost when the app closes. apt brings it with the package.
 tasks.withType<AbstractJPackageTask>().matching { it.name == "packageDeb" }.configureEach {
     freeArgs.addAll("--linux-package-deps", "libsecret-tools")
+
+    // Compose copies the app resources without their permissions, but an update starts the helper of the
+    // installed program as root (docs/updater.md), so inside the package it has to be executable.
+    val execSupport = objects.newInstance<ExecSupport>()
+    val packages = destinationDir
+    val unpacked = layout.buildDirectory.dir("tmp/deb-permissions")
+    val helperName = updateHelperName
+    doLast {
+        val deb = packages.get().asFile.listFiles().orEmpty().single { it.extension == "deb" }
+        val folder = unpacked.get().asFile
+        folder.deleteRecursively()
+        folder.parentFile.mkdirs()
+        execSupport.exec.exec { commandLine("dpkg-deb", "--raw-extract", deb.path, folder.path) }
+        val helper = folder.walk().single { it.isFile && it.name == helperName }
+        check(helper.setExecutable(true, false)) { "The update helper could not be made executable" }
+        execSupport.exec.exec { commandLine("dpkg-deb", "--root-owner-group", "--build", folder.path, deb.path) }
+        folder.deleteRecursively()
+    }
 }
 
 interface ExecSupport {

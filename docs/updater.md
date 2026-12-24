@@ -35,7 +35,8 @@ latest sets of copies).
 - The helper copy in the updates folder starts **the one in the program folder** through `pkexec`
   (`--install-package <channel file> <package>`), so the desktop asks for the administrator's password once
   the app has closed. The copy itself never runs as root: any program of the user could replace it. The
-  helper is refused unless only root can write to it and to every folder above it.
+  helper is refused unless only root can write to it and to every folder above it. Compose drops the
+  permissions of app resources, so `packageDeb` makes the helper in the package executable again.
 - The part that runs as root trusts no argument: it copies the package to a folder only root can open, checks
   the signature of the channel file (`updates/feed.json`, saved with the job) with the keys built into it,
   and goes on only if the file lists a package of that size and SHA-256. Then it runs `dpkg --configure -a`

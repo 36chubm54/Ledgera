@@ -65,6 +65,8 @@ printf '[Ledgera test]\nIdentity=unix-user:%s\nAction=org.freedesktop.policykit.
 printf 'polkit.addRule(function(action, subject) { if (action.id == "org.freedesktop.policykit.exec" && subject.user == "%s") return polkit.Result.YES; });\n' "$USER" \
   | sudo tee /etc/polkit-1/rules.d/49-ledgera-test.rules >/dev/null
 [[ "$(pkexec /usr/bin/id -u)" == 0 ]]
+# GitHub's machines let everyone write to /opt, and then the helper refuses to start as root.
+sudo chmod 755 /opt
 
 # The key and the packages that trust it.
 export LEDGERA_UPDATE_KEY_PASSWORD='only for this run'
