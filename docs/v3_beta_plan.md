@@ -43,9 +43,12 @@ Current status:
   Debt-linked import is strict: rows whose existing debt card, source record,
   or matching payment history cannot be verified are rejected instead of
   detached or recreated.
-  Transfer list parity,
-  `.xls`/JSON/current-rate import, and commission editing remain later
-  Operations slices.
+  The files keep the Tkinter column names (`description` for the note; `note`
+  is still read). Columns `target_amount`, `target_currency`, `target_rate`,
+  `target_amount_base` and `conversion_rate` after them carry the receiving
+  side of a transfer between currencies, which Tkinter does not have.
+  Transfer list parity, current-rate import, and commission editing remain
+  later Operations slices.
 - Operations wallet list shows 30-day balance sparklines (base currency at
   current rates, last point = shown balance) from Rust
   `wallet_balance_series`; the Operations date filter does not affect them.
@@ -68,8 +71,14 @@ Current status:
 - Mandatory wiring has started: Kotlin Desktop can list/create/update/delete
   mandatory templates, add a template to Operations records, confirm
   or skip waiting auto-payments, and run CSV/XLSX previewed replace-import/export through
-  Rust/Kotlin UniFFI. `.xls`, JSON backup/export, current-rate import, and
+  Rust/Kotlin UniFFI. Current-rate import and
   wallet creation from import stay pending follow-up slices.
+- Full-backup restore also reads the JSON backup of the Tkinter build (plain
+  payload or `{meta, data}` snapshot, checksum verified) by turning it into the
+  native payload first. This intentionally differs from Python in two ways: a
+  row that cannot be read stops the restore instead of being skipped, and a
+  read-only snapshot needs no separate confirmation: Settings asks before
+  every restore, and the first-launch wizard has nothing to overwrite.
 - Reports foundation is wired through Rust/Kotlin UniFFI: Kotlin Desktop can
   generate read-only period reports with Python-compatible wallet/category/tag,
   fixed/current, monthly, category, tag, and debt summaries, and export the

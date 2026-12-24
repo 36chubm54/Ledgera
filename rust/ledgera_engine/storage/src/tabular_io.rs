@@ -104,73 +104,8 @@ pub(crate) fn import_operation_plan(
         for row in &plan.rows {
             match row {
                 ParsedOperationCsvRow::Transfer(transfer) => {
-                    let transfer_base_minor = convert_minor_units_by_rate_ratio(
-                        transfer.amount_minor,
-                        &transfer.rate_text,
-                        "1",
-                    )?;
-                    tx.execute(
-                        "INSERT INTO transfers (
-                            from_wallet_id,
-                            to_wallet_id,
-                            date,
-                            amount_original,
-                            amount_original_minor,
-                            currency,
-                            rate_at_operation,
-                            rate_at_operation_text,
-                            amount_base,
-                            amount_base_minor,
-                            note
-                        )
-                        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-                        (
-                            transfer.from_wallet_id,
-                            transfer.to_wallet_id,
-                            transfer.date.as_str(),
-                            transfer.amount,
-                            transfer.amount_minor,
-                            transfer.currency.as_str(),
-                            transfer.rate,
-                            transfer.rate_text.as_str(),
-                            transfer_base_minor as f64 / 100.0,
-                            transfer_base_minor,
-                            transfer.note.as_str(),
-                        ),
-                    )
-                    .map_err(sqlite_err)?;
-                    let new_transfer_id = tx.last_insert_rowid();
+                    let new_transfer_id = insert_import_transfer_in_tx(tx, transfer)?;
                     transfer_id_map.insert(transfer.logical_id, new_transfer_id);
-                    insert_transfer_record_in_tx(
-                        tx,
-                        "expense",
-                        &transfer.date,
-                        transfer.from_wallet_id,
-                        Some(new_transfer_id),
-                        transfer.amount,
-                        transfer.amount_minor,
-                        &transfer.currency,
-                        transfer.rate,
-                        &transfer.rate_text,
-                        transfer_base_minor,
-                        "Transfer",
-                        &transfer.note,
-                    )?;
-                    insert_transfer_record_in_tx(
-                        tx,
-                        "income",
-                        &transfer.date,
-                        transfer.to_wallet_id,
-                        Some(new_transfer_id),
-                        transfer.amount,
-                        transfer.amount_minor,
-                        &transfer.currency,
-                        transfer.rate,
-                        &transfer.rate_text,
-                        transfer_base_minor,
-                        "Transfer",
-                        &transfer.note,
-                    )?;
                 }
                 ParsedOperationCsvRow::Record(record) => {
                     let record_id = insert_import_record_in_tx(tx, record, &record.note)?;
@@ -265,15 +200,25 @@ pub(crate) fn operation_export_rows(conn: &Connection) -> StorageResult<Vec<Vec<
         .into_iter()
         .map(|transfer| (transfer.id, transfer))
         .collect();
+    let conversion_rates = transfer_conversion_rates(conn)?;
+    let received: HashMap<i64, &RecordRow> = records
+        .iter()
+        .filter(|record| record.record_type == "income")
+        .filter_map(|record| Some((record.transfer_id?, record)))
+        .collect();
     let mut exported_transfer_ids = HashSet::new();
     let mut rows = Vec::new();
 
-    for record in records {
+    for record in &records {
         if let Some(transfer_id) = record.transfer_id {
             if exported_transfer_ids.insert(transfer_id)
                 && let Some(transfer) = transfer_map.get(&transfer_id)
             {
-                rows.push(operation_transfer_csv_row(transfer));
+                rows.push(operation_transfer_csv_row(
+                    transfer,
+                    received.get(&transfer_id).copied(),
+                    conversion_rates.get(&transfer_id).map(String::as_str),
+                ));
             }
             continue;
         }
@@ -283,7 +228,7 @@ pub(crate) fn operation_export_rows(conn: &Connection) -> StorageResult<Vec<Vec<
         {
             continue;
         }
-        rows.push(operation_record_csv_row(&record));
+        rows.push(operation_record_csv_row(record));
     }
     Ok(rows)
 }
@@ -712,7 +657,7 @@ pub(crate) fn parse_mandatory_template_row(
         return Err(format!("{row_label}: wallet not found ({wallet_id})"));
     }
     let category = required_csv_value(values, "category", row_label)?;
-    let note = csv_value(values, "note");
+    let note = note_csv_value(values);
     let period = csv_value(values, "period").trim().to_lowercase();
     validate_mandatory_period(&period)?;
     let currency = required_csv_value(values, "currency", row_label)?.to_uppercase();
@@ -907,7 +852,7 @@ pub(crate) fn parse_operation_csv_row(
         return Err(format!("{row_label}: wallet not found ({wallet_id})"));
     }
     let category = required_csv_value(values, "category", row_label)?;
-    let note = csv_value(values, "note");
+    let note = note_csv_value(values);
     if let Some(marker_transfer_id) = transfer_marker_id(&note)
         && !aggregate_transfer_ids.contains(&marker_transfer_id)
     {
@@ -1302,6 +1247,16 @@ pub(crate) fn validate_semantic_debt_payment_match(
     })
 }
 
+/// The note column is `description`, as in the Tkinter build; v3 files up to 3.0.0-beta.1 say `note`.
+fn note_csv_value(values: &HashMap<String, String>) -> String {
+    let description = csv_value(values, "description");
+    if description.trim().is_empty() {
+        csv_value(values, "note")
+    } else {
+        description
+    }
+}
+
 pub(crate) fn parse_operation_csv_transfer(
     values: &HashMap<String, String>,
     row_label: &str,
@@ -1339,22 +1294,13 @@ pub(crate) fn parse_operation_csv_transfer(
     };
     let currency = required_csv_value(values, "currency", row_label)?.to_uppercase();
     validate_currency_code(&currency)?;
-    validate_transfer_base_currency_only(&currency, base_currency)?;
     let (_amount_text, amount, amount_minor) =
         parse_positive_money(values, "amount_original", row_label)?;
     let (_amount_base_text, _amount_base, amount_base_minor) =
         parse_positive_money(values, "amount_base", row_label)?;
-    if amount_minor != amount_base_minor {
-        return Err(format!(
-            "{row_label}: base-currency transfer amount_base must equal amount_original"
-        ));
-    }
     let (rate_text, rate) = parse_positive_rate(values, "rate_at_operation", row_label)?;
-    if rate_text != "1.000000" && (rate - 1.0).abs() > f64::EPSILON {
-        return Err(format!(
-            "{row_label}: base-currency transfer rate must be 1"
-        ));
-    }
+    validate_transfer_side(row_label, base_currency, &currency, amount_minor, amount_base_minor, rate)?;
+    let target = parse_transfer_target(values, row_label, base_currency, rate)?;
     Ok(ParsedOperationCsvTransfer {
         logical_id,
         from_wallet_id,
@@ -1365,8 +1311,75 @@ pub(crate) fn parse_operation_csv_transfer(
         currency,
         rate_text,
         rate,
-        note: csv_value(values, "note"),
+        amount_base_minor,
+        target,
+        note: note_csv_value(values),
     })
+}
+
+/// One side of a transfer in the base currency is worth itself.
+fn validate_transfer_side(
+    row_label: &str,
+    base_currency: &str,
+    currency: &str,
+    amount_minor: i64,
+    amount_base_minor: i64,
+    rate: f64,
+) -> StorageResult<()> {
+    if !currency.eq_ignore_ascii_case(base_currency) {
+        return Ok(());
+    }
+    if amount_minor != amount_base_minor {
+        return Err(format!(
+            "{row_label}: base-currency transfer amount_base must equal amount_original"
+        ));
+    }
+    if (rate - 1.0).abs() > f64::EPSILON {
+        return Err(format!(
+            "{row_label}: base-currency transfer rate must be 1"
+        ));
+    }
+    Ok(())
+}
+
+/// The receiving side of a currency transfer, or `None` when the row does not carry one:
+/// then both wallets move the same amount, as every transfer of the Tkinter build does.
+fn parse_transfer_target(
+    values: &HashMap<String, String>,
+    row_label: &str,
+    base_currency: &str,
+    source_rate: f64,
+) -> StorageResult<Option<ParsedTransferTarget>> {
+    if ["target_amount", "target_currency", "target_rate", "target_amount_base"]
+        .iter()
+        .all(|key| csv_value(values, key).trim().is_empty())
+    {
+        return Ok(None);
+    }
+    let currency = required_csv_value(values, "target_currency", row_label)?.to_uppercase();
+    validate_currency_code(&currency)?;
+    let (_text, amount, amount_minor) = parse_positive_money(values, "target_amount", row_label)?;
+    let (_text, _value, amount_base_minor) =
+        parse_positive_money(values, "target_amount_base", row_label)?;
+    let (rate_text, rate) = parse_positive_rate(values, "target_rate", row_label)?;
+    validate_transfer_side(row_label, base_currency, &currency, amount_minor, amount_base_minor, rate)?;
+    let conversion = csv_value(values, "conversion_rate");
+    let conversion_rate_text = if conversion.trim().is_empty() {
+        format_rate_text(source_rate / rate)
+    } else {
+        conversion
+    };
+    let conversion_rate_text = normalize_currency_rate_text(&conversion_rate_text)
+        .map_err(|error| format!("{row_label}: conversion_rate: {error}"))?;
+    Ok(Some(ParsedTransferTarget {
+        amount,
+        amount_minor,
+        currency,
+        rate_text,
+        rate,
+        amount_base_minor,
+        conversion_rate_text,
+    }))
 }
 
 pub(crate) fn xlsx_row_values(headers: &[String], row: &[Data]) -> HashMap<String, String> {
@@ -1770,6 +1783,132 @@ pub(crate) fn insert_import_record_in_tx(
     Ok(tx.last_insert_rowid())
 }
 
+/// The transfer with its expense and income records.
+fn insert_import_transfer_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    transfer: &ParsedOperationCsvTransfer,
+) -> StorageResult<i64> {
+    tx.execute(
+        "INSERT INTO transfers (
+            from_wallet_id,
+            to_wallet_id,
+            date,
+            amount_original,
+            amount_original_minor,
+            currency,
+            rate_at_operation,
+            rate_at_operation_text,
+            amount_base,
+            amount_base_minor,
+            note
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        (
+            transfer.from_wallet_id,
+            transfer.to_wallet_id,
+            transfer.date.as_str(),
+            transfer.amount,
+            transfer.amount_minor,
+            transfer.currency.as_str(),
+            transfer.rate,
+            transfer.rate_text.as_str(),
+            transfer.amount_base_minor as f64 / 100.0,
+            transfer.amount_base_minor,
+            transfer.note.as_str(),
+        ),
+    )
+    .map_err(sqlite_err)?;
+    let transfer_id = tx.last_insert_rowid();
+    insert_transfer_record_in_tx(
+        tx,
+        "expense",
+        &transfer.date,
+        transfer.from_wallet_id,
+        Some(transfer_id),
+        transfer.amount,
+        transfer.amount_minor,
+        &transfer.currency,
+        transfer.rate,
+        &transfer.rate_text,
+        transfer.amount_base_minor,
+        "Transfer",
+        &transfer.note,
+    )?;
+    let Some(target) = &transfer.target else {
+        insert_transfer_record_in_tx(
+            tx,
+            "income",
+            &transfer.date,
+            transfer.to_wallet_id,
+            Some(transfer_id),
+            transfer.amount,
+            transfer.amount_minor,
+            &transfer.currency,
+            transfer.rate,
+            &transfer.rate_text,
+            transfer.amount_base_minor,
+            "Transfer",
+            &transfer.note,
+        )?;
+        return Ok(transfer_id);
+    };
+    ensure_transfer_currency_columns(tx)?;
+    tx.execute(
+        "UPDATE transfers
+         SET source_amount_original = amount_original,
+             source_amount_original_minor = amount_original_minor,
+             source_currency = currency,
+             target_amount_original = ?1,
+             target_amount_original_minor = ?2,
+             target_currency = ?3,
+             conversion_rate = ?4,
+             conversion_rate_text = ?5
+         WHERE id = ?6",
+        (
+            target.amount,
+            target.amount_minor,
+            target.currency.as_str(),
+            rate_text_value(&target.conversion_rate_text)?,
+            target.conversion_rate_text.as_str(),
+            transfer_id,
+        ),
+    )
+    .map_err(sqlite_err)?;
+    insert_transfer_record_in_tx(
+        tx,
+        "income",
+        &transfer.date,
+        transfer.to_wallet_id,
+        Some(transfer_id),
+        target.amount,
+        target.amount_minor,
+        &target.currency,
+        target.rate,
+        &target.rate_text,
+        target.amount_base_minor,
+        "Transfer",
+        &transfer.note,
+    )?;
+    Ok(transfer_id)
+}
+
+/// The conversion rate of each currency transfer. Ledgers without one may lack the column.
+fn transfer_conversion_rates(conn: &Connection) -> StorageResult<HashMap<i64, String>> {
+    if !table_columns_for_connection(conn, "transfers")?
+        .iter()
+        .any(|column| column == "conversion_rate_text")
+    {
+        return Ok(HashMap::new());
+    }
+    let mut stmt = conn
+        .prepare("SELECT id, conversion_rate_text FROM transfers WHERE conversion_rate_text IS NOT NULL")
+        .map_err(sqlite_err)?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(sqlite_err)?;
+    rows.collect::<Result<_, _>>().map_err(sqlite_err)
+}
+
 pub(crate) fn transfer_list_rows_from_conn(conn: &Connection) -> StorageResult<Vec<TransferRow>> {
     let mut stmt = conn
         .prepare(
@@ -1828,11 +1967,40 @@ pub(crate) fn operation_record_csv_row(record: &RecordRow) -> Vec<String> {
         String::new(),
         String::new(),
         String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
     ]
 }
 
-pub(crate) fn operation_transfer_csv_row(transfer: &TransferRow) -> Vec<String> {
-    vec![
+/// `received` is the income record of the transfer. Its columns stay empty when it repeats the
+/// expense side, so a file without currency transfers reads the same as one of the Tkinter build.
+pub(crate) fn operation_transfer_csv_row(
+    transfer: &TransferRow,
+    received: Option<&RecordRow>,
+    conversion_rate: Option<&str>,
+) -> Vec<String> {
+    let target = received
+        .filter(|record| {
+            record.currency != transfer.currency
+                || record.amount_original != transfer.amount_original
+                || record.amount_base != transfer.amount_base
+        })
+        .map_or_else(
+            || vec![String::new(); 5],
+            |record| {
+                vec![
+                    money_csv_text(minor_to_money_value(record.amount_original)),
+                    record.currency.clone(),
+                    rate_csv_text(record.rate_at_operation),
+                    money_csv_text(minor_to_money_value(record.amount_base)),
+                    conversion_rate.unwrap_or_default().to_owned(),
+                ]
+            },
+        );
+    let mut row = vec![
         transfer.date.clone(),
         "transfer".to_owned(),
         String::new(),
@@ -1849,7 +2017,9 @@ pub(crate) fn operation_transfer_csv_row(transfer: &TransferRow) -> Vec<String> 
         transfer.id.to_string(),
         transfer.from_wallet_id.to_string(),
         transfer.to_wallet_id.to_string(),
-    ]
+    ];
+    row.extend(target);
+    row
 }
 
 pub(crate) fn money_csv_text(value: f64) -> String {
@@ -1902,7 +2072,7 @@ mandatory_expense,,2,Phone,25,KZT,1,25,Mobile,weekly\n",
         assert_eq!(export.exported_rows, 2);
         let exported = fs::read_to_string(&export_path).unwrap();
         assert!(exported.starts_with(
-            "type,date,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,period"
+            "type,date,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,description,period"
         ));
         assert!(
             exported
@@ -2380,7 +2550,7 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
         let path = temp_test_path("ledgera_ops_import_invalid_mandatory", "csv");
         write_csv_rows(
             path.to_str().unwrap(),
-            &OPERATION_TABULAR_HEADERS,
+            &OPERATION_TABULAR_HEADERS[..16],
             &[
                 vec![
                     "2026-01-05".to_owned(),
@@ -2506,7 +2676,7 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
         let path = temp_test_path("ledgera_ops_import_debt_missing_record", "csv");
         write_csv_rows(
             path.to_str().unwrap(),
-            &OPERATION_TABULAR_HEADERS,
+            &OPERATION_TABULAR_HEADERS[..16],
             &[vec![
                 "2026-01-05".to_owned(),
                 "income".to_owned(),
@@ -2550,7 +2720,7 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
         let path = temp_test_path("ledgera_ops_import_debt_missing_debt", "csv");
         write_csv_rows(
             path.to_str().unwrap(),
-            &OPERATION_TABULAR_HEADERS,
+            &OPERATION_TABULAR_HEADERS[..16],
             &[vec![
                 "2026-01-05".to_owned(),
                 "income".to_owned(),
@@ -2618,7 +2788,7 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
         ];
         write_csv_rows(
             path.to_str().unwrap(),
-            &OPERATION_TABULAR_HEADERS,
+            &OPERATION_TABULAR_HEADERS[..16],
             &[row.clone(), row],
         )
         .unwrap();
@@ -2650,7 +2820,7 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
         let path = temp_test_path("ledgera_ops_import_debt_wrong_remap", "csv");
         write_csv_rows(
             path.to_str().unwrap(),
-            &OPERATION_TABULAR_HEADERS,
+            &OPERATION_TABULAR_HEADERS[..16],
             &[vec![
                 "2026-01-05".to_owned(),
                 "income".to_owned(),
@@ -2707,7 +2877,7 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
         let path = temp_test_path("ledgera_ops_import_debt_history_mismatch", "csv");
         write_csv_rows(
             path.to_str().unwrap(),
-            &OPERATION_TABULAR_HEADERS,
+            &OPERATION_TABULAR_HEADERS[..16],
             &[vec![
                 "2026-01-05".to_owned(),
                 "income".to_owned(),
@@ -2775,7 +2945,7 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
         let path = temp_test_path("ledgera_ops_import_debt_duplicate_payment", "csv");
         write_csv_rows(
             path.to_str().unwrap(),
-            &OPERATION_TABULAR_HEADERS,
+            &OPERATION_TABULAR_HEADERS[..16],
             &[vec![
                 "2026-01-05".to_owned(),
                 "income".to_owned(),
@@ -2863,6 +3033,128 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
             .unwrap();
         assert_eq!(payment_record_id, debt_records[0].id);
 
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    fn testdata(name: &str) -> String {
+        format!("{}/testdata/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    fn operation_rows(db_path: &str) -> Vec<String> {
+        let conn = Connection::open(db_path).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT type || '|' || date || '|' || wallet_id || '|' || COALESCE(transfer_id, '')
+                        || '|' || amount_original_minor || '|' || currency || '|' || rate_at_operation
+                        || '|' || amount_base_minor || '|' || category || '|' || note
+                 FROM records ORDER BY id",
+            )
+            .unwrap();
+        let rows = stmt.query_map([], |row| row.get(0)).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    }
+
+    #[test]
+    fn tkinter_operation_files_keep_notes_tags_and_foreign_transfers() {
+        for file in ["tkinter_operations.csv", "tkinter_operations.xlsx"] {
+            let db_path = wallet_series_test_db("tkinter_operations");
+            insert_series_wallet(&db_path, 2, "USD", 0.0, true);
+            insert_series_wallet(&db_path, 3, "KZT", 0.0, true);
+            let path = testdata(file);
+            let result = if file.ends_with("csv") {
+                import_records_csv(&db_path, &path)
+            } else {
+                import_records_xlsx(&db_path, &path)
+            }
+            .unwrap();
+            assert_eq!((result.imported, result.skipped), (8, 0), "{:?}", result.errors);
+            let rows = operation_rows(&db_path);
+            assert_eq!(rows.len(), 10);
+            assert!(rows[0].ends_with("|Зарплата|Аванс \"январь\"\nвторая строка"), "{}", rows[0]);
+            assert!(rows.contains(&"expense|2026-01-08|2|2|1000|USD|500.0|500000|Transfer|".to_owned()));
+            assert!(rows.contains(&"income|2026-01-08|1|2|1000|USD|500.0|500000|Transfer|".to_owned()));
+            let records = record_list_rows(&db_path).unwrap();
+            assert!(records.iter().any(|record| record.tags.len() == 2));
+            remove_test_db(&db_path);
+        }
+
+        let db_path = create_balance_test_db();
+        let result = import_mandatory_csv(&db_path, &testdata("tkinter_mandatory.csv")).unwrap();
+        assert_eq!((result.imported, result.skipped), (2, 0), "{:?}", result.errors);
+        let notes: Vec<_> = mandatory_expense_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.note)
+            .collect();
+        assert_eq!(notes, ["Flat", "Mobile"]);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn currency_transfers_survive_export_and_import() {
+        let (db_path, usd_wallet, _) = usd_wallets_test_db("1000");
+        create_currency_transfer(
+            &db_path,
+            &CurrencyTransferCreatePayload {
+                from_wallet_id: usd_wallet,
+                to_wallet_id: 1,
+                date: "2026-02-01".to_owned(),
+                amount: "10".to_owned(),
+                amount_currency: "USD".to_owned(),
+                note: "Exchange".to_owned(),
+                commission_amount: "1".to_owned(),
+                commission_currency: "USD".to_owned(),
+            },
+        )
+        .unwrap();
+        let transfer = || {
+            Connection::open(&db_path)
+                .unwrap()
+                .query_row(
+                    "SELECT source_amount_original_minor || '|' || source_currency || '|'
+                            || target_amount_original_minor || '|' || target_currency || '|'
+                            || conversion_rate_text || '|' || amount_base_minor || '|' || note
+                     FROM transfers",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap()
+        };
+        let before = (operation_rows(&db_path), transfer());
+        assert_eq!(before.0.len(), 3, "{:?}", before.0);
+
+        for extension in ["csv", "xlsx"] {
+            let path = temp_test_path("ledgera_ops_currency_transfer", extension);
+            let path = path.to_str().unwrap();
+            let result = if extension == "csv" {
+                export_records_csv(&db_path, path).unwrap();
+                import_records_csv(&db_path, path)
+            } else {
+                export_records_xlsx(&db_path, path).unwrap();
+                import_records_xlsx(&db_path, path)
+            }
+            .unwrap();
+            assert_eq!((result.imported, result.skipped), (2, 0), "{:?}", result.errors);
+            assert_eq!((operation_rows(&db_path), transfer()), before, "{extension}");
+            let _ = fs::remove_file(path);
+        }
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn a_transfer_with_half_a_target_is_rejected() {
+        let (db_path, _, _) = usd_wallets_test_db("1000");
+        let path = temp_test_path("ledgera_ops_half_target", "csv");
+        fs::write(
+            &path,
+            "date,type,amount_original,currency,rate_at_operation,amount_base,transfer_id,from_wallet_id,to_wallet_id,target_amount\n\
+2026-02-01,transfer,10,USD,500,5000,1,2,1,5000\n",
+        )
+        .unwrap();
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!((preview.imported, preview.skipped), (0, 1));
+        assert!(preview.errors[0].contains("target_currency"), "{:?}", preview.errors);
         let _ = fs::remove_file(path);
         remove_test_db(&db_path);
     }
@@ -3143,7 +3435,7 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
 
         let sheet_xml = xlsx_entry_text(&path, "xl/worksheets/sheet1.xml");
         assert!(sheet_xml.contains("<pane ySplit=\"1\" topLeftCell=\"A2\""));
-        assert!(sheet_xml.contains("<autoFilter ref=\"A1:P5\""));
+        assert!(sheet_xml.contains("<autoFilter ref=\"A1:U5\""));
         assert!(sheet_xml.contains("<c r=\"C2\" s=\""));
         assert!(sheet_xml.contains("<c r=\"E2\" s=\""));
         assert!(sheet_xml.contains("<c r=\"N2\" s=\""));

@@ -18,6 +18,7 @@ mod mandatory_confirm;
 mod records;
 mod currency;
 mod tags;
+mod tkinter_backup;
 mod renumber;
 mod dates;
 mod money;
@@ -760,7 +761,9 @@ fn rate_value_from_sql_row(
     }
 }
 
-const OPERATION_TABULAR_HEADERS: [&str; 16] = [
+/// The first columns are those of the Tkinter build. The `target_*` and `conversion_rate` columns are
+/// filled only for a transfer whose two sides differ (another currency on the receiving side).
+const OPERATION_TABULAR_HEADERS: [&str; 21] = [
     "date",
     "type",
     "wallet_id",
@@ -769,7 +772,7 @@ const OPERATION_TABULAR_HEADERS: [&str; 16] = [
     "currency",
     "rate_at_operation",
     "amount_base",
-    "note",
+    "description",
     "tags",
     "period",
     "record_id",
@@ -777,8 +780,13 @@ const OPERATION_TABULAR_HEADERS: [&str; 16] = [
     "transfer_id",
     "from_wallet_id",
     "to_wallet_id",
+    "target_amount",
+    "target_currency",
+    "target_rate",
+    "target_amount_base",
+    "conversion_rate",
 ];
-const OPERATION_XLSX_AMOUNT_COLUMNS: [usize; 3] = [4, 6, 7];
+const OPERATION_XLSX_AMOUNT_COLUMNS: [usize; 6] = [4, 6, 7, 16, 18, 19];
 const OPERATION_XLSX_INTEGER_COLUMNS: [usize; 6] = [2, 11, 12, 13, 14, 15];
 const MAX_OPERATION_CSV_FILE_SIZE: u64 = 10 * 1024 * 1024;
 const MAX_OPERATION_CSV_ROWS: usize = 200_000;
@@ -791,7 +799,7 @@ const MANDATORY_TABULAR_HEADERS: [&str; 10] = [
     "currency",
     "rate_at_operation",
     "amount_base",
-    "note",
+    "description",
     "period",
 ];
 const MANDATORY_XLSX_AMOUNT_COLUMNS: [usize; 3] = [4, 6, 7];
@@ -831,7 +839,21 @@ struct ParsedOperationCsvTransfer {
     currency: String,
     rate_text: String,
     rate: f64,
+    amount_base_minor: i64,
+    /// The receiving side of a transfer between currencies; `None` when both sides are equal.
+    target: Option<ParsedTransferTarget>,
     note: String,
+}
+
+#[derive(Debug, Clone)]
+struct ParsedTransferTarget {
+    amount: f64,
+    amount_minor: i64,
+    currency: String,
+    rate_text: String,
+    rate: f64,
+    amount_base_minor: i64,
+    conversion_rate_text: String,
 }
 
 #[derive(Debug, Clone, Default)]

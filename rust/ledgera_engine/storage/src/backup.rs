@@ -1,6 +1,8 @@
+use crate::tkinter_backup::{self, TkinterBackup};
 use crate::write_unit::{self, Setup};
 use crate::{
-    StorageResult, export_temp_path, normalize_tag_name, replace_export_file, sqlite_err,
+    StorageResult, base_currency_code_in_conn, export_temp_path, normalize_tag_name,
+    refresh_tag_metrics_in_tx, replace_export_file, sqlite_err,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, types::Value};
 use serde_json::{Map, Number, Value as JsonValue};
@@ -241,6 +243,48 @@ fn verify_checksum(payload: &JsonValue) -> StorageResult<String> {
     }
     Ok(format!("sha256:{actual}"))
 }
+
+/// A backup file in the native shape, whichever build wrote it.
+struct LoadedBackup {
+    payload: JsonValue,
+    checksum: String,
+    from_tkinter: bool,
+}
+
+fn load_backup(path: &str) -> StorageResult<LoadedBackup> {
+    let payload = load_json(path)?;
+    if let Some(TkinterBackup { sections, checksum }) = tkinter_backup::read(&payload)? {
+        let mut object = Map::new();
+        object.insert("format".to_owned(), JsonValue::String(BACKUP_FORMAT.to_owned()));
+        object.insert("version".to_owned(), JsonValue::Number(BACKUP_VERSION.into()));
+        object.extend(sections);
+        return Ok(LoadedBackup {
+            payload: JsonValue::Object(object),
+            checksum,
+            from_tkinter: true,
+        });
+    }
+    let checksum = verify_checksum(&payload)?;
+    Ok(LoadedBackup {
+        payload,
+        checksum,
+        from_tkinter: false,
+    })
+}
+
+/// Tables a Tkinter backup knows nothing about, so restoring it leaves them alone.
+const RATE_PROVIDER_TABLES: &[&str] = &[
+    "currency_provider_settings",
+    "currency_builtin_provider_settings",
+    "currency_provider_definitions",
+];
+
+/// Rates are kept per base currency: they stay only when the restored ledger has the same one.
+const RATE_TABLES: &[&str] = &[
+    "currency_rates",
+    "currency_rate_snapshots",
+    "currency_refresh_runs",
+];
 
 fn validate_scalar_type(
     table: &str,
@@ -985,8 +1029,7 @@ fn insert_table_rows(tx: &Transaction<'_>, table: &str, rows: &[JsonValue]) -> S
 
 pub fn preview_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullBackupResult> {
     let conn = Connection::open(db_path).map_err(sqlite_err)?;
-    let payload = load_json(path)?;
-    let checksum = verify_checksum(&payload)?;
+    let LoadedBackup { payload, checksum, .. } = load_backup(path)?;
     let budgets = validate_payload(&conn, &payload)?;
     let object = sections(&payload)?;
     let imported_rows = BACKUP_TABLES
@@ -1021,14 +1064,20 @@ pub fn preview_full_backup_json(db_path: &str, path: &str) -> StorageResult<Full
 }
 
 pub fn import_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullBackupResult> {
-    let payload = load_json(path)?;
+    let LoadedBackup {
+        payload,
+        checksum,
+        from_tkinter,
+    } = load_backup(path)?;
     let read_conn = Connection::open(db_path).map_err(sqlite_err)?;
     read_conn
         .pragma_update(None, "foreign_keys", "ON")
         .map_err(sqlite_err)?;
-    let checksum = verify_checksum(&payload)?;
     let budgets = validate_payload(&read_conn, &payload)?;
     let object = sections(&payload)?;
+    let keeps_rates = from_tkinter
+        && object.get("base_currency").and_then(JsonValue::as_str)
+            == Some(base_currency_code_in_conn(&read_conn)?.as_str());
     drop(read_conn);
     let imported_rows = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
         for table in [
@@ -1055,6 +1104,11 @@ pub fn import_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullB
             "wallets",
             "currency_rates",
         ] {
+            if (from_tkinter && RATE_PROVIDER_TABLES.contains(&table))
+                || (keeps_rates && RATE_TABLES.contains(&table))
+            {
+                continue;
+            }
             if table_exists(tx, table)? {
                 tx.execute(&format!("DELETE FROM {table}"), [])
                     .map_err(sqlite_err)?;
@@ -1091,6 +1145,9 @@ pub fn import_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullB
         imported_rows += insert_table_rows(tx, "budgets", &budgets)?;
         for table in ["debt_payments", "record_tags"] {
             imported_rows += insert_table_rows(tx, table, object[table].as_array().unwrap())?;
+        }
+        if from_tkinter {
+            refresh_tag_metrics_in_tx(tx)?;
         }
         for table in BACKUP_TABLES {
             if !table_columns(tx, table)?

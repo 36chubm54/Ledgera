@@ -1,0 +1,3 @@
+type,date,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,description,period
+mandatory_expense,2026-02-01,1,Rent,100.0,KZT,1.0,100.0,Flat,monthly
+mandatory_expense,,1,Phone,25.5,KZT,1.0,25.5,Mobile,weekly

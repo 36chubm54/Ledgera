@@ -532,16 +532,6 @@ pub(crate) fn normalize_currency_rate_text(value: &str) -> StorageResult<String>
     Ok(normalized)
 }
 
-pub(crate) fn validate_transfer_base_currency_only(currency: &str, base_currency: &str) -> StorageResult<()> {
-    if currency.eq_ignore_ascii_case(base_currency) {
-        Ok(())
-    } else {
-        Err(format!(
-            "Transfer flow currently supports base-currency transfers only ({base_currency})"
-        ))
-    }
-}
-
 pub(crate) fn validate_currency_code(value: &str) -> StorageResult<()> {
     if value.len() != 3 || !value.bytes().all(|byte| byte.is_ascii_alphabetic()) {
         return Err("Currency code must contain 3 letters".to_owned());
