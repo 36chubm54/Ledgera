@@ -967,6 +967,7 @@ Revoke	Кері қайтару
 Revoke access for this device?	Бұл құрылғының қолжетімділігін кері қайтару керек пе?
 For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	Жоғалған немесе берілген құрылғы үшін. Синхрондау кілті өзгереді және ол құрылғы сіздің өзгерістеріңізді енді алмайды. Басқа құрылғыларды осы құрылғыдағы код арқылы қайта қосу керек болады.
 Access revoked. Join your other devices again with a pairing code from this one	Қолжетімділік кері қайтарылды. Басқа құрылғыларды осы құрылғыдағы код арқылы қайта қосыңыз
+The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay.	Бұл құрылғыда синхрондау кілті жоқ. Басқа құрылғыда «Құрылғы қосу» түймесін басып, осында «Топқа қосылу» таңдаңыз да, кодты енгізіңіз. Жазбаларыңыз сақталады.
 The other device changed the sync key: join its group again with a pairing code	Басқа құрылғы синхрондау кілтін өзгертті: оған код арқылы қайта қосылыңыз
 Another device replaced your edits. Keep or restore them in Settings	Басқа құрылғы түзетулеріңізді ауыстырды. Оларды Баптауларда қалдырыңыз немесе қайтарыңыз
 Add expense	Шығыс қосу

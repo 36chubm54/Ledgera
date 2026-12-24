@@ -88,7 +88,10 @@ data class SyncUiState(
     val startedAtSeconds: Long = 0,
     /** Joining a group with entries of its own: the address and code waiting for "merge or replace". */
     val pendingJoin: Pair<String, String>? = null,
-)
+) {
+    /** Paired devices but no group key: secure storage lost it or did not give it back at launch. */
+    val keyLost: Boolean get() = status != null && !inGroup && peers.isNotEmpty()
+}
 
 /**
  * Local-network sync on this device: turning it on, pairing by code, exchanging now,
@@ -154,6 +157,8 @@ class SyncViewModel(
     }
 
     fun openPairing() = launchSafely(busy = true) {
+        // Otherwise a new group would start and its key would replace the one still stored.
+        recoverKey()
         val pairing = engine.openSyncPairing()
         rememberKey(pairing.groupKey)
         mutableState.update {
@@ -211,6 +216,7 @@ class SyncViewModel(
 
     /** "Exchange with all devices": receive their changes, then send this device's. */
     fun exchangeAll() = launchSafely(busy = true) {
+        if (!recoverKey()) return@launchSafely
         val results = engine.syncNow()
         val failed = results.firstOrNull { it.error != null }
         val waiting = results.firstOrNull { it.waitsForPeer }
@@ -234,6 +240,7 @@ class SyncViewModel(
 
     /** "Exchange" on one paired device. */
     fun exchangeWith(deviceId: String) = launchSafely(busy = true) {
+        if (!recoverKey()) return@launchSafely
         val result = engine.syncWithPeer(deviceId)
         mutableState.update { current ->
             current.copy(
@@ -354,6 +361,8 @@ class SyncViewModel(
      */
     override suspend fun createGroupKey() {
         if (groupKey != null) return
+        recoverKey()
+        if (groupKey != null) return
         val pairing = engine.openSyncPairing()
         runCatching { engine.closeSyncPairing() }
         rememberKey(pairing.groupKey)
@@ -429,6 +438,20 @@ class SyncViewModel(
         }
         refreshNow()
         startPolling()
+    }
+
+    /**
+     * Asks secure storage once more for a key it did not give at launch (a keyring still locked then).
+     * False when this device is paired and the key is still missing: the card explains what to do.
+     */
+    private suspend fun recoverKey(): Boolean {
+        if (!state.value.keyLost) return true
+        val key = withContext(storeDispatcher) { runCatching { store.loadGroupKey() }.getOrNull() } ?: return false
+        engine.stopSync()
+        groupKey = key
+        mutableState.update { it.copy(keyNotStored = false) }
+        startService()
+        return true
     }
 
     private suspend fun rememberKey(key: String) {
@@ -529,6 +552,9 @@ private const val SYNC_ERROR_CODE_MARK = "[sync:"
 
 internal const val KEY_CHANGED_MESSAGE =
     "The other device changed the sync key: join its group again with a pairing code"
+
+internal const val KEY_LOST_MESSAGE =
+    "The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay."
 
 internal const val REVOKED_NOTICE =
     "Access revoked. Join your other devices again with a pairing code from this one"

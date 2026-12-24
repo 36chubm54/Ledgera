@@ -10,6 +10,7 @@ import app.ledgera.model.SyncPeerResult
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
 import app.ledgera.model.SyncTableCount
+import app.ledgera.shell.trayError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -50,6 +51,45 @@ class SyncViewModelTest {
         assertEquals("Desk", engine.starts.single().deviceName)
         assertTrue(vm.state.value.enabled)
         assertTrue(vm.state.value.inGroup)
+    }
+
+    @Test
+    fun aLostKeyIsExplainedAndNothingIsExchanged() {
+        val engine = FakeSyncEngine()
+        engine.peers += SyncPeer("p1", "Laptop", "192.168.1.5:53319", null, online = false)
+        val vm = viewModel(engine, InMemorySyncSettingsStore(enabled = true))
+        vm.start()
+        assertTrue(vm.state.value.keyLost)
+        assertEquals(KEY_LOST_MESSAGE, vm.state.value.trayError())
+
+        vm.exchangeWith("p1") // the fake has no result for it: asking the engine would fail
+        assertNull(vm.state.value.error)
+
+        vm.join("192.168.1.5", "ABCDE-12345")
+        assertFalse(vm.state.value.keyLost)
+        assertTrue(vm.state.value.inGroup)
+    }
+
+    @Test
+    fun aKeyringLockedAtLaunchIsAskedAgainBeforeANewGroupStarts() {
+        val memory = InMemorySyncSettingsStore(key = "k1", enabled = true)
+        var locked = true
+        val store = object : SyncSettingsStore by memory {
+            override fun loadGroupKey(): String? = if (locked) error("Secure storage is locked") else memory.loadGroupKey()
+        }
+        val engine = FakeSyncEngine()
+        engine.peers += SyncPeer("p1", "Laptop", "192.168.1.5:53319", null, online = false)
+        val vm = viewModel(engine, store)
+        vm.start()
+        assertTrue(vm.state.value.keyLost)
+        assertTrue(vm.state.value.keyNotStored)
+
+        locked = false
+        vm.exchangeAll()
+        assertEquals(listOf(null, "k1"), engine.starts.map { it.groupKey })
+        assertFalse(vm.state.value.keyLost)
+        assertFalse(vm.state.value.keyNotStored)
+        assertEquals("k1", memory.loadGroupKey())
     }
 
     @Test

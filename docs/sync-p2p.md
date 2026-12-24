@@ -322,6 +322,8 @@ ids, entity ids, stamps, the pairing exchange) from the rest of the LAN.
   the same old key and could not be told apart.
 - Without OS secure storage (Linux without `secret-tool`) the key is kept in
   memory only and pairing is lost on exit; it is never written to a file.
+  The `.deb` depends on `libsecret-tools` for that reason. When a paired
+  device starts without its key, the card asks to join the group again.
 - Received changes that cannot be applied yet wait in `sync_pending`; the
   card shows how many, and names the cause when it is a device clock more
   than a day ahead.

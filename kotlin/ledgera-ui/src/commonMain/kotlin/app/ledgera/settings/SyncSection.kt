@@ -171,6 +171,9 @@ fun SyncSection(viewModel: SyncViewModel) {
             } else if (state.enabled) {
                 LText("Starting sync…", style = MaterialTheme.typography.bodySmall)
             }
+            if (state.keyLost) {
+                LErrorText(KEY_LOST_MESSAGE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             if (state.keyNotStored) {
                 LText(
                     "Secure storage is unavailable: pairing will be lost when the app closes.",
@@ -186,7 +189,7 @@ fun SyncSection(viewModel: SyncViewModel) {
                 )
                 TextButton(onClick = viewModel::dismissJoinedFingerprint) { LText("Fingerprints match") }
             }
-            (state.error ?: status?.lastError?.let(::friendlySyncError))?.let {
+            (state.error ?: status?.lastError?.takeUnless { state.keyLost }?.let(::friendlySyncError))?.let {
                 LErrorText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
 

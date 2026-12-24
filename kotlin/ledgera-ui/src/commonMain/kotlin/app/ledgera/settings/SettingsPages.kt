@@ -187,7 +187,7 @@ private fun PageContent(
 /** What the Synchronization page shows in the list: an error first, else how many replaced edits wait. */
 internal fun syncPageBadge(state: SyncUiState): String? = when {
     !state.enabled -> null
-    state.error != null || state.status?.lastError != null -> "!"
+    state.error != null || state.keyLost || state.status?.lastError != null -> "!"
     state.conflictTotal > 99 -> "99+"
     state.conflictTotal > 0 -> state.conflictTotal.toString()
     else -> null

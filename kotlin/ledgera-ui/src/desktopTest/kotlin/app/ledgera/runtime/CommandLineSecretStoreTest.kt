@@ -58,6 +58,18 @@ class CommandLineSecretStoreTest {
     }
 
     @Test
+    fun aKeyringThatFailsIsNotAMissingSecret() {
+        // What secret-tool answers without a session bus: the same exit code as "nothing stored".
+        val failure = CommandResult(1, "", "secret-tool: Cannot autolaunch D-Bus without X11 \$DISPLAY\n")
+        val store = CommandLineSecretStore(Platform.LINUX, RecordingRunner(failure))
+        assertFailsWith<IllegalStateException> { store.read("svc") }
+        assertFailsWith<IllegalStateException> { store.delete("svc") }
+
+        val warning = CommandResult(1, "", "(process:1): Gtk-WARNING: theme not found\n")
+        assertNull(CommandLineSecretStore(Platform.LINUX, RecordingRunner(warning)).read("svc"))
+    }
+
+    @Test
     fun deleteTreatsMissingSecretAsDone() {
         val linux = RecordingRunner(CommandResult(1, ""))
         CommandLineSecretStore(Platform.LINUX, linux, "max").delete("svc")

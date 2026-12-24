@@ -99,7 +99,8 @@ object DesktopCredentialStore {
 
     private fun readTarget(target: String): String? = when {
         isWindows() -> readWindowsTarget(target)
-        else -> commandLineStore?.takeIf { it.isAvailable }?.read(target)
+        // An error, not "nothing stored": the caller then warns that the key is not kept.
+        else -> (commandLineStore?.takeIf { it.isAvailable } ?: error("Secure storage unavailable")).read(target)
     }?.takeIf { it.isNotBlank() }
 
     private fun saveTarget(target: String, secret: String) {

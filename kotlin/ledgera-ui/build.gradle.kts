@@ -366,6 +366,12 @@ compose.desktop {
     }
 }
 
+// The sync key and API keys live in the desktop's keyring through secret-tool, which Ubuntu does not
+// install by default; without it they are lost when the app closes. apt brings it with the package.
+tasks.withType<AbstractJPackageTask>().matching { it.name == "packageDeb" }.configureEach {
+    freeArgs.addAll("--linux-package-deps", "libsecret-tools")
+}
+
 interface ExecSupport {
     @get:Inject
     val exec: ExecOperations

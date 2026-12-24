@@ -2,6 +2,7 @@ package app.ledgera.runtime
 
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /**
@@ -17,11 +18,11 @@ internal class CommandLineSecretStore(
     enum class Platform { LINUX, MAC }
 
     fun interface CommandRunner {
-        /** Runs [command] with [stdin], returning the exit code and stdout, or null if it cannot start. */
+        /** Runs [command] with [stdin], returning the exit code and output, or null if it cannot start. */
         fun run(command: List<String>, stdin: String?): CommandResult?
     }
 
-    data class CommandResult(val exitCode: Int, val stdout: String)
+    data class CommandResult(val exitCode: Int, val stdout: String, val stderr: String = "")
 
     val isAvailable: Boolean
         get() = when (platform) {
@@ -35,7 +36,7 @@ internal class CommandLineSecretStore(
             ?: error("Secure storage is not reachable")
         return when {
             result.exitCode == 0 -> result.stdout.trimEnd('\n', '\r').ifEmpty { null }
-            isNotFound(result.exitCode) -> null
+            isNotFound(result) -> null
             else -> error("Secure storage request failed (exit ${result.exitCode})")
         }
     }
@@ -49,7 +50,7 @@ internal class CommandLineSecretStore(
     /** Removes the stored secret; nothing stored is not an error. */
     fun delete(service: String) {
         val result = runner.run(deleteCommand(service), stdin = null) ?: error("Secure storage is not reachable")
-        check(result.exitCode == 0 || isNotFound(result.exitCode)) {
+        check(result.exitCode == 0 || isNotFound(result)) {
             "Secure storage refused to remove the credential (exit ${result.exitCode})"
         }
     }
@@ -85,10 +86,11 @@ internal class CommandLineSecretStore(
 
     private fun quoted(value: String): String = "\"" + value + "\""
 
-    // secret-tool exits 1 when nothing matches; `security` exits 44 (errSecItemNotFound).
-    private fun isNotFound(exitCode: Int): Boolean = when (platform) {
-        Platform.LINUX -> exitCode == 1
-        Platform.MAC -> exitCode == 44
+    // secret-tool exits 1 both when nothing matches and when the keyring cannot be reached or stays
+    // locked; only a failure is explained on stderr. `security` exits 44 (errSecItemNotFound).
+    private fun isNotFound(result: CommandResult): Boolean = when (platform) {
+        Platform.LINUX -> result.exitCode == 1 && result.stderr.lineSequence().none { it.startsWith("secret-tool: ") }
+        Platform.MAC -> result.exitCode == 44
     }
 
     private fun isOnPath(tool: String): Boolean =
@@ -109,9 +111,11 @@ internal class CommandLineSecretStore(
 
 internal object ProcessCommandRunner : CommandLineSecretStore.CommandRunner {
     override fun run(command: List<String>, stdin: String?): CommandLineSecretStore.CommandResult? {
-        val process = runCatching {
-            ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-        }.getOrNull() ?: return null
+        val process = runCatching { ProcessBuilder(command).start() }.getOrNull() ?: return null
+        // Read next to stdout: a full pipe would stop the command.
+        val stderr = CompletableFuture.supplyAsync {
+            process.errorStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
+        }
         process.outputStream.use { input ->
             if (stdin != null) input.write(stdin.toByteArray(StandardCharsets.UTF_8))
         }
@@ -120,6 +124,6 @@ internal object ProcessCommandRunner : CommandLineSecretStore.CommandRunner {
             process.destroyForcibly()
             return null
         }
-        return CommandLineSecretStore.CommandResult(process.exitValue(), stdout)
+        return CommandLineSecretStore.CommandResult(process.exitValue(), stdout, stderr.join())
     }
 }

@@ -967,6 +967,7 @@ Revoke	Revoke
 Revoke access for this device?	Revoke access for this device?
 For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.
 Access revoked. Join your other devices again with a pairing code from this one	Access revoked. Join your other devices again with a pairing code from this one
+The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay.	The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay.
 The other device changed the sync key: join its group again with a pairing code	The other device changed the sync key: join its group again with a pairing code
 Another device replaced your edits. Keep or restore them in Settings	Another device replaced your edits. Keep or restore them in Settings
 Add expense	Add expense

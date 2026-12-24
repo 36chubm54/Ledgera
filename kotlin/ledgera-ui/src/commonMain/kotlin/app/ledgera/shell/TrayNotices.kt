@@ -1,6 +1,7 @@
 package app.ledgera.shell
 
 import app.ledgera.settings.KEY_CHANGED_MESSAGE
+import app.ledgera.settings.KEY_LOST_MESSAGE
 import app.ledgera.settings.SyncUiState
 import app.ledgera.settings.friendlySyncError
 
@@ -61,7 +62,7 @@ class TrayNotices {
 
 /** The error the sync card shows, or null. */
 internal fun SyncUiState.trayError(): String? =
-    if (enabled) error ?: status?.lastError?.let(::friendlySyncError) else null
+    if (enabled) error ?: KEY_LOST_MESSAGE.takeIf { keyLost } ?: status?.lastError?.let(::friendlySyncError) else null
 
 internal fun SyncUiState.groupKeyChanged(): Boolean = trayError() == KEY_CHANGED_MESSAGE
 
