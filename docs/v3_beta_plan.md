@@ -55,13 +55,16 @@ Current status:
 - Settings wallet listing and active base-currency wallet creation are wired,
   which unlocks manual transfer-creator smoke testing on copied ledger DBs.
 - Debts wiring is moving in phased slices: Kotlin Desktop can list debts/loans,
-  show selected debt payment history, create base-currency debts/loans, register
+  show selected debt payment history, create debts/loans, register
   payments, register write-offs, close debts/loans, edit debt cards (contact,
   opening date, total amount with the opening record kept in step), delete debt
   cards, and delete payments through Rust/Kotlin UniFFI while import/export
   stays a pending follow-up slice. Rust storage normalizes
   `debts.id` after debt create/delete flows and remaps debt-linked operation
   rows plus payment history links in the same transaction.
+  A debt in another currency is booked at the rate of the operation date and
+  its funds check runs in the wallet's currency. This intentionally differs
+  from the frozen Python `DebtService`, which books every debt at rate 1.
 - Mandatory wiring has started: Kotlin Desktop can list/create/update/delete
   mandatory templates, add a template to Operations records, confirm
   or skip waiting auto-payments, and run CSV/XLSX previewed replace-import/export through

@@ -188,7 +188,13 @@ pub(crate) fn import_operation_plan(
                                 .debt_link_kind
                                 .clone()
                                 .unwrap_or(DebtLinkImportKind::Opening),
-                            principal_paid_minor: record.amount_base_minor,
+                            principal_paid_minor: debt_amount_of_record(
+                                tx,
+                                debt_id,
+                                &record.currency,
+                                record.amount_original_minor,
+                                record.amount_base_minor,
+                            )?,
                             payment_date: record.date.clone(),
                         });
                     }
@@ -924,7 +930,13 @@ pub(crate) fn parse_operation_csv_row(
             debt_id,
             &row_type,
             &date,
-            amount_base_minor,
+            debt_amount_of_record(
+                conn,
+                debt_id,
+                &currency,
+                amount_original_minor,
+                amount_base_minor,
+            )?,
         )?),
         _ => None,
     };
@@ -949,6 +961,30 @@ pub(crate) fn parse_operation_csv_row(
     }))
 }
 
+/// What a debt-linked record moves on its card, in the debt's currency: the original amount
+/// when the record is in that currency, otherwise (a base-currency debt paid in another
+/// currency) the base amount.
+pub(crate) fn debt_amount_of_record(
+    conn: &Connection,
+    debt_id: i64,
+    currency: &str,
+    amount_original_minor: i64,
+    amount_base_minor: i64,
+) -> StorageResult<i64> {
+    let debt_currency = conn
+        .query_row("SELECT currency FROM debts WHERE id = ?1", [debt_id], |row| {
+            row.get::<_, String>(0)
+        })
+        .optional()
+        .map_err(sqlite_err)?;
+    Ok(match debt_currency {
+        Some(debt_currency) if debt_currency.trim().eq_ignore_ascii_case(currency.trim()) => {
+            amount_original_minor
+        }
+        _ => amount_base_minor,
+    })
+}
+
 pub(crate) fn validate_debt_linked_import_source_in_conn(
     conn: &Connection,
     row_label: &str,
@@ -956,7 +992,7 @@ pub(crate) fn validate_debt_linked_import_source_in_conn(
     debt_id: i64,
     imported_record_type: &str,
     imported_date: &str,
-    imported_amount_base_minor: i64,
+    imported_amount_minor: i64,
 ) -> StorageResult<DebtLinkImportKind> {
     let debt = conn
         .query_row(
@@ -1008,7 +1044,7 @@ pub(crate) fn validate_debt_linked_import_source_in_conn(
                 if imported_record_type
                     != debt_payment_record_type(operation_type).unwrap_or(expected_payment_type)
                     || imported_date != payment_date
-                    || imported_amount_base_minor != *principal_paid_minor
+                    || imported_amount_minor != *principal_paid_minor
                 {
                     return Err(format!(
                         "{row_label}: debt-linked payment record does not match payment history for debt {debt_id}"
@@ -1021,7 +1057,7 @@ pub(crate) fn validate_debt_linked_import_source_in_conn(
             }
             [] if imported_record_type == expected_opening_type
                 && imported_date == created_at
-                && imported_amount_base_minor == total_amount_minor =>
+                && imported_amount_minor == total_amount_minor =>
             {
                 Ok(DebtLinkImportKind::Opening)
             }
@@ -1031,7 +1067,7 @@ pub(crate) fn validate_debt_linked_import_source_in_conn(
                     debt_id,
                     expected_payment_operation,
                     imported_date,
-                    imported_amount_base_minor,
+                    imported_amount_minor,
                     row_label,
                 )? {
                     return validate_semantic_debt_payment_match(
@@ -1042,7 +1078,7 @@ pub(crate) fn validate_debt_linked_import_source_in_conn(
                         payment,
                     );
                 }
-                if imported_amount_base_minor > remaining_amount_minor {
+                if imported_amount_minor > remaining_amount_minor {
                     return Err(format!(
                         "{row_label}: debt-linked payment exceeds remaining amount for debt {debt_id}"
                     ));
@@ -1073,7 +1109,7 @@ pub(crate) fn validate_debt_linked_import_source_in_conn(
         [] => {
             if imported_record_type == expected_opening_type
                 && imported_date == created_at
-                && imported_amount_base_minor == total_amount_minor
+                && imported_amount_minor == total_amount_minor
             {
                 return Ok(DebtLinkImportKind::Opening);
             }
@@ -1083,7 +1119,7 @@ pub(crate) fn validate_debt_linked_import_source_in_conn(
                     debt_id,
                     expected_payment_operation,
                     imported_date,
-                    imported_amount_base_minor,
+                    imported_amount_minor,
                     row_label,
                 )? {
                     return validate_semantic_debt_payment_match(
@@ -1112,7 +1148,7 @@ pub(crate) fn validate_debt_linked_import_source_in_conn(
                 debt_payment_record_type(operation_type).unwrap_or(source_record_type.as_str());
             if imported_record_type != expected_type
                 || imported_date != payment_date
-                || imported_amount_base_minor != *principal_paid_minor
+                || imported_amount_minor != *principal_paid_minor
             {
                 return Err(format!(
                     "{row_label}: debt-linked payment record does not match payment history for debt {debt_id}"
@@ -1193,7 +1229,7 @@ pub(crate) fn matching_debt_payment_for_import(
     debt_id: i64,
     expected_operation_type: &str,
     imported_date: &str,
-    imported_amount_base_minor: i64,
+    imported_amount_minor: i64,
     row_label: &str,
 ) -> StorageResult<Option<DebtPaymentImportMatch>> {
     let mut stmt = conn
@@ -1213,7 +1249,7 @@ pub(crate) fn matching_debt_payment_for_import(
             (
                 debt_id,
                 expected_operation_type,
-                imported_amount_base_minor,
+                imported_amount_minor,
                 imported_date,
             ),
             |row| {
@@ -2826,6 +2862,75 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
             )
             .unwrap();
         assert_eq!(payment_record_id, debt_records[0].id);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn foreign_debt_rows_survive_export_and_import() {
+        let db_path = wallet_series_test_db("foreign_debt_round_trip");
+        insert_series_wallet(&db_path, 2, "USD", 100.0, true);
+        crate::upsert_currency_rate(
+            &db_path,
+            &crate::CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+        let debt = crate::debt_create(
+            &db_path,
+            &crate::DebtCreatePayload {
+                kind: "debt".to_owned(),
+                contact_name: "Alex".to_owned(),
+                wallet_id: 2,
+                amount: "50".to_owned(),
+                currency: "USD".to_owned(),
+                created_at: "2026-01-02".to_owned(),
+                note: String::new(),
+            },
+        )
+        .unwrap();
+        crate::debt_register_payment_validated(
+            &db_path,
+            &crate::DebtPaymentRequestPayload {
+                debt_id: debt.id,
+                wallet_id: Some(2),
+                amount: "20".to_owned(),
+                payment_date: "2026-01-05".to_owned(),
+                note: String::new(),
+            },
+        )
+        .unwrap();
+        let path = temp_test_path("ledgera_ops_foreign_debt", "csv");
+        export_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+        let state = || {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.query_row(
+                "SELECT d.remaining_amount_minor, p.principal_paid_minor, r.amount_base_minor
+                 FROM debts d
+                 JOIN debt_payments p ON p.debt_id = d.id
+                 JOIN records r ON r.id = p.record_id",
+                [],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(state(), (3000, 2000, 1_000_000));
+
+        // Over the same records, and again after they were deleted.
+        for delete_first in [false, true] {
+            if delete_first {
+                delete_all_operations(&db_path).unwrap();
+            }
+            let result = import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+            assert_eq!((result.imported, result.skipped), (2, 0), "{:?}", result.errors);
+            assert_eq!(state(), (3000, 2000, 1_000_000));
+        }
 
         let _ = fs::remove_file(path);
         remove_test_db(&db_path);

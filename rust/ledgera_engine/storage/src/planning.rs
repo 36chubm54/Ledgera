@@ -3,7 +3,14 @@ use crate::{
     signed_minor_amount_expr, sqlite_err,
     two_phase_remap_steps, with_cached_read_connection,
 };
-use ledgera_engine_core::{minor_to_money_value, normalize_currency_code, to_minor_units};
+use crate::currency::{resolve_currency_rate_in_tx, wallet_currency_in_tx};
+use crate::mandatory_confirm::amount_in_wallet_currency;
+use crate::money::CurrentAmount;
+use crate::wallets::wallet_native_balance_minor_in_tx;
+use ledgera_engine_core::{
+    convert_minor_units_by_rate_ratio, minor_to_money_value, normalize_currency_code,
+    to_minor_units,
+};
 use crate::open_sqlite_connection;
 use crate::write_unit::{self, IdSequence};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
@@ -615,25 +622,51 @@ fn active_debt_wallet_in_tx(tx: &rusqlite::Transaction<'_>, wallet_id: i64) -> S
     Ok(allow_negative)
 }
 
-fn wallet_balance_minor_for_debt_in_tx(
+/// Fails unless an active wallet can pay `amount_minor` of `currency`. Both sides are
+/// compared in the wallet's own currency, as the wallet balance is kept.
+fn ensure_debt_wallet_can_spend_in_tx(
     tx: &rusqlite::Transaction<'_>,
     wallet_id: i64,
-) -> StorageResult<i64> {
-    let initial_minor = tx
-        .query_row(
-            "SELECT COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0)
-             FROM wallets
-             WHERE id = ?1 AND is_active = 1",
-            [wallet_id],
-            |row| row.get::<_, i64>(0),
-        )
-        .map_err(sqlite_err)?;
-    let signed_expr = signed_minor_amount_expr("amount_base", "type");
-    let sql = format!("SELECT COALESCE(SUM({signed_expr}), 0) FROM records WHERE wallet_id = ?1");
-    let delta_minor = tx
-        .query_row(&sql, [wallet_id], |row| row.get::<_, i64>(0))
-        .map_err(sqlite_err)?;
-    Ok(initial_minor + delta_minor)
+    amount_minor: i64,
+    currency: &str,
+) -> StorageResult<()> {
+    let balance_minor = wallet_native_balance_minor_in_tx(tx, wallet_id)?;
+    let wallet_currency = wallet_currency_in_tx(tx, wallet_id)?;
+    let cost_minor = amount_in_wallet_currency(tx, amount_minor, currency, &wallet_currency)?;
+    if balance_minor - cost_minor < 0 {
+        return Err("Insufficient funds in wallet".to_owned());
+    }
+    Ok(())
+}
+
+/// A debt amount in the base currency at the rate of the operation date.
+struct DebtAmountBase {
+    rate: f64,
+    rate_text: String,
+    amount_minor: i64,
+}
+
+fn debt_amount_base_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    amount_minor: i64,
+    currency: &str,
+    date: &str,
+) -> StorageResult<DebtAmountBase> {
+    let base_currency = base_currency_code_for_debt_in_tx(tx)?;
+    let currency = currency.trim().to_uppercase();
+    let rate_text = resolve_currency_rate_in_tx(tx, &base_currency, &currency, date)?;
+    let rate = rate_text
+        .parse::<f64>()
+        .map_err(|_| "invalid rate_at_operation".to_owned())?;
+    let amount_base_minor = convert_minor_units_by_rate_ratio(amount_minor, &rate_text, "1")?;
+    if amount_base_minor <= 0 {
+        return Err("Base amount must be positive".to_owned());
+    }
+    Ok(DebtAmountBase {
+        rate,
+        rate_text,
+        amount_minor: amount_base_minor,
+    })
 }
 
 fn base_currency_code_for_debt_in_tx(tx: &rusqlite::Transaction<'_>) -> StorageResult<String> {
@@ -2313,13 +2346,10 @@ pub fn debt_create(db_path: &str, payload: &DebtCreatePayload) -> StorageResult<
         let currency = normalize_currency_code(&payload.currency, &base_currency);
         let allow_negative = active_debt_wallet_in_tx(tx, payload.wallet_id)?;
         if kind == "loan" && !allow_negative {
-            let balance_minor = wallet_balance_minor_for_debt_in_tx(tx, payload.wallet_id)?;
-            if balance_minor - amount_minor < 0 {
-                return Err("Insufficient funds in wallet".to_owned());
-            }
+            ensure_debt_wallet_can_spend_in_tx(tx, payload.wallet_id, amount_minor, &currency)?;
         }
 
-        let amount_base = minor_to_money_value(amount_minor);
+        let base = debt_amount_base_in_tx(tx, amount_minor, &currency, created_at)?;
         let debt = DebtPayload {
             id: 0,
             contact_name: contact_name.to_owned(),
@@ -2342,13 +2372,13 @@ pub fn debt_create(db_path: &str, payload: &DebtCreatePayload) -> StorageResult<
             },
             date: created_at.to_owned(),
             wallet_id: payload.wallet_id,
-            amount_original: amount_base,
+            amount_original: minor_to_money_value(amount_minor),
             amount_original_minor: amount_minor,
             currency,
-            rate_at_operation: 1.0,
-            rate_at_operation_text: "1.000000".to_owned(),
-            amount_base,
-            amount_base_minor: amount_minor,
+            rate_at_operation: base.rate,
+            rate_at_operation_text: base.rate_text,
+            amount_base: minor_to_money_value(base.amount_minor),
+            amount_base_minor: base.amount_minor,
             category: if kind == "debt" {
                 "Debt".to_owned()
             } else {
@@ -2417,7 +2447,8 @@ pub fn debt_update(db_path: &str, payload: &DebtUpdatePayload) -> StorageResult<
         let opening_type = if debt.kind == "loan" { "expense" } else { "income" };
         let opening = tx
             .query_row(
-                "SELECT id, wallet_id, currency, amount_original_minor, amount_base_minor, note
+                "SELECT id, wallet_id, currency, amount_original_minor, amount_base_minor, note,
+                        rate_at_operation
                  FROM records
                  WHERE related_debt_id = ?1
                    AND transfer_id IS NULL
@@ -2436,14 +2467,22 @@ pub fn debt_update(db_path: &str, payload: &DebtUpdatePayload) -> StorageResult<
                         row.get::<_, Option<i64>>(3)?,
                         row.get::<_, Option<i64>>(4)?,
                         row.get::<_, String>(5)?,
+                        row.get::<_, f64>(6)?,
                     ))
                 },
             )
             .optional()
             .map_err(sqlite_err)?;
 
-        if let Some((record_id, wallet_id, record_currency, original_minor, base_minor, note)) =
-            opening
+        if let Some((
+            record_id,
+            wallet_id,
+            record_currency,
+            original_minor,
+            base_minor,
+            note,
+            rate,
+        )) = opening
         {
             if delta_minor != 0 {
                 // Wallet effect of the opening record: a debt brought money in,
@@ -2454,28 +2493,43 @@ pub fn debt_update(db_path: &str, payload: &DebtUpdatePayload) -> StorageResult<
                     delta_minor
                 };
                 if wallet_change_minor < 0 {
-                    let allow_negative = tx
+                    let (allow_negative, is_active) = tx
                         .query_row(
-                            "SELECT allow_negative FROM wallets WHERE id = ?1",
+                            "SELECT allow_negative, is_active FROM wallets WHERE id = ?1",
                             [wallet_id],
-                            |row| row.get::<_, i64>(0),
+                            |row| Ok((row.get::<_, i64>(0)? != 0, row.get::<_, i64>(1)? != 0)),
                         )
                         .optional()
                         .map_err(sqlite_err)?
-                        .is_some_and(|flag| flag != 0);
+                        .unwrap_or((false, false));
                     if !allow_negative {
-                        let balance_minor = wallet_balance_minor_for_debt_in_tx(tx, wallet_id)
-                            .unwrap_or(0);
-                        if balance_minor + wallet_change_minor < 0 {
+                        if !is_active {
                             return Err("Insufficient funds in wallet".to_owned());
                         }
+                        ensure_debt_wallet_can_spend_in_tx(
+                            tx,
+                            wallet_id,
+                            -wallet_change_minor,
+                            &debt.currency,
+                        )?;
                     }
                 }
             }
             let old_base_minor = base_minor.unwrap_or(debt.total_amount_minor);
-            let new_original_minor = if record_currency.eq_ignore_ascii_case(&debt.currency)
-                || old_base_minor == 0
-            {
+            let same_currency = record_currency.eq_ignore_ascii_case(&debt.currency);
+            // The record keeps the rate it was made at, so its base amount follows the new
+            // total and does not move when only the name or the date changes.
+            let new_base_minor = if !same_currency {
+                new_total_minor
+            } else if delta_minor == 0 {
+                old_base_minor
+            } else {
+                CurrentAmount::at_rate(new_total_minor, rate).minor()
+            };
+            if new_base_minor <= 0 {
+                return Err("Base amount must be positive".to_owned());
+            }
+            let new_original_minor = if same_currency || old_base_minor == 0 {
                 new_total_minor
             } else {
                 let old_original = i128::from(original_minor.unwrap_or(old_base_minor));
@@ -2500,8 +2554,8 @@ pub fn debt_update(db_path: &str, payload: &DebtUpdatePayload) -> StorageResult<
                     created_at,
                     minor_to_money_value(new_original_minor),
                     new_original_minor,
-                    minor_to_money_value(new_total_minor),
-                    new_total_minor,
+                    minor_to_money_value(new_base_minor),
+                    new_base_minor,
                     new_note,
                     record_id
                 ],
@@ -2559,13 +2613,15 @@ pub fn debt_register_payment_validated(
             debt_validate_payment_amount(debt.remaining_amount_minor, amount_minor)?;
         let allow_negative = active_debt_wallet_in_tx(tx, wallet_id)?;
         if debt.kind == "debt" && !allow_negative {
-            let balance_minor = wallet_balance_minor_for_debt_in_tx(tx, wallet_id)?;
-            if balance_minor - payment_amount_minor < 0 {
-                return Err("Insufficient funds in wallet".to_owned());
-            }
+            ensure_debt_wallet_can_spend_in_tx(
+                tx,
+                wallet_id,
+                payment_amount_minor,
+                &debt.currency,
+            )?;
         }
 
-        let amount_base = minor_to_money_value(payment_amount_minor);
+        let base = debt_amount_base_in_tx(tx, payment_amount_minor, &debt.currency, payment_date)?;
         let payment = DebtPaymentPayload {
             id: 0,
             debt_id: debt.id,
@@ -2587,13 +2643,13 @@ pub fn debt_register_payment_validated(
             },
             date: payment_date.to_owned(),
             wallet_id,
-            amount_original: amount_base,
+            amount_original: minor_to_money_value(payment_amount_minor),
             amount_original_minor: payment_amount_minor,
             currency: debt.currency.clone(),
-            rate_at_operation: 1.0,
-            rate_at_operation_text: "1".to_owned(),
-            amount_base,
-            amount_base_minor: payment_amount_minor,
+            rate_at_operation: base.rate,
+            rate_at_operation_text: base.rate_text,
+            amount_base: minor_to_money_value(base.amount_minor),
+            amount_base_minor: base.amount_minor,
             category: if debt.kind == "loan" {
                 "Loan payment".to_owned()
             } else {
@@ -2661,12 +2717,15 @@ pub fn debt_close_validated(
             .ok_or_else(|| "Wallet is required".to_owned())?;
         let allow_negative = active_debt_wallet_in_tx(tx, wallet_id)?;
         if debt.kind == "debt" && !allow_negative {
-            let balance_minor = wallet_balance_minor_for_debt_in_tx(tx, wallet_id)?;
-            if balance_minor - debt.remaining_amount_minor < 0 {
-                return Err("Insufficient funds in wallet".to_owned());
-            }
+            ensure_debt_wallet_can_spend_in_tx(
+                tx,
+                wallet_id,
+                debt.remaining_amount_minor,
+                &debt.currency,
+            )?;
         }
-        let amount_base = minor_to_money_value(debt.remaining_amount_minor);
+        let base =
+            debt_amount_base_in_tx(tx, debt.remaining_amount_minor, &debt.currency, payment_date)?;
         let payment = DebtPaymentPayload {
             id: 0,
             debt_id: debt.id,
@@ -2688,13 +2747,13 @@ pub fn debt_close_validated(
             },
             date: payment_date.to_owned(),
             wallet_id,
-            amount_original: amount_base,
+            amount_original: minor_to_money_value(debt.remaining_amount_minor),
             amount_original_minor: debt.remaining_amount_minor,
             currency: debt.currency.clone(),
-            rate_at_operation: 1.0,
-            rate_at_operation_text: "1".to_owned(),
-            amount_base,
-            amount_base_minor: debt.remaining_amount_minor,
+            rate_at_operation: base.rate,
+            rate_at_operation_text: base.rate_text,
+            amount_base: minor_to_money_value(base.amount_minor),
+            amount_base_minor: base.amount_minor,
             category: if debt.kind == "loan" {
                 "Loan payment".to_owned()
             } else {
@@ -4242,12 +4301,6 @@ mod tests {
                 .expect_err("zero amount")
                 .contains("positive")
         );
-        let foreign_debt = debt_create(
-            &db_path,
-            &request("debt", "A", 1, "10", "USD", "2026-03-01"),
-        )
-        .expect("foreign currency debt");
-        assert_eq!(foreign_debt.currency, "USD");
         assert!(
             debt_create(
                 &db_path,
@@ -4273,5 +4326,150 @@ mod tests {
             .contains("future")
         );
         fs::remove_file(db_path).ok();
+    }
+
+    /// Wallet 4 holds 100 USD in a KZT ledger; 1 USD is 500 KZT from March 1 and 520 from March 10.
+    fn foreign_debt_db(name: &str) -> String {
+        let db_path = crate::test_support::wallet_series_test_db(name);
+        open_sqlite_connection(&db_path)
+            .expect("open")
+            .execute_batch(
+                "UPDATE wallets SET initial_balance = 1000, initial_balance_minor = 100000
+                 WHERE id = 1;
+                 INSERT INTO wallets
+                     (id, name, currency, initial_balance, initial_balance_minor, allow_negative)
+                 VALUES (2, 'Negative', 'KZT', 0, 0, 1), (4, 'Dollars', 'USD', 100, 10000, 0);",
+            )
+            .expect("wallets");
+        for (date, rate) in [("2026-03-01", "500"), ("2026-03-10", "520")] {
+            crate::upsert_currency_rate(
+                &db_path,
+                &crate::CurrencyRatePayload {
+                    base_currency: "KZT".to_owned(),
+                    currency: "USD".to_owned(),
+                    rate: rate.to_owned(),
+                    effective_date: date.to_owned(),
+                    source: "manual".to_owned(),
+                },
+            )
+            .expect("rate");
+        }
+        db_path
+    }
+
+    fn foreign_debt_request(kind: &str, wallet_id: i64, amount: &str, currency: &str) -> DebtCreatePayload {
+        DebtCreatePayload {
+            kind: kind.to_owned(),
+            contact_name: "Alice".to_owned(),
+            wallet_id,
+            amount: amount.to_owned(),
+            currency: currency.to_owned(),
+            created_at: "2026-03-02".to_owned(),
+            note: String::new(),
+        }
+    }
+
+    fn payment_request(debt_id: i64, wallet_id: i64, amount: &str) -> DebtPaymentRequestPayload {
+        DebtPaymentRequestPayload {
+            debt_id,
+            wallet_id: Some(wallet_id),
+            amount: amount.to_owned(),
+            payment_date: "2026-03-11".to_owned(),
+            note: String::new(),
+        }
+    }
+
+    /// (original minor, currency, rate, base minor) of each record, in id order.
+    fn record_amounts(db_path: &str) -> Vec<(i64, String, f64, i64)> {
+        let conn = open_sqlite_connection(db_path).expect("open");
+        let mut stmt = conn
+            .prepare(
+                "SELECT amount_original_minor, currency, rate_at_operation, amount_base_minor
+                 FROM records ORDER BY id",
+            )
+            .expect("prepare");
+        stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .expect("query")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("rows")
+    }
+
+    #[test]
+    fn foreign_debt_records_use_the_rate_of_their_date() {
+        let db_path = foreign_debt_db("foreign_debt_rates");
+        let debt = debt_create(&db_path, &foreign_debt_request("debt", 4, "50", "USD")).expect("debt");
+        assert_eq!((debt.total_amount_minor, debt.currency.as_str()), (5000, "USD"));
+
+        debt_register_payment_validated(&db_path, &payment_request(debt.id, 4, "20")).expect("pay");
+        let edited = debt_update(
+            &db_path,
+            &debt_update_request(debt.id, "Alice", "60", "2026-03-02"),
+        )
+        .expect("edit");
+        assert_eq!((edited.total_amount_minor, edited.remaining_amount_minor), (6000, 4000));
+        let closed =
+            debt_close_validated(&db_path, &payment_request(debt.id, 4, "40")).expect("close");
+        assert_eq!(closed.status, "closed");
+
+        assert_eq!(
+            record_amounts(&db_path),
+            vec![
+                (6000, "USD".to_owned(), 500.0, 3_000_000),
+                (2000, "USD".to_owned(), 520.0, 1_040_000),
+                (4000, "USD".to_owned(), 520.0, 2_080_000),
+            ]
+        );
+        crate::test_support::remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn debt_funds_are_checked_in_the_wallet_currency() {
+        let db_path = foreign_debt_db("foreign_debt_funds");
+        // 100 USD are 52 000 KZT at the current rate.
+        let refused = |request: DebtCreatePayload| {
+            assert_eq!(
+                debt_create(&db_path, &request).expect_err("too much"),
+                "Insufficient funds in wallet"
+            );
+        };
+        refused(foreign_debt_request("loan", 4, "100.01", "USD"));
+        refused(foreign_debt_request("loan", 4, "52010", "KZT"));
+        refused(foreign_debt_request("loan", 1, "2", "USD"));
+        assert!(record_amounts(&db_path).is_empty());
+
+        // 200 KZT leave a dollar wallet 99.62 USD, not -100 as the raw numbers would say.
+        debt_create(&db_path, &foreign_debt_request("loan", 4, "200", "KZT")).expect("KZT loan");
+        let loan =
+            debt_create(&db_path, &foreign_debt_request("loan", 4, "90", "USD")).expect("USD loan");
+        assert_eq!(
+            debt_update(&db_path, &debt_update_request(loan.id, "Alice", "100", "2026-03-02"))
+                .expect_err("raise"),
+            "Insufficient funds in wallet"
+        );
+        let debt = debt_create(&db_path, &foreign_debt_request("debt", 2, "10", "USD")).expect("debt");
+        for error in [
+            debt_register_payment_validated(&db_path, &payment_request(debt.id, 4, "10"))
+                .map(|_| ())
+                .expect_err("pay"),
+            debt_close_validated(&db_path, &payment_request(debt.id, 4, "10"))
+                .map(|_| ())
+                .expect_err("close"),
+        ] {
+            assert_eq!(error, "Insufficient funds in wallet");
+        }
+        crate::test_support::remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn foreign_debt_without_a_rate_is_refused_and_leaves_nothing() {
+        let db_path = foreign_debt_db("foreign_debt_no_rate");
+        let error = debt_create(&db_path, &foreign_debt_request("debt", 1, "10", "EUR"))
+            .expect_err("no EUR rate");
+        assert!(error.contains("No currency rate for EUR on 2026-03-02"), "{error}");
+        assert!(debt_rows(&db_path).expect("debts").is_empty());
+        assert!(record_amounts(&db_path).is_empty());
+        crate::test_support::remove_test_db(&db_path);
     }
 }

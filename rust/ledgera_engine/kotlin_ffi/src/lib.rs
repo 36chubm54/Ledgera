@@ -5400,8 +5400,8 @@ mod tests {
             .expect_err("insufficient funds");
         assert!(error.to_string().contains("Insufficient funds"));
 
-        let foreign_debt = engine
-            .create_debt(CreateDebtRequest {
+        let foreign = || {
+            engine.create_debt(CreateDebtRequest {
                 kind: "debt".to_owned(),
                 contact_name: "USD".to_owned(),
                 wallet_id: 1,
@@ -5410,7 +5410,23 @@ mod tests {
                 created_at: "2026-03-01".to_owned(),
                 note: "".to_owned(),
             })
-            .expect("foreign-currency debt");
+        };
+        assert!(
+            foreign()
+                .expect_err("no USD rate")
+                .to_string()
+                .contains("No currency rate for USD")
+        );
+        engine
+            .upsert_currency_rate(CurrencyRateRequest {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-03-01".to_owned(),
+                source: "manual".to_owned(),
+            })
+            .expect("USD rate");
+        let foreign_debt = foreign().expect("foreign-currency debt");
         assert_eq!(foreign_debt.currency, "USD");
         fs::remove_file(db_path).ok();
     }
