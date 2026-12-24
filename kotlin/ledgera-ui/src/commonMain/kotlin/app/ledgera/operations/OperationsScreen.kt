@@ -4,6 +4,7 @@ import app.ledgera.localization.regionAmount
 import app.ledgera.localization.RegionFormatRuntime
 
 import app.ledgera.localization.LText
+import app.ledgera.localization.regionNumber
 import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
@@ -769,7 +770,7 @@ private fun CreateTransferDialog(
                         }
                     }
                     quote?.let {
-                        LText("Will debit ${it.sourceAmount.toDecimalText()} ${it.sourceCurrency} and credit ${it.targetAmount.toDecimalText()} ${it.targetCurrency} (rate ${it.conversionRate})")
+                        LText("Will debit ${it.sourceAmount.regionAmount()} ${it.sourceCurrency} and credit ${it.targetAmount.regionAmount()} ${it.targetCurrency} (rate ${it.conversionRate.regionNumber()})")
                     }
                 } else {
                     OutlinedTextField(

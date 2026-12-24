@@ -1,6 +1,7 @@
 package app.ledgera.settings
 
 import app.ledgera.bridge.CloudSyncEngine
+import app.ledgera.localization.RegionFormatRuntime
 import app.ledgera.model.CloudAccount
 import app.ledgera.model.CloudDevice
 import app.ledgera.model.CloudPairing
@@ -8,6 +9,7 @@ import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
 import app.ledgera.model.RecoveryKeyState
 import app.ledgera.model.SyncJoinResult
+import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -325,10 +327,36 @@ class AccountViewModelTest {
     }
 
     @Test
-    fun cloudTimesAreShownAsDates() {
-        assertEquals("2026-12-27 10:15", formatCloudTime(1_798_366_500))
-        assertEquals("2000-02-29 23:59", formatCloudTime(951_868_799))
-        assertEquals("—", formatCloudTime(0))
+    fun timesFollowTheClockAndTheRegion() {
+        val region = RegionFormatRuntime.regionCode
+        val zone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Almaty"))
+            RegionFormatRuntime.regionCode = "KZ"
+            assertEquals("27.12.2026 15:15", formatCloudTime(1_798_366_500))
+            // 20:15 in UTC is already the next day there.
+            assertEquals("28.12.2026 01:15", formatSyncTime("2026-12-27T20:15:30.123Z"))
+            RegionFormatRuntime.regionCode = "US"
+            assertEquals("12/27/2026 15:15", formatCloudTime(1_798_366_500))
+            assertEquals("—", formatCloudTime(0))
+            assertEquals("garbage", formatSyncTime("garbage"))
+        } finally {
+            TimeZone.setDefault(zone)
+            RegionFormatRuntime.regionCode = region
+        }
+    }
+
+    @Test
+    fun cloudSpaceFollowsTheRegion() {
+        val region = RegionFormatRuntime.regionCode
+        try {
+            RegionFormatRuntime.regionCode = "KZ"
+            assertEquals("12,5", megabytes(13_107_200))
+            RegionFormatRuntime.regionCode = "US"
+            assertEquals("12.5", megabytes(13_107_200))
+        } finally {
+            RegionFormatRuntime.regionCode = region
+        }
     }
 
     private companion object {

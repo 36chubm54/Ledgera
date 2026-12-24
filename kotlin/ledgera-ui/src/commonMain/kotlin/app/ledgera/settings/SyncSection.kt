@@ -48,6 +48,7 @@ import app.ledgera.model.SyncTableCount
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.focusOnOpen
+import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentEpochSeconds
 import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.theme.Ledgera
@@ -55,6 +56,7 @@ import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.FormErrors
+import app.ledgera.validation.epochSecondsOf
 import app.ledgera.ui.LedgeraCard
 
 /** Settings card for local-network sync between this user's devices. */
@@ -589,9 +591,9 @@ private const val FIREWALL_HINT_AFTER_SECONDS = 60
 internal fun formatPairingCode(code: String): String =
     if (code.length == PAIRING_CODE_LENGTH) code.take(5) + "-" + code.drop(5) else code
 
-/** "2026-12-12T10:15:30Z" becomes "2026-12-12 10:15". */
+/** "2026-12-12T10:15:30Z" on this computer's clock, in the region's date format. */
 internal fun formatSyncTime(value: String): String =
-    value.replace('T', ' ').take(16)
+    epochSecondsOf(value)?.let(DateValidation::formatMoment) ?: value
 
 private fun syncTableLabel(table: String): String = when (table) {
     "records" -> "Operations"

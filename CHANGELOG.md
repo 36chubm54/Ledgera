@@ -11,6 +11,7 @@ This project adheres to Semantic Versioning.
 
 ### Security
 
+- Kotlin Desktop: the optional shortcut trace (`ledgera.trace.hotkeys`) no longer writes what is typed (digits of amounts, letters of descriptions) to its file, only shortcuts and keys that type nothing. It is written off the UI thread.
 - Sync server: wrong sign-in codes count only against the sign-in they were typed for. Anyone who knew the email could lock its owner out for an hour, or replace a mailed code with a new one. Signing in by email now needs this build of both the server and the app; devices already signed in stay signed in.
 - Cloud sync: the service markers in the feed ("the group has a new key", "send your ledger again") are signed with the group key, and unsigned ones are ignored. The sync server, or a revoked device still signed in to the account, could ask every device to pair again or to upload everything over and over. Markers of earlier builds are ignored too: update every device.
 - "Sign in with Google" always opens Google's own page. The address came from the sync server, which could have named a look-alike.
@@ -122,6 +123,9 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop shows the times of sync, replaced edits and cloud devices on the computer's clock and in the region's date format. They were in UTC, so 15:15 in Almaty read 10:15.
+- Kotlin Desktop writes the preview of a transfer between currencies and the used cloud space with the region's separators ("12,5" instead of "12.5").
+- Kotlin Desktop: when two users of one computer run Ledgera, a second launch brings up the window of the user who launched it, not the other one's. The fixed port 47321 is gone; the running app picks a free one and keeps it in a file next to its lock.
 - Cloud sync works behind an antivirus that checks HTTPS traffic and with an own server under a private certificate authority: certificates are checked by the operating system, as for updates. A refused certificate is named as such instead of "no connection".
 - Restoring with the recovery key no longer fails half-way when the connection breaks: the device keeps the group key and asks the other devices for the ledger once it is online.
 - Cloud sync: a ledger that is busy for a moment is no longer taken for one that was never synced, which sent or fetched everything again.

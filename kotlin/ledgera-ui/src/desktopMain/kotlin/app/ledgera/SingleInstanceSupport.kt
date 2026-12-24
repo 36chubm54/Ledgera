@@ -11,14 +11,18 @@ import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.security.SecureRandom
 import kotlin.concurrent.thread
 
 private const val LOCK_FILE_NAME = "ledgera-desktop.lock"
-private const val ACTIVATION_PORT = 47321
-/** Ports after [ACTIVATION_PORT] shared out among the test profiles. */
-private const val PROFILE_PORTS = 1_000
-private const val ACTIVATION_TOKEN = "LEDGERA_ACTIVATE"
+/** Next to the lock: the port and the secret word of the instance that holds it. */
+private const val ACTIVATION_FILE_NAME = "ledgera-desktop.activation"
+private const val ACTIVATION_TOKEN_BYTES = 16
+/** The instance that has just taken the lock may not listen yet. */
+private const val ACTIVATION_ATTEMPTS = 10
+private const val ACTIVATION_RETRY_MS = 100L
 private const val ACTIVATION_READ_TIMEOUT_MS = 1_000
 /** Any process may take the foreground once. */
 private const val ASFW_ANY = -1
@@ -29,12 +33,11 @@ internal object SingleInstanceSupport {
      * lock (the caller then asks it to come to the front).
      *
      * The guard is best effort: a lock file that cannot be opened (for example a shared
-     * temp file left by another OS user) or an activation port that is taken never stops
-     * the app from starting; it only loses the single-instance check or the activation.
+     * temp file left by another OS user) or an activation file that cannot be written never
+     * stops the app from starting; it only loses the single-instance check or the activation.
      */
     fun acquire(
         lockPath: Path = defaultLockPath(),
-        activationPort: Int = defaultActivationPort(),
         onActivate: () -> Unit,
     ): SingleInstanceHandle? {
         val channel = runCatching {
@@ -50,25 +53,33 @@ internal object SingleInstanceSupport {
             acquired
         }
 
-        val server = ActivationServer(activationPort, onActivate)
+        val server = ActivationServer(activationFile(lockPath), onActivate)
         val activation = if (runCatching { server.start() }.isSuccess) server else null
         return SingleInstanceHandle(lock, channel, activation)
     }
 
-    fun requestActivation(port: Int = defaultActivationPort()) {
+    /**
+     * Asks the instance that holds [lockPath] for its window. Its port is read from a file of the
+     * same OS user, so nobody else's Ledgera comes to the front. True when the request was sent.
+     */
+    fun requestActivation(lockPath: Path = defaultLockPath()): Boolean {
         allowForegroundWindow()
-        runCatching {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 250)
-                socket.getOutputStream().write(ACTIVATION_TOKEN.toByteArray(Charsets.UTF_8))
-                socket.getOutputStream().flush()
-            }
+        repeat(ACTIVATION_ATTEMPTS) { attempt ->
+            if (attempt > 0) Thread.sleep(ACTIVATION_RETRY_MS)
+            val sent = runCatching {
+                val (port, token) = Files.readString(activationFile(lockPath)).trim().split(' ')
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port.toInt()), 250)
+                    socket.getOutputStream().write(token.toByteArray(Charsets.UTF_8))
+                    socket.getOutputStream().flush()
+                }
+            }.isSuccess
+            if (sent) return true
         }
+        return false
     }
 
-    /** A test profile listens on a port of its own, so it never brings the real app to the front. */
-    internal fun defaultActivationPort(profile: String? = DesktopProfile.name): Int =
-        if (profile == null) ACTIVATION_PORT else ACTIVATION_PORT + 1 + profile.hashCode().mod(PROFILE_PORTS)
+    internal fun activationFile(lockPath: Path): Path = lockPath.resolveSibling(ACTIVATION_FILE_NAME)
 
     /**
      * A per-user location, so two OS users never share (or block) one lock file. A test profile
@@ -107,17 +118,31 @@ internal class SingleInstanceHandle(
     }
 }
 
+/**
+ * Waits for a second launch. The system picks the port, so users of one computer and test
+ * profiles never meet on it; [file] tells the second launch the port and the word to send.
+ */
 internal class ActivationServer(
-    private val port: Int,
+    private val file: Path,
     private val onActivate: () -> Unit,
 ) : Closeable {
+    private val token = ByteArray(ACTIVATION_TOKEN_BYTES).also(SecureRandom()::nextBytes)
+        .joinToString("") { "%02x".format(it) }
     private var serverSocket: ServerSocket? = null
     private var serverThread: Thread? = null
 
     fun start() {
-        val socket = ServerSocket()
-        socket.reuseAddress = true
-        socket.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), port))
+        // One left by a run that crashed names a port that may be somebody else's now.
+        Files.deleteIfExists(file)
+        val socket = ServerSocket(0, 0, InetAddress.getLoopbackAddress())
+        try {
+            val written = file.resolveSibling("${file.fileName}.new")
+            Files.writeString(written, "${socket.localPort} $token")
+            Files.move(written, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (error: Exception) {
+            socket.close()
+            throw error
+        }
         serverSocket = socket
         serverThread = thread(
             start = true,
@@ -135,9 +160,9 @@ internal class ActivationServer(
                 // A client that connects and sends nothing must not block activation for good.
                 it.soTimeout = ACTIVATION_READ_TIMEOUT_MS
                 val payload = runCatching {
-                    it.getInputStream().readNBytes(ACTIVATION_TOKEN.length).toString(Charsets.UTF_8)
+                    it.getInputStream().readNBytes(token.length).toString(Charsets.UTF_8)
                 }.getOrDefault("")
-                if (payload == ACTIVATION_TOKEN) {
+                if (payload == token) {
                     onActivate()
                 }
             }
@@ -145,6 +170,8 @@ internal class ActivationServer(
     }
 
     override fun close() {
+        // Before the lock is released: the next instance writes its own.
+        if (serverSocket != null) runCatching { Files.deleteIfExists(file) }
         serverSocket?.close()
         serverThread?.join(500)
     }

@@ -22,6 +22,14 @@ expect fun currentUtcTimestamp(): String
 /** Unix time in seconds. */
 expect fun currentEpochSeconds(): Long
 
+/** Unix seconds of a timestamp such as `2026-12-12T10:15:30.123Z`, or null when it is not one. */
+expect fun epochSecondsOf(utcTimestamp: String): Long?
+
+/** The calendar date and the minute of the day on this computer's clock. */
+data class LocalMoment(val date: LedgerDate, val minuteOfDay: Int)
+
+expect fun localMoment(epochSeconds: Long): LocalMoment
+
 object DateValidation {
     fun validateYmdNotFuture(value: String, today: LedgerDate = currentLedgerDate()): String? {
         val parsed = parseYmd(value) ?: return "Date must use a valid YYYY-MM-DD value"
@@ -145,6 +153,12 @@ object DateValidation {
             "yyyy-MM-dd" -> "%04d-%02d-%02d".format(date.year, date.month, date.day)
             else -> "%02d.%02d.%04d".format(date.day, date.month, date.year)
         }
+
+    /** A moment on this computer's clock, the date in the selected region's format: `12.12.2026 15:15`. */
+    fun formatMoment(epochSeconds: Long): String {
+        val moment = localMoment(epochSeconds)
+        return "%s %02d:%02d".format(formatDmy(moment.date), moment.minuteOfDay / 60, moment.minuteOfDay % 60)
+    }
 
     fun sanitizeDmyInput(value: String): String =
         value.lineSequence()

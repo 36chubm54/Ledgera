@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LText
+import app.ledgera.localization.regionNumber
 import app.ledgera.model.CloudDevice
 import app.ledgera.model.RecoveryKeyState
 import app.ledgera.shortcuts.LocalShortcutController
@@ -45,6 +46,7 @@ import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.LedgeraCard
+import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentEpochSeconds
 
 /**
@@ -483,26 +485,11 @@ fun CloudJoinChoiceDialog(state: AccountUiState, viewModel: AccountViewModel) {
 private const val CLOUD_PAIRING_CODE_LENGTH = 10
 private const val RECOVERY_KEY_LENGTH = 24
 
-private fun megabytes(bytes: Long): String {
+internal fun megabytes(bytes: Long): String {
     val tenths = (bytes * 10 + 524_288) / 1_048_576
-    return "${tenths / 10}.${tenths % 10}"
+    return "${tenths / 10}.${tenths % 10}".regionNumber()
 }
 
-/** Unix seconds as "2026-12-22 10:15" (UTC, like the other sync times). */
-internal fun formatCloudTime(seconds: Long): String {
-    if (seconds <= 0) return "—"
-    val days = seconds / 86_400L
-    val secondsOfDay = seconds % 86_400L
-    // Civil-from-days (Howard Hinnant), valid for every date the app meets.
-    val z = days + 719_468
-    val era = z / 146_097L
-    val doe = z - era * 146_097
-    val yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365
-    val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-    val mp = (5 * doy + 2) / 153
-    val day = doy - (153 * mp + 2) / 5 + 1
-    val month = if (mp < 10) mp + 3 else mp - 9
-    val year = yoe + era * 400 + if (month <= 2) 1 else 0
-    fun two(value: Long) = value.toString().padStart(2, '0')
-    return "$year-${two(month)}-${two(day)} ${two(secondsOfDay / 3_600)}:${two(secondsOfDay % 3_600 / 60)}"
-}
+/** Unix seconds on this computer's clock, in the region's date format. */
+internal fun formatCloudTime(seconds: Long): String =
+    if (seconds <= 0) "—" else DateValidation.formatMoment(seconds)

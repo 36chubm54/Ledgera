@@ -1,5 +1,6 @@
 package app.ledgera.runtime
 
+import app.ledgera.shortcuts.ShortcutKey
 import app.ledgera.shortcuts.ShortcutTraceEntry
 import app.ledgera.shortcuts.ShortcutTraceSink
 import java.nio.charset.StandardCharsets
@@ -8,7 +9,12 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption.APPEND
 import java.nio.file.StandardOpenOption.CREATE
 import java.time.OffsetDateTime
+import java.util.concurrent.Executors
 
+/**
+ * An optional log of keyboard shortcuts for bug reports. It names shortcuts and keys that type
+ * nothing; what the user types (amounts, descriptions, codes) never gets into it.
+ */
 object DesktopShortcutTrace {
     private const val ENABLED_PROPERTY = "ledgera.trace.hotkeys"
     private const val FILE_PROPERTY = "ledgera.trace.hotkeys.file"
@@ -33,16 +39,24 @@ object DesktopShortcutTrace {
             traceFile.parent?.let(Files::createDirectories)
             append(traceFile, "# Ledgera hotkey trace started ${OffsetDateTime.now()}")
         }
-        return { entry -> runCatching { append(traceFile, format(entry)) } }
+        // Off the UI thread, in order: a slow disk must not hold up typing.
+        val writer = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "ledgera-hotkey-trace").apply { isDaemon = true }
+        }
+        return { entry ->
+            val line = format(entry)
+            writer.execute { runCatching { append(traceFile, line) } }
+        }
     }
 
-    private fun format(entry: ShortcutTraceEntry): String {
-        val stroke = entry.stroke?.toString() ?: "unmapped"
+    internal fun format(entry: ShortcutTraceEntry): String {
+        val named = entry.namesNoTypedKey()
+        val stroke = entry.stroke?.toString()?.takeIf { named } ?: "not-shown"
         val binding = entry.binding?.let { "${it.id}:${it.label}" } ?: "unresolved"
         val context = entry.context
         return listOf(
             OffsetDateTime.now().toString(),
-            "key=${entry.rawKey ?: "-"}",
+            "key=${entry.rawKey?.takeIf { named } ?: "-"}",
             "stroke=$stroke",
             "section=${context.section.name}",
             "modal=${context.modalOpen}",
@@ -51,9 +65,20 @@ object DesktopShortcutTrace {
             "binding=$binding",
             "handled=${entry.handled}",
             "handledBy=${entry.handledBy ?: "-"}",
-            "failure=${entry.failure ?: "-"}",
+            "failure=${entry.failure?.let { if (named) it else it.substringBefore(' ') } ?: "-"}",
         ).joinToString("\t")
     }
+
+    /** A shortcut, or a key that types nothing. Ctrl+Alt is AltGr on many layouts and types too. */
+    private fun ShortcutTraceEntry.namesNoTypedKey(): Boolean {
+        val pressed = stroke ?: return false
+        return binding != null || pressed.key in SILENT_KEYS || pressed.meta || pressed.ctrl != pressed.alt
+    }
+
+    private val SILENT_KEYS = setOf(
+        ShortcutKey.F1, ShortcutKey.F2, ShortcutKey.F5, ShortcutKey.ENTER, ShortcutKey.ESCAPE, ShortcutKey.DELETE,
+        ShortcutKey.HOME, ShortcutKey.END, ShortcutKey.UP, ShortcutKey.DOWN, ShortcutKey.LEFT, ShortcutKey.RIGHT,
+    )
 
     private fun append(path: Path, line: String) {
         Files.writeString(
