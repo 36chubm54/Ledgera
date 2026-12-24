@@ -6,8 +6,12 @@ app.ledgera.DesktopImportFileSnapshotProvider
 app.ledgera.operations.OperationsUiState
 app.ledgera.model.OperationFilter
 app.ledgera.shell.LatestLoad
+app.ledgera.shell.LedgerRefresh
+app.ledgera.shell.LedgerScreen
+app.ledgera.bridge.LedgerSource
+app.ledgera.bridge.LedgerVersion
 app.ledgera.operations.OperationsViewModelKt
-app.ledgera.operations.OperationsViewModel$refresh$2
+app.ledgera.operations.OperationsViewModel$load$2
 app.ledgera.shell.LatestLoad$launch$1
 app.ledgera.debts.DebtsViewModel
 app.ledgera.debts.DebtsUiState
@@ -15,7 +19,7 @@ app.ledgera.mandatory.MandatoryViewModel
 app.ledgera.mandatory.MandatoryUiState
 app.ledgera.reports.ReportsViewModel
 app.ledgera.reports.ReportsUiState
-app.ledgera.reports.ReportsViewModel$refreshLookups$1
+app.ledgera.reports.ReportsViewModel$load$2
 app.ledgera.budget.BudgetViewModel
 app.ledgera.budget.BudgetUiState
 app.ledgera.analytics.AnalyticsViewModel
@@ -107,7 +111,6 @@ androidx.compose.runtime.DerivedSnapshotState
 androidx.compose.runtime.DerivedState$Record
 androidx.compose.runtime.DerivedSnapshotState$ResultRecord
 androidx.compose.runtime.DerivedSnapshotState$ResultRecord$Companion
-app.ledgera.shell.AppShellKt$AppShell$6$1
 app.ledgera.shell.AppShellKt$AppShell$7$1
 app.ledgera.shell.AppShellKt$AppShell$8$1
 app.ledgera.shell.AppShellKt$AppShell$9$1
@@ -831,7 +834,7 @@ androidx.compose.ui.graphics.ImageBitmapKt
 androidx.compose.ui.graphics.CanvasKt
 androidx.compose.material3.RippleDefaults
 androidx.compose.ui.text.TextPainter
-app.ledgera.operations.OperationsViewModel$refresh$2$journal$1
+app.ledgera.operations.OperationsViewModel$load$2$journal$1
 androidx.compose.material.ripple.RippleNode$onAttach$1$1
 androidx.compose.foundation.InputModeFilterInteractionSource$interactions$1$1
 androidx.compose.material3.internal.MappedInteractionSource$special$$inlined$map$1$2
@@ -1009,7 +1012,7 @@ androidx.compose.ui.focus.FocusTargetNode$WhenMappings
 androidx.compose.foundation.FocusableNode$onFocusStateChange$1
 androidx.compose.foundation.FocusedBoundsObserverNode
 androidx.compose.foundation.FocusedBoundsObserverNode$TraverseKey
-app.ledgera.mandatory.MandatoryViewModel$refresh$2
+app.ledgera.mandatory.MandatoryViewModel$load$2
 androidx.compose.ui.relocation.BringIntoViewModifierNodeKt
 androidx.compose.runtime.snapshots.SnapshotIdArrayBuilder
 androidx.compose.runtime.composer.gapbuffer.changelist.Operation$DeactivateCurrentGroup
