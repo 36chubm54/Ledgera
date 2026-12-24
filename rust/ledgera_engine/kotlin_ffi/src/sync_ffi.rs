@@ -4,7 +4,7 @@
 //! The group key never touches SQLite: Kotlin keeps it in secure storage,
 //! passes it to `sync_start`, and stores the key returned by pairing.
 
-use ledgera_engine_sync::p2p;
+use ledgera_engine_sync::{p2p, relay};
 
 use crate::{LedgeraEngine, LedgeraEngineError};
 
@@ -347,13 +347,30 @@ impl LedgeraEngine {
             .map_err(sync_error)
     }
 
-    pub fn sync_forget_peer(&self, device_id: String) -> Result<(), LedgeraEngineError> {
-        p2p::forget_peer(&device_id).map_err(sync_error)
+    /// Starts a sync group of this device's own though the cloud account has
+    /// other devices, and returns its key (base64) for secure storage.
+    /// Without this choice `sync_open_pairing` answers `group_exists`.
+    pub fn sync_start_group(&self) -> Result<String, LedgeraEngineError> {
+        p2p::start_group().map_err(sync_error)
     }
 
-    /// Revokes a paired device and moves this one to a new group key, which
-    /// is returned (base64) for secure storage.
-    pub fn sync_revoke_device(&self, device_id: String) -> Result<String, LedgeraEngineError> {
+    /// Leaves the sync group and the cloud account. The ledger stays, and
+    /// nothing changes for the other devices. Kotlin then deletes the stored
+    /// group key and device token.
+    pub fn sync_leave_group(&self) -> Result<(), LedgeraEngineError> {
+        // Without a connection the relay keeps listing this device until
+        // another one revokes it; leaving does not wait for that.
+        let _ = relay::sign_out();
+        p2p::leave_group(&self.db_path).map_err(sync_error)
+    }
+
+    /// Revokes a device of the group: it is forgotten and signed out of the
+    /// cloud, and this one moves to a new group key, which is returned
+    /// (base64) for secure storage; `None` when this device is in no group.
+    pub fn sync_revoke_device(
+        &self,
+        device_id: String,
+    ) -> Result<Option<String>, LedgeraEngineError> {
         p2p::revoke_device(&device_id).map_err(sync_error)
     }
 
@@ -417,7 +434,8 @@ impl LedgeraEngine {
 /// The message ends with its code (` [sync:wrong_code]`, see
 /// [`p2p::error_code`]): the app shows its own words for the code.
 fn sync_error(message: String) -> LedgeraEngineError {
-    const USER_FIXABLE: [&str; 12] = [
+    const USER_FIXABLE: [&str; 13] = [
+        "group_exists",
         "address_required",
         "wrong_code",
         "needs_code",

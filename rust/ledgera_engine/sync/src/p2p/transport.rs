@@ -200,6 +200,19 @@ pub struct PairAnswer {
     pub name: String,
     /// The host's TLS fingerprint, bound into the proof.
     pub cert: Option<String>,
+    /// Fingerprints of the group's earlier keys (none from an older build).
+    pub past: Vec<String>,
+}
+
+/// The strings of a JSON list; anything else counts as an empty one.
+pub(crate) fn text_list(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
 }
 
 impl PeerClient {
@@ -554,6 +567,7 @@ impl PeerClient {
                 .unwrap_or_default()
                 .to_owned(),
             cert: Some(host_cert),
+            past: text_list(answer.get("past")),
         })
     }
 }

@@ -404,7 +404,10 @@ fn push_resends_from_the_hosts_cursor_after_a_gap() {
         .unwrap();
     assert_eq!(answer, PushAnswer::Gap { cursor });
 
-    host.forget_peer(&guest_id).unwrap();
+    SyncEngine::attach(&path_host)
+        .unwrap()
+        .forget_peer(&guest_id)
+        .unwrap();
     let engine = SyncEngine::attach(&path_guest).unwrap();
     assert!(transport::push(&engine, &client, &keys).unwrap().unwrap() >= 1);
     assert!(categories(&path_host).contains(&"Taxi".to_owned()));
@@ -1386,7 +1389,7 @@ fn a_revoked_device_gets_nothing_and_the_others_join_again_with_a_code() {
 
     let old_key = a.open_pairing().unwrap().group_key;
     a.close_pairing();
-    let new_key = a.revoke_device(c.device_id()).unwrap();
+    let new_key = a.revoke_device(c.device_id()).unwrap().unwrap();
     assert_ne!(new_key, old_key);
     assert!(
         a.peers()
@@ -1426,4 +1429,35 @@ fn a_revoked_device_gets_nothing_and_the_others_join_again_with_a_code() {
     assert_eq!(categories(&path_a), vec!["Groceries", "Rent", "Taxi"]);
     assert_eq!(categories(&path_b), vec!["Groceries", "Rent", "Taxi"]);
     assert!(c.sync_with(a.device_id(), &address(&a)).is_err());
+}
+
+/// Leaving forgets the group on this device only, whether sync runs or not.
+#[test]
+fn a_device_leaves_its_group_and_can_join_it_again() {
+    let (path_a, path_b, a, b) = paired("leave");
+    b.leave_group().unwrap();
+    assert!(b.peers().unwrap().is_empty());
+    assert!(!b.status().paired);
+    assert!(b.host_link().group_key().is_none());
+    add_record(&path_a, "Rent");
+    assert!(b.sync_with(a.device_id(), &address(&a)).is_err());
+    assert!(categories(&path_b).is_empty());
+
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    assert_eq!(categories(&path_b), vec!["Rent"]);
+
+    b.stop();
+    drop(b);
+    ledgera_engine_sync::p2p::leave_group(&path_b).unwrap();
+    let b = service(&path_b, "Desktop");
+    assert!(b.peers().unwrap().is_empty());
+}
+
+#[test]
+fn a_device_cannot_revoke_itself() {
+    let (_, _, a, _b) = paired("revoke-self");
+    let key = a.host_link().group_key();
+    assert!(a.revoke_device(a.device_id()).is_err());
+    assert_eq!(a.host_link().group_key(), key);
 }

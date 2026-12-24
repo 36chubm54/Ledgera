@@ -344,6 +344,17 @@ pub fn unwrap_group_key(pair_key: &[u8; KEY_BYTES], wrapped: &str) -> P2pResult<
         .map_err(|_| "wrong pairing code".to_owned())
 }
 
+/// Short public id of a group key, for the key marker in the feed. It tells
+/// devices apart by key without revealing anything about the key.
+pub fn key_fingerprint(key: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest([b"ledgera-relay-key\0".as_slice(), key].concat());
+    digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

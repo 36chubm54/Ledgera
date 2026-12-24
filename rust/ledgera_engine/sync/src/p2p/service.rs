@@ -26,9 +26,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ledgera_engine_storage::{
-    adopt_group_base_currency, export_full_backup_json, ledger_has_user_data,
-};
+use crate::group::{Entered, Entry, Group, Held};
 
 use super::P2pResult;
 use super::crypto::{self, GroupKeys, KEY_BYTES};
@@ -323,7 +321,7 @@ struct Shared {
     pins: Mutex<HashMap<String, String>>,
     port: AtomicU16,
     fast_kdf: bool,
-    group_key: Mutex<Option<Vec<u8>>>,
+    group: Group,
     pairing: Mutex<Option<PairingWindow>>,
     nonces: Mutex<HashMap<String, i64>>,
     nearby: Mutex<HashMap<String, Seen>>,
@@ -359,20 +357,6 @@ struct Shared {
     workers: Mutex<Vec<JoinHandle<()>>>,
 }
 
-/// `backups/ledgera-before-sync-<unix s>.json` next to the ledger file.
-fn backup_path(db_path: &str) -> P2pResult<String> {
-    let dir = std::path::Path::new(db_path)
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("."))
-        .join("backups");
-    std::fs::create_dir_all(&dir)
-        .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
-    Ok(dir
-        .join(format!("ledgera-before-sync-{}.json", transport::now_s()))
-        .to_string_lossy()
-        .into_owned())
-}
-
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -388,18 +372,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
-    /// Takes another group key; the caller holds `sync_lock`. The old key
-    /// vouches for the new one in the cloud, so the devices still on the old
-    /// one can tell a real change from a forged one.
-    fn move_to_key(&self, key: &[u8]) -> P2pResult<()> {
-        let mut current = lock(&self.group_key);
-        if let Some(old) = current.as_deref().filter(|old| *old != key) {
-            crate::relay::note_key_move(&SyncEngine::attach(&self.db_path)?, old, key)?;
-        }
-        *current = Some(key.to_vec());
-        Ok(())
-    }
-
     /// Runs a small read on the kept connection. Attaching costs a new
     /// connection, parsing the whole schema with its sync triggers and reading
     /// every table's columns, which the 0.5 s tick and every announcement
@@ -419,9 +391,7 @@ impl Shared {
     }
 
     fn keys(&self) -> Option<GroupKeys> {
-        lock(&self.group_key)
-            .as_deref()
-            .and_then(|key| GroupKeys::from_group_key(key).ok())
+        self.group.keys()
     }
 
     fn announcement(&self) -> Announcement {
@@ -823,7 +793,7 @@ impl Shared {
         let Some(window) = pairing.as_mut().filter(|window| window.is_open()) else {
             return (404, json!({"error": "pairing is not open"}));
         };
-        let Some(group_key) = lock(&self.group_key).clone() else {
+        let Some(group_key) = self.group.key() else {
             return (404, json!({"error": "pairing is not open"}));
         };
         let peer_id = body.get("device_id").and_then(Value::as_str).unwrap_or("");
@@ -876,7 +846,8 @@ impl Shared {
         }
         (
             200,
-            json!({"wrapped_key": wrapped, "device_id": self.device_id, "name": self.name}),
+            json!({"wrapped_key": wrapped, "device_id": self.device_id, "name": self.name,
+                "past": self.group.past_keys()}),
         )
     }
 
@@ -1271,6 +1242,7 @@ impl P2pService {
             .filter(|peer| !peer.cert.is_empty())
             .map(|peer| (peer.device_id, peer.cert))
             .collect();
+        let group = Group::open(&config.db_path, &engine, group_key)?;
         drop(engine);
         let listener = TcpListener::bind(("0.0.0.0", config.port))
             .or_else(|_| TcpListener::bind(("0.0.0.0", 0)))
@@ -1291,7 +1263,7 @@ impl P2pService {
             pins: Mutex::new(pins),
             port: AtomicU16::new(port),
             fast_kdf: config.fast_pairing_kdf,
-            group_key: Mutex::new(group_key),
+            group,
             pairing: Mutex::new(None),
             nonces: Mutex::new(HashMap::new()),
             nearby: Mutex::new(HashMap::new()),
@@ -1406,7 +1378,7 @@ impl P2pService {
             port: self.port(),
             // Showing a code creates the group key; the device counts as paired
             // only once another device has actually joined or been joined.
-            paired: lock(&self.shared.group_key).is_some() && self.has_peers(),
+            paired: self.shared.group.key().is_some() && self.has_peers(),
             pairing_open: open.is_some(),
             pairing_expires_in_s: open.map_or(0, |window| {
                 window
@@ -1472,11 +1444,7 @@ impl P2pService {
     /// On the device that already syncs: start accepting one new device.
     /// Show the returned code on screen; store the returned key.
     pub fn open_pairing(&self) -> P2pResult<PairingInfo> {
-        let group_key = {
-            let mut key = lock(&self.shared.group_key);
-            key.get_or_insert_with(|| crypto::new_group_key().to_vec())
-                .clone()
-        };
+        let group_key = self.shared.group.start()?;
         let code = crypto::new_pairing_code();
         *lock(&self.shared.pairing) = Some(PairingWindow {
             code: code.clone(),
@@ -1493,6 +1461,15 @@ impl P2pService {
             group_key: crypto::b64e(&group_key),
             fingerprint: tls::short_fingerprint(self.shared.identity.fingerprint()),
         })
+    }
+
+    /// Starts a group of this device's own, though the cloud account may have
+    /// other devices (they are lost, or this is its first one). Returns the
+    /// group key (base64); in a group already, that group's.
+    pub fn start_group(&self) -> P2pResult<String> {
+        let held = lock(&self.shared.sync_lock);
+        let key = self.shared.group.start_anew(&held)?;
+        Ok(crypto::b64e(&key))
     }
 
     pub fn close_pairing(&self) {
@@ -1530,16 +1507,11 @@ impl P2pService {
         // code is tried, so no attempt is spent).
         let opening = client.pairing_opening()?;
         let local_base = self.shared.base_currency();
-        let adopt = match (&local_base, &opening.base_currency) {
-            (Some(local), Some(group)) if local != group => {
-                // Entries about to be replaced do not hold the currency back.
-                if !replace && ledger_has_user_data(&self.shared.db_path)? {
-                    transport::check_base_currency(Some(local), Some(group))?;
-                }
-                Some(group.clone())
-            }
-            _ => None,
-        };
+        let adopt = self.shared.group.check_base(
+            local_base.as_deref(),
+            opening.base_currency.as_deref(),
+            replace,
+        )?;
         let answer = client.pair_with(
             &opening,
             code,
@@ -1550,31 +1522,21 @@ impl P2pService {
             // refused by the host for its current one.
             adopt.as_deref().or(local_base.as_deref()),
         )?;
-        let mut backup = None;
+        let entered;
         {
-            let _guard = lock(&self.shared.sync_lock);
-            if replace {
-                let path = backup_path(&self.shared.db_path)?;
-                export_full_backup_json(&self.shared.db_path, &path)?;
-                SyncEngine::attach(&self.shared.db_path)?.clear_for_replace()?;
-                backup = Some(path);
-            }
-            self.shared.move_to_key(&answer.group_key)?;
-            if let Some(group_base) = &adopt {
-                // Before join_existing_group, so the system wallet's change
-                // of currency gets the floor stamp and the group's version wins.
-                adopt_group_base_currency(&self.shared.db_path, group_base)?;
-            }
+            let held = lock(&self.shared.sync_lock);
+            entered = self.shared.group.enter(
+                &held,
+                &Entry {
+                    key: &answer.group_key,
+                    base: adopt.as_deref(),
+                    replace,
+                    past: &answer.past,
+                    host: Some(&answer.device_id),
+                },
+            )?;
             let engine = SyncEngine::attach(&self.shared.db_path)?;
-            // Joining again a device this one already synced with (it changed
-            // the group's key) only takes the new key: the ledgers already
-            // share their rows.
-            if !replace && engine.knows_peer(&answer.device_id)? {
-                engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
-            } else {
-                engine.join_existing_group()?;
-                engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
-            }
+            engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
             if let Some(cert) = &answer.cert {
                 self.shared.save_pin(&engine, &answer.device_id, cert)?;
             }
@@ -1608,13 +1570,15 @@ impl P2pService {
             peer_device_id: answer.device_id,
             peer_name: answer.name,
             received,
-            backup,
+            backup: entered.backup,
         })
     }
 
     fn connect_paired(&self, address: &str) -> P2pResult<JoinResult> {
-        let group_key = lock(&self.shared.group_key)
-            .clone()
+        let group_key = self
+            .shared
+            .group
+            .key()
             .ok_or("this device is not paired yet: enter the pairing code")?;
         let info = PeerClient::new(address, &self.shared.device_id, None).info()?;
         let device_id = info
@@ -1811,39 +1775,46 @@ impl P2pService {
             .collect()
     }
 
-    pub fn forget_peer(&self, device_id: &str) -> P2pResult<()> {
-        SyncEngine::attach(&self.shared.db_path)?.forget_peer(device_id)?;
-        lock(&self.shared.pins).remove(device_id);
-        Ok(())
-    }
-
-    /// Revoke a device (lost or given away): forget it and move this device
-    /// to a new group key, which the revoked device never gets. Returns the
-    /// new key (base64) for the app to keep in secure storage.
+    /// Revoke a device (lost or given away): forget it, move this device to a
+    /// new group key the revoked one never gets, and have the relay sign it
+    /// out. Returns the new key (base64) for the app to keep in secure
+    /// storage, or `None` when this device is in no group.
     ///
     /// The other paired devices keep the old key until they join again with a
     /// pairing code from this one; their requests meanwhile get the new
     /// group hint back and say so. Handing them the key without a code would
     /// need a way to tell this device from the revoked one, which holds the
     /// same old key.
-    pub fn revoke_device(&self, device_id: &str) -> P2pResult<String> {
+    pub fn revoke_device(&self, device_id: &str) -> P2pResult<Option<String>> {
         let key = {
-            let _guard = lock(&self.shared.sync_lock);
-            if self.shared.keys().is_none() {
-                return Err("this device is not paired".to_owned());
-            }
-            self.forget_peer(device_id)?;
-            let key = crypto::new_group_key().to_vec();
-            self.shared.move_to_key(&key)?;
-            lock(&self.shared.announce_ts).clear();
-            lock(&self.shared.seen_heads).clear();
-            key
+            let held = lock(&self.shared.sync_lock);
+            self.shared.group.revoke(&held, device_id)?
         };
+        lock(&self.shared.pins).remove(device_id);
+        self.group_changed();
+        Ok(key.as_deref().map(crypto::b64e))
+    }
+
+    /// Leaves the group. Sync keeps running, ready to join another one.
+    pub fn leave_group(&self) -> P2pResult<()> {
+        {
+            let held = lock(&self.shared.sync_lock);
+            self.shared.group.leave(&held)?;
+        }
+        lock(&self.shared.pins).clear();
+        self.shared.set_error(None);
+        self.group_changed();
+        Ok(())
+    }
+
+    /// What was heard under the old key no longer counts.
+    fn group_changed(&self) {
+        lock(&self.shared.announce_ts).clear();
+        lock(&self.shared.seen_heads).clear();
         self.close_pairing();
         if let Some(discovery) = lock(&self.discovery).as_ref() {
             discovery.announce();
         }
-        Ok(crypto::b64e(&key))
     }
 }
 
@@ -1884,7 +1855,7 @@ impl HostLink {
     }
 
     pub fn group_key(&self) -> Option<Vec<u8>> {
-        lock(&self.0.group_key).clone()
+        self.0.group.key()
     }
 
     /// The code of this device's open local-network pairing window: a device
@@ -1943,45 +1914,52 @@ impl HostLink {
         self.0.base_currency()
     }
 
-    /// Joins the group whose key came by another way (pairing through the
-    /// relay), as [`P2pService::join`] does after a code: takes the group's
-    /// base currency into an empty ledger, refuses another one for a ledger
-    /// with entries (unless they are replaced), and saves a backup before
-    /// replacing them. Returns the backup's path.
-    pub fn adopt_group(
+    /// [`HostLink::with_db_lock`] for work on the group.
+    pub(crate) fn with_held_lock<T>(&self, f: impl FnOnce(&Held<'_>) -> T) -> T {
+        f(&lock(&self.0.sync_lock))
+    }
+
+    pub(crate) fn left_out(&self) -> bool {
+        self.0.group.left_out()
+    }
+
+    pub(crate) fn past_keys(&self) -> Vec<String> {
+        self.0.group.past_keys()
+    }
+
+    pub(crate) fn set_left_out(
         &self,
-        group_key: &[u8],
+        engine: &SyncEngine,
+        held: &Held<'_>,
+        left_out: bool,
+    ) -> P2pResult<()> {
+        self.0.group.set_left_out(engine, held, left_out)
+    }
+
+    /// Enters the group whose key came by another way (pairing through the
+    /// relay, the recovery key), as [`P2pService::join`] does after a code.
+    pub(crate) fn enter_group(
+        &self,
+        key: &[u8],
         group_base: Option<&str>,
         replace: bool,
-    ) -> P2pResult<Option<String>> {
-        if group_key.len() != KEY_BYTES {
-            return Err("group key must be 32 bytes".to_owned());
-        }
-        let shared = &self.0;
-        let local_base = shared.base_currency();
-        let adopt = match (&local_base, group_base) {
-            (Some(local), Some(group)) if !local.eq_ignore_ascii_case(group) => {
-                if !replace && ledger_has_user_data(&shared.db_path)? {
-                    transport::check_base_currency(Some(local), Some(group))?;
-                }
-                Some(group.to_owned())
-            }
-            _ => None,
-        };
-        let _guard = lock(&shared.sync_lock);
-        let mut backup = None;
-        if replace {
-            let path = backup_path(&shared.db_path)?;
-            export_full_backup_json(&shared.db_path, &path)?;
-            SyncEngine::attach(&shared.db_path)?.clear_for_replace()?;
-            backup = Some(path);
-        }
-        shared.move_to_key(group_key)?;
-        if let Some(group_base) = &adopt {
-            adopt_group_base_currency(&shared.db_path, group_base)?;
-        }
-        SyncEngine::attach(&shared.db_path)?.join_existing_group()?;
-        Ok(backup)
+        past: &[String],
+        host: Option<&str>,
+    ) -> P2pResult<Entered> {
+        let group = &self.0.group;
+        let base = group.check_base(self.0.base_currency().as_deref(), group_base, replace)?;
+        self.with_held_lock(|held| {
+            group.enter(
+                held,
+                &Entry {
+                    key,
+                    base: base.as_deref(),
+                    replace,
+                    past,
+                    host,
+                },
+            )
+        })
     }
 }
 
@@ -2246,16 +2224,5 @@ mod tests {
         assert_eq!(decode_group_key(Some(&b64e(&key))), Ok(Some(key.to_vec())));
         assert!(decode_group_key(Some(&b64e(&key[..16]))).is_err());
         assert!(decode_group_key(Some("not base64!")).is_err());
-    }
-
-    #[test]
-    fn the_backup_before_replacing_goes_next_to_the_ledger() {
-        let dir = std::env::temp_dir().join(format!("ledgera-backup-path-{}", std::process::id()));
-        let db = dir.join("finance-test.db");
-        let path = backup_path(&db.to_string_lossy()).unwrap();
-        let path = std::path::Path::new(&path);
-        assert_eq!(path.parent().unwrap(), dir.join("backups"));
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with("ledgera-before-sync-") && name.ends_with(".json"));
     }
 }

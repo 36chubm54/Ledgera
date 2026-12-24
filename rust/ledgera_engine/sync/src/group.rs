@@ -1,0 +1,454 @@
+//! The sync group: the devices that share one group key.
+//!
+//! This is the only place that decides who is in the group: starting one,
+//! entering, entering again after the key changed, revoking a device and
+//! leaving. The local network ([`crate::p2p`]) and the cloud
+//! ([`crate::relay`]) only bring a key here and carry out what follows. The
+//! key itself is kept by the app in secure storage; the ledger file holds only
+//! fingerprints of keys and flags, never a key. See `docs/adr/0011-sync-group.md`.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use ledgera_engine_storage::{
+    adopt_group_base_currency, export_full_backup_json, ledger_has_user_data,
+};
+use rusqlite::OptionalExtension;
+
+use crate::p2p::crypto::{self, GroupKeys, KEY_BYTES};
+use crate::p2p::{P2pResult, SyncEngine, transport};
+
+/// The account already has devices, so a new group would split its ledger.
+pub const GROUP_EXISTS: &str = "other devices of this account already sync: join their group";
+
+/// "1" while the group moved to a key this device does not have.
+const LEFT_OUT_KEY: &str = "relay_left_out";
+/// Fingerprints of the keys this group had before, one a line, oldest first.
+const PAST_KEYS_KEY: &str = "group_past_keys";
+const PAST_KEYS_LIMIT: usize = 50;
+/// Revoked devices the relay has not signed out yet, one id a line.
+const SIGN_OUTS_KEY: &str = "group_sign_outs";
+/// "1" while the cloud account has other devices.
+const ACCOUNT_SHARED_KEY: &str = "group_account_shared";
+
+/// Proof that the caller holds the lock that serialises writes to the ledger.
+pub(crate) type Held<'a> = MutexGuard<'a, ()>;
+
+/// A group key and how it came.
+pub(crate) struct Entry<'a> {
+    pub key: &'a [u8],
+    /// The base currency this ledger takes with it, from [`Group::check_base`].
+    pub base: Option<&'a str>,
+    /// Swap this ledger's entries for the group's, after a backup.
+    pub replace: bool,
+    /// Fingerprints of the group's earlier keys, as its device told them.
+    pub past: &'a [String],
+    /// The device that gave the key, if one did.
+    pub host: Option<&'a str>,
+}
+
+/// What entering a group did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Entered {
+    /// Where the replaced entries were saved.
+    pub backup: Option<String>,
+    /// It was this device's own group with a new key: the ledgers already
+    /// share their rows, so only the key was taken.
+    pub again: bool,
+}
+
+/// This device's membership.
+pub(crate) struct Group {
+    db_path: String,
+    key: Mutex<Option<Vec<u8>>>,
+    left_out: AtomicBool,
+}
+
+impl Group {
+    pub fn open(db_path: &str, engine: &SyncEngine, key: Option<Vec<u8>>) -> P2pResult<Self> {
+        Ok(Self {
+            db_path: db_path.to_owned(),
+            key: Mutex::new(key),
+            left_out: AtomicBool::new(get(engine, LEFT_OUT_KEY)?.as_deref() == Some("1")),
+        })
+    }
+
+    fn lock_key(&self) -> MutexGuard<'_, Option<Vec<u8>>> {
+        self.key.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn key(&self) -> Option<Vec<u8>> {
+        self.lock_key().clone()
+    }
+
+    pub fn keys(&self) -> Option<GroupKeys> {
+        self.lock_key()
+            .as_deref()
+            .and_then(|key| GroupKeys::from_group_key(key).ok())
+    }
+
+    /// The group moved to a new key without this device: it enters again.
+    pub fn left_out(&self) -> bool {
+        self.left_out.load(Ordering::SeqCst)
+    }
+
+    /// Fingerprints a device that enters this group is told, so that one
+    /// that was in it before knows it for its own.
+    pub fn past_keys(&self) -> Vec<String> {
+        SyncEngine::attach(&self.db_path)
+            .and_then(|engine| past_keys(&engine))
+            .unwrap_or_default()
+    }
+
+    /// The group key, starting a group when this device is in none. Refused
+    /// while the cloud account has other devices: see [`Group::start_anew`].
+    pub fn start(&self) -> P2pResult<Vec<u8>> {
+        let mut key = self.lock_key();
+        if let Some(key) = key.as_ref() {
+            return Ok(key.clone());
+        }
+        let engine = SyncEngine::attach(&self.db_path)?;
+        if get(&engine, ACCOUNT_SHARED_KEY)?.as_deref() == Some("1") {
+            return Err(GROUP_EXISTS.to_owned());
+        }
+        let new = crypto::new_group_key().to_vec();
+        *key = Some(new.clone());
+        Ok(new)
+    }
+
+    /// Starts a group of this device's own: the person chose that because the
+    /// account's other devices are gone. A device the group moved on without
+    /// gets a new key too; one that is in its group keeps it.
+    pub fn start_anew(&self, held: &Held<'_>) -> P2pResult<Vec<u8>> {
+        if let Some(key) = self.key().filter(|_| !self.left_out()) {
+            return Ok(key);
+        }
+        let engine = SyncEngine::attach(&self.db_path)?;
+        crate::relay::drop_key_moves(&engine)?;
+        crate::relay::send_all_again(&engine)?;
+        set_past_keys(&engine, &[])?;
+        self.set_left_out(&engine, held, false)?;
+        let key = crypto::new_group_key().to_vec();
+        *self.lock_key() = Some(key.clone());
+        Ok(key)
+    }
+
+    /// Whether a ledger in `local` base currency may enter a group in
+    /// `group`'s, and the currency it takes for that. Amounts are stored in
+    /// the base currency, so an empty ledger takes the group's, and one with
+    /// entries of its own is refused unless they are replaced.
+    pub fn check_base(
+        &self,
+        local: Option<&str>,
+        group: Option<&str>,
+        replace: bool,
+    ) -> P2pResult<Option<String>> {
+        match (local, group) {
+            (Some(local), Some(group)) if !local.eq_ignore_ascii_case(group) => {
+                if !replace && ledger_has_user_data(&self.db_path)? {
+                    transport::check_base_currency(Some(local), Some(group))?;
+                }
+                Ok(Some(group.to_owned()))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Takes the group key another device or the recovery key gave.
+    pub fn enter(&self, held: &Held<'_>, entry: &Entry<'_>) -> P2pResult<Entered> {
+        if entry.key.len() != KEY_BYTES {
+            return Err("group key must be 32 bytes".to_owned());
+        }
+        let engine = SyncEngine::attach(&self.db_path)?;
+        let current = self.key();
+        // The same group: its devices remember the key this one still has, or
+        // a marker signed with that key said that the group moved on.
+        let same_group = current.as_deref().is_some_and(|current| {
+            current == entry.key
+                || entry.past.contains(&crypto::key_fingerprint(current))
+                || (self.left_out() && entry.past.is_empty())
+        });
+        let known_host = match entry.host {
+            Some(host) => engine.knows_peer(host)?,
+            None => false,
+        };
+        let mut backup = None;
+        if entry.replace {
+            let path = backup_path(&self.db_path)?;
+            export_full_backup_json(&self.db_path, &path)?;
+            engine.clear_for_replace()?;
+            backup = Some(path);
+        }
+        let mut past = if entry.past.is_empty() && same_group {
+            past_keys(&engine)?
+        } else {
+            entry.past.to_vec()
+        };
+        if same_group {
+            self.move_key(&engine, held, entry.key, &mut past)?;
+        } else {
+            // Another group's key says nothing to the devices of the old one.
+            crate::relay::drop_key_moves(&engine)?;
+        }
+        set_past_keys(&engine, &past)?;
+        *self.lock_key() = Some(entry.key.to_vec());
+        self.set_left_out(&engine, held, false)?;
+        if let Some(base) = entry.base {
+            // Before join_existing_group, so the system wallet's change of
+            // currency gets the floor stamp and the group's version wins.
+            adopt_group_base_currency(&self.db_path, base)?;
+        }
+        let again = !entry.replace && (same_group || known_host);
+        if !again {
+            SyncEngine::attach(&self.db_path)?.join_existing_group()?;
+        }
+        // What went up sealed with the old key cannot be read any more.
+        crate::relay::send_all_again(&engine)?;
+        Ok(Entered { backup, again })
+    }
+
+    /// Forgets a lost or given-away device and moves the group to a new key it
+    /// never gets. The relay signs it out as soon as it can be reached.
+    /// Returns the new key, or `None` when this device is in no group.
+    pub fn revoke(&self, held: &Held<'_>, device_id: &str) -> P2pResult<Option<Vec<u8>>> {
+        let engine = SyncEngine::attach(&self.db_path)?;
+        if device_id == engine.device_id() {
+            return Err("a device cannot revoke itself".to_owned());
+        }
+        // The group has moved on: a new key from here would only split off a
+        // group of this device's own.
+        if self.left_out() {
+            return Err(crate::p2p::transport::KEY_CHANGED.to_owned());
+        }
+        engine.forget_peer(device_id)?;
+        let mut waiting = lines(&engine, SIGN_OUTS_KEY)?;
+        if !waiting.iter().any(|id| id == device_id) {
+            waiting.push(device_id.to_owned());
+            set(&engine, SIGN_OUTS_KEY, &waiting.join("\n"))?;
+        }
+        let Some(old) = self.key() else {
+            return Ok(None);
+        };
+        let key = crypto::new_group_key().to_vec();
+        let mut past = past_keys(&engine)?;
+        self.move_key(&engine, held, &key, &mut past)?;
+        set_past_keys(&engine, &past)?;
+        // Nobody can use a recovery copy of the old key any more.
+        crate::relay::note_dead_copy(&engine, &old)?;
+        *self.lock_key() = Some(key.clone());
+        Ok(Some(key))
+    }
+
+    /// Leaves the group: forgets its devices and its key. The ledger stays,
+    /// and nothing changes for the others.
+    pub fn leave(&self, _held: &Held<'_>) -> P2pResult<()> {
+        leave_stored(&SyncEngine::attach(&self.db_path)?)?;
+        *self.lock_key() = None;
+        self.left_out.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+
+    pub fn set_left_out(
+        &self,
+        engine: &SyncEngine,
+        _held: &Held<'_>,
+        left_out: bool,
+    ) -> P2pResult<()> {
+        set(engine, LEFT_OUT_KEY, if left_out { "1" } else { "0" })?;
+        self.left_out.store(left_out, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// The old key vouches for the new one in the cloud, so the devices still
+    /// on the old one can tell a real change from a forged one.
+    fn move_key(
+        &self,
+        engine: &SyncEngine,
+        _held: &Held<'_>,
+        new: &[u8],
+        past: &mut Vec<String>,
+    ) -> P2pResult<()> {
+        if let Some(old) = self.key().filter(|old| old != new) {
+            crate::relay::note_key_move(engine, &old, new)?;
+            let old = crypto::key_fingerprint(&old);
+            if !past.contains(&old) {
+                past.push(old);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// [`Group::leave`] for a ledger whose sync is off.
+pub(crate) fn leave_stored(engine: &SyncEngine) -> P2pResult<()> {
+    for peer in engine.peers()? {
+        engine.forget_peer(&peer.device_id)?;
+    }
+    for key in [PAST_KEYS_KEY, SIGN_OUTS_KEY, ACCOUNT_SHARED_KEY] {
+        set(engine, key, "")?;
+    }
+    set(engine, LEFT_OUT_KEY, "0")?;
+    crate::relay::forget_group(engine)
+}
+
+/// The revoked devices the relay still has to sign out.
+pub(crate) fn waiting_sign_outs(engine: &SyncEngine) -> P2pResult<Vec<String>> {
+    lines(engine, SIGN_OUTS_KEY)
+}
+
+pub(crate) fn sign_out_done(engine: &SyncEngine, device_id: &str) -> P2pResult<()> {
+    let mut waiting = lines(engine, SIGN_OUTS_KEY)?;
+    waiting.retain(|id| id != device_id);
+    set(engine, SIGN_OUTS_KEY, &waiting.join("\n"))
+}
+
+/// This ledger now belongs to another cloud account: its devices are others.
+pub(crate) fn forget_account(engine: &SyncEngine) -> P2pResult<()> {
+    set(engine, SIGN_OUTS_KEY, "")?;
+    set(engine, ACCOUNT_SHARED_KEY, "0")
+}
+
+/// Whether the cloud account has devices besides this one.
+pub(crate) fn note_account(engine: &SyncEngine, shared: bool) -> P2pResult<()> {
+    set(engine, ACCOUNT_SHARED_KEY, if shared { "1" } else { "0" })
+}
+
+fn past_keys(engine: &SyncEngine) -> P2pResult<Vec<String>> {
+    lines(engine, PAST_KEYS_KEY)
+}
+
+fn set_past_keys(engine: &SyncEngine, past: &[String]) -> P2pResult<()> {
+    let kept = &past[past.len().saturating_sub(PAST_KEYS_LIMIT)..];
+    set(engine, PAST_KEYS_KEY, &kept.join("\n"))
+}
+
+fn lines(engine: &SyncEngine, key: &str) -> P2pResult<Vec<String>> {
+    Ok(get(engine, key)?
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect())
+}
+
+fn get(engine: &SyncEngine, key: &str) -> P2pResult<Option<String>> {
+    engine
+        .connection()
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())
+}
+
+fn set(engine: &SyncEngine, key: &str, value: &str) -> P2pResult<()> {
+    engine
+        .connection()
+        .execute(
+            "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?1, ?2)",
+            (key, value),
+        )
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// `backups/ledgera-before-sync-<unix s>.json` next to the ledger file.
+fn backup_path(db_path: &str) -> P2pResult<String> {
+    let dir = std::path::Path::new(db_path)
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("backups");
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+    Ok(dir
+        .join(format!("ledgera-before-sync-{}.json", transport::now_s()))
+        .to_string_lossy()
+        .into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_backup_before_replacing_goes_next_to_the_ledger() {
+        let dir = std::env::temp_dir().join(format!("ledgera-backup-path-{}", std::process::id()));
+        let db = dir.join("finance-test.db");
+        let path = backup_path(&db.to_string_lossy()).unwrap();
+        let path = std::path::Path::new(&path);
+        assert_eq!(path.parent().unwrap(), dir.join("backups"));
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("ledgera-before-sync-") && name.ends_with(".json"));
+    }
+
+    fn group(name: &str, key: &[u8]) -> (Group, SyncEngine) {
+        let dir = std::env::temp_dir().join(format!("ledgera-group-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ledger.db").to_string_lossy().into_owned();
+        ledgera_engine_storage::initialize_database(&path).unwrap();
+        let engine = SyncEngine::open(&path).unwrap();
+        let group = Group::open(&path, &engine, Some(key.to_vec())).unwrap();
+        (group, engine)
+    }
+
+    fn enter(group: &Group, key: &[u8], past: &[String]) -> Entered {
+        let lock = Mutex::new(());
+        let held = lock.lock().unwrap();
+        group
+            .enter(
+                &held,
+                &Entry {
+                    key,
+                    base: None,
+                    replace: false,
+                    past,
+                    host: None,
+                },
+            )
+            .unwrap()
+    }
+
+    fn moves(engine: &SyncEngine) -> String {
+        get(engine, "relay_key_moves").unwrap().unwrap_or_default()
+    }
+
+    #[test]
+    fn the_own_group_is_known_after_any_number_of_new_keys() {
+        let (old, new) = (crypto::new_group_key(), crypto::new_group_key());
+        let (group, engine) = group("own", &old);
+        let past = [
+            crypto::key_fingerprint(&old),
+            crypto::key_fingerprint(&crypto::new_group_key()),
+        ];
+        assert!(enter(&group, &new, &past).again);
+        assert_eq!(group.key().as_deref(), Some(new.as_slice()));
+        assert_eq!(group.past_keys(), past);
+        // It passes the news on to those still on the old key.
+        assert!(moves(&engine).contains(&crypto::key_fingerprint(&new)));
+    }
+
+    #[test]
+    fn a_left_out_device_can_start_over() {
+        let old = crypto::new_group_key();
+        let (group, engine) = group("anew", &old);
+        let lock = Mutex::new(());
+        let held = lock.lock().unwrap();
+        assert_eq!(group.start_anew(&held).unwrap(), old);
+        group.set_left_out(&engine, &held, true).unwrap();
+        assert!(group.revoke(&held, "other").is_err());
+        assert_ne!(group.start_anew(&held).unwrap(), old);
+        assert!(!group.left_out());
+        assert_eq!(moves(&engine), "");
+    }
+
+    #[test]
+    fn another_group_is_not_announced_to_the_old_one() {
+        let (old, new) = (crypto::new_group_key(), crypto::new_group_key());
+        let (group, engine) = group("other", &old);
+        assert!(!enter(&group, &new, &[]).again);
+        assert_eq!(moves(&engine), "");
+        assert!(group.past_keys().is_empty());
+    }
+}

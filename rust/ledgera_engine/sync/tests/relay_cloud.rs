@@ -409,16 +409,146 @@ fn google_sign_in_goes_through_the_browser_and_the_relay() {
     assert_eq!(relay::error_code(&error), "google_cancelled");
 }
 
-#[test]
-fn a_revoked_device_is_signed_out() {
+/// Two devices of one account in one group, with a record on both.
+fn synced(name: &str) -> (Relay, [String; 2], [P2pService; 2], [RelayService; 2]) {
     let relay = Relay::start();
-    let (_, a, _, b) = grouped_and_new("revoke");
+    let (path_a, a, path_b, b) = grouped_and_new(name);
+    add_record(&path_a, "Groceries");
     let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
     let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
-    cloud_a.revoke_device(b.device_id()).unwrap();
-    assert_eq!(cloud_a.account().unwrap().devices.len(), 1);
+    let code = cloud_a.open_pairing().unwrap().code;
+    cloud_b.join(&code, false).unwrap();
+    wait_for("the first record on B", || {
+        categories(&path_b) == ["Groceries"]
+    });
+    (relay, [path_a, path_b], [a, b], [cloud_a, cloud_b])
+}
+
+#[test]
+fn a_revoked_device_is_signed_out() {
+    let (_relay, _, [a, b], [cloud_a, cloud_b]) = synced("revoke");
+    let old = a.host_link().group_key();
+    assert!(a.revoke_device(b.device_id()).unwrap().is_some());
+    assert_ne!(a.host_link().group_key(), old);
+    wait_for("the relay to sign B out", || {
+        cloud_a.account().unwrap().devices.len() == 1
+    });
     let error = cloud_b.account().unwrap_err();
     assert!(error.starts_with(relay::SIGNED_OUT), "{error}");
+}
+
+/// The key changes at once; the relay hears of it when it can be reached.
+#[test]
+fn a_device_revoked_offline_is_signed_out_later() {
+    let relay = Relay::start();
+    let (_, a, _, b) = grouped_and_new("revoke-offline");
+    let token = relay.sign_in(&a);
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &token).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    let code = cloud_a.open_pairing().unwrap().code;
+    cloud_b.join(&code, false).unwrap();
+    cloud_a.stop();
+    drop(cloud_a);
+    let old = a.host_link().group_key();
+    a.revoke_device(b.device_id()).unwrap();
+    assert_ne!(a.host_link().group_key(), old);
+    assert!(cloud_b.account().is_ok());
+
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &token).unwrap();
+    wait_for("the relay to sign B out", || {
+        cloud_a.account().unwrap().devices.len() == 1
+    });
+}
+
+#[test]
+fn a_left_out_device_that_joins_over_the_network_is_back_in_the_cloud() {
+    let (relay, [path_a, path_b], [a, b], [_cloud_a, cloud_b]) = synced("lan-again");
+    a.revoke_device("lost-device").unwrap();
+    add_record(&path_a, "Taxi");
+    wait_for("B to see it is left out", || cloud_b.status().needs_pairing);
+
+    let code = a.open_pairing().unwrap().code;
+    b.join(&format!("127.0.0.1:{}", a.port()), &code).unwrap();
+    let status = cloud_b.status();
+    assert!(!status.needs_pairing);
+    assert_eq!(status.last_error, None);
+    // What B enters now reaches A through the cloud again.
+    add_record(&path_b, "Books");
+    cloud_b.sync_now().unwrap();
+    wait_for("B's record on A", || {
+        categories(&path_a) == ["Books", "Groceries", "Taxi"]
+    });
+    cloud_b.sync_now().unwrap();
+    assert!(!cloud_b.status().needs_pairing);
+    cloud_b.stop();
+    drop(cloud_b);
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    cloud_b.sync_now().unwrap();
+    assert!(!cloud_b.status().needs_pairing);
+}
+
+/// Pairing again after the key changed is no merge of two ledgers: an edit
+/// made meanwhile to a row every device has (the system wallet) stays.
+#[test]
+fn joining_the_own_group_again_keeps_later_edits() {
+    let (_relay, [path_a, path_b], [a, _b], [cloud_a, cloud_b]) = synced("own-again");
+    a.revoke_device("lost-device").unwrap();
+    add_record(&path_a, "Taxi");
+    wait_for("B to see it is left out", || cloud_b.status().needs_pairing);
+    let wallet = |path: &str| -> String {
+        Connection::open(path)
+            .unwrap()
+            .query_row("SELECT name FROM wallets WHERE system = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    };
+    Connection::open(&path_b)
+        .unwrap()
+        .execute("UPDATE wallets SET name = 'My cash' WHERE system = 1", [])
+        .unwrap();
+    let code = cloud_a.open_pairing().unwrap().code;
+    cloud_b.join(&code, false).unwrap();
+    wait_for("B's edit on A", || wallet(&path_a) == "My cash");
+    wait_for("A's record on B", || {
+        categories(&path_b) == ["Groceries", "Taxi"]
+    });
+    assert_eq!(wallet(&path_b), "My cash");
+}
+
+/// A new device of an account that already syncs is asked for a code; a group
+/// of its own is a separate choice.
+#[test]
+fn a_second_group_in_the_account_does_not_start_by_itself() {
+    let relay = Relay::start();
+    let (_, a, _, b) = grouped_and_new("second-group");
+    let _cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    let error = b.open_pairing().err().unwrap();
+    assert_eq!(relay::error_code(&error), "group_exists", "{error}");
+    assert!(b.host_link().group_key().is_none());
+    b.start_group().unwrap();
+    assert!(b.open_pairing().is_ok());
+    assert!(!cloud_b.status().needs_pairing);
+    b.leave_group().unwrap();
+    // Signed out, the device is on its own.
+    cloud_b.sign_out().unwrap();
+    assert!(b.open_pairing().is_ok());
+}
+
+#[test]
+fn leaving_changes_nothing_for_those_who_stay() {
+    let (_relay, _, [a, b], [cloud_a, cloud_b]) = synced("leave");
+    cloud_a.create_recovery_key().unwrap();
+    b.leave_group().unwrap();
+    assert!(cloud_b.status().needs_pairing);
+
+    b.start_group().unwrap();
+    cloud_b.sync_now().unwrap();
+    assert_ne!(b.host_link().group_key(), a.host_link().group_key());
+    assert_eq!(cloud_a.recovery_state().unwrap(), RecoveryState::Saved);
+    cloud_a.sync_now().unwrap();
+    assert!(!cloud_a.status().needs_pairing);
 }
 
 #[test]
@@ -673,9 +803,8 @@ fn a_device_that_signed_out_catches_up_when_it_signs_in_again() {
     let pairing = cloud_a.open_pairing().unwrap();
     cloud_b.join(&pairing.code, false).unwrap();
     wait_for("A's record on B", || categories(&path_b) == ["Groceries"]);
-    cloud_b.stop();
     // The relay forgets the device, so it keeps nothing for it.
-    cloud_a.revoke_device(b.device_id()).unwrap();
+    cloud_b.sign_out().unwrap();
     add_record(&path_a, "Books");
     wait_for("A's edit to leave A", || {
         cloud_a.sync_now().unwrap().sent == 0 && cloud_a.account().unwrap().used_bytes == 0

@@ -40,6 +40,8 @@ pub fn error_code(message: &str) -> &'static str {
     let has = |needle: &str| text.contains(needle);
     if has("address is required") {
         "address_required"
+    } else if has(crate::group::GROUP_EXISTS) {
+        "group_exists"
     } else if has("wrong code") {
         "wrong_code"
     } else if has("leads to this device itself") {
@@ -139,6 +141,23 @@ pub fn host_link() -> P2pResult<HostLink> {
 
 pub fn open_pairing() -> P2pResult<PairingInfo> {
     with_service(P2pService::open_pairing)
+}
+
+/// Starts a group of this device's own; see [`P2pService::start_group`].
+pub fn start_group() -> P2pResult<String> {
+    with_service(P2pService::start_group)
+}
+
+/// Leaves the sync group (works with sync stopped too).
+pub fn leave_group(db_path: &str) -> P2pResult<()> {
+    let running = slot()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    match running {
+        Some(service) => service.leave_group(),
+        None => crate::group::leave_stored(&SyncEngine::attach(db_path)?),
+    }
 }
 
 pub fn close_pairing() -> P2pResult<()> {
@@ -252,12 +271,8 @@ pub fn peers() -> P2pResult<Vec<PeerInfo>> {
     with_service(P2pService::peers)
 }
 
-pub fn forget_peer(device_id: &str) -> P2pResult<()> {
-    with_service(|service| service.forget_peer(device_id))
-}
-
 /// See [`P2pService::revoke_device`]: returns the new group key (base64).
-pub fn revoke_device(device_id: &str) -> P2pResult<String> {
+pub fn revoke_device(device_id: &str) -> P2pResult<Option<String>> {
     with_service(|service| service.revoke_device(device_id))
 }
 

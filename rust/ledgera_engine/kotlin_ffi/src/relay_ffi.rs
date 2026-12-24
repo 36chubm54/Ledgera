@@ -201,10 +201,6 @@ impl LedgeraEngine {
         relay::account().map(account_dto).map_err(relay_error)
     }
 
-    pub fn relay_revoke_device(&self, device_id: String) -> Result<(), LedgeraEngineError> {
-        relay::revoke_device(&device_id).map_err(relay_error)
-    }
-
     /// Signs this device out of the cloud; the ledger and local-network sync stay.
     pub fn relay_sign_out(&self) -> Result<(), LedgeraEngineError> {
         relay::sign_out().map_err(relay_error)
@@ -297,7 +293,8 @@ impl LedgeraEngine {
 /// Problems the user can fix reach Kotlin as `Validation`, the rest as
 /// `Storage`; the message ends with ` [relay:<code>]` for the app's words.
 fn relay_error(message: String) -> LedgeraEngineError {
-    const USER_FIXABLE: [&str; 28] = [
+    const USER_FIXABLE: [&str; 29] = [
+        "group_exists",
         "signed_out",
         "recovery_wrong",
         "recovery_invalid",

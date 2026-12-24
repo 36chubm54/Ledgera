@@ -6,5 +6,6 @@
 //! friends) was removed: the Tkinter app never started it and only showed its
 //! status, which now reads "Sync: off".
 
+mod group;
 pub mod p2p;
 pub mod relay;
