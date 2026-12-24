@@ -149,6 +149,14 @@ CREATE TABLE IF NOT EXISTS ledger_cursors (
     PRIMARY KEY (account_id, device_id, ledger_id),
     FOREIGN KEY (account_id, device_id) REFERENCES devices(account_id, id) ON DELETE CASCADE
 );
+-- The last change of a ledger dropped by age rather than because every device
+-- had it. A device whose cursor is before it missed changes for good.
+CREATE TABLE IF NOT EXISTS ledger_expiry (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    ledger_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    PRIMARY KEY (account_id, ledger_id)
+);
 CREATE TABLE IF NOT EXISTS key_backups (
     account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     ledger_id TEXT NOT NULL,
@@ -332,7 +340,9 @@ impl Store {
         // A new device starts at the end of the feed: older changes are already
         // with the other devices, which send it the whole ledger when it pairs.
         let head: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(seq), 0) FROM changes WHERE account_id = ?1",
+            "SELECT MAX(
+                 COALESCE((SELECT MAX(seq) FROM changes WHERE account_id = ?1), 0),
+                 COALESCE((SELECT MAX(seq) FROM ledger_expiry WHERE account_id = ?1), 0))",
             [account_id],
             |r| r.get(0),
         )?;
@@ -544,15 +554,17 @@ impl Store {
                 last = tx.last_insert_rowid();
             }
         }
-        // The author has its own changes; nothing to send back to it.
+        // The author has its own changes; nothing to send back to it. One that
+        // missed expired changes keeps its place until a pull told it so.
         let cursor = ledger_cursor(&tx, account_id, author, ledger)?;
+        let missed = expired_through(&tx, account_id, ledger)? > cursor;
         let waiting: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM changes
                  WHERE account_id = ?1 AND ledger_id = ?2 AND author <> ?3 AND seq > ?4)",
             params![account_id, ledger, author, cursor],
             |r| r.get(0),
         )?;
-        if !waiting {
+        if !waiting && !missed {
             set_ledger_cursor(&tx, account_id, author, ledger, last)?;
         }
         tx.commit()?;
@@ -593,6 +605,22 @@ impl Store {
         let next = page.last().map_or(since, |c| c.seq);
         let theirs = page.into_iter().filter(|c| c.author != device_id).collect();
         Ok((theirs, next, more))
+    }
+
+    /// The last change of `ledger` that expired before this device took it, if
+    /// any did after `since`. Asked after [`Self::changes_since`], so changes that
+    /// expire between the two are reported rather than skipped.
+    pub fn missed_through(
+        &self,
+        account_id: &str,
+        device_id: &str,
+        ledger: &str,
+        since: i64,
+    ) -> StoreResult<Option<i64>> {
+        let conn = self.conn();
+        let expired = expired_through(&conn, account_id, ledger)?;
+        let taken = ledger_cursor(&conn, account_id, device_id, ledger)?.max(since);
+        Ok((expired > taken).then_some(expired))
     }
 
     /// The device confirms it applied everything of `ledger` up to `seq`.
@@ -645,17 +673,24 @@ impl Store {
         retention_days: i64,
         message_ttl_s: i64,
     ) -> StoreResult<usize> {
-        let conn = self.conn();
-        let mut removed = conn.execute(
-            "DELETE FROM changes WHERE created_at < ?1",
-            [now - retention_days * 24 * 60 * 60],
+        let mut guard = self.conn();
+        let conn = guard.transaction()?;
+        let cutoff = now - retention_days * 24 * 60 * 60;
+        conn.execute(
+            "INSERT INTO ledger_expiry (account_id, ledger_id, seq)
+             SELECT account_id, ledger_id, MAX(seq) FROM changes WHERE created_at < ?1
+             GROUP BY account_id, ledger_id
+             ON CONFLICT(account_id, ledger_id) DO UPDATE SET seq = MAX(seq, excluded.seq)",
+            [cutoff],
         )?;
+        let mut removed = conn.execute("DELETE FROM changes WHERE created_at < ?1", [cutoff])?;
         removed += conn.execute("DELETE FROM login_codes WHERE expires_at <= ?1", [now])?;
         removed += conn.execute("DELETE FROM access_tokens WHERE expires_at <= ?1", [now])?;
         removed += conn.execute(
             "DELETE FROM messages WHERE created_at < ?1",
             [now - message_ttl_s],
         )?;
+        conn.commit()?;
         Ok(removed)
     }
 
@@ -734,6 +769,16 @@ fn ledger_cursor(
              (SELECT cursor FROM devices WHERE account_id = ?1 AND id = ?2),
              0)",
         params![account_id, device_id, ledger],
+        |r| r.get(0),
+    )?)
+}
+
+/// The last change of `ledger` dropped by age, 0 when none was.
+fn expired_through(conn: &Connection, account_id: &str, ledger: &str) -> StoreResult<i64> {
+    Ok(conn.query_row(
+        "SELECT COALESCE(
+             (SELECT seq FROM ledger_expiry WHERE account_id = ?1 AND ledger_id = ?2), 0)",
+        params![account_id, ledger],
         |r| r.get(0),
     )?)
 }
@@ -1032,6 +1077,56 @@ mod tests {
             .unwrap();
         store.purge_expired(91 * 86_400, 90, 600).unwrap();
         assert_eq!(store.used_bytes(&account).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_device_learns_that_changes_expired_before_it_took_them() {
+        let (store, account) = store_with_devices();
+        let last = store
+            .push_changes(&account, "laptop", "", &[change("e1")], 0, 1 << 20)
+            .unwrap();
+        let missed =
+            |device: &str, since: i64| store.missed_through(&account, device, "", since).unwrap();
+        assert_eq!(missed("phone", 0), None, "it can still take them");
+        store.purge_expired(91 * 86_400, 90, 600).unwrap();
+        assert_eq!(missed("phone", 0), Some(last));
+        assert_eq!(missed("laptop", 0), None, "its own changes");
+        assert_eq!(
+            store.missed_through(&account, "phone", "work", 0).unwrap(),
+            None,
+            "another ledger"
+        );
+
+        // Sending its own changes first does not hide what it missed.
+        store
+            .push_changes(&account, "phone", "", &[change("e2")], 91 * 86_400, 1 << 20)
+            .unwrap();
+        assert_eq!(missed("phone", 0), Some(last));
+
+        // A device that joins now gets the ledger by pairing: it missed nothing.
+        store
+            .register_device(&account, "tablet", "Tablet", "t3", 91 * 86_400, 5)
+            .unwrap();
+        assert_eq!(missed("tablet", 0), None);
+
+        store.ack(&account, "phone", "", last).unwrap();
+        assert_eq!(missed("phone", 0), None, "told once");
+    }
+
+    #[test]
+    fn a_device_that_took_everything_misses_nothing_when_it_expires() {
+        let (store, account) = store_with_devices();
+        store
+            .register_device(&account, "tablet", "Tablet", "t3", 0, 5)
+            .unwrap();
+        let last = store
+            .push_changes(&account, "laptop", "", &[change("e1")], 0, 1 << 20)
+            .unwrap();
+        store.ack(&account, "phone", "", last).unwrap();
+        store.purge_expired(91 * 86_400, 90, 600).unwrap();
+        let missed = |device: &str| store.missed_through(&account, device, "", 0).unwrap();
+        assert_eq!(missed("phone"), None);
+        assert_eq!(missed("tablet"), Some(last));
     }
 
     #[test]

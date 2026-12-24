@@ -41,9 +41,9 @@ const PULLER: &str = "ledgera-relay-pull";
 const KEY_FP_KEY: &str = "relay_key_fp";
 const LEFT_OUT_KEY: &str = "relay_left_out";
 const KEY_MARK: &str = "key:";
-/// A device that restored the group with the recovery key asks the others,
-/// through the feed (which keeps it until all of them took it), to send their
-/// whole ledger again: no device handed it over as in pairing.
+/// A device that restored the group with the recovery key, or was away longer
+/// than the relay keeps changes, asks the others, through the feed (which keeps
+/// it until all of them took it), to send their whole ledger again.
 const RESYNC_MARK: &str = "resync:";
 const PULL_KEY: &str = "relay_pull_seq";
 const PUSH_KEY: &str = "relay_push_lseq";
@@ -140,6 +140,20 @@ fn announce_key(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P
         let _ = client.delete_key_backup();
     }
     Ok(true)
+}
+
+/// Asks the other devices with this group key to send their whole ledger again.
+fn ask_resync(client: &RelayClient, group_key: &[u8]) -> P2pResult<()> {
+    client
+        .push(&[RelayChange {
+            seq: 0,
+            author: String::new(),
+            entity: format!("{RESYNC_MARK}{}", key_fingerprint(group_key)),
+            hlc: transport::now_s().to_string(),
+            deleted: false,
+            blob: String::new(),
+        }])
+        .map(|_| ())
 }
 
 fn set_state(engine: &SyncEngine, key: &str, value: &str) -> P2pResult<()> {
@@ -248,8 +262,8 @@ pub struct PullOutcome {
     /// The last key marker seen: `Some(true)` when another device started
     /// using a key this device does not have.
     pub left_out: Option<bool>,
-    /// A device of this group restored it with the recovery key: this one
-    /// sends its whole ledger again.
+    /// This device sends its whole ledger again: another one of the group asked
+    /// for it, or this one missed changes and may have missed such a request.
     pub resync: bool,
 }
 
@@ -266,6 +280,7 @@ pub fn pull_available(
 ) -> P2pResult<PullOutcome> {
     let mut outcome = PullOutcome::default();
     let mut wait = wait_s;
+    let mut asked = false;
     loop {
         let since = link.with_db_lock(|| state_int(engine, PULL_KEY))?;
         let page = client.pull(since, PAGE_LIMIT, wait)?;
@@ -280,6 +295,16 @@ pub fn pull_available(
             .group_key()
             .and_then(|key| GroupKeys::from_group_key(&key).ok());
         let keys = current.as_ref().unwrap_or(keys);
+        // Asked before the cursor moves on: if this fails, the next pull hears
+        // of the missed changes again.
+        if page.missed && !asked {
+            let Some(group_key) = link.group_key() else {
+                return Ok(outcome);
+            };
+            ask_resync(client, &group_key)?;
+            asked = true;
+            outcome.resync = true;
+        }
         // A change sealed with another key comes from a device the group moved
         // away from (a revoked one, or one that missed the new key). It is
         // skipped so it never blocks the feed; the devices resend everything
@@ -1084,14 +1109,7 @@ impl RelayService {
             String::new(),
             String::new(),
         )?;
-        self.shared.client.push(&[RelayChange {
-            seq: 0,
-            author: String::new(),
-            entity: format!("{RESYNC_MARK}{}", key_fingerprint(&opened.group_key)),
-            hlc: transport::now_s().to_string(),
-            deleted: false,
-            blob: String::new(),
-        }])?;
+        ask_resync(&self.shared.client, &opened.group_key)?;
         Ok(joined)
     }
 }

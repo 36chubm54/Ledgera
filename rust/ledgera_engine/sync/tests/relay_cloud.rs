@@ -511,6 +511,46 @@ fn a_new_device_restores_the_group_with_the_recovery_key() {
 }
 
 #[test]
+fn a_device_away_longer_than_the_relay_keeps_changes_catches_up() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("away");
+    add_record(&path_a, "Groceries");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let token_b = relay.sign_in(&b);
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &token_b).unwrap();
+    let pairing = cloud_a.open_pairing().unwrap();
+    cloud_b.join(&pairing.code, false).unwrap();
+    wait_for("A's record on B", || categories(&path_b) == ["Groceries"]);
+    cloud_b.stop();
+
+    // B is away; what A sends meanwhile expires on the relay.
+    add_record(&path_a, "Books");
+    wait_for("A's edit in the cloud", || {
+        let account = cloud_a.account().unwrap();
+        cloud_a.sync_now().unwrap().sent == 0 && account.used_bytes > 0
+    });
+    let later = ledgera_relay::api::now() + 91 * 86_400;
+    relay.state.store.purge_expired(later, 90, 600).unwrap();
+    assert_eq!(cloud_a.account().unwrap().used_bytes, 0);
+
+    // B comes back with an edit of its own: both sides end up with everything.
+    add_record(&path_b, "Taxi");
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &token_b).unwrap();
+    let all = ["Books", "Groceries", "Taxi"];
+    wait_for("the expired edit on B", || categories(&path_b) == all);
+    wait_for("B's edit on A", || categories(&path_a) == all);
+
+    // It asked once: after settling, nothing moves any more.
+    std::thread::sleep(Duration::from_secs(3));
+    let quiet = cloud_b.sync_now().unwrap();
+    assert_eq!((quiet.sent, quiet.received), (0, 0), "{quiet:?}");
+    let quiet = cloud_a.sync_now().unwrap();
+    assert_eq!((quiet.sent, quiet.received), (0, 0), "{quiet:?}");
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
+#[test]
 fn a_new_group_key_drops_the_recovery_copy_of_the_old_one() {
     let relay = Relay::start();
     let (_, a, _, b) = grouped_and_new("recovery-rotate");

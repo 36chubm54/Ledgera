@@ -26,6 +26,7 @@ account stays the default.
 | `devices` | device id (its sync id), name, hash of its device token, feed cursor | until sign-out or revoke |
 | `access_tokens` | hashes of short tokens | 1 hour |
 | `changes` | `entity`, `hlc`, `deleted`, sealed `blob`, author device | until every device confirmed it, at most 90 days |
+| `ledger_expiry` | per ledger, the last change dropped by age | until "Delete account" |
 | `messages` | opaque device-to-device messages (pairing) | 10 min |
 
 Only hashes of codes and tokens are stored, so a copy of the database signs
@@ -51,7 +52,7 @@ JSON over HTTP/1.1; TLS is the reverse proxy's job. Errors are
 | `DELETE /v1/devices/{id}` | 204: that device is signed out |
 | `GET` / `PUT {blob}` / `DELETE /v1/account/key-backup` | the group key wrapped by the recovery key (≤ 4 KB) |
 | `POST /v1/changes {changes[{entity, hlc, deleted, blob}]}` | `{seq}`; up to 500 per page, body ≤ 1 MiB; 413 `quota_exceeded` |
-| `GET /v1/changes?since=&limit=&wait=` | `{changes[{seq, author, entity, hlc, deleted, blob}], next, more}`; other devices' changes only; `wait` (≤ 30 s) holds the request until something arrives |
+| `GET /v1/changes?since=&limit=&wait=` | `{changes[{seq, author, entity, hlc, deleted, blob}], next, more, missed}`; other devices' changes only; `missed`: some expired before this device took them; `wait` (≤ 30 s) holds the request until something arrives |
 | `POST /v1/changes/ack {seq}` | 204: this device applied everything up to `seq` |
 | `POST /v1/messages {to, body}` | 201; `to` is a device id or `*` (every other device) |
 | `GET /v1/messages?since=&wait=` | `{messages[{id, sender, body, created_at}]}`; direct ones are handed out once |
@@ -94,6 +95,13 @@ write at once. Local-network sync must be running first.
   relay sees neither the code nor the key. Both devices then send their whole
   journal again, so the newcomer gets the ledger; `replace` swaps the
   newcomer's entries for the group's after a backup, as on the network.
+- **Away for too long.** When changes a device had not confirmed expire, its
+  next `GET /v1/changes` says `missed: true`. The device leaves
+  `resync:<fingerprint>` in the feed, so each device with that key sends its
+  whole journal again, and sends its own again too (it may have missed such a
+  request itself). The cursor moves past the expired changes only after that,
+  so a lost connection repeats the request. A device that joins later has
+  missed nothing: pairing brings it the ledger.
 - **A new group key.** Revoking a device on the local network moves the
   group to a new key (`docs/sync-p2p.md`). Each device leaves a marker in
   the feed when it starts using a key (`entity` = `key:` + 16 hex digits of

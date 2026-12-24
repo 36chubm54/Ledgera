@@ -738,7 +738,13 @@ async fn pull_changes(
         query.since,
         limit,
     )?;
-    if page.0.is_empty() && !page.2 && query.wait > 0 {
+    let missed = |state: &AppState| {
+        state
+            .store
+            .missed_through(&session.account_id, &session.device_id, ledger, query.since)
+    };
+    let mut expired = missed(&state)?;
+    if page.0.is_empty() && !page.2 && expired.is_none() && query.wait > 0 {
         let wait = Duration::from_secs(query.wait.min(MAX_WAIT_S));
         if tokio::time::timeout(wait, notified).await.is_ok() {
             page = state.store.changes_since(
@@ -748,12 +754,17 @@ async fn pull_changes(
                 query.since,
                 limit,
             )?;
+            expired = missed(&state)?;
         }
     }
-    let (changes, next, more) = page;
-    Ok(Json(
-        json!({ "changes": changes, "next": next, "more": more }),
-    ))
+    let (changes, mut next, more) = page;
+    // Confirming the last page also gets the device past what expired.
+    if !more {
+        next = next.max(expired.unwrap_or(0));
+    }
+    Ok(Json(json!({
+        "changes": changes, "next": next, "more": more, "missed": expired.is_some(),
+    })))
 }
 
 #[derive(Deserialize)]

@@ -77,6 +77,9 @@ pub struct ChangesPage {
     pub changes: Vec<RelayChange>,
     pub next: i64,
     pub more: bool,
+    /// The relay dropped changes by age before this device took them.
+    #[serde(default)]
+    pub missed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
