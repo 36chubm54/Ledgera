@@ -28,7 +28,7 @@ report() { echo "::notice title=$1::$2"; }
 fail() {
   local job="no job"
   [[ -f "$updates/job.json" ]] && job=$(jq -c '{stage, starts, reason, installer_code}' "$updates/job.json")
-  echo "::error title=$1::installed=$(installed_build) job=$job running=$(pgrep -a -f 'ledgera-update-helper|LedgeraBeta|apt-get' | tr '\n' ',') installer=$(tail -n 5 "$updates/installer.log" 2>/dev/null | tr '\n' '|') app=$(tail -n 5 "$work/app.log" 2>/dev/null | tr '\n' '|')"
+  echo "::error title=$1::installed=$(installed_build) job=$job running=$(pgrep -a -f 'ledgera-update-helper|LedgeraBeta|apt-get' | tr '\n' ',') installer=$(tail -n 5 "$updates/installer.log" 2>/dev/null | tr '\n' '|') app=$(tail -n 12 "$work/app.log" 2>/dev/null | tr '\n' '|')"
   exit 1
 }
 trap 'fail "line $LINENO"' ERR
@@ -100,7 +100,7 @@ install_old
 setsid "$launcher" >"$work/app.log" 2>&1 &
 wait_until "first start" 90 has_ledger
 sleep 10
-app_runs
+app_runs || fail "the app stopped by itself"
 stop_app
 report "old version" "build=$(installed_build) ledger after $took s"
 
@@ -119,7 +119,7 @@ report "changed package" "refused"
 wait_until "update installed" 180 is_installed "$new_build"
 installed=$took
 wait_until "update confirmed by the app" 120 no_job
-app_runs
+app_runs || fail "the app stopped by itself"
 [[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/ledgera-update.desktop" ]]
 report "update" "installed after $installed s, confirmed after $took s, build=$(installed_build)"
 
