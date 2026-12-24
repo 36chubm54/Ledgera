@@ -22,6 +22,7 @@ pub mod google;
 pub mod recovery;
 
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread::{self, JoinHandle};
@@ -232,7 +233,7 @@ pub fn push_pending(
 }
 
 /// What one pull brought.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PullOutcome {
     /// Changes that took effect in the ledger.
     pub received: u64,
@@ -240,6 +241,10 @@ pub struct PullOutcome {
     pub readable: u64,
     /// Changes sealed with another group key, skipped.
     pub unreadable: u64,
+    /// The devices whose changes were skipped as unreadable.
+    pub stale_authors: BTreeSet<String>,
+    /// The devices whose changes this device could read.
+    pub readable_authors: BTreeSet<String>,
     /// The last key marker seen: `Some(true)` when another device started
     /// using a key this device does not have.
     pub left_out: Option<bool>,
@@ -299,8 +304,14 @@ pub fn pull_available(
                 blob: item.blob.clone(),
             };
             match transport::decrypt_change(keys, &wire) {
-                Ok(change) => changes.push(change),
-                Err(_) => outcome.unreadable += 1,
+                Ok(change) => {
+                    outcome.readable_authors.insert(item.author.clone());
+                    changes.push(change);
+                }
+                Err(_) => {
+                    outcome.unreadable += 1;
+                    outcome.stale_authors.insert(item.author.clone());
+                }
             }
         }
         outcome.readable += changes.len() as u64;
@@ -440,6 +451,11 @@ struct Shared {
     /// The feed holds changes this device cannot read and none it can: the
     /// group moved to a new key without it. It pairs again.
     other_group: AtomicBool,
+    /// Devices whose changes were skipped because they are sealed with a key
+    /// the group left. The notice stays until each sends something readable
+    /// (it paired again), not only until the next exchange, which may come
+    /// before anyone saw it.
+    stale_authors: Mutex<BTreeSet<String>>,
 }
 
 impl Shared {
@@ -461,11 +477,9 @@ impl Shared {
                 self.received.fetch_add(done.received, Ordering::SeqCst);
                 self.last_sync_s.store(transport::now_s(), Ordering::SeqCst);
                 self.link.note_received(done.received);
-                // Being left out of the group stays the news until this device pairs again.
-                *lock(&self.last_error) = self
-                    .other_group
-                    .load(Ordering::SeqCst)
-                    .then(|| OTHER_GROUP.to_owned());
+                // Being left out of the group stays the news until this device
+                // pairs again, and a device left out until it does.
+                *lock(&self.last_error) = self.standing_notice();
             }
             Err(error) => self.fail(error),
         }
@@ -476,10 +490,32 @@ impl Shared {
         if let Some(left_out) = outcome.left_out {
             self.other_group.store(left_out, Ordering::SeqCst);
         }
+        {
+            let mut stale = lock(&self.stale_authors);
+            for author in &outcome.readable_authors {
+                stale.remove(author);
+            }
+            // A device with both in one pull paired again in between (it
+            // sends everything anew after pairing): readable wins.
+            for author in &outcome.stale_authors {
+                if !outcome.readable_authors.contains(author) {
+                    stale.insert(author.clone());
+                }
+            }
+        }
+        if let Some(notice) = self.standing_notice() {
+            *lock(&self.last_error) = Some(notice);
+        }
+    }
+
+    /// What stays shown after a successful exchange.
+    fn standing_notice(&self) -> Option<String> {
         if self.other_group.load(Ordering::SeqCst) {
-            *lock(&self.last_error) = Some(OTHER_GROUP.to_owned());
-        } else if outcome.unreadable > 0 {
-            *lock(&self.last_error) = Some(STALE_DEVICE.to_owned());
+            Some(OTHER_GROUP.to_owned())
+        } else if !lock(&self.stale_authors).is_empty() {
+            Some(STALE_DEVICE.to_owned())
+        } else {
+            None
         }
     }
 
@@ -768,6 +804,7 @@ impl RelayService {
             broadcast_seen: AtomicI64::new(0),
             answers: Mutex::new(Vec::new()),
             other_group: AtomicBool::new(left_out),
+            stale_authors: Mutex::new(BTreeSet::new()),
         });
         let mut threads = Vec::new();
         for (name, run) in [
