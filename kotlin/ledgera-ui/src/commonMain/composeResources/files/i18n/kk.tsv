@@ -118,7 +118,7 @@ Loan payment	Заём бойынша төлем
 Loan updated (id={id})	Несие өзгертілді (id={id})
 Looks already entered: {date} · {category}	Енгізілген сияқты: {date} · {category}
 No auto-payments are waiting	Шешімді күтіп тұрған автотөлем жоқ
-No currency rate to compare the amount with the wallet balance	Соманы әмиян қалдығымен салыстыру үшін валюта бағамы жоқ
+No currency rate for this payment. Add one in Settings or change the date.	Бұл төлем үшін валюта бағамы жоқ. Оны Баптауларда қосыңыз немесе күнді өзгертіңіз.
 Not enough money in the wallet. Choose another wallet, change the amount or top it up.	Әмиянда ақша жеткіліксіз. Басқа әмиянды таңдаңыз, соманы өзгертіңіз немесе толықтырыңыз.
 Nothing is booked until you confirm it. Unchecked payments stay in this list.	Сіз растамайынша ештеңе өткізілмейді. Белгіленбеген төлемдер осы тізімде қалады.
 Planned for {date}	Жоспарланған күні: {date}

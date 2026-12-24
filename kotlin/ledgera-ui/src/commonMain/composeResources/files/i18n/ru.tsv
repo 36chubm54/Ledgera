@@ -118,7 +118,7 @@ Loan payment	Платёж по займу
 Loan updated (id={id})	Заём изменён (id={id})
 Looks already entered: {date} · {category}	Похоже, уже внесено: {date} · {category}
 No auto-payments are waiting	Нет автоплатежей, которые ждут решения
-No currency rate to compare the amount with the wallet balance	Нет курса валюты, чтобы сравнить сумму с остатком кошелька
+No currency rate for this payment. Add one in Settings or change the date.	Для этого платежа нет курса валюты. Добавьте его в Настройках или измените дату.
 Not enough money in the wallet. Choose another wallet, change the amount or top it up.	В кошельке не хватает денег. Выберите другой кошелёк, измените сумму или пополните его.
 Nothing is booked until you confirm it. Unchecked payments stay in this list.	Без вашего подтверждения ничего не проводится. Неотмеченные платежи останутся в этом списке.
 Planned for {date}	Запланировано на {date}

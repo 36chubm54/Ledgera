@@ -7,7 +7,6 @@ import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
 import app.ledgera.model.RecoveryKeyState
 import app.ledgera.model.SyncJoinResult
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -118,7 +117,7 @@ class AccountViewModel(
     private val host: CloudSyncHost,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     /** How often the status is polled while signed in; null polls only on demand (tests). */
-    private val pollIntervalMillis: Long? = 2_000,
+    pollIntervalMillis: Long? = 2_000,
     private val storeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /** Pause between pulls while the group's ledger comes down after a join. */
     private val receiveRetryMillis: Long = 1_000,
@@ -127,7 +126,19 @@ class AccountViewModel(
     val state: StateFlow<AccountUiState> = mutableState.asStateFlow()
 
     private var token: String? = null
-    private var pollJob: Job? = null
+    private val tasks = SyncTasks(
+        scope = scope,
+        pollIntervalMillis = pollIntervalMillis,
+        poll = ::refreshNow,
+        onBusy = { busy ->
+            mutableState.update { if (busy) it.copy(busy = true, error = null, notice = null) else it.copy(busy = false) }
+        },
+        onError = { message ->
+            // Stopping the wait for the browser is the user's own doing, not a failure.
+            val shown = if (message.endsWith("[relay:google_cancelled]")) null else friendlyCloudError(message)
+            mutableState.update { it.copy(error = shown, notice = null) }
+        },
+    )
     private var resendJob: Job? = null
 
     init {
@@ -155,14 +166,13 @@ class AccountViewModel(
 
     /** Stops cloud sync while the app closes to be updated; [resumeAfterUpdate] undoes it if it stays open. */
     suspend fun pauseForUpdate() {
-        pollJob?.cancel()
-        pollJob = null
+        tasks.stopPolling()
         runCatching { engine.stopCloud() }
     }
 
     /** The next poll starts cloud sync again, once local-network sync runs. */
     fun resumeAfterUpdate() {
-        if (state.value.stage == AccountStage.SIGNED_IN) startPolling()
+        if (state.value.stage == AccountStage.SIGNED_IN) tasks.startPolling()
     }
 
     fun setServer(value: String) = mutableState.update { it.copy(server = value, error = null) }
@@ -309,9 +319,7 @@ class AccountViewModel(
                         "Restored with the recovery key. Your previous entries were saved to $backup. The ledger arrives when another device of the account goes online"
                     byRecovery ->
                         "Restored with the recovery key. The ledger arrives when another device of the account goes online"
-                    backup != null ->
-                        "Joined the group of ${result.peerName}. Your previous entries were saved to $backup"
-                    else -> "Joined the group of ${result.peerName}"
+                    else -> joinedNotice(result.peerName, backup)
                 },
             )
         }
@@ -427,7 +435,7 @@ class AccountViewModel(
     }
 
     fun close() {
-        pollJob?.cancel()
+        tasks.stopPolling()
         resendJob?.cancel()
     }
 
@@ -437,12 +445,11 @@ class AccountViewModel(
         val status = engine.startCloud(state.value.server, stored)
         mutableState.update { it.copy(status = status) }
         refreshNow()
-        startPolling()
+        tasks.startPolling()
     }
 
     private suspend fun forgetSignIn(notice: String) {
-        pollJob?.cancel()
-        pollJob = null
+        tasks.stopPolling()
         runCatching { engine.stopCloud() }
         token = null
         withContext(storeDispatcher) { runCatching { store.clearDeviceToken() } }
@@ -484,41 +491,7 @@ class AccountViewModel(
         }
     }
 
-    private fun startPolling() {
-        val interval = pollIntervalMillis ?: return
-        if (pollJob?.isActive == true) return
-        pollJob = scope.launch {
-            while (isActive) {
-                delay(interval)
-                try {
-                    refreshNow()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Throwable) {
-                    // Retried on the next tick; the status carries the error.
-                }
-            }
-        }
-    }
-
-    private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) {
-        if (busy) mutableState.update { it.copy(busy = true, error = null, notice = null) }
-        scope.launch {
-            try {
-                block()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                val message = error.message.orEmpty()
-                mutableState.update {
-                    if (message.endsWith("[relay:google_cancelled]")) it.copy(error = null, notice = null)
-                    else it.copy(error = friendlyCloudError(message), notice = null)
-                }
-            } finally {
-                if (busy) mutableState.update { it.copy(busy = false) }
-            }
-        }
-    }
+    private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) = tasks.launch(busy, block)
 
     private companion object {
         const val SIGN_IN_CODE_LENGTH = 6
@@ -533,8 +506,8 @@ class AccountViewModel(
 
 /** Maps cloud errors (`… [relay:code]`) to messages the localization catalogs know. */
 internal fun friendlyCloudError(message: String): String {
-    val code = message.substringAfterLast(CLOUD_ERROR_CODE_MARK, "").substringBefore(']')
-    return when (code) {
+    val code = engineErrorCode(message, CLOUD_ERROR_CODE_MARK)
+    return sharedSyncError(code) ?: when (code) {
         "signed_out" -> "This device was signed out of the cloud. Sign in again to sync through it"
         "email_required" -> "Enter your email address"
         "email_invalid" -> "This email address is not valid: check it for typos"
@@ -553,26 +526,16 @@ internal fun friendlyCloudError(message: String): String {
         "quota" -> "The account has run out of cloud space"
         "server_address" -> "Enter the server address: it must start with https://"
         "unreachable" -> "The cloud server is not reachable"
-        "wrong_code" -> "Wrong pairing code"
         "recovery_wrong" -> "Wrong recovery key"
         "recovery_invalid" -> "A recovery key has 24 letters and digits: check it for typos"
         "recovery_missing" -> "This account has no recovery key: join with a code from another device"
         "no_answer" -> "No device answered: check that the code is still shown on the other device"
         "pairing_closed" -> "The other device is not showing a code: press Add a device there and enter the new code"
-        "not_paired" -> "This device is not paired yet"
         "other_group" -> "Your other devices moved to a new group key: pair this device again"
         "stale_device" -> "Changes from a device with an old group key were skipped: pair that device again"
-        "base_currency" -> "Devices use different base currencies: sync is not possible"
-        "update_app" -> "Another device runs a newer Ledgera, so sync is paused. Update Ledgera on this device; edits wait and nothing is lost."
         "stopped" -> "Cloud sync is not running"
-        else -> {
-            val text = message.lowercase()
-            if ("secure storage" in text || "keychain" in text || "credential" in text) {
-                "The sign-in could not be saved to secure storage"
-            } else {
-                "Cloud sync failed"
-            }
-        }
+        else ->
+            if (isSecureStorageError(message)) "The sign-in could not be saved to secure storage" else "Cloud sync failed"
     }
 }
 

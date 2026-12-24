@@ -24,9 +24,7 @@ const REMINDED_ON_META_KEY: &str = "mandatory_reminded_on";
 /// renumbering whoever does it, the frozen Python app included, which does not
 /// know this table and would fail on its foreign keys.
 pub fn ensure_mandatory_confirm_schema(conn: &Connection) -> StorageResult<()> {
-    if table_has_column(conn, "mandatory_decisions", "status")?
-        && table_has_column(conn, "mandatory_expenses", "confirm_from")?
-    {
+    if has_confirm_schema(conn)? {
         return Ok(());
     }
     // All or nothing: a half-made schema would not adopt the booked dates.
@@ -40,6 +38,11 @@ pub fn ensure_mandatory_confirm_schema(conn: &Connection) -> StorageResult<()> {
     };
     conn.execute_batch(end).map_err(sqlite_err)?;
     created
+}
+
+fn has_confirm_schema(conn: &Connection) -> StorageResult<bool> {
+    Ok(table_has_column(conn, "mandatory_decisions", "status")?
+        && table_has_column(conn, "mandatory_expenses", "confirm_from")?)
 }
 
 fn create_mandatory_confirm_schema(conn: &Connection) -> StorageResult<()> {
@@ -349,8 +352,14 @@ pub fn mandatory_pending_payments(
 ) -> StorageResult<MandatoryPendingList> {
     let today = parse_ymd_parts(today.trim())
         .map_err(|error| format!("auto-pay date is invalid: {error}"))?;
-    let conn = open_sqlite_connection(db_path)?;
-    ensure_mandatory_confirm_schema(&conn)?;
+    let mut conn = open_sqlite_connection(db_path)?;
+    if !has_confirm_schema(&conn)? {
+        // Only a ledger that `initialize_database` never saw: upgrading it is a write.
+        drop(conn);
+        let setup = Setup::new().prepare(ensure_mandatory_confirm_schema);
+        write_unit::write_with(db_path, setup, |_| Ok(()))?;
+        conn = open_sqlite_connection(db_path)?;
+    }
     let mut payments = Vec::new();
     let mut claimed = HashSet::new();
     for template in mandatory_templates_in_tx(&conn)? {
@@ -473,9 +482,10 @@ pub enum MandatoryConfirmState {
     WalletUnavailable,
     InvalidDate,
     InvalidAmount,
-    /// No rate to compare the amount with the wallet's balance.
+    /// No rate on the payment's date, or none to compare it with the wallet's balance.
     NoRate,
-    /// Booked or skipped meanwhile (on another device), or its template is gone.
+    /// Nothing waits on this date: booked or skipped meanwhile (on another device), its
+    /// template is gone, or the template plans no payment then.
     AlreadyDecided,
 }
 
@@ -557,7 +567,7 @@ pub struct MandatorySkipPayload {
     pub planned_date: String,
 }
 
-/// Returns how many dates were skipped; decided ones stay as they are.
+/// Returns how many dates were skipped; decided and unplanned ones stay as they are.
 pub fn mandatory_skip_payments(
     db_path: &str,
     items: &[MandatorySkipPayload],
@@ -566,11 +576,14 @@ pub fn mandatory_skip_payments(
         .foreign_keys()
         .prepare(ensure_mandatory_confirm_schema);
     write_unit::write_with(db_path, setup, |tx| {
+        let mut waiting = WaitingDates::load(tx)?;
         let mut skipped = 0;
         for item in items {
             validate_ymd_syntax(item.planned_date.trim())?;
             ensure_mandatory_template_exists_in_tx(tx, item.template_id)?;
-            skipped += insert_decision(tx, item.template_id, &item.planned_date, None)?;
+            if waiting.contains(tx, item.template_id, item.planned_date.trim())? {
+                skipped += insert_decision(tx, item.template_id, &item.planned_date, None)?;
+            }
         }
         Ok(skipped)
     })
@@ -611,16 +624,43 @@ struct WalletFunds {
     balance: StorageResult<i64>,
 }
 
+/// The dates each template waits for today, looked up once per template.
+struct WaitingDates {
+    templates: HashMap<i64, MandatoryExpenseRow>,
+    dates: HashMap<i64, HashSet<String>>,
+}
+
+impl WaitingDates {
+    fn load(conn: &Connection) -> StorageResult<Self> {
+        let templates = mandatory_templates_in_tx(conn)?
+            .into_iter()
+            .map(|template| (template.id, template))
+            .collect();
+        Ok(Self {
+            templates,
+            dates: HashMap::new(),
+        })
+    }
+
+    fn contains(&mut self, conn: &Connection, template_id: i64, date: &str) -> StorageResult<bool> {
+        let Some(template) = self.templates.get(&template_id) else {
+            return Ok(false);
+        };
+        if let std::collections::hash_map::Entry::Vacant(entry) = self.dates.entry(template_id) {
+            let dates = waiting_dates(conn, template, current_local_date())?;
+            entry.insert(dates.into_iter().map(ymd_text).collect());
+        }
+        Ok(self.dates[&template_id].contains(date))
+    }
+}
+
 /// Checks `items` in order against the balances they leave behind. A payment
 /// that can be booked comes with its template, carrying the amount to book.
 fn plan_confirmation(
     conn: &Connection,
     items: &[MandatoryConfirmPayload],
 ) -> StorageResult<Vec<(MandatoryConfirmRow, Option<MandatoryExpenseRow>)>> {
-    let templates: HashMap<i64, MandatoryExpenseRow> = mandatory_templates_in_tx(conn)?
-        .into_iter()
-        .map(|template| (template.id, template))
-        .collect();
+    let mut waiting = WaitingDates::load(conn)?;
     let mut wallets: HashMap<i64, Option<WalletFunds>> = HashMap::new();
     let mut seen = HashSet::new();
     let mut plan = Vec::with_capacity(items.len());
@@ -635,10 +675,9 @@ fn plan_confirmation(
         };
         let mut template = None;
         if seen.insert((item.template_id, row.planned_date.clone()))
-            && let Some(found) = templates.get(&item.template_id)
-            && !is_decided(conn, found, &row.planned_date)?
+            && waiting.contains(conn, item.template_id, &row.planned_date)?
         {
-            let mut priced = found.clone();
+            let mut priced = waiting.templates[&item.template_id].clone();
             row.state = plan_payment(conn, item, &mut priced, &mut wallets, &mut row)?;
             if row.state == MandatoryConfirmState::Ready {
                 template = Some(priced);
@@ -649,21 +688,25 @@ fn plan_confirmation(
     Ok(plan)
 }
 
-fn is_decided(
+/// Values `amount` at the rate of `date`, as debts are: the rate a template was set up
+/// with may be years old. False when the ledger has no rate for that date.
+fn price_on_date(
     conn: &Connection,
-    template: &MandatoryExpenseRow,
-    planned_date: &str,
+    template: &mut MandatoryExpenseRow,
+    amount: i64,
+    date: &str,
 ) -> StorageResult<bool> {
-    let decided = conn
-        .query_row(
-            "SELECT 1 FROM mandatory_decisions WHERE template_id = ?1 AND planned_date = ?2",
-            (template.id, planned_date),
-            |_| Ok(()),
-        )
-        .optional()
-        .map_err(sqlite_err)?
-        .is_some();
-    Ok(decided || mandatory_generated_record_id(conn, template, planned_date)?.is_some())
+    template.amount_original = amount;
+    let base = base_currency_code_in_tx(conn)?;
+    let currency = template.currency.trim().to_uppercase();
+    let Ok(rate) = resolve_currency_rate_in_tx(conn, &base, &currency, date) else {
+        return Ok(false);
+    };
+    template.amount_base = convert_minor_units_by_rate_ratio(amount, &rate, "1")?;
+    template.rate_at_operation = rate
+        .parse::<f64>()
+        .map_err(|_| "invalid mandatory rate_at_operation".to_owned())?;
+    Ok(true)
 }
 
 fn plan_payment(
@@ -677,14 +720,15 @@ fn plan_payment(
         Ok(amount) if amount > 0 => amount,
         _ => return Ok(MandatoryConfirmState::InvalidAmount),
     };
-    if amount != template.amount_original {
-        template.amount_original = amount;
-        template.amount_base = (amount as f64 * template.rate_at_operation).round() as i64;
+    let date = item.date.trim();
+    let date_is_valid = validate_ymd_date(date).is_ok();
+    let priced = date_is_valid && price_on_date(conn, template, amount, date)?;
+    if priced {
         if template.amount_base <= 0 {
             return Ok(MandatoryConfirmState::InvalidAmount);
         }
+        row.amount_base = template.amount_base;
     }
-    row.amount_base = template.amount_base;
     if let std::collections::hash_map::Entry::Vacant(entry) = wallets.entry(item.wallet_id) {
         entry.insert(wallet_funds(conn, item.wallet_id)?);
     }
@@ -693,14 +737,16 @@ fn plan_payment(
     };
     row.wallet_currency = wallet.currency.clone();
     row.balance_after = wallet.balance.as_ref().ok().copied();
-    if validate_ymd_date(item.date.trim()).is_err() {
+    if !date_is_valid {
         return Ok(MandatoryConfirmState::InvalidDate);
+    }
+    if !priced {
+        return Ok(MandatoryConfirmState::NoRate);
     }
     let cost = amount_in_wallet_currency(conn, amount, &template.currency, &wallet.currency);
     let after = match (&wallet.balance, cost) {
         (Ok(balance), Ok(cost)) => balance - cost,
-        // The payment itself needs no rate; only a wallet that must not go
-        // below zero needs to know what it leaves.
+        // Only a wallet that must not go below zero needs to know what it leaves.
         _ if wallet.allow_negative => {
             row.balance_after = None;
             return Ok(MandatoryConfirmState::Ready);
@@ -931,6 +977,112 @@ mod tests {
         let again = mandatory_confirm_payments(&path, &[pay(id, "2026-01-05", 2, "10")]).unwrap();
         assert_eq!(again.payments[0].state, MandatoryConfirmState::AlreadyDecided);
         assert_eq!(record_count(&conn), before);
+        remove_test_db(&path);
+    }
+
+    #[test]
+    fn a_foreign_payment_is_booked_at_the_rate_of_its_date() {
+        let (path, conn) = db();
+        let rate = |date: &str, rate: &str| {
+            let payload = CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: rate.to_owned(),
+                effective_date: date.to_owned(),
+                source: "test".to_owned(),
+            };
+            upsert_currency_rate(&path, &payload).unwrap();
+        };
+        rate("2025-01-01", "500");
+        let id = mandatory_template_create(
+            &path,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 2,
+                amount_original: "10".to_owned(),
+                currency: "USD".to_owned(),
+                category: "Bills".to_owned(),
+                note: "Net".to_owned(),
+                period: "monthly".to_owned(),
+                date: "2025-01-05".to_owned(),
+            },
+        )
+        .unwrap()
+        .id;
+        set_confirm_from(&path, id, Some("2026-01-05"));
+        rate("2026-01-01", "540.55");
+        rate("2026-02-01", "560");
+
+        // The same amount, then a changed one; the second is paid in the first rate's days.
+        let result = mandatory_confirm_payments(
+            &path,
+            &[
+                pay(id, "2026-01-05", 2, "10"),
+                MandatoryConfirmPayload {
+                    date: "2026-01-20".to_owned(),
+                    ..pay(id, "2026-02-05", 2, "12.50")
+                },
+            ],
+        )
+        .unwrap();
+        let booked: Vec<_> = result
+            .created_records
+            .iter()
+            .map(|record| (record.amount_original, record.rate_at_operation, record.amount_base))
+            .collect();
+        assert_eq!(booked, [(1000, 540.55, 540_550), (1250, 540.55, 675_688)]);
+        assert_eq!(result.payments[1].amount_base, 675_688);
+        // The template keeps what it was set up with.
+        assert_eq!(mandatory_expense_rows(&path).unwrap()[0].amount_base, 500_000);
+
+        // Without a rate on the date the payment keeps waiting.
+        conn.execute("DELETE FROM currency_rates", []).unwrap();
+        let refused = mandatory_confirm_payments(&path, &[pay(id, "2026-03-05", 2, "10")]).unwrap();
+        assert_eq!(refused.payments[0].state, MandatoryConfirmState::NoRate);
+        assert!(refused.created_records.is_empty());
+        assert_eq!(dates(&path, "2026-03-10"), ["2026-03-05"]);
+        remove_test_db(&path);
+    }
+
+    #[test]
+    fn only_a_date_that_waits_can_be_booked_or_skipped() {
+        let (path, conn) = db();
+        let id = template(&path, 2, "10", "Net", "monthly", "2026-01-05", "2026-02-05");
+        let before = record_count(&conn);
+        // Empty, not a date, off the schedule, before the template asks, in the future.
+        for planned in ["", "soon", "2026-02-06", "2026-01-05", "2999-02-05"] {
+            let item = MandatoryConfirmPayload {
+                planned_date: planned.to_owned(),
+                ..pay(id, "2026-02-05", 2, "10")
+            };
+            let result = mandatory_confirm_payments(&path, &[item]).unwrap();
+            assert_eq!(
+                result.payments[0].state,
+                MandatoryConfirmState::AlreadyDecided,
+                "{planned}"
+            );
+        }
+        let skip = |date: &str| MandatorySkipPayload {
+            template_id: id,
+            planned_date: date.to_owned(),
+        };
+        let skipped =
+            mandatory_skip_payments(&path, &[skip("2026-02-06"), skip("2999-02-05")]).unwrap();
+        assert_eq!(skipped, 0);
+        assert_eq!(record_count(&conn), before);
+        let decisions: i64 = conn
+            .query_row("SELECT COUNT(*) FROM mandatory_decisions", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(decisions, 0);
+        remove_test_db(&path);
+    }
+
+    #[test]
+    fn a_ledger_without_the_decisions_is_upgraded_by_the_first_look() {
+        let path = create_balance_test_db();
+        let conn = Connection::open(&path).unwrap();
+        assert!(!has_confirm_schema(&conn).unwrap());
+        mandatory_pending_payments(&path, "2026-03-10").unwrap();
+        assert!(has_confirm_schema(&conn).unwrap());
         remove_test_db(&path);
     }
 

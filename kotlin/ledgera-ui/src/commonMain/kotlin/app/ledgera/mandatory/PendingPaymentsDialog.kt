@@ -253,6 +253,6 @@ internal fun PaymentState.message(): String = when (this) {
     PaymentState.WalletUnavailable -> "This wallet is unavailable. Choose another one."
     PaymentState.InvalidDate -> "Enter a valid date that is not in the future"
     PaymentState.InvalidAmount -> "Amount must be a positive number"
-    PaymentState.NoRate -> "No currency rate to compare the amount with the wallet balance"
+    PaymentState.NoRate -> "No currency rate for this payment. Add one in Settings or change the date."
     PaymentState.AlreadyDecided -> "Already booked or skipped on another device"
 }

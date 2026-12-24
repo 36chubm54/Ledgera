@@ -9,20 +9,15 @@ import app.ledgera.model.SyncPeerResult
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
 import app.ledgera.validation.currentEpochSeconds
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -110,10 +105,10 @@ class SyncViewModel(
     private val engine: LocalSyncEngine,
     private val store: SyncSettingsStore,
     private val deviceName: String,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val onChangesReceived: suspend () -> Unit = {},
     /** How often the status is polled while sync runs; null polls only on demand (tests). */
-    private val pollIntervalMillis: Long? = 2_000,
+    pollIntervalMillis: Long? = 2_000,
     /** Secure storage may start a process or wait for a keychain: keep it off the UI thread. */
     private val storeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : CloudSyncHost {
@@ -122,7 +117,15 @@ class SyncViewModel(
 
     private var groupKey: String? = null
     private var seenChanges = 0L
-    private var pollJob: Job? = null
+    private val tasks = SyncTasks(
+        scope = scope,
+        pollIntervalMillis = pollIntervalMillis,
+        poll = ::refreshNow,
+        onBusy = { busy ->
+            mutableState.update { if (busy) it.copy(busy = true, error = null, notice = null) else it.copy(busy = false) }
+        },
+        onError = { message -> mutableState.update { it.copy(error = friendlySyncError(message), notice = null) } },
+    )
 
     /** Called once at launch: resumes sync if it was on when the app closed. */
     fun start() {
@@ -147,7 +150,7 @@ class SyncViewModel(
 
     fun disable() {
         runCatching { store.setEnabled(false) }
-        stopPolling()
+        tasks.stopPolling()
         launchSafely {
             engine.stopSync()
             mutableState.value = SyncUiState(
@@ -161,7 +164,7 @@ class SyncViewModel(
 
     /** Stops exchanges while the app closes to be updated; [start] resumes them if it stays open. */
     suspend fun pauseForUpdate() {
-        stopPolling()
+        tasks.stopPolling()
         runCatching { engine.stopSync() }
     }
 
@@ -212,12 +215,8 @@ class SyncViewModel(
         val paired = code.isEmpty()
         val result = if (replace) engine.joinSyncGroupReplacing(target, code) else engine.joinSyncGroup(target, code)
         rememberKey(result.groupKey)
-        val backup = result.backupPath
-        val notice = when {
-            paired -> "Connected to ${result.peerName}"
-            backup != null -> "Joined the group of ${result.peerName}. Your previous entries were saved to $backup"
-            else -> "Joined the group of ${result.peerName}"
-        }
+        val notice =
+            if (paired) "Connected to ${result.peerName}" else joinedNotice(result.peerName, result.backupPath)
         val fingerprint = result.peerFingerprint.takeIf { !paired && it.isNotBlank() }
         mutableState.update { it.copy(notice = notice, joinedFingerprint = fingerprint?.let { result.peerName to it }) }
         refreshNow()
@@ -426,7 +425,7 @@ class SyncViewModel(
     }
 
     fun close() {
-        stopPolling()
+        tasks.stopPolling()
     }
 
     private suspend fun startService() {
@@ -449,7 +448,7 @@ class SyncViewModel(
             )
         }
         refreshNow()
-        startPolling()
+        tasks.startPolling()
     }
 
     /**
@@ -494,42 +493,7 @@ class SyncViewModel(
         mutableState.update { it.copy(inGroup = true, keyNotStored = !saved) }
     }
 
-    private fun startPolling() {
-        val interval = pollIntervalMillis ?: return
-        if (pollJob?.isActive == true) return
-        pollJob = scope.launch {
-            while (isActive) {
-                delay(interval)
-                try {
-                    refreshNow()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Throwable) {
-                    // A failed poll is retried on the next tick; the status carries the error.
-                }
-            }
-        }
-    }
-
-    private fun stopPolling() {
-        pollJob?.cancel()
-        pollJob = null
-    }
-
-    private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) {
-        if (busy) mutableState.update { it.copy(busy = true, error = null, notice = null) }
-        scope.launch {
-            try {
-                block()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                mutableState.update { it.copy(error = friendlySyncError(error.message.orEmpty()), notice = null) }
-            } finally {
-                if (busy) mutableState.update { it.copy(busy = false) }
-            }
-        }
-    }
+    private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) = tasks.launch(busy, block)
 }
 
 private const val DEFAULT_SYNC_PORT = 53319
@@ -550,16 +514,13 @@ internal fun normalizeSyncAddress(address: String): String {
 /** Maps engine diagnostics to messages the localization catalogs know. */
 internal fun friendlySyncError(message: String): String {
     // The engine ends every sync error with its code: `… [sync:wrong_code]`.
-    val code = message.substringAfterLast(SYNC_ERROR_CODE_MARK, "").substringBefore(']')
-    return when (code) {
+    val code = engineErrorCode(message, SYNC_ERROR_CODE_MARK)
+    return sharedSyncError(code) ?: when (code) {
         "address_required" -> "Device address is required"
-        "wrong_code" -> "Wrong pairing code"
         "self_address" -> "This address leads to this device"
         "needs_code" -> "That device is not paired yet: enter its pairing code"
-        "not_paired" -> "This device is not paired yet"
         "pairing_closed" -> "The other device is not showing a pairing code"
         "clock_skew" -> "Device clocks differ: check the date and time on both devices"
-        "base_currency" -> "Devices use different base currencies: sync is not possible"
         "certificate" -> "The device's certificate is not confirmed by your sync group: it may not be your device"
         "insecure" -> "No secure connection to the device: update Ledgera on both devices"
         "unreachable" -> "The device is not reachable"
@@ -567,17 +528,8 @@ internal fun friendlySyncError(message: String): String {
         "restore_deleted" -> "This edit refers to an entry deleted since and cannot be restored"
         "restore_expired" -> "This replaced edit is no longer kept"
         "key_changed" -> KEY_CHANGED_MESSAGE
-        "update_app" ->
-            "Another device runs a newer Ledgera, so sync is paused. Update Ledgera on this device; edits wait and nothing is lost."
-        else -> {
-            // Secure storage errors come from this app, not from the sync engine.
-            val text = message.lowercase()
-            if ("secure storage" in text || "keychain" in text || "credential" in text) {
-                "The sync key could not be saved to secure storage"
-            } else {
-                "Sync failed"
-            }
-        }
+        else ->
+            if (isSecureStorageError(message)) "The sync key could not be saved to secure storage" else "Sync failed"
     }
 }
 

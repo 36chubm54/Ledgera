@@ -2103,7 +2103,8 @@ pub fn budget_results(
             )?;
             let limit_minor = budget.limit_base_minor;
             let usage_pct = if limit_minor > 0 {
-                spent_minor as f64 / limit_minor as f64 * 100.0
+                // Rounded before it is compared, as Python does: 60.04% against 50% is on track.
+                (spent_minor as f64 / limit_minor as f64 * 100.0 * 10.0).round() / 10.0
             } else {
                 0.0
             };
@@ -2125,7 +2126,7 @@ pub fn budget_results(
             };
             let time_pct = (elapsed_days as f64 / total_days as f64 * 100.0 * 10.0).round() / 10.0;
             let status = budget_status(&budget.start_date, &budget.end_date, &today)?;
-            let pace_status = if spent_minor >= limit_minor {
+            let pace_status = if limit_minor > 0 && spent_minor >= limit_minor {
                 "overspent"
             } else if usage_pct > time_pct + 10.0 {
                 "overpace"
@@ -2143,7 +2144,7 @@ pub fn budget_results(
                 remaining_base: limit_minor - spent_minor,
                 budget,
                 spent_minor,
-                usage_pct: (usage_pct * 10.0).round() / 10.0,
+                usage_pct,
                 time_pct,
                 status: status.to_owned(),
                 pace_status: pace_status.to_owned(),
@@ -3569,6 +3570,60 @@ mod tests {
         assert_eq!(travel.status, "active");
         assert_eq!(travel.pace_status, "on_track");
         assert_eq!(travel.spent_minor, 0);
+        fs::remove_file(db_path).ok();
+    }
+
+    /// The boundaries of `domain/budget.py`: the share is rounded before it is compared,
+    /// and a budget without a limit is never overspent.
+    #[test]
+    fn budget_pace_matches_python_at_the_boundaries() {
+        let db_path = test_db_path("budget_pace");
+        init_distribution_schema(&db_path);
+        let budget = |id: i64, category: &str, limit_base_minor: i64| BudgetPayload {
+            id,
+            category: category.to_owned(),
+            start_date: "2026-04-01".to_owned(),
+            end_date: "2026-04-30".to_owned(),
+            limit_base: limit_base_minor as f64 / 100.0,
+            limit_base_minor,
+            include_mandatory: false,
+            scope_type: "category".to_owned(),
+            scope_value: category.to_owned(),
+        };
+        budget_replace_rows(
+            &db_path,
+            &[budget(1, "Food", 100_000), budget(2, "Travel", 1)],
+        )
+        .expect("replace");
+        let conn = Connection::open(&db_path).expect("open");
+        // The engine refuses such a limit, but an older ledger may hold one.
+        conn.execute("UPDATE budgets SET limit_base = 0, limit_base_minor = 0 WHERE id = 2", [])
+            .expect("no limit");
+        let pace = |spent: f64| {
+            conn.execute("DELETE FROM records", []).expect("clear");
+            for category in ["Food", "Travel"] {
+                conn.execute(
+                    "INSERT INTO records (type, date, wallet_id, amount_original, currency,
+                                          rate_at_operation, rate_at_operation_text,
+                                          amount_base, category)
+                     VALUES ('expense', '2026-04-02', 1, ?1, 'KZT', 1.0, '1', ?1, ?2)",
+                    (spent, category),
+                )
+                .expect("spend");
+            }
+            crate::storage_clear_read_connection_cache();
+            // Half of the month is gone.
+            budget_results(&db_path, Some("2026-04-15"))
+                .expect("results")
+                .into_iter()
+                .map(|result| (result.budget.id, result.usage_pct, result.pace_status))
+                .collect::<Vec<_>>()
+        };
+        let empty = (2, 0.0, "on_track".to_owned());
+        assert_eq!(pace(600.4), [(1, 60.0, "on_track".to_owned()), empty.clone()]);
+        assert_eq!(pace(601.0), [(1, 60.1, "overpace".to_owned()), empty.clone()]);
+        assert_eq!(pace(1000.0), [(1, 100.0, "overspent".to_owned()), empty]);
+        drop(conn);
         fs::remove_file(db_path).ok();
     }
 

@@ -118,7 +118,7 @@ Loan payment	Loan payment
 Loan updated (id={id})	Loan updated (id={id})
 Looks already entered: {date} · {category}	Looks already entered: {date} · {category}
 No auto-payments are waiting	No auto-payments are waiting
-No currency rate to compare the amount with the wallet balance	No currency rate to compare the amount with the wallet balance
+No currency rate for this payment. Add one in Settings or change the date.	No currency rate for this payment. Add one in Settings or change the date.
 Not enough money in the wallet. Choose another wallet, change the amount or top it up.	Not enough money in the wallet. Choose another wallet, change the amount or top it up.
 Nothing is booked until you confirm it. Unchecked payments stay in this list.	Nothing is booked until you confirm it. Unchecked payments stay in this list.
 Planned for {date}	Planned for {date}

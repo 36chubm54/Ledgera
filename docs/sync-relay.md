@@ -11,8 +11,8 @@ Status: the server (`rust/ledgera_engine/relay`, binary `ledgera-relay`) and
 the cloud transport in the engine (`ledgera_engine_sync::relay`, Kotlin:
 `LedgeraEngine.relay_*`) are done, and so are the Kotlin sign-in page in
 the first-launch wizard and the "Account" card in Settings
-(`AccountViewModel`, `AccountSection`), and Google sign-in. The recovery key
-comes next. The plan and decisions:
+(`AccountViewModel`, `AccountSection`), Google sign-in and the recovery key.
+All of it is in `v3.0.0-beta.1`. Sign in with Apple is put off. The plan and decisions:
 one account is one ledger; sign-in by a 6-digit email code or with Google,
 Apple once there is a developer account; no passwords; local mode without an
 account stays the default.

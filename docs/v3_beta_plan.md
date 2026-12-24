@@ -27,9 +27,8 @@ Current status:
 - Operations standalone record CRUD is wired for income/expense rows, including
   create/list/update/delete, tag replacement, and Rust-side rejection for
   transfer/debt-linked edits.
-- Operations transfer creation is wired for base-currency source/target wallet
-  transfers with optional base-currency commission marker records; transfer
-  editing/deletion is wired for base-currency transfers.
+- Operations transfer creation, editing and deletion are wired between wallets
+  in any currencies, with an optional commission marker record.
 - Operations safe bulk deletion is wired for delete-all and selective-delete
   flows over Operations-owned standalone records, generated mandatory rows,
   transfers, and debt-linked cashflow rows; matching debt history rows are removed
@@ -46,7 +45,8 @@ Current status:
   The files keep the Tkinter column names (`description` for the note; `note`
   is still read). Columns `target_amount`, `target_currency`, `target_rate`,
   `target_amount_base` and `conversion_rate` after them carry the receiving
-  side of a transfer between currencies, which Tkinter does not have.
+  side of a transfer between currencies, which Tkinter does not have. Tags are
+  written as `a, b` where Tkinter writes `#a #b`; both builds read either form.
   Transfer list parity, current-rate import, and commission editing remain
   later Operations slices.
 - Operations wallet list shows 30-day balance sparklines (base currency at
@@ -71,7 +71,10 @@ Current status:
 - Mandatory wiring has started: Kotlin Desktop can list/create/update/delete
   mandatory templates, add a template to Operations records, confirm
   or skip waiting auto-payments, and run CSV/XLSX previewed replace-import/export through
-  Rust/Kotlin UniFFI. Current-rate import and
+  Rust/Kotlin UniFFI. An auto-payment in another currency is booked at the
+  rate of its date, and waits while there is none. This intentionally differs
+  from the frozen Python, which books it at the rate saved in the template.
+  Current-rate import and
   wallet creation from import stay pending follow-up slices.
 - Full-backup restore also reads the JSON backup of the Tkinter build (plain
   payload or `{meta, data}` snapshot, checksum verified) by turning it into the
@@ -83,7 +86,8 @@ Current status:
   generate read-only period reports with Python-compatible wallet/category/tag,
   fixed/current, monthly, category, tag, and debt summaries, and export the
   generated view as CSV, XLSX, or PDF. Reports import is deliberately not part
-  of beta.1.
+  of beta.1. The report CSV intentionally differs from Python: a fifth column
+  holds the tags, and dates follow the region's format instead of ISO.
 - Local-network P2P sync engine slice is in Rust with a Kotlin adapter
   (`LocalSyncEngine`): opt-in sync metadata (migration 003), per-row LWW with
   a deletion journal, discovery, code pairing and encrypted exchange
@@ -93,6 +97,11 @@ Current status:
   received/sent counters, pending changes and reach (direct / from its side /
   offline), replaced edits with "Restore mine", leaving the group; the group
   key is kept in OS secure storage.
+- Cloud sync is in beta.1 as well (`docs/sync-relay.md`): the relay server, the
+  engine's cloud transport, sign-in by an emailed code or with Google, pairing
+  through the cloud and the recovery key, with the "Account" card in Settings
+  and an account page in the first-launch wizard. Using Ledgera without an
+  account stays the default.
 - Remaining beta.1 work is capability wiring and screen parity for the other
   Operations flows and the other sections through Rust/Kotlin UniFFI, not a
   Kotlin-to-Python runtime bridge.
@@ -183,8 +192,7 @@ Out of scope:
 - iOS client.
 - Full operation-aware CRDT v2.
 - Cloud relay, external sync service, or account server in the beta.2 exit
-  criteria. The relay server and the engine's cloud transport are built on their own branch (`docs/sync-relay.md`)
-  and joins after beta.1 closes; the Kotlin screens follow.
+  criteria. Desktop already has them (`docs/sync-relay.md`).
 
 ## Beta.3 - iOS and CRDT v2
 
@@ -263,7 +271,7 @@ Out of scope:
 
 ## Carry-Forward Constraints
 
-- No external cloud service is part of the planned local sync contract.
+- The local sync contract needs no external cloud service; the relay is optional.
 - Local sync duplicate detection must preserve record multiplicity; two
   distinct identical-looking records are not the same operation unless a later
   CRDT/source-identity layer proves that relationship explicitly.
