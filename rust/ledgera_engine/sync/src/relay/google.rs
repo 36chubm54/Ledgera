@@ -13,6 +13,9 @@ use super::client::{RelayClient, SignIn};
 use crate::p2p::P2pResult;
 use crate::p2p::crypto;
 
+/// Google's consent page. Fixed here: a relay that named another one could
+/// send the person to a page that only looks like Google's.
+const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 pub const DISABLED: &str = "google sign-in is not available on this server";
 pub const CANCELLED: &str = "google sign-in was cancelled";
 pub const TIMED_OUT: &str = "google sign-in got no answer from the browser";
@@ -52,8 +55,7 @@ impl GoogleSignIn {
         let challenge = b64url(&Sha256::digest(verifier.as_bytes()));
         let state = b64url(&crypto::random_bytes::<16>());
         let auth_url = format!(
-            "{}?{}",
-            google.auth_url,
+            "{AUTH_URL}?{}",
             query(&[
                 ("client_id", google.client_id.as_str()),
                 ("redirect_uri", &redirect_uri),

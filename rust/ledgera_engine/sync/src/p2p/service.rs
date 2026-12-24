@@ -388,6 +388,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
+    /// Takes another group key; the caller holds `sync_lock`. The old key
+    /// vouches for the new one in the cloud, so the devices still on the old
+    /// one can tell a real change from a forged one.
+    fn move_to_key(&self, key: &[u8]) -> P2pResult<()> {
+        let mut current = lock(&self.group_key);
+        if let Some(old) = current.as_deref().filter(|old| *old != key) {
+            crate::relay::note_key_move(&SyncEngine::attach(&self.db_path)?, old, key)?;
+        }
+        *current = Some(key.to_vec());
+        Ok(())
+    }
+
     /// Runs a small read on the kept connection. Attaching costs a new
     /// connection, parsing the whole schema with its sync triggers and reading
     /// every table's columns, which the 0.5 s tick and every announcement
@@ -1547,7 +1559,7 @@ impl P2pService {
                 SyncEngine::attach(&self.shared.db_path)?.clear_for_replace()?;
                 backup = Some(path);
             }
-            *lock(&self.shared.group_key) = Some(answer.group_key.clone());
+            self.shared.move_to_key(&answer.group_key)?;
             if let Some(group_base) = &adopt {
                 // Before join_existing_group, so the system wallet's change
                 // of currency gets the floor stamp and the group's version wins.
@@ -1822,7 +1834,7 @@ impl P2pService {
             }
             self.forget_peer(device_id)?;
             let key = crypto::new_group_key().to_vec();
-            *lock(&self.shared.group_key) = Some(key.clone());
+            self.shared.move_to_key(&key)?;
             lock(&self.shared.announce_ts).clear();
             lock(&self.shared.seen_heads).clear();
             key
@@ -1964,7 +1976,7 @@ impl HostLink {
             SyncEngine::attach(&shared.db_path)?.clear_for_replace()?;
             backup = Some(path);
         }
-        *lock(&shared.group_key) = Some(group_key.to_vec());
+        shared.move_to_key(group_key)?;
         if let Some(group_base) = &adopt {
             adopt_group_base_currency(&shared.db_path, group_base)?;
         }

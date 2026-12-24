@@ -469,6 +469,78 @@ fn after_a_new_group_key_the_left_out_device_pairs_again_and_nothing_blocks() {
 }
 
 #[test]
+fn markers_from_outside_the_group_are_ignored() {
+    use ledgera_engine_sync::relay::{RelayClient, client::RelayChange};
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("forged");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    // Signed in to the account, but never given the group key.
+    relay.state.store.cancel_login(EMAIL).unwrap();
+    relay::request_code(&relay.url, EMAIL).unwrap();
+    let code = relay.state.mailer.sent().last().unwrap().1.clone();
+    let token = relay::sign_in(&relay.url, EMAIL, &code, "dev-outside", "Old phone")
+        .unwrap()
+        .device_token;
+    let outside = RelayClient::signed_in(&relay.url, &token).unwrap();
+
+    let code = cloud_a.open_pairing().unwrap().code;
+    cloud_b.join(&code, false).unwrap();
+    add_record(&path_a, "Groceries");
+    wait_for("the record on B", || categories(&path_b) == ["Groceries"]);
+    // A real request, answered once by A.
+    let recovery = cloud_a.create_recovery_key().unwrap();
+    cloud_b.restore(&recovery, false).unwrap();
+    std::thread::sleep(Duration::from_secs(5));
+    let quiet = |cloud: &RelayService| {
+        let done = cloud.sync_now().unwrap();
+        assert_eq!((done.sent, done.received), (0, 0), "{done:?}");
+        assert!(!cloud.status().needs_pairing);
+    };
+    quiet(&cloud_a);
+    quiet(&cloud_b);
+
+    // It can read the feed: it sends a made-up key marker, the real request
+    // without its signature, and that request again as it was.
+    let feed = outside.pull(0, 500, 0).unwrap().changes;
+    let real = feed
+        .iter()
+        .find(|change| change.entity.starts_with("resync:"))
+        .unwrap();
+    let forged = |entity: &str, blob: &str| RelayChange {
+        seq: 0,
+        author: String::new(),
+        entity: entity.to_owned(),
+        hlc: real.hlc.clone(),
+        deleted: false,
+        blob: blob.to_owned(),
+    };
+    outside
+        .push(&[
+            forged("key:0123456789abcdef", ""),
+            forged("key:0123456789abcdef", &real.blob),
+            forged(&real.entity, ""),
+            forged(&real.entity, &real.blob),
+        ])
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(4));
+    for cloud in [&cloud_a, &cloud_b] {
+        let account = cloud.account().unwrap();
+        quiet(cloud);
+        assert_eq!(cloud.status().last_error, None, "{account:?}");
+    }
+    let after = outside.pull(0, 500, 0).unwrap().changes;
+    assert_eq!(after.len(), feed.len(), "nobody sent the ledger again");
+
+    // A real new key still tells the device left behind.
+    a.revoke_device("lost-device").unwrap();
+    wait_for("B to see it is left out", || cloud_b.status().needs_pairing);
+    assert!(!cloud_a.status().needs_pairing);
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
+#[test]
 fn a_new_device_restores_the_group_with_the_recovery_key() {
     let relay = Relay::start();
     let (path_a, a, path_b, b) = grouped_and_new("recovery");

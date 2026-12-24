@@ -42,9 +42,16 @@ const KEY_FP_KEY: &str = "relay_key_fp";
 const LEFT_OUT_KEY: &str = "relay_left_out";
 const KEY_MARK: &str = "key:";
 /// A device that restored the group with the recovery key, was away longer than
-/// the relay keeps changes or signed in with a group key it already had, asks the others, through the feed (which keeps
-/// it until all of them took it), to send their whole ledger again.
+/// the relay keeps changes or signed in with a group key it already had, asks
+/// the others, through the feed (which keeps it until all of them took it), to
+/// send their whole ledger again.
 const RESYNC_MARK: &str = "resync:";
+/// Markers of new keys signed with the keys they replaced, one a line, not
+/// sent yet (see [`note_key_move`]).
+const KEY_MOVES_KEY: &str = "relay_key_moves";
+/// Signatures of the last `resync:` markers this device answered.
+const RESYNC_SEEN_KEY: &str = "relay_resync_seen";
+const RESYNC_SEEN_LIMIT: usize = 50;
 const PULL_KEY: &str = "relay_pull_seq";
 const PUSH_KEY: &str = "relay_push_lseq";
 const ACCOUNT_KEY: &str = "relay_account";
@@ -110,31 +117,104 @@ fn key_fingerprint(key: &[u8]) -> String {
         .collect()
 }
 
+/// A marker in the feed: a change without content whose blob holds its
+/// signatures, one per group key that vouches for it. Markers without a
+/// signature of this device's own key are ignored: the relay, or a revoked
+/// device that is still signed in, could have made them.
+struct Mark {
+    entity: String,
+    hlc: String,
+    signatures: String,
+}
+
+impl Mark {
+    fn new(entity: String, key: &[u8]) -> P2pResult<Self> {
+        let hlc = transport::now_s().to_string();
+        let signatures = GroupKeys::from_group_key(key)?.sign_mark(&entity, &hlc);
+        Ok(Self {
+            entity,
+            hlc,
+            signatures,
+        })
+    }
+
+    fn into_change(self) -> RelayChange {
+        RelayChange {
+            seq: 0,
+            author: String::new(),
+            entity: self.entity,
+            hlc: self.hlc,
+            deleted: false,
+            blob: self.signatures,
+        }
+    }
+
+    /// The signature of `change` made with `keys`, if it has one.
+    fn signature<'a>(change: &'a RelayChange, keys: &GroupKeys) -> Option<&'a str> {
+        change
+            .blob
+            .split(' ')
+            .find(|signature| keys.verify_mark(&change.entity, &change.hlc, signature))
+    }
+}
+
+/// Keeps, until the relay takes it, the marker of `new` signed with `old`:
+/// the devices still on `old` believe it, and those already on `new` do not
+/// need it. The old key itself is not kept.
+pub(crate) fn note_key_move(engine: &SyncEngine, old: &[u8], new: &[u8]) -> P2pResult<()> {
+    let mark = Mark::new(format!("{KEY_MARK}{}", key_fingerprint(new)), old)?;
+    let mut moves = state_str(engine, KEY_MOVES_KEY).unwrap_or_default();
+    moves.push_str(&format!(
+        "{} {} {}\n",
+        mark.entity, mark.hlc, mark.signatures
+    ));
+    set_state(engine, KEY_MOVES_KEY, &moves)
+}
+
 /// The marker a device leaves in the feed when it starts using a group key.
-/// A device that sees another key's marker after its own knows the group
-/// moved on without it (a revoke elsewhere gave the group a new key).
+/// A device that sees another key's marker signed with its own key knows the
+/// group moved on without it (a revoke elsewhere gave the group a new key).
 fn announce_key(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P2pResult<bool> {
-    let Some(key) = link.group_key() else {
+    // Together: a key change writes both under the same lock.
+    let (key, previous, moves) = link.with_db_lock(|| {
+        (
+            link.group_key(),
+            state_str(engine, KEY_FP_KEY),
+            state_str(engine, KEY_MOVES_KEY).unwrap_or_default(),
+        )
+    });
+    let Some(key) = key else {
         return Ok(false);
     };
     let fingerprint = key_fingerprint(&key);
-    if link
-        .with_db_lock(|| state_str(engine, KEY_FP_KEY))
-        .as_deref()
-        == Some(fingerprint.as_str())
-    {
+    if previous.as_deref() == Some(fingerprint.as_str()) {
         return Ok(false);
     }
-    let previous = link.with_db_lock(|| state_str(engine, KEY_FP_KEY));
-    client.push(&[RelayChange {
-        seq: 0,
-        author: String::new(),
-        entity: format!("{KEY_MARK}{fingerprint}"),
-        hlc: transport::now_s().to_string(),
-        deleted: false,
-        blob: String::new(),
-    }])?;
-    link.with_db_lock(|| set_state(engine, KEY_FP_KEY, &fingerprint))?;
+    let mut marks: Vec<Mark> = moves
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, ' ').map(str::to_owned);
+            Some(Mark {
+                entity: parts.next()?,
+                hlc: parts.next()?,
+                signatures: parts.next()?,
+            })
+        })
+        .collect();
+    // Last, so that it also stands for the devices on this key.
+    marks.push(Mark::new(format!("{KEY_MARK}{fingerprint}"), &key)?);
+    let page: Vec<RelayChange> = marks.into_iter().map(Mark::into_change).collect();
+    client.push(&page)?;
+    link.with_db_lock(|| -> P2pResult<()> {
+        set_state(engine, KEY_FP_KEY, &fingerprint)?;
+        // The key may have changed again meanwhile: that move stays.
+        let now = state_str(engine, KEY_MOVES_KEY).unwrap_or_default();
+        set_state(
+            engine,
+            KEY_MOVES_KEY,
+            now.strip_prefix(moves.as_str()).unwrap_or(&now),
+        )
+    })?;
     // This device moved from the key the recovery copy holds to a new one:
     // the copy would restore a group nobody uses any more. A device that was
     // left behind on the old key never gets here with a newer one.
@@ -148,17 +228,38 @@ fn announce_key(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P
 }
 
 /// Asks the other devices with this group key to send their whole ledger again.
-fn ask_resync(client: &RelayClient, group_key: &[u8]) -> P2pResult<()> {
-    client
-        .push(&[RelayChange {
-            seq: 0,
-            author: String::new(),
-            entity: format!("{RESYNC_MARK}{}", key_fingerprint(group_key)),
-            hlc: transport::now_s().to_string(),
-            deleted: false,
-            blob: String::new(),
-        }])
-        .map(|_| ())
+fn ask_resync(
+    link: &HostLink,
+    engine: &SyncEngine,
+    client: &RelayClient,
+    group_key: &[u8],
+) -> P2pResult<()> {
+    let mark = Mark::new(
+        format!("{RESYNC_MARK}{}", key_fingerprint(group_key)),
+        group_key,
+    )?;
+    // This device's own request asks nothing of it, whoever sends it back.
+    link.with_db_lock(|| note_resync_requests(engine, std::slice::from_ref(&mark.signatures)))?;
+    client.push(&[mark.into_change()]).map(|_| ())
+}
+
+/// Whether one of `requests` (signatures of `resync:` markers) was not
+/// answered yet, remembering them: the same marker sent again asks for nothing.
+fn note_resync_requests(engine: &SyncEngine, requests: &[String]) -> P2pResult<bool> {
+    let seen = state_str(engine, RESYNC_SEEN_KEY).unwrap_or_default();
+    let mut seen: Vec<&str> = seen.lines().collect();
+    let before = seen.len();
+    for request in requests {
+        if !seen.contains(&request.as_str()) {
+            seen.push(request);
+        }
+    }
+    if seen.len() == before {
+        return Ok(false);
+    }
+    let kept = &seen[seen.len().saturating_sub(RESYNC_SEEN_LIMIT)..];
+    set_state(engine, RESYNC_SEEN_KEY, &kept.join("\n"))?;
+    Ok(true)
 }
 
 fn set_state(engine: &SyncEngine, key: &str, value: &str) -> P2pResult<()> {
@@ -222,7 +323,7 @@ pub fn push_pending(
     if link.with_db_lock(|| state_int(engine, ASK_KEY))? == 1
         && let Some(group_key) = link.group_key()
     {
-        ask_resync(client, &group_key)?;
+        ask_resync(link, engine, client, &group_key)?;
         link.with_db_lock(|| set_state(engine, ASK_KEY, "0"))?;
     }
     let mut sent = 0;
@@ -323,7 +424,7 @@ pub fn pull_available(
             let Some(group_key) = link.group_key() else {
                 return Ok(outcome);
             };
-            ask_resync(client, &group_key)?;
+            ask_resync(link, engine, client, &group_key)?;
             asked = true;
             outcome.resync = true;
         }
@@ -332,15 +433,17 @@ pub fn pull_available(
         // skipped so it never blocks the feed; the devices resend everything
         // when that device pairs again.
         let mut changes = Vec::with_capacity(page.changes.len());
+        let mut requests = Vec::new();
         for item in &page.changes {
             if let Some(fingerprint) = item.entity.strip_prefix(KEY_MARK) {
-                let mine = link.group_key().map(|key| key_fingerprint(&key));
-                outcome.left_out = Some(mine.as_deref() != Some(fingerprint));
+                if Mark::signature(item, keys).is_some() {
+                    let mine = link.group_key().map(|key| key_fingerprint(&key));
+                    outcome.left_out = Some(mine.as_deref() != Some(fingerprint));
+                }
                 continue;
             }
-            if let Some(fingerprint) = item.entity.strip_prefix(RESYNC_MARK) {
-                let mine = link.group_key().map(|key| key_fingerprint(&key));
-                outcome.resync |= mine.as_deref() == Some(fingerprint);
+            if item.entity.starts_with(RESYNC_MARK) {
+                requests.extend(Mark::signature(item, keys).map(str::to_owned));
                 continue;
             }
             let wire = WireChange {
@@ -384,6 +487,7 @@ pub fn pull_available(
             if let Some(left_out) = outcome.left_out {
                 set_state(engine, LEFT_OUT_KEY, if left_out { "1" } else { "0" })?;
             }
+            outcome.resync |= note_resync_requests(engine, &requests)?;
             if outcome.resync {
                 set_state(engine, PUSH_KEY, "0")?;
             } else if caught_up {
@@ -1145,7 +1249,12 @@ impl RelayService {
             String::new(),
             String::new(),
         )?;
-        ask_resync(&self.shared.client, &opened.group_key)?;
+        ask_resync(
+            &self.shared.link,
+            &SyncEngine::attach(self.shared.link.db_path())?,
+            &self.shared.client,
+            &opened.group_key,
+        )?;
         Ok(joined)
     }
 }

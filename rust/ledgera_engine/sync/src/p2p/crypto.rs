@@ -220,6 +220,17 @@ impl GroupKeys {
             signature.as_bytes(),
         )
     }
+
+    /// Signature of a marker in the relay's feed (`relay::Mark`): the relay
+    /// and devices without this group key cannot make one.
+    pub fn sign_mark(&self, entity: &str, hlc: &str) -> String {
+        let message = format!("RELAY-MARK\n{entity}\n{hlc}");
+        b64e(&hmac(&self.auth, message.as_bytes()))
+    }
+
+    pub fn verify_mark(&self, entity: &str, hlc: &str, signature: &str) -> bool {
+        constant_time_eq(self.sign_mark(entity, hlc).as_bytes(), signature.as_bytes())
+    }
 }
 
 fn aad(entity: &str, hlc: &str, deleted: bool) -> Vec<u8> {

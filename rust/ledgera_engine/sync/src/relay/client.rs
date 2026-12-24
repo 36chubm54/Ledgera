@@ -29,7 +29,6 @@ pub struct SignIn {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct GoogleMethod {
     pub client_id: String,
-    pub auth_url: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

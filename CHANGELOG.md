@@ -11,6 +11,8 @@ This project adheres to Semantic Versioning.
 
 ### Security
 
+- Cloud sync: the service markers in the feed ("the group has a new key", "send your ledger again") are signed with the group key, and unsigned ones are ignored. The sync server, or a revoked device still signed in to the account, could ask every device to pair again or to upload everything over and over. Markers of earlier builds are ignored too: update every device.
+- "Sign in with Google" always opens Google's own page. The address came from the sync server, which could have named a look-alike.
 - Cloud sync checks the server address by the host a request really goes to. `http://localhost:1@other.host` passed as "this computer", so the device token would have gone to another server without encryption. Addresses with a user name, a query or a fragment are refused; `http://[::1]` now works.
 - Kotlin Desktop updates on Linux: after the administrator's password, only the helper in the program folder runs as root, not its copy in the user's data folder, which another program of the user could have replaced. It checks the signature of the channel file itself and installs only a package listed there.
 - Sync: a lost or given-away device can be revoked ("Revoke" next to a paired device). The device is forgotten and this one moves to a new group key that the revoked device never gets; the other devices see "The other device changed the sync key: join its group again with a pairing code" and keep their ledgers when they do. New UniFFI call `sync_revoke_device`.

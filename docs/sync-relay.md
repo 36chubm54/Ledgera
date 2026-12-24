@@ -43,7 +43,7 @@ JSON over HTTP/1.1; TLS is the reverse proxy's job. Errors are
 | --- | --- |
 | `POST /v1/auth/email/start {email}` | 202 `{expires_in, resend_after}`; 403 `email_not_allowed`; 429 `code_sent_recently` |
 | `POST /v1/auth/email/verify {email, code, device_id, device_name}` | `{account_id, email, device_id, device_token, access_token, expires_in}`; 401 `code_invalid` / `code_expired` / `code_attempts_exceeded`; 409 `device_limit` |
-| `GET /v1/auth/methods` | `{email: true, google: {client_id, auth_url} \| null}` |
+| `GET /v1/auth/methods` | `{email: true, google: {client_id, auth_url} \| null}`; the app ignores `auth_url` and opens only Google's own page |
 | `POST /v1/auth/google {code, code_verifier, redirect_uri, device_id, device_name}` | as `email/verify`; 404 `google_disabled`; 400 `google_request_invalid` (the redirect must be `http://127.0.0.1:<port>`); 401 `google_refused`; 403 `google_email_unverified` / `email_not_allowed`; 502 `google_unavailable` |
 | `POST /v1/auth/refresh {device_token}` | `{access_token, expires_in}`; 401 `signed_out` when the device was revoked |
 | `POST /v1/auth/logout` | 204: this device is removed |
@@ -111,11 +111,19 @@ write at once. Local-network sync must be running first.
 - **A new group key.** Revoking a device on the local network moves the
   group to a new key (`docs/sync-p2p.md`). Each device leaves a marker in
   the feed when it starts using a key (`entity` = `key:` + 16 hex digits of
-  SHA-256 of the key, empty blob). A device that sees another key's marker
-  is left out: its status says `needs_pairing` (code `other_group`) until it
+  SHA-256 of the key). A device that moved from one key to another leaves the
+  new key's marker signed with the old key too. A device that sees another
+  key's marker signed with its own key is left out: its status says `needs_pairing` (code `other_group`) until it
   pairs again through the cloud. Changes sealed with a key a device does not
   have are skipped, never blocking the feed (code `stale_device` on the
   others); after the new pairing everything is sent again.
+- **Signed markers.** The blob of a `key:` or `resync:` marker holds its
+  HMAC under the group key (`GroupKeys::sign_mark`). A marker without a
+  signature of this device's own key is ignored, so neither the relay nor a
+  revoked device that is still signed in can send the group to pairing or make
+  it upload everything. A `resync:` marker is answered once, also when it is
+  sent again. The relay itself can still answer `missed: true`. Markers of
+  builds before this one are not signed and are ignored: update every device.
 - **Recovery key.** `relay_create_recovery_key()` makes a key of 24
   characters of the pairing alphabet (120 bits, shown as six groups of four)
   and keeps on the relay (`PUT /v1/account/key-backup`, ledger `""`)
