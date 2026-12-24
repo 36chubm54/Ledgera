@@ -6,7 +6,6 @@ on:
   push:
     branches:
       - v3.0.0-beta.1
-      - claude/project-thread-mpxnha
     paths:
       - "rust/ledgera_engine/updater/**"
       - "rust/ledgera_engine/kotlin_ffi/src/updater_ffi.rs"
