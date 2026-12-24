@@ -4113,6 +4113,18 @@ mod tests {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    /// A number no other test of this run gets. The clock alone is not enough: on
+    /// Windows two tests that start together read the same time.
+    fn unique_number() -> String {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        format!("{nanos}_{next}")
+    }
+
     fn money_text(value: &MoneyDto) -> String {
         format_money_minor(value.minor)
     }
@@ -4125,10 +4137,7 @@ mod tests {
     }
 
     fn fixture_db() -> String {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let unique = unique_number();
         let path = std::env::temp_dir().join(format!("ledgera_kotlin_ffi_{unique}.db"));
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch(
@@ -4247,10 +4256,7 @@ mod tests {
     }
 
     fn audit_fixture_db() -> String {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let unique = unique_number();
         let path = std::env::temp_dir().join(format!("ledgera_kotlin_ffi_audit_{unique}.db"));
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch(
@@ -4306,10 +4312,7 @@ mod tests {
 
     #[test]
     fn engine_creates_missing_database_with_system_wallet() {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let unique = unique_number();
         let path = std::env::temp_dir().join(format!("ledgera_kotlin_ffi_missing_{unique}.db"));
         let db_path = path.to_string_lossy().into_owned();
         fs::remove_file(&path).ok();
@@ -4367,10 +4370,7 @@ mod tests {
 
     #[test]
     fn screen_snapshots_match_the_single_calls() {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let unique = unique_number();
         let path = std::env::temp_dir().join(format!("ledgera_kotlin_ffi_snapshot_{unique}.db"));
         let db_path = path.to_string_lossy().into_owned();
         fs::remove_file(&path).ok();
@@ -4439,10 +4439,7 @@ mod tests {
 
     #[test]
     fn engine_returns_wallet_balance_series_matching_current_balance() {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let unique = unique_number();
         let path = std::env::temp_dir().join(format!("ledgera_kotlin_ffi_series_{unique}.db"));
         let db_path = path.to_string_lossy().into_owned();
         fs::remove_file(&path).ok();
@@ -5659,10 +5656,7 @@ mod tests {
     fn engine_imports_and_exports_mandatory_templates() {
         let db_path = fixture_db();
         let engine = LedgeraEngine::new(db_path.clone());
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let unique = unique_number();
         let import_path = std::env::temp_dir().join(format!("ledgera_mandatory_{unique}.csv"));
         let export_path = std::env::temp_dir().join(format!("ledgera_mandatory_{unique}.xlsx"));
         fs::write(

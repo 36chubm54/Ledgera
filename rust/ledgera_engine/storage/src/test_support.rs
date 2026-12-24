@@ -7,11 +7,20 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(crate) fn create_balance_test_db() -> String {
-    let unique = SystemTime::now()
+/// A number no other test of this run gets. The clock alone is not enough: on
+/// Windows two tests that start together read the same time.
+fn unique_number() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
+    let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{nanos}_{next}")
+}
+
+pub(crate) fn create_balance_test_db() -> String {
+    let unique = unique_number();
     let path = std::env::temp_dir().join(format!("ledgera_storage_test_{unique}.db"));
     let conn = Connection::open(&path).unwrap();
     conn.execute_batch(
@@ -217,10 +226,7 @@ pub(crate) fn create_balance_test_db() -> String {
 }
 
 pub(crate) fn temp_test_path(prefix: &str, extension: &str) -> PathBuf {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
+    let unique = unique_number();
     std::env::temp_dir().join(format!("{prefix}_{unique}.{extension}"))
 }
 
@@ -383,10 +389,7 @@ pub(crate) fn standalone_create_payload(
 }
 
 pub(crate) fn wallet_series_test_db(name: &str) -> String {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
+    let unique = unique_number();
     let path = std::env::temp_dir().join(format!("ledgera_wallet_series_{name}_{unique}.db"));
     let db_path = path.to_string_lossy().into_owned();
     initialize_database(&db_path).unwrap();
@@ -445,10 +448,7 @@ pub(crate) fn series_for(rows: &[WalletBalanceSeriesRow], wallet_id: i64) -> &Wa
 }
 
 pub(crate) fn usd_wallets_test_db(initial_usd: &str) -> (String, i64, i64) {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
+    let unique = unique_number();
     let path = std::env::temp_dir().join(format!("ledgera_usd_wallets_test_{unique}.db"));
     let db_path = path.to_string_lossy().into_owned();
     initialize_database(&db_path).unwrap();
