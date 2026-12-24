@@ -745,15 +745,11 @@ Paired devices	Paired devices
 Online	Online
 Offline	Offline
 Last sync: {time}	Last sync: {time}
-Forget	Forget
 Overwritten versions: {count}	Overwritten versions: {count}
 When two devices changed the same entry, the later change wins. Recent cases:	When two devices changed the same entry, the later change wins. Recent cases:
 Leave the sync group	Leave the sync group
 Leave the sync group?	Leave the sync group?
-This device stops syncing and forgets its paired devices. Your data stays on this device.	This device stops syncing and forgets its paired devices. Your data stays on this device.
 Leave	Leave
-Forget this device?	Forget this device?
-It stops receiving your changes until you pair it again.	It stops receiving your changes until you pair it again.
 Join {name}	Join {name}
 On the device that already syncs, choose Add a device and type the code it shows.	On the device that already syncs, choose Add a device and type the code it shows.
 Device address	Device address
@@ -893,7 +889,6 @@ Sync your devices through the cloud wherever they are. The server only keeps enc
 Signed in as {email}	Signed in as {email}
 Receiving the ledger…	Receiving the ledger…
 We sent a code to {email}	We sent a code to {email}
-The device was signed out	The device was signed out
 Signed out. Your data stays on this device	Signed out. Your data stays on this device
 The account was deleted. Your data stays on this device	The account was deleted. Your data stays on this device
 This device was signed out of the cloud. Sign in again to sync through it	This device was signed out of the cloud. Sign in again to sync through it
@@ -916,7 +911,6 @@ Wrong sign-in code	Wrong sign-in code
 The sign-in code has expired: ask for a new one	The sign-in code has expired: ask for a new one
 Too many wrong codes: ask for a new one	Too many wrong codes: ask for a new one
 Too many attempts: wait a minute and try again	Too many attempts: wait a minute and try again
-This account already has the most devices it can have: sign one out first	This account already has the most devices it can have: sign one out first
 The account has run out of cloud space	The account has run out of cloud space
 Enter the server address: it must start with https://	Enter the server address: it must start with https://
 The cloud server is not reachable	The cloud server is not reachable
@@ -934,8 +928,6 @@ Sign out	Sign out
 Delete the account?	Delete the account?
 The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.	The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.
 Delete account	Delete account
-Sign this device out?	Sign this device out?
-It stops syncing through the cloud until it signs in again. Its data stays on it.	It stops syncing through the cloud until it signs in again. Its data stays on it.
 Cloud sync starts when sync between devices is on	Cloud sync starts when sync between devices is on
 The cloud server is not reachable: changes wait on this device	The cloud server is not reachable: changes wait on this device
 Exchange now	Exchange now
@@ -965,7 +957,6 @@ Another device deleted this entry or moved it out of the current filter	Another 
 Another device deleted this debt or loan	Another device deleted this debt or loan
 Revoke	Revoke
 Revoke access for this device?	Revoke access for this device?
-For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.
 Access revoked. Join your other devices again with a pairing code from this one	Access revoked. Join your other devices again with a pairing code from this one
 The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay.	The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay.
 The other device changed the sync key: join its group again with a pairing code	The other device changed the sync key: join its group again with a pairing code
@@ -1069,3 +1060,12 @@ General	General
 Synchronization	Synchronization
 Data	Data
 The ledger has changed since this report	The ledger has changed since this report
+This account already has the most devices it can have: revoke one first	This account already has the most devices it can have: revoke one first
+This device stops syncing, forgets its paired devices and signs out of the account. Your data stays on this device, and nothing changes for the others.	This device stops syncing, forgets its paired devices and signs out of the account. Your data stays on this device, and nothing changes for the others.
+For a lost or given-away device. It is signed out of the account, the sync key changes, and it never gets your changes again. Your other devices then join again with a pairing code from this one.	For a lost or given-away device. It is signed out of the account, the sync key changes, and it never gets your changes again. Your other devices then join again with a pairing code from this one.
+Access revoked. Join your other devices again with a pairing code from this one. Your recovery key no longer works: make a new one in the Account card	Access revoked. Join your other devices again with a pairing code from this one. Your recovery key no longer works: make a new one in the Account card
+Your account already has other devices. Enter the code of one of them in the Account card, or start a new group there	Your account already has other devices. Enter the code of one of them in the Account card, or start a new group there
+Start a new group	Start a new group
+Start a new group?	Start a new group?
+Only if your other devices are lost. They no longer exchange with this one until they join it with a pairing code.	Only if your other devices are lost. They no longer exchange with this one until they join it with a pairing code.
+A new group was started. Add your devices with a pairing code from this one	A new group was started. Add your devices with a pairing code from this one

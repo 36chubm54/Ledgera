@@ -172,7 +172,7 @@ class AccountViewModelTest {
 
     @Test
     fun joiningWithEntriesAsksMergeOrReplace() {
-        val engine = FakeCloudEngine(needsPairing = true)
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
         val host = FakeHost(running = true, key = false, entries = true)
         val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), host)
         vm.setEmail("me@example.com")
@@ -327,6 +327,64 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun aDeviceLeftOutOfItsGroupJoinsAgainWithoutTheMergeQuestion() {
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
+        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), FakeHost(running = true, key = true, entries = true))
+        vm.setEmail("me@example.com")
+        vm.requestCode()
+        vm.signIn("123456")
+        vm.restore(KEY)
+        assertFalse(vm.state.value.pendingJoinByRecovery)
+        assertEquals(KEY.replace("-", "") to false, engine.restored)
+        vm.close()
+    }
+
+    @Test
+    fun revokingADeviceSaysThatTheRecoveryKeyNoLongerWorks() {
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")))
+        engine.backup = "saved"
+        val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
+        val host = FakeHost(running = true, key = true)
+        val vm = viewModel(engine, store, host)
+        vm.start()
+        vm.revokeDevice("laptop")
+        assertEquals(listOf("laptop"), host.revoked)
+        assertEquals(REVOKED_WITH_RECOVERY_NOTICE, vm.state.value.notice)
+        // The server still has the old copy until the exchange deletes it.
+        assertEquals(RecoveryKeyState.STALE, vm.state.value.recoveryKeyState)
+        vm.createRecoveryKey()
+        assertEquals(RecoveryKeyState.SAVED, vm.state.value.recoveryKeyState)
+        vm.close()
+    }
+
+    @Test
+    fun leavingTheGroupSignsOutOfTheCloud() {
+        val engine = FakeCloudEngine()
+        val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
+        val host = FakeHost(running = true, key = true)
+        val vm = viewModel(engine, store, host)
+        vm.start()
+        kotlinx.coroutines.runBlocking { host.listener!!.onLeaveGroup() }
+        assertEquals(1, engine.signOuts)
+        assertNull(store.loadDeviceToken())
+        assertEquals(AccountStage.SIGNED_OUT, vm.state.value.stage)
+        vm.close()
+    }
+
+    @Test
+    fun aNewGroupIsStartedOnlyWhenAsked() {
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
+        val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
+        val host = FakeHost(running = true, key = false)
+        val vm = viewModel(engine, store, host)
+        vm.start()
+        assertEquals(0, host.startedNew)
+        vm.startNewGroup()
+        assertEquals(1, host.startedNew)
+        vm.close()
+    }
+
+    @Test
     fun timesFollowTheClockAndTheRegion() {
         val region = RegionFormatRuntime.regionCode
         val zone = TimeZone.getDefault()
@@ -372,6 +430,15 @@ class AccountViewModelTest {
         override fun hasGroupKey(): Boolean = key
         override suspend fun createGroupKey() { key = true }
         override suspend fun adoptGroupKey(key: String) { adopted = key; this.key = true }
+        var startedNew = 0
+        override suspend fun startNewGroup() { startedNew++; key = true }
+        val revoked = mutableListOf<String>()
+        override suspend fun revokeFromGroup(deviceId: String): String {
+            revoked += deviceId
+            return if (listener?.onKeyReplaced() == true) REVOKED_WITH_RECOVERY_NOTICE else REVOKED_NOTICE
+        }
+        var listener: CloudSyncListener? = null
+        override fun listen(listener: CloudSyncListener) { this.listener = listener }
         override suspend fun ledgerHasEntries(): Boolean = entries
     }
 

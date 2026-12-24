@@ -408,9 +408,18 @@ interface LocalSyncEngine {
     suspend fun dismissSyncConflict(id: Long) = Unit
     suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = emptyList()
     suspend fun syncPeers(): List<SyncPeer> = emptyList()
-    suspend fun forgetSyncPeer(deviceId: String) = Unit
-    /** Revokes a paired device: this one moves to a new group key, returned for secure storage. */
-    suspend fun revokeSyncDevice(deviceId: String): String = error("Sync is unavailable")
+    /**
+     * Starts a group of this device's own though the cloud account has other devices; returns its key
+     * for secure storage. Without this choice [openSyncPairing] fails with `group_exists`.
+     */
+    suspend fun startSyncGroup(): String = error("Sync is unavailable")
+    /** Leaves the group and the cloud account. The ledger stays; the caller deletes the stored key and token. */
+    suspend fun leaveSyncGroup() = Unit
+    /**
+     * Revokes a device: it is signed out of the cloud, and this one moves to a new group key, returned
+     * for secure storage (null when this device is in no group).
+     */
+    suspend fun revokeSyncDevice(deviceId: String): String? = error("Sync is unavailable")
     suspend fun syncConflicts(): List<SyncConflict> = emptyList()
     /** Replaced edits still listed; [syncConflicts] returns the newest 100 of them. */
     suspend fun syncConflictCount(): Long = 0
@@ -440,7 +449,6 @@ interface CloudSyncEngine {
     suspend fun stopCloud() = Unit
     suspend fun cloudStatus(): CloudStatus? = null
     suspend fun cloudAccount(): CloudAccount = error("Cloud sync is unavailable")
-    suspend fun revokeCloudDevice(deviceId: String) = Unit
     /** Signs this device out; the ledger and local-network sync stay. */
     suspend fun cloudSignOut() = Unit
     suspend fun deleteCloudAccount(): Unit = error("Cloud sync is unavailable")

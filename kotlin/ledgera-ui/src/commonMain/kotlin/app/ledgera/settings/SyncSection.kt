@@ -67,10 +67,9 @@ fun SyncSection(viewModel: SyncViewModel) {
     var showJoinDialog by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmBulk by remember { mutableStateOf<BulkReplaced?>(null) }
-    var peerToForget by remember { mutableStateOf<SyncPeer?>(null) }
     var peerToRevoke by remember { mutableStateOf<SyncPeer?>(null) }
     val shortcutController = app.ledgera.shortcuts.LocalShortcutController.current
-    val dialogOpen = showJoinDialog || confirmLeave || peerToForget != null || peerToRevoke != null
+    val dialogOpen = showJoinDialog || confirmLeave || peerToRevoke != null
     DisposableEffect(dialogOpen) {
         if (dialogOpen) shortcutController.openModal()
         onDispose { if (dialogOpen) shortcutController.closeModal() }
@@ -238,7 +237,6 @@ fun SyncSection(viewModel: SyncViewModel) {
                         error = result?.error,
                         busy = state.busy,
                         onExchange = { viewModel.exchangeWith(peer.deviceId) },
-                        onForget = { peerToForget = peer },
                         onRevoke = { peerToRevoke = peer },
                     )
                 }
@@ -317,30 +315,30 @@ fun SyncSection(viewModel: SyncViewModel) {
     if (confirmLeave) {
         ConfirmDeleteDialog(
             title = "Leave the sync group?",
-            message = "This device stops syncing and forgets its paired devices. Your data stays on this device.",
+            message = "This device stops syncing, forgets its paired devices and signs out of the account. Your data stays on this device, and nothing changes for the others.",
             confirmLabel = "Leave",
             onConfirm = { confirmLeave = false; viewModel.leaveGroup() },
             onDismiss = { confirmLeave = false },
         )
     }
-    peerToForget?.let { peer ->
-        ConfirmDeleteDialog(
-            title = "Forget this device?",
-            message = "It stops receiving your changes until you pair it again.",
-            confirmLabel = "Forget",
-            onConfirm = { peerToForget = null; viewModel.forgetPeer(peer.deviceId) },
-            onDismiss = { peerToForget = null },
-        )
-    }
     peerToRevoke?.let { peer ->
-        ConfirmDeleteDialog(
-            title = "Revoke access for this device?",
-            message = "For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.",
-            confirmLabel = "Revoke",
+        RevokeDeviceDialog(
             onConfirm = { peerToRevoke = null; viewModel.revokeDevice(peer.deviceId) },
             onDismiss = { peerToRevoke = null },
         )
     }
+}
+
+/** The same for a device of the group and of the cloud account: it loses both. */
+@Composable
+internal fun RevokeDeviceDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    ConfirmDeleteDialog(
+        title = "Revoke access for this device?",
+        message = "For a lost or given-away device. It is signed out of the account, the sync key changes, and it never gets your changes again. Your other devices then join again with a pairing code from this one.",
+        confirmLabel = "Revoke",
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
@@ -349,7 +347,6 @@ private fun PeerRow(
     error: String?,
     busy: Boolean,
     onExchange: () -> Unit,
-    onForget: () -> Unit,
     onRevoke: () -> Unit,
 ) {
     val localization = LocalAppLocalization.current
@@ -409,7 +406,6 @@ private fun PeerRow(
         trailing = {
             FlowRow {
                 TextButton(onClick = onExchange, enabled = !busy) { LText("Exchange") }
-                TextButton(onClick = onForget, enabled = !busy) { LText("Forget") }
                 TextButton(onClick = onRevoke, enabled = !busy) { LText("Revoke") }
             }
         },

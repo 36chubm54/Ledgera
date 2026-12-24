@@ -115,6 +115,7 @@ class SyncViewModel(
     val state: StateFlow<SyncUiState> = mutableState.asStateFlow()
 
     private var groupKey: String? = null
+    private var cloud: CloudSyncListener? = null
     private val tasks = SyncTasks(
         scope = scope,
         pollIntervalMillis = pollIntervalMillis,
@@ -304,39 +305,35 @@ class SyncViewModel(
     private fun waitingNotice(name: String) =
         "$name cannot be reached from here: changes go when it connects"
 
-    fun forgetPeer(deviceId: String) = launchSafely(busy = true) {
-        engine.forgetSyncPeer(deviceId)
-        refreshNow()
-    }
-
-    /**
-     * Revokes a lost or given-away device: it is forgotten and the group moves to a new key it
-     * never gets. The other devices join again with a pairing code from this one.
-     */
+    /** Revokes a lost or given-away device; see [revokeFromGroup]. */
     fun revokeDevice(deviceId: String) = launchSafely(busy = true) {
-        val key = engine.revokeSyncDevice(deviceId)
-        rememberKey(key)
-        refreshNow()
-        mutableState.update { it.copy(notice = REVOKED_NOTICE) }
+        val notice = revokeFromGroup(deviceId)
+        mutableState.update { it.copy(notice = notice) }
     }
 
     /**
-     * Leaves the group: forgets every peer, drops the key and restarts sync without one,
-     * so this device can join another group or start a new one.
+     * Leaves the group and the cloud account: this device forgets its peers and its key, so it can join
+     * another group or start a new one. Its ledger stays, and nothing changes for the others.
      */
     fun leaveGroup() = launchSafely(busy = true) {
-        runCatching { engine.syncPeers() }.getOrDefault(emptyList()).forEach { engine.forgetSyncPeer(it.deviceId) }
-        engine.stopSync()
+        cloud?.onLeaveGroup()
+        engine.leaveSyncGroup()
         groupKey = null
         withContext(storeDispatcher) {
             store.setGroupKeyDiscarded(true)
             deleteDiscardedKey()
         }
         mutableState.update {
-            it.copy(inGroup = false, keyNotStored = false, pairing = null, peers = emptyList(), lastResults = emptyList())
+            it.copy(
+                inGroup = false,
+                keyNotStored = false,
+                pairing = null,
+                peers = emptyList(),
+                lastResults = emptyList(),
+                notice = "Left the sync group",
+            )
         }
-        if (state.value.enabled) startService()
-        mutableState.update { it.copy(notice = "Left the sync group") }
+        if (state.value.enabled) refreshNow()
     }
 
     fun clearFeedback() {
@@ -360,6 +357,10 @@ class SyncViewModel(
         startService()
     }
 
+    override fun listen(listener: CloudSyncListener) {
+        cloud = listener
+    }
+
     override fun hasGroupKey(): Boolean = groupKey != null
 
     /**
@@ -374,6 +375,17 @@ class SyncViewModel(
         runCatching { engine.closeSyncPairing() }
         rememberKey(pairing.groupKey)
         refreshNow()
+    }
+
+    override suspend fun startNewGroup() {
+        rememberKey(engine.startSyncGroup())
+        refreshNow()
+    }
+
+    override suspend fun revokeFromGroup(deviceId: String): String {
+        engine.revokeSyncDevice(deviceId)?.let { rememberKey(it) }
+        refreshNow()
+        return if (cloud?.onKeyReplaced() == true) REVOKED_WITH_RECOVERY_NOTICE else REVOKED_NOTICE
     }
 
     /** The group key a cloud pairing brought: kept like one from a local pairing. */
@@ -534,3 +546,6 @@ internal const val KEY_LOST_MESSAGE =
 
 internal const val REVOKED_NOTICE =
     "Access revoked. Join your other devices again with a pairing code from this one"
+
+internal const val REVOKED_WITH_RECOVERY_NOTICE =
+    "Access revoked. Join your other devices again with a pairing code from this one. Your recovery key no longer works: make a new one in the Account card"

@@ -745,15 +745,11 @@ Paired devices	Связанные устройства
 Online	В сети
 Offline	Не в сети
 Last sync: {time}	Последняя синхронизация: {time}
-Forget	Забыть
 Overwritten versions: {count}	Перезаписанные версии: {count}
 When two devices changed the same entry, the later change wins. Recent cases:	Если два устройства изменили одну запись, побеждает более позднее изменение. Последние случаи:
 Leave the sync group	Выйти из группы синхронизации
 Leave the sync group?	Выйти из группы синхронизации?
-This device stops syncing and forgets its paired devices. Your data stays on this device.	Устройство перестанет синхронизироваться и забудет связанные устройства. Данные останутся на этом устройстве.
 Leave	Выйти
-Forget this device?	Забыть это устройство?
-It stops receiving your changes until you pair it again.	Оно перестанет получать ваши изменения, пока вы снова не выполните сопряжение.
 Join {name}	Присоединиться к {name}
 On the device that already syncs, choose Add a device and type the code it shows.	На устройстве, которое уже синхронизируется, выберите «Добавить устройство» и введите показанный код.
 Device address	Адрес устройства
@@ -893,7 +889,6 @@ Sync your devices through the cloud wherever they are. The server only keeps enc
 Signed in as {email}	Вы вошли как {email}
 Receiving the ledger…	Получение учёта…
 We sent a code to {email}	Мы отправили код на {email}
-The device was signed out	Устройство выведено из аккаунта
 Signed out. Your data stays on this device	Вы вышли. Данные остаются на этом устройстве
 The account was deleted. Your data stays on this device	Аккаунт удалён. Данные остаются на этом устройстве
 This device was signed out of the cloud. Sign in again to sync through it	Это устройство выведено из облака. Войдите снова, чтобы синхронизироваться через него
@@ -916,7 +911,6 @@ Wrong sign-in code	Неверный код входа
 The sign-in code has expired: ask for a new one	Срок действия кода истёк: запросите новый
 Too many wrong codes: ask for a new one	Слишком много неверных кодов: запросите новый
 Too many attempts: wait a minute and try again	Слишком много попыток: подождите минуту и попробуйте снова
-This account already has the most devices it can have: sign one out first	В аккаунте уже максимум устройств: сначала выведите одно из них
 The account has run out of cloud space	В аккаунте закончилось место в облаке
 Enter the server address: it must start with https://	Введите адрес сервера: он должен начинаться с https://
 The cloud server is not reachable	Облачный сервер недоступен
@@ -934,8 +928,6 @@ Sign out	Выйти
 Delete the account?	Удалить аккаунт?
 The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.	Сервер забудет аккаунт, его устройства и хранимые изменения. Все устройства будут выведены из аккаунта. Данные на ваших устройствах останутся.
 Delete account	Удалить аккаунт
-Sign this device out?	Вывести это устройство?
-It stops syncing through the cloud until it signs in again. Its data stays on it.	Оно перестанет синхронизироваться через облако, пока не войдёт снова. Его данные останутся на нём.
 Cloud sync starts when sync between devices is on	Облачная синхронизация запустится, когда включена синхронизация между устройствами
 The cloud server is not reachable: changes wait on this device	Облачный сервер недоступен: изменения ждут на этом устройстве
 Exchange now	Обменяться сейчас
@@ -965,7 +957,6 @@ Another device deleted this entry or moved it out of the current filter	Друг
 Another device deleted this debt or loan	Другое устройство удалило этот долг или займ
 Revoke	Отозвать
 Revoke access for this device?	Отозвать доступ у этого устройства?
-For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	Для потерянного или отданного устройства. Ключ синхронизации сменится, и это устройство больше не получит ваших изменений. Остальные устройства нужно будет снова подключить по коду с этого устройства.
 Access revoked. Join your other devices again with a pairing code from this one	Доступ отозван. Подключите остальные устройства заново по коду с этого устройства
 The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay.	На этом устройстве нет ключа синхронизации. На другом устройстве нажмите «Добавить устройство», здесь выберите «Присоединиться к группе» и введите код. Ваши записи останутся.
 The other device changed the sync key: join its group again with a pairing code	Другое устройство сменило ключ синхронизации: подключитесь к нему заново по коду
@@ -1069,3 +1060,12 @@ General	Общие
 Synchronization	Синхронизация
 Data	Данные
 The ledger has changed since this report	Учёт изменился после этого отчёта
+This account already has the most devices it can have: revoke one first	В аккаунте уже максимум устройств: сначала отзовите одно из них
+This device stops syncing, forgets its paired devices and signs out of the account. Your data stays on this device, and nothing changes for the others.	Устройство перестанет синхронизироваться, забудет связанные устройства и выйдет из аккаунта. Данные останутся на этом устройстве, у остальных ничего не изменится.
+For a lost or given-away device. It is signed out of the account, the sync key changes, and it never gets your changes again. Your other devices then join again with a pairing code from this one.	Для потерянного или отданного устройства. Оно будет выведено из аккаунта, ключ синхронизации сменится, и ваших изменений оно больше не получит. Остальные устройства нужно будет снова подключить по коду с этого устройства.
+Access revoked. Join your other devices again with a pairing code from this one. Your recovery key no longer works: make a new one in the Account card	Доступ отозван. Подключите остальные устройства заново по коду с этого устройства. Ваш ключ восстановления больше не действует: создайте новый в карточке «Аккаунт»
+Your account already has other devices. Enter the code of one of them in the Account card, or start a new group there	В вашем аккаунте уже есть другие устройства. Введите код одного из них в карточке «Аккаунт» или начните там новую группу
+Start a new group	Начать новую группу
+Start a new group?	Начать новую группу?
+Only if your other devices are lost. They no longer exchange with this one until they join it with a pairing code.	Только если остальные ваши устройства потеряны. Они больше не будут обмениваться с этим, пока не подключатся к нему по коду.
+A new group was started. Add your devices with a pairing code from this one	Новая группа создана. Подключайте свои устройства по коду с этого

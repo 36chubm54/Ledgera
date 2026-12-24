@@ -745,15 +745,11 @@ Paired devices	Байланысқан құрылғылар
 Online	Желіде
 Offline	Желіден тыс
 Last sync: {time}	Соңғы синхрондау: {time}
-Forget	Ұмыту
 Overwritten versions: {count}	Қайта жазылған нұсқалар: {count}
 When two devices changed the same entry, the later change wins. Recent cases:	Екі құрылғы бір жазбаны өзгертсе, кейінгі өзгеріс жеңеді. Соңғы жағдайлар:
 Leave the sync group	Синхрондау тобынан шығу
 Leave the sync group?	Синхрондау тобынан шығу керек пе?
-This device stops syncing and forgets its paired devices. Your data stays on this device.	Құрылғы синхрондауды тоқтатып, байланысқан құрылғыларды ұмытады. Деректер осы құрылғыда қалады.
 Leave	Шығу
-Forget this device?	Бұл құрылғыны ұмыту керек пе?
-It stops receiving your changes until you pair it again.	Қайта жұптағанша ол сіздің өзгерістеріңізді алмайды.
 Join {name}	{name} тобына қосылу
 On the device that already syncs, choose Add a device and type the code it shows.	Синхрондалып тұрған құрылғыда «Құрылғы қосу» таңдап, көрсетілген кодты енгізіңіз.
 Device address	Құрылғы мекенжайы
@@ -893,7 +889,6 @@ Sync your devices through the cloud wherever they are. The server only keeps enc
 Signed in as {email}	Сіз {email} ретінде кірдіңіз
 Receiving the ledger…	Есеп алынуда…
 We sent a code to {email}	Кодты {email} адресіне жібердік
-The device was signed out	Құрылғы аккаунттан шығарылды
 Signed out. Your data stays on this device	Сіз шықтыңыз. Деректер осы құрылғыда қалады
 The account was deleted. Your data stays on this device	Аккаунт жойылды. Деректер осы құрылғыда қалады
 This device was signed out of the cloud. Sign in again to sync through it	Бұл құрылғы бұлттан шығарылды. Ол арқылы синхрондау үшін қайта кіріңіз
@@ -916,7 +911,6 @@ Wrong sign-in code	Кіру коды қате
 The sign-in code has expired: ask for a new one	Кіру кодының мерзімі өтті: жаңасын сұраңыз
 Too many wrong codes: ask for a new one	Қате кодтар тым көп: жаңасын сұраңыз
 Too many attempts: wait a minute and try again	Әрекеттер тым көп: бір минут күтіп, қайталап көріңіз
-This account already has the most devices it can have: sign one out first	Аккаунтта құрылғылар саны шегіне жетті: алдымен біреуін шығарыңыз
 The account has run out of cloud space	Аккаунттың бұлттағы орны таусылды
 Enter the server address: it must start with https://	Сервер мекенжайын енгізіңіз: ол https:// деп басталуы керек
 The cloud server is not reachable	Бұлт серверіне қосылу мүмкін емес
@@ -934,8 +928,6 @@ Sign out	Шығу
 Delete the account?	Аккаунтты жою керек пе?
 The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.	Сервер аккаунтты, оның құрылғыларын және сақтаған өзгерістерін ұмытады. Барлық құрылғы шығарылады. Құрылғыларыңыздағы деректер қалады.
 Delete account	Аккаунтты жою
-Sign this device out?	Бұл құрылғыны шығару керек пе?
-It stops syncing through the cloud until it signs in again. Its data stays on it.	Ол қайта кіргенше бұлт арқылы синхрондалмайды. Оның деректері өзінде қалады.
 Cloud sync starts when sync between devices is on	Бұлттық синхрондау құрылғылар арасындағы синхрондау қосулы болғанда басталады
 The cloud server is not reachable: changes wait on this device	Бұлт серверіне қосылу мүмкін емес: өзгерістер осы құрылғыда күтеді
 Exchange now	Қазір алмасу
@@ -965,7 +957,6 @@ Another device deleted this entry or moved it out of the current filter	Басқ
 Another device deleted this debt or loan	Басқа құрылғы бұл қарызды немесе несиені жойды
 Revoke	Кері қайтару
 Revoke access for this device?	Бұл құрылғының қолжетімділігін кері қайтару керек пе?
-For a lost or given-away device. The sync key changes and that device never gets your changes again. Your other devices then join again with a pairing code from this one.	Жоғалған немесе берілген құрылғы үшін. Синхрондау кілті өзгереді және ол құрылғы сіздің өзгерістеріңізді енді алмайды. Басқа құрылғыларды осы құрылғыдағы код арқылы қайта қосу керек болады.
 Access revoked. Join your other devices again with a pairing code from this one	Қолжетімділік кері қайтарылды. Басқа құрылғыларды осы құрылғыдағы код арқылы қайта қосыңыз
 The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay.	Бұл құрылғыда синхрондау кілті жоқ. Басқа құрылғыда «Құрылғы қосу» түймесін басып, осында «Топқа қосылу» таңдаңыз да, кодты енгізіңіз. Жазбаларыңыз сақталады.
 The other device changed the sync key: join its group again with a pairing code	Басқа құрылғы синхрондау кілтін өзгертті: оған код арқылы қайта қосылыңыз
@@ -1069,3 +1060,12 @@ General	Жалпы
 Synchronization	Синхрондау
 Data	Деректер
 The ledger has changed since this report	Осы есептен кейін деректер өзгерді
+This account already has the most devices it can have: revoke one first	Аккаунтта құрылғылар саны шегіне жетті: алдымен біреуін қайтарып алыңыз
+This device stops syncing, forgets its paired devices and signs out of the account. Your data stays on this device, and nothing changes for the others.	Бұл құрылғы синхрондауды тоқтатады, жұпталған құрылғыларды ұмытады және аккаунттан шығады. Деректеріңіз осы құрылғыда қалады, басқаларында ештеңе өзгермейді.
+For a lost or given-away device. It is signed out of the account, the sync key changes, and it never gets your changes again. Your other devices then join again with a pairing code from this one.	Жоғалған немесе берілген құрылғы үшін. Ол аккаунттан шығарылады, синхрондау кілті ауысады, және ол өзгерістеріңізді енді алмайды. Басқа құрылғыларды осы құрылғыдағы кодпен қайта қосу керек болады.
+Access revoked. Join your other devices again with a pairing code from this one. Your recovery key no longer works: make a new one in the Account card	Қолжетімділік қайтарып алынды. Басқа құрылғыларды осы құрылғыдағы кодпен қайта қосыңыз. Қалпына келтіру кілтіңіз енді жарамсыз: «Аккаунт» карточкасында жаңасын жасаңыз
+Your account already has other devices. Enter the code of one of them in the Account card, or start a new group there	Аккаунтыңызда басқа құрылғылар бар. «Аккаунт» карточкасында олардың бірінің кодын енгізіңіз немесе сол жерде жаңа топ бастаңыз
+Start a new group	Жаңа топ бастау
+Start a new group?	Жаңа топ бастау керек пе?
+Only if your other devices are lost. They no longer exchange with this one until they join it with a pairing code.	Басқа құрылғыларыңыз жоғалған болса ғана. Олар осы құрылғыға кодпен қосылғанша онымен алмаспайды.
+A new group was started. Add your devices with a pairing code from this one	Жаңа топ құрылды. Құрылғыларыңызды осы құрылғыдағы кодпен қосыңыз

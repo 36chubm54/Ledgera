@@ -127,10 +127,7 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
         )
     }
     deviceToRevoke?.let { device ->
-        ConfirmDeleteDialog(
-            title = "Sign this device out?",
-            message = "It stops syncing through the cloud until it signs in again. Its data stays on it.",
-            confirmLabel = "Sign out",
+        RevokeDeviceDialog(
             onConfirm = { deviceToRevoke = null; viewModel.revokeDevice(device.id) },
             onDismiss = { deviceToRevoke = null },
         )
@@ -190,8 +187,9 @@ private fun SignedInContent(
                         color = Ledgera.colors.muted,
                     )
                 }
-                if (!device.current) {
-                    TextButton(onClick = { onRevoke(device) }, enabled = !state.busy) { LText("Sign out") }
+                // Only a device of the group can give it a new key.
+                if (!device.current && !state.needsPairing) {
+                    TextButton(onClick = { onRevoke(device) }, enabled = !state.busy) { LText("Revoke") }
                 }
             }
         }
@@ -308,6 +306,21 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
 fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
     var code by remember { mutableStateOf("") }
     val valid = code.count { it.isLetterOrDigit() } == CLOUD_PAIRING_CODE_LENGTH
+    var confirmNewGroup by remember { mutableStateOf(false) }
+    val shortcutController = LocalShortcutController.current
+    DisposableEffect(confirmNewGroup) {
+        if (confirmNewGroup) shortcutController.openModal()
+        onDispose { if (confirmNewGroup) shortcutController.closeModal() }
+    }
+    if (confirmNewGroup) {
+        ConfirmDeleteDialog(
+            title = "Start a new group?",
+            message = "Only if your other devices are lost. They no longer exchange with this one until they join it with a pairing code.",
+            confirmLabel = "Start a new group",
+            onConfirm = { confirmNewGroup = false; viewModel.startNewGroup() },
+            onDismiss = { confirmNewGroup = false },
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LText(
             "Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.",
@@ -343,6 +356,7 @@ fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
                 enabled = recoveryKey.count { it.isLetterOrDigit() } == RECOVERY_KEY_LENGTH && !state.busy,
             ) { LText("Restore with the key") }
         }
+        TextButton(onClick = { confirmNewGroup = true }, enabled = !state.busy) { LText("Start a new group") }
     }
 }
 

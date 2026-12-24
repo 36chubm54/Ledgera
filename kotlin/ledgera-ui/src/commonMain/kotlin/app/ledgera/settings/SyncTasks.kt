@@ -68,6 +68,8 @@ internal fun engineErrorCode(message: String, mark: String): String =
 /** Errors that mean the same over the local network and through the cloud. */
 internal fun sharedSyncError(code: String): String? = when (code) {
     "wrong_code" -> "Wrong pairing code"
+    "group_exists" ->
+        "Your account already has other devices. Enter the code of one of them in the Account card, or start a new group there"
     "not_paired" -> "This device is not paired yet"
     "base_currency" -> "Devices use different base currencies: sync is not possible"
     "update_app" ->

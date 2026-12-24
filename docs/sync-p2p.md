@@ -313,15 +313,27 @@ ids, entity ids, stamps, the pairing exchange) from the rest of the LAN.
 ## Limits
 
 - One sync service per process (one open ledger).
-- "Forget" and leaving the group do not change the group key. For a lost or
-  given-away device there is "Revoke" (`sync_revoke_device`): it forgets the
-  device and moves this one to a new group key, returned to the app for
-  secure storage. The revoked device keeps only the old key and gets
+- Leaving the group (`sync_leave_group`) does not change the group key and
+  changes nothing for the others; the device forgets its key and peers, signs
+  out of the cloud account and keeps its ledger.
+- For a lost or given-away device there is "Revoke" (`sync_revoke_device`,
+  also for a device known only from the cloud account): it forgets the
+  device, moves this one to a new group key, returned to the app for
+  secure storage, and signs the device out of the cloud account. Without a
+  connection the key changes at once and the sign-out is repeated until it
+  succeeds. There is no "Forget": a device that still holds the key would go
+  on exchanging (ADR 0011). The revoked device keeps only the old key and gets
   nothing new. The other devices join again with a pairing code from this
   one: a 401 from a paired device carries its group hint, so they show
   `key_changed` ("join its group again") instead of a bare refusal. The new
   key is not handed to them automatically, because the revoked device holds
-  the same old key and could not be told apart.
+  the same old key and could not be told apart. A device that enters its own
+  group again takes only the new key: the pairing answer lists fingerprints
+  of the group's past keys (`past`), and the device recognises the one it
+  holds. Its later edits win as in any exchange.
+- Showing a pairing code without a key starts a group, except when the cloud
+  account has other devices (`group_exists`): then the device joins one of
+  them, or the person starts a new group by choice (`sync_start_group`).
 - Without OS secure storage (Linux without `secret-tool`) the key is kept in
   memory only and pairing is lost on exit; it is never written to a file.
   The `.deb` depends on `libsecret-tools` for that reason. When a paired

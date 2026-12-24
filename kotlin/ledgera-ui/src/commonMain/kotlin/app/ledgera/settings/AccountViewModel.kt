@@ -61,8 +61,22 @@ interface CloudSyncHost {
     fun hasGroupKey(): Boolean
     /** Starts a new group on this device (the account's first device). */
     suspend fun createGroupKey()
+    /** Starts a new group though the account has other devices: they are gone, the user says. */
+    suspend fun startNewGroup()
+    /** Revokes a device everywhere: a new group key, and out of the account. Returns the notice to show. */
+    suspend fun revokeFromGroup(deviceId: String): String
     suspend fun adoptGroupKey(key: String)
     suspend fun ledgerHasEntries(): Boolean
+    /** Tells [listener] what happens to the group outside the Account card. */
+    fun listen(listener: CloudSyncListener)
+}
+
+/** How the group's changes reach the cloud account on this device. */
+interface CloudSyncListener {
+    /** This device is about to leave the group: it signs out of the account too. */
+    suspend fun onLeaveGroup()
+    /** The group has a new key. True when that voids the account's recovery key. */
+    fun onKeyReplaced(): Boolean
 }
 
 enum class AccountStage {
@@ -126,6 +140,8 @@ class AccountViewModel(
     val state: StateFlow<AccountUiState> = mutableState.asStateFlow()
 
     private var token: String? = null
+    /** A revoke voided the recovery key; the server drops its copy a moment later. */
+    private var recoveryKeyVoid = false
     private val tasks = SyncTasks(
         scope = scope,
         pollIntervalMillis = pollIntervalMillis,
@@ -146,6 +162,22 @@ class AccountViewModel(
         val server = runCatching { store.server() }.getOrNull() ?: default
         val email = runCatching { store.email() }.getOrNull().orEmpty()
         mutableState.update { it.copy(defaultServer = default, server = server, email = email) }
+        host.listen(
+            object : CloudSyncListener {
+                override suspend fun onLeaveGroup() {
+                    if (state.value.stage != AccountStage.SIGNED_IN) return
+                    runCatching { engine.cloudSignOut() }
+                    forgetSignIn("Signed out. Your data stays on this device")
+                }
+
+                override fun onKeyReplaced(): Boolean {
+                    if (state.value.account?.hasKeyBackup != true) return false
+                    recoveryKeyVoid = true
+                    mutableState.update { it.copy(recoveryKeyState = RecoveryKeyState.STALE) }
+                    return true
+                }
+            },
+        )
     }
 
     /** Called once at launch: resumes cloud sync when this device is signed in. */
@@ -272,7 +304,7 @@ class AccountViewModel(
     fun join(code: String) = launchSafely(busy = true) {
         val normalized = code.filter { it.isLetterOrDigit() }.uppercase()
         require(normalized.isNotEmpty()) { "[relay:wrong_code]" }
-        if (host.ledgerHasEntries()) {
+        if (asksMergeOrReplace()) {
             mutableState.update { it.copy(pendingJoinCode = normalized, pendingJoinByRecovery = false) }
             return@launchSafely
         }
@@ -286,11 +318,20 @@ class AccountViewModel(
     fun restore(recoveryKey: String) = launchSafely(busy = true) {
         val normalized = recoveryKey.filter { it.isLetterOrDigit() }.uppercase()
         require(normalized.length == RECOVERY_KEY_LENGTH) { "[relay:recovery_invalid]" }
-        if (host.ledgerHasEntries()) {
+        if (asksMergeOrReplace()) {
             mutableState.update { it.copy(pendingJoinCode = normalized, pendingJoinByRecovery = true) }
             return@launchSafely
         }
         completeJoin(normalized, replace = false, byRecovery = true)
+    }
+
+    /**
+     * A device that has a group key and still needs pairing was left out when the key changed (a marker
+     * signed with that key said so): its ledger already is the group's, so it only takes the new key.
+     */
+    private suspend fun asksMergeOrReplace(): Boolean {
+        val leftOut = state.value.needsPairing && host.hasGroupKey()
+        return !leftOut && host.ledgerHasEntries()
     }
 
     /** Answer to "merge or replace" before joining. */
@@ -341,6 +382,7 @@ class AccountViewModel(
     /** Makes a new recovery key, in place of an earlier one; it is shown once. */
     fun createRecoveryKey() = launchSafely(busy = true) {
         val key = engine.createRecoveryKey()
+        recoveryKeyVoid = false
         mutableState.update { it.copy(newRecoveryKey = key, recoveryKeyState = RecoveryKeyState.SAVED) }
         refreshNow()
     }
@@ -359,6 +401,7 @@ class AccountViewModel(
 
     fun deleteRecoveryKey() = launchSafely(busy = true) {
         engine.deleteRecoveryKey()
+        recoveryKeyVoid = false
         mutableState.update {
             it.copy(recoveryKeyState = RecoveryKeyState.NONE, notice = "The recovery key was deleted")
         }
@@ -380,9 +423,16 @@ class AccountViewModel(
     }
 
     fun revokeDevice(deviceId: String) = launchSafely(busy = true) {
-        engine.revokeCloudDevice(deviceId)
-        mutableState.update { it.copy(notice = "The device was signed out") }
+        val notice = host.revokeFromGroup(deviceId)
         refreshNow()
+        mutableState.update { it.copy(notice = notice) }
+    }
+
+    /** The account's other devices are gone: this one starts a new group with its own ledger. */
+    fun startNewGroup() = launchSafely(busy = true) {
+        host.startNewGroup()
+        refreshNow()
+        mutableState.update { it.copy(notice = "A new group was started. Add your devices with a pairing code from this one") }
     }
 
     /** Signs this device out of the cloud. The ledger stays, and so does sync over the local network. */
@@ -418,6 +468,7 @@ class AccountViewModel(
         val known = state.value.recoveryKeyState
         val recovery = when {
             account == null -> known
+            recoveryKeyVoid -> RecoveryKeyState.STALE
             !account.hasKeyBackup -> RecoveryKeyState.NONE
             known == null || known == RecoveryKeyState.NONE ->
                 runCatching { engine.recoveryKeyState() }.getOrNull() ?: known
@@ -452,6 +503,7 @@ class AccountViewModel(
         tasks.stopPolling()
         runCatching { engine.stopCloud() }
         token = null
+        recoveryKeyVoid = false
         withContext(storeDispatcher) { runCatching { store.clearDeviceToken() } }
         mutableState.update {
             AccountUiState(
@@ -522,7 +574,7 @@ internal fun friendlyCloudError(message: String): String {
         "code_expired" -> "The sign-in code has expired: ask for a new one"
         "code_attempts" -> "Too many wrong codes: ask for a new one"
         "rate_limited" -> "Too many attempts: wait a minute and try again"
-        "device_limit" -> "This account already has the most devices it can have: sign one out first"
+        "device_limit" -> "This account already has the most devices it can have: revoke one first"
         "quota" -> "The account has run out of cloud space"
         "server_address" -> "Enter the server address: it must start with https://"
         "unreachable" -> "The cloud server is not reachable"

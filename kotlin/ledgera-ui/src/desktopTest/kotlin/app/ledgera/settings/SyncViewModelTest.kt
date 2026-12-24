@@ -291,9 +291,9 @@ class SyncViewModelTest {
         val vm = viewModel(engine, store)
         vm.start()
         vm.leaveGroup()
-        assertEquals(listOf("p1"), engine.forgotten)
+        assertEquals(1, engine.left)
         assertNull(store.loadGroupKey())
-        assertNull(engine.starts.last().groupKey)
+        assertTrue(vm.state.value.peers.isEmpty())
         assertFalse(vm.state.value.inGroup)
     }
 
@@ -312,7 +312,7 @@ class SyncViewModelTest {
         locked = true
         vm.leaveGroup()
         assertEquals("k1", memory.loadGroupKey())
-        assertNull(engine.starts.last().groupKey)
+        assertEquals(1, engine.left)
         assertFalse(vm.state.value.inGroup)
 
         // Nor does the next launch take it back; once storage works, the key is deleted.
@@ -468,7 +468,6 @@ private class FakeSyncEngine(
     var joinedAddress: String? = null
     var joinedCode: String? = null
     val peers = mutableListOf<SyncPeer>()
-    val forgotten = mutableListOf<String>()
     val conflicts = mutableListOf<SyncConflict>()
     val restored = mutableListOf<Long>()
     var peerResult: SyncPeerResult? = null
@@ -529,10 +528,12 @@ private class FakeSyncEngine(
         conflicts.removeAll { it.id == id }
     }
     override suspend fun syncPeers(): List<SyncPeer> = peers.toList()
-    override suspend fun forgetSyncPeer(deviceId: String) {
-        forgotten += deviceId
-        peers.removeAll { it.deviceId == deviceId }
+    var left = 0
+    override suspend fun leaveSyncGroup() {
+        left++
+        peers.clear()
     }
+    override suspend fun startSyncGroup(): String = "own-key"
     val revoked = mutableListOf<String>()
     override suspend fun revokeSyncDevice(deviceId: String): String {
         revoked += deviceId

@@ -14,6 +14,17 @@ _Avoid_: "write connection", "transaction helper".
 **Ledger revision** (версия учёта): a number the engine advances after every commit that changed rows and after every page of changes received from another device (`storage/src/ledger_revision.rs`). It lives in process memory per database path, starts at 0 and is never stored or synced. The UI compares the revision (and the day) it read a screen at with the current one; a screen that shows an older one is out of date and reloads (ADR 0010). It says that something changed, not what.
 _Avoid_: "changes counter", "dirty flag", "data version" (the file's own version number is `user_version`).
 
+## Sync
+
+**Sync group** (группа синхронизации): the devices that hold one **group key** and so exchange one ledger, over the local network, through the cloud, or both. `sync/src/group.rs` is the only place that decides membership: starting a group, entering one, entering again after the key changed, revoking a device, leaving. The network and the relay ask it; the app only stores the key it returns (ADR 0011). The cloud account is not the group: signing in gives no key.
+_Avoid_: "paired devices" for the group, "sync network", "account" for the group.
+
+**Left out**: a device of the group that has not got its new key yet. Its ledger is still the group's, so it takes the key by a pairing code and is not asked to merge or replace.
+_Avoid_: "unpaired" (that device has no key at all).
+
+**Revoke** (отозвать): the only way to put another device out of the group. The group gets a new key, the device is signed out of the cloud account, and the old recovery key stops working.
+_Avoid_: "forget", "sign out" for another device.
+
 ## Engine seam
 
 **Money**: an amount in minor units (cents) together with its currency code. It crosses the UniFFI seam as `MoneyDto { minor, currency }` in every read DTO and lives in Kotlin as `app.ledgera.model.Money`. Kotlin shows it with `regionAmount()`, adds or compares only amounts of one currency, and uses `toDouble()` only for chart geometry and ratios. Write requests still send decimal text (ADR 0008). Rates and percentages are not Money.

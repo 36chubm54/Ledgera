@@ -424,7 +424,6 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             )
         }
     }
-    override suspend fun revokeCloudDevice(deviceId: String) = onEngine { engine.relayRevokeDevice(deviceId) }
     override suspend fun cloudSignOut() = onEngine { engine.relaySignOut() }
     override suspend fun deleteCloudAccount() = onEngine { engine.relayDeleteAccount() }
     override suspend fun cloudSyncNow(): Pair<Long, Long> = onEngine {
@@ -494,8 +493,9 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
             )
         }
     }
-    override suspend fun forgetSyncPeer(deviceId: String) = onEngine { engine.syncForgetPeer(deviceId) }
-    override suspend fun revokeSyncDevice(deviceId: String): String =
+    override suspend fun startSyncGroup(): String = onEngine { engine.syncStartGroup() }
+    override suspend fun leaveSyncGroup() = onEngine { engine.syncLeaveGroup() }
+    override suspend fun revokeSyncDevice(deviceId: String): String? =
         onEngine { engine.syncRevokeDevice(deviceId) }
     override suspend fun syncConflicts(): List<SyncConflict> = onEngine {
         engine.syncConflicts().map {

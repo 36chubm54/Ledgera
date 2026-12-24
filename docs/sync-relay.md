@@ -113,13 +113,16 @@ write at once. Local-network sync must be running first.
   group key does not pair, so it asks for the ledger itself: when `created_at`
   of its registration differs from the one it remembers (`relay_joined`), it
   sends its journal again and leaves `resync:<fingerprint>` in the feed.
-- **A new group key.** Revoking a device on the local network moves the
-  group to a new key (`docs/sync-p2p.md`). Each device leaves a marker in
+- **A new group key.** Revoking a device, from the paired devices or from the
+  account's, moves the group to a new key (`docs/sync-p2p.md`) and signs that
+  device out of the account; a sign-out that did not reach the relay waits in
+  `sync_state` (`group_sign_outs`) and goes first in the next exchange. Each device leaves a marker in
   the feed when it starts using a key (`entity` = `key:` + 16 hex digits of
   SHA-256 of the key). A device that moved from one key to another leaves the
   new key's marker signed with the old key too. A device that sees another
   key's marker signed with its own key is left out: its status says `needs_pairing` (code `other_group`) until it
-  pairs again through the cloud. Changes sealed with a key a device does not
+  pairs again, through the cloud or on the local network. A device that enters
+  another group leaves no such marker for its old one. Changes sealed with a key a device does not
   have are skipped, never blocking the feed (code `stale_device` on the
   others); after the new pairing everything is sent again.
 - **Signed markers.** The blob of a `key:` or `resync:` marker holds its
@@ -136,7 +139,9 @@ write at once. Local-network sync must be running first.
   Argon2id(key, random salt), and the key's fingerprint in the clear (the
   relay already sees it in the key marker). The key itself is returned once
   and kept nowhere; a new key replaces the copy. `relay_recovery_state()` says
-  `none`, `saved` or `stale` (the copy holds an older group key). On a new
+  `none`, `saved` or `stale` (the copy holds an older group key). Only the
+  device that revoked another one deletes the old copy; leaving a group or
+  starting a new one never touches the copy of the others. On a new
   device `relay_restore(key, replace)` opens the copy and takes the group key
   as after pairing, then leaves `resync:<fingerprint>` in the feed (the pusher
   repeats that until the relay takes it, so a lost connection does not fail
