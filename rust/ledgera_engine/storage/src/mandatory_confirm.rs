@@ -181,6 +181,17 @@ fn planned_dates(period: &str, anchor: Ymd, from: Ymd, to: Ymd) -> Vec<Ymd> {
     dates
 }
 
+/// Whether the schedule of an auto-pay template plans a payment on `date`.
+pub(crate) fn is_due_on(template: &MandatoryExpenseRow, date: &str) -> bool {
+    let (Ok(anchor), Ok(date)) = (
+        parse_ymd_parts(template.date.trim()),
+        parse_ymd_parts(date.trim()),
+    ) else {
+        return false;
+    };
+    template.auto_pay && !planned_dates(&template.period, anchor, date, date).is_empty()
+}
+
 /// The first date a schedule set up today asks about: the current period's one
 /// when it has already come, as a new template used to be booked at once.
 fn confirm_from_for_new_schedule(period: &str, date: &str, today: Ymd) -> StorageResult<String> {
@@ -1113,6 +1124,72 @@ mod tests {
         conn.execute("UPDATE records SET wallet_id = 1 WHERE id = 900", [])
             .unwrap();
         assert!(dates(&path, &ymd_text(today)).is_empty());
+        remove_test_db(&path);
+    }
+
+    fn add_to_records(db: &str, template_id: i64, date: &str) -> i64 {
+        crate::mandatory_add_to_records(
+            db,
+            &crate::MandatoryAddToRecordsPayload {
+                template_id,
+                date: date.to_owned(),
+                wallet_id: 2,
+            },
+        )
+        .unwrap()
+        .id
+    }
+
+    #[test]
+    fn a_payment_of_one_template_does_not_hide_its_twin() {
+        let (path, conn) = db();
+        let twin = |amount: &str| {
+            template(&path, 2, amount, "Loan", "monthly", "2026-01-05", "2026-01-05")
+        };
+        let (first, second, third) = (twin("10"), twin("20"), twin("20"));
+        let day = |id: i64| (id, "2026-01-05".to_owned());
+        assert_eq!(waiting(&path, "2026-01-10"), [day(first), day(second), day(third)]);
+
+        // Confirmed: the other two still wait and can be booked.
+        let result = mandatory_confirm_payments(&path, &[pay(first, "2026-01-05", 2, "10")]).unwrap();
+        assert_eq!(result.created_records.len(), 1);
+        assert_eq!(waiting(&path, "2026-01-10"), [day(second), day(third)]);
+
+        // Added by hand: it stands for one of the two equal ones.
+        let by_hand = add_to_records(&path, third, "2026-01-05");
+        assert_eq!(waiting(&path, "2026-01-10"), [day(third)]);
+        // With its amount edited it still stands for one payment.
+        conn.execute("UPDATE records SET amount_original_minor = 2100 WHERE id = ?1", [by_hand])
+            .unwrap();
+        assert_eq!(waiting(&path, "2026-01-10"), [day(third)]);
+        let result = mandatory_confirm_payments(&path, &[pay(third, "2026-01-05", 2, "20")]).unwrap();
+        assert_eq!(result.payments[0].state, MandatoryConfirmState::Ready);
+        assert!(waiting(&path, "2026-01-10").is_empty());
+        remove_test_db(&path);
+    }
+
+    #[test]
+    fn a_payment_moved_to_another_planned_day_does_not_hide_that_day() {
+        let (path, _conn) = db();
+        let id = template(&path, 2, "10", "Coffee", "daily", "2026-01-05", "2026-01-05");
+        let moved = MandatoryConfirmPayload {
+            date: "2026-01-06".to_owned(),
+            ..pay(id, "2026-01-05", 2, "10")
+        };
+        mandatory_confirm_payments(&path, &[moved]).unwrap();
+        assert_eq!(dates(&path, "2026-01-06"), ["2026-01-06"]);
+        remove_test_db(&path);
+    }
+
+    #[test]
+    fn a_hand_added_record_goes_to_the_template_due_that_day() {
+        let (path, _conn) = db();
+        // Not due on the 5th, though older and for the same amount.
+        template(&path, 2, "10", "Loan", "monthly", "2026-01-20", "2026-01-20");
+        let due = template(&path, 2, "10", "Loan", "monthly", "2026-01-05", "2026-01-05");
+        assert_eq!(waiting(&path, "2026-01-10"), [(due, "2026-01-05".to_owned())]);
+        add_to_records(&path, due, "2026-01-05");
+        assert!(waiting(&path, "2026-01-10").is_empty());
         remove_test_db(&path);
     }
 

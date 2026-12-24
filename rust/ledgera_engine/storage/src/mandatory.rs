@@ -674,32 +674,98 @@ pub(crate) fn insert_mandatory_record_from_template_in_tx(
     Ok(())
 }
 
+/// The record that stands for `template` on `date` without a decision: added by hand from the
+/// template, or booked by a version without confirmation.
+///
+/// A record does not name its template, and two templates may share the wallet, category, note
+/// and period. So each record stands for one template only: first by the same amount, then, when
+/// its amount was edited, for a template due that day that is still without a record. Records
+/// and templates that already have a decision take no part.
 pub(crate) fn mandatory_generated_record_id(
     tx: &Connection,
     template: &MandatoryExpenseRow,
     date: &str,
 ) -> StorageResult<Option<i64>> {
-    tx.query_row(
-        "SELECT id
-         FROM records
-         WHERE type = 'mandatory_expense'
-           AND wallet_id = ?1
-           AND category = ?2
-           AND note = ?3
-           AND period = ?4
-           AND date = ?5
-         LIMIT 1",
-        (
-            template.wallet_id,
-            template.category.as_str(),
-            template.note.as_str(),
-            template.period.as_str(),
-            date,
-        ),
-        |row| row.get(0),
-    )
-    .optional()
-    .map_err(sqlite_err)
+    let mut records: Vec<(i64, String, i64)> = {
+        let mut stmt = tx
+            .prepare_cached(
+                "SELECT id, UPPER(TRIM(currency)),
+                        COALESCE(amount_original_minor,
+                                 CAST(ROUND(amount_original * 100.0) AS INTEGER))
+                 FROM records
+                 WHERE type = 'mandatory_expense'
+                   AND wallet_id = ?1
+                   AND category = ?2
+                   AND note = ?3
+                   AND period = ?4
+                   AND date = ?5
+                   AND id NOT IN (SELECT record_id FROM mandatory_decisions
+                                  WHERE record_id IS NOT NULL)
+                 ORDER BY id",
+            )
+            .map_err(sqlite_err)?;
+        stmt.query_map(
+            (
+                template.wallet_id,
+                template.category.as_str(),
+                template.note.as_str(),
+                template.period.as_str(),
+                date,
+            ),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .map_err(sqlite_err)?
+        .collect::<Result<_, _>>()
+        .map_err(sqlite_err)?
+    };
+    if records.is_empty() {
+        return Ok(None);
+    }
+
+    let decided: HashSet<i64> = {
+        let mut stmt = tx
+            .prepare_cached("SELECT template_id FROM mandatory_decisions WHERE planned_date = ?1")
+            .map_err(sqlite_err)?;
+        stmt.query_map([date], |row| row.get(0))
+            .map_err(sqlite_err)?
+            .collect::<Result<_, _>>()
+            .map_err(sqlite_err)?
+    };
+    // Due that day first, then the others, whose records were added by hand.
+    let mut rivals: Vec<(bool, MandatoryExpenseRow)> = mandatory_templates_in_tx(tx)?
+        .into_iter()
+        .filter(|other| {
+            other.wallet_id == template.wallet_id
+                && other.category == template.category
+                && other.note == template.note
+                && other.period == template.period
+                && !decided.contains(&other.id)
+        })
+        .map(|other| (is_due_on(&other, date), other))
+        .collect();
+    rivals.sort_by_key(|(due, other)| (!due, other.id));
+
+    let mut without_record = Vec::new();
+    for (due, other) in rivals {
+        let same_amount = records.iter().position(|(_, currency, amount)| {
+            *amount == other.amount_original && other.currency.trim().eq_ignore_ascii_case(currency)
+        });
+        match same_amount {
+            Some(index) => {
+                let (id, _, _) = records.remove(index);
+                if other.id == template.id {
+                    return Ok(Some(id));
+                }
+            }
+            None if due => without_record.push(other.id),
+            None => {}
+        }
+    }
+    Ok(without_record
+        .into_iter()
+        .zip(records)
+        .find(|(template_id, _)| *template_id == template.id)
+        .map(|(_, (record_id, _, _))| record_id))
 }
 
 #[cfg(test)]

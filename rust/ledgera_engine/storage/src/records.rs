@@ -407,6 +407,7 @@ pub fn delete_standalone_record(db_path: &str, record_id: i64) -> StorageResult<
         let deleted = delete_operation_record_in_tx(tx, record_id)?;
         refresh_tag_metrics_in_tx(tx)?;
         prune_orphan_tags_in_tx(tx)?;
+        tx.renumber_on_commit(IdSequence::Records);
         Ok(deleted)
     })?.value;
     Ok(deleted > 0)
@@ -802,9 +803,60 @@ mod tests {
             .unwrap_err()
             .contains("Only standalone records")
         );
+        let before = record_list_rows(&db_path).unwrap();
+        let deleted = before.iter().find(|row| row.id == 2).unwrap();
         assert!(delete_standalone_record(&db_path, 2).unwrap());
-        assert!(standalone_record_get_row(&db_path, 2).unwrap().is_none());
+        // The next record takes the id, so look for the deleted row by its contents.
+        let after = record_list_rows(&db_path).unwrap();
+        assert_eq!(after.len(), before.len() - 1);
+        assert!(!after.iter().any(|row| {
+            (&row.date, &row.category, &row.note, row.amount_base)
+                == (&deleted.date, &deleted.category, &deleted.note, deleted.amount_base)
+        }));
         assert!(tag_names(&db_path).unwrap().is_empty());
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn deleting_a_record_closes_the_gap_in_ids_and_keeps_links() {
+        let db_path = create_balance_test_db();
+        // Dense ids first, as any create leaves them.
+        write_unit::write(&db_path, |tx| {
+            tx.renumber_on_commit(IdSequence::Records);
+            Ok(())
+        })
+        .unwrap();
+        let ids = || -> Vec<i64> {
+            let mut ids: Vec<i64> =
+                record_list_rows(&db_path).unwrap().iter().map(|row| row.id).collect();
+            ids.sort_unstable();
+            ids
+        };
+        let count = ids().len() as i64;
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt_record_payment(&conn, 1, count + 1, 1, "Debt payment");
+        let first: i64 = conn
+            .query_row(
+                "SELECT MIN(id) FROM records WHERE transfer_id IS NULL AND related_debt_id IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        drop(conn);
+
+        assert!(delete_standalone_record(&db_path, first).unwrap());
+
+        assert_eq!(ids(), (1..=count).collect::<Vec<_>>());
+        let note: String = Connection::open(&db_path)
+            .unwrap()
+            .query_row(
+                "SELECT r.note FROM debt_payments p JOIN records r ON r.id = p.record_id",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(note, "Debt payment");
         remove_test_db(&db_path);
     }
 
