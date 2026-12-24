@@ -11,6 +11,7 @@ This project adheres to Semantic Versioning.
 
 ### Security
 
+- Kotlin Desktop updates on Linux: after the administrator's password, only the helper in the program folder runs as root, not its copy in the user's data folder, which another program of the user could have replaced. It checks the signature of the channel file itself and installs only a package listed there.
 - Sync: a lost or given-away device can be revoked ("Revoke" next to a paired device). The device is forgotten and this one moves to a new group key that the revoked device never gets; the other devices see "The other device changed the sync key: join its group again with a pairing code" and keep their ledgers when they do. New UniFFI call `sync_revoke_device`.
 - Sync runs over TLS only: the plain-HTTP fallback for builds before TLS is gone, so an unsigned `/v1/info` can no longer keep an exchange or a pairing out of TLS. Plain HTTP on port 53319 gets the public info and `426` for the rest. Request signatures now cover `X-Ledgera-Device`, so a request cannot be passed off as another device's. Both devices need this build to sync.
 - Sync no longer reserves memory for a response or request body by its `Content-Length` before the bytes arrive.

@@ -32,10 +32,16 @@ latest sets of copies).
 
 - Offered only to a copy that dpkg installed (`/var/lib/dpkg/info/<package>.list`), on amd64, with `pkexec`
   and `apt-get` present. Any other copy says that it is updated by hand.
-- The helper starts itself through `pkexec` (`--install-package <file> <size> <sha256>`), so the desktop asks
-  for the administrator's password once the app has closed. The part that runs as root copies the package to
-  a folder only root can open, checks the hash there, runs `dpkg --configure -a` and then
-  `apt-get install --reinstall --allow-downgrades`. Its output is in `updates/installer.log`.
+- The helper copy in the updates folder starts **the one in the program folder** through `pkexec`
+  (`--install-package <channel file> <package>`), so the desktop asks for the administrator's password once
+  the app has closed. The copy itself never runs as root: any program of the user could replace it. The
+  helper is refused unless only root can write to it and to every folder above it.
+- The part that runs as root trusts no argument: it copies the package to a folder only root can open, checks
+  the signature of the channel file (`updates/feed.json`, saved with the job) with the keys built into it,
+  and goes on only if the file lists a package of that size and SHA-256. Then it runs `dpkg --configure -a`
+  and `apt-get install --reinstall --allow-downgrades`. Its output is in `updates/installer.log`.
+- When a version is brought back, the helper of the new version is the installed one, so the arguments of
+  `--install-package` must stay the same between versions.
 - A closed password dialog (pkexec's 126) means "cancelled": the running version opens again, nothing changed.
   A wrong password or no password dialog (127) is a failed installation with the same end.
 - Bringing the previous version back needs the password again. A message says so first (zenity, kdialog or

@@ -21,6 +21,8 @@ use std::process::Command;
 use std::time::Duration;
 
 pub const JOB_FILE: &str = "job.json";
+/// The signed channel file the installers of the job come from.
+pub const FEED_FILE: &str = "feed.json";
 /// Held while a helper runs, so a second one never joins in.
 pub const HELPER_LOCK: &str = "helper.lock";
 /// Set for the first start of a new version: the id of the job it belongs to.
@@ -139,6 +141,10 @@ pub struct Job {
     /// Where the program lives now and stays.
     pub install_dir: PathBuf,
     pub launcher: PathBuf,
+    /// The helper in the program folder, which may ask to run as root (Linux).
+    /// Empty in jobs of older versions, whose own helper carries them out.
+    #[serde(default)]
+    pub helper: PathBuf,
     /// The app's processes: its own, the launcher waiting for it, a class archive being recorded.
     pub processes: Vec<u32>,
     pub app_lock: PathBuf,
@@ -175,7 +181,7 @@ pub enum FirstStart {
 pub trait Host {
     fn wait_for_exit(&self, pid: u32, limit: Duration) -> bool;
     /// Run the installer and return its exit code.
-    fn install(&self, installer: &VerifiedFile, install_dir: &Path) -> io::Result<i32>;
+    fn install(&self, installer: &VerifiedFile, job: &Job) -> io::Result<i32>;
     /// The build in the program folder, `None` when there is no complete program.
     fn installed_build(&self, job: &Job) -> Option<u64>;
     fn first_start(&self, job: &Job, updates: &Path) -> io::Result<FirstStart>;
@@ -372,7 +378,7 @@ impl Runner<'_> {
             if attempt > 0 {
                 self.host.pause(Duration::from_secs(20));
             }
-            code = self.host.install(installer, &self.job.install_dir).ok();
+            code = self.host.install(installer, &self.job).ok();
             if code != Some(ANOTHER_INSTALLATION) {
                 break;
             }
@@ -476,7 +482,7 @@ impl Host for System<'_> {
     }
 
     #[cfg(windows)]
-    fn install(&self, installer: &VerifiedFile, install_dir: &Path) -> io::Result<i32> {
+    fn install(&self, installer: &VerifiedFile, job: &Job) -> io::Result<i32> {
         use std::os::windows::process::CommandExt;
         let system = std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
         let quoted = |path: &Path| {
@@ -488,7 +494,7 @@ impl Host for System<'_> {
             .raw_arg("/i")
             .raw_arg(quoted(&installer.path))
             .raw_arg("/passive /norestart")
-            .raw_arg(format!("INSTALLDIR={}", quoted(install_dir)))
+            .raw_arg(format!("INSTALLDIR={}", quoted(&job.install_dir)))
             .current_dir(self.updates)
             .status()?;
         status.code().ok_or_else(|| io::ErrorKind::Other.into())
@@ -496,12 +502,13 @@ impl Host for System<'_> {
 
     /// The package knows its folder; the caller checks that the program is in it.
     #[cfg(target_os = "linux")]
-    fn install(&self, installer: &VerifiedFile, _install_dir: &Path) -> io::Result<i32> {
-        crate::deb::install(installer, self.updates)
+    fn install(&self, installer: &VerifiedFile, job: &Job) -> io::Result<i32> {
+        let feed = self.updates.join(FEED_FILE);
+        crate::deb::install(&job.helper, &feed, installer, self.updates)
     }
 
     #[cfg(not(any(windows, target_os = "linux")))]
-    fn install(&self, _installer: &VerifiedFile, _install_dir: &Path) -> io::Result<i32> {
+    fn install(&self, _installer: &VerifiedFile, _job: &Job) -> io::Result<i32> {
         Err(io::ErrorKind::Unsupported.into())
     }
 

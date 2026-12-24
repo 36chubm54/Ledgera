@@ -15,6 +15,7 @@ work="$RUNNER_TEMP/try-update"
 served="$work/served"
 engine=rust/ledgera_engine
 launcher=/opt/ledgera-beta/bin/LedgeraBeta
+helper=/opt/ledgera-beta/lib/app/resources/ledgera-update-helper
 data="${XDG_DATA_HOME:-$HOME/.local/share}/Ledgera"
 ledger="$data/v3/ledgera.db"
 updates="$data/updates"
@@ -100,6 +101,16 @@ sleep 10
 app_runs
 stop_app
 report "old version" "build=$(installed_build) ledger after $took s"
+
+# As root it installs nothing that the signed channel file does not list.
+cp "$served/$new_build.deb" "$work/changed.deb"
+echo changed >>"$work/changed.deb"
+if pkexec "$helper" --install-package "$served/beta.json" "$work/changed.deb" 2>"$work/refused.log"; then
+  fail "a changed package was accepted"
+fi
+grep -q "could not be installed: invalid data" "$work/refused.log" || fail "refused for another reason: $(tail -n 3 "$work/refused.log" | tr '\n' '|')"
+is_installed "$old_build"
+report "changed package" "refused"
 
 # A good update: installed, started, confirmed by the app itself.
 "$driver" "$updates" "$launcher" "$ledger" "$lock"

@@ -110,6 +110,8 @@ val updateHelperName = if (hostOs.contains("win")) "ledgera-update-helper.exe" e
 val buildUpdateHelper by tasks.registering(Exec::class) {
     workingDir = rootProject.layout.projectDirectory.asFile
     inputs.files(rustInputs)
+    // On Linux the helper checks the signature of a package as root.
+    inputs.property("updateTestKey", providers.environmentVariable("LEDGERA_UPDATE_TEST_KEY").orElse(""))
     outputs.file(updateHelperTargetDir.file("release/$updateHelperName"))
     if (hostOs.contains("win")) environment("RUSTFLAGS", "-C target-feature=+crt-static")
     commandLine(

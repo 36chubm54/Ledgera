@@ -15,9 +15,7 @@ fn main() -> ExitCode {
             .next()
             .is_some_and(|first| first == deb::INSTALL_ARGUMENT)
         {
-            let rest: Vec<_> = arguments
-                .map(|value| value.to_string_lossy().into_owned())
-                .collect();
+            let rest: Vec<_> = arguments.map(PathBuf::from).collect();
             return ExitCode::from(deb::install_as_root(&rest));
         }
     }

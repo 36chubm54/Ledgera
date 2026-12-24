@@ -127,8 +127,21 @@ impl Trust {
         }
     }
 
-    /// Verify and read a channel file.
+    /// Verify and read the file of `channel`.
     pub fn open(&self, feed: &[u8], channel: &str) -> Result<Manifest> {
+        let manifest = self.read(feed)?;
+        if manifest.channel == channel {
+            Ok(manifest)
+        } else {
+            Err(Error::new(
+                Code::Untrusted,
+                "the channel file belongs to another channel",
+            ))
+        }
+    }
+
+    /// Verify and read a channel file, whichever channel it is for.
+    pub fn read(&self, feed: &[u8]) -> Result<Manifest> {
         let untrusted = |detail: &str| Error::new(Code::Untrusted, detail);
         let feed: SignedFeed =
             serde_json::from_slice(feed).map_err(|_| untrusted("the channel file is malformed"))?;
@@ -148,8 +161,8 @@ impl Trust {
         if manifest.format != FORMAT {
             return Err(untrusted("the channel file has an unknown format"));
         }
-        if manifest.product != PRODUCT || manifest.channel != channel {
-            return Err(untrusted("the channel file belongs to another channel"));
+        if manifest.product != PRODUCT {
+            return Err(untrusted("the channel file belongs to another product"));
         }
         for release in std::iter::once(&manifest.release).chain(&manifest.previous) {
             if !release.page.starts_with(&self.release_prefix) {

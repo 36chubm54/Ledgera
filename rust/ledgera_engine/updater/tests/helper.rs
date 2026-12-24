@@ -56,6 +56,7 @@ impl Computer {
             previous_installer: known("old.msi"),
             install_dir: folder.join("program"),
             launcher: folder.join("program/Ledgera.exe"),
+            helper: folder.join("program/helper"),
             processes: vec![1],
             app_lock: folder.join("app.lock"),
             data: vec![
@@ -131,7 +132,7 @@ impl Host for Computer {
         true
     }
 
-    fn install(&self, installer: &VerifiedFile, _install_dir: &Path) -> io::Result<i32> {
+    fn install(&self, installer: &VerifiedFile, _job: &Job) -> io::Result<i32> {
         self.say(installer.path.file_stem().unwrap().to_str().unwrap());
         assert!(
             FileLock::try_acquire(&self.folder.join("app.lock"))

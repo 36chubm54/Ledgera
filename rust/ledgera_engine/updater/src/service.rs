@@ -2,9 +2,10 @@
 
 use crate::download::Client;
 use crate::install::{
-    self, DataCopy, HELPER_LOCK, JOB_FILE, Job, Messages, Reason, Stage, VerifiedFile, Version,
+    self, DataCopy, FEED_FILE, HELPER_LOCK, JOB_FILE, Job, Messages, Reason, Stage, VerifiedFile,
+    Version,
 };
-use crate::manifest::{MAX_BYTES, Manifest, Release, ReleaseFile, Trust};
+use crate::manifest::{MAX_BYTES, Manifest, Release, ReleaseFile, SignedFeed, Trust};
 use crate::process::{self, FileLock};
 use crate::{Code, Error, Result, files};
 use serde::{Deserialize, Serialize};
@@ -72,6 +73,8 @@ struct State {
     sequences: BTreeMap<String, u64>,
     channel: String,
     manifest: Option<Manifest>,
+    /// What `manifest` was read from; the installation as root checks it again.
+    feed: Option<SignedFeed>,
     last_check: Option<i64>,
     skipped: Option<u64>,
     manual_only: bool,
@@ -181,6 +184,11 @@ impl Updater {
             state.manifest = None;
             state.channel.clone_from(&settings.channel);
         }
+        if state.manifest.is_some() && state.feed.is_none() {
+            // Saved by a version that did not keep the signature: ask again.
+            state.manifest = None;
+            state.last_check = None;
+        }
         let updater = Self {
             client: Client::new(settings.https_only),
             settings,
@@ -253,6 +261,7 @@ impl Updater {
             .sequences
             .insert(self.settings.channel.clone(), manifest.sequence);
         state.manifest = Some(manifest);
+        state.feed = serde_json::from_slice(&feed).ok();
         state.last_check = Some(now);
         self.save(&state)?;
         Ok(if self.offer(&state).is_some() {
@@ -367,6 +376,7 @@ impl Updater {
         if self.status().phase != Phase::Ready {
             return Err(Error::new(Code::State, "the update is not downloaded yet"));
         }
+        let feed = self.state().feed.clone();
         let wanted = self.wanted_files()?;
         let [(new, new_path), (old, old_path)] = &wanted[..] else {
             return Err(Error::new(Code::Unsupported, "there is no way back"));
@@ -440,6 +450,7 @@ impl Updater {
             previous_installer,
             install_dir: request.install_dir,
             launcher: request.launcher,
+            helper: request.helper,
             processes: request.processes,
             app_lock: request.app_lock,
             data,
@@ -449,6 +460,7 @@ impl Updater {
             reason: None,
             installer_code: None,
         };
+        files::write_json(&folder.join(FEED_FILE), &feed)?;
         files::write_json(&folder.join(JOB_FILE), &job)?;
         drop(lock);
         let started = process::spawn_detached(Command::new(&helper).arg(folder), folder);

@@ -4,7 +4,7 @@
 use ledgera_engine_updater::PrepareRequest;
 use ledgera_engine_updater::files::{hex, sha256_file};
 #[cfg(unix)]
-use ledgera_engine_updater::install::{JOB_FILE, Job, Messages, Reason, Stage};
+use ledgera_engine_updater::install::{FEED_FILE, JOB_FILE, Job, Messages, Reason, Stage};
 use ledgera_engine_updater::manifest::{
     FORMAT, Manifest, PRODUCT, Release, ReleaseFile, SignedFeed, Trust,
 };
@@ -478,6 +478,10 @@ fn installing_hands_a_complete_job_to_the_helper() {
     assert_eq!((job.from.build, job.to.build), (1, 2));
     assert_eq!(job.stage, Stage::Prepared);
     assert!(job.installer.intact() && job.previous_installer.intact());
+    // What the part that runs as root checks: the helper in the program folder, not the copy.
+    assert_eq!(job.helper, job.install_dir.join("helper"));
+    let feed = std::fs::read(settings_folder.join(FEED_FILE)).unwrap();
+    assert!(fixture.settings(1).trust.read(&feed).is_ok());
 
     // The helper vanished and the old version opened: said once.
     let result = updater.confirm_started().unwrap().unwrap();
