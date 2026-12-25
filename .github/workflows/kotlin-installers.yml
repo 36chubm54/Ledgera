@@ -113,9 +113,33 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  linux-card:
+    name: linux-software-card
+    needs: package
+    # Newer than the build machine: AppStream 1.0 knows every tag of the card.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download the package
+        uses: actions/download-artifact@v4
+        with:
+          name: Ledgera-beta-linux-deb-3.0.${{ github.run_number }}
+          path: installers
+      - name: Install it and check its card
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream desktop-file-utils ./installers/*.deb
+          id=io.github._36chubm54.Ledgera
+          # With the network: the screenshots must open, so a missing one is an error here.
+          appstreamcli validate "/usr/share/metainfo/$id.metainfo.xml"
+          desktop-file-validate "/usr/share/applications/$id.desktop"
+          # A menu entry that no package owns leaves the app without a card.
+          dpkg -S "/usr/share/applications/$id.desktop" | grep -q '^ledgera-beta:'
+          appstreamcli get "$id"
+
   publish:
     name: publish-release
-    needs: package
+    needs: [package, linux-card]
     if: inputs.release_version != ''
     runs-on: ubuntu-22.04
     # Holds the signing key and waits for the owner's approval.
