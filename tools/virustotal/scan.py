@@ -21,8 +21,11 @@ import uuid
 from pathlib import Path
 
 API = "https://www.virustotal.com/api/v3"
+REPORT = "https://www.virustotal.com/gui/file/"
 REQUEST_GAP = 16.0
 POLL_GAP = 45.0
+# Larger files need an address of their own; smaller ones sent there were never analysed.
+DIRECT_UPLOAD_LIMIT = 32_000_000
 SCAN_LIMIT = 45 * 60.0
 # An analysis can stay "queued" for good while the file's own report already has the answers.
 REPORT_AFTER = 10 * 60.0
@@ -85,9 +88,12 @@ class Client:
             previous = known["data"]["attributes"].get("last_analysis_date")
             answer = self._request("POST", f"{API}/files/{digest}/analyse", b"")
         else:
-            target = self._request("GET", f"{API}/files/upload_url")
-            if target is None:
-                raise ScanError("VirusTotal gave no upload address")
+            url = f"{API}/files"
+            if path.stat().st_size >= DIRECT_UPLOAD_LIMIT:
+                target = self._request("GET", f"{API}/files/upload_url")
+                if target is None:
+                    raise ScanError("VirusTotal gave no upload address")
+                url = target["data"]
             boundary = uuid.uuid4().hex
             head = (
                 f"--{boundary}\r\n"
@@ -95,9 +101,7 @@ class Client:
                 "Content-Type: application/octet-stream\r\n\r\n"
             )
             body = head.encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
-            answer = self._request(
-                "POST", target["data"], body, f"multipart/form-data; boundary={boundary}"
-            )
+            answer = self._request("POST", url, body, f"multipart/form-data; boundary={boundary}")
         if answer is None:
             raise ScanError("VirusTotal did not accept the file")
         return answer["data"]["id"], previous
@@ -111,7 +115,7 @@ class Client:
                 with path.open("rb") as file:
                     digest = hashlib.file_digest(file, "sha256").hexdigest()
                 waiting[path] = (digest, *self._start(path, digest))
-                print(f"{path.name}: sent", flush=True)
+                print(f"{path.name}: sent {REPORT}{digest}", flush=True)
             except ScanError as error:
                 done[path] = error
         sent = self._clock()
@@ -122,6 +126,8 @@ class Client:
                     results = self._results(analysis)
                     if results is None and self._clock() > sent + REPORT_AFTER:
                         results = self._report(digest, previous)
+                    if results is None:
+                        print(f"{path.name}: not finished", flush=True)
                 except ScanError as error:
                     done[path] = error
                 else:
@@ -198,7 +204,7 @@ def main(argv: list[str], client: Client | None = None) -> int:
         checked = sum(
             v["category"] in (*FLAGGED, "undetected", "harmless") for v in scan["results"].values()
         )
-        link = f"https://www.virustotal.com/gui/file/{scan['sha256']}"
+        link = REPORT + scan["sha256"]
         names = ", ".join(f"{engine}: {result}" for engine, result in flags.items())
         blocking = blocks(flags)
         level = (

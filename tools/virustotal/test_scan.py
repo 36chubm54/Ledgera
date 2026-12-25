@@ -26,7 +26,7 @@ class Server:
             raise urllib.error.HTTPError(request.full_url, self.errors.pop(0), "", {}, None)
         if path == "/files/upload_url":
             answer = {"data": "https://upload.test/x"}
-        elif path == "https://upload.test/x":
+        elif path in ("https://upload.test/x", "/files"):
             assert b"installer bytes" in request.data
             self.sent = True
             answer = {"data": {"id": "a1"}}
@@ -121,7 +121,7 @@ def test_all_files_are_sent_before_waiting_for_any(tmp_path):
     done = scan.Client("key", server.open, server.sleep, lambda: server.now).scan_all(files)
     assert [done[file]["results"] for file in files] == [server.engines] * 2
     paths = [path for _, path in server.calls]
-    assert paths.index("/analyses/a1") > max(i for i, p in enumerate(paths) if "upload.test" in p)
+    assert paths.index("/analyses/a1") > max(i for i, p in enumerate(paths) if p == "/files")
 
 
 def test_a_stuck_analysis_is_answered_by_a_newer_report(tmp_path, monkeypatch):
@@ -135,3 +135,11 @@ def test_an_old_report_does_not_stand_in_for_a_stuck_analysis(tmp_path, monkeypa
     code, summary = run(tmp_path, monkeypatch, Server(engines(), known=True, stuck=True))
     assert code == 1
     assert "did not finish in time" in summary
+
+
+@pytest.mark.parametrize(("limit", "sent_to"), [(10**6, "/files"), (1, "https://upload.test/x")])
+def test_only_a_large_file_gets_an_address_of_its_own(tmp_path, monkeypatch, limit, sent_to):
+    monkeypatch.setattr(scan, "DIRECT_UPLOAD_LIMIT", limit)
+    server = Server(engines())
+    assert run(tmp_path, monkeypatch, server)[0] == 0
+    assert [path for method, path in server.calls if method == "POST"] == [sent_to]
