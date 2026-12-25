@@ -91,6 +91,21 @@ pub fn storage_close_idle_connections() {
     drop(closed);
 }
 
+/// Close the idle connections of one ledger, so that nothing here keeps its
+/// file open once the calls on it have ended.
+pub fn storage_release_ledger(db_path: &str) {
+    let closed: Vec<_> = pool()
+        .databases
+        .extract_if(.., |(path, _)| path == db_path)
+        .collect();
+    drop(closed);
+}
+
+/// Whether finished connections are reused in this process.
+pub(crate) fn pooling() -> bool {
+    POOLING.load(Ordering::SeqCst)
+}
+
 /// A connection for one storage call. It dereferences to the rusqlite
 /// connection; when pooling is on it returns to the pool on drop.
 pub(crate) struct StorageConnection {

@@ -11,9 +11,7 @@ import app.ledgera.validation.MoneyValidation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,15 +30,11 @@ data class DashboardUiState(
 
 class DashboardViewModel(
     private val engine: DashboardEngine,
-    scope: CoroutineScope? = null,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     loadOnStart: Boolean = true,
 ) : LedgerScreen {
-    private val ownsScope = scope == null
-    private val workScope = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val mutationSupervisor = SupervisorJob(workScope.coroutineContext[Job])
-    private val mutationScope = CoroutineScope(workScope.coroutineContext + mutationSupervisor)
     private val mutableState = MutableStateFlow(DashboardUiState(loading = true))
-    private val loads = LatestLoad(workScope, engine::currentVersion)
+    private val loads = LatestLoad(scope, engine::currentVersion)
     override val ledgerLoads get() = loads
     val state: StateFlow<DashboardUiState> = mutableState.asStateFlow()
 
@@ -111,7 +105,7 @@ class DashboardViewModel(
     fun deleteGoal(goalId: Long) = mutate { engine.deleteDashboardGoal(goalId) }
 
     private fun mutate(action: suspend () -> Any) {
-        mutationScope.launch {
+        scope.launch {
             try {
                 action()
                 refresh(notice = "Dashboard updated")
@@ -121,11 +115,5 @@ class DashboardViewModel(
                 mutableState.update { it.copy(error = error.message ?: "Dashboard update failed") }
             }
         }
-    }
-
-    fun close() {
-        loads.cancel()
-        mutationSupervisor.cancel()
-        if (ownsScope) workScope.cancel()
     }
 }

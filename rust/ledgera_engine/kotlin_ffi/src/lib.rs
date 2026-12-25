@@ -56,7 +56,8 @@ use ledgera_engine_storage::{
     refresh_currency_rates, report_export_csv, report_export_pdf_themed, report_export_xlsx,
     report_generate, set_base_currency, set_system_wallet_details,
     complete_initial_setup, initial_setup_pending,
-    set_system_wallet_initial_balance, standalone_record_get_row, storage_set_connection_pooling,
+    set_system_wallet_initial_balance, standalone_record_get_row,
+    storage_release_ledger, storage_set_connection_pooling,
     supported_currencies,
     tag_color_palette, tag_color_rows, tag_names, test_currency_provider_definition,
     transfer_get_row, update_standalone_record_with_tag_colors, update_transfer,
@@ -1215,6 +1216,12 @@ impl LedgeraEngine {
         storage_set_connection_pooling(true);
         let _ = initialize_database(&db_path);
         Self { db_path }
+    }
+
+    /// Lets go of the ledger file when the app closes this ledger. Sync has to
+    /// be stopped before; a later call simply opens the file again.
+    pub fn release_file(&self) {
+        storage_release_ledger(&self.db_path);
     }
 
     /// Grows with every change to this ledger's data in this process, whether
@@ -6163,6 +6170,40 @@ expense,,1,Wrong,10,KZT,1,10,Wrong,monthly\n",
                 .to_string()
                 .contains("No currency rate for USD")
         );
+        fs::remove_file(db_path).ok();
+    }
+
+    /// Windows refuses to move or delete a file that is still open somewhere.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_released_ledger_is_open_nowhere() {
+        let db_path = fixture_db();
+        let open_files = || {
+            fs::read_dir("/proc/self/fd")
+                .unwrap()
+                .filter_map(|entry| fs::read_link(entry.unwrap().path()).ok())
+                .filter(|file| file.to_string_lossy().starts_with(&db_path))
+                .count()
+        };
+        let engine = LedgeraEngine::new(db_path.clone());
+        let (done, finished) = std::sync::mpsc::channel();
+        let (leave, wait) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            let engine = &engine;
+            // The app calls from threads that outlive the ledger.
+            scope.spawn(move || {
+                engine.dashboard_snapshot().unwrap();
+                engine.settings_snapshot().unwrap();
+                done.send(()).unwrap();
+                wait.recv().ok();
+            });
+            finished.recv().unwrap();
+            assert!(open_files() > 0);
+            engine.release_file();
+            assert_eq!(open_files(), 0);
+            drop(leave);
+        });
+        assert!(engine.settings_snapshot().is_ok(), "a later call opens it again");
         fs::remove_file(db_path).ok();
     }
 

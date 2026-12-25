@@ -158,6 +158,7 @@ class AccountViewModel(
         },
     )
     private var resendJob: Job? = null
+    private var starting: Job? = null
 
     init {
         val default = runCatching { store.defaultServer() }.getOrDefault("")
@@ -186,10 +187,10 @@ class AccountViewModel(
     fun start() {
         // The first-launch wizard may have signed in before this runs: keep what it did.
         if (state.value.stage != AccountStage.SIGNED_OUT) return
-        launchSafely {
+        starting = tasks.launch {
             val stored = withContext(storeDispatcher) { runCatching { store.loadDeviceToken() }.getOrNull() }
             if (stored.isNullOrBlank() || state.value.server.isBlank() || state.value.stage != AccountStage.SIGNED_OUT) {
-                return@launchSafely
+                return@launch
             }
             token = stored
             mutableState.update { it.copy(stage = AccountStage.SIGNED_IN) }
@@ -198,15 +199,26 @@ class AccountViewModel(
         }
     }
 
-    /** Stops cloud sync while the app closes to be updated; [resumeAfterUpdate] undoes it if it stays open. */
-    suspend fun pauseForUpdate() {
-        tasks.stopPolling()
+    /** The ledger is about to close: nothing goes on by itself. What the user began goes on. */
+    fun hold() {
+        tasks.hold()
+        starting?.cancel()
+        resendJob?.cancel()
+        // Nobody will come back from the browser to this window.
+        if (state.value.googleUrl != null) cancelGoogleSignIn()
+    }
+
+    suspend fun stopService() {
         runCatching { engine.stopCloud() }
     }
 
-    /** The next poll starts cloud sync again, once local-network sync runs. */
-    fun resumeAfterUpdate() {
-        if (state.value.stage == AccountStage.SIGNED_IN) tasks.startPolling()
+    /** The ledger stays open after [hold]; [resume]: cloud sync had been started before. */
+    fun release(resume: Boolean) {
+        tasks.release()
+        if (state.value.resendInSeconds > 0) startResendTimer(state.value.resendInSeconds)
+        if (!resume) return
+        // The next poll starts cloud sync again, once local-network sync runs.
+        if (state.value.stage == AccountStage.SIGNED_IN) tasks.startPolling() else start()
     }
 
     fun setServer(value: String) = mutableState.update { it.copy(server = value, error = null) }
@@ -487,11 +499,6 @@ class AccountViewModel(
         }
     }
 
-    fun close() {
-        tasks.stopPolling()
-        resendJob?.cancel()
-    }
-
     private suspend fun startCloud() {
         val stored = token ?: return
         if (!host.isRunning()) return
@@ -532,10 +539,10 @@ class AccountViewModel(
         return server to email
     }
 
-    private fun startResendTimer() {
+    private fun startResendTimer(seconds: Long = RESEND_SECONDS) {
         resendJob?.cancel()
         resendJob = scope.launch {
-            var left = RESEND_SECONDS
+            var left = seconds
             while (isActive && left > 0) {
                 mutableState.update { it.copy(resendInSeconds = left) }
                 delay(1_000)
@@ -545,7 +552,9 @@ class AccountViewModel(
         }
     }
 
-    private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) = tasks.launch(busy, block)
+    private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) {
+        tasks.launch(busy, block)
+    }
 
     private companion object {
         const val SIGN_IN_CODE_LENGTH = 6

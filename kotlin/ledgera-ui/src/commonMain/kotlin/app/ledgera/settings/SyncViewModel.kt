@@ -14,6 +14,7 @@ import app.ledgera.validation.currentEpochSeconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -117,6 +118,8 @@ class SyncViewModel(
     val state: StateFlow<SyncUiState> = mutableState.asStateFlow()
 
     private var groupKey: String? = null
+    private var starting: Job? = null
+    private var stopped = false
     private var cloud: CloudSyncListener? = null
     private val tasks = SyncTasks(
         scope = scope,
@@ -133,7 +136,7 @@ class SyncViewModel(
         val enabled = runCatching { store.isEnabled() }.getOrDefault(false)
         if (!enabled) return
         mutableState.update { it.copy(enabled = true) }
-        launchSafely { startService() }
+        starting = tasks.launch { startService() }
     }
 
     /** Turns automatic exchanges on or off; the "Exchange" buttons always work. */
@@ -163,10 +166,26 @@ class SyncViewModel(
         }
     }
 
-    /** Stops exchanges while the app closes to be updated; [start] resumes them if it stays open. */
-    suspend fun pauseForUpdate() {
-        tasks.stopPolling()
+    /**
+     * The ledger is about to close: polling ends, and so does a start still waiting for secure
+     * storage, which would otherwise bring sync up after [stopService]. What the user began goes on.
+     */
+    fun hold() {
+        tasks.hold()
+        starting?.cancel()
+    }
+
+    suspend fun stopService() {
+        stopped = true
         runCatching { engine.stopSync() }
+    }
+
+    /** The ledger stays open after [hold]; [resume]: sync had been started before. */
+    fun release(resume: Boolean) {
+        tasks.release()
+        if (!resume) return
+        if (stopped || !isRunning()) start() else tasks.startPolling()
+        stopped = false
     }
 
     fun openPairing() = launchSafely(busy = true) {
@@ -430,10 +449,6 @@ class SyncViewModel(
         }
     }
 
-    fun close() {
-        tasks.stopPolling()
-    }
-
     private suspend fun startService() {
         val keyResult = withContext(storeDispatcher) { runCatching { groupKey ?: loadStoredKey() } }
         groupKey = keyResult.getOrNull()
@@ -498,7 +513,9 @@ class SyncViewModel(
         mutableState.update { it.copy(inGroup = true, keyNotStored = !saved) }
     }
 
-    private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) = tasks.launch(busy, block)
+    private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) {
+        tasks.launch(busy, block)
+    }
 }
 
 internal const val DEFAULT_SYNC_PORT = 53319

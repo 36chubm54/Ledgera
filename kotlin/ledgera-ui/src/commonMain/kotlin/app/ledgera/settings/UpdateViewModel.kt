@@ -138,6 +138,11 @@ class UpdateViewModel(
     /** The user went back to the unsaved form instead of closing. */
     fun installDeclined() = mutableState.update { it.copy(installRequested = false) }
 
+    /** Something begun in the ledger did not end in time, so the installation did not begin. */
+    fun stillWriting() = mutableState.update {
+        it.copy(installRequested = false, error = "The update did not begin: something was still being saved. Try again in a moment")
+    }
+
     /** Called while the app closes. False: the installation could not begin and the app stays open. */
     suspend fun handOver(messages: UpdateMessages): Boolean {
         val engine = engine ?: return true

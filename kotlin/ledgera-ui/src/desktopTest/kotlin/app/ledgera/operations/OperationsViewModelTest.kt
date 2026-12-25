@@ -1559,7 +1559,7 @@ class OperationsViewModelTest {
     }
 }
 
-private class FakeEngineAdapter(
+internal open class FakeEngineAdapter(
     private val records: MutableList<OperationRecord> = mutableListOf(operationRecord(id = 1)),
     private val createError: Throwable? = null,
     private val updateError: Throwable? = null,

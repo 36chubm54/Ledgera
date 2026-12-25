@@ -194,6 +194,11 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         engine.engineStatus().let { EngineStatus(it.ok, it.dbPath, it.message) }
     }
 
+    override suspend fun close() = withContext(Dispatchers.IO) {
+        engine.releaseFile()
+        engine.close()
+    }
+
     override suspend fun generateReport(filters: ReportFilters): ReportResult = onEngine {
         engine.generateReport(
             NativeReportFiltersDto(

@@ -82,6 +82,8 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Kotlin Desktop: while an update is being prepared the window takes no input and says "Preparing the update…"; forms left open are still there if the installation does not begin. An ordinary exit waits up to 5 seconds for a save or an import that is under way.
+- The open ledger is one module without Compose (`OpenLedger`, ADR 0012): its screens' models, the order of starting, the pause before an update and the closing are under test. UniFFI: `release_file` lets go of the ledger file.
 - Sync errors carry a code from one list for the local network and the cloud instead of a `[sync:…]` or `[relay:…]` mark at the end of a text. Devices send each other the code next to the text (`code` in error answers; earlier builds ignore it and are still understood). UniFFI: sync and relay calls throw `SyncFailure` with a `SyncErrorCode`, and the errors in the sync status, the relay status and a peer's result are codes.
 - Sync: leaving the group also signs this device out of the cloud account; its data stays and nothing changes for the others. A device whose account already has other devices no longer starts a second group silently: it asks for a pairing code or the recovery key, and "Start a new group" is a separate choice with a warning. A device that joins its own group again after a key change is no longer asked to merge or replace. New UniFFI calls `sync_start_group`, `sync_leave_group`.
 - Kotlin Desktop icon redrawn without the thin dark outline around its corners (window, taskbar, installers, splash). The Windows installer icon now stores the 256 px frame first, so Explorer's preview and the file's Properties show the full-size icon instead of a blurred small one.
@@ -127,6 +129,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop updates: nothing is written to the ledger after its copy is made. Sync that was still waiting for a slow keyring, the hourly rate refresh and the open window could write after it, and that change was lost if the new version did not work and the previous one was brought back. The app now also waits up to 30 seconds for a save or an import that is under way, and calls the update off with a message if it takes longer.
 - Sync: five problems that showed only "Sync failed" now have their own words: the other device left the group, the other device is just turning sync off, devices cannot be found automatically on this network, the cloud server could not send the email with the code, its certificate could not be verified. When the other device runs the older build, the message asks to update Ledgera there instead of here.
 - Kotlin Desktop: the tray notification about a changed sync key no longer comes again when another sync error shows in between.
 - Kotlin Desktop on Linux: the tray icon is no longer cut off, and its rounded corners show the panel instead of a light square. It is drawn at the size the panel gives it (16 px in GNOME) and again when that size changes.

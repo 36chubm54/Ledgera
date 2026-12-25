@@ -118,6 +118,9 @@ fun LedgerSource.currentVersion(): LedgerVersion =
 
 interface RuntimeEngine {
     suspend fun status(): EngineStatus
+
+    /** Lets go of the ledger file. No call may follow. */
+    suspend fun close() = Unit
 }
 
 interface ReportsEngine : LedgerSource {

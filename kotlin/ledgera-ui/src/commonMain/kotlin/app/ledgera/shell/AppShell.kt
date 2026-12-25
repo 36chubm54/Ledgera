@@ -135,16 +135,7 @@ import org.jetbrains.compose.resources.painterResource
 
 @Composable
 fun AppShell(
-    viewModel: AppShellViewModel,
-    operationsViewModel: OperationsViewModel,
-    debtsViewModel: DebtsViewModel,
-    mandatoryViewModel: MandatoryViewModel,
-    settingsViewModel: SettingsViewModel,
-    reportsViewModel: ReportsViewModel,
-    budgetViewModel: BudgetViewModel,
-    analyticsViewModel: AnalyticsViewModel,
-    distributionViewModel: DistributionViewModel,
-    dashboardViewModel: DashboardViewModel,
+    ledger: OpenLedger,
     appearance: AppearanceSettings = AppearanceSettings(),
     onAppearanceChange: (AppearanceSettings) -> Unit = {},
     distributionReserveDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
@@ -157,14 +148,23 @@ fun AppShell(
     mandatoryFileActions: MandatoryFileActions = NoMandatoryFileActions,
     reportsFileActions: ReportsFileActions = NoReportsFileActions,
     settingsFileActions: SettingsFileActions = NoSettingsFileActions,
-    syncViewModel: app.ledgera.settings.SyncViewModel? = null,
-    accountViewModel: app.ledgera.settings.AccountViewModel? = null,
     shortcutTrace: ShortcutTraceSink = {},
     shortcutRuntime: ShortcutRuntime? = null,
     trayModel: WindowTrayModel? = null,
     updateViewModel: UpdateViewModel? = null,
-    onRefreshAll: () -> Unit = {},
 ) {
+    val viewModel = ledger.shell
+    val operationsViewModel = ledger.operations
+    val debtsViewModel = ledger.debts
+    val mandatoryViewModel = ledger.mandatory
+    val settingsViewModel = ledger.settings
+    val reportsViewModel = ledger.reports
+    val budgetViewModel = ledger.budget
+    val analyticsViewModel = ledger.analytics
+    val distributionViewModel = ledger.distribution
+    val dashboardViewModel = ledger.dashboard
+    val syncViewModel = ledger.sync
+    val accountViewModel = ledger.account
     val state by viewModel.state.collectAsState()
     val currentLanguage = LocalAppLocalization.current.language
     val reportLanguage = currentLanguage.code
@@ -192,7 +192,9 @@ fun AppShell(
     val budgetState by budgetViewModel.state.collectAsState()
     val analyticsState by analyticsViewModel.state.collectAsState()
     val distributionState by distributionViewModel.state.collectAsState()
-    val shellModalOpen = shortcutController.isModalOpen || showShortcutHelp || pendingState.open
+    val activity by ledger.activity.collectAsState()
+    val shellModalOpen = shortcutController.isModalOpen || showShortcutHelp || pendingState.open ||
+        activity != LedgerActivity.Open
     LaunchedEffect(Unit) {
         viewModel.refreshStatus()
     }
@@ -294,7 +296,7 @@ fun AppShell(
                     true
                 }
                 ShortcutId.REFRESH_ALL -> {
-                    onRefreshAll()
+                    ledger.refreshAll()
                     true
                 }
                 ShortcutId.CYCLE_THEME -> {
