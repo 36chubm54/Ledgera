@@ -1,5 +1,6 @@
 package app.ledgera.runtime
 
+import java.awt.Rectangle
 import java.util.UUID
 import java.util.prefs.Preferences
 import kotlin.test.Test
@@ -40,6 +41,28 @@ class DesktopTrayTest {
     @Test
     fun anAmpersandIsShownAsTyped() {
         assertEquals("Save && exit", "Save & exit".escapeMnemonic())
+    }
+
+    @Test
+    fun theLinuxIconFillsThePanelsSizeWithoutItsCorners() {
+        val sizes = DesktopWindowIcons.load()
+        for (side in listOf(16, 22, 24, 32)) {
+            val image = trayImage(sizes, side, side)
+            val outline = opaqueShape(image)
+
+            assertEquals(side, image.width)
+            assertEquals(Rectangle(0, 0, side, side), outline.bounds)
+            for (x in listOf(0, side - 1)) for (y in listOf(0, side - 1)) {
+                assertEquals(0, image.getRGB(x, y) ushr 24)
+                assertFalse(outline.contains(x + 0.5, y + 0.5))
+            }
+            assertTrue(outline.contains(side / 2.0, side / 2.0))
+        }
+    }
+
+    @Test
+    fun theLinuxIconIsCentredInAWiderPlace() {
+        assertEquals(Rectangle(4, 0, 16, 16), opaqueShape(trayImage(DesktopWindowIcons.load(), 24, 16)).bounds)
     }
 
     @Test

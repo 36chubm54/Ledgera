@@ -89,7 +89,11 @@ class DesktopTray(private val actions: TrayActions) {
                     }
                 })
             }
-            SystemTray.getSystemTray().add(created)
+            if (LinuxTrayIcon.isCurrentOs()) {
+                LinuxTrayIcon.add(created, DesktopWindowIcons.load())
+            } else {
+                SystemTray.getSystemTray().add(created)
+            }
             icon = created
             themedMenu = TrayMenu.forCurrentOs()
         }.isSuccess
