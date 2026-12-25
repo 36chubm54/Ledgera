@@ -1,0 +1,88 @@
+name: VirusTotal
+
+# "Kotlin Installers" calls it for a release, before the approval, and there a detection by Microsoft
+# or by three engines stops the release. On its own it only reports on the newest installers of its branch (or beta.1).
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: "Scan the installers built by the calling run and stop on a detection"
+        type: boolean
+        required: true
+    secrets:
+      VIRUSTOTAL_API_KEY:
+        required: false
+  workflow_dispatch:
+  push:
+    branches:
+      - v3.0.0-beta.1
+    paths:
+      - "tools/virustotal/**"
+      - ".github/workflows/virustotal.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # The free key allows 4 requests a minute in all.
+    concurrency:
+      group: virustotal
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Test the scan script
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q pytest
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q -c /dev/null --rootdir tools/virustotal tools/virustotal
+
+      - name: Download the installers of this release
+        if: inputs.release
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: installers
+          merge-multiple: true
+
+      - name: Download the newest installers
+        if: ${{ !inputs.release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for branch in "$GITHUB_REF_NAME" v3.0.0-beta.1; do
+            run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow kotlin-installers.yml \
+              --branch "$branch" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+            [[ -z "$run" ]] || break
+          done
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --pattern 'Ledgera-beta-*' --dir installers
+
+      # The programs inside are scanned on their own as well: that is what an antivirus sees once
+      # Ledgera is installed, and it shows which part of an installer is flagged.
+      - name: Take the programs out of the Windows installer
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q msitools
+          msi=$(find installers -name '*.msi')
+          msiextract --directory unpacked "$msi" > /dev/null
+          mkdir programs
+          find unpacked -name '*.exe' -not -path '*/runtime/*' -exec cp -t programs {} +
+          ls -l programs
+          test -f programs/LedgeraBeta.exe
+          test -f programs/ledgera-update-helper.exe
+
+      - name: Scan
+        env:
+          VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          mapfile -t files < <(find installers -name '*.msi' -o -name '*.deb')
+          options=()
+          if [[ "$RELEASE" != true ]]; then
+            options=(--report-only)
+            # Not released: scanned to compare it with the .msi.
+            mapfile -t -O "${#files[@]}" files < <(find installers -name '*.exe')
+          fi
+          python3 tools/virustotal/scan.py "${options[@]}" "${files[@]}" --optional programs/*.exe

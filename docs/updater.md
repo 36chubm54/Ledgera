@@ -75,12 +75,22 @@ One-time setup by the owner:
 3. GitHub environment `release` with a required reviewer (check that it is saved: without it a release goes out at once) and the secrets `LEDGERA_UPDATE_KEY` (the text of
    `working.key`) and `LEDGERA_UPDATE_KEY_PASSWORD`.
 4. Immutable releases turned on in the repository settings.
+5. A free VirusTotal API key as the repository secret `VIRUSTOTAL_API_KEY` (not in the environment: the scan
+   runs before the approval).
 
 Releases get the tag `ledgera-<version>`; `v3.0.0-beta.1` is a branch name.
 
 A release: write `docs/releases/<version>.json`, run "Kotlin Installers" with that version, approve the
 `release` environment. The feed is pushed last. `ledgera-release withdraw` makes a feed that stops offering
 the latest version; whoever installed it keeps it.
+
+Before the approval `.github/workflows/virustotal.yml` scans the `.msi`, the `.deb` and the programs inside
+the `.msi`; the links are in the run's summary. A detection by Microsoft or by three engines stops the
+release, fewer are a warning (`BLOCKING_COUNT` goes back to 2 once releases are signed: until then APEX and
+Bkav flag the unsigned update helper). A program inside whose scan does not finish is a warning too: the
+`.msi` holds it. A false positive is reported to the engine that made it (VirusTotal cannot remove it); once
+it answers, "Re-run failed jobs" analyses the same files again. VirusTotal shares what it scans with
+antivirus vendors.
 
 ```json
 {
