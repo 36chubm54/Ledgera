@@ -67,6 +67,12 @@ fn only_root_can_change(path: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
+/// Whether this process has the rights of root, however it got them.
+pub fn is_root() -> bool {
+    // SAFETY: the call takes nothing and cannot fail.
+    unsafe { libc::geteuid() == 0 }
+}
+
 /// The part that runs as root: `<channel file> <package>`. Returns the exit code.
 pub fn install_as_root(arguments: &[PathBuf]) -> u8 {
     let ([feed, package], Some(trust)) = (arguments, Trust::built_in()) else {

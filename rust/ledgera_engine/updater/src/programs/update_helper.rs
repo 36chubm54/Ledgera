@@ -18,6 +18,11 @@ fn main() -> ExitCode {
             let rest: Vec<_> = arguments.map(PathBuf::from).collect();
             return ExitCode::from(deb::install_as_root(&rest));
         }
+        // The rest trusts a folder of the user and starts programs named in it.
+        if deb::is_root() {
+            eprintln!("only {} may run as root", deb::INSTALL_ARGUMENT);
+            return ExitCode::FAILURE;
+        }
     }
     let Some(updates) = std::env::args_os().nth(1).map(PathBuf::from) else {
         return ExitCode::from(2);

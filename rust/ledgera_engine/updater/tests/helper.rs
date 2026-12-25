@@ -367,3 +367,22 @@ fn the_installed_build_is_read_from_the_program() {
             .is_some()
     );
 }
+
+/// The program itself: CI runs this as a user, a container often as root.
+#[cfg(target_os = "linux")]
+#[test]
+fn as_root_the_helper_does_not_touch_the_updates_folder() {
+    let folder = std::env::temp_dir().join(format!("ledgera-helper-root-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ledgera-update-helper"))
+        .arg(&folder)
+        .output()
+        .unwrap();
+    let is_root = ledgera_engine_updater::deb::is_root();
+    assert!(!output.status.success(), "there is no job in the folder");
+    assert_eq!(folder.join(HELPER_LOCK).exists(), !is_root);
+    let refusal = String::from_utf8_lossy(&output.stderr).contains("may run as root");
+    assert_eq!(refusal, is_root);
+    fs::remove_dir_all(&folder).unwrap();
+}

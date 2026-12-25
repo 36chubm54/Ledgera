@@ -53,6 +53,8 @@ internal data class DesktopInstallation(
                     platform = "windows-x64-msi",
                 )
                 system.contains("linux") && property("os.arch") == "amd64" -> {
+                    // The helper refuses to run as root, and the app would close for nothing.
+                    if (property("user.name") == "root") return null
                     // `/opt/<package>/bin/<launcher>`; an unpacked copy is not dpkg's to replace.
                     val directory = folder.parent ?: return null
                     val needed = listOf(
