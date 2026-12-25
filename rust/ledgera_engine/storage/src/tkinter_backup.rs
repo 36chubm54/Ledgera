@@ -58,7 +58,16 @@ pub(crate) fn read(payload: &JsonValue) -> StorageResult<Option<TkinterBackup>> 
 fn native_sections(data: &Row) -> StorageResult<Row> {
     let source_wallets = rows(data, "wallets")?;
     let source_records = rows(data, "records")?;
+    let source_transfers = rows(data, "transfers")?;
+    let source_mandatory = rows(data, "mandatory_expenses")?;
     let base_currency = base_currency(&source_wallets, &source_records);
+    let base = BaseCurrency {
+        confirmed: rates_confirm_base(
+            &base_currency,
+            source_records.iter().chain(&source_transfers).chain(&source_mandatory),
+        ),
+        code: &base_currency,
+    };
     let debts = plain_rows(
         data,
         "debts",
@@ -83,7 +92,7 @@ fn native_sections(data: &Row) -> StorageResult<Row> {
             JsonValue::Null
         };
         row.insert("related_debt_id".to_owned(), debt);
-        insert_operation_money(&mut row, source, &base_currency, &label)?;
+        insert_operation_money(&mut row, source, &base, &label)?;
         row.insert("note".to_owned(), json!(text(source, "description")));
         let period = text(source, "period").trim().to_lowercase();
         let period = if text(source, "type") != "mandatory_expense" {
@@ -99,10 +108,10 @@ fn native_sections(data: &Row) -> StorageResult<Row> {
     let record_ids = ids(&records);
 
     let mut transfers = Vec::new();
-    for (index, source) in rows(data, "transfers")?.iter().enumerate() {
+    for (index, source) in source_transfers.iter().enumerate() {
         let mut row = pick(source, &["id", "from_wallet_id", "to_wallet_id", "date"]);
         let label = format!("transfers row {}", index + 1);
-        insert_operation_money(&mut row, source, &base_currency, &label)?;
+        insert_operation_money(&mut row, source, &base, &label)?;
         row.insert("note".to_owned(), json!(text(source, "description")));
         transfers.push(row);
     }
@@ -111,13 +120,13 @@ fn native_sections(data: &Row) -> StorageResult<Row> {
     }
 
     let mut mandatory = Vec::new();
-    for (index, source) in rows(data, "mandatory_expenses")?.iter().enumerate() {
+    for (index, source) in source_mandatory.iter().enumerate() {
         let label = format!("mandatory_expenses row {}", index + 1);
         let mut row = pick(source, &["category"]);
         // Nothing refers to a template by id, and older files repeat them.
         row.insert("id".to_owned(), json!(index as i64 + 1));
         row.insert("wallet_id".to_owned(), wallet_id(source));
-        insert_operation_money(&mut row, source, &base_currency, &label)?;
+        insert_operation_money(&mut row, source, &base, &label)?;
         let note = normalize_mandatory_note(&text(source, "description"), &text(source, "category"));
         row.insert("note".to_owned(), json!(note));
         let period = text(source, "period").trim().to_lowercase();
@@ -327,37 +336,52 @@ fn insert_money(row: &mut Row, field: &str, text: &str, label: &str) -> StorageR
     Ok(())
 }
 
+/// The currency taken as the base, which the file does not name.
+struct BaseCurrency<'a> {
+    code: &'a str,
+    /// The rates of the operations agree with it, see `rates_confirm_base`.
+    confirmed: bool,
+}
+
 /// Amount, currency, rate and base amount of a record, a transfer or a template.
+///
+/// Changing the amount of a template in the Tkinter build sets `amount_base` and the rate but
+/// leaves `amount_original`, in the base currency too, and payments copy all three from the
+/// template. That build counts and shows `amount_base`, so it is the amount of such a row.
 fn insert_operation_money(
     row: &mut Row,
     source: &Row,
-    base_currency: &str,
+    base: &BaseCurrency,
     label: &str,
 ) -> StorageResult<()> {
     let required = |field: &str| {
         number_text(source, field).ok_or_else(|| format!("{label} is missing '{field}'"))
     };
-    insert_money(row, "amount_original", &required("amount_original")?, label)?;
-    let base = match number_text(source, "amount_base").or_else(|| number_text(source, "amount_kzt")) {
-        Some(value) => value,
-        None => return Err(format!("{label} is missing 'amount_base'")),
-    };
-    insert_money(row, "amount_base", &base, label)?;
-    let rate_text = quantize_rate_text(&required("rate_at_operation")?)
+    let mut original = required("amount_original")?;
+    let amount_base = number_text(source, "amount_base")
+        .or_else(|| number_text(source, "amount_kzt"))
+        .ok_or_else(|| format!("{label} is missing 'amount_base'"))?;
+    let mut rate_text = quantize_rate_text(&required("rate_at_operation")?)
         .map_err(|error| format!("{label} column 'rate_at_operation': {error}"))?;
-    let rate = rate_text
+    let mut rate = rate_text
         .parse::<f64>()
         .ok()
         .filter(|rate| *rate > 0.0)
         .ok_or_else(|| format!("{label} column 'rate_at_operation' must be positive"))?;
-    let code = currency(source).unwrap_or_else(|| base_currency.to_owned());
-    // The file does not name its base currency. A rate other than 1 for the currency taken as
-    // the base means the guess is wrong, and every amount would be read in the wrong currency.
-    if code == base_currency && rate != 1.0 {
-        return Err(format!(
-            "{label}: rate of {code} is not 1, so the base currency of this backup is unclear"
-        ));
+    let code = currency(source).unwrap_or_else(|| base.code.to_owned());
+    if code == base.code && rate != 1.0 {
+        // Were the guess wrong, every amount would be read in the wrong currency.
+        if !base.confirmed {
+            return Err(format!(
+                "{label}: rate of {code} is not 1, so the base currency of this backup is unclear"
+            ));
+        }
+        original.clone_from(&amount_base);
+        rate = 1.0;
+        rate_text = quantize_rate_text("1")?;
     }
+    insert_money(row, "amount_original", &original, label)?;
+    insert_money(row, "amount_base", &amount_base, label)?;
     row.insert("currency".to_owned(), json!(code));
     row.insert("rate_at_operation".to_owned(), json!(rate));
     row.insert("rate_at_operation_text".to_owned(), json!(rate_text));
@@ -375,6 +399,24 @@ fn base_currency(wallets: &[&Row], records: &[&Row]) -> String {
         .and_then(|wallet| currency(wallet))
         .or_else(|| records.iter().find_map(|record| currency(record)))
         .unwrap_or_else(|| FALLBACK_CURRENCY.to_owned())
+}
+
+/// Operations in the base currency have a rate of 1, apart from edited templates and their
+/// payments. So the supposed base is right when more operations have that rate in it than in
+/// any other currency: were another currency the base, the rate of 1 would be on that side.
+fn rates_confirm_base<'a>(
+    base_currency: &str,
+    operations: impl Iterator<Item = &'a &'a Row>,
+) -> bool {
+    let mut at_one: HashMap<String, usize> = HashMap::new();
+    for operation in operations {
+        let rate = number_text(operation, "rate_at_operation").and_then(|rate| rate.parse::<f64>().ok());
+        if let (Some(code), Some(1.0)) = (currency(operation), rate) {
+            *at_one.entry(code).or_default() += 1;
+        }
+    }
+    let base = at_one.remove(base_currency).unwrap_or(0);
+    base > at_one.into_values().max().unwrap_or(0)
 }
 
 fn wallets(source: &[&Row], data: &Row, base_currency: &str) -> StorageResult<Vec<Row>> {
@@ -814,6 +856,76 @@ mod tests {
             fs::remove_file(Path::new(&path)).ok();
         }
         remove_test_db(&db_path);
+    }
+
+    /// Tkinter changes the base amount and the rate of a template but not its original amount,
+    /// and every payment made from the template copies all three.
+    fn with_edited_template(mut payload: JsonValue) -> JsonValue {
+        for pointer in ["/records/5", "/mandatory_expenses/0"] {
+            let row = payload.pointer_mut(pointer).unwrap();
+            assert_eq!((&row["amount_original"], &row["currency"]), (&json!(100.0), &json!("KZT")));
+            row["amount_base"] = json!(150.0);
+            row["rate_at_operation"] = json!(1.5);
+        }
+        payload
+    }
+
+    #[test]
+    fn takes_the_base_amount_of_an_edited_template_and_its_payments() {
+        let db_path = empty_ledger("KZT");
+        let path = write_json(&with_edited_template(data()));
+        preview_full_backup_json(&db_path, &path).unwrap();
+        import_full_backup_json(&db_path, &path).unwrap();
+        for table in ["records WHERE id = 6", "mandatory_expenses WHERE id = 1"] {
+            assert_eq!(
+                query::<String>(
+                    &db_path,
+                    &format!(
+                        "SELECT amount_original || ' ' || amount_original_minor || ' ' || currency
+                         || ' ' || rate_at_operation || ' ' || rate_at_operation_text
+                         || ' ' || amount_base || ' ' || amount_base_minor FROM {table}"
+                    ),
+                ),
+                "150.0 15000 KZT 1.0 1.000000 150.0 15000",
+                "{table}"
+            );
+        }
+        // Operations in another currency keep their own amount and rate.
+        assert_eq!(query::<i64>(&db_path, "SELECT amount_original_minor FROM records WHERE id = 2"), 1234);
+        assert_eq!(
+            query::<String>(&db_path, "SELECT rate_at_operation_text FROM records WHERE id = 2"),
+            "512.345678"
+        );
+        fs::remove_file(Path::new(&path)).ok();
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn rejects_an_edited_template_when_the_other_operations_do_not_confirm_the_base() {
+        let error = |payload: &JsonValue| read(payload).err().unwrap();
+        // Nothing but the edited rows is in the supposed base currency.
+        let mut alone = with_edited_template(data());
+        alone["transfers"] = json!([]);
+        for (section, kept) in [("records", 5), ("mandatory_expenses", 0)] {
+            let row = alone[section][kept].clone();
+            alone[section] = json!([row]);
+        }
+        assert!(error(&alone).contains("records row 1: rate of KZT is not 1"), "{}", error(&alone));
+
+        // Another currency has a rate of 1 just as often.
+        let mut disputed = with_edited_template(data());
+        for section in ["records", "transfers", "mandatory_expenses"] {
+            for row in disputed[section].as_array_mut().unwrap() {
+                if row["currency"] == json!("USD") {
+                    row["rate_at_operation"] = json!(1.0);
+                    continue;
+                }
+                if row["rate_at_operation"] == json!(1.0) && row["category"] != json!("Phone") {
+                    row["currency"] = json!("EUR");
+                }
+            }
+        }
+        assert!(error(&disputed).contains("base currency of this backup is unclear"));
     }
 
     #[test]

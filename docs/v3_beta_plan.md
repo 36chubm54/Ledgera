@@ -81,7 +81,10 @@ Current status:
   native payload first. This intentionally differs from Python in two ways: a
   row that cannot be read stops the restore instead of being skipped, and a
   read-only snapshot needs no separate confirmation: Settings asks before
-  every restore, and the first-launch wizard has nothing to overwrite.
+  every restore, and the first-launch wizard has nothing to overwrite. A row in
+  the base currency with a rate other than 1 (Tkinter leaves one when the amount
+  of a template is changed) takes `amount_base` as its amount and a rate of 1 if
+  the other operations confirm the base currency, and stops the restore if not.
 - Reports foundation is wired through Rust/Kotlin UniFFI: Kotlin Desktop can
   generate read-only period reports with Python-compatible wallet/category/tag,
   fixed/current, monthly, category, tag, and debt summaries, and export the
