@@ -499,7 +499,7 @@ class SyncViewModel(
     private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) = tasks.launch(busy, block)
 }
 
-private const val DEFAULT_SYNC_PORT = 53319
+internal const val DEFAULT_SYNC_PORT = 53319
 private const val SERVICE_START_WAIT_MILLIS = 15_000L
 
 /** "192.168.1.5" becomes "192.168.1.5:53319"; an address with a port is kept; bare IPv6 gets brackets. */
@@ -513,6 +513,14 @@ internal fun normalizeSyncAddress(address: String): String {
         else -> "$trimmed:$DEFAULT_SYNC_PORT"
     }
 }
+
+/** The port other devices reach this one on; another than the usual one has to be typed after the address. */
+internal fun syncPortText(port: Long): String =
+    if (port == DEFAULT_SYNC_PORT.toLong()) {
+        "Sync port: $port"
+    } else {
+        "The usual sync port is taken, so this device uses port $port. On another device enter its address with this port."
+    }
 
 /** Maps engine diagnostics to messages the localization catalogs know. */
 internal fun friendlySyncError(message: String): String {

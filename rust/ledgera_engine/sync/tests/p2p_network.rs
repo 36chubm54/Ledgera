@@ -6,7 +6,7 @@ use ledgera_engine_storage::{
 };
 use ledgera_engine_sync::p2p::discovery::Announcement;
 use ledgera_engine_sync::p2p::http;
-use ledgera_engine_sync::p2p::{P2pConfig, P2pService};
+use ledgera_engine_sync::p2p::{P2pConfig, P2pService, error_code};
 use rusqlite::Connection;
 use std::time::{Duration, Instant};
 
@@ -144,6 +144,19 @@ fn wrong_pairing_code_is_rejected_and_window_closes() {
     let error = b.join(&address(&a), &pairing.code).unwrap_err();
     assert!(error.contains("not open"), "{error}");
     assert!(!b.status().paired);
+}
+
+/// A forwarded port of a virtual machine can lead back to the same device.
+#[test]
+fn joining_by_the_devices_own_address_says_so() {
+    let a = service(&ledger("own-address"), "A");
+    for open in [false, true] {
+        if open {
+            a.open_pairing().unwrap();
+        }
+        let error = a.join(&address(&a), "ABCDE12345").unwrap_err();
+        assert_eq!(error_code(&error), "self_address", "{error}");
+    }
 }
 
 #[test]

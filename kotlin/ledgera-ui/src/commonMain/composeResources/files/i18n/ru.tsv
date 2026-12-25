@@ -761,7 +761,7 @@ Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, l
 Connected to {name}	Подключено к {name}
 Certificate fingerprint: {fingerprint}	Отпечаток сертификата: {fingerprint}
 Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.	Отпечаток этого устройства: {fingerprint}. После присоединения другое устройство покажет такой же.
-Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.	Отпечаток устройства {name}: {fingerprint}. Он должен совпадать с отпечатком рядом с кодом на том устройстве; если нет, забудьте устройство и выполните сопряжение заново.
+Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, leave the group and pair again.	Отпечаток устройства {name}: {fingerprint}. Он должен совпадать с отпечатком рядом с кодом на том устройстве; если нет, выйдите из группы и выполните сопряжение заново.
 Fingerprints match	Отпечатки совпадают
 This address leads to this device	Этот адрес ведёт на это же устройство
 That device is not paired yet: enter its pairing code	Это устройство ещё не связано: введите его код сопряжения
@@ -839,7 +839,7 @@ Synced just now	Синхронизировано только что
 Synced {minutes} min ago	Синхронизировано {minutes} мин назад
 Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Ещё не применено: {pending}. Часы другого устройства спешат больше чем на сутки: исправьте на нём дату.
 Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Ещё не применено: {pending}. Ждут связанных записей и применятся после следующего обмена.
-Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.	Не видно других устройств? Разрешите Ledgera в брандмауэре для частных сетей: UDP-порт 53318 и TCP-порт 53319.
+Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port {port}.	Не видно других устройств? Разрешите Ledgera в брандмауэре для частных сетей: UDP-порт 53318 и TCP-порт {port}.
 This ledger already has entries	В этом учёте уже есть записи
 Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.	Объедините их с данными группы, тогда они появятся на всех устройствах, или замените их данными группы. Перед заменой ваши записи сохраняются в файл резервной копии рядом с учётом.
 Replace with the group's data	Заменить данными группы
@@ -1069,3 +1069,5 @@ Start a new group	Начать новую группу
 Start a new group?	Начать новую группу?
 Only if your other devices are lost. They no longer exchange with this one until they join it with a pairing code.	Только если остальные ваши устройства потеряны. Они больше не будут обмениваться с этим, пока не подключатся к нему по коду.
 A new group was started. Add your devices with a pairing code from this one	Новая группа создана. Подключайте свои устройства по коду с этого
+Sync port: {port}	Порт синхронизации: {port}
+The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.	Обычный порт синхронизации занят, поэтому это устройство использует порт {port}. На другом устройстве вводите его адрес вместе с этим портом.

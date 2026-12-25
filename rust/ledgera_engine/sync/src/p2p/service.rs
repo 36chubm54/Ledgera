@@ -41,6 +41,8 @@ use super::transport::{
 
 pub const PAIRING_TTL: Duration = Duration::from_secs(120);
 pub const PAIRING_MAX_ATTEMPTS: u32 = 5;
+/// A forwarded port or a wrong address brought the request back here.
+const OWN_ADDRESS: &str = "this address leads to this device itself";
 /// Discovery hears a peer every 30 s; don't pull from the same peer more often than this.
 const BACKGROUND_PULL_INTERVAL: Duration = Duration::from_secs(5);
 const NEARBY_TTL: Duration = Duration::from_secs(120);
@@ -1505,7 +1507,13 @@ impl P2pService {
         // must be this device's too. An empty ledger takes the group's; one
         // with entries in another currency cannot join (checked before the
         // code is tried, so no attempt is spent).
-        let opening = client.pairing_opening()?;
+        let opening = client.pairing_opening();
+        // Checked before the answer: this device shows no code of its own, so
+        // the error would blame the other device for that.
+        if client.cert().as_deref() == Some(self.shared.identity.fingerprint()) {
+            return Err(OWN_ADDRESS.to_owned());
+        }
+        let opening = opening?;
         let local_base = self.shared.base_currency();
         let adopt = self.shared.group.check_base(
             local_base.as_deref(),
@@ -1587,7 +1595,7 @@ impl P2pService {
             .unwrap_or_default()
             .to_owned();
         if device_id == self.shared.device_id {
-            return Err("this address leads to this device itself".to_owned());
+            return Err(OWN_ADDRESS.to_owned());
         }
         let peer = self
             .shared

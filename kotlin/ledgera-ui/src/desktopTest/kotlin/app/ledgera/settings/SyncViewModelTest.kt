@@ -428,6 +428,12 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun anUnusualPortIsNamedAsPartOfTheAddress() {
+        assertEquals("Sync port: 53319", syncPortText(53319))
+        assertTrue("uses port 50123" in syncPortText(50123))
+    }
+
+    @Test
     fun firewallHintWaitsAMinuteAndGoesAwayOnceADeviceIsHeard() {
         val running = SyncStatus(
             running = true, deviceId = "me", deviceName = "Laptop", port = 53319, paired = true,

@@ -761,7 +761,7 @@ Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, l
 Connected to {name}	Connected to {name}
 Certificate fingerprint: {fingerprint}	Certificate fingerprint: {fingerprint}
 Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.	Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.
-Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.	Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.
+Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, leave the group and pair again.	Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, leave the group and pair again.
 Fingerprints match	Fingerprints match
 This address leads to this device	This address leads to this device
 That device is not paired yet: enter its pairing code	That device is not paired yet: enter its pairing code
@@ -839,7 +839,7 @@ Synced just now	Synced just now
 Synced {minutes} min ago	Synced {minutes} min ago
 Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.
 Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Not applied yet: {pending}. They wait for related entries and apply after the next exchange.
-Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.	Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.
+Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port {port}.	Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port {port}.
 This ledger already has entries	This ledger already has entries
 Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.	Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.
 Replace with the group's data	Replace with the group's data
@@ -1069,3 +1069,5 @@ Start a new group	Start a new group
 Start a new group?	Start a new group?
 Only if your other devices are lost. They no longer exchange with this one until they join it with a pairing code.	Only if your other devices are lost. They no longer exchange with this one until they join it with a pairing code.
 A new group was started. Add your devices with a pairing code from this one	A new group was started. Add your devices with a pairing code from this one
+Sync port: {port}	Sync port: {port}
+The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.	The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.

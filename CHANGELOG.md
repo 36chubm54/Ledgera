@@ -126,6 +126,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Sync: joining a group by an address that leads back to the same device (a forwarded port of a virtual machine) says so instead of "The other device is not showing a pairing code". The sync card shows the port this device listens on, and warns when the usual one (53319) was taken: the app then silently used another port, and an address without a port did not reach it.
 - Sync: a device that joined its group again on the local network was still asked for a pairing code by the cloud, even after a restart. A device that left a group and started another one deleted the recovery key of the first. An edit made within two seconds before joining a group could be sent with the old key and never reach the others.
 - Kotlin Desktop: Dashboard, Budget, Analytics and Distribution show a saved operation, debt or payment without F5. The engine now says that the ledger changed (new UniFFI call `ledger_revision`): the open tab reloads at once without a loading state, the others when they are opened, and a tab whose data did not change opens without reading the ledger. Dialogs, drafts, filters and selection stay. A built report is not replaced: "The ledger has changed since this report" with "Refresh" appears above it. See ADR 0010.
 - Auto-payments: only a planned date that still waits can be booked or skipped. An empty, wrong or future date used to be booked and its decision synced to the other devices.

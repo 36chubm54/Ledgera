@@ -761,7 +761,7 @@ Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, l
 Connected to {name}	{name} құрылғысына қосылды
 Certificate fingerprint: {fingerprint}	Сертификат таңбасы: {fingerprint}
 Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.	Осы құрылғының таңбасы: {fingerprint}. Қосылғаннан кейін басқа құрылғы дәл осындайды көрсетеді.
-Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.	{name} таңбасы: {fingerprint}. Ол сол құрылғыдағы код жанындағы таңбамен сәйкес келуі керек; әйтпесе құрылғыны ұмытып, қайта жұптаңыз.
+Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, leave the group and pair again.	{name} таңбасы: {fingerprint}. Ол сол құрылғыдағы код жанындағы таңбамен сәйкес келуі керек; әйтпесе топтан шығып, қайта жұптаңыз.
 Fingerprints match	Таңбалар сәйкес
 This address leads to this device	Бұл мекенжай осы құрылғының өзіне апарады
 That device is not paired yet: enter its pairing code	Ол құрылғы әлі жұпталмаған: оның жұптау кодын енгізіңіз
@@ -839,7 +839,7 @@ Synced just now	Жаңа ғана синхрондалды
 Synced {minutes} min ago	{minutes} мин бұрын синхрондалды
 Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Әлі қолданылмаған: {pending}. Басқа құрылғының сағаты бір тәуліктен артық алда: ондағы күнді түзетіңіз.
 Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Әлі қолданылмаған: {pending}. Байланысты жазбаларды күтуде, келесі алмасудан кейін қолданылады.
-Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.	Басқа құрылғыларыңыз көрінбей ме? Брандмауэрде жеке желілер үшін Ledgera-ға рұқсат беріңіз: UDP порты 53318 және TCP порты 53319.
+Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port {port}.	Басқа құрылғыларыңыз көрінбей ме? Брандмауэрде жеке желілер үшін Ledgera-ға рұқсат беріңіз: UDP порты 53318 және TCP порты {port}.
 This ledger already has entries	Бұл есепте жазбалар бар
 Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.	Оларды топ деректерімен біріктіріңіз, сонда олар барлық құрылғыда пайда болады, немесе топ деректерімен ауыстырыңыз. Ауыстыру алдында жазбаларыңыз есептің жанындағы резервтік көшірме файлына сақталады.
 Replace with the group's data	Топ деректерімен ауыстыру
@@ -1069,3 +1069,5 @@ Start a new group	Жаңа топ бастау
 Start a new group?	Жаңа топ бастау керек пе?
 Only if your other devices are lost. They no longer exchange with this one until they join it with a pairing code.	Басқа құрылғыларыңыз жоғалған болса ғана. Олар осы құрылғыға кодпен қосылғанша онымен алмаспайды.
 A new group was started. Add your devices with a pairing code from this one	Жаңа топ құрылды. Құрылғыларыңызды осы құрылғыдағы кодпен қосыңыз
+Sync port: {port}	Синхрондау порты: {port}
+The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.	Әдеттегі синхрондау порты бос емес, сондықтан бұл құрылғы {port} портын пайдаланады. Басқа құрылғыда оның мекенжайын осы портпен бірге енгізіңіз.

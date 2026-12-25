@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -98,6 +99,11 @@ fun SyncSection(viewModel: SyncViewModel) {
                 if (status.fingerprint.isNotBlank()) {
                     LText("Certificate fingerprint: ${status.fingerprint}", style = MaterialTheme.typography.bodySmall)
                 }
+                LText(
+                    syncPortText(status.port),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (status.port == DEFAULT_SYNC_PORT.toLong()) Color.Unspecified else Ledgera.colors.warning,
+                )
                 LText(
                     when {
                         state.peers.isNotEmpty() -> "Paired devices: ${state.peers.size}"
@@ -185,7 +191,7 @@ fun SyncSection(viewModel: SyncViewModel) {
             state.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
             state.joinedFingerprint?.let { (name, fingerprint) ->
                 LText(
-                    "Fingerprint of $name: $fingerprint. It must match the fingerprint shown next to the code on that device; if not, forget the device and pair again.",
+                    "Fingerprint of $name: $fingerprint. It must match the fingerprint shown next to the code on that device; if not, leave the group and pair again.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 TextButton(onClick = viewModel::dismissJoinedFingerprint) { LText("Fingerprints match") }
@@ -196,7 +202,7 @@ fun SyncSection(viewModel: SyncViewModel) {
 
             if (showFirewallHint(state, currentEpochSeconds())) {
                 LText(
-                    "Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port 53319.",
+                    "Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port ${status?.port ?: DEFAULT_SYNC_PORT}.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.muted,
                 )
