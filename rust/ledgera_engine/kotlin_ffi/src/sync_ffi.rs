@@ -4,9 +4,11 @@
 //! The group key never touches SQLite: Kotlin keeps it in secure storage,
 //! passes it to `sync_start`, and stores the key returned by pairing.
 
-use ledgera_engine_sync::{p2p, relay};
+use std::fmt;
 
-use crate::{LedgeraEngine, LedgeraEngineError};
+use ledgera_engine_sync::{ErrorCode as SyncErrorCode, SyncError, p2p, relay};
+
+use crate::LedgeraEngine;
 
 #[derive(uniffi::Record)]
 pub struct SyncStartRequest {
@@ -32,7 +34,7 @@ pub struct SyncStatusDto {
     pub pairing_open: bool,
     pub pairing_expires_in_s: i64,
     pub discovery_active: bool,
-    pub last_error: Option<String>,
+    pub last_error: Option<SyncErrorCode>,
     pub changes_received: i64,
     /// Short TLS fingerprint of this device (`7F3A-91C2`), to compare by eye.
     pub fingerprint: String,
@@ -110,7 +112,7 @@ pub struct SyncPeerResultDto {
     pub sent: i64,
     pub received_by_table: Vec<SyncTableCountDto>,
     pub sent_by_table: Vec<SyncTableCountDto>,
-    pub error: Option<String>,
+    pub error: Option<SyncErrorCode>,
     /// The peer cannot be reached from here but connects by itself: not an error.
     pub waits_for_peer: bool,
 }
@@ -173,7 +175,7 @@ fn peer_result_dto(result: p2p::PeerSyncResult) -> SyncPeerResultDto {
         sent: count(result.sent),
         received_by_table: table_counts(result.received_by_table),
         sent_by_table: table_counts(result.sent_by_table),
-        error: result.error.as_deref().map(p2p::coded),
+        error: result.error.map(|error| error.code),
         waits_for_peer: result.waits_for_peer,
     }
 }
@@ -188,7 +190,7 @@ fn status_dto(status: p2p::P2pStatus) -> SyncStatusDto {
         pairing_open: status.pairing_open,
         pairing_expires_in_s: count(status.pairing_expires_in_s),
         discovery_active: status.discovery_active,
-        last_error: status.last_error.as_deref().map(p2p::coded),
+        last_error: status.last_error.map(|error| error.code),
         changes_received: count(status.changes_received),
         fingerprint: p2p::tls::short_fingerprint(&status.cert_fingerprint),
         auto_sync: status.auto_sync,
@@ -201,19 +203,14 @@ fn status_dto(status: p2p::P2pStatus) -> SyncStatusDto {
 
 #[uniffi::export]
 impl LedgeraEngine {
-    pub fn sync_start(
-        &self,
-        request: SyncStartRequest,
-    ) -> Result<SyncStatusDto, LedgeraEngineError> {
+    pub fn sync_start(&self, request: SyncStartRequest) -> Result<SyncStatusDto, SyncFailure> {
         let name = request.device_name.trim();
         if name.is_empty() {
-            return Err(crate::validation_error("Device name is required"));
+            return Err(SyncError::from("device name is required").into());
         }
         let port = match request.port {
             0 => p2p::transport::DEFAULT_PORT,
-            value => {
-                u16::try_from(value).map_err(|_| crate::validation_error("Invalid sync port"))?
-            }
+            value => u16::try_from(value).map_err(|_| SyncError::from("invalid sync port"))?,
         };
         p2p::start(p2p::P2pConfig {
             port,
@@ -224,12 +221,12 @@ impl LedgeraEngine {
             ..p2p::P2pConfig::new(&self.db_path, name)
         })
         .map(status_dto)
-        .map_err(sync_error)
+        .map_err(SyncFailure::from)
     }
 
     /// Turn automatic exchanges on or off without restarting sync.
-    pub fn sync_set_auto(&self, enabled: bool) -> Result<(), LedgeraEngineError> {
-        p2p::set_auto_sync(enabled).map_err(sync_error)
+    pub fn sync_set_auto(&self, enabled: bool) -> Result<(), SyncFailure> {
+        p2p::set_auto_sync(enabled).map_err(SyncFailure::from)
     }
 
     pub fn sync_stop(&self) {
@@ -240,7 +237,7 @@ impl LedgeraEngine {
         p2p::status().map(status_dto)
     }
 
-    pub fn sync_open_pairing(&self) -> Result<SyncPairingDto, LedgeraEngineError> {
+    pub fn sync_open_pairing(&self) -> Result<SyncPairingDto, SyncFailure> {
         p2p::open_pairing()
             .map(|pairing| SyncPairingDto {
                 code: pairing.code,
@@ -248,25 +245,27 @@ impl LedgeraEngine {
                 group_key: pairing.group_key,
                 fingerprint: pairing.fingerprint,
             })
-            .map_err(sync_error)
+            .map_err(SyncFailure::from)
     }
 
-    pub fn sync_close_pairing(&self) -> Result<(), LedgeraEngineError> {
-        p2p::close_pairing().map_err(sync_error)
+    pub fn sync_close_pairing(&self) -> Result<(), SyncFailure> {
+        p2p::close_pairing().map_err(SyncFailure::from)
     }
 
     pub fn sync_join(
         &self,
         address: String,
         code: String,
-    ) -> Result<SyncJoinResultDto, LedgeraEngineError> {
+    ) -> Result<SyncJoinResultDto, SyncFailure> {
         // An empty code connects to an already paired device at this address.
         if address.trim().is_empty() {
-            return Err(sync_error("device address is required".to_owned()));
+            return Err(SyncFailure::from(
+                SyncErrorCode::AddressRequired.because("device address is required"),
+            ));
         }
         p2p::join(address.trim(), &code)
             .map(join_result_dto)
-            .map_err(sync_error)
+            .map_err(SyncFailure::from)
     }
 
     /// Joins the group of the device showing `code`, replacing this ledger's
@@ -275,38 +274,37 @@ impl LedgeraEngine {
         &self,
         address: String,
         code: String,
-    ) -> Result<SyncJoinResultDto, LedgeraEngineError> {
+    ) -> Result<SyncJoinResultDto, SyncFailure> {
         if address.trim().is_empty() {
-            return Err(sync_error("device address is required".to_owned()));
+            return Err(SyncFailure::from(
+                SyncErrorCode::AddressRequired.because("device address is required"),
+            ));
         }
         p2p::join_replacing(address.trim(), &code)
             .map(join_result_dto)
-            .map_err(sync_error)
+            .map_err(SyncFailure::from)
     }
 
     /// Whether this ledger holds entries a person made: joining a group then
     /// asks whether to merge them with the group's or replace them.
-    pub fn sync_ledger_has_entries(&self) -> Result<bool, LedgeraEngineError> {
-        p2p::ledger_has_entries(&self.db_path).map_err(sync_error)
+    pub fn sync_ledger_has_entries(&self) -> Result<bool, SyncFailure> {
+        p2p::ledger_has_entries(&self.db_path).map_err(SyncFailure::from)
     }
 
-    pub fn sync_now(&self) -> Result<Vec<SyncPeerResultDto>, LedgeraEngineError> {
+    pub fn sync_now(&self) -> Result<Vec<SyncPeerResultDto>, SyncFailure> {
         p2p::sync_all()
             .map(|results| results.into_iter().map(peer_result_dto).collect())
-            .map_err(sync_error)
+            .map_err(SyncFailure::from)
     }
 
     /// Exchange changes with one paired device now: receive its changes, then send ours.
-    pub fn sync_with_peer(
-        &self,
-        device_id: String,
-    ) -> Result<SyncPeerResultDto, LedgeraEngineError> {
+    pub fn sync_with_peer(&self, device_id: String) -> Result<SyncPeerResultDto, SyncFailure> {
         p2p::sync_peer(&device_id)
             .map(peer_result_dto)
-            .map_err(sync_error)
+            .map_err(SyncFailure::from)
     }
 
-    pub fn sync_nearby_devices(&self) -> Result<Vec<SyncNearbyDeviceDto>, LedgeraEngineError> {
+    pub fn sync_nearby_devices(&self) -> Result<Vec<SyncNearbyDeviceDto>, SyncFailure> {
         p2p::nearby()
             .map(|devices| {
                 devices
@@ -320,10 +318,10 @@ impl LedgeraEngine {
                     })
                     .collect()
             })
-            .map_err(sync_error)
+            .map_err(SyncFailure::from)
     }
 
-    pub fn sync_peers(&self) -> Result<Vec<SyncPeerDto>, LedgeraEngineError> {
+    pub fn sync_peers(&self) -> Result<Vec<SyncPeerDto>, SyncFailure> {
         p2p::peers()
             .map(|peers| {
                 peers
@@ -344,38 +342,35 @@ impl LedgeraEngine {
                     })
                     .collect()
             })
-            .map_err(sync_error)
+            .map_err(SyncFailure::from)
     }
 
     /// Starts a sync group of this device's own though the cloud account has
     /// other devices, and returns its key (base64) for secure storage.
     /// Without this choice `sync_open_pairing` answers `group_exists`.
-    pub fn sync_start_group(&self) -> Result<String, LedgeraEngineError> {
-        p2p::start_group().map_err(sync_error)
+    pub fn sync_start_group(&self) -> Result<String, SyncFailure> {
+        p2p::start_group().map_err(SyncFailure::from)
     }
 
     /// Leaves the sync group and the cloud account. The ledger stays, and
     /// nothing changes for the other devices. Kotlin then deletes the stored
     /// group key and device token.
-    pub fn sync_leave_group(&self) -> Result<(), LedgeraEngineError> {
+    pub fn sync_leave_group(&self) -> Result<(), SyncFailure> {
         // Without a connection the relay keeps listing this device until
         // another one revokes it; leaving does not wait for that.
         let _ = relay::sign_out();
-        p2p::leave_group(&self.db_path).map_err(sync_error)
+        p2p::leave_group(&self.db_path).map_err(SyncFailure::from)
     }
 
     /// Revokes a device of the group: it is forgotten and signed out of the
     /// cloud, and this one moves to a new group key, which is returned
     /// (base64) for secure storage; `None` when this device is in no group.
-    pub fn sync_revoke_device(
-        &self,
-        device_id: String,
-    ) -> Result<Option<String>, LedgeraEngineError> {
-        p2p::revoke_device(&device_id).map_err(sync_error)
+    pub fn sync_revoke_device(&self, device_id: String) -> Result<Option<String>, SyncFailure> {
+        p2p::revoke_device(&device_id).map_err(SyncFailure::from)
     }
 
-    pub fn sync_conflicts(&self) -> Result<Vec<SyncConflictDto>, LedgeraEngineError> {
-        let rows = p2p::conflicts(&self.db_path).map_err(sync_error)?;
+    pub fn sync_conflicts(&self) -> Result<Vec<SyncConflictDto>, SyncFailure> {
+        let rows = p2p::conflicts(&self.db_path).map_err(SyncFailure::from)?;
         let names = p2p::peer_names(&self.db_path).unwrap_or_default();
         Ok(rows
             .into_iter()
@@ -396,109 +391,120 @@ impl LedgeraEngine {
 
     /// Put back this device's replaced edit as a new edit; it reaches the
     /// other devices with the next exchange.
-    pub fn sync_restore_conflict(&self, id: i64) -> Result<(), LedgeraEngineError> {
-        p2p::restore_conflict(&self.db_path, id).map_err(sync_error)
+    pub fn sync_restore_conflict(&self, id: i64) -> Result<(), SyncFailure> {
+        p2p::restore_conflict(&self.db_path, id).map_err(SyncFailure::from)
     }
 
     /// Keep the version in the ledger: drop a replaced edit from the list.
-    pub fn sync_dismiss_conflict(&self, id: i64) -> Result<(), LedgeraEngineError> {
-        p2p::dismiss_conflict(&self.db_path, id).map_err(sync_error)
+    pub fn sync_dismiss_conflict(&self, id: i64) -> Result<(), SyncFailure> {
+        p2p::dismiss_conflict(&self.db_path, id).map_err(SyncFailure::from)
     }
 
     /// Replaced edits still listed; `sync_conflicts` returns the newest 100.
-    pub fn sync_conflict_count(&self) -> Result<i64, LedgeraEngineError> {
-        p2p::conflict_count(&self.db_path).map_err(sync_error)
+    pub fn sync_conflict_count(&self) -> Result<i64, SyncFailure> {
+        p2p::conflict_count(&self.db_path).map_err(SyncFailure::from)
     }
 
     /// "Keep all as is": every replaced edit leaves the list. Returns how many.
-    pub fn sync_dismiss_all_conflicts(&self) -> Result<i64, LedgeraEngineError> {
+    pub fn sync_dismiss_all_conflicts(&self) -> Result<i64, SyncFailure> {
         p2p::dismiss_all_conflicts(&self.db_path)
             .map(|count| i64::try_from(count).unwrap_or(i64::MAX))
-            .map_err(sync_error)
+            .map_err(SyncFailure::from)
     }
 
     /// "Restore all mine": the newest replaced version of every entry comes
     /// back as a new edit. Those referring to entries deleted since stay listed.
-    pub fn sync_restore_all_conflicts(&self) -> Result<SyncRestoreAllDto, LedgeraEngineError> {
+    pub fn sync_restore_all_conflicts(&self) -> Result<SyncRestoreAllDto, SyncFailure> {
         p2p::restore_all_conflicts(&self.db_path)
             .map(|(restored, failed)| SyncRestoreAllDto {
                 restored: i64::try_from(restored).unwrap_or(i64::MAX),
                 failed: i64::try_from(failed).unwrap_or(i64::MAX),
             })
-            .map_err(sync_error)
+            .map_err(SyncFailure::from)
     }
 }
 
-/// Problems the user can fix (wrong code, closed pairing window, clocks, sync off)
-/// reach Kotlin as `Validation`; everything else stays a `Storage` failure.
-/// The message ends with its code (` [sync:wrong_code]`, see
-/// [`p2p::error_code`]): the app shows its own words for the code.
-fn sync_error(message: String) -> LedgeraEngineError {
-    const USER_FIXABLE: [&str; 13] = [
-        "group_exists",
-        "address_required",
-        "wrong_code",
-        "needs_code",
-        "self_address",
-        "pairing_closed",
-        "not_paired",
-        "stopped",
-        "clock_skew",
-        "base_currency",
-        "restore_deleted",
-        "restore_expired",
-        "unreachable",
-    ];
-    let code = p2p::error_code(&message);
-    let message = p2p::coded(&message);
-    if USER_FIXABLE.contains(&code) {
-        LedgeraEngineError::Validation { message }
-    } else {
-        LedgeraEngineError::Storage { message }
+/// Why an exchange, a pairing or a sign-in failed; the app has its own words
+/// for each. Mirrors [`ledgera_engine_sync::ErrorCode`]: a code missing here
+/// does not compile.
+#[uniffi::remote(Enum)]
+pub enum SyncErrorCode {
+    AddressRequired,
+    SelfAddress,
+    NeedsCode,
+    WrongCode,
+    PairingClosed,
+    NotPaired,
+    PeerLeft,
+    KeyChanged,
+    GroupExists,
+    BaseCurrency,
+    UpdateApp,
+    PeerOutdated,
+    ClockSkew,
+    Certificate,
+    Insecure,
+    Unreachable,
+    PeerStopping,
+    NoDiscovery,
+    PortBusy,
+    Stopped,
+    RestoreDeleted,
+    RestoreExpired,
+    SignedOut,
+    ServerAddress,
+    ServerUnreachable,
+    ServerCertificate,
+    CloudStopped,
+    EmailNotAllowed,
+    EmailInvalid,
+    MailFailed,
+    SignInCodeWrong,
+    SignInCodeExpired,
+    SignInCodeAttempts,
+    RateLimited,
+    DeviceLimit,
+    Quota,
+    GoogleDisabled,
+    GoogleCancelled,
+    GoogleTimeout,
+    GoogleRefused,
+    GoogleEmailUnverified,
+    GoogleUnavailable,
+    RecoveryWrong,
+    RecoveryInvalid,
+    RecoveryMissing,
+    NoAnswer,
+    CloudPairingClosed,
+    OtherGroup,
+    StaleDevice,
+    GroupChanged,
+    PeerBusy,
+    NotFound,
+    Other,
+}
+
+/// A failed call of local-network or cloud sync.
+#[derive(Debug, uniffi::Error)]
+pub enum SyncFailure {
+    /// The detail is English and only for diagnostics.
+    Failed { code: SyncErrorCode, detail: String },
+}
+
+impl From<SyncError> for SyncFailure {
+    fn from(error: SyncError) -> Self {
+        Self::Failed {
+            code: error.code,
+            detail: error.detail,
+        }
     }
 }
 
-#[cfg(test)]
-mod sync_error_tests {
-    use super::*;
-
-    #[test]
-    fn user_fixable_sync_errors_are_validation_errors() {
-        assert!(matches!(
-            sync_error("POST /v1/pair -> 403: wrong code".to_owned()),
-            LedgeraEngineError::Validation { .. }
-        ));
-        assert!(matches!(
-            sync_error("database disk image is malformed".to_owned()),
-            LedgeraEngineError::Storage { .. }
-        ));
-    }
-
-    #[test]
-    fn sync_errors_carry_a_code_whatever_the_system_said() {
-        let message = |error: LedgeraEngineError| error.to_string();
-        assert!(
-            message(sync_error("POST /v1/pair -> 403: wrong code".to_owned()))
-                .ends_with("[sync:wrong_code]")
-        );
-        // A Windows timeout in the user's language, wrapped by the transport.
-        assert!(
-            message(sync_error(
-                "192.168.1.5:53319 is unreachable: the connection timed out".to_owned()
-            ))
-            .ends_with("[sync:unreachable]")
-        );
-        assert!(
-            message(sync_error(
-                "10.0.0.2:53319: no secure connection: received corrupt message".to_owned()
-            ))
-            .ends_with("[sync:insecure]")
-        );
-        assert!(
-            message(sync_error(
-                "the devices use different base currencies".to_owned()
-            ))
-            .ends_with("[sync:base_currency]")
-        );
+impl fmt::Display for SyncFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self::Failed { detail, .. } = self;
+        formatter.write_str(detail)
     }
 }
+
+impl std::error::Error for SyncFailure {}

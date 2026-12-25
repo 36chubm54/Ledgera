@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncPeer
@@ -196,7 +197,7 @@ fun SyncSection(viewModel: SyncViewModel) {
                 )
                 TextButton(onClick = viewModel::dismissJoinedFingerprint) { LText("Fingerprints match") }
             }
-            (state.error ?: status?.lastError?.takeUnless { state.keyLost }?.let(::friendlySyncError))?.let {
+            (state.error ?: status?.lastError?.takeUnless { state.keyLost }?.let(::syncErrorText))?.let {
                 LErrorText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
 
@@ -350,7 +351,7 @@ internal fun RevokeDeviceDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 @Composable
 private fun PeerRow(
     peer: SyncPeer,
-    error: String?,
+    error: SyncErrorCode?,
     busy: Boolean,
     onExchange: () -> Unit,
     onRevoke: () -> Unit,
@@ -405,7 +406,7 @@ private fun PeerRow(
                     }
                 }
                 error?.let {
-                    LErrorText(friendlySyncError(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    LErrorText(syncErrorText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
         },

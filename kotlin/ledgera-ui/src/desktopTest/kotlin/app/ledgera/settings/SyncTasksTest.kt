@@ -1,5 +1,7 @@
 package app.ledgera.settings
 
+import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,16 +16,16 @@ import kotlinx.coroutines.withTimeout
 
 class SyncTasksTest {
     private val busy = mutableListOf<Boolean>()
-    private val errors = mutableListOf<String>()
+    private val errors = mutableListOf<SyncErrorCode>()
 
     private fun tasks(scope: CoroutineScope, interval: Long? = null, poll: suspend () -> Unit = {}) =
         SyncTasks(scope, interval, poll, onBusy = { busy += it }, onError = { errors += it })
 
     @Test
-    fun aFailedActionReportsItsMessageAndEndsBeingBusy() {
-        tasks(CoroutineScope(Dispatchers.Unconfined)).launch(busy = true) { error("refused [sync:wrong_code]") }
+    fun aFailedActionReportsItsReasonAndEndsBeingBusy() {
+        tasks(CoroutineScope(Dispatchers.Unconfined)).launch(busy = true) { throw SyncException(SyncErrorCode.WRONG_CODE) }
         assertEquals(listOf(true, false), busy)
-        assertEquals(listOf("refused [sync:wrong_code]"), errors)
+        assertEquals(listOf(SyncErrorCode.WRONG_CODE), errors)
     }
 
     @Test
@@ -53,10 +55,18 @@ class SyncTasksTest {
     }
 
     @Test
-    fun bothCardsShareTheCommonErrors() {
-        for (code in listOf("wrong_code", "not_paired", "base_currency", "update_app")) {
-            assertEquals(friendlySyncError("x [sync:$code]"), friendlyCloudError("x [relay:$code]"))
-            assertFalse(friendlySyncError("x [sync:$code]") == "Sync failed")
-        }
+    fun everyReasonHasItsOwnWords() {
+        val general = setOf(SyncErrorCode.OTHER, SyncErrorCode.SECURE_STORAGE)
+        val texts = (SyncErrorCode.entries - general).map { syncErrorText(it) }
+        assertEquals(texts.size, texts.toSet().size)
+        assertFalse("Sync failed" in texts)
+    }
+
+    @Test
+    fun anErrorWithoutAReasonIsNotGuessedFromItsWords() {
+        assertEquals(SyncErrorCode.OTHER, syncErrorCode(IllegalStateException("the device is not reachable")))
+        assertEquals(SyncErrorCode.SECURE_STORAGE, syncErrorCode(IllegalStateException("Secure storage is locked")))
+        assertEquals("Sync failed", syncErrorText(SyncErrorCode.OTHER))
+        assertEquals("Cloud sync failed", syncErrorText(SyncErrorCode.OTHER, cloud = true))
     }
 }

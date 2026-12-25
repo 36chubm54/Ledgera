@@ -19,6 +19,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::P2pResult;
+use crate::ErrorCode;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -36,7 +37,7 @@ pub fn b64e(data: &[u8]) -> String {
 pub fn b64d(text: &str) -> P2pResult<Vec<u8>> {
     URL_SAFE_NO_PAD
         .decode(text.trim_end_matches('='))
-        .map_err(|_| "invalid base64".to_owned())
+        .map_err(|_| "invalid base64".into())
 }
 
 pub fn random_bytes<const N: usize>() -> [u8; N] {
@@ -76,7 +77,7 @@ impl std::fmt::Debug for GroupKeys {
 impl GroupKeys {
     pub fn from_group_key(group_key: &[u8]) -> P2pResult<Self> {
         if group_key.len() != KEY_BYTES {
-            return Err("group key must be 32 bytes".to_owned());
+            return Err("group key must be 32 bytes".into());
         }
         let hkdf = Hkdf::<Sha256>::new(None, group_key);
         let derive = |info: &str| {
@@ -130,7 +131,7 @@ impl GroupKeys {
     pub fn open(&self, entity: &str, hlc: &str, deleted: bool, blob: &str) -> P2pResult<Value> {
         let raw = b64d(blob)?;
         if raw.len() < NONCE_BYTES {
-            return Err("payload is too short".to_owned());
+            return Err("payload is too short".into());
         }
         let cipher = XChaCha20Poly1305::new((&self.data).into());
         let aad = aad(entity, hlc, deleted);
@@ -143,7 +144,7 @@ impl GroupKeys {
                 },
             )
             .map_err(|_| "payload does not decrypt with this group key".to_owned())?;
-        serde_json::from_slice(&plaintext).map_err(|error| error.to_string())
+        serde_json::from_slice(&plaintext).map_err(|error| error.to_string().into())
     }
 
     /// Signature of a request from `device` (its `X-Ledgera-Device`). The
@@ -330,7 +331,7 @@ pub fn wrap_group_key(pair_key: &[u8; KEY_BYTES], group_key: &[u8]) -> P2pResult
 pub fn unwrap_group_key(pair_key: &[u8; KEY_BYTES], wrapped: &str) -> P2pResult<Vec<u8>> {
     let raw = b64d(wrapped)?;
     if raw.len() < NONCE_BYTES {
-        return Err("wrong pairing code".to_owned());
+        return Err(ErrorCode::WrongCode.because("wrong pairing code"));
     }
     let cipher = XChaCha20Poly1305::new(pair_key.into());
     cipher
@@ -341,7 +342,7 @@ pub fn unwrap_group_key(pair_key: &[u8; KEY_BYTES], wrapped: &str) -> P2pResult<
                 aad: b"ledgera-pair/v1",
             },
         )
-        .map_err(|_| "wrong pairing code".to_owned())
+        .map_err(|_| ErrorCode::WrongCode.because("wrong pairing code"))
 }
 
 /// Short public id of a group key, for the key marker in the feed. It tells

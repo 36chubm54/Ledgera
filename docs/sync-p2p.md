@@ -250,12 +250,24 @@ in the cloud feed such a change is skipped (see `sync-relay.md`).
 
 ## Errors
 
-Every error the engine passes to the app (thrown, in the status, in a
-peer's result) ends with ` [sync:<code>]` (`p2p::error_code`): `wrong_code`,
-`pairing_closed`, `self_address`, `needs_code`, `not_paired`, `clock_skew`,
-`base_currency`, `certificate`, `insecure`, `unreachable`, `port_busy`,
-`restore_deleted`, `restore_expired`, `stopped`, `address_required`,
-`key_changed`, `other`. The app shows its own words for the code. Network failures are
+Whoever finds an error names its code there and then: `SyncError { code, detail }`
+in `sync/src/error.rs`, one list (`ErrorCode`) for local-network and cloud sync.
+The app shows its own words for the code (`settings/SyncErrorText.kt`; a code
+without words does not compile) and never the detail, which is English and only
+for diagnostics. In Kotlin a failed call is a `SyncException(code)`, and the
+status and a peer's result carry the code as a field. "Sync failed" is left for
+`other`: damaged data, a full disk, a request nobody understood.
+
+Devices tell each other the code next to the text, as `{"error": "…", "code":
+"wrong_code"}`. Builds before the field ignore it; their own answers are
+understood by the text (`said_without_code`). The receiver turns the answer
+into what it means from its side (`SyncError::from_peer`): the other device's
+`stopped` is `peer_stopping`, its `not_paired` (or a `401` whose `group` is null)
+is `peer_left`, its `update_app` is `peer_outdated`. An answer is not always
+signed, so it only picks the words, never an action. Codes a peer has no
+business sending count as `other`.
+
+Network failures are
 told apart by `io::ErrorKind`, never by the system's text (Windows words it
 in the user's language): a silent or dropped connection is `unreachable`,
 not a missing TLS.

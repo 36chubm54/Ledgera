@@ -16,15 +16,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use ledgera_engine_storage::{advance_ledger_revision, ensure_mandatory_confirm_schema};
 use ledgera_engine_storage::sync_metadata::{
     assign_new_device_id, column_names, derived_columns, ensure_sync_metadata, is_sync_column,
     sync_metadata_enabled,
 };
+use ledgera_engine_storage::{advance_ledger_revision, ensure_mandatory_confirm_schema};
 
 use super::P2pResult;
 use super::hlc;
 use super::schema::{self, PAYLOAD_VERSION, TABLES, TableSpec};
+use crate::{ErrorCode, SyncError};
 
 const ENGINE_DDL: &str = "
 CREATE TABLE IF NOT EXISTS sync_entities (
@@ -180,8 +181,8 @@ pub struct ConflictRow {
     pub won_label: Option<String>,
 }
 
-fn sql_err(error: rusqlite::Error) -> String {
-    error.to_string()
+fn sql_err(error: rusqlite::Error) -> SyncError {
+    error.to_string().into()
 }
 
 /// `sync_peers` columns added after the first beta.1 builds: the pinned TLS
@@ -1183,7 +1184,8 @@ impl SyncEngine {
                 .and_then(Value::as_i64)
                 .unwrap_or(0);
             if version > PAYLOAD_VERSION {
-                return Err("a peer runs a newer Ledgera: update the app before syncing".to_owned());
+                return Err(ErrorCode::UpdateApp
+                    .because("a peer runs a newer Ledgera: update the app before syncing"));
             }
         }
         let mut upserts: Vec<&Change> = changes
@@ -1208,7 +1210,7 @@ impl SyncEngine {
                     // A stamp far in the future (a peer with a wrong clock) waits
                     // in sync_pending until it is no longer ahead; the rest of
                     // the page still applies and the cursor moves on.
-                    report.add(this.park(change, &reason)?);
+                    report.add(this.park(change, &reason.detail)?);
                     continue;
                 }
                 let status = this.apply_one(change)?;
@@ -1412,7 +1414,9 @@ impl SyncEngine {
                 .unwrap_or_default()
                 .to_owned()
         };
-        let paid_here = local.as_ref().is_some_and(|row| text(row, "status") == "paid");
+        let paid_here = local
+            .as_ref()
+            .is_some_and(|row| text(row, "status") == "paid");
         if paid_here && text(incoming, "status") == "skipped" {
             self.restamp(spec, uuid)?;
             return Ok(Status::Kept);
@@ -1979,7 +1983,7 @@ impl SyncEngine {
             return Ok(());
         }
         let Some(parent) = self.row_by_uuid(spec, uuid)? else {
-            return Err(format!("{} {uuid} vanished while writing", spec.name));
+            return Err(format!("{} {uuid} vanished while writing", spec.name).into());
         };
         for child in spec.children {
             let key = to_sql(parent.get(child.parent_key).unwrap_or(&Value::Null));
@@ -2581,8 +2585,12 @@ impl SyncEngine {
             )
             .optional()
             .map_err(sql_err)?
-            .ok_or("this replaced edit is no longer kept")?;
-        let spec = schema::spec(&table).ok_or("this replaced edit is no longer kept")?;
+            .ok_or_else(|| {
+                ErrorCode::RestoreExpired.because("this replaced edit is no longer kept")
+            })?;
+        let spec = schema::spec(&table).ok_or_else(|| {
+            ErrorCode::RestoreExpired.because("this replaced edit is no longer kept")
+        })?;
         let mut payload: Value =
             serde_json::from_str(&payload).map_err(|error| error.to_string())?;
         if let Some(object) = payload.as_object_mut() {
@@ -2601,15 +2609,14 @@ impl SyncEngine {
             changed: None,
         };
         if self.resolve_fields(spec, &change)?.is_err() {
-            return Err(
-                "the replaced edit refers to an entry deleted since: it cannot be restored"
-                    .to_owned(),
-            );
+            return Err(ErrorCode::RestoreDeleted.because(
+                "the replaced edit refers to an entry deleted since: it cannot be restored",
+            ));
         }
         self.ingest()?;
         let report = self.apply(std::slice::from_ref(&change))?;
         if report.applied + report.merged == 0 {
-            return Err("the replaced edit could not be restored".to_owned());
+            return Err("the replaced edit could not be restored".into());
         }
         self.dismiss_conflict(id)
     }

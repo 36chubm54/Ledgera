@@ -782,6 +782,13 @@ The sync key could not be saved to secure storage	Синхрондау кілт�
 The device is not reachable	Құрылғы қолжетімсіз
 The sync port is busy: another copy of Ledgera may be running	Синхрондау порты бос емес: Ledgera-ның басқа көшірмесі іске қосылған болуы мүмкін
 Sync failed	Синхрондау сәтсіз аяқталды
+That device is no longer in your group: pair it again with a code	Бұл құрылғы енді сіздің тобыңызда емес: оны код арқылы қайта байланыстырыңыз
+The other device runs an older Ledgera, so sync is paused. Update Ledgera there; edits wait and nothing is lost.	Басқа құрылғыда Ledgera ескірек, сондықтан синхрондау тоқтатылды. Ledgera-ны сол жерде жаңартыңыз; өзгерістер күтеді, ештеңе жоғалмайды.
+Sync is being turned off on the other device: try again later	Басқа құрылғыда синхрондау өшіріліп жатыр: кейінірек қайталаңыз
+Devices cannot be found automatically on this network. Connect by address	Бұл желіде құрылғылар өздігінен табылмайды. Мекенжай бойынша қосылыңыз
+Sync between devices is not running	Құрылғылар арасындағы синхрондау іске қосылмаған
+The cloud server's certificate could not be verified	Бұлттық сервердің сертификаты тексеруден өтпеді
+The server could not send the email with the code: try again later	Сервер коды бар хатты жібере алмады: кейінірек қайталаңыз
 Exchange with all devices	Барлық құрылғымен алмасу
 Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.	Құрылғыларыңыздан өзгерістерді алып, оларға сіздікін жібереді. Бір желідегі құрылғылар өздігінен де алмасады.
 Waiting to be sent: {count}	Жіберуді күтуде: {count}

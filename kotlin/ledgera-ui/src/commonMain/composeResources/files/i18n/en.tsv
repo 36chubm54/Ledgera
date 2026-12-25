@@ -782,6 +782,13 @@ The sync key could not be saved to secure storage	The sync key could not be save
 The device is not reachable	The device is not reachable
 The sync port is busy: another copy of Ledgera may be running	The sync port is busy: another copy of Ledgera may be running
 Sync failed	Sync failed
+That device is no longer in your group: pair it again with a code	That device is no longer in your group: pair it again with a code
+The other device runs an older Ledgera, so sync is paused. Update Ledgera there; edits wait and nothing is lost.	The other device runs an older Ledgera, so sync is paused. Update Ledgera there; edits wait and nothing is lost.
+Sync is being turned off on the other device: try again later	Sync is being turned off on the other device: try again later
+Devices cannot be found automatically on this network. Connect by address	Devices cannot be found automatically on this network. Connect by address
+Sync between devices is not running	Sync between devices is not running
+The cloud server's certificate could not be verified	The cloud server's certificate could not be verified
+The server could not send the email with the code: try again later	The server could not send the email with the code: try again later
 Exchange with all devices	Exchange with all devices
 Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.	Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.
 Waiting to be sent: {count}	Waiting to be sent: {count}

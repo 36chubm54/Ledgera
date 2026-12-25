@@ -13,6 +13,7 @@ import app.ledgera.engine.CreateWalletRequest as NativeCreateWalletRequest
 import app.ledgera.engine.CreateWalletProfileRequest as NativeCreateWalletProfileRequest
 import app.ledgera.engine.WalletProfileRequest as NativeWalletProfileRequest
 import app.ledgera.engine.LedgeraEngine
+import app.ledgera.engine.SyncFailure
 import app.ledgera.engine.SyncStartRequest as NativeSyncStartRequest
 import app.ledgera.engine.SyncPeerResultDto
 import app.ledgera.engine.SyncJoinResultDto
@@ -46,6 +47,7 @@ import app.ledgera.model.CloudPairing
 import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
 import app.ledgera.model.SyncConflict
+import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
@@ -180,6 +182,8 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
     private suspend fun <T> onEngine(call: suspend CoroutineScope.() -> T): T = withContext(Dispatchers.IO) {
         try {
             call()
+        } catch (error: SyncFailure.Failed) {
+            throw SyncException(error.code.toModel(), error.detail)
         } finally {
             val now = engine.ledgerRevision()
             mutableRevision.update { maxOf(it, now) }
@@ -1649,7 +1653,7 @@ private fun SyncPeerResultDto.toModel() = SyncPeerResult(
     deviceId = deviceId,
     name = name,
     received = received,
-    error = error,
+    error = error?.toModel(),
     sent = sent,
     receivedByTable = receivedByTable.toModel(),
     sentByTable = sentByTable.toModel(),
@@ -1672,7 +1676,7 @@ private fun RelayStatusDto.toModel() = CloudStatus(
     received = received,
     pairingOpen = pairingOpen,
     pairingExpiresInSeconds = pairingExpiresInS,
-    lastError = lastError,
+    lastError = lastError?.toModel(),
 )
 
 private fun SyncStatusDto.toModel() = SyncStatus(
@@ -1684,7 +1688,7 @@ private fun SyncStatusDto.toModel() = SyncStatus(
     pairingOpen = pairingOpen,
     pairingExpiresInSeconds = pairingExpiresInS,
     discoveryActive = discoveryActive,
-    lastError = lastError,
+    lastError = lastError?.toModel(),
     fingerprint = fingerprint,
     autoSync = autoSync,
     syncing = syncing,

@@ -12,6 +12,7 @@ import app.ledgera.model.CurrencyTransferRequest
 import app.ledgera.model.CurrencyTransferQuote
 import app.ledgera.model.CurrencyTransferResult
 import app.ledgera.model.CreateWalletRequest
+import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.UpdateWalletProfileRequest
 import app.ledgera.model.FullBackupResult
 import app.ledgera.model.AuditFinding
@@ -410,7 +411,7 @@ interface LocalSyncEngine {
     suspend fun syncPeers(): List<SyncPeer> = emptyList()
     /**
      * Starts a group of this device's own though the cloud account has other devices; returns its key
-     * for secure storage. Without this choice [openSyncPairing] fails with `group_exists`.
+     * for secure storage. Without this choice [openSyncPairing] fails with [SyncErrorCode.GROUP_EXISTS].
      */
     suspend fun startSyncGroup(): String = error("Sync is unavailable")
     /** Leaves the group and the cloud account. The ledger stays; the caller deletes the stored key and token. */

@@ -73,8 +73,8 @@ mod sync_ffi;
 mod updater_ffi;
 pub use updater_ffi::*;
 pub use sync_ffi::{
-    SyncConflictDto, SyncJoinResultDto, SyncNearbyDeviceDto, SyncPairingDto, SyncPeerDto,
-    SyncPeerResultDto, SyncStartRequest, SyncStatusDto,
+    SyncConflictDto, SyncFailure, SyncJoinResultDto, SyncNearbyDeviceDto, SyncPairingDto,
+    SyncPeerDto, SyncPeerResultDto, SyncStartRequest, SyncStatusDto,
 };
 
 uniffi::setup_scaffolding!("ledgera_engine");

@@ -2,6 +2,8 @@ package app.ledgera.settings
 
 import app.ledgera.bridge.LocalSyncEngine
 import app.ledgera.model.SyncConflict
+import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncException
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
 import app.ledgera.model.SyncPeer
@@ -123,7 +125,7 @@ class SyncViewModel(
         onBusy = { busy ->
             mutableState.update { if (busy) it.copy(busy = true, error = null, notice = null) else it.copy(busy = false) }
         },
-        onError = { message -> mutableState.update { it.copy(error = friendlySyncError(message), notice = null) } },
+        onError = { code -> mutableState.update { it.copy(error = syncErrorText(code), notice = null) } },
     )
 
     /** Called once at launch: resumes sync if it was on when the app closed. */
@@ -189,7 +191,7 @@ class SyncViewModel(
      */
     fun join(address: String, code: String) = launchSafely(busy = true) {
         val target = normalizeSyncAddress(address)
-        require(target.isNotEmpty()) { "[sync:address_required]" }
+        if (target.isEmpty()) throw SyncException(SyncErrorCode.ADDRESS_REQUIRED)
         val paired = code.none { it.isLetterOrDigit() }
         // A new group and entries of this device's own: ask whether to merge or replace them first.
         if (!paired && state.value.peers.isEmpty() && runCatching { engine.ledgerHasEntries() }.getOrDefault(false)) {
@@ -239,7 +241,7 @@ class SyncViewModel(
                     waiting != null -> waitingNotice(waiting.name)
                     else -> "Everything is up to date"
                 },
-                error = failed?.error?.let(::friendlySyncError),
+                error = failed?.error?.let(::syncErrorText),
             )
         }
         refreshNow()
@@ -259,7 +261,7 @@ class SyncViewModel(
                         "${result.name}: received ${result.received}, sent ${result.sent}"
                     else -> "${result.name}: already up to date"
                 },
-                error = result.error?.let(::friendlySyncError),
+                error = result.error?.let(::syncErrorText),
             )
         }
         refreshNow()
@@ -521,33 +523,6 @@ internal fun syncPortText(port: Long): String =
     } else {
         "The usual sync port is taken, so this device uses port $port. On another device enter its address with this port."
     }
-
-/** Maps engine diagnostics to messages the localization catalogs know. */
-internal fun friendlySyncError(message: String): String {
-    // The engine ends every sync error with its code: `… [sync:wrong_code]`.
-    val code = engineErrorCode(message, SYNC_ERROR_CODE_MARK)
-    return sharedSyncError(code) ?: when (code) {
-        "address_required" -> "Device address is required"
-        "self_address" -> "This address leads to this device"
-        "needs_code" -> "That device is not paired yet: enter its pairing code"
-        "pairing_closed" -> "The other device is not showing a pairing code"
-        "clock_skew" -> "Device clocks differ: check the date and time on both devices"
-        "certificate" -> "The device's certificate is not confirmed by your sync group: it may not be your device"
-        "insecure" -> "No secure connection to the device: update Ledgera on both devices"
-        "unreachable" -> "The device is not reachable"
-        "port_busy" -> "The sync port is busy: another copy of Ledgera may be running"
-        "restore_deleted" -> "This edit refers to an entry deleted since and cannot be restored"
-        "restore_expired" -> "This replaced edit is no longer kept"
-        "key_changed" -> KEY_CHANGED_MESSAGE
-        else ->
-            if (isSecureStorageError(message)) "The sync key could not be saved to secure storage" else "Sync failed"
-    }
-}
-
-private const val SYNC_ERROR_CODE_MARK = "[sync:"
-
-internal const val KEY_CHANGED_MESSAGE =
-    "The other device changed the sync key: join its group again with a pairing code"
 
 internal const val KEY_LOST_MESSAGE =
     "The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay."

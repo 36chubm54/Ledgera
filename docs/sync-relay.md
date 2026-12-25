@@ -166,11 +166,11 @@ write at once. Local-network sync must be running first.
   device left behind on the old key never deletes a newer copy). Codes
   `recovery_invalid` (not 24 characters of the alphabet), `recovery_wrong`,
   `recovery_missing`.
-- **Errors** reach Kotlin with ` [relay:<code>]` at the end: `signed_out`,
-  `email_not_allowed`, `code_invalid`, `code_expired`, `code_attempts`,
-  `rate_limited`, `device_limit`, `quota`, `server_address`, `unreachable`,
-  `wrong_code`, `no_answer`, `not_paired`, `other_group`, `stale_device`, `stopped`, and the
-  local-network codes otherwise.
+- **Errors** use the same list of codes as the local network (`ErrorCode`, see
+  "Errors" in `docs/sync-p2p.md`). The client maps the server's own codes
+  (`{"error": "<code>"}`) to it in one place (`check` in `relay/client.rs`); a
+  certificate that fails the check is `server_certificate`, not
+  `server_unreachable`.
 
 In Kotlin, `AccountViewModel` drives it: the device token in secure storage
 (`Ledgera.Cloud.DeviceToken`), the server and email in preferences, the

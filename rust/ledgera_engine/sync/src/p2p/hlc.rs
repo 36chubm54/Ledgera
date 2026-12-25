@@ -29,10 +29,10 @@ impl Timestamp {
         let (Some(millis), Some(counter), Some(device)) =
             (parts.next(), parts.next(), parts.next())
         else {
-            return Err(format!("malformed HLC timestamp: {value:?}"));
+            return Err(format!("malformed HLC timestamp: {value:?}").into());
         };
         if millis.len() != 13 || counter.len() != 4 {
-            return Err(format!("malformed HLC timestamp: {value:?}"));
+            return Err(format!("malformed HLC timestamp: {value:?}").into());
         }
         Ok(Self {
             millis: millis
@@ -80,7 +80,7 @@ fn set_state(conn: &Connection, key: &str, value: i64) -> P2pResult<()> {
         (key, value.to_string()),
     )
     .map(|_| ())
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string().into())
 }
 
 pub fn device_id(conn: &Connection) -> P2pResult<String> {
@@ -89,7 +89,7 @@ pub fn device_id(conn: &Connection) -> P2pResult<String> {
         [],
         |row| row.get::<_, String>(0),
     )
-    .map_err(|_| "sync_state has no device_id: enable sync metadata first".to_owned())
+    .map_err(|_| "sync_state has no device_id: enable sync metadata first".into())
 }
 
 /// Advance the local clock and return a fresh timestamp.
@@ -121,7 +121,8 @@ pub fn observe(conn: &Connection, remote: &str, now_ms: i64) -> P2pResult<()> {
     if other.millis - now_ms > MAX_DRIFT_MS {
         return Err(format!(
             "a peer's clock is more than a day ahead ({remote}); fix the date on that device"
-        ));
+        )
+        .into());
     }
     let millis = state_int(conn, "hlc_ms")?;
     let counter = state_int(conn, "hlc_counter")?;

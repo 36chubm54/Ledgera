@@ -1,0 +1,67 @@
+package app.ledgera.model
+
+/**
+ * Why local-network or cloud sync failed. The engine names the reason; the words for it are in
+ * `settings/SyncErrorText.kt`. A few reasons are this app's own and never come from the engine.
+ */
+enum class SyncErrorCode {
+    ADDRESS_REQUIRED,
+    SELF_ADDRESS,
+    NEEDS_CODE,
+    WRONG_CODE,
+    PAIRING_CLOSED,
+    NOT_PAIRED,
+    PEER_LEFT,
+    KEY_CHANGED,
+    GROUP_EXISTS,
+    BASE_CURRENCY,
+    UPDATE_APP,
+    PEER_OUTDATED,
+    CLOCK_SKEW,
+    CERTIFICATE,
+    INSECURE,
+    UNREACHABLE,
+    PEER_STOPPING,
+    NO_DISCOVERY,
+    PORT_BUSY,
+    STOPPED,
+    RESTORE_DELETED,
+    RESTORE_EXPIRED,
+
+    SIGNED_OUT,
+    SERVER_ADDRESS,
+    SERVER_UNREACHABLE,
+    SERVER_CERTIFICATE,
+    CLOUD_STOPPED,
+    /** Checked by the app before it asks the server. */
+    EMAIL_REQUIRED,
+    EMAIL_NOT_ALLOWED,
+    EMAIL_INVALID,
+    MAIL_FAILED,
+    SIGN_IN_CODE_WRONG,
+    SIGN_IN_CODE_EXPIRED,
+    SIGN_IN_CODE_ATTEMPTS,
+    RATE_LIMITED,
+    DEVICE_LIMIT,
+    QUOTA,
+    GOOGLE_DISABLED,
+    GOOGLE_CANCELLED,
+    GOOGLE_TIMEOUT,
+    GOOGLE_REFUSED,
+    GOOGLE_EMAIL_UNVERIFIED,
+    GOOGLE_UNAVAILABLE,
+    RECOVERY_WRONG,
+    RECOVERY_INVALID,
+    RECOVERY_MISSING,
+    NO_ANSWER,
+    CLOUD_PAIRING_CLOSED,
+    OTHER_GROUP,
+    STALE_DEVICE,
+
+    /** The operating system did not keep the group key or the sign-in. */
+    SECURE_STORAGE,
+    OTHER,
+}
+
+/** [detail] is English and only for diagnostics. */
+class SyncException(val code: SyncErrorCode, detail: String = code.name) : IllegalStateException(detail)

@@ -29,61 +29,9 @@ pub use service::{
     PeerInfo, PeerSyncResult, Reach,
 };
 
-pub type P2pResult<T> = Result<T, String>;
+use crate::{ErrorCode, SyncError};
 
-/// A stable code for a sync error message, for the app to show its own
-/// words in the user's language. Messages are this module's own English
-/// (network failures carry `is unreachable`, whatever the system said), so
-/// the app never matches the text itself.
-pub fn error_code(message: &str) -> &'static str {
-    let text = message.to_lowercase();
-    let has = |needle: &str| text.contains(needle);
-    if has("address is required") {
-        "address_required"
-    } else if has(crate::group::GROUP_EXISTS) {
-        "group_exists"
-    } else if has("wrong code") {
-        "wrong_code"
-    } else if has("leads to this device itself") {
-        "self_address"
-    } else if has("enter the pairing code") && has("at this address") {
-        "needs_code"
-    } else if has("pairing is not open") {
-        "pairing_closed"
-    } else if has("runs a newer ledgera") {
-        "update_app"
-    } else if has(transport::KEY_CHANGED) {
-        "key_changed"
-    } else if has("clocks differ") {
-        "clock_skew"
-    } else if has(transport::BASE_CURRENCY_MISMATCH) {
-        "base_currency"
-    } else if has("certificate") {
-        "certificate"
-    } else if has("is unreachable") || has("cannot resolve") {
-        "unreachable"
-    } else if has("no secure connection") || has("over tls") {
-        "insecure"
-    } else if has("not paired") {
-        "not_paired"
-    } else if has("cannot be restored") {
-        "restore_deleted"
-    } else if has("no longer kept") {
-        "restore_expired"
-    } else if has("cannot start the sync server") || has("is busy") {
-        "port_busy"
-    } else if has("sync is stopped") || has("sync is not running") {
-        "stopped"
-    } else {
-        "other"
-    }
-}
-
-/// `message` with its code appended as ` [sync:<code>]`: how the app learns
-/// the code of an error, a status or a peer result without a new field.
-pub fn coded(message: &str) -> String {
-    format!("{message} [sync:{}]", error_code(message))
-}
+pub type P2pResult<T> = Result<T, SyncError>;
 
 fn slot() -> &'static Mutex<Option<Arc<P2pService>>> {
     static SERVICE: OnceLock<Mutex<Option<Arc<P2pService>>>> = OnceLock::new();
@@ -97,7 +45,7 @@ fn with_service<T>(f: impl FnOnce(&P2pService) -> P2pResult<T>) -> P2pResult<T> 
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
-        .ok_or("sync is not running")?;
+        .ok_or_else(|| ErrorCode::Stopped.because("sync is not running"))?;
     f(&service)
 }
 
@@ -179,7 +127,7 @@ pub fn join_replacing(address: &str, code: &str) -> P2pResult<JoinResult> {
 /// Whether the ledger holds entries a person made: then joining a group asks
 /// whether to merge them or replace them with the group's.
 pub fn ledger_has_entries(db_path: &str) -> P2pResult<bool> {
-    ledgera_engine_storage::ledger_has_user_data(db_path)
+    Ok(ledgera_engine_storage::ledger_has_user_data(db_path)?)
 }
 
 pub fn set_auto_sync(enabled: bool) -> P2pResult<()> {

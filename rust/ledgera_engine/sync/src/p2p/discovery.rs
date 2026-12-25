@@ -15,6 +15,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::P2pResult;
+use crate::ErrorCode;
 
 pub const MULTICAST_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 76, 67);
 pub const MULTICAST_PORT: u16 = 53318;
@@ -178,7 +179,9 @@ impl Discovery {
                 Ipv4Addr::UNSPECIFIED,
                 port,
             )))
-            .map_err(|error| format!("discovery port {port} is busy: {error}"))?;
+            .map_err(|error| {
+                ErrorCode::NoDiscovery.because(format!("discovery port {port} is busy: {error}"))
+            })?;
         let socket: UdpSocket = socket.into();
         // The default interface, as before, plus every other one.
         let default_joined = socket.join_multicast_v4(&MULTICAST_GROUP, &Ipv4Addr::UNSPECIFIED);
@@ -190,7 +193,8 @@ impl Discovery {
         if let Err(error) = default_joined
             && interfaces.joined.is_empty()
         {
-            return Err(format!("multicast is unavailable on this network: {error}"));
+            return Err(ErrorCode::NoDiscovery
+                .because(format!("multicast is unavailable on this network: {error}")));
         }
         let interfaces = Arc::new(Mutex::new(interfaces));
         socket

@@ -271,7 +271,7 @@ fn text(engine: &SyncEngine, key: &str) -> P2pResult<Option<String>> {
             |row| row.get(0),
         )
         .optional()
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string().into())
 }
 
 fn set(engine: &SyncEngine, key: &str, value: &str) -> P2pResult<()> {
@@ -284,7 +284,7 @@ fn write(conn: &Connection, key: &str, value: &str) -> P2pResult<()> {
         (key, value),
     )
     .map(|_| ())
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string().into())
 }
 
 #[cfg(test)]

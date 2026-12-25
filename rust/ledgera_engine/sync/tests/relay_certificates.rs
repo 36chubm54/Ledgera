@@ -76,6 +76,10 @@ fn a_private_authority_the_computer_trusts_is_enough() {
     let methods = |server: String| RelayClient::anonymous(&server).unwrap().sign_in_methods();
     assert_eq!(methods(serve(&trusted)).unwrap().google, None);
     let error = methods(serve(&unknown)).unwrap_err();
-    assert!(error.contains("certificate"), "{error}");
+    assert_eq!(
+        error.code,
+        ledgera_engine_sync::ErrorCode::ServerCertificate,
+        "{error}"
+    );
     let _ = std::fs::remove_file(&file);
 }

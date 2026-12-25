@@ -1036,7 +1036,7 @@ data class SyncStatus(
     val pairingOpen: Boolean,
     val pairingExpiresInSeconds: Long,
     val discoveryActive: Boolean,
-    val lastError: String?,
+    val lastError: SyncErrorCode?,
     /** Changes received from peers since the service started, background pulls included. */
     /** Short TLS fingerprint of this device (`7F3A-91C2`), to compare by eye when pairing. */
     val fingerprint: String = "",
@@ -1104,7 +1104,7 @@ data class SyncPeerResult(
     val deviceId: String,
     val name: String,
     val received: Long,
-    val error: String?,
+    val error: SyncErrorCode?,
     val sent: Long = 0,
     val receivedByTable: List<SyncTableCount> = emptyList(),
     val sentByTable: List<SyncTableCount> = emptyList(),
@@ -1182,8 +1182,7 @@ data class CloudStatus(
     val received: Long = 0,
     val pairingOpen: Boolean = false,
     val pairingExpiresInSeconds: Long = 0,
-    /** Ends with ` [relay:<code>]`. */
-    val lastError: String? = null,
+    val lastError: SyncErrorCode? = null,
 )
 
 data class CloudPairing(val code: String, val expiresInSeconds: Long)

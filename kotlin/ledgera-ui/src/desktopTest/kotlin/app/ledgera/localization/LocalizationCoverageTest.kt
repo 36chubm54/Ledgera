@@ -225,9 +225,8 @@ class LocalizationCoverageTest {
             // Prefix checks on English notice/status sources (the shown text is translated separately)
             "Wallet created", "Wallet deleted", "Wallet deactivated", "Wallet profile saved", "Provider saved",
             "Environment", "Invalid", "Joined the group", "Connected to",
-            // Marker of the sync engine's error code (friendlySyncError) and app-side secure-storage checks
-            "[sync:", "[sync:address_required]", "secure storage", "Ledgera.Sync.GroupKey",
-            "[relay:", "[relay:email_required]", "[relay:email_invalid]", "[relay:google_cancelled]", "[relay:recovery_invalid]", "[relay:server_address]", "[relay:code_invalid]", "[relay:wrong_code]",
+            // App-side secure-storage checks
+            "secure storage", "Ledgera.Sync.GroupKey",
             "Ledgera.Cloud.DeviceToken",
             "Secure storage refused to remove the credential (exit {x})",
             // Fragments of notices assembled from catalog templates

@@ -468,7 +468,7 @@ private fun AccountFeedback(state: AccountUiState) {
         )
     }
     state.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
-    (state.error ?: state.status?.lastError?.let(::friendlyCloudError))?.let {
+    (state.error ?: state.status?.lastError?.let { syncErrorText(it, cloud = true) })?.let {
         LErrorText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
 }

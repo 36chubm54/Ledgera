@@ -4,9 +4,10 @@
 use ledgera_engine_storage::{
     StandaloneRecordCreatePayload, create_standalone_record, initialize_database,
 };
+use ledgera_engine_sync::ErrorCode;
 use ledgera_engine_sync::p2p::discovery::Announcement;
 use ledgera_engine_sync::p2p::http;
-use ledgera_engine_sync::p2p::{P2pConfig, P2pService, error_code};
+use ledgera_engine_sync::p2p::{P2pConfig, P2pService};
 use rusqlite::Connection;
 use std::time::{Duration, Instant};
 
@@ -136,13 +137,13 @@ fn wrong_pairing_code_is_rejected_and_window_closes() {
     for _ in 0..5 {
         let error = b.join(&address(&a), &wrong).unwrap_err();
         assert!(
-            error.contains("wrong code") || error.contains("not open"),
+            matches!(error.code, ErrorCode::WrongCode | ErrorCode::PairingClosed),
             "{error}"
         );
     }
     // Five attempts used up: even the right code no longer works.
     let error = b.join(&address(&a), &pairing.code).unwrap_err();
-    assert!(error.contains("not open"), "{error}");
+    assert_eq!(error.code, ErrorCode::PairingClosed, "{error}");
     assert!(!b.status().paired);
 }
 
@@ -155,7 +156,7 @@ fn joining_by_the_devices_own_address_says_so() {
             a.open_pairing().unwrap();
         }
         let error = a.join(&address(&a), "ABCDE12345").unwrap_err();
-        assert_eq!(error_code(&error), "self_address", "{error}");
+        assert_eq!(error.code, ErrorCode::SelfAddress, "{error}");
     }
 }
 
@@ -172,7 +173,7 @@ fn unsigned_and_foreign_requests_get_nothing() {
     let stranger = service(&ledger("stranger"), "S");
     stranger.open_pairing().unwrap();
     let result = stranger.sync_with(a.device_id(), &address(&a));
-    assert!(result.unwrap_err().contains("401"));
+    assert_eq!(result.unwrap_err().code, ErrorCode::KeyChanged);
 }
 
 #[test]
@@ -293,7 +294,7 @@ fn forged_change_feed_is_refused() {
     // to plain HTTP for the imitator.
     let error = b.sync_with(a.device_id(), &fake_address).unwrap_err();
     assert!(
-        error.contains("no secure connection") || error.contains("not signed"),
+        error.code == ErrorCode::Insecure || error.detail.contains("not signed"),
         "unexpected error: {error}"
     );
     let peer = b
@@ -329,7 +330,7 @@ fn stopped_service_refuses_new_exchanges_from_other_threads() {
         .join()
         .unwrap()
         .unwrap_err();
-    assert_eq!(error, "sync is stopped");
+    assert_eq!(error.code, ErrorCode::Stopped);
     assert!(!b.status().running);
 }
 
@@ -481,9 +482,9 @@ fn joining_a_paired_device_without_a_code_remembers_its_address() {
     // A device outside the group still needs its code.
     let other = service(&path_other, "Stranger");
     let error = host.join(&address(&other), "").unwrap_err();
-    assert!(error.contains("enter the pairing code"), "{error}");
+    assert_eq!(error.code, ErrorCode::NeedsCode, "{error}");
     let error = host.join(&address(&host), "").unwrap_err();
-    assert!(error.contains("this device itself"), "{error}");
+    assert_eq!(error.code, ErrorCode::SelfAddress, "{error}");
 }
 
 fn pinned_cert(path: &str, device_id: &str) -> String {
@@ -537,7 +538,10 @@ fn a_stranger_with_another_certificate_is_refused() {
     let pin = pinned_cert(&path_b, a.device_id());
 
     let error = b.sync_with(a.device_id(), &address(&stranger)).unwrap_err();
-    assert!(error.contains("/v1/cert"), "unexpected error: {error}");
+    assert!(
+        error.detail.contains("/v1/cert"),
+        "unexpected error: {error}"
+    );
     assert_eq!(pinned_cert(&path_b, a.device_id()), pin);
     let peer = b
         .peers()
@@ -1101,7 +1105,7 @@ fn a_ledger_with_entries_in_another_base_currency_cannot_join() {
     let b = service(&path_b, "B");
     let pairing = a.open_pairing().unwrap();
     let error = b.join(&address(&a), &pairing.code).unwrap_err();
-    assert!(error.contains("different base currencies"), "{error}");
+    assert_eq!(error.code, ErrorCode::BaseCurrency, "{error}");
     // Refused before the code was tried: the window stays open, nothing moved.
     assert!(a.status().pairing_open);
     assert_eq!(base_currency(&path_b), "USD");
@@ -1127,8 +1131,8 @@ fn paired_ledgers_stop_exchanging_when_a_base_currency_changes() {
         .unwrap();
     add_record(&path_b, "Lunch");
     let results = b.sync_all().unwrap();
-    let error = results[0].error.clone().unwrap_or_default();
-    assert!(error.contains("different base currencies"), "{results:?}");
+    let error = results[0].error.as_ref().map(|error| error.code);
+    assert_eq!(error, Some(ErrorCode::BaseCurrency), "{results:?}");
     assert_eq!(categories(&path_b), vec!["Lunch"]);
     assert!(
         categories(&path_a)
@@ -1274,58 +1278,13 @@ fn a_silent_device_is_unreachable_not_insecure() {
     )
     .unwrap_err();
     assert!(
-        error.ends_with("is unreachable: the connection timed out"),
+        error
+            .detail
+            .ends_with("is unreachable: the connection timed out"),
         "{error}"
     );
-    assert_eq!(ledgera_engine_sync::p2p::error_code(&error), "unreachable");
+    assert_eq!(error.code, ErrorCode::Unreachable);
     hold.join().unwrap();
-}
-
-#[test]
-fn sync_errors_have_stable_codes() {
-    use ledgera_engine_sync::p2p::error_code;
-    for (message, code) in [
-        ("POST /v1/pair -> 403: wrong code", "wrong_code"),
-        ("this address leads to this device itself", "self_address"),
-        (
-            "the device at this address is not paired yet: enter the pairing code",
-            "needs_code",
-        ),
-        (
-            "this device is not paired yet: enter the pairing code",
-            "not_paired",
-        ),
-        (
-            "POST /v1/pair -> 404: pairing is not open",
-            "pairing_closed",
-        ),
-        (
-            "device clocks differ by more than 5 minutes; set the correct time on both devices",
-            "clock_skew",
-        ),
-        ("the devices use different base currencies", "base_currency"),
-        (
-            "10.0.0.2:53319: the device's certificate has changed",
-            "certificate",
-        ),
-        (
-            "10.0.0.2:53319: no secure connection: received corrupt message",
-            "insecure",
-        ),
-        (
-            "10.0.0.2:53319 is unreachable: the connection was closed",
-            "unreachable",
-        ),
-        ("cannot start the sync server: address in use", "port_busy"),
-        ("sync is not running", "stopped"),
-        ("database disk image is malformed", "other"),
-        (
-            "a peer runs a newer Ledgera: update the app before syncing",
-            "update_app",
-        ),
-    ] {
-        assert_eq!(error_code(message), code, "{message}");
-    }
 }
 
 /// Joining with entries of its own, the user may replace them with the
@@ -1415,21 +1374,13 @@ fn a_revoked_device_gets_nothing_and_the_others_join_again_with_a_code() {
     // The revoked device holds only the old key: it gets nothing new.
     let lost = c.sync_with(a.device_id(), &address(&a));
     let error = lost.unwrap_err();
-    assert_eq!(
-        ledgera_engine_sync::p2p::error_code(&error),
-        "key_changed",
-        "{error}"
-    );
+    assert_eq!(error.code, ErrorCode::KeyChanged, "{error}");
     assert_eq!(categories(&path_c), vec!["Groceries"]);
 
     // The other device is told what happened and joins again with a code.
     let told = b.sync_peer(a.device_id()).unwrap();
     let error = told.error.unwrap();
-    assert_eq!(
-        ledgera_engine_sync::p2p::error_code(&error),
-        "key_changed",
-        "{error}"
-    );
+    assert_eq!(error.code, ErrorCode::KeyChanged, "{error}");
     add_record(&path_b, "Taxi");
     let pairing = a.open_pairing().unwrap();
     let joined = b.join(&address(&a), &pairing.code).unwrap();
@@ -1588,4 +1539,16 @@ fn leaving_midway_takes_nothing_more_and_lists_nobody() {
     assert!(b.peers().unwrap().is_empty());
     // The person left; that the exchange ended is no error.
     assert_eq!(results[0].error, None);
+}
+
+#[test]
+fn a_device_that_left_the_group_is_named_as_such() {
+    let (path_a, path_b) = (ledger("left-a"), ledger("left-b"));
+    let (a, b) = (service(&path_a, "A"), service(&path_b, "B"));
+    let pairing = a.open_pairing().unwrap();
+    b.join(&address(&a), &pairing.code).unwrap();
+    a.sync_with(b.device_id(), &address(&b)).unwrap();
+    b.leave_group().unwrap();
+    let error = a.sync_with(b.device_id(), &address(&b)).unwrap_err();
+    assert_eq!(error.code, ErrorCode::PeerLeft, "{error}");
 }

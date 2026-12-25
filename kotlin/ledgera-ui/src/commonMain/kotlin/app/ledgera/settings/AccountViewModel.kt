@@ -6,6 +6,8 @@ import app.ledgera.model.CloudPairing
 import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
 import app.ledgera.model.RecoveryKeyState
+import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -149,9 +151,9 @@ class AccountViewModel(
         onBusy = { busy ->
             mutableState.update { if (busy) it.copy(busy = true, error = null, notice = null) else it.copy(busy = false) }
         },
-        onError = { message ->
+        onError = { code ->
             // Stopping the wait for the browser is the user's own doing, not a failure.
-            val shown = if (message.endsWith("[relay:google_cancelled]")) null else friendlyCloudError(message)
+            val shown = if (code == SyncErrorCode.GOOGLE_CANCELLED) null else syncErrorText(code, cloud = true)
             mutableState.update { it.copy(error = shown, notice = null) }
         },
     )
@@ -232,7 +234,7 @@ class AccountViewModel(
      */
     fun signIn(code: String) = launchSafely(busy = true) {
         val digits = code.filter { it.isDigit() }
-        require(digits.length == SIGN_IN_CODE_LENGTH) { "[relay:code_invalid]" }
+        if (digits.length != SIGN_IN_CODE_LENGTH) throw SyncException(SyncErrorCode.SIGN_IN_CODE_WRONG)
         val (server, email) = validated()
         host.ensureRunning()
         completeSignIn(server, engine.cloudSignIn(server, email, digits))
@@ -303,7 +305,7 @@ class AccountViewModel(
     /** Joins the group of the account's device that shows [code]. */
     fun join(code: String) = launchSafely(busy = true) {
         val normalized = code.filter { it.isLetterOrDigit() }.uppercase()
-        require(normalized.isNotEmpty()) { "[relay:wrong_code]" }
+        if (normalized.isEmpty()) throw SyncException(SyncErrorCode.WRONG_CODE)
         if (asksMergeOrReplace()) {
             mutableState.update { it.copy(pendingJoinCode = normalized, pendingJoinByRecovery = false) }
             return@launchSafely
@@ -317,7 +319,7 @@ class AccountViewModel(
      */
     fun restore(recoveryKey: String) = launchSafely(busy = true) {
         val normalized = recoveryKey.filter { it.isLetterOrDigit() }.uppercase()
-        require(normalized.length == RECOVERY_KEY_LENGTH) { "[relay:recovery_invalid]" }
+        if (normalized.length != RECOVERY_KEY_LENGTH) throw SyncException(SyncErrorCode.RECOVERY_INVALID)
         if (asksMergeOrReplace()) {
             mutableState.update { it.copy(pendingJoinCode = normalized, pendingJoinByRecovery = true) }
             return@launchSafely
@@ -518,15 +520,15 @@ class AccountViewModel(
     private fun validatedServer(): String {
         val current = state.value
         val server = current.server.trim().ifEmpty { current.defaultServer }
-        require(server.isNotEmpty()) { "[relay:server_address]" }
+        if (server.isEmpty()) throw SyncException(SyncErrorCode.SERVER_ADDRESS)
         return server
     }
 
     private fun validated(): Pair<String, String> {
         val server = validatedServer()
         val email = state.value.email.trim()
-        require(email.isNotEmpty()) { "[relay:email_required]" }
-        require(email.length <= MAX_EMAIL_LENGTH && EMAIL_PATTERN.matches(email)) { "[relay:email_invalid]" }
+        if (email.isEmpty()) throw SyncException(SyncErrorCode.EMAIL_REQUIRED)
+        if (email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.matches(email)) throw SyncException(SyncErrorCode.EMAIL_INVALID)
         return server to email
     }
 
@@ -555,40 +557,3 @@ class AccountViewModel(
         const val MAX_EMAIL_LENGTH = 254
     }
 }
-
-/** Maps cloud errors (`… [relay:code]`) to messages the localization catalogs know. */
-internal fun friendlyCloudError(message: String): String {
-    val code = engineErrorCode(message, CLOUD_ERROR_CODE_MARK)
-    return sharedSyncError(code) ?: when (code) {
-        "signed_out" -> "This device was signed out of the cloud. Sign in again to sync through it"
-        "email_required" -> "Enter your email address"
-        "email_invalid" -> "This email address is not valid: check it for typos"
-        "google_disabled" -> "This server does not offer signing in with Google"
-        "google_timeout" -> "The browser did not come back from Google in 5 minutes: try again"
-        "google_refused" -> "Google did not confirm the sign-in: try again"
-        "google_email_unverified" -> "The email address of this Google account is not verified"
-        "google_unavailable" -> "Google could not be reached from the server: try again later"
-        "google_cancelled" -> "Signing in with Google was cancelled"
-        "email_not_allowed" -> "This server does not accept this email address"
-        "code_invalid" -> "Wrong sign-in code"
-        "code_expired" -> "The sign-in code has expired: ask for a new one"
-        "code_attempts" -> "Too many wrong codes: ask for a new one"
-        "rate_limited" -> "Too many attempts: wait a minute and try again"
-        "device_limit" -> "This account already has the most devices it can have: revoke one first"
-        "quota" -> "The account has run out of cloud space"
-        "server_address" -> "Enter the server address: it must start with https://"
-        "unreachable" -> "The cloud server is not reachable"
-        "recovery_wrong" -> "Wrong recovery key"
-        "recovery_invalid" -> "A recovery key has 24 letters and digits: check it for typos"
-        "recovery_missing" -> "This account has no recovery key: join with a code from another device"
-        "no_answer" -> "No device answered: check that the code is still shown on the other device"
-        "pairing_closed" -> "The other device is not showing a code: press Add a device there and enter the new code"
-        "other_group" -> "Your other devices moved to a new group key: pair this device again"
-        "stale_device" -> "Changes from a device with an old group key were skipped: pair that device again"
-        "stopped" -> "Cloud sync is not running"
-        else ->
-            if (isSecureStorageError(message)) "The sign-in could not be saved to secure storage" else "Cloud sync failed"
-    }
-}
-
-private const val CLOUD_ERROR_CODE_MARK = "[relay:"

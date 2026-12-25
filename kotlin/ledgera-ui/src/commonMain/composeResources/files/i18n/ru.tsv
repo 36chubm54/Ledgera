@@ -782,6 +782,13 @@ The sync key could not be saved to secure storage	Не удалось сохра
 The device is not reachable	Устройство недоступно
 The sync port is busy: another copy of Ledgera may be running	Порт синхронизации занят: возможно, запущена другая копия Ledgera
 Sync failed	Синхронизация не удалась
+That device is no longer in your group: pair it again with a code	Это устройство больше не в вашей группе: свяжите его снова по коду
+The other device runs an older Ledgera, so sync is paused. Update Ledgera there; edits wait and nothing is lost.	На другом устройстве более старая Ledgera, поэтому синхронизация приостановлена. Обновите Ledgera там; правки подождут, ничего не потеряется.
+Sync is being turned off on the other device: try again later	На другом устройстве синхронизация выключается: повторите позже
+Devices cannot be found automatically on this network. Connect by address	В этой сети устройства не находятся сами. Подключайтесь по адресу
+Sync between devices is not running	Синхронизация между устройствами не запущена
+The cloud server's certificate could not be verified	Сертификат облачного сервера не прошёл проверку
+The server could not send the email with the code: try again later	Сервер не смог отправить письмо с кодом: повторите позже
 Exchange with all devices	Обменяться со всеми
 Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.	Получает изменения с ваших устройств и отправляет им ваши. Устройства в одной сети обмениваются и сами.
 Waiting to be sent: {count}	К отправке: {count}

@@ -5,6 +5,7 @@
 use ledgera_engine_storage::{
     StandaloneRecordCreatePayload, create_standalone_record, initialize_database,
 };
+use ledgera_engine_sync::ErrorCode;
 use ledgera_engine_sync::p2p::{P2pConfig, P2pService};
 use ledgera_engine_sync::relay::{self, RecoveryState, RelayService};
 use ledgera_relay::{AppState, Config, MailConfig};
@@ -302,7 +303,7 @@ fn a_wrong_code_is_refused_and_five_close_the_window() {
     .repeat(10);
     for _ in 0..5 {
         let error = cloud_b.join(&wrong, false).unwrap_err();
-        assert_eq!(error, "wrong code");
+        assert_eq!(error.code, ErrorCode::WrongCode);
     }
     wait_for("the window to close", || !cloud_a.status().pairing_open);
     assert!(b.host_link().group_key().is_none());
@@ -335,7 +336,7 @@ fn a_closed_window_is_told_at_once() {
     let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
     let started = Instant::now();
     let error = cloud_b.join("ABCDEFGHJK", false).unwrap_err();
-    assert_eq!(relay::error_code(&error), "pairing_closed", "{error}");
+    assert_eq!(error.code, ErrorCode::CloudPairingClosed, "{error}");
     assert!(
         started.elapsed() < Duration::from_secs(20),
         "{:?}",
@@ -353,7 +354,7 @@ fn google_sign_in_goes_through_the_browser_and_the_relay() {
     // A relay without Google says so before the browser opens.
     let plain = Relay::start();
     let error = GoogleSignIn::begin(&plain.url).err().unwrap();
-    assert_eq!(relay::error_code(&error), "google_disabled");
+    assert_eq!(error.code, ErrorCode::GoogleDisabled);
 
     let relay = Relay::with_google();
     let flow = GoogleSignIn::begin(&relay.url).unwrap();
@@ -396,7 +397,7 @@ fn google_sign_in_goes_through_the_browser_and_the_relay() {
             &|| false,
         )
         .unwrap_err();
-    assert_eq!(relay::error_code(&error), "google_refused", "{error}");
+    assert_eq!(error.code, ErrorCode::GoogleRefused, "{error}");
     browser.join().unwrap();
     let flow = GoogleSignIn::begin(&relay.url).unwrap();
     let error = flow
@@ -408,7 +409,7 @@ fn google_sign_in_goes_through_the_browser_and_the_relay() {
             &|| true,
         )
         .unwrap_err();
-    assert_eq!(relay::error_code(&error), "google_cancelled");
+    assert_eq!(error.code, ErrorCode::GoogleCancelled);
 }
 
 /// Two devices of one account in one group, with a record on both.
@@ -436,7 +437,7 @@ fn a_revoked_device_is_signed_out() {
         cloud_a.account().unwrap().devices.len() == 1
     });
     let error = cloud_b.account().unwrap_err();
-    assert!(error.starts_with(relay::SIGNED_OUT), "{error}");
+    assert_eq!(error.code, ErrorCode::SignedOut, "{error}");
 }
 
 /// The key changes at once; the relay hears of it when it can be reached.
@@ -527,7 +528,7 @@ fn a_second_group_in_the_account_does_not_start_by_itself() {
     let _cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
     let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
     let error = b.open_pairing().err().unwrap();
-    assert_eq!(relay::error_code(&error), "group_exists", "{error}");
+    assert_eq!(error.code, ErrorCode::GroupExists, "{error}");
     assert!(b.host_link().group_key().is_none());
     b.start_group().unwrap();
     assert!(b.open_pairing().is_ok());
@@ -572,20 +573,20 @@ fn after_a_new_group_key_the_left_out_device_pairs_again_and_nothing_blocks() {
     add_record(&path_a, "Taxi");
     add_record(&path_b, "Books");
     wait_for("B to see it is left out", || cloud_b.status().needs_pairing);
-    let error = cloud_b.status().last_error.unwrap_or_default();
-    assert_eq!(relay::error_code(&error), "other_group", "{error}");
+    let error = cloud_b.status().last_error.unwrap();
+    assert_eq!(error.code, ErrorCode::OtherGroup, "{error}");
     // A skips B's old-key change instead of stopping at it.
     wait_for("A to skip the old-key change", || {
         cloud_a
             .status()
             .last_error
-            .is_some_and(|e| relay::error_code(&e) == "stale_device")
+            .is_some_and(|e| e.code == ErrorCode::StaleDevice)
     });
     // The notice outlives the next exchange, so the person sees it.
     add_record(&path_a, "Rent");
     cloud_a.sync_now().unwrap();
-    let error = cloud_a.status().last_error.unwrap_or_default();
-    assert_eq!(relay::error_code(&error), "stale_device", "{error}");
+    let error = cloud_a.status().last_error.unwrap();
+    assert_eq!(error.code, ErrorCode::StaleDevice, "{error}");
 
     // B pairs again and gets everything, and its own edit reaches A.
     let code = cloud_a.open_pairing().unwrap().code;
@@ -692,12 +693,12 @@ fn a_new_device_restores_the_group_with_the_recovery_key() {
     assert!(cloud_b.status().needs_pairing);
     assert_eq!(cloud_b.recovery_state().unwrap(), RecoveryState::Saved);
     let typo = cloud_b.restore("ABCD-EFGH", false).err().unwrap();
-    assert_eq!(relay::error_code(&typo), "recovery_invalid", "{typo}");
+    assert_eq!(typo.code, ErrorCode::RecoveryInvalid, "{typo}");
     let wrong = cloud_b
         .restore(&relay::recovery::generate(), false)
         .err()
         .unwrap();
-    assert_eq!(relay::error_code(&wrong), "recovery_wrong", "{wrong}");
+    assert_eq!(wrong.code, ErrorCode::RecoveryWrong, "{wrong}");
     assert!(b.host_link().group_key().is_none());
 
     // Typed by hand, in lower case and without dashes.
@@ -904,7 +905,7 @@ fn a_new_group_key_drops_the_recovery_copy_of_the_old_one() {
         .restore(&relay::recovery::generate(), false)
         .err()
         .unwrap();
-    assert_eq!(relay::error_code(&missing), "recovery_missing", "{missing}");
+    assert_eq!(missing.code, ErrorCode::RecoveryMissing, "{missing}");
 
     let recovery_key = cloud_a.create_recovery_key().unwrap();
     wait_for("A's key marker", || cloud_a.status().last_sync_s > 0);
@@ -913,7 +914,7 @@ fn a_new_group_key_drops_the_recovery_copy_of_the_old_one() {
         cloud_a.recovery_state().unwrap() == RecoveryState::None
     });
     let gone = cloud_b.restore(&recovery_key, false).err().unwrap();
-    assert_eq!(relay::error_code(&gone), "recovery_missing", "{gone}");
+    assert_eq!(gone.code, ErrorCode::RecoveryMissing, "{gone}");
 
     // A new key can be made for the new group key.
     cloud_a.create_recovery_key().unwrap();

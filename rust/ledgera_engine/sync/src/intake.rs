@@ -14,18 +14,24 @@
 use crate::group::Held;
 use crate::p2p::transport::{DbLock, check_base_currency};
 use crate::p2p::{Change, P2pResult, SyncEngine, TableCounts};
+use crate::{ErrorCode, SyncError};
 
 /// Sync stopped while the exchange ran, or before it began.
-pub(crate) const STOPPED: &str = "sync is stopped";
+pub(crate) fn stopped() -> SyncError {
+    ErrorCode::Stopped.because("sync is stopped")
+}
+
 /// The key changed under the exchange: a device was revoked, or this one left
 /// the group or entered another. Not a fault to show to anybody.
-pub(crate) const GROUP_CHANGED: &str = "the exchange ended: the group key changed";
+pub(crate) fn group_changed() -> SyncError {
+    ErrorCode::GroupChanged.because("the exchange ended: the group key changed")
+}
 
 /// What an exchange needs to go on.
 pub(crate) trait Permit {
     fn ledger(&self) -> &DbLock;
 
-    /// An error ([`STOPPED`], [`GROUP_CHANGED`]) once the exchange must end.
+    /// An error ([`stopped`], [`group_changed`]) once the exchange must end.
     fn check(&self) -> P2pResult<()>;
 
     /// Runs one step of the exchange on the ledger, if it may still go on.
@@ -121,7 +127,7 @@ pub(crate) fn take_all(
         if page.more && page.next <= since {
             // The other side claims more but stays where it is: stop instead
             // of asking for the same page forever.
-            return Err("a change feed does not advance; try again later".to_owned());
+            return Err("a change feed does not advance; try again later".into());
         }
         let counts = feed.step(|held| accept(engine, held, feed, &page))?;
         for (table, count) in counts {
@@ -147,7 +153,7 @@ mod tests {
         asked: Vec<i64>,
         through: Cell<i64>,
         /// Ends the exchange while this page (counted from 1) is on its way.
-        ends_at: Option<(usize, &'static str)>,
+        ends_at: Option<(usize, fn() -> SyncError)>,
     }
 
     impl Memory {
@@ -169,7 +175,7 @@ mod tests {
 
         fn check(&self) -> P2pResult<()> {
             match self.ends_at {
-                Some((page, reason)) if self.asked.len() >= page => Err(reason.to_owned()),
+                Some((page, reason)) if self.asked.len() >= page => Err(reason()),
                 _ => Ok(()),
             }
         }
@@ -195,9 +201,7 @@ mod tests {
     impl Delivery for Memory {
         fn fetch(&mut self, _engine: &SyncEngine, since: i64) -> P2pResult<Page> {
             self.asked.push(since);
-            self.pages
-                .pop_front()
-                .ok_or_else(|| "nothing left".to_owned())
+            self.pages.pop_front().ok_or_else(|| "nothing left".into())
         }
 
         fn taken(&mut self, _since: i64, _page: &Page) -> P2pResult<()> {
@@ -275,11 +279,11 @@ mod tests {
 
     #[test]
     fn an_exchange_that_must_end_writes_nothing_more() {
-        for reason in [STOPPED, GROUP_CHANGED] {
+        for reason in [stopped as fn() -> SyncError, group_changed] {
             let engine = ledger("ends");
             let mut feed = Memory::new(pages("ends-other"));
             feed.ends_at = Some((2, reason));
-            assert_eq!(run(&engine, &mut feed), (Err(reason.to_owned()), 1));
+            assert_eq!(run(&engine, &mut feed), (Err(reason()), 1));
             assert_eq!((feed.through.get(), tags(&engine)), (10, 1));
             // The next exchange goes on from the same place.
             feed.ends_at = None;

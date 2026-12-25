@@ -27,7 +27,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::group::{Entered, Entry, Group, Held};
-use crate::intake::{self, GROUP_CHANGED, Page, Permit, STOPPED};
+use crate::intake::{self, Page, Permit};
+use crate::{ErrorCode, SyncError};
 
 use super::P2pResult;
 use super::crypto::{self, GroupKeys, KEY_BYTES};
@@ -43,7 +44,13 @@ use super::transport::{
 pub const PAIRING_TTL: Duration = Duration::from_secs(120);
 pub const PAIRING_MAX_ATTEMPTS: u32 = 5;
 /// A forwarded port or a wrong address brought the request back here.
-const OWN_ADDRESS: &str = "this address leads to this device itself";
+fn pairing_closed() -> SyncError {
+    ErrorCode::PairingClosed.because("pairing is not open")
+}
+
+fn own_address() -> SyncError {
+    ErrorCode::SelfAddress.because("this address leads to this device itself")
+}
 /// Discovery hears a peer every 30 s; don't pull from the same peer more often than this.
 const BACKGROUND_PULL_INTERVAL: Duration = Duration::from_secs(5);
 const NEARBY_TTL: Duration = Duration::from_secs(120);
@@ -126,7 +133,7 @@ pub struct P2pStatus {
     pub pairing_open: bool,
     pub pairing_expires_in_s: u64,
     pub discovery_active: bool,
-    pub last_error: Option<String>,
+    pub last_error: Option<SyncError>,
     /// Changes received from peers since this service started, including
     /// background pulls. The UI reloads its screens when this grows.
     pub changes_received: u64,
@@ -231,7 +238,7 @@ pub struct PeerSyncResult {
     pub sent: u64,
     pub received_by_table: TableCounts,
     pub sent_by_table: TableCounts,
-    pub error: Option<String>,
+    pub error: Option<SyncError>,
     /// This device cannot reach the peer, but the peer connects here by itself:
     /// not an error, the changes go when it does.
     pub waits_for_peer: bool,
@@ -337,7 +344,7 @@ struct Shared {
     inbound: Mutex<HashMap<String, InboundSession>>,
     /// The last exchange this device started with each peer, and whether it worked.
     outbound: Mutex<HashMap<String, (Instant, bool)>>,
-    last_error: Mutex<Option<String>>,
+    last_error: Mutex<Option<SyncError>>,
     changes_received: AtomicU64,
     auto: AtomicBool,
     /// The last journal head of each peer that an exchange has caught up with.
@@ -388,11 +395,11 @@ impl Permit for Pass<'_> {
 
     fn check(&self) -> P2pResult<()> {
         if self.shared.stopping() {
-            return Err(STOPPED.to_owned());
+            return Err(intake::stopped());
         }
         let now = self.shared.keys().map(|keys| keys.group_hint());
         if now.as_deref() != Some(self.keys.group_hint().as_str()) {
-            return Err(GROUP_CHANGED.to_owned());
+            return Err(intake::group_changed());
         }
         Ok(())
     }
@@ -489,9 +496,9 @@ impl Shared {
         nonces.insert(nonce.to_owned(), now).is_none()
     }
 
-    fn set_error(&self, error: Option<String>) {
+    fn set_error(&self, error: Option<SyncError>) {
         // The person changed the group; that an exchange ended is no news.
-        *lock(&self.last_error) = error.filter(|error| !error.ends_with(GROUP_CHANGED));
+        *lock(&self.last_error) = error.filter(|error| error.code != ErrorCode::GroupChanged);
     }
 
     fn pin(&self, device_id: &str) -> Option<String> {
@@ -541,7 +548,7 @@ impl Shared {
             return Err(unauthorized());
         }
         if (transport::now_s() - ts).abs() > MAX_CLOCK_SKEW_S {
-            return Err((401, json!({"error": CLOCK_SKEW_ERROR})));
+            return Err((401, clock_skew().body()));
         }
         if !self.remember_nonce(nonce) {
             return Err(unauthorized());
@@ -550,18 +557,18 @@ impl Shared {
     }
 
     /// The answer to a signed request whose work on the ledger failed.
-    fn refusal(&self, error: String) -> (u16, Value) {
-        let hint = self.keys().map(|keys| keys.group_hint());
-        if error == STOPPED {
-            (503, json!({"error": error}))
-        } else if error == GROUP_CHANGED {
-            // As if the request had come after the change (see `authorized`).
-            (401, json!({"error": "unauthorized", "group": hint}))
-        } else if error.contains(transport::BASE_CURRENCY_MISMATCH) {
-            (409, json!({"error": error}))
-        } else {
-            (500, json!({"error": error}))
-        }
+    fn refusal(&self, error: SyncError) -> (u16, Value) {
+        let status = match error.code {
+            ErrorCode::Stopped => 503,
+            ErrorCode::BaseCurrency => 409,
+            ErrorCode::GroupChanged => {
+                // As if the request had come after the change (see `authorized`).
+                let hint = self.keys().map(|keys| keys.group_hint());
+                return (401, json!({"error": "unauthorized", "group": hint}));
+            }
+            _ => 500,
+        };
+        (status, error.body())
     }
 
     fn handle(self: &Arc<Self>, request: &http::Request, peer_ip: &str) -> (u16, Value) {
@@ -570,7 +577,9 @@ impl Shared {
         if !request.tls && request.path() != "/v1/info" {
             return (
                 426,
-                json!({"error": "this device must connect over TLS: update Ledgera on both devices"}),
+                ErrorCode::Insecure
+                    .because("this device must connect over TLS: update Ledgera on both devices")
+                    .body(),
             );
         }
         match (request.method.as_str(), request.path()) {
@@ -600,7 +609,7 @@ impl Shared {
                         "base_currency": self.base_currency(),
                     }),
                 ),
-                None => (404, json!({"error": "pairing is not open"})),
+                None => (404, pairing_closed().body()),
             },
             ("POST", "/v1/pair") => self.pair(request),
             ("GET", "/v1/changes") => {
@@ -681,7 +690,7 @@ impl Shared {
                 };
                 match self.read(|engine| engine.peer_cursor(&peer)) {
                     Ok(cursor) => (200, json!({"cursor": cursor})),
-                    Err(error) => (500, json!({"error": error})),
+                    Err(error) => (500, error.body()),
                 }
             }
             ("POST", "/v1/push") => {
@@ -758,7 +767,7 @@ impl Shared {
             .collect::<P2pResult<Vec<_>>>()
         {
             Ok(changes) => changes,
-            Err(error) => return (400, json!({"error": error})),
+            Err(error) => return (400, error.body()),
         };
         let since = page.since;
         let page = Page {
@@ -838,10 +847,10 @@ impl Shared {
         let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
         let mut pairing = lock(&self.pairing);
         let Some(window) = pairing.as_mut().filter(|window| window.is_open()) else {
-            return (404, json!({"error": "pairing is not open"}));
+            return (404, pairing_closed().body());
         };
         let Some(group_key) = self.group.key() else {
-            return (404, json!({"error": "pairing is not open"}));
+            return (404, pairing_closed().body());
         };
         let peer_id = body.get("device_id").and_then(Value::as_str).unwrap_or("");
         let proof = body.get("proof").and_then(Value::as_str).unwrap_or("");
@@ -862,7 +871,7 @@ impl Shared {
         if let Err(error) =
             transport::check_base_currency(self.base_currency().as_deref(), guest_base)
         {
-            return (409, json!({"error": error}));
+            return (409, error.body());
         }
         window.attempts += 1;
         let Ok(key) = crypto::pairing_key(&window.code, &window.salt, self.fast_kdf) else {
@@ -878,7 +887,7 @@ impl Shared {
         if !valid {
             return (
                 403,
-                json!({"error": "wrong code", "attempts_left": PAIRING_MAX_ATTEMPTS.saturating_sub(window.attempts)}),
+                json!({"error": "wrong code", "code": ErrorCode::WrongCode, "attempts_left": PAIRING_MAX_ATTEMPTS.saturating_sub(window.attempts)}),
             );
         }
         let Ok(wrapped) = crypto::wrap_group_key(&key, &group_key) else {
@@ -1002,7 +1011,10 @@ impl Shared {
                     return;
                 }
                 let result = shared.sync_with(&device_id, &address, name.as_deref(), exchange);
-                if shared.stopping() || result.as_ref().err().map(String::as_str) == Some(PEER_BUSY)
+                if shared.stopping()
+                    || result
+                        .as_ref()
+                        .is_err_and(|error| error.code == ErrorCode::PeerBusy)
                 {
                     return;
                 }
@@ -1149,7 +1161,7 @@ impl Shared {
             Exchange::Background => match peer_lock.try_lock() {
                 Ok(guard) => guard,
                 Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-                Err(std::sync::TryLockError::WouldBlock) => return Err(PEER_BUSY.to_owned()),
+                Err(std::sync::TryLockError::WouldBlock) => return Err(peer_busy()),
             },
         };
         self.active.fetch_add(1, Ordering::SeqCst);
@@ -1172,9 +1184,11 @@ impl Shared {
         exchange: Exchange,
     ) -> P2pResult<Exchanged> {
         if self.stopping() {
-            return Err(STOPPED.to_owned());
+            return Err(intake::stopped());
         }
-        let keys = self.keys().ok_or("this device is not paired yet")?;
+        let keys = self
+            .keys()
+            .ok_or_else(|| ErrorCode::NotPaired.because("this device is not paired yet"))?;
         let client = PeerClient::new(address, &self.device_id, Some(keys.clone()))
             .with_cert(self.pin(device_id));
         // The sync lock covers only work on this ledger, never a request to
@@ -1248,10 +1262,15 @@ fn answers(address: &str) -> bool {
 }
 
 /// A background exchange found another exchange with the same peer running.
-const PEER_BUSY: &str = "an exchange with this device is already running";
+fn peer_busy() -> SyncError {
+    ErrorCode::PeerBusy.because("an exchange with this device is already running")
+}
 /// Sent with a 401 when the signature is valid but the device clocks differ.
-pub const CLOCK_SKEW_ERROR: &str =
-    "device clocks differ by more than 5 minutes; set the correct time on both devices";
+fn clock_skew() -> SyncError {
+    ErrorCode::ClockSkew.because(
+        "device clocks differ by more than 5 minutes; set the correct time on both devices",
+    )
+}
 
 pub struct P2pService {
     shared: Arc<Shared>,
@@ -1266,7 +1285,7 @@ fn decode_group_key(value: Option<&str>) -> P2pResult<Option<Vec<u8>>> {
         Some(text) => {
             let key = crypto::b64d(text)?;
             if key.len() != KEY_BYTES {
-                return Err("stored sync key is damaged".to_owned());
+                return Err("stored sync key is damaged".into());
             }
             Ok(Some(key))
         }
@@ -1296,7 +1315,9 @@ impl P2pService {
         drop(engine);
         let listener = TcpListener::bind(("0.0.0.0", config.port))
             .or_else(|_| TcpListener::bind(("0.0.0.0", 0)))
-            .map_err(|error| format!("cannot start the sync server: {error}"))?;
+            .map_err(|error| {
+                ErrorCode::PortBusy.because(format!("cannot start the sync server: {error}"))
+            })?;
         listener
             .set_nonblocking(true)
             .map_err(|error| error.to_string())?;
@@ -1544,7 +1565,7 @@ impl P2pService {
     /// (its path is in the result). Only after the code was accepted.
     pub fn join_replacing(&self, address: &str, code: &str) -> P2pResult<JoinResult> {
         if code.trim().is_empty() {
-            return Err("enter the pairing code to replace this ledger with a group's".to_owned());
+            return Err("enter the pairing code to replace this ledger with a group's".into());
         }
         self.join_group(address, code, true)
     }
@@ -1562,7 +1583,7 @@ impl P2pService {
         // Checked before the answer: this device shows no code of its own, so
         // the error would blame the other device for that.
         if client.cert().as_deref() == Some(self.shared.identity.fingerprint()) {
-            return Err(OWN_ADDRESS.to_owned());
+            return Err(own_address());
         }
         let opening = opening?;
         let local_base = self.shared.base_currency();
@@ -1614,8 +1635,11 @@ impl P2pService {
         ) {
             Ok(done) => done.received_total(),
             Err(error) => {
-                self.shared
-                    .set_error(Some(format!("paired, but the first sync failed: {error}")));
+                self.shared.set_error(Some(
+                    error
+                        .code
+                        .because(format!("paired, but the first sync failed: {error}")),
+                ));
                 0
             }
         };
@@ -1634,11 +1658,9 @@ impl P2pService {
     }
 
     fn connect_paired(&self, address: &str) -> P2pResult<JoinResult> {
-        let group_key = self
-            .shared
-            .group
-            .key()
-            .ok_or("this device is not paired yet: enter the pairing code")?;
+        let group_key = self.shared.group.key().ok_or_else(|| {
+            ErrorCode::NotPaired.because("this device is not paired yet: enter the pairing code")
+        })?;
         let info = PeerClient::new(address, &self.shared.device_id, None).info()?;
         let device_id = info
             .get("device_id")
@@ -1646,14 +1668,17 @@ impl P2pService {
             .unwrap_or_default()
             .to_owned();
         if device_id == self.shared.device_id {
-            return Err(OWN_ADDRESS.to_owned());
+            return Err(own_address());
         }
         let peer = self
             .shared
             .read(SyncEngine::peers)?
             .into_iter()
             .find(|peer| peer.device_id == device_id)
-            .ok_or("the device at this address is not paired yet: enter the pairing code")?;
+            .ok_or_else(|| {
+                ErrorCode::NeedsCode
+                    .because("the device at this address is not paired yet: enter the pairing code")
+            })?;
         // The address is saved only after the device answers with this
         // group's signature (inside the exchange), like a discovered one.
         let result = self
@@ -1692,7 +1717,7 @@ impl P2pService {
         let mut results = Vec::new();
         for peer in peers {
             if self.shared.stopping() {
-                return Err(STOPPED.to_owned());
+                return Err(intake::stopped());
             }
             if let Some(result) = self.exchange_peer(&peer.device_id, &peer.name, &peer.address) {
                 results.push(result);
@@ -1710,7 +1735,7 @@ impl P2pService {
             .read(SyncEngine::peers)?
             .into_iter()
             .find(|peer| peer.device_id == device_id)
-            .ok_or("this device is not paired")?;
+            .ok_or_else(|| ErrorCode::NotPaired.because("this device is not paired"))?;
         let result = self
             .exchange_peer(&peer.device_id, &peer.name, &peer.address)
             .unwrap_or(PeerSyncResult {
@@ -1755,7 +1780,7 @@ impl P2pService {
             sent_by_table: done.sent,
             error: outcome
                 .err()
-                .filter(|error| !waits_for_peer && error != GROUP_CHANGED),
+                .filter(|error| !waits_for_peer && error.code != ErrorCode::GroupChanged),
             waits_for_peer,
         })
     }
@@ -2110,7 +2135,7 @@ fn respond(
         }
         // A failed TLS handshake (wrong certificate on the other side) ends
         // here too; there is nobody to answer.
-        Err(error) => (400, json!({"error": error}), String::new()),
+        Err(error) => (400, error.body(), String::new()),
     };
     let body = body.to_string().into_bytes();
     let mut headers = Vec::new();
@@ -2233,7 +2258,7 @@ mod tests {
             .authorized(&signed(&keys, "peer", now - 3_600, "d"))
             .unwrap_err();
         assert_eq!(status, 401);
-        assert_eq!(body["error"], CLOCK_SKEW_ERROR);
+        assert_eq!(body["code"], "clock_skew");
         // Without the device header or a nonce nothing is checked.
         let mut bare = signed(&keys, "peer", now, "e");
         bare.headers.remove("x-ledgera-nonce");

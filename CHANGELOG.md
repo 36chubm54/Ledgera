@@ -82,6 +82,7 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Sync errors carry a code from one list for the local network and the cloud instead of a `[sync:…]` or `[relay:…]` mark at the end of a text. Devices send each other the code next to the text (`code` in error answers; earlier builds ignore it and are still understood). UniFFI: sync and relay calls throw `SyncFailure` with a `SyncErrorCode`, and the errors in the sync status, the relay status and a peer's result are codes.
 - Sync: leaving the group also signs this device out of the cloud account; its data stays and nothing changes for the others. A device whose account already has other devices no longer starts a second group silently: it asks for a pairing code or the recovery key, and "Start a new group" is a separate choice with a warning. A device that joins its own group again after a key change is no longer asked to merge or replace. New UniFFI calls `sync_start_group`, `sync_leave_group`.
 - Kotlin Desktop icon redrawn without the thin dark outline around its corners (window, taskbar, installers, splash). The Windows installer icon now stores the 256 px frame first, so Explorer's preview and the file's Properties show the full-size icon instead of a blurred small one.
 - Kotlin Desktop starts with only the Operations screen loading. Dashboard, Analytics, Budget and Distribution load when opened, or on their own a second after Operations has its data; sync and the hourly rate refresh (whose success reloads every screen) start then too, so the first screen no longer competes with them for the engine and the CPU.
@@ -126,6 +127,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Sync: five problems that showed only "Sync failed" now have their own words: the other device left the group, the other device is just turning sync off, devices cannot be found automatically on this network, the cloud server could not send the email with the code, its certificate could not be verified. When the other device runs the older build, the message asks to update Ledgera there instead of here.
+- Kotlin Desktop: the tray notification about a changed sync key no longer comes again when another sync error shows in between.
 - Kotlin Desktop on Linux: the tray icon is no longer cut off, and its rounded corners show the panel instead of a light square. It is drawn at the size the panel gives it (16 px in GNOME) and again when that size changes.
 - Sync: stopping sync, "Revoke" and leaving the group now end an exchange that is under way. With more changes than fit in one page (500 received, 200 sent), the exchange used to run to its end: a revoked device got the rest and came back into the list of devices, a device that left the group went on receiving, and entries were still written after sync had stopped. Now the page being written is finished and nothing follows it; the next exchange goes on from the same place.
 - Cloud sync over a slow connection could leave a device without older entries, with no error: when a new device joined (or another one asked for the whole ledger) while an edit was still on its way to the server, and when a device joined its own group again and the others' entries came before its new key. After the update each device sends its whole ledger to the cloud once, so entries lost this way arrive.

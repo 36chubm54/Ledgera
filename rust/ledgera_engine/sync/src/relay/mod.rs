@@ -28,18 +28,16 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::group;
-use crate::intake::{self, Delivery, GROUP_CHANGED, Page, Permit, Place, STOPPED};
+use crate::intake::{self, Delivery, Page, Permit, Place};
 use crate::p2p::crypto::{self, GroupKeys, key_fingerprint};
 use crate::p2p::transport::{
     self, DbLock, PAGE_LIMIT, PUSH_BODY_BUDGET, PUSH_PAGE_LIMIT, WireChange,
 };
 use crate::p2p::{HostLink, P2pResult, SyncEngine, TableCounts};
-pub use client::{Account, RelayClient, RelayDevice, SIGNED_OUT, SignIn};
+use crate::{ErrorCode, SyncError};
+pub use client::{Account, RelayClient, RelayDevice, SignIn};
 use client::{RelayChange, RelayMessage};
 
-const OTHER_GROUP: &str = "a change in the cloud cannot be read with this group's key";
-const STALE_DEVICE: &str =
-    "changes from a device with an old group key were skipped: pair that device again";
 const PULLER: &str = "ledgera-relay-pull";
 const KEY_MARK: &str = "key:";
 /// A device that restored the group with the recovery key, was away longer than
@@ -134,7 +132,7 @@ fn sign_out_revoked(link: &HostLink, engine: &SyncEngine, client: &RelayClient) 
         match client.revoke_device(&device_id) {
             Ok(()) => {}
             // Never signed in, or signed out already.
-            Err(error) if error.contains("not_found") => {}
+            Err(error) if error.code == ErrorCode::NotFound => {}
             Err(error) => return Err(error),
         }
         link.with_db_lock(|| group::sign_out_done(engine, &device_id))?;
@@ -285,7 +283,7 @@ pub fn push_pending(
             };
             let item_size = item.entity.len() + item.hlc.len() + item.blob.len() + 64;
             if item_size > PUSH_BODY_BUDGET {
-                return Err("a change is too large to send to the cloud".to_owned());
+                return Err(ErrorCode::Quota.because("a change is too large to send to the cloud"));
             }
             if size + item_size > PUSH_BODY_BUDGET {
                 break;
@@ -342,11 +340,11 @@ impl Permit for RelayFeed<'_> {
 
     fn check(&self) -> P2pResult<()> {
         if (self.cancelled)() {
-            return Err(STOPPED.to_owned());
+            return Err(intake::stopped());
         }
         let now = self.link.group_key().map(|key| key_fingerprint(&key));
         if self.read_with.is_some() && now != self.read_with {
-            return Err(GROUP_CHANGED.to_owned());
+            return Err(intake::group_changed());
         }
         Ok(())
     }
@@ -387,7 +385,7 @@ impl Delivery for RelayFeed<'_> {
         // (or a new key): read with the key it holds now, or the group's
         // fresh changes would be skipped as unreadable.
         let Some(group_key) = self.link.group_key().filter(|_| !(self.cancelled)()) else {
-            return Err(STOPPED.to_owned());
+            return Err(intake::stopped());
         };
         let keys = GroupKeys::from_group_key(&group_key)?;
         let mine = key_fingerprint(&group_key);
@@ -492,7 +490,9 @@ pub fn pull_available(
     };
     let mut received = TableCounts::new();
     match intake::take_all(engine, &mut feed, &mut received) {
-        Err(error) if error != STOPPED && error != GROUP_CHANGED => Err(error),
+        Err(error) if !matches!(error.code, ErrorCode::Stopped | ErrorCode::GroupChanged) => {
+            Err(error)
+        }
         _ => {
             feed.outcome.received = received.values().copied().map(u64::from).sum();
             Ok(feed.outcome)
@@ -562,7 +562,7 @@ pub struct RelayStatus {
     pub received: u64,
     pub pairing_open: bool,
     pub pairing_expires_in_s: u64,
-    pub last_error: Option<String>,
+    pub last_error: Option<SyncError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -602,7 +602,7 @@ struct Shared {
     received: AtomicU64,
     /// Bumped by `sync_now` and pairing to wake the pusher at once.
     nudge: AtomicBool,
-    last_error: Mutex<Option<String>>,
+    last_error: Mutex<Option<SyncError>>,
     pairing: Mutex<Option<PairingWindow>>,
     /// Last broadcast message seen (pair requests go to every device).
     broadcast_seen: AtomicI64,
@@ -659,24 +659,30 @@ impl Shared {
     }
 
     /// What stays shown after a successful exchange.
-    fn standing_notice(&self) -> Option<String> {
+    fn standing_notice(&self) -> Option<SyncError> {
         if self.link.left_out() {
-            Some(OTHER_GROUP.to_owned())
+            Some(
+                ErrorCode::OtherGroup
+                    .because("a change in the cloud cannot be read with this group's key"),
+            )
         } else if !lock(&self.stale_authors).is_empty() {
-            Some(STALE_DEVICE.to_owned())
+            Some(ErrorCode::StaleDevice.because(
+                "changes from a device with an old group key were skipped: pair that device again",
+            ))
         } else {
             None
         }
     }
 
-    fn fail(&self, error: &str) {
-        if error.starts_with(SIGNED_OUT) {
-            self.signed_out.store(true, Ordering::SeqCst);
+    fn fail(&self, error: &SyncError) {
+        match error.code {
+            ErrorCode::SignedOut => self.signed_out.store(true, Ordering::SeqCst),
+            ErrorCode::ServerUnreachable | ErrorCode::ServerCertificate => {
+                self.online.store(false, Ordering::SeqCst);
+            }
+            _ => {}
         }
-        if error.contains("unreachable") {
-            self.online.store(false, Ordering::SeqCst);
-        }
-        *lock(&self.last_error) = Some(error.to_owned());
+        *lock(&self.last_error) = Some(error.clone());
     }
 
     /// Sleeps up to `duration`, waking early when the service stops.
@@ -693,7 +699,7 @@ impl Shared {
         wait_s: u64,
     ) -> P2pResult<(RelayExchange, PullOutcome)> {
         if self.link.group_key().is_none() {
-            return Err("this device is not paired yet".to_owned());
+            return Err(ErrorCode::NotPaired.because("this device is not paired yet"));
         }
         self.syncing.store(true, Ordering::SeqCst);
         let result = (|| {
@@ -1012,7 +1018,7 @@ impl RelayService {
             // over the local network too.
             last_error: lock(&shared.last_error)
                 .clone()
-                .filter(|error| error != OTHER_GROUP || shared.link.left_out()),
+                .filter(|error| error.code != ErrorCode::OtherGroup || shared.link.left_out()),
         }
     }
 
@@ -1061,7 +1067,7 @@ impl RelayService {
     /// Shows a code another device of the account can join this group with.
     pub fn open_pairing(&self) -> P2pResult<RelayPairing> {
         if self.shared.link.group_key().is_none() {
-            return Err("this device is not paired yet".to_owned());
+            return Err(ErrorCode::NotPaired.because("this device is not paired yet"));
         }
         // Requests sent before this window were already answered as closed
         // by the pairing thread, so none counts against this code.
@@ -1107,10 +1113,10 @@ impl RelayService {
                 break;
             }
             if shared.stopped() {
-                return Err("sync is stopped".to_owned());
+                return Err(ErrorCode::CloudStopped.because("sync is stopped"));
             }
             if shared.signed_out.load(Ordering::SeqCst) {
-                return Err(SIGNED_OUT.to_owned());
+                return Err(client::signed_out());
             }
             let answers = std::mem::take(&mut *lock(&shared.answers));
             if answers.is_empty() {
@@ -1121,7 +1127,7 @@ impl RelayService {
                     continue;
                 };
                 match body.get("t").and_then(Value::as_str) {
-                    Some("pair-reject") => return Err("wrong code".to_owned()),
+                    Some("pair-reject") => return Err(ErrorCode::WrongCode.because("wrong code")),
                     // Another device of the account may still have its
                     // window open: give it a moment, not the whole minute.
                     Some("pair-closed") => {
@@ -1134,7 +1140,7 @@ impl RelayService {
                             .and_then(Value::as_str)
                             .unwrap_or_default();
                         let secret = crypto::unwrap_group_key(&pair_key, wrapped)
-                            .map_err(|_| "wrong code".to_owned())?;
+                            .map_err(|_| ErrorCode::WrongCode.because("wrong code"))?;
                         let secret: Value = serde_json::from_slice(&secret)
                             .map_err(|_| "the pairing answer is damaged".to_owned())?;
                         let key_text = secret
@@ -1161,9 +1167,11 @@ impl RelayService {
             }
         }
         if closed {
-            return Err("no device has a pairing window open".to_owned());
+            return Err(
+                ErrorCode::CloudPairingClosed.because("no device has a pairing window open")
+            );
         }
-        Err("no device answered: check that the code is still shown".to_owned())
+        Err(ErrorCode::NoAnswer.because("no device answered: check that the code is still shown"))
     }
 
     /// Takes the group key a device of the account (`host`: its id and name) or
@@ -1220,7 +1228,7 @@ impl RelayService {
         let group_key = shared
             .link
             .group_key()
-            .ok_or("this device is not paired yet")?;
+            .ok_or_else(|| ErrorCode::NotPaired.because("this device is not paired yet"))?;
         let recovery_key = recovery::generate();
         let blob = recovery::seal(
             &recovery_key,
@@ -1261,7 +1269,11 @@ impl RelayService {
     pub fn restore(&self, recovery_key: &str, replace: bool) -> P2pResult<RelayJoin> {
         // A typo is told apart before the slow key stretching and the request.
         recovery::normalize(recovery_key)?;
-        let blob = self.shared.client.key_backup()?.ok_or(recovery::MISSING)?;
+        let blob = self
+            .shared
+            .client
+            .key_backup()?
+            .ok_or_else(recovery::missing)?;
         let opened = recovery::open(recovery_key, &blob, self.shared.link.fast_kdf())?;
         let given = GivenKey {
             key: opened.group_key,
@@ -1357,7 +1369,7 @@ pub fn google_begin(server: &str) -> P2pResult<String> {
 /// Waits (up to five minutes) for the browser of [`google_begin`] and signs
 /// the device running local-network sync in.
 pub fn google_finish(page: &google::ReturnPage) -> P2pResult<SignIn> {
-    let pending = lock(google_slot()).take().ok_or(google::CANCELLED)?;
+    let pending = lock(google_slot()).take().ok_or_else(google::given_up)?;
     let link = crate::p2p::host_link()?;
     let generation = pending.generation;
     pending.flow.finish(
@@ -1399,7 +1411,9 @@ fn slot() -> &'static Mutex<Option<Arc<RelayService>>> {
 }
 
 fn with_service<T>(f: impl FnOnce(&RelayService) -> P2pResult<T>) -> P2pResult<T> {
-    let service = lock(slot()).clone().ok_or("cloud sync is not running")?;
+    let service = lock(slot())
+        .clone()
+        .ok_or_else(|| ErrorCode::CloudStopped.because("cloud sync is not running"))?;
     f(&service)
 }
 
@@ -1428,12 +1442,16 @@ pub fn account() -> P2pResult<Account> {
 }
 
 pub fn sign_out() -> P2pResult<()> {
-    let service = lock(slot()).take().ok_or("cloud sync is not running")?;
+    let service = lock(slot())
+        .take()
+        .ok_or_else(|| ErrorCode::CloudStopped.because("cloud sync is not running"))?;
     service.sign_out()
 }
 
 pub fn delete_account() -> P2pResult<()> {
-    let service = lock(slot()).take().ok_or("cloud sync is not running")?;
+    let service = lock(slot())
+        .take()
+        .ok_or_else(|| ErrorCode::CloudStopped.because("cloud sync is not running"))?;
     service.delete_account()
 }
 
@@ -1472,111 +1490,9 @@ pub fn restore(recovery_key: &str, replace: bool) -> P2pResult<RelayJoin> {
     with_service(|service| service.restore(recovery_key, replace))
 }
 
-// ----- error codes for the app ---------------------------------------------------
-
-/// Stable code of a cloud error, for the app's own words (as
-/// [`crate::p2p::error_code`] for the local network).
-pub fn error_code(message: &str) -> &'static str {
-    let text = message.to_lowercase();
-    let has = |needle: &str| text.contains(needle);
-    if message.starts_with(SIGNED_OUT) {
-        "signed_out"
-    } else if has(group::GROUP_EXISTS) {
-        "group_exists"
-    } else if has("email_not_allowed") {
-        "email_not_allowed"
-    } else if has("email_invalid") {
-        "email_invalid"
-    } else if has("google_disabled") || has(google::DISABLED) {
-        "google_disabled"
-    } else if has(google::CANCELLED) {
-        "google_cancelled"
-    } else if has(google::TIMED_OUT) {
-        "google_timeout"
-    } else if has("google_email_unverified") {
-        "google_email_unverified"
-    } else if has("google_refused") || has("google_request_invalid") {
-        "google_refused"
-    } else if has("google_unavailable") {
-        "google_unavailable"
-    } else if has("code_invalid") {
-        "code_invalid"
-    } else if has("code_expired") || has("login_id_missing") {
-        "code_expired"
-    } else if has("code_attempts_exceeded") {
-        "code_attempts"
-    } else if has("asks to wait") {
-        "rate_limited"
-    } else if has("device_limit") {
-        "device_limit"
-    } else if has("quota_exceeded") || has("too large to send") {
-        "quota"
-    } else if has("must use https") || has("must start with https") || has("address is not valid") {
-        "server_address"
-    } else if has("is unreachable") {
-        "unreachable"
-    } else if has(recovery::WRONG) {
-        "recovery_wrong"
-    } else if has(recovery::INVALID) {
-        "recovery_invalid"
-    } else if has(recovery::MISSING) {
-        "recovery_missing"
-    } else if has("wrong code") {
-        "wrong_code"
-    } else if has("no device answered") {
-        "no_answer"
-    } else if has("no device has a pairing window open") {
-        "pairing_closed"
-    } else if has("not paired yet") {
-        "not_paired"
-    } else if has("cannot be read with this group") {
-        "other_group"
-    } else if has("old group key") {
-        "stale_device"
-    } else if has("cloud sync is not running") || has("sync is stopped") {
-        "stopped"
-    } else {
-        crate::p2p::error_code(message)
-    }
-}
-
-/// `message` with its code appended as ` [relay:<code>]`.
-pub fn coded(message: &str) -> String {
-    format!("{message} [relay:{}]", error_code(message))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cloud_errors_have_codes() {
-        assert_eq!(error_code(SIGNED_OUT), "signed_out");
-        assert_eq!(
-            error_code("the cloud server refused: email_not_allowed"),
-            "email_not_allowed"
-        );
-        assert_eq!(
-            error_code("the cloud server asks to wait before trying again (code_sent_recently)"),
-            "rate_limited"
-        );
-        assert_eq!(
-            error_code("the cloud server is unreachable (connection refused)"),
-            "unreachable"
-        );
-        assert_eq!(
-            error_code("the cloud server refused: email_invalid"),
-            "email_invalid"
-        );
-        assert_eq!(error_code("wrong code"), "wrong_code");
-        let currency = crate::p2p::transport::BASE_CURRENCY_MISMATCH;
-        assert_eq!(error_code(currency), "base_currency");
-        assert_eq!(
-            error_code("a peer runs a newer Ledgera: update the app before syncing"),
-            "update_app"
-        );
-        assert!(coded("wrong code").ends_with(" [relay:wrong_code]"));
-    }
 
     #[test]
     fn pairing_salt_differs_between_accounts() {

@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use super::P2pResult;
 use super::tls;
+use crate::{ErrorCode, SyncError};
 
 pub const MAX_HEADER_BYTES: usize = 16 * 1024;
 pub const MAX_REQUEST_BODY: usize = 1024 * 1024;
@@ -64,20 +65,24 @@ impl Response {
     }
 }
 
-/// A dropped or silent connection, told apart by the error's kind rather
-/// than its text (the operating system words it in the user's language).
-pub const TIMED_OUT: &str = "the connection timed out";
-pub const CLOSED: &str = "the connection was closed";
+fn closed() -> SyncError {
+    ErrorCode::Unreachable.because("the connection was closed")
+}
 
-fn io_text(error: &std::io::Error) -> String {
+/// A dropped or silent connection is `Unreachable`; anything else has no code
+/// yet. Told by the error's kind, because the operating system words it in the
+/// user's language.
+fn io_error(error: &std::io::Error) -> SyncError {
     use std::io::ErrorKind;
     match error.kind() {
-        ErrorKind::TimedOut | ErrorKind::WouldBlock => TIMED_OUT.to_owned(),
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => {
+            ErrorCode::Unreachable.because("the connection timed out")
+        }
         ErrorKind::UnexpectedEof
         | ErrorKind::ConnectionReset
         | ErrorKind::ConnectionAborted
-        | ErrorKind::BrokenPipe => CLOSED.to_owned(),
-        _ => error.to_string(),
+        | ErrorKind::BrokenPipe => closed(),
+        _ => error.to_string().into(),
     }
 }
 
@@ -91,13 +96,13 @@ fn read_head(reader: &mut impl BufRead) -> P2pResult<(String, HashMap<String, St
             .by_ref()
             .take((MAX_HEADER_BYTES - total + 1) as u64)
             .read_line(&mut line)
-            .map_err(|error| io_text(&error))?;
+            .map_err(|error| io_error(&error))?;
         if read == 0 {
-            return Err(CLOSED.to_owned());
+            return Err(closed());
         }
         total += read;
         if total > MAX_HEADER_BYTES {
-            return Err("headers too large".to_owned());
+            return Err("headers too large".into());
         }
         let line = line.trim_end_matches(['\r', '\n']);
         if first.is_empty() {
@@ -124,7 +129,7 @@ fn read_body(
         .transpose()?
         .unwrap_or(0);
     if length > limit {
-        return Err("body too large".to_owned());
+        return Err("body too large".into());
     }
     // Grow with the bytes that actually arrive: a `Content-Length` near the
     // limit from a device that sends nothing must not reserve the memory.
@@ -132,9 +137,9 @@ fn read_body(
     reader
         .take(length as u64)
         .read_to_end(&mut body)
-        .map_err(|error| io_text(&error))?;
+        .map_err(|error| io_error(&error))?;
     if body.len() < length {
-        return Err(CLOSED.to_owned());
+        return Err(closed());
     }
     Ok(body)
 }
@@ -144,7 +149,7 @@ pub fn read_request(stream: &mut impl Read) -> P2pResult<Request> {
     let (first, headers) = read_head(&mut reader)?;
     let mut parts = first.split_whitespace();
     let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
-        return Err("bad request line".to_owned());
+        return Err("bad request line".into());
     };
     let body = read_body(&mut reader, &headers, MAX_REQUEST_BODY)?;
     Ok(Request {
@@ -186,15 +191,17 @@ pub fn write_response(
         .write_all(head.as_bytes())
         .and_then(|()| stream.write_all(body))
         .and_then(|()| stream.flush())
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string().into())
 }
 
 pub fn resolve(address: &str) -> P2pResult<SocketAddr> {
     address
         .to_socket_addrs()
-        .map_err(|error| format!("cannot resolve {address}: {error}"))?
+        .map_err(|error| {
+            ErrorCode::Unreachable.because(format!("cannot resolve {address}: {error}"))
+        })?
         .next()
-        .ok_or_else(|| format!("cannot resolve {address}"))
+        .ok_or_else(|| ErrorCode::Unreachable.because(format!("cannot resolve {address}")))
 }
 
 /// Plain HTTP. Sync itself never uses it; a server answers it only with the
@@ -226,22 +233,22 @@ pub fn send_tls(
     let mut stream = rustls::StreamOwned::new(dial.connection()?, socket);
     exchange(&mut stream, address, method, target, headers, body).map_err(|error| {
         if dial.mismatched() {
-            format!("{address}: the device's certificate has changed")
-        } else if error.contains("is unreachable") {
-            error
-        } else if error == TIMED_OUT || error == CLOSED {
+            ErrorCode::Certificate
+                .because(format!("{address}: the device's certificate has changed"))
+        } else if error.code == ErrorCode::Unreachable {
             // Silence or a dropped line is the network, not missing TLS.
-            format!("{address} is unreachable: {error}")
+            ErrorCode::Unreachable.because(format!("{address} is unreachable: {error}"))
         } else {
-            format!("{address}: no secure connection: {error}")
+            ErrorCode::Insecure.because(format!("{address}: no secure connection: {error}"))
         }
     })
 }
 
 fn connect(address: &str, timeout: Duration) -> P2pResult<TcpStream> {
     let socket = resolve(address)?;
-    let stream = TcpStream::connect_timeout(&socket, timeout)
-        .map_err(|error| format!("{address} is unreachable: {}", io_text(&error)))?;
+    let stream = TcpStream::connect_timeout(&socket, timeout).map_err(|error| {
+        ErrorCode::Unreachable.because(format!("{address} is unreachable: {}", io_error(&error)))
+    })?;
     stream
         .set_read_timeout(Some(timeout))
         .and_then(|()| stream.set_write_timeout(Some(timeout)))
@@ -270,7 +277,7 @@ fn exchange(
         .write_all(head.as_bytes())
         .and_then(|()| stream.write_all(body))
         .and_then(|()| stream.flush())
-        .map_err(|error| io_text(&error))?;
+        .map_err(|error| io_error(&error))?;
     let mut reader = BufReader::new(stream);
     let (first, response_headers) = read_head(&mut reader)?;
     let status = first

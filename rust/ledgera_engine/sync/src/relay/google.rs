@@ -12,13 +12,18 @@ use std::time::{Duration, Instant};
 use super::client::{RelayClient, SignIn};
 use crate::p2p::P2pResult;
 use crate::p2p::crypto;
+use crate::{ErrorCode, SyncError};
 
 /// Google's consent page. Fixed here: a relay that named another one could
 /// send the person to a page that only looks like Google's.
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
-pub const DISABLED: &str = "google sign-in is not available on this server";
-pub const CANCELLED: &str = "google sign-in was cancelled";
-pub const TIMED_OUT: &str = "google sign-in got no answer from the browser";
+fn disabled() -> SyncError {
+    ErrorCode::GoogleDisabled.because("google sign-in is not available on this server")
+}
+
+pub(super) fn given_up() -> SyncError {
+    ErrorCode::GoogleCancelled.because("google sign-in was cancelled")
+}
 /// How long the browser has to come back.
 pub const WAIT: Duration = Duration::from_secs(5 * 60);
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
@@ -45,7 +50,7 @@ impl GoogleSignIn {
     /// Asks the relay for its Google client and opens the loopback listener.
     pub fn begin(server: &str) -> P2pResult<Self> {
         let client = RelayClient::anonymous(server)?;
-        let google = client.sign_in_methods()?.google.ok_or(DISABLED)?;
+        let google = client.sign_in_methods()?.google.ok_or_else(disabled)?;
         let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -94,10 +99,11 @@ impl GoogleSignIn {
         let deadline = Instant::now() + wait;
         loop {
             if cancelled() {
-                return Err(CANCELLED.to_owned());
+                return Err(given_up());
             }
             if Instant::now() >= deadline {
-                return Err(TIMED_OUT.to_owned());
+                return Err(ErrorCode::GoogleTimeout
+                    .because("google sign-in got no answer from the browser"));
             }
             let stream = match self.listener.accept() {
                 Ok((stream, _)) => stream,
@@ -105,11 +111,11 @@ impl GoogleSignIn {
                     std::thread::sleep(Duration::from_millis(100));
                     continue;
                 }
-                Err(error) => return Err(error.to_string()),
+                Err(error) => return Err(error.to_string().into()),
             };
             match self.answer(stream, page) {
                 Answer::Ignore => continue,
-                Answer::Refused => return Err(CANCELLED.to_owned()),
+                Answer::Refused => return Err(given_up()),
                 Answer::Code(code) => {
                     return self.client.google_sign_in(
                         &code,

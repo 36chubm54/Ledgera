@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::p2p::P2pResult;
+use crate::{ErrorCode, SyncError};
 
 /// Long polls wait up to this; requests get a little more on top.
 pub const MAX_WAIT_S: u64 = 25;
@@ -14,7 +15,9 @@ const TIMEOUT: Duration = Duration::from_secs(MAX_WAIT_S + 20);
 
 /// Start of the error when the relay no longer knows this device (revoked,
 /// signed out elsewhere, account deleted): the app signs out.
-pub const SIGNED_OUT: &str = "signed out of the cloud";
+pub(super) fn signed_out() -> SyncError {
+    ErrorCode::SignedOut.because("signed out of the cloud")
+}
 
 /// What signing in returns; the app keeps `device_token` in secure storage.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -108,9 +111,11 @@ pub fn normalize_server(server: &str) -> P2pResult<String> {
     } else {
         format!("https://{trimmed}")
     };
-    let invalid = || "the cloud server address is not valid".to_owned();
+    let invalid = || ErrorCode::ServerAddress.because("the cloud server address is not valid");
     if !with_scheme.starts_with("https://") && !with_scheme.starts_with("http://") {
-        return Err("the cloud server address must start with https://".to_owned());
+        return Err(
+            ErrorCode::ServerAddress.because("the cloud server address must start with https://")
+        );
     }
     // Parsed the way the requests parse it, so the host checked here is the
     // one the device token goes to. `http` keeps user info in the authority
@@ -128,7 +133,7 @@ pub fn normalize_server(server: &str) -> P2pResult<String> {
     let this_computer =
         host.eq_ignore_ascii_case("localhost") || matches!(host, "127.0.0.1" | "[::1]");
     if uri.scheme_str() == Some("http") && !this_computer {
-        return Err("the cloud server must use https://".to_owned());
+        return Err(ErrorCode::ServerAddress.because("the cloud server must use https://"));
     }
     Ok(with_scheme)
 }
@@ -154,22 +159,26 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-/// A failed request in words the app recognises (`crate::p2p::error_code`).
-fn network_error(error: &ureq::Error) -> String {
+/// Why the server could not be reached.
+fn network_error(error: &ureq::Error) -> SyncError {
+    let refused = || {
+        ErrorCode::ServerCertificate
+            .because("the cloud server is unreachable (certificate or secure connection failed)")
+    };
     let detail = match error {
-        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => "certificate or secure connection failed",
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => return refused(),
         // A refused certificate arrives as an I/O error of the handshake.
         ureq::Error::Io(io)
             if io
                 .get_ref()
                 .is_some_and(|inner| inner.is::<rustls::Error>()) =>
         {
-            "certificate or secure connection failed"
+            return refused();
         }
         ureq::Error::Timeout(_) => "timed out",
         _ => "no connection",
     };
-    format!("the cloud server is unreachable ({detail})")
+    ErrorCode::ServerUnreachable.because(format!("the cloud server is unreachable ({detail})"))
 }
 
 pub struct RelayClient {
@@ -194,7 +203,7 @@ impl RelayClient {
     pub fn signed_in(server: &str, device_token: &str) -> P2pResult<Self> {
         let token = device_token.trim();
         if token.is_empty() {
-            return Err(SIGNED_OUT.to_owned());
+            return Err(signed_out());
         }
         Ok(Self {
             device_token: Some(token.to_owned()),
@@ -264,13 +273,25 @@ impl RelayClient {
         let code = serde_json::from_value::<ErrorBody>(body)
             .map(|body| body.error)
             .unwrap_or_else(|_| format!("http {status}"));
-        Err(match code.as_str() {
-            "signed_out" | "unauthorized" => SIGNED_OUT.to_owned(),
-            "rate_limited" | "code_sent_recently" => {
-                format!("the cloud server asks to wait before trying again ({code})")
-            }
-            _ => format!("the cloud server refused: {code}"),
-        })
+        let reason = match code.as_str() {
+            "signed_out" | "unauthorized" => return Err(signed_out()),
+            "rate_limited" | "code_sent_recently" => ErrorCode::RateLimited,
+            "email_not_allowed" => ErrorCode::EmailNotAllowed,
+            "email_invalid" => ErrorCode::EmailInvalid,
+            "mail_failed" => ErrorCode::MailFailed,
+            "code_invalid" => ErrorCode::SignInCodeWrong,
+            "code_expired" | "login_id_missing" => ErrorCode::SignInCodeExpired,
+            "code_attempts_exceeded" => ErrorCode::SignInCodeAttempts,
+            "device_limit" => ErrorCode::DeviceLimit,
+            "quota_exceeded" => ErrorCode::Quota,
+            "google_disabled" => ErrorCode::GoogleDisabled,
+            "google_email_unverified" => ErrorCode::GoogleEmailUnverified,
+            "google_refused" | "google_request_invalid" => ErrorCode::GoogleRefused,
+            "google_unavailable" => ErrorCode::GoogleUnavailable,
+            "not_found" => ErrorCode::NotFound,
+            _ => ErrorCode::Other,
+        };
+        Err(reason.because(format!("the cloud server refused: {code}")))
     }
 
     fn anonymous_call(&self, method: &str, path: &str, body: Value) -> P2pResult<Value> {
@@ -279,7 +300,7 @@ impl RelayClient {
     }
 
     fn refresh(&self) -> P2pResult<String> {
-        let device_token = self.device_token.as_deref().ok_or(SIGNED_OUT)?;
+        let device_token = self.device_token.as_deref().ok_or_else(signed_out)?;
         let body = self.anonymous_call(
             "POST",
             "/v1/auth/refresh",
@@ -323,7 +344,7 @@ impl RelayClient {
         if status == 404 {
             return Ok(SignInMethods::default());
         }
-        serde_json::from_value(Self::check(status, body)?).map_err(|e| e.to_string())
+        serde_json::from_value(Self::check(status, body)?).map_err(|e| e.to_string().into())
     }
 
     /// Trades a Google authorization code (with its PKCE verifier and the
@@ -347,7 +368,7 @@ impl RelayClient {
                 "device_name": device_name,
             }),
         )?;
-        serde_json::from_value(body).map_err(|error| error.to_string())
+        serde_json::from_value(body).map_err(|error| error.to_string().into())
     }
 
     /// Mails a 6-digit code to `email`; returns the id of this sign-in, which
@@ -376,12 +397,12 @@ impl RelayClient {
             "/v1/auth/email/verify",
             json!({ "email": email, "login_id": login_id, "code": code, "device_id": device_id, "device_name": device_name }),
         )?;
-        serde_json::from_value(body).map_err(|error| error.to_string())
+        serde_json::from_value(body).map_err(|error| error.to_string().into())
     }
 
     pub fn account(&self) -> P2pResult<Account> {
         serde_json::from_value(self.call("GET", "/v1/account", None)?)
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string().into())
     }
 
     pub fn revoke_device(&self, device_id: &str) -> P2pResult<()> {
@@ -431,7 +452,8 @@ impl RelayClient {
             "/v1/changes?since={since}&limit={limit}&wait={}",
             wait_s.min(MAX_WAIT_S)
         );
-        serde_json::from_value(self.call("GET", &path, None)?).map_err(|error| error.to_string())
+        serde_json::from_value(self.call("GET", &path, None)?)
+            .map_err(|error| error.to_string().into())
     }
 
     pub fn ack(&self, seq: i64) -> P2pResult<()> {
@@ -461,6 +483,23 @@ impl RelayClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refusals_of_the_server_have_codes() {
+        for (answer, code) in [
+            ("signed_out", ErrorCode::SignedOut),
+            ("unauthorized", ErrorCode::SignedOut),
+            ("code_sent_recently", ErrorCode::RateLimited),
+            ("login_id_missing", ErrorCode::SignInCodeExpired),
+            ("mail_failed", ErrorCode::MailFailed),
+            ("invented_later", ErrorCode::Other),
+        ] {
+            let error = RelayClient::check(400, json!({"error": answer})).unwrap_err();
+            assert_eq!(error.code, code, "{answer}");
+        }
+        let error = RelayClient::check(502, Value::Null).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Other);
+    }
 
     #[test]
     fn server_addresses() {

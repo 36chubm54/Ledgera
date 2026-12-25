@@ -115,7 +115,7 @@ impl Identity {
                 |row| row.get::<_, String>(0),
             )
             .optional()
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string().into())
             .map(|value| value.and_then(|text| b64d(&text).ok()))
         };
         if let (Some(cert_der), Some(key_der)) = (read(CERT_KEY)?, read(PRIVATE_KEY_KEY)?) {
@@ -205,7 +205,8 @@ impl Dial {
             .with_custom_certificate_verifier(verifier)
             .with_no_client_auth();
         let name = ServerName::try_from(SERVER_NAME).map_err(|error| error.to_string())?;
-        rustls::ClientConnection::new(Arc::new(config), name).map_err(|error| error.to_string())
+        rustls::ClientConnection::new(Arc::new(config), name)
+            .map_err(|error| error.to_string().into())
     }
 }
 

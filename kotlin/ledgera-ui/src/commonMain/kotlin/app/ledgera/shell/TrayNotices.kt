@@ -1,9 +1,9 @@
 package app.ledgera.shell
 
-import app.ledgera.settings.KEY_CHANGED_MESSAGE
+import app.ledgera.model.SyncErrorCode
 import app.ledgera.settings.KEY_LOST_MESSAGE
 import app.ledgera.settings.SyncUiState
-import app.ledgera.settings.friendlySyncError
+import app.ledgera.settings.syncErrorText
 
 /** Reminders about auto-payments wait until this hour. */
 internal const val TRAY_REMINDER_HOUR = 9
@@ -20,7 +20,8 @@ data class TraySnapshot(
     /** The day the list of waiting auto-payments was last shown. */
     val paymentsRemindedOn: String,
     val replacedEdits: Long,
-    val groupKeyChanged: Boolean,
+    /** Null while another problem hides whether it still is so. */
+    val groupKeyChanged: Boolean?,
     /** A new version waits and has not been announced yet. */
     val newVersion: String? = null,
 )
@@ -47,24 +48,31 @@ class TrayNotices {
             if (now.replacedEdits > knownReplacedEdits) {
                 add(TrayNotice("Sync needs your answer", "Another device replaced your edits. Keep or restore them in Settings"))
             }
-            if (now.groupKeyChanged && !knownKeyChange) {
-                add(TrayNotice("Sync needs your answer", KEY_CHANGED_MESSAGE))
+            if (now.groupKeyChanged == true && !knownKeyChange) {
+                add(TrayNotice("Sync needs your answer", syncErrorText(SyncErrorCode.KEY_CHANGED)))
             }
             if (now.newVersion != null) {
                 add(TrayNotice("Update available", "Version ${now.newVersion} is ready. Open Settings to install it"))
             }
         }
         knownReplacedEdits = now.replacedEdits
-        knownKeyChange = now.groupKeyChanged
+        now.groupKeyChanged?.let { knownKeyChange = it }
         return notices
     }
 }
 
 /** The error the sync card shows, or null. */
 internal fun SyncUiState.trayError(): String? =
-    if (enabled) error ?: KEY_LOST_MESSAGE.takeIf { keyLost } ?: status?.lastError?.let(::friendlySyncError) else null
+    if (enabled) error ?: KEY_LOST_MESSAGE.takeIf { keyLost } ?: status?.lastError?.let(::syncErrorText) else null
 
-internal fun SyncUiState.groupKeyChanged(): Boolean = trayError() == KEY_CHANGED_MESSAGE
+/** Whether the group moved to a key this device lacks; null while the last exchange says nothing about it. */
+internal fun SyncUiState.groupKeyChanged(): Boolean? = when {
+    !enabled -> false
+    status == null -> null
+    status.lastError == null -> false
+    status.lastError == SyncErrorCode.KEY_CHANGED -> true
+    else -> null
+}
 
 /** Lines of the icon's tooltip under the app name; catalog keys. */
 internal fun trayTooltipLines(waitingPayments: Int, syncError: String?): List<String> = buildList {

@@ -15,12 +15,10 @@ use ledgera_engine_storage::{
 };
 use rusqlite::OptionalExtension;
 
+use crate::ErrorCode;
 use crate::p2p::crypto::{self, GroupKeys, KEY_BYTES};
 use crate::p2p::{P2pResult, SyncEngine, transport};
 use crate::relay::position;
-
-/// The account already has devices, so a new group would split its ledger.
-pub const GROUP_EXISTS: &str = "other devices of this account already sync: join their group";
 
 /// "1" while the group moved to a key this device does not have.
 const LEFT_OUT_KEY: &str = "relay_left_out";
@@ -110,7 +108,8 @@ impl Group {
         }
         let engine = SyncEngine::attach(&self.db_path)?;
         if get(&engine, ACCOUNT_SHARED_KEY)?.as_deref() == Some("1") {
-            return Err(GROUP_EXISTS.to_owned());
+            return Err(ErrorCode::GroupExists
+                .because("other devices of this account already sync: join their group"));
         }
         let new = crypto::new_group_key().to_vec();
         *key = Some(new.clone());
@@ -158,7 +157,7 @@ impl Group {
     /// Takes the group key another device or the recovery key gave.
     pub fn enter(&self, held: &Held<'_>, entry: &Entry<'_>) -> P2pResult<Entered> {
         if entry.key.len() != KEY_BYTES {
-            return Err("group key must be 32 bytes".to_owned());
+            return Err("group key must be 32 bytes".into());
         }
         let engine = SyncEngine::attach(&self.db_path)?;
         let current = self.key();
@@ -214,12 +213,12 @@ impl Group {
     pub fn revoke(&self, held: &Held<'_>, device_id: &str) -> P2pResult<Option<Vec<u8>>> {
         let engine = SyncEngine::attach(&self.db_path)?;
         if device_id == engine.device_id() {
-            return Err("a device cannot revoke itself".to_owned());
+            return Err("a device cannot revoke itself".into());
         }
         // The group has moved on: a new key from here would only split off a
         // group of this device's own.
         if self.left_out() {
-            return Err(crate::p2p::transport::KEY_CHANGED.to_owned());
+            return Err(crate::p2p::transport::key_changed());
         }
         engine.forget_peer(device_id)?;
         let mut waiting = lines(&engine, SIGN_OUTS_KEY)?;
@@ -340,7 +339,7 @@ fn get(engine: &SyncEngine, key: &str) -> P2pResult<Option<String>> {
             |row| row.get(0),
         )
         .optional()
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string().into())
 }
 
 fn set(engine: &SyncEngine, key: &str, value: &str) -> P2pResult<()> {
@@ -351,7 +350,7 @@ fn set(engine: &SyncEngine, key: &str, value: &str) -> P2pResult<()> {
             (key, value),
         )
         .map(|_| ())
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string().into())
 }
 
 /// `backups/ledgera-before-sync-<unix s>.json` next to the ledger file.

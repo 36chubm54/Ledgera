@@ -5,9 +5,10 @@
 //! kept by Kotlin in secure storage and passed to `relay_start`; Rust keeps
 //! no secrets on disk.
 
-use ledgera_engine_sync::relay;
+use ledgera_engine_sync::{ErrorCode as SyncErrorCode, relay};
 
-use crate::{LedgeraEngine, LedgeraEngineError};
+use crate::LedgeraEngine;
+use crate::sync_ffi::SyncFailure;
 
 #[derive(uniffi::Record)]
 pub struct RelaySignInDto {
@@ -56,8 +57,7 @@ pub struct RelayStatusDto {
     pub received: i64,
     pub pairing_open: bool,
     pub pairing_expires_in_s: i64,
-    /// Ends with ` [relay:<code>]`.
-    pub last_error: Option<String>,
+    pub last_error: Option<SyncErrorCode>,
 }
 
 #[derive(uniffi::Record)]
@@ -90,7 +90,7 @@ fn status_dto(status: relay::RelayStatus) -> RelayStatusDto {
         received: count(status.received),
         pairing_open: status.pairing_open,
         pairing_expires_in_s: count(status.pairing_expires_in_s),
-        last_error: status.last_error.as_deref().map(relay::coded),
+        last_error: status.last_error.map(|error| error.code),
     }
 }
 
@@ -119,12 +119,8 @@ fn account_dto(account: relay::Account) -> RelayAccountDto {
 #[uniffi::export]
 impl LedgeraEngine {
     /// Mails a six-digit sign-in code to `email`.
-    pub fn relay_request_code(
-        &self,
-        server: String,
-        email: String,
-    ) -> Result<(), LedgeraEngineError> {
-        relay::request_code(&server, &email).map_err(relay_error)
+    pub fn relay_request_code(&self, server: String, email: String) -> Result<(), SyncFailure> {
+        relay::request_code(&server, &email).map_err(SyncFailure::from)
     }
 
     /// Signs this device in with the mailed code (local-network sync must be
@@ -134,7 +130,7 @@ impl LedgeraEngine {
         server: String,
         email: String,
         code: String,
-    ) -> Result<RelaySignInDto, LedgeraEngineError> {
+    ) -> Result<RelaySignInDto, SyncFailure> {
         relay::sign_in_this_device(&server, &email, code.trim())
             .map(|signed| RelaySignInDto {
                 account_id: signed.account_id,
@@ -142,13 +138,13 @@ impl LedgeraEngine {
                 device_id: signed.device_id,
                 device_token: signed.device_token,
             })
-            .map_err(relay_error)
+            .map_err(SyncFailure::from)
     }
 
     /// Starts "Sign in with Google": returns the consent page to open in the
     /// system browser. The relay must offer Google (`google_disabled` if not).
-    pub fn relay_google_begin(&self, server: String) -> Result<String, LedgeraEngineError> {
-        relay::google_begin(&server).map_err(relay_error)
+    pub fn relay_google_begin(&self, server: String) -> Result<String, SyncFailure> {
+        relay::google_begin(&server).map_err(SyncFailure::from)
     }
 
     /// Waits up to five minutes for the browser to come back from Google,
@@ -158,7 +154,7 @@ impl LedgeraEngine {
         &self,
         signed_in_text: String,
         failed_text: String,
-    ) -> Result<RelaySignInDto, LedgeraEngineError> {
+    ) -> Result<RelaySignInDto, SyncFailure> {
         let page = relay::google::ReturnPage {
             signed_in: signed_in_text,
             failed: failed_text,
@@ -170,7 +166,7 @@ impl LedgeraEngine {
                 device_id: signed.device_id,
                 device_token: signed.device_token,
             })
-            .map_err(relay_error)
+            .map_err(SyncFailure::from)
     }
 
     /// Stops waiting for the browser.
@@ -183,10 +179,10 @@ impl LedgeraEngine {
         &self,
         server: String,
         device_token: String,
-    ) -> Result<RelayStatusDto, LedgeraEngineError> {
+    ) -> Result<RelayStatusDto, SyncFailure> {
         relay::start(&server, &device_token)
             .map(status_dto)
-            .map_err(relay_error)
+            .map_err(SyncFailure::from)
     }
 
     pub fn relay_stop(&self) {
@@ -197,40 +193,40 @@ impl LedgeraEngine {
         relay::status().map(status_dto)
     }
 
-    pub fn relay_account(&self) -> Result<RelayAccountDto, LedgeraEngineError> {
-        relay::account().map(account_dto).map_err(relay_error)
+    pub fn relay_account(&self) -> Result<RelayAccountDto, SyncFailure> {
+        relay::account().map(account_dto).map_err(SyncFailure::from)
     }
 
     /// Signs this device out of the cloud; the ledger and local-network sync stay.
-    pub fn relay_sign_out(&self) -> Result<(), LedgeraEngineError> {
-        relay::sign_out().map_err(relay_error)
+    pub fn relay_sign_out(&self) -> Result<(), SyncFailure> {
+        relay::sign_out().map_err(SyncFailure::from)
     }
 
     /// Deletes the account and everything the relay keeps for it.
-    pub fn relay_delete_account(&self) -> Result<(), LedgeraEngineError> {
-        relay::delete_account().map_err(relay_error)
+    pub fn relay_delete_account(&self) -> Result<(), SyncFailure> {
+        relay::delete_account().map_err(SyncFailure::from)
     }
 
-    pub fn relay_sync_now(&self) -> Result<RelayExchangeDto, LedgeraEngineError> {
+    pub fn relay_sync_now(&self) -> Result<RelayExchangeDto, SyncFailure> {
         relay::sync_now()
             .map(|done| RelayExchangeDto {
                 sent: count(done.sent),
                 received: count(done.received),
             })
-            .map_err(relay_error)
+            .map_err(SyncFailure::from)
     }
 
-    pub fn relay_open_pairing(&self) -> Result<RelayPairingDto, LedgeraEngineError> {
+    pub fn relay_open_pairing(&self) -> Result<RelayPairingDto, SyncFailure> {
         relay::open_pairing()
             .map(|pairing| RelayPairingDto {
                 code: pairing.code,
                 expires_in_s: count(pairing.expires_in_s),
             })
-            .map_err(relay_error)
+            .map_err(SyncFailure::from)
     }
 
-    pub fn relay_close_pairing(&self) -> Result<(), LedgeraEngineError> {
-        relay::close_pairing().map_err(relay_error)
+    pub fn relay_close_pairing(&self) -> Result<(), SyncFailure> {
+        relay::close_pairing().map_err(SyncFailure::from)
     }
 
     /// Joins the group of this account's device that shows `code`. With
@@ -240,7 +236,7 @@ impl LedgeraEngine {
         &self,
         code: String,
         replace: bool,
-    ) -> Result<crate::sync_ffi::SyncJoinResultDto, LedgeraEngineError> {
+    ) -> Result<crate::sync_ffi::SyncJoinResultDto, SyncFailure> {
         relay::join(code.trim(), replace)
             .map(|joined| crate::sync_ffi::SyncJoinResultDto {
                 group_key: joined.group_key,
@@ -250,24 +246,24 @@ impl LedgeraEngine {
                 peer_fingerprint: String::new(),
                 backup_path: joined.backup,
             })
-            .map_err(relay_error)
+            .map_err(SyncFailure::from)
     }
 
     /// Makes a new recovery key and keeps the group key wrapped with it on the
     /// server (replacing an earlier copy). Shown to the user once, kept nowhere.
-    pub fn relay_create_recovery_key(&self) -> Result<String, LedgeraEngineError> {
-        relay::create_recovery_key().map_err(relay_error)
+    pub fn relay_create_recovery_key(&self) -> Result<String, SyncFailure> {
+        relay::create_recovery_key().map_err(SyncFailure::from)
     }
 
-    pub fn relay_delete_recovery_key(&self) -> Result<(), LedgeraEngineError> {
-        relay::delete_recovery_key().map_err(relay_error)
+    pub fn relay_delete_recovery_key(&self) -> Result<(), SyncFailure> {
+        relay::delete_recovery_key().map_err(SyncFailure::from)
     }
 
     /// `none`, `saved`, or `stale` (the copy holds an older group key).
-    pub fn relay_recovery_state(&self) -> Result<String, LedgeraEngineError> {
+    pub fn relay_recovery_state(&self) -> Result<String, SyncFailure> {
         relay::recovery_state()
             .map(|state| state.as_str().to_owned())
-            .map_err(relay_error)
+            .map_err(SyncFailure::from)
     }
 
     /// Joins the account's group with the recovery key instead of a pairing
@@ -276,7 +272,7 @@ impl LedgeraEngine {
         &self,
         recovery_key: String,
         replace: bool,
-    ) -> Result<crate::sync_ffi::SyncJoinResultDto, LedgeraEngineError> {
+    ) -> Result<crate::sync_ffi::SyncJoinResultDto, SyncFailure> {
         relay::restore(&recovery_key, replace)
             .map(|joined| crate::sync_ffi::SyncJoinResultDto {
                 group_key: joined.group_key,
@@ -286,65 +282,6 @@ impl LedgeraEngine {
                 peer_fingerprint: String::new(),
                 backup_path: joined.backup,
             })
-            .map_err(relay_error)
-    }
-}
-
-/// Problems the user can fix reach Kotlin as `Validation`, the rest as
-/// `Storage`; the message ends with ` [relay:<code>]` for the app's words.
-fn relay_error(message: String) -> LedgeraEngineError {
-    const USER_FIXABLE: [&str; 29] = [
-        "group_exists",
-        "signed_out",
-        "recovery_wrong",
-        "recovery_invalid",
-        "recovery_missing",
-        "email_not_allowed",
-        "email_invalid",
-        "google_disabled",
-        "google_cancelled",
-        "google_timeout",
-        "google_refused",
-        "google_email_unverified",
-        "google_unavailable",
-        "code_invalid",
-        "code_expired",
-        "code_attempts",
-        "rate_limited",
-        "device_limit",
-        "quota",
-        "server_address",
-        "unreachable",
-        "wrong_code",
-        "no_answer",
-        "pairing_closed",
-        "not_paired",
-        "stopped",
-        "base_currency",
-        "other_group",
-        "stale_device",
-    ];
-    let code = relay::error_code(&message);
-    let message = relay::coded(&message);
-    if USER_FIXABLE.contains(&code) {
-        LedgeraEngineError::Validation { message }
-    } else {
-        LedgeraEngineError::Storage { message }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cloud_errors_the_user_can_fix_are_validation_errors() {
-        let error = relay_error("the cloud server refused: email_not_allowed".to_owned());
-        assert!(matches!(error, LedgeraEngineError::Validation { .. }));
-        assert!(error.to_string().ends_with("[relay:email_not_allowed]"));
-        assert!(matches!(
-            relay_error("the cloud server refused: http 500".to_owned()),
-            LedgeraEngineError::Storage { .. }
-        ));
+            .map_err(SyncFailure::from)
     }
 }

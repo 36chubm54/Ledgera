@@ -8,6 +8,8 @@ import app.ledgera.model.CloudPairing
 import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
 import app.ledgera.model.RecoveryKeyState
+import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
 import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
@@ -58,7 +60,7 @@ class AccountViewModelTest {
     @Test
     fun aCancelledGoogleSignInIsNotAnError() {
         val engine = FakeCloudEngine()
-        engine.googleFailure = "google sign-in was cancelled [relay:google_cancelled]"
+        engine.googleFailure = SyncErrorCode.GOOGLE_CANCELLED
         val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"))
         vm.signInWithGoogle({ error("no browser here") }, "done", "failed")
         assertEquals(AccountStage.SIGNED_OUT, vm.state.value.stage)
@@ -66,7 +68,7 @@ class AccountViewModelTest {
         assertNull(vm.state.value.googleUrl)
         assertFalse(vm.state.value.busy)
 
-        engine.googleFailure = "the cloud server refused: google_disabled [relay:google_disabled]"
+        engine.googleFailure = SyncErrorCode.GOOGLE_DISABLED
         vm.signInWithGoogle({}, "done", "failed")
         assertEquals("This server does not offer signing in with Google", vm.state.value.error)
     }
@@ -235,17 +237,6 @@ class AccountViewModelTest {
     }
 
     @Test
-    fun cloudErrorsAreShownInTheAppsWords() {
-        assertEquals("Wrong sign-in code", friendlyCloudError("the cloud server refused: code_invalid [relay:code_invalid]"))
-        assertEquals("The cloud server is not reachable", friendlyCloudError("x [relay:unreachable]"))
-        assertEquals(
-            "This email address is not valid: check it for typos",
-            friendlyCloudError("the cloud server refused: email_invalid [relay:email_invalid]"),
-        )
-        assertEquals("Cloud sync failed", friendlyCloudError("the cloud server refused: http 500 [relay:other]"))
-    }
-
-    @Test
     fun aRecoveryKeyIsShownOnceAndFollowsTheAccount() {
         val engine = FakeCloudEngine(devices = listOf(device("me", current = true)))
         val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), FakeHost(key = true))
@@ -306,7 +297,6 @@ class AccountViewModelTest {
             "Restored with the recovery key. The ledger arrives when another device of the account goes online",
             vm.state.value.notice,
         )
-        assertEquals("Wrong recovery key", friendlyCloudError("wrong recovery key [relay:recovery_wrong]"))
     }
 
     @Test
@@ -460,7 +450,7 @@ class AccountViewModelTest {
         var onJoin: () -> Unit = {}
         var googleServer: String? = null
         var googlePage: Pair<String, String>? = null
-        var googleFailure: String? = null
+        var googleFailure: SyncErrorCode? = null
         var onGoogleFinish: () -> Unit = {}
         /** The account's recovery copy; null when there is none. */
         var backup: String? = null
@@ -481,7 +471,7 @@ class AccountViewModelTest {
         override suspend fun finishGoogleSignIn(signedInText: String, failedText: String): CloudSignIn {
             googlePage = signedInText to failedText
             onGoogleFinish()
-            googleFailure?.let { throw IllegalStateException(it) }
+            googleFailure?.let { throw SyncException(it) }
             return CloudSignIn("acc", "me@gmail.com", "me", "token")
         }
         override suspend fun startCloud(server: String, deviceToken: String): CloudStatus {

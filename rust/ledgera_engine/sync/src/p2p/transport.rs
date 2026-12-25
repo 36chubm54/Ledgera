@@ -39,6 +39,7 @@ use super::http;
 use super::tls;
 use crate::group::Held;
 use crate::intake::{self, Delivery, Page, Permit, Place};
+use crate::{ErrorCode, SyncError};
 
 pub const PROTOCOL_VERSION: i64 = 1;
 pub const DEFAULT_PORT: u16 = 53319;
@@ -126,7 +127,7 @@ pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> 
         .and_then(Value::as_str)
         .ok_or("payload has no uuid")?;
     if keys.entity_id(table, uuid) != item.entity {
-        return Err("entity id does not match the payload".to_owned());
+        return Err("entity id does not match the payload".into());
     }
     Ok(Change {
         table: table.to_owned(),
@@ -147,20 +148,20 @@ pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> 
 
 /// A paired device answers with another group's hint: it changed the group
 /// key (it revoked a device) and this one has to join it again with a code.
-pub const KEY_CHANGED: &str =
-    "the other device changed the sync key: join its group again with a pairing code";
-
-/// Start of the error for ledgers with different base currencies (the UI
-/// recognises it).
-pub const BASE_CURRENCY_MISMATCH: &str = "the devices use different base currencies";
+pub(crate) fn key_changed() -> SyncError {
+    ErrorCode::KeyChanged
+        .because("the other device changed the sync key: join its group again with a pairing code")
+}
 
 /// Refuse to exchange when both ledgers name a base currency and they differ.
 pub fn check_base_currency(local: Option<&str>, remote: Option<&str>) -> P2pResult<()> {
     match (local, remote) {
-        (Some(local), Some(remote)) if !local.eq_ignore_ascii_case(remote.trim()) => Err(format!(
-            "{BASE_CURRENCY_MISMATCH} ({local} here, {} on the other device)",
-            remote.trim().to_uppercase()
-        )),
+        (Some(local), Some(remote)) if !local.eq_ignore_ascii_case(remote.trim()) => {
+            Err(ErrorCode::BaseCurrency.because(format!(
+                "the devices use different base currencies ({local} here, {} on the other device)",
+                remote.trim().to_uppercase()
+            )))
+        }
         _ => Ok(()),
     }
 }
@@ -270,7 +271,10 @@ impl PeerClient {
     /// answer, so a changed certificate (reinstall, restored ledger) is
     /// accepted and an intercepted connection is refused.
     fn vouch(&self) -> P2pResult<()> {
-        let keys = self.keys.as_ref().ok_or("this device is not paired")?;
+        let keys = self
+            .keys
+            .as_ref()
+            .ok_or_else(|| ErrorCode::NotPaired.because("this device is not paired"))?;
         let (headers, nonce) = self.signed_headers(keys, "GET", "/v1/cert", b"");
         let dial = tls::Dial::new(None);
         let response = http::send_tls(
@@ -283,16 +287,8 @@ impl PeerClient {
             &dial,
         )?;
         if response.status != 200 {
-            let detail = serde_json::from_slice::<Value>(&response.body)
-                .ok()
-                .and_then(|value| {
-                    value
-                        .get("error")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                })
-                .unwrap_or_else(|| "request failed".to_owned());
-            return Err(format!("GET /v1/cert -> {}: {detail}", response.status));
+            let answer = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
+            return Err(self.refused("GET /v1/cert", response.status, &answer));
         }
         if !keys.verify_response(
             &nonce,
@@ -300,20 +296,20 @@ impl PeerClient {
             &response.body,
             response.header("x-ledgera-sig"),
         ) {
-            return Err(format!(
+            return Err(ErrorCode::Certificate.because(format!(
                 "{}: the device's certificate is not confirmed by this sync group",
                 self.address
-            ));
+            )));
         }
         let claimed = serde_json::from_slice::<Value>(&response.body)
             .ok()
             .and_then(|value| value.get("cert").and_then(Value::as_str).map(str::to_owned));
         let seen = dial.seen();
         if claimed.is_none() || claimed != seen {
-            return Err(format!(
+            return Err(ErrorCode::Certificate.because(format!(
                 "{}: the certificate does not belong to the device; the connection may be intercepted",
                 self.address
-            ));
+            )));
         }
         *lock(&self.cert) = seen;
         self.vouched.store(true, Ordering::SeqCst);
@@ -362,22 +358,24 @@ impl PeerClient {
         signed: bool,
     ) -> P2pResult<Value> {
         let (status, value) = self.request_status(method, target, body, signed)?;
+        if status != 200 {
+            return Err(self.refused(&format!("{method} {target}"), status, &value));
+        }
+        Ok(value)
+    }
+
+    /// The error of a non-200 answer. Another group's hint means that the
+    /// other device changed the key.
+    fn refused(&self, request: &str, status: u16, answer: &Value) -> SyncError {
         if status == 401
             && let (Some(keys), Some(theirs)) =
-                (&self.keys, value.get("group").and_then(Value::as_str))
+                (&self.keys, answer.get("group").and_then(Value::as_str))
             && !theirs.is_empty()
             && theirs != keys.group_hint()
         {
-            return Err(KEY_CHANGED.to_owned());
+            return key_changed();
         }
-        if status != 200 {
-            let detail = value
-                .get("error")
-                .and_then(Value::as_str)
-                .unwrap_or("request failed");
-            return Err(format!("{method} {target} -> {status}: {detail}"));
-        }
-        Ok(value)
+        SyncError::from_peer(request, status, answer)
     }
 
     /// Like `request`, but a non-200 answer with a JSON body is returned with
@@ -394,7 +392,10 @@ impl PeerClient {
         let mut headers = Vec::new();
         let mut request_nonce = None;
         if signed {
-            let keys = self.keys.as_ref().ok_or("this device is not paired")?;
+            let keys = self
+                .keys
+                .as_ref()
+                .ok_or_else(|| ErrorCode::NotPaired.because("this device is not paired"))?;
             let (signed_headers, nonce) = self.signed_headers(keys, method, target, &raw);
             headers = signed_headers;
             request_nonce = Some((keys, nonce));
@@ -409,9 +410,9 @@ impl PeerClient {
                 response.header("x-ledgera-sig"),
             )
         {
-            return Err(format!(
-                "{method} {target}: the answer is not signed by this sync group"
-            ));
+            return Err(
+                format!("{method} {target}: the answer is not signed by this sync group").into(),
+            );
         }
         let value: Value = serde_json::from_slice(&response.body)
             .map_err(|_| format!("{method} {target} -> {}: bad response", response.status))?;
@@ -429,7 +430,7 @@ impl PeerClient {
             None,
             true,
         )?;
-        serde_json::from_value(value).map_err(|error| error.to_string())
+        serde_json::from_value(value).map_err(|error| error.to_string().into())
     }
 
     /// How far the peer has this device's changes; `None` when the peer runs
@@ -441,15 +442,9 @@ impl PeerClient {
                 .get("cursor")
                 .and_then(Value::as_i64)
                 .map(Some)
-                .ok_or_else(|| "GET /v1/push: answer has no cursor".to_owned()),
+                .ok_or_else(|| "GET /v1/push: answer has no cursor".into()),
             404 if value.get("error").and_then(Value::as_str) == Some("not found") => Ok(None),
-            _ => Err(format!(
-                "GET /v1/push -> {status}: {}",
-                value
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .unwrap_or("request failed")
-            )),
+            _ => Err(self.refused("GET /v1/push", status, &value)),
         }
     }
 
@@ -464,13 +459,7 @@ impl PeerClient {
             (409, Some(cursor)) if cursor >= 0 && cursor < page.since => {
                 Ok(PushAnswer::Gap { cursor })
             }
-            _ => Err(format!(
-                "POST /v1/push -> {status}: {}",
-                value
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .unwrap_or("request failed")
-            )),
+            _ => Err(self.refused("POST /v1/push", status, &value)),
         }
     }
 
@@ -483,13 +472,7 @@ impl PeerClient {
         match status {
             200 => Ok(()),
             404 if value.get("error").and_then(Value::as_str) == Some("not found") => Ok(()),
-            _ => Err(format!(
-                "POST /v1/ack -> {status}: {}",
-                value
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .unwrap_or("request failed")
-            )),
+            _ => Err(self.refused("POST /v1/ack", status, &value)),
         }
     }
 
@@ -541,7 +524,9 @@ impl PeerClient {
         let salt = &opening.salt;
         let key = crypto::pairing_key(code, salt, fast)?;
         // `GET /v1/pair` ran over TLS, so the host's certificate is known.
-        let host_cert = self.cert().ok_or("no secure connection to the device")?;
+        let host_cert = self
+            .cert()
+            .ok_or_else(|| ErrorCode::Insecure.because("no secure connection to the device"))?;
         let mut request = json!({
             "device_id": self.device_id,
             "name": name,
@@ -765,7 +750,7 @@ pub(crate) fn push_counted(
                 .map_err(|error| error.to_string())?
                 .len();
             if item_size > PUSH_BODY_BUDGET {
-                return Err("a change is too large to send to a peer".to_owned());
+                return Err("a change is too large to send to a peer".into());
             }
             if size + item_size > PUSH_BODY_BUDGET {
                 break;
@@ -791,7 +776,7 @@ pub(crate) fn push_counted(
             PushAnswer::Accepted { cursor: accepted } => {
                 if accepted < next {
                     return Err(
-                        "a peer does not accept this device's changes; try again later".to_owned(),
+                        "a peer does not accept this device's changes; try again later".into(),
                     );
                 }
                 for (table, count) in sent {
@@ -802,9 +787,7 @@ pub(crate) fn push_counted(
             PushAnswer::Gap { cursor: from } => {
                 gaps += 1;
                 if gaps > 2 {
-                    return Err(
-                        "a peer keeps losing this device's changes; try again later".to_owned()
-                    );
+                    return Err("a peer keeps losing this device's changes; try again later".into());
                 }
                 cursor = from;
             }

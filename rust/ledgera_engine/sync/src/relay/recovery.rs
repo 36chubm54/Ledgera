@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::p2p::P2pResult;
 use crate::p2p::crypto::{self, PAIRING_ALPHABET};
+use crate::{ErrorCode, SyncError};
 
 /// Characters in a recovery key, without the dashes.
 pub const LENGTH: usize = 24;
@@ -20,9 +21,9 @@ const GROUP: usize = 4;
 const SALT_BYTES: usize = 16;
 const VERSION: i64 = 1;
 
-pub const INVALID: &str = "the recovery key is not valid";
-pub const WRONG: &str = "wrong recovery key";
-pub const MISSING: &str = "no recovery key is saved for this account";
+pub(super) fn missing() -> SyncError {
+    ErrorCode::RecoveryMissing.because("no recovery key is saved for this account")
+}
 
 /// A new recovery key, as `ABCD-EFGH-…` (six groups of four).
 pub fn generate() -> String {
@@ -49,7 +50,7 @@ pub fn format(plain: &str) -> String {
 pub fn normalize(typed: &str) -> P2pResult<String> {
     let plain = crypto::normalize_pairing_code(typed);
     if plain.len() != LENGTH || !plain.bytes().all(|byte| PAIRING_ALPHABET.contains(&byte)) {
-        return Err(INVALID.to_owned());
+        return Err(ErrorCode::RecoveryInvalid.because("the recovery key is not valid"));
     }
     Ok(plain)
 }
@@ -90,8 +91,8 @@ pub fn open(recovery_key: &str, blob: &str, fast: bool) -> P2pResult<Opened> {
     let text = |name: &str| blob.get(name).and_then(Value::as_str).unwrap_or_default();
     let salt = crypto::b64d(text("salt"))?;
     let wrap_key = crypto::pairing_key(&plain, &salt, fast)?;
-    let secret =
-        crypto::unwrap_group_key(&wrap_key, text("wrapped")).map_err(|_| WRONG.to_owned())?;
+    let secret = crypto::unwrap_group_key(&wrap_key, text("wrapped"))
+        .map_err(|_| ErrorCode::RecoveryWrong.because("wrong recovery key"))?;
     let secret: Value = serde_json::from_slice(&secret)
         .map_err(|_| "the saved recovery copy is damaged".to_owned())?;
     let group_key = crypto::b64d(
@@ -101,7 +102,7 @@ pub fn open(recovery_key: &str, blob: &str, fast: bool) -> P2pResult<Opened> {
             .unwrap_or_default(),
     )?;
     if group_key.len() != crypto::KEY_BYTES {
-        return Err("the saved recovery copy is damaged".to_owned());
+        return Err("the saved recovery copy is damaged".into());
     }
     Ok(Opened {
         group_key,
@@ -140,10 +141,13 @@ mod tests {
             normalize("ABCD-EFGH-JKMN-PQRS-TVWX-YZOI").unwrap(),
             "ABCDEFGHJKMNPQRSTVWXYZ01"
         );
-        assert_eq!(normalize("ABCD-EFGH").unwrap_err(), INVALID);
         assert_eq!(
-            normalize("ABCD-EFGH-JKMN-PQRS-TVWX-YZ0U").unwrap_err(),
-            INVALID
+            normalize("ABCD-EFGH").unwrap_err().code,
+            ErrorCode::RecoveryInvalid
+        );
+        assert_eq!(
+            normalize("ABCD-EFGH-JKMN-PQRS-TVWX-YZ0U").unwrap_err().code,
+            ErrorCode::RecoveryInvalid
         );
     }
 
@@ -157,7 +161,13 @@ mod tests {
         let opened = open(&key.to_lowercase(), &blob, true).unwrap();
         assert_eq!(opened.group_key, group_key);
         assert_eq!(opened.base.as_deref(), Some("EUR"));
-        assert_eq!(open(&generate(), &blob, true).err().unwrap(), WRONG);
-        assert_eq!(open("short", &blob, true).err().unwrap(), INVALID);
+        assert_eq!(
+            open(&generate(), &blob, true).err().unwrap().code,
+            ErrorCode::RecoveryWrong
+        );
+        assert_eq!(
+            open("short", &blob, true).err().unwrap().code,
+            ErrorCode::RecoveryInvalid
+        );
     }
 }
