@@ -11,6 +11,10 @@ This project adheres to Semantic Versioning.
 
 ### Security
 
+- Sync server: device-to-device messages waiting for an account are limited (100, 1 MB in all), and so are its ledgers (100); both could fill the server's disk past the quota. The quota itself holds when several requests come at once. A device revoked while it waits for changes gets nothing more. With `LEDGERA_RELAY_TRUST_FORWARDED_FOR` the server takes the last address of `X-Forwarded-For`, so a forged one no longer passes the sign-in limits, and an IPv6 /64 counts as one address.
+- Local-network sync: one computer can hold at most 8 of the 32 connections, and a connection has a time limit however slowly it sends. Invented devices no longer fill the list of nearby ones (64 at most; paired devices always get in).
+- `rusqlite` is updated to 0.41 (SQLite with fixes for damaged database files), `zip` to 9.10 and `rust_xlsxwriter` to 0.107.
+- GitHub Actions used by the Kotlin, Rust, updater and relay workflows are pinned to commits.
 - Currency rates: each provider gets only its own API key. One key used to serve the whole chain, so when the primary provider failed its key went to the fallback one. A custom provider restored from a backup is off until you test it again on this device: the backup may come from someone else and name any address. `CurrencyRefreshRequest` has a separate `fallback_api_key`.
 - Kotlin Desktop unpacks the Rust library into the user's own data folder (`native`), not the shared temporary folder, and uses a file already there only when it is the same library byte for byte. On a shared Linux computer another user could have put their own library in its place.
 - XLSX import checks the size of the table and of the unpacked file before taking memory: a file of a few kilobytes could use up all of it. Only `.xlsx` workbooks are read. `calamine` is updated to 0.41 and `quick-xml` to 0.42, which fix known crashes on damaged files. `serde_json` is updated to 1.0.157, which fixes known vulnerabilities.
@@ -132,6 +136,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Cloud sync: a device that was left out of the group and paired again no longer says for a while that the other device has an old key.
+- Cloud sync: a page of changes larger than 10 MB no longer stops the feed. The server ends a page near 4 MB, and the app reads larger ones from an older server.
 - A full backup of a ledger with a custom rate provider can be restored again: it was refused with "missing required column 'updated_at'". Backups already made this way restore too.
 - Kotlin Desktop updates: nothing is written to the ledger after its copy is made. Sync that was still waiting for a slow keyring, the hourly rate refresh and the open window could write after it, and that change was lost if the new version did not work and the previous one was brought back. The app now also waits up to 30 seconds for a save or an import that is under way, and calls the update off with a message if it takes longer.
 - Sync: five problems that showed only "Sync failed" now have their own words: the other device left the group, the other device is just turning sync off, devices cannot be found automatically on this network, the cloud server could not send the email with the code, its certificate could not be verified. When the other device runs the older build, the message asks to update Ledgera there instead of here.

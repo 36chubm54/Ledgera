@@ -20,9 +20,24 @@ pub enum StoreError {
     TooManyAttempts,
     DeviceLimit,
     QuotaExceeded,
+    /// Too many device-to-device messages of the account wait to be taken.
+    TooManyMessages,
+    /// The account already has [`MAX_LEDGERS`] ledgers.
+    LedgerLimit,
     NotFound,
     Sql(String),
 }
+
+/// Ledgers (profiles) one account may have. Every id leaves small rows behind
+/// (cursors, expiry), which the byte quota does not count.
+pub const MAX_LEDGERS: i64 = 100;
+/// Device-to-device messages of one account waiting at once, and their size:
+/// pairing needs a few short ones, and all of them go out in one answer.
+pub const MAX_WAITING_MESSAGES: i64 = 100;
+pub const MAX_WAITING_MESSAGE_BYTES: i64 = 1024 * 1024;
+/// A page of changes ends before it grows past this (a single larger change
+/// still goes out on its own).
+pub const MAX_PAGE_BYTES: usize = 4 * 1024 * 1024;
 
 impl From<rusqlite::Error> for StoreError {
     fn from(error: rusqlite::Error) -> Self {
@@ -423,6 +438,16 @@ impl Store {
         Ok(session)
     }
 
+    /// Whether the device still belongs to the account: asked again after a
+    /// long poll, during which it may have been revoked.
+    pub fn is_signed_in(&self, session: &Session) -> StoreResult<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM devices WHERE account_id = ?1 AND id = ?2)",
+            params![session.account_id, session.device_id],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn devices(&self, account_id: &str) -> StoreResult<Vec<DeviceInfo>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
@@ -477,19 +502,28 @@ impl Store {
         quota: i64,
     ) -> StoreResult<()> {
         let incoming = blob.map_or(0, |b| b.len() as i64);
-        let current = self
-            .key_backup(account_id, ledger)?
-            .map_or(0, |b| b.len() as i64);
-        if self.used_bytes(account_id)? - current + incoming > quota {
+        // One lock for the check and the write, so two requests at once cannot
+        // both fit into the last free bytes.
+        let conn = self.conn();
+        let current: i64 = conn.query_row(
+            "SELECT COALESCE(
+                 (SELECT LENGTH(blob) FROM key_backups WHERE account_id = ?1 AND ledger_id = ?2), 0)",
+            params![account_id, ledger],
+            |r| r.get(0),
+        )?;
+        if used_bytes(&conn, account_id)? - current + incoming > quota {
             return Err(StoreError::QuotaExceeded);
         }
+        if blob.is_some() {
+            check_ledger(&conn, account_id, ledger)?;
+        }
         match blob {
-            Some(blob) => self.conn().execute(
+            Some(blob) => conn.execute(
                 "INSERT INTO key_backups (account_id, ledger_id, blob) VALUES (?1, ?2, ?3)
                  ON CONFLICT(account_id, ledger_id) DO UPDATE SET blob = ?3",
                 params![account_id, ledger, blob],
             )?,
-            None => self.conn().execute(
+            None => conn.execute(
                 "DELETE FROM key_backups WHERE account_id = ?1 AND ledger_id = ?2",
                 params![account_id, ledger],
             )?,
@@ -518,12 +552,7 @@ impl Store {
 
     /// Bytes counted against the quota: waiting changes and the key backups.
     pub fn used_bytes(&self, account_id: &str) -> StoreResult<i64> {
-        Ok(self.conn().query_row(
-            "SELECT COALESCE((SELECT SUM(size) FROM changes WHERE account_id = ?1), 0)
-                  + COALESCE((SELECT SUM(LENGTH(blob)) FROM key_backups WHERE account_id = ?1), 0)",
-            [account_id],
-            |r| r.get(0),
-        )?)
+        used_bytes(&self.conn(), account_id)
     }
 
     // ----- change feed --------------------------------------------------
@@ -539,11 +568,12 @@ impl Store {
         quota: i64,
     ) -> StoreResult<i64> {
         let incoming: i64 = changes.iter().map(change_size).sum();
-        if self.used_bytes(account_id)? + incoming > quota {
-            return Err(StoreError::QuotaExceeded);
-        }
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        if used_bytes(&tx, account_id)? + incoming > quota {
+            return Err(StoreError::QuotaExceeded);
+        }
+        check_ledger(&tx, account_id, ledger)?;
         let mut last = 0;
         {
             let mut stmt = tx.prepare(
@@ -582,7 +612,8 @@ impl Store {
         Ok(last)
     }
 
-    /// Changes of `ledger` after `since` from other devices, at most `limit`.
+    /// Changes of `ledger` after `since` from other devices, at most `limit`
+    /// and about [`MAX_PAGE_BYTES`].
     /// Returns them with the cursor to ask from next (past this device's own
     /// changes too) and whether more are waiting.
     pub fn changes_since(
@@ -599,22 +630,36 @@ impl Store {
              WHERE account_id = ?1 AND ledger_id = ?2 AND seq > ?3 ORDER BY seq LIMIT ?4",
         )?;
         let fetch = i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1);
-        let rows: Vec<StoredChange> = stmt
-            .query_map(params![account_id, ledger, since, fetch], |r| {
-                Ok(StoredChange {
-                    seq: r.get(0)?,
-                    author: r.get(1)?,
-                    entity: r.get(2)?,
-                    hlc: r.get(3)?,
-                    deleted: r.get(4)?,
-                    blob: r.get(5)?,
-                })
-            })?
-            .collect::<Result<_, _>>()?;
-        let more = rows.len() > limit;
-        let page: Vec<StoredChange> = rows.into_iter().take(limit).collect();
-        let next = page.last().map_or(since, |c| c.seq);
-        let theirs = page.into_iter().filter(|c| c.author != device_id).collect();
+        let mut rows = stmt.query(params![account_id, ledger, since, fetch])?;
+        let (mut theirs, mut next, mut more) = (Vec::new(), since, false);
+        let (mut read, mut bytes) = (0, 0);
+        while let Some(r) = rows.next()? {
+            if read == limit {
+                more = true;
+                break;
+            }
+            let change = StoredChange {
+                seq: r.get(0)?,
+                author: r.get(1)?,
+                entity: r.get(2)?,
+                hlc: r.get(3)?,
+                deleted: r.get(4)?,
+                blob: r.get(5)?,
+            };
+            read += 1;
+            if change.author == device_id {
+                next = change.seq;
+                continue;
+            }
+            let size = change.entity.len() + change.hlc.len() + change.blob.len();
+            if !theirs.is_empty() && bytes + size > MAX_PAGE_BYTES {
+                more = true;
+                break;
+            }
+            bytes += size;
+            next = change.seq;
+            theirs.push(change);
+        }
         Ok((theirs, next, more))
     }
 
@@ -650,6 +695,7 @@ impl Store {
                 |r| r.get(0),
             )?;
             if known {
+                check_ledger(&conn, account_id, ledger)?;
                 set_ledger_cursor(&conn, account_id, device_id, ledger, seq)?;
             }
         }
@@ -714,6 +760,7 @@ impl Store {
         recipient: &str,
         body: &str,
         now: i64,
+        ttl_s: i64,
     ) -> StoreResult<i64> {
         let conn = self.conn();
         let known: i64 = conn.query_row(
@@ -724,6 +771,20 @@ impl Store {
         // `*` reaches every other device of the account (a new device looking for one to pair with).
         if known == 0 && recipient != "*" {
             return Err(StoreError::NotFound);
+        }
+        // The hourly housekeeping is too rare for a limit on what waits now.
+        conn.execute(
+            "DELETE FROM messages WHERE account_id = ?1 AND created_at < ?2",
+            params![account_id, now - ttl_s],
+        )?;
+        let (count, bytes): (i64, i64) = conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(body AS BLOB))), 0)
+             FROM messages WHERE account_id = ?1",
+            [account_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if count >= MAX_WAITING_MESSAGES || bytes + body.len() as i64 > MAX_WAITING_MESSAGE_BYTES {
+            return Err(StoreError::TooManyMessages);
         }
         conn.execute(
             "INSERT INTO messages (account_id, sender, recipient, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -765,6 +826,48 @@ impl Store {
         tx.commit()?;
         Ok(messages)
     }
+}
+
+/// Bytes counted against the quota: waiting changes and the key backups.
+fn used_bytes(conn: &Connection, account_id: &str) -> StoreResult<i64> {
+    Ok(conn.query_row(
+        "SELECT COALESCE((SELECT SUM(size) FROM changes WHERE account_id = ?1), 0)
+              + COALESCE((SELECT SUM(LENGTH(blob)) FROM key_backups WHERE account_id = ?1), 0)",
+        [account_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Refuses a ledger the account has not used before once it has [`MAX_LEDGERS`].
+fn check_ledger(conn: &Connection, account_id: &str, ledger: &str) -> StoreResult<()> {
+    if ledger.is_empty() {
+        return Ok(());
+    }
+    let known: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ledger_cursors WHERE account_id = ?1 AND ledger_id = ?2)
+             OR EXISTS(SELECT 1 FROM changes WHERE account_id = ?1 AND ledger_id = ?2)
+             OR EXISTS(SELECT 1 FROM key_backups WHERE account_id = ?1 AND ledger_id = ?2)
+             OR EXISTS(SELECT 1 FROM ledger_expiry WHERE account_id = ?1 AND ledger_id = ?2)",
+        params![account_id, ledger],
+        |r| r.get(0),
+    )?;
+    if known {
+        return Ok(());
+    }
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM (
+             SELECT ledger_id FROM ledger_cursors WHERE account_id = ?1
+             UNION SELECT ledger_id FROM changes WHERE account_id = ?1
+             UNION SELECT ledger_id FROM key_backups WHERE account_id = ?1
+             UNION SELECT ledger_id FROM ledger_expiry WHERE account_id = ?1)
+         WHERE ledger_id <> ''",
+        [account_id],
+        |r| r.get(0),
+    )?;
+    if count >= MAX_LEDGERS {
+        return Err(StoreError::LedgerLimit);
+    }
+    Ok(())
 }
 
 /// The device's cursor in `ledger` (where it joined the feed, before it confirmed anything).
@@ -849,6 +952,83 @@ mod tests {
             .register_device(&account, "phone", "Phone", "t2", 0, 5)
             .unwrap();
         (store, account)
+    }
+
+    #[test]
+    fn waiting_messages_are_limited_in_number_and_size() {
+        let (store, account) = store_with_devices();
+        let send = |body: &str, now| store.send_message(&account, "laptop", "*", body, now, 600);
+        for _ in 0..MAX_WAITING_MESSAGES {
+            send("m", 0).unwrap();
+        }
+        assert_eq!(send("m", 600), Err(StoreError::TooManyMessages));
+        // They expired: there is room again, up to the size.
+        let big = "x".repeat(MAX_WAITING_MESSAGE_BYTES as usize / 2);
+        send(&big, 601).unwrap();
+        send(&big, 601).unwrap();
+        assert_eq!(send("m", 601), Err(StoreError::TooManyMessages));
+    }
+
+    #[test]
+    fn invented_ledgers_are_refused_past_the_limit() {
+        let (store, account) = store_with_devices();
+        for n in 0..MAX_LEDGERS {
+            store.ack(&account, "phone", &format!("l{n}"), 1).unwrap();
+        }
+        assert_eq!(
+            store.ack(&account, "phone", "one-more", 1),
+            Err(StoreError::LedgerLimit)
+        );
+        assert_eq!(
+            store.push_changes(&account, "phone", "one-more", &[change("e")], 0, 1 << 20),
+            Err(StoreError::LedgerLimit)
+        );
+        assert_eq!(
+            store.set_key_backup(&account, "one-more", Some("b"), 1 << 20),
+            Err(StoreError::LedgerLimit)
+        );
+        // Known ledgers and the default one keep working.
+        store.ack(&account, "phone", "l0", 2).unwrap();
+        store.ack(&account, "phone", "", 2).unwrap();
+    }
+
+    #[test]
+    fn a_page_ends_by_size_and_the_next_one_goes_on() {
+        let (store, account) = store_with_devices();
+        let big = NewChange {
+            blob: "x".repeat(MAX_PAGE_BYTES / 2),
+            ..change("big")
+        };
+        let huge = NewChange {
+            blob: "x".repeat(MAX_PAGE_BYTES + 1),
+            ..change("huge")
+        };
+        for one in [&big, &big, &huge, &big] {
+            store
+                .push_changes(
+                    &account,
+                    "laptop",
+                    "",
+                    std::slice::from_ref(one),
+                    0,
+                    1 << 30,
+                )
+                .unwrap();
+        }
+        let (mut since, mut sizes) = (0, Vec::new());
+        loop {
+            let (page, next, more) = store
+                .changes_since(&account, "phone", "", since, 100)
+                .unwrap();
+            sizes.push(page.len());
+            since = next;
+            if !more {
+                break;
+            }
+        }
+        assert_eq!(sizes, [1, 1, 1, 1]);
+        let (page, _, more) = store.changes_since(&account, "laptop", "", 0, 100).unwrap();
+        assert!(page.is_empty() && !more, "own changes do not fill a page");
     }
 
     #[test]
@@ -1141,13 +1321,13 @@ mod tests {
     fn messages_reach_one_device_or_all() {
         let (store, account) = store_with_devices();
         store
-            .send_message(&account, "laptop", "phone", "hi", 0)
+            .send_message(&account, "laptop", "phone", "hi", 0, 600)
             .unwrap();
         let id = store
-            .send_message(&account, "phone", "*", "anyone?", 0)
+            .send_message(&account, "phone", "*", "anyone?", 0, 600)
             .unwrap();
         assert_eq!(
-            store.send_message(&account, "laptop", "ghost", "x", 0),
+            store.send_message(&account, "laptop", "ghost", "x", 0, 600),
             Err(StoreError::NotFound)
         );
         let phone = store.take_messages(&account, "phone", 0).unwrap();

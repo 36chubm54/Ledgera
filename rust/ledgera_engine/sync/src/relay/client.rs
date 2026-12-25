@@ -11,6 +11,9 @@ use crate::{ErrorCode, SyncError};
 
 /// Long polls wait up to this; requests get a little more on top.
 pub const MAX_WAIT_S: u64 = 25;
+/// Largest answer read. A relay ends a page near 4 MB; an older one did not,
+/// and a page past ureq's own 10 MB limit stopped the feed for good.
+const MAX_ANSWER_BYTES: u64 = 64 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(MAX_WAIT_S + 20);
 
 /// Start of the error when the relay no longer knows this device (revoked,
@@ -256,6 +259,8 @@ impl RelayClient {
         let status = response.status().as_u16();
         let text = response
             .body_mut()
+            .with_config()
+            .limit(MAX_ANSWER_BYTES)
             .read_to_string()
             .map_err(|error| network_error(&error))?;
         let value = if text.trim().is_empty() {
