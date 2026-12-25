@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Write;
-use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU16, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -54,6 +54,9 @@ fn own_address() -> SyncError {
 /// Discovery hears a peer every 30 s; don't pull from the same peer more often than this.
 const BACKGROUND_PULL_INTERVAL: Duration = Duration::from_secs(5);
 const NEARBY_TTL: Duration = Duration::from_secs(120);
+/// Devices of strangers kept in the list of nearby ones: their announcements
+/// are not signed, so anyone on the network can invent any number of them.
+const MAX_NEARBY_STRANGERS: usize = 64;
 /// A peer heard in announcements this recently exchanges on its own; others
 /// with a remembered address are visited by the periodic exchange.
 const HEARD_RECENTLY: Duration = Duration::from_secs(60);
@@ -302,6 +305,8 @@ struct Seen {
     announcement: Announcement,
     address: String,
     at: Instant,
+    /// Of this group or paired: its announcement was signed.
+    known: bool,
 }
 
 /// Why a background exchange starts; decides throttling and backoff.
@@ -337,8 +342,8 @@ struct Shared {
     nearby: Mutex<HashMap<String, Seen>>,
     /// The newest signed announcement time accepted from each device (replay guard).
     announce_ts: Mutex<HashMap<String, i64>>,
-    /// Incoming connections being served now (see [`MAX_CONNECTIONS`]).
-    connections: AtomicUsize,
+    /// Incoming connections being served now, by address (see [`MAX_CONNECTIONS`]).
+    connections: Mutex<HashMap<IpAddr, usize>>,
     last_pull: Mutex<HashMap<String, Instant>>,
     /// Peers that connected to this device, and what they carried.
     inbound: Mutex<HashMap<String, InboundSession>>,
@@ -919,14 +924,25 @@ impl Shared {
         let device_id = announcement.device_id.clone();
         let name = announcement.name.clone();
         let head = announcement.head;
-        let previous = lock(&self.nearby).insert(
-            device_id.clone(),
-            Seen {
-                announcement,
-                address: address.clone(),
-                at: Instant::now(),
-            },
-        );
+        let known = same_group || lock(&self.pins).contains_key(&device_id);
+        let previous = {
+            let mut nearby = lock(&self.nearby);
+            if !known && !nearby.contains_key(&device_id) {
+                nearby.retain(|_, seen| seen.known || seen.at.elapsed() < NEARBY_TTL);
+                if nearby.values().filter(|seen| !seen.known).count() >= MAX_NEARBY_STRANGERS {
+                    return;
+                }
+            }
+            nearby.insert(
+                device_id.clone(),
+                Seen {
+                    announcement,
+                    address: address.clone(),
+                    at: Instant::now(),
+                    known,
+                },
+            )
+        };
         if !same_group || !self.auto.load(Ordering::SeqCst) {
             return;
         }
@@ -1339,7 +1355,7 @@ impl P2pService {
             nonces: Mutex::new(HashMap::new()),
             nearby: Mutex::new(HashMap::new()),
             announce_ts: Mutex::new(HashMap::new()),
-            connections: AtomicUsize::new(0),
+            connections: Mutex::new(HashMap::new()),
             last_pull: Mutex::new(HashMap::new()),
             inbound: Mutex::new(HashMap::new()),
             outbound: Mutex::new(HashMap::new()),
@@ -2057,13 +2073,47 @@ impl HostLink {
 /// peers; past this a flood of connections is dropped instead of starting a
 /// thread for each.
 const MAX_CONNECTIONS: usize = 32;
+/// The part of [`MAX_CONNECTIONS`] one address may hold, so that a single
+/// computer cannot take every place.
+const MAX_CONNECTIONS_PER_ADDRESS: usize = 8;
+/// How long a peer may take to send its whole request (at most 1 MB).
+const REQUEST_TIME: Duration = Duration::from_secs(60);
+/// How long it may take to read the answer (a page of changes).
+const ANSWER_TIME: Duration = Duration::from_secs(180);
 
 /// Counts a served connection until it ends.
-struct ConnectionSlot(Arc<Shared>);
+struct ConnectionSlot {
+    shared: Arc<Shared>,
+    address: IpAddr,
+}
+
+impl ConnectionSlot {
+    /// `None` when all places, or those of this address, are taken.
+    fn take(shared: &Arc<Shared>, address: IpAddr) -> Option<Self> {
+        let mut connections = lock(&shared.connections);
+        let own = connections.get(&address).copied().unwrap_or(0);
+        if own >= MAX_CONNECTIONS_PER_ADDRESS
+            || connections.values().sum::<usize>() >= MAX_CONNECTIONS
+        {
+            return None;
+        }
+        connections.insert(address, own + 1);
+        Some(Self {
+            shared: Arc::clone(shared),
+            address,
+        })
+    }
+}
 
 impl Drop for ConnectionSlot {
     fn drop(&mut self) {
-        self.0.connections.fetch_sub(1, Ordering::SeqCst);
+        let mut connections = lock(&self.shared.connections);
+        if let Some(own) = connections.get_mut(&self.address) {
+            *own -= 1;
+            if *own == 0 {
+                connections.remove(&self.address);
+            }
+        }
     }
 }
 
@@ -2071,17 +2121,15 @@ fn serve(listener: TcpListener, shared: Arc<Shared>) {
     while !shared.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, peer)) => {
-                if shared.connections.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
-                    shared.connections.fetch_sub(1, Ordering::SeqCst);
+                let Some(slot) = ConnectionSlot::take(&shared, peer.ip()) else {
                     drop(stream);
                     continue;
-                }
-                let slot = ConnectionSlot(Arc::clone(&shared));
+                };
                 let spawned = thread::Builder::new()
                     .name("ledgera-sync-conn".into())
                     .spawn(move || {
                         let slot = slot;
-                        handle_connection(stream, &peer.ip().to_string(), &slot.0);
+                        handle_connection(stream, &peer.ip().to_string(), &slot.shared);
                     });
                 // A thread that failed to start dropped its slot with the closure.
                 let _ = spawned;
@@ -2107,22 +2155,24 @@ fn handle_connection(stream: TcpStream, peer_ip: &str, shared: &Arc<Shared>) {
     if !matches!(stream.peek(&mut first), Ok(1)) {
         return;
     }
+    let until = http::Deadline::after(REQUEST_TIME);
+    let mut stream = http::Timed::new(stream, until.clone());
     if first[0] == tls::TLS_HANDSHAKE_BYTE {
         let Ok(connection) = rustls::ServerConnection::new(Arc::clone(&shared.tls)) else {
             return;
         };
         let mut stream = rustls::StreamOwned::new(connection, stream);
-        respond(&mut stream, true, peer_ip, shared);
+        respond(&mut stream, &until, true, peer_ip, shared);
         stream.conn.send_close_notify();
         let _ = stream.flush();
     } else {
-        let mut stream = stream;
-        respond(&mut stream, false, peer_ip, shared);
+        respond(&mut stream, &until, false, peer_ip, shared);
     }
 }
 
 fn respond(
     stream: &mut (impl std::io::Read + Write),
+    until: &http::Deadline,
     tls: bool,
     peer_ip: &str,
     shared: &Arc<Shared>,
@@ -2144,6 +2194,7 @@ fn respond(
     {
         headers.push(("X-Ledgera-Sig", keys.sign_response(&nonce, status, &body)));
     }
+    until.set(ANSWER_TIME);
     let _ = http::write_response(stream, status, &headers, &body);
 }
 
@@ -2190,6 +2241,42 @@ mod tests {
             body: Vec::new(),
             tls: true,
         }
+    }
+
+    #[test]
+    fn invented_devices_do_not_fill_the_nearby_list() {
+        let key = new_group_key();
+        let service = service("nearby", Some(&key));
+        for n in 0..500 {
+            let stranger = Announcement::new(&format!("stranger-{n}"), "X", 1, "", false);
+            service
+                .shared
+                .on_announcement(stranger, "192.0.2.1".to_owned());
+        }
+        assert_eq!(service.nearby().len(), MAX_NEARBY_STRANGERS);
+        // A device of the group still gets in.
+        let keys = GroupKeys::from_group_key(&key).unwrap();
+        let mut own = Announcement::new("own", "Phone", 1, &keys.group_hint(), false);
+        own.ts = now_ms();
+        own.sig = keys.sign_announcement(&own.signed_text());
+        service.shared.auto.store(false, Ordering::SeqCst);
+        service.shared.on_announcement(own, "192.0.2.2".to_owned());
+        assert!(service.nearby().iter().any(|d| d.device_id == "own"));
+    }
+
+    #[test]
+    fn one_address_cannot_take_every_connection() {
+        let service = service("slots", None);
+        let one: IpAddr = "192.0.2.1".parse().unwrap();
+        let held: Vec<_> = (0..MAX_CONNECTIONS_PER_ADDRESS)
+            .map(|_| ConnectionSlot::take(&service.shared, one).unwrap())
+            .collect();
+        assert!(ConnectionSlot::take(&service.shared, one).is_none());
+        let other = "192.0.2.2".parse().unwrap();
+        assert!(ConnectionSlot::take(&service.shared, other).is_some());
+        drop(held);
+        assert!(ConnectionSlot::take(&service.shared, one).is_some());
+        assert!(lock(&service.shared.connections).is_empty());
     }
 
     #[test]
