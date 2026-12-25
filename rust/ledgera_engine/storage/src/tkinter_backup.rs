@@ -408,15 +408,30 @@ fn rates_confirm_base<'a>(
     base_currency: &str,
     operations: impl Iterator<Item = &'a &'a Row>,
 ) -> bool {
+    let (base, other) = operations_at_rate_one(
+        base_currency,
+        operations.filter_map(|operation| {
+            let rate = number_text(operation, "rate_at_operation")?.parse().ok()?;
+            Some((currency(operation)?, rate))
+        }),
+    );
+    base > other
+}
+
+/// How many operations have a rate of 1: in the base currency, and in the other currency that
+/// has the most of them.
+pub(crate) fn operations_at_rate_one(
+    base_currency: &str,
+    operations: impl Iterator<Item = (String, f64)>,
+) -> (usize, usize) {
     let mut at_one: HashMap<String, usize> = HashMap::new();
-    for operation in operations {
-        let rate = number_text(operation, "rate_at_operation").and_then(|rate| rate.parse::<f64>().ok());
-        if let (Some(code), Some(1.0)) = (currency(operation), rate) {
+    for (code, rate) in operations {
+        if rate == 1.0 {
             *at_one.entry(code).or_default() += 1;
         }
     }
     let base = at_one.remove(base_currency).unwrap_or(0);
-    base > at_one.into_values().max().unwrap_or(0)
+    (base, at_one.into_values().max().unwrap_or(0))
 }
 
 fn wallets(source: &[&Row], data: &Row, base_currency: &str) -> StorageResult<Vec<Row>> {

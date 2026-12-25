@@ -115,6 +115,19 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # Before the approval of "publish", so the owner approves knowing the result.
+  virustotal:
+    needs: package
+    if: inputs.release_version != ''
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/virustotal.yml
+    with:
+      release: true
+    secrets:
+      VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+
   linux-card:
     name: linux-software-card
     needs: package
@@ -141,7 +154,7 @@ jobs:
 
   publish:
     name: publish-release
-    needs: [package, linux-card]
+    needs: [package, linux-card, virustotal]
     if: inputs.release_version != ''
     runs-on: ubuntu-22.04
     # Holds the signing key and waits for the owner's approval.
