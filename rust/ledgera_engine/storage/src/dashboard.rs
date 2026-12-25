@@ -182,7 +182,7 @@ pub fn asset_create(
         .map_err(sqlite_err)?;
         Ok(id)
     })?.value;
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     asset_from_conn(&conn, id)
 }
 
@@ -227,7 +227,7 @@ pub fn asset_update(
         .map_err(sqlite_err)?;
         Ok(())
     })?;
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     asset_from_conn(&conn, asset_id)
 }
 
@@ -281,7 +281,7 @@ pub fn asset_add_snapshots_bulk(
         }
         Ok(())
     })?;
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     updates
         .iter()
         .map(|update| asset_from_conn(&conn, update.asset_id))
@@ -301,7 +301,7 @@ pub fn asset_set_active(db_path: &str, asset_id: i64, active: bool) -> StorageRe
         }
         Ok(())
     })?;
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     asset_from_conn(&conn, asset_id)
 }
 

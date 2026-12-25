@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "storage", "sync", "ffi", "kotlin_ffi", "updater", "relay"]
+members = ["core", "vault", "storage", "sync", "ffi", "kotlin_ffi", "updater", "relay"]
 resolver = "3"
 
 [workspace.package]
@@ -26,5 +26,6 @@ libc = "0.2.186"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation"] }
 ledgera_engine_core = { path = "core" }
 ledgera_engine_storage = { path = "storage" }
+ledgera_engine_vault = { path = "vault" }
 ledgera_engine_sync = { path = "sync" }
 ledgera_engine_updater = { path = "updater" }

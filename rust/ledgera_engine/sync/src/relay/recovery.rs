@@ -9,50 +9,19 @@
 //! clear (the relay already sees it in the key marker of the feed), so a device
 //! can tell a copy of an older group key without the recovery key.
 
+pub use ledgera_engine_vault::recovery::generate;
+use ledgera_engine_vault::recovery::normalize;
 use serde_json::{Value, json};
 
 use crate::p2p::P2pResult;
-use crate::p2p::crypto::{self, PAIRING_ALPHABET};
+use crate::p2p::crypto;
 use crate::{ErrorCode, SyncError};
 
-/// Characters in a recovery key, without the dashes.
-pub const LENGTH: usize = 24;
-const GROUP: usize = 4;
 const SALT_BYTES: usize = 16;
 const VERSION: i64 = 1;
 
 pub(super) fn missing() -> SyncError {
     ErrorCode::RecoveryMissing.because("no recovery key is saved for this account")
-}
-
-/// A new recovery key, as `ABCD-EFGH-…` (six groups of four).
-pub fn generate() -> String {
-    let bytes = crypto::random_bytes::<LENGTH>();
-    let plain: String = bytes
-        .iter()
-        .map(|byte| PAIRING_ALPHABET[usize::from(*byte % 32)] as char)
-        .collect();
-    format(&plain)
-}
-
-/// `plain` in groups of four joined by dashes.
-pub fn format(plain: &str) -> String {
-    plain
-        .as_bytes()
-        .chunks(GROUP)
-        .map(|chunk| String::from_utf8_lossy(chunk).into_owned())
-        .collect::<Vec<_>>()
-        .join("-")
-}
-
-/// The key as typed (any case, spaces or dashes, O for 0, I or L for 1),
-/// reduced to its 24 characters.
-pub fn normalize(typed: &str) -> P2pResult<String> {
-    let plain = crypto::normalize_pairing_code(typed);
-    if plain.len() != LENGTH || !plain.bytes().all(|byte| PAIRING_ALPHABET.contains(&byte)) {
-        return Err(ErrorCode::RecoveryInvalid.because("the recovery key is not valid"));
-    }
-    Ok(plain)
 }
 
 /// What the relay keeps: the group key (and the base currency of the group)
@@ -123,33 +92,6 @@ pub fn fingerprint(blob: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_new_key_has_six_groups_of_the_pairing_alphabet() {
-        let key = generate();
-        assert_eq!(key.len(), LENGTH + 5);
-        assert_eq!(key.split('-').count(), 6);
-        assert_eq!(normalize(&key).unwrap().len(), LENGTH);
-        assert_ne!(generate(), key);
-    }
-
-    #[test]
-    fn typing_mistakes_are_forgiven_but_the_length_is_not() {
-        let key = "abcd efgh-jkmn-pqrs-tvwx-yz01";
-        assert_eq!(normalize(key).unwrap(), "ABCDEFGHJKMNPQRSTVWXYZ01");
-        assert_eq!(
-            normalize("ABCD-EFGH-JKMN-PQRS-TVWX-YZOI").unwrap(),
-            "ABCDEFGHJKMNPQRSTVWXYZ01"
-        );
-        assert_eq!(
-            normalize("ABCD-EFGH").unwrap_err().code,
-            ErrorCode::RecoveryInvalid
-        );
-        assert_eq!(
-            normalize("ABCD-EFGH-JKMN-PQRS-TVWX-YZ0U").unwrap_err().code,
-            ErrorCode::RecoveryInvalid
-        );
-    }
 
     #[test]
     fn the_right_key_opens_the_copy_and_another_does_not() {

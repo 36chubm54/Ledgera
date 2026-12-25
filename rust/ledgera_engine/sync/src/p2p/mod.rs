@@ -187,7 +187,7 @@ pub fn conflict_count(db_path: &str) -> P2pResult<i64> {
 }
 
 fn has_conflict_table(db_path: &str) -> P2pResult<bool> {
-    let conn = rusqlite::Connection::open(db_path).map_err(|error| error.to_string())?;
+    let conn = ledgera_engine_storage::open_ledger(db_path).map_err(|error| error.to_string())?;
     Ok(conn
         .query_row(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_conflicts'",

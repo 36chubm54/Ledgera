@@ -8,13 +8,11 @@
 //! * `index` HMAC key that turns `(table, uuid)` into an opaque entity id;
 //! * `auth`  HMAC key that signs every request between devices.
 
-use argon2::{Algorithm, Argon2, Params, Version};
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chacha20poly1305::aead::{Aead, KeyInit, OsRng, Payload, rand_core::RngCore};
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
+use ledgera_engine_vault::{VaultError, recovery, seal};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -23,27 +21,29 @@ use crate::ErrorCode;
 
 type HmacSha256 = Hmac<Sha256>;
 
-pub const KEY_BYTES: usize = 32;
+pub use ledgera_engine_vault::KEY_BYTES;
+pub use ledgera_engine_vault::recovery::{
+    ALPHABET as PAIRING_ALPHABET, normalize_code as normalize_pairing_code,
+};
+pub use ledgera_engine_vault::seal::{b64e, random_bytes};
+
 const NONCE_BYTES: usize = 24;
-/// Crockford base32 without I, L, O, U: easy to read aloud and type.
-pub const PAIRING_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// 10 characters = 50 bits, stretched with Argon2id and limited to 5 attempts.
 pub const PAIRING_CODE_LENGTH: usize = 10;
 
-pub fn b64e(data: &[u8]) -> String {
-    URL_SAFE_NO_PAD.encode(data)
+impl From<VaultError> for crate::SyncError {
+    fn from(error: VaultError) -> Self {
+        let code = match error {
+            VaultError::RecoveryInvalid => ErrorCode::RecoveryInvalid,
+            VaultError::RecoveryWrong => ErrorCode::RecoveryWrong,
+            VaultError::Damaged | VaultError::Failed(_) => ErrorCode::Other,
+        };
+        code.because(error.to_string())
+    }
 }
 
 pub fn b64d(text: &str) -> P2pResult<Vec<u8>> {
-    URL_SAFE_NO_PAD
-        .decode(text.trim_end_matches('='))
-        .map_err(|_| "invalid base64".into())
-}
-
-pub fn random_bytes<const N: usize>() -> [u8; N] {
-    let mut bytes = [0_u8; N];
-    OsRng.fill_bytes(&mut bytes);
-    bytes
+    Ok(seal::b64d(text)?)
 }
 
 fn hmac(key: &[u8], message: &[u8]) -> [u8; 32] {
@@ -245,41 +245,12 @@ pub fn new_group_key() -> [u8; KEY_BYTES] {
 // --- pairing -----------------------------------------------------------------
 
 pub fn new_pairing_code() -> String {
-    // 256 is a multiple of 32, so `byte % 32` is unbiased.
-    random_bytes::<PAIRING_CODE_LENGTH>()
-        .iter()
-        .map(|byte| PAIRING_ALPHABET[usize::from(*byte % 32)] as char)
-        .collect()
-}
-
-/// Uppercase, drop separators, and read look-alike letters as digits.
-pub fn normalize_pairing_code(code: &str) -> String {
-    code.trim()
-        .to_uppercase()
-        .chars()
-        .filter(|ch| !matches!(ch, '-' | ' '))
-        .map(|ch| match ch {
-            'O' => '0',
-            'I' | 'L' => '1',
-            other => other,
-        })
-        .collect()
+    recovery::random_code::<PAIRING_CODE_LENGTH>()
 }
 
 /// Stretch a short pairing code into a key (Argon2id). `fast` is for tests.
 pub fn pairing_key(code: &str, salt: &[u8], fast: bool) -> P2pResult<[u8; KEY_BYTES]> {
-    // Interactive: 64 MiB, 2 passes (libsodium INTERACTIVE). Fast: test only.
-    let params = if fast {
-        Params::new(8, 1, 1, Some(KEY_BYTES))
-    } else {
-        Params::new(64 * 1024, 2, 1, Some(KEY_BYTES))
-    }
-    .map_err(|error| error.to_string())?;
-    let mut out = [0_u8; KEY_BYTES];
-    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into(normalize_pairing_code(code).as_bytes(), salt, &mut out)
-        .map_err(|error| error.to_string())?;
-    Ok(out)
+    Ok(seal::stretch(&normalize_pairing_code(code), salt, fast)?)
 }
 
 /// Proof of the pairing code that also binds both devices' TLS certificates:
@@ -311,38 +282,15 @@ pub fn verify_pairing_proof_tls(
     )
 }
 
+const PAIRING_PURPOSE: &[u8] = b"ledgera-pair/v1";
+
 pub fn wrap_group_key(pair_key: &[u8; KEY_BYTES], group_key: &[u8]) -> P2pResult<String> {
-    let cipher = XChaCha20Poly1305::new(pair_key.into());
-    let nonce = random_bytes::<NONCE_BYTES>();
-    let sealed = cipher
-        .encrypt(
-            XNonce::from_slice(&nonce),
-            Payload {
-                msg: group_key,
-                aad: b"ledgera-pair/v1",
-            },
-        )
-        .map_err(|_| "encryption failed".to_owned())?;
-    let mut blob = nonce.to_vec();
-    blob.extend(sealed);
-    Ok(b64e(&blob))
+    Ok(seal::wrap(pair_key, group_key, PAIRING_PURPOSE)?)
 }
 
 pub fn unwrap_group_key(pair_key: &[u8; KEY_BYTES], wrapped: &str) -> P2pResult<Vec<u8>> {
-    let raw = b64d(wrapped)?;
-    if raw.len() < NONCE_BYTES {
-        return Err(ErrorCode::WrongCode.because("wrong pairing code"));
-    }
-    let cipher = XChaCha20Poly1305::new(pair_key.into());
-    cipher
-        .decrypt(
-            XNonce::from_slice(&raw[..NONCE_BYTES]),
-            Payload {
-                msg: &raw[NONCE_BYTES..],
-                aad: b"ledgera-pair/v1",
-            },
-        )
-        .map_err(|_| ErrorCode::WrongCode.because("wrong pairing code"))
+    seal::unwrap(pair_key, wrapped, PAIRING_PURPOSE)
+        .ok_or_else(|| ErrorCode::WrongCode.because("wrong pairing code"))
 }
 
 /// Short public id of a group key, for the key marker in the feed. It tells

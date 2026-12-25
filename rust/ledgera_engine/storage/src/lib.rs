@@ -5,6 +5,8 @@ mod currency_refresh;
 mod dashboard;
 mod data_version;
 mod excel;
+mod ledger_access;
+mod ledger_encryption;
 mod ledger_revision;
 pub mod sync_metadata;
 mod tag_palette;
@@ -36,6 +38,12 @@ pub use tags::*;
 use renumber::*;
 pub use data_version::{LedgerCompatibility, copy_ledger, ledger_compatibility};
 pub use dates::*;
+pub use ledger_access::{
+    LedgerFileState, ledger_file_state, lock_ledger, open_ledger, unlock_ledger,
+};
+pub use ledger_encryption::replace_locked_ledger;
+#[cfg(feature = "encryption")]
+pub use ledger_encryption::{decrypt_ledger, encrypt_ledger};
 pub use ledger_revision::{advance_ledger_revision, ledger_revision};
 
 use write_unit::{IdSequence, Setup};

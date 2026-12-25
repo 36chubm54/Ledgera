@@ -5,10 +5,14 @@ edition.workspace = true
 
 [features]
 default = []
+# SQLCipher in place of SQLite; builds OpenSSL (on Windows this needs Perl). Only
+# the Kotlin client has it: the Python module and the relay stay as they were.
+encryption = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
 typst-pdf = ["dep:typst", "dep:typst-layout", "dep:typst-pdf"]
 
 [dependencies]
 ledgera_engine_core.workspace = true
+ledgera_engine_vault.workspace = true
 libc.workspace = true
 rusqlite.workspace = true
 csv.workspace = true
@@ -22,6 +26,7 @@ typst-layout = { workspace = true, optional = true }
 typst-pdf = { workspace = true, optional = true }
 quick-xml.workspace = true
 sha2.workspace = true
+zeroize = "1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]

@@ -57,7 +57,7 @@ use ledgera_engine_storage::{
     report_generate, set_base_currency, set_system_wallet_details,
     complete_initial_setup, initial_setup_pending,
     set_system_wallet_initial_balance, standalone_record_get_row,
-    storage_release_ledger, storage_set_connection_pooling,
+    LedgerCompatibility, ledger_compatibility, lock_ledger, storage_set_connection_pooling,
     supported_currencies,
     tag_color_palette, tag_color_rows, tag_names, test_currency_provider_definition,
     transfer_get_row, update_standalone_record_with_tag_colors, update_transfer,
@@ -69,6 +69,7 @@ use ledgera_engine_storage::{
 use std::fmt;
 use std::path::Path;
 
+mod ledger_lock_ffi;
 mod relay_ffi;
 mod sync_ffi;
 mod updater_ffi;
@@ -1212,19 +1213,29 @@ pub struct LedgeraEngine {
 
 #[uniffi::export]
 impl LedgeraEngine {
-    #[uniffi::constructor]
-    pub fn new(db_path: String) -> Self {
+    /// Fails when the ledger cannot be opened: it is locked, damaged or newer than this build.
+    #[uniffi::constructor(name = "new")]
+    pub fn open(db_path: String) -> Result<Self, LedgeraEngineError> {
         // The desktop app makes many short storage calls; reusing connections spares each one
         // a fresh schema parse, which the sync triggers make several milliseconds long.
         storage_set_connection_pooling(true);
-        let _ = initialize_database(&db_path);
-        Self { db_path }
+        if let Err(reason) = initialize_database(&db_path) {
+            // A ledger that reads but could not be brought up to date (an old layout, a
+            // read-only disk) opens as before: the screens that can work still do.
+            let readable = Path::new(&db_path).exists()
+                && ledger_compatibility(&db_path) == Ok(LedgerCompatibility::Supported);
+            if !readable {
+                return Err(storage_error(reason));
+            }
+        }
+        Ok(Self { db_path })
     }
 
     /// Lets go of the ledger file when the app closes this ledger. Sync has to
-    /// be stopped before; a later call simply opens the file again.
+    /// be stopped before; a later call simply opens the file again, unless it is
+    /// encrypted: then it has to be unlocked first.
     pub fn release_file(&self) {
-        storage_release_ledger(&self.db_path);
+        lock_ledger(&self.db_path);
     }
 
     /// Grows with every change to this ledger's data in this process, whether
@@ -4126,6 +4137,12 @@ fn validation_error(message: &str) -> LedgeraEngineError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl LedgeraEngine {
+        fn new(db_path: String) -> Self {
+            Self::open(db_path).unwrap()
+        }
+    }
     use rusqlite::Connection;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};

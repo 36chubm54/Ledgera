@@ -441,7 +441,7 @@ fn provider_definition_rule_problems(payload: &CurrencyProviderDefinitionPayload
 pub fn currency_provider_definition_rows(
     db_path: &str,
 ) -> StorageResult<Vec<CurrencyProviderDefinitionRow>> {
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     ensure_currency_refresh_schema(&conn)?;
     let mut stmt = conn
         .prepare(
@@ -487,7 +487,7 @@ pub fn currency_provider_definition_rows(
 pub fn currency_provider_setting_rows(
     db_path: &str,
 ) -> StorageResult<Vec<CurrencyProviderSettingRow>> {
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     ensure_currency_refresh_schema(&conn)?;
     let mut stmt = conn
         .prepare(
@@ -1747,7 +1747,7 @@ fn cached_provider_rates(
     base: &str,
     date: &str,
 ) -> StorageResult<Vec<ProviderRate>> {
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     ensure_currency_refresh_schema(&conn)?;
     let mut stmt = conn
         .prepare(
@@ -1856,7 +1856,7 @@ pub fn ensure_currency_refresh_schema(conn: &Connection) -> StorageResult<()> {
 }
 
 pub fn currency_rate_snapshot_rows(db_path: &str) -> StorageResult<Vec<CurrencyRateSnapshotRow>> {
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     ensure_currency_refresh_schema(&conn)?;
     let mut stmt = conn
         .prepare(
@@ -1953,7 +1953,7 @@ pub fn record_currency_refresh(
 }
 
 pub fn latest_currency_refresh_status(db_path: &str) -> StorageResult<CurrencyRefreshStatusRow> {
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     ensure_currency_refresh_schema(&conn)?;
     conn.query_row(
         "SELECT refresh_id, backend, requested_provider, selected_provider, status, effective_date, fetched_at, fallback_chain, diagnostic

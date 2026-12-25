@@ -1,0 +1,295 @@
+//! `ledgera.db.key`, next to an encrypted ledger.
+//!
+//! Two locks, one inside the other: the recovery key opens the **person key**,
+//! the person key opens the key of this ledger. The person key is the same for
+//! every ledger of one person and lies in the system's password store, so a
+//! second ledger can be encrypted without asking for the recovery key, which
+//! the app never keeps. Both copies are in every key file: any ledger can be
+//! recovered with its own file alone.
+//!
+//! The file alone opens nothing. The ids are outside the ledger because an
+//! encrypted ledger cannot tell them before the key is found: the password
+//! store keeps the keys under them. The ledger id is local to this computer and
+//! is not the id the cloud knows the ledger by.
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
+
+use crate::seal::{b64d, b64e, random_bytes, stretch, unwrap, wrap};
+use crate::{SecretKey, VaultError, VaultResult, recovery};
+
+const VERSION: u32 = 1;
+const ID_BYTES: usize = 16;
+const SALT_BYTES: usize = 16;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyFile {
+    v: u32,
+    person: Person,
+    ledger: Ledger,
+}
+
+/// The person key behind the recovery key. Every ledger of a person has the same.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Person {
+    id: String,
+    salt: String,
+    wrapped: String,
+}
+
+/// The key of this ledger behind the person key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Ledger {
+    id: String,
+    wrapped: String,
+}
+
+/// What a recovery key opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    pub person: SecretKey,
+    pub ledger: SecretKey,
+}
+
+impl Person {
+    fn new(key: &SecretKey, recovery_key: &str, fast: bool) -> VaultResult<Self> {
+        let id = new_id();
+        let salt = random_bytes::<SALT_BYTES>();
+        let plain = Zeroizing::new(recovery::normalize(recovery_key)?);
+        let wrap_key = Zeroizing::new(stretch(&plain, &salt, fast)?);
+        Ok(Self {
+            wrapped: wrap(&wrap_key, key.as_bytes(), &purpose("person", &id))?,
+            salt: b64e(&salt),
+            id,
+        })
+    }
+
+    fn open(&self, recovery_key: &str, fast: bool) -> VaultResult<SecretKey> {
+        let plain = Zeroizing::new(recovery::normalize(recovery_key)?);
+        let salt = b64d(&self.salt).map_err(|_| VaultError::Damaged)?;
+        let wrap_key = Zeroizing::new(stretch(&plain, &salt, fast)?);
+        let key = unwrap(&wrap_key, &self.wrapped, &purpose("person", &self.id))
+            .map(Zeroizing::new)
+            .ok_or(VaultError::RecoveryWrong)?;
+        SecretKey::from_bytes(&key)
+    }
+}
+
+impl Ledger {
+    fn new(key: &SecretKey, person: &SecretKey) -> VaultResult<Self> {
+        let id = new_id();
+        Ok(Self {
+            wrapped: wrap(person.as_bytes(), key.as_bytes(), &purpose("ledger", &id))?,
+            id,
+        })
+    }
+}
+
+impl KeyFile {
+    /// For the first encrypted ledger of a person: makes their person key,
+    /// which belongs into the password store. `fast` is for tests.
+    pub fn first(
+        ledger: &SecretKey,
+        recovery_key: &str,
+        fast: bool,
+    ) -> VaultResult<(Self, SecretKey)> {
+        let person = SecretKey::random();
+        let file = Self {
+            v: VERSION,
+            person: Person::new(&person, recovery_key, fast)?,
+            ledger: Ledger::new(ledger, &person)?,
+        };
+        Ok((file, person))
+    }
+
+    /// For another ledger of the person this key file belongs to; the same
+    /// recovery key will open it.
+    pub fn next(&self, ledger: &SecretKey, person: &SecretKey) -> VaultResult<Self> {
+        // The wrong person key would make a file its recovery key cannot open.
+        self.ledger_key(person)?;
+        Ok(Self {
+            v: VERSION,
+            person: self.person.clone(),
+            ledger: Ledger::new(ledger, person)?,
+        })
+    }
+
+    pub fn ledger_id(&self) -> &str {
+        &self.ledger.id
+    }
+
+    pub fn person_id(&self) -> &str {
+        &self.person.id
+    }
+
+    pub fn open(&self, recovery_key: &str, fast: bool) -> VaultResult<Opened> {
+        let person = self.person.open(recovery_key, fast)?;
+        let ledger = self.ledger_key(&person)?;
+        Ok(Opened { person, ledger })
+    }
+
+    /// The key of this ledger, for a person key from the password store.
+    pub fn ledger_key(&self, person: &SecretKey) -> VaultResult<SecretKey> {
+        let purpose = purpose("ledger", &self.ledger.id);
+        let key = unwrap(person.as_bytes(), &self.ledger.wrapped, &purpose)
+            .map(Zeroizing::new)
+            .ok_or(VaultError::Damaged)?;
+        SecretKey::from_bytes(&key)
+    }
+
+    /// `None` when there is no key file.
+    pub fn read(ledger: &Path) -> VaultResult<Option<Self>> {
+        let text = match fs::read_to_string(path_for(ledger)) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                return Err(VaultError::Damaged);
+            }
+            Err(error) => return Err(failed("reading", &error)),
+        };
+        let file: Self = serde_json::from_str(&text).map_err(|_| VaultError::Damaged)?;
+        // The ids name entries of the password store: nothing else may get in there.
+        let ids = [&file.person.id, &file.ledger.id];
+        if file.v != VERSION || !ids.into_iter().all(|id| is_id(id)) {
+            return Err(VaultError::Damaged);
+        }
+        Ok(Some(file))
+    }
+
+    /// Written whole or not at all, and on the disk when this returns.
+    pub fn write(&self, ledger: &Path) -> VaultResult<()> {
+        let target = path_for(ledger);
+        let partial = with_suffix(&target, ".new");
+        let text = serde_json::to_string_pretty(self)
+            .map_err(|error| VaultError::Failed(error.to_string()))?;
+        let written = (|| {
+            let mut file = fs::File::create(&partial)?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&partial, &target)
+        })();
+        written.map_err(|error| {
+            let _ = fs::remove_file(&partial);
+            failed("writing", &error)
+        })
+    }
+}
+
+/// The key file of the ledger at `ledger`.
+pub fn path_for(ledger: &Path) -> PathBuf {
+    with_suffix(ledger, ".key")
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    name.into()
+}
+
+fn new_id() -> String {
+    random_bytes::<ID_BYTES>()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn is_id(text: &str) -> bool {
+    text.len() == 2 * ID_BYTES && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn purpose(kind: &str, id: &str) -> Vec<u8> {
+    format!("ledgera-{kind}-key/v1|{id}").into_bytes()
+}
+
+/// Without the path: these texts may reach a log.
+fn failed(doing: &str, error: &io::Error) -> VaultError {
+    VaultError::Failed(format!("{doing} the key file failed: {}", error.kind()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("ledgera-key-file-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn only_the_recovery_key_opens_the_copy() {
+        let folder = folder("open");
+        let ledger = folder.join("ledgera.db");
+        assert_eq!(KeyFile::read(&ledger), Ok(None));
+
+        let key = SecretKey::random();
+        let recovery_key = recovery::generate();
+        let (file, person) = KeyFile::first(&key, &recovery_key, true).unwrap();
+        file.write(&ledger).unwrap();
+        let text = fs::read_to_string(folder.join("ledgera.db.key")).unwrap();
+        for secret in [&key, &person] {
+            assert!(!text.contains(secret.to_hex().as_str()));
+            assert!(!text.contains(&b64e(secret.as_bytes())));
+        }
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+
+        let mut read = KeyFile::read(&ledger).unwrap().unwrap();
+        assert_eq!(read, file);
+        let opened = read.open(&recovery_key.to_lowercase(), true).unwrap();
+        assert_eq!((opened.ledger, opened.person), (key, person));
+        assert_eq!(
+            read.open(&recovery::generate(), true),
+            Err(VaultError::RecoveryWrong)
+        );
+        assert_eq!(read.open("ABCD", true), Err(VaultError::RecoveryInvalid));
+        // The copy belongs to its ledger.
+        read.ledger.id = new_id();
+        assert_eq!(read.open(&recovery_key, true), Err(VaultError::Damaged));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn another_ledger_needs_no_recovery_key_and_opens_with_the_same_one() {
+        let recovery_key = recovery::generate();
+        let (first, person) = KeyFile::first(&SecretKey::random(), &recovery_key, true).unwrap();
+        let key = SecretKey::random();
+        let second = first.next(&key, &person).unwrap();
+        assert_eq!(second.person_id(), first.person_id());
+        assert_ne!(second.ledger_id(), first.ledger_id());
+        assert_eq!(second.open(&recovery_key, true).unwrap().ledger, key);
+        assert_eq!(second.ledger_key(&person), Ok(key.clone()));
+        assert!(first.next(&key, &SecretKey::random()).is_err());
+    }
+
+    #[test]
+    fn a_damaged_file_is_told_from_a_missing_one() {
+        let folder = folder("damaged");
+        let ledger = folder.join("ledgera.db");
+        let (file, _) =
+            KeyFile::first(&SecretKey::random(), &recovery::generate(), true).unwrap();
+        let good = serde_json::to_value(file).unwrap();
+        let mut newer = good.clone();
+        newer["v"] = 2.into();
+        let mut strange = good;
+        strange["ledger"]["id"] = "../../other".into();
+        for text in [
+            String::new(),
+            "{}".to_owned(),
+            newer.to_string(),
+            strange.to_string(),
+        ] {
+            fs::write(path_for(&ledger), text).unwrap();
+            assert_eq!(KeyFile::read(&ledger), Err(VaultError::Damaged));
+        }
+        fs::write(path_for(&ledger), [0xff_u8, 0xfe]).unwrap();
+        assert_eq!(KeyFile::read(&ledger), Err(VaultError::Damaged));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+}

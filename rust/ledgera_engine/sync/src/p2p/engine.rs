@@ -411,7 +411,7 @@ impl SyncEngine {
     }
 
     fn connect(db_path: &str, ensure: bool) -> P2pResult<Self> {
-        let mut conn = Connection::open(db_path).map_err(sql_err)?;
+        let mut conn = ledgera_engine_storage::open_ledger(db_path).map_err(sql_err)?;
         conn.busy_timeout(std::time::Duration::from_secs(10))
             .map_err(sql_err)?;
         conn.pragma_update(None, "foreign_keys", "ON")

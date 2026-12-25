@@ -6,6 +6,7 @@
 use crate::LedgeraEngineError;
 use ledgera_engine_storage::{LedgerCompatibility, copy_ledger, ledger_compatibility};
 use ledgera_engine_updater as updater;
+use ledgera_engine_vault::key_file;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -270,9 +271,12 @@ fn copy_data(
         copy_ledger(ledger, &copy).map_err(crate::storage_error)?;
         copies.push((PathBuf::from(ledger), copy));
     }
+    // An encrypted ledger comes back together with its key file.
+    let key_files = ledgers.iter().map(|ledger| key_file::path_for(Path::new(ledger)));
     for other in others
         .iter()
         .map(PathBuf::from)
+        .chain(key_files)
         .filter(|path| path.exists())
     {
         let name = other.file_name().unwrap_or_default().to_string_lossy();
@@ -317,11 +321,12 @@ mod tests {
             ledgera_engine_storage::initialize_database(ledger).unwrap();
         }
         std::fs::write(path("profiles.json"), "[]").unwrap();
+        std::fs::write(path("b.db.key"), "{}").unwrap();
         let copies = folder.join("copies");
         std::fs::create_dir_all(&copies).unwrap();
         let others = [path("profiles.json"), path("missing.json")];
         let done = copy_data(&copies, &ledgers, &others).unwrap();
-        assert_eq!(done.len(), 3);
+        assert_eq!(done.len(), 4);
         assert!(done.iter().all(|(_, copy)| copy.exists()));
         // Another test may have turned the connection pool on, which keeps the ledgers open.
         ledgera_engine_storage::storage_close_idle_connections();

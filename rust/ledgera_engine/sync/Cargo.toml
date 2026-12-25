@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 ledgera_engine_storage.workspace = true
+ledgera_engine_vault.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -13,8 +14,6 @@ chacha20poly1305 = "0.10"
 hkdf = "0.12"
 hmac = "0.12"
 sha2.workspace = true
-argon2 = "0.5"
-base64 = "0.22"
 socket2 = { version = "0.6", features = ["all"] }
 # Every IPv4 interface, so discovery also works when the default one is a
 # VirtualBox/Hyper-V adapter or a VPN.
@@ -27,6 +26,7 @@ ureq = { version = "3", default-features = false, features = ["rustls-no-provide
 rcgen = { version = "0.14", default-features = false, features = ["ring", "crypto"] }
 
 [dev-dependencies]
+base64 = "0.22"
 ledgera_relay = { path = "../relay" }
 tokio = { version = "1", features = ["rt-multi-thread", "net"] }
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }

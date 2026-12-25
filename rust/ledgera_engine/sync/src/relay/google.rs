@@ -218,8 +218,7 @@ fn escape_html(text: &str) -> String {
 }
 
 fn b64url(data: &[u8]) -> String {
-    use base64::Engine as _;
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(data)
+    ledgera_engine_vault::seal::b64e(data)
 }
 
 fn query(pairs: &[(&str, &str)]) -> String {

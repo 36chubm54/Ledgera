@@ -1,0 +1,454 @@
+//! Turning a ledger into an encrypted one and back, and putting a locked one
+//! aside.
+//!
+//! The ledger is written anew into a file beside it, the new file is checked,
+//! and only then takes the place of the old one in a single rename. Until that
+//! moment a failure of any kind leaves the ledger as it was.
+//!
+//! The caller stops sync, rate refreshes and everything else that writes: a
+//! change made between the copy and the rename would be lost.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use ledgera_engine_vault::key_file::path_for as key_path;
+
+use crate::connection_pool::storage_release_ledger;
+use crate::ledger_access::{LedgerFileState, forget_key, ledger_file_state};
+use crate::{StorageResult, import_full_backup_json, initialize_database};
+
+fn beside(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    name.into()
+}
+
+fn io_err(doing: &str, error: &io::Error) -> String {
+    format!("{doing} failed: {}", error.kind())
+}
+
+fn remove_if_there(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Put a locked ledger and its key file aside, under names that still belong
+/// together, and leave the place free for a new ledger. With `backup` the new
+/// ledger is restored from it first, so a backup that cannot be read changes
+/// nothing. Returns where the locked ledger is now.
+pub fn replace_locked_ledger(db_path: &str, backup: Option<&str>) -> StorageResult<PathBuf> {
+    if ledger_file_state(db_path)? != LedgerFileState::Encrypted {
+        return Err("the ledger is not locked".to_owned());
+    }
+    let ledger = Path::new(db_path);
+    let restored = beside(ledger, ".restored");
+    remove_if_there(&restored).map_err(|error| io_err("removing an old file", &error))?;
+    if let Some(backup) = backup {
+        let target = restored.to_str().ok_or("the path is not valid text")?;
+        let result = initialize_database(target)
+            .and_then(|()| import_full_backup_json(target, backup))
+            .map(|_| ());
+        storage_release_ledger(target);
+        if let Err(error) = result {
+            let _ = fs::remove_file(&restored);
+            return Err(error);
+        }
+    }
+    storage_release_ledger(db_path);
+    let aside = free_name(ledger);
+    let key = key_path(ledger);
+    let aside_key = key_path(&aside);
+    // Copied, not moved: at no moment is the ledger without its key file.
+    match fs::copy(&key, &aside_key) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            let _ = fs::remove_file(&aside_key);
+            let _ = fs::remove_file(&restored);
+            return Err(io_err("setting the key file aside", &error));
+        }
+        _ => {}
+    }
+    let moved = fs::rename(ledger, &aside).and_then(|()| {
+        if backup.is_none() {
+            return Ok(());
+        }
+        fs::rename(&restored, ledger).inspect_err(|_| {
+            let _ = fs::rename(&aside, ledger);
+        })
+    });
+    if let Err(error) = moved {
+        let _ = fs::remove_file(&aside_key);
+        let _ = fs::remove_file(&restored);
+        return Err(io_err("setting the ledger aside", &error));
+    }
+    let _ = fs::remove_file(&key);
+    forget_key(ledger);
+    Ok(aside)
+}
+
+fn free_name(ledger: &Path) -> PathBuf {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs());
+    (now..)
+        .map(|stamp| beside(ledger, &format!(".locked-{stamp}")))
+        .find(|path| !path.exists())
+        .expect("an endless range has a free name")
+}
+
+#[cfg(feature = "encryption")]
+pub use convert::{decrypt_ledger, encrypt_ledger};
+
+#[cfg(feature = "encryption")]
+mod convert {
+    use super::*;
+    use crate::ledger_access::{open_existing, open_ledger, open_with, remember_key};
+    use crate::sqlite_err;
+    use ledgera_engine_vault::{KeyFile, SecretKey};
+    use rusqlite::{Connection, OpenFlags};
+    use std::fs::File;
+    use std::time::Duration;
+    use zeroize::Zeroizing;
+
+    /// Encrypt a plain ledger with `key`. The caller has put the key into the
+    /// system's password store; `key_file` is its copy for the recovery key.
+    /// The ledger is unlocked afterwards.
+    pub fn encrypt_ledger(db_path: &str, key: &SecretKey, key_file: &KeyFile) -> StorageResult<()> {
+        if ledger_file_state(db_path)? != LedgerFileState::Plain {
+            return Err("only a plain ledger can be encrypted".to_owned());
+        }
+        let ledger = Path::new(db_path);
+        // First: an encrypted ledger without a key file is lost with the password store.
+        key_file.write(ledger).map_err(|error| error.to_string())?;
+        rewrite(ledger, Some(key)).inspect_err(|_| {
+            let _ = fs::remove_file(key_path(ledger));
+        })?;
+        remember_key(ledger, key);
+        Ok(())
+    }
+
+    /// Make an unlocked ledger plain again and drop its key file.
+    pub fn decrypt_ledger(db_path: &str) -> StorageResult<()> {
+        let ledger = Path::new(db_path);
+        if ledger_file_state(db_path)? != LedgerFileState::Encrypted {
+            return Err("the ledger is not encrypted".to_owned());
+        }
+        rewrite(ledger, None)?;
+        forget_key(ledger);
+        // A key file left behind opens nothing: the ledger is plain already.
+        let _ = remove_if_there(&key_path(ledger));
+        Ok(())
+    }
+
+    fn rewrite(ledger: &Path, key: Option<&SecretKey>) -> StorageResult<()> {
+        let fresh = beside(ledger, ".converting");
+        remove_if_there(&fresh).map_err(|error| io_err("removing an old file", &error))?;
+        let db_path = ledger.to_str().ok_or("the path is not valid text")?;
+        storage_release_ledger(db_path);
+        let result = write_copy(ledger, &fresh, key)
+            .and_then(|()| check_copy(ledger, &fresh, key))
+            .and_then(|()| {
+                File::options()
+                    .write(true)
+                    .open(&fresh)
+                    .and_then(|file| file.sync_all())
+                    .and_then(|()| fs::rename(&fresh, ledger))
+                    .map_err(|error| io_err("putting the new ledger in place", &error))
+            });
+        if result.is_err() {
+            let _ = fs::remove_file(&fresh);
+        }
+        result
+    }
+
+    fn write_copy(ledger: &Path, fresh: &Path, key: Option<&SecretKey>) -> StorageResult<()> {
+        // May create files: SQLite opens the attached one with the same rights.
+        let conn = open_ledger(ledger).map_err(sqlite_err)?;
+        conn.busy_timeout(Duration::from_secs(10))
+            .map_err(sqlite_err)?;
+        let version = number(&conn, "PRAGMA user_version")?;
+        // An empty key means a plain file.
+        let raw_key = Zeroizing::new(key.map_or_else(String::new, |key| {
+            format!("x'{}'", key.to_hex().as_str())
+        }));
+        let fresh = fresh.to_str().ok_or("the path is not valid text")?;
+        conn.execute(
+            "ATTACH DATABASE ?1 AS fresh KEY ?2",
+            [fresh, raw_key.as_str()],
+        )
+        .map_err(sqlite_err)?;
+        conn.execute_batch("BEGIN IMMEDIATE").map_err(sqlite_err)?;
+        conn.query_row("SELECT sqlcipher_export('fresh')", [], |_| Ok(()))
+            .map_err(sqlite_err)?;
+        conn.execute_batch(&format!(
+            "PRAGMA fresh.user_version = {version}; COMMIT; DETACH DATABASE fresh;"
+        ))
+        .map_err(sqlite_err)
+    }
+
+    fn check_copy(ledger: &Path, fresh: &Path, key: Option<&SecretKey>) -> StorageResult<()> {
+        let old = open_existing(ledger).map_err(sqlite_err)?;
+        let new = open_with(fresh, key, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(sqlite_err)?;
+        let verdict: String = new
+            .query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))
+            .map_err(sqlite_err)?;
+        let version = "PRAGMA user_version";
+        let same = verdict == "ok"
+            && number(&old, version)? == number(&new, version)?
+            && contents(&old)? == contents(&new)?;
+        if same {
+            Ok(())
+        } else {
+            Err("the new ledger is not the same as the old one".to_owned())
+        }
+    }
+
+    fn number(conn: &Connection, sql: &str) -> StorageResult<i64> {
+        conn.query_row(sql, [], |row| row.get(0)).map_err(sqlite_err)
+    }
+
+    /// Everything in the schema, and how many rows each table has.
+    fn contents(conn: &Connection) -> StorageResult<Vec<(String, String, String, i64)>> {
+        let mut statement = conn
+            .prepare("SELECT type, name, COALESCE(sql, '') FROM sqlite_master ORDER BY type, name")
+            .map_err(sqlite_err)?;
+        let parts = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .and_then(Iterator::collect::<rusqlite::Result<Vec<(String, String, String)>>>)
+            .map_err(sqlite_err)?;
+        parts
+            .into_iter()
+            .map(|(kind, name, sql)| {
+                let rows = if kind == "table" {
+                    let table = name.replace('"', "\"\"");
+                    number(conn, &format!("SELECT COUNT(*) FROM \"{table}\""))?
+                } else {
+                    0
+                };
+                Ok((kind, name, sql, rows))
+            })
+            .collect()
+    }
+}
+
+#[cfg(all(test, feature = "encryption"))]
+mod tests {
+    use super::*;
+    use crate::ledger_access::{lock_ledger, open_ledger, unlock_ledger};
+    use crate::{copy_ledger, export_full_backup_json, initial_setup_pending};
+    use ledgera_engine_vault::{KeyFile, SecretKey, recovery};
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("ledgera-encrypt-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        /// A plain ledger whose wallet has the name `Savings`.
+        fn ledger(&self) -> String {
+            let path = self.0.join("ledgera.db").to_str().unwrap().to_owned();
+            initialize_database(&path).unwrap();
+            open_ledger(&path)
+                .unwrap()
+                .execute("UPDATE wallets SET name = 'Savings'", [])
+                .unwrap();
+            storage_release_ledger(&path);
+            path
+        }
+
+        fn files(&self) -> Vec<String> {
+            let mut names: Vec<_> = fs::read_dir(&self.0)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn wallet(path: &str) -> rusqlite::Result<String> {
+        open_ledger(path)?.query_row("SELECT name FROM wallets", [], |row| row.get(0))
+    }
+
+    /// The key, its recovery key, and the ledger encrypted with it.
+    fn encrypted(path: &str) -> (SecretKey, String) {
+        let key = SecretKey::random();
+        let recovery_key = recovery::generate();
+        let (file, _) = KeyFile::first(&key, &recovery_key, true).unwrap();
+        encrypt_ledger(path, &key, &file).unwrap();
+        (key, recovery_key)
+    }
+
+    #[test]
+    fn an_encrypted_ledger_opens_only_with_its_key() {
+        let folder = Folder::new("round");
+        let path = folder.ledger();
+        let (key, recovery_key) = encrypted(&path);
+        assert_eq!(folder.files(), ["ledgera.db", "ledgera.db.key"]);
+        assert_eq!(ledger_file_state(&path), Ok(LedgerFileState::Encrypted));
+        let raw = fs::read(&path).unwrap();
+        assert!(!raw.windows(7).any(|part| part == b"Savings"));
+        assert_eq!(wallet(&path).unwrap(), "Savings");
+        initialize_database(&path).unwrap();
+
+        lock_ledger(&path);
+        assert!(wallet(&path).is_err());
+        assert!(initialize_database(&path).is_err());
+        assert_eq!(unlock_ledger(&path, &SecretKey::random()), Ok(false));
+        assert!(wallet(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), raw);
+
+        // The password store lost the key: the recovery key has it.
+        let file = KeyFile::read(Path::new(&path)).unwrap().unwrap();
+        let recovered = file.open(&recovery_key, true).unwrap().ledger;
+        assert_eq!(recovered, key);
+        assert_eq!(unlock_ledger(&path, &recovered), Ok(true));
+        assert_eq!(wallet(&path).unwrap(), "Savings");
+
+        decrypt_ledger(&path).unwrap();
+        assert_eq!(folder.files(), ["ledgera.db"]);
+        assert_eq!(ledger_file_state(&path), Ok(LedgerFileState::Plain));
+        assert_eq!(wallet(&path).unwrap(), "Savings");
+    }
+
+    #[test]
+    fn a_crash_on_the_way_leaves_a_ledger_that_opens_and_a_second_try_works() {
+        let folder = Folder::new("crash");
+        let path = folder.ledger();
+        let ledger = Path::new(&path);
+        // The program ended after writing the key file and a part of the new ledger.
+        let (dead, _) = KeyFile::first(&SecretKey::random(), &recovery::generate(), true).unwrap();
+        dead.write(ledger).unwrap();
+        fs::write(beside(ledger, ".converting"), vec![7_u8; 9000]).unwrap();
+        assert_eq!(ledger_file_state(&path), Ok(LedgerFileState::Plain));
+        assert_eq!(wallet(&path).unwrap(), "Savings");
+
+        let (key, _) = encrypted(&path);
+        assert_eq!(folder.files(), ["ledgera.db", "ledgera.db.key"]);
+        assert_ne!(KeyFile::read(ledger).unwrap().unwrap(), dead);
+        // It ended right after the rename, before anything was kept in memory.
+        lock_ledger(&path);
+        assert_eq!(unlock_ledger(&path, &key), Ok(true));
+        assert_eq!(wallet(&path).unwrap(), "Savings");
+    }
+
+    #[test]
+    fn a_failed_conversion_changes_nothing() {
+        let folder = Folder::new("failed");
+        let path = folder.ledger();
+        // The place of the new ledger is taken by something that cannot be removed as a file.
+        let taken = beside(Path::new(&path), ".converting");
+        fs::create_dir(&taken).unwrap();
+        let before = fs::read(&path).unwrap();
+        let key = SecretKey::random();
+        let (file, _) = KeyFile::first(&key, &recovery::generate(), true).unwrap();
+        assert!(encrypt_ledger(&path, &key, &file).is_err());
+        assert_eq!(folder.files(), ["ledgera.db", "ledgera.db.converting"]);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(wallet(&path).unwrap(), "Savings");
+        fs::remove_dir(&taken).unwrap();
+        encrypted(&path);
+        // Twice is refused, and does not touch the key file.
+        let kept = KeyFile::read(Path::new(&path)).unwrap();
+        assert!(encrypt_ledger(&path, &key, &file).is_err());
+        assert_eq!(KeyFile::read(Path::new(&path)).unwrap(), kept);
+    }
+
+    #[test]
+    fn the_schema_and_every_row_survive_with_sync_on() {
+        let folder = Folder::new("sync");
+        let path = folder.ledger();
+        let mut conn = open_ledger(&path).unwrap();
+        crate::sync_metadata::ensure_sync_metadata(&mut conn).unwrap();
+        conn.execute("UPDATE wallets SET name = 'Synced'", [])
+            .unwrap();
+        let dump = |conn: &rusqlite::Connection| -> Vec<String> {
+            conn.prepare("SELECT type || name || COALESCE(sql, '') FROM sqlite_master ORDER BY 1")
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        let before = dump(&conn);
+        assert!(before.iter().any(|part| part.starts_with("trigger")));
+        drop(conn);
+        encrypted(&path);
+        assert_eq!(dump(&open_ledger(&path).unwrap()), before);
+        assert_eq!(wallet(&path).unwrap(), "Synced");
+    }
+
+    #[test]
+    fn a_copy_before_an_update_has_the_same_key() {
+        let folder = Folder::new("copy");
+        let path = folder.ledger();
+        let (key, _) = encrypted(&path);
+        let copy = folder.0.join("copy.db");
+        copy_ledger(&path, &copy).unwrap();
+        let copy = copy.to_str().unwrap();
+        assert_eq!(ledger_file_state(copy), Ok(LedgerFileState::Encrypted));
+        assert!(wallet(copy).is_err());
+        assert_eq!(unlock_ledger(copy, &key), Ok(true));
+        assert_eq!(wallet(copy).unwrap(), "Savings");
+
+        lock_ledger(&path);
+        let refused = folder.0.join("refused.db");
+        assert!(copy_ledger(&path, &refused).is_err());
+        assert!(!refused.exists());
+    }
+
+    #[test]
+    fn a_locked_ledger_is_put_aside_whole() {
+        let folder = Folder::new("aside");
+        let path = folder.ledger();
+        let backup = folder.0.join("backup.json").to_str().unwrap().to_owned();
+        export_full_backup_json(&path, &backup).unwrap();
+        assert!(replace_locked_ledger(&path, None).is_err(), "it is plain");
+        let (_, recovery_key) = encrypted(&path);
+        lock_ledger(&path);
+
+        // A backup that cannot be read changes nothing.
+        let before = folder.files();
+        let broken = folder.0.join("ledgera.db.key").to_str().unwrap().to_owned();
+        assert!(replace_locked_ledger(&path, Some(&broken)).is_err());
+        assert_eq!(folder.files(), before);
+
+        let aside = replace_locked_ledger(&path, Some(&backup)).unwrap();
+        assert_eq!(ledger_file_state(&path), Ok(LedgerFileState::Plain));
+        assert_eq!(wallet(&path).unwrap(), "Savings");
+        assert!(!key_path(Path::new(&path)).exists());
+        let key = KeyFile::read(&aside)
+            .unwrap()
+            .unwrap()
+            .open(&recovery_key, true)
+            .unwrap()
+            .ledger;
+        let aside = aside.to_str().unwrap();
+        assert_eq!(unlock_ledger(aside, &key), Ok(true));
+        assert_eq!(wallet(aside).unwrap(), "Savings");
+        storage_release_ledger(aside);
+
+        // Without a backup the place is free, and a new ledger asks for its setup.
+        encrypted(&path);
+        lock_ledger(&path);
+        let second = replace_locked_ledger(&path, None).unwrap();
+        assert_ne!(second.to_str().unwrap(), aside);
+        assert_eq!(ledger_file_state(&path), Ok(LedgerFileState::Missing));
+        initialize_database(&path).unwrap();
+        assert_eq!(initial_setup_pending(&path), Ok(true));
+    }
+}

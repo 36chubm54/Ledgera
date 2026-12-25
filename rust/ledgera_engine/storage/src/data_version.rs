@@ -5,6 +5,7 @@
 //! longer read the ledger correctly or would damage it, not for every added
 //! column: a build refuses a ledger with a higher number than its own.
 
+use crate::ledger_access::{key_of, open_existing, open_with};
 use crate::{StorageResult, sqlite_err};
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OpenFlags};
@@ -27,7 +28,7 @@ pub fn ledger_compatibility(db_path: &str) -> StorageResult<LedgerCompatibility>
     if !Path::new(db_path).exists() {
         return Ok(LedgerCompatibility::Supported);
     }
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     compatibility_of(&conn)
 }
 
@@ -73,15 +74,14 @@ pub fn copy_ledger(db_path: &str, target: &Path) -> StorageResult<()> {
 }
 
 fn write_checked_copy(db_path: &str, target: &Path) -> StorageResult<()> {
-    let source = Connection::open_with_flags(
-        db_path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(sqlite_err)?;
+    let ledger = Path::new(db_path);
+    let source = open_existing(ledger).map_err(sqlite_err)?;
     source
         .busy_timeout(Duration::from_secs(10))
         .map_err(sqlite_err)?;
-    let mut copy = Connection::open(target).map_err(sqlite_err)?;
+    // An encrypted ledger is copied page by page, so the copy has the same key.
+    let mut copy = open_with(target, key_of(ledger).as_ref(), OpenFlags::default())
+        .map_err(sqlite_err)?;
     Backup::new(&source, &mut copy)
         .and_then(|backup| backup.run_to_completion(4096, Duration::from_millis(5), None))
         .map_err(sqlite_err)?;

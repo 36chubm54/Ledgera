@@ -1281,7 +1281,7 @@ impl RelayService {
     /// code: no other device needs to be at hand. `replace` as in [`Self::join`].
     pub fn restore(&self, recovery_key: &str, replace: bool) -> P2pResult<RelayJoin> {
         // A typo is told apart before the slow key stretching and the request.
-        recovery::normalize(recovery_key)?;
+        ledgera_engine_vault::recovery::normalize(recovery_key)?;
         let blob = self
             .shared
             .client

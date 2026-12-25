@@ -169,7 +169,7 @@ pub(crate) fn connect(
             foreign_keys: idle.foreign_keys,
         });
     }
-    let mut conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let mut conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     configure(&mut conn);
     let foreign_keys = if pooling {
         conn.query_row("PRAGMA foreign_keys", [], |row| row.get::<_, bool>(0))

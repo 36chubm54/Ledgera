@@ -910,7 +910,7 @@ fn validate_payload(conn: &Connection, payload: &JsonValue) -> StorageResult<Vec
 }
 
 pub fn export_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullBackupResult> {
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     let mut object = Map::new();
     object.insert(
         "format".to_owned(),
@@ -1050,7 +1050,7 @@ fn insert_table_rows(tx: &Transaction<'_>, table: &str, rows: &[JsonValue]) -> S
 }
 
 pub fn preview_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullBackupResult> {
-    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     let LoadedBackup { payload, checksum, .. } = load_backup(path)?;
     let budgets = validate_payload(&conn, &payload)?;
     let object = sections(&payload)?;
@@ -1091,7 +1091,7 @@ pub fn import_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullB
         checksum,
         from_tkinter,
     } = load_backup(path)?;
-    let read_conn = Connection::open(db_path).map_err(sqlite_err)?;
+    let read_conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     read_conn
         .pragma_update(None, "foreign_keys", "ON")
         .map_err(sqlite_err)?;
