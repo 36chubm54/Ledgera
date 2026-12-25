@@ -1080,3 +1080,21 @@ Only if your other devices are lost. They no longer exchange with this one until
 A new group was started. Add your devices with a pairing code from this one	A new group was started. Add your devices with a pairing code from this one
 Sync port: {port}	Sync port: {port}
 The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.	The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.
+The ledger is locked	The ledger is locked
+This ledger is encrypted, and its key is not in the system password store of this computer.	This ledger is encrypted, and its key is not in the system password store of this computer.
+This ledger is encrypted, and the system password store that keeps its key did not answer. Unlock the store and try again.	This ledger is encrypted, and the system password store that keeps its key did not answer. Unlock the store and try again.
+Try again	Try again
+Unlock with the recovery key	Unlock with the recovery key
+Unlock	Unlock
+Unlocking…	Unlocking…
+The recovery key cannot help: the key file (.key) that belongs next to the ledger is missing or damaged. If you have a copy of it, put it back and try again.	The recovery key cannot help: the key file (.key) that belongs next to the ledger is missing or damaged. If you have a copy of it, put it back and try again.
+Continue without the key	Continue without the key
+The locked ledger is not deleted: it stays in the same folder under another name. Sync is turned off for the new one, and you will have to sign in to your account again.	The locked ledger is not deleted: it stays in the same folder under another name. Sync is turned off for the new one, and you will have to sign in to your account again.
+Start a new ledger	Start a new ledger
+Start a new ledger?	Start a new ledger?
+It will be empty. The locked ledger stays in the same folder under another name.	It will be empty. The locked ledger stays in the same folder under another name.
+The ledger could not be unlocked	The ledger could not be unlocked
+The key could not be saved in the system password store. Next time Ledgera will ask for the recovery key again	The key could not be saved in the system password store. Next time Ledgera will ask for the recovery key again
+The backup could not be restored. The locked ledger was not changed	The backup could not be restored. The locked ledger was not changed
+A new ledger could not be started. The locked ledger was not changed	A new ledger could not be started. The locked ledger was not changed
+The key file next to the ledger is missing or belongs to another ledger	The key file next to the ledger is missing or belongs to another ledger

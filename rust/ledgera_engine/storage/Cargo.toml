@@ -38,3 +38,7 @@ criterion.workspace = true
 [[bench]]
 name = "metrics_engine"
 harness = false
+
+[[example]]
+name = "encrypt_copy"
+required-features = ["encryption"]

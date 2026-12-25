@@ -33,6 +33,8 @@ maturin build --out dist/wheels \
 ./gradlew :ledgera-ui:traceHotkeys           # самопроверка реестра шорткатов
 ```
 
+`kotlin_ffi` собирает OpenSSL для SQLCipher (ADR 0013). На Windows нужны обычный Perl (`OPENSSL_SRC_PERL=<путь к perl.exe>`; Perl из Git Bash не подходит) и NASM в `PATH`. Первая сборка идёт около 16 минут.
+
 Rust-путь в Python включается env `LEDGERA_ENABLE_RUST_CORE=1`; `LEDGERA_FORCE_PYTHON_FALLBACK=1` его перебивает. Изменения в bridge/обёртках проверяй в **обоих** режимах (`tests/test_ledgera_bridge.py`, `tests/test_*_core_wrapper.py`).
 
 ## Архитектурные правила

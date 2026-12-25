@@ -19,6 +19,8 @@ object DesktopCredentialStore {
     private const val TARGET_PREFIX = "Ledgera.CurrencyProvider."
     private const val SYNC_GROUP_KEY_TARGET = "Ledgera.Sync.GroupKey"
     private const val CLOUD_DEVICE_TOKEN_TARGET = "Ledgera.Cloud.DeviceToken"
+    private const val LEDGER_KEY_PREFIX = "Ledgera.Ledger."
+    private const val PERSON_KEY_PREFIX = "Ledgera.Person."
     private const val ERROR_NOT_FOUND = 1168
 
     fun status(providerId: String): String {
@@ -96,6 +98,18 @@ object DesktopCredentialStore {
     fun saveCloudDeviceToken(token: String) = saveTarget(cloudDeviceTokenTarget, token)
 
     fun deleteCloudDeviceToken() = deleteTarget(cloudDeviceTokenTarget)
+
+    /** The key of an encrypted ledger, by the id in its key file. */
+    fun readLedgerKey(ledgerId: String): String? = readTarget(DesktopProfile.target("$LEDGER_KEY_PREFIX$ledgerId"))
+
+    fun saveLedgerKey(ledgerId: String, key: String) =
+        saveTarget(DesktopProfile.target("$LEDGER_KEY_PREFIX$ledgerId"), key)
+
+    /** The key that opens every ledger of one person. */
+    fun readPersonKey(personId: String): String? = readTarget(DesktopProfile.target("$PERSON_KEY_PREFIX$personId"))
+
+    fun savePersonKey(personId: String, key: String) =
+        saveTarget(DesktopProfile.target("$PERSON_KEY_PREFIX$personId"), key)
 
     private fun readTarget(target: String): String? = when {
         isWindows() -> readWindowsTarget(target)

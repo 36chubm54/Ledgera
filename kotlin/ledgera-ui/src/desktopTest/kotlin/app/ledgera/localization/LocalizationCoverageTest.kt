@@ -227,7 +227,7 @@ class LocalizationCoverageTest {
             "Environment", "Invalid", "Joined the group", "Connected to",
             // App-side secure-storage checks
             "secure storage", "Ledgera.Sync.GroupKey",
-            "Ledgera.Cloud.DeviceToken",
+            "Ledgera.Cloud.DeviceToken", "Ledgera.Ledger.", "Ledgera.Person.",
             "Secure storage refused to remove the credential (exit {x})",
             // Fragments of notices assembled from catalog templates
             "{x}. Skipped {x} rows", "{x}. Skipped {x} rows. First error: {x}",

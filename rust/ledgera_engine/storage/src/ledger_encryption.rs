@@ -61,27 +61,42 @@ pub fn replace_locked_ledger(db_path: &str, backup: Option<&str>) -> StorageResu
     storage_release_ledger(db_path);
     let aside = free_name(ledger);
     let key = key_path(ledger);
-    let aside_key = key_path(&aside);
-    // Copied, not moved: at no moment is the ledger without its key file.
-    match fs::copy(&key, &aside_key) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            let _ = fs::remove_file(&aside_key);
-            let _ = fs::remove_file(&restored);
-            return Err(io_err("setting the key file aside", &error));
+    // The journal of a write that was cut short: the ledger needs it to become whole again, and
+    // the new ledger in its place must not take it for its own.
+    let journal = beside(ledger, "-journal");
+    let companions = [
+        (key.clone(), key_path(&aside)),
+        (journal.clone(), beside(&aside, "-journal")),
+    ];
+    let give_up = || {
+        for (_, copy) in &companions {
+            let _ = fs::remove_file(copy);
         }
-        _ => {}
+        let _ = fs::remove_file(&restored);
+    };
+    // Copied, not moved: at no moment is the ledger without them.
+    for (from, to) in &companions {
+        match fs::copy(from, to) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                give_up();
+                return Err(io_err("setting the key file aside", &error));
+            }
+            _ => {}
+        }
     }
     let moved = fs::rename(ledger, &aside).and_then(|()| {
-        if backup.is_none() {
-            return Ok(());
-        }
-        fs::rename(&restored, ledger).inspect_err(|_| {
-            let _ = fs::rename(&aside, ledger);
-        })
+        remove_if_there(&journal)
+            .and_then(|()| match backup {
+                Some(_) => fs::rename(&restored, ledger),
+                None => Ok(()),
+            })
+            .inspect_err(|_| {
+                let _ = fs::copy(beside(&aside, "-journal"), &journal);
+                let _ = fs::rename(&aside, ledger);
+            })
     });
     if let Err(error) = moved {
-        let _ = fs::remove_file(&aside_key);
-        let _ = fs::remove_file(&restored);
+        give_up();
         return Err(io_err("setting the ledger aside", &error));
     }
     let _ = fs::remove_file(&key);
@@ -171,9 +186,9 @@ mod convert {
             .map_err(sqlite_err)?;
         let version = number(&conn, "PRAGMA user_version")?;
         // An empty key means a plain file.
-        let raw_key = Zeroizing::new(key.map_or_else(String::new, |key| {
-            format!("x'{}'", key.to_hex().as_str())
-        }));
+        let raw_key = Zeroizing::new(
+            key.map_or_else(String::new, |key| format!("x'{}'", key.to_hex().as_str())),
+        );
         let fresh = fresh.to_str().ok_or("the path is not valid text")?;
         conn.execute(
             "ATTACH DATABASE ?1 AS fresh KEY ?2",
@@ -207,7 +222,8 @@ mod convert {
     }
 
     fn number(conn: &Connection, sql: &str) -> StorageResult<i64> {
-        conn.query_row(sql, [], |row| row.get(0)).map_err(sqlite_err)
+        conn.query_row(sql, [], |row| row.get(0))
+            .map_err(sqlite_err)
     }
 
     /// Everything in the schema, and how many rows each table has.
@@ -445,7 +461,12 @@ mod tests {
         // Without a backup the place is free, and a new ledger asks for its setup.
         encrypted(&path);
         lock_ledger(&path);
+        // What a write cut short by a power failure leaves behind.
+        let journal = |ledger: &Path| beside(ledger, "-journal");
+        fs::write(journal(Path::new(&path)), b"unfinished").unwrap();
         let second = replace_locked_ledger(&path, None).unwrap();
+        assert_eq!(fs::read(journal(&second)).unwrap(), b"unfinished");
+        assert!(!journal(Path::new(&path)).exists());
         assert_ne!(second.to_str().unwrap(), aside);
         assert_eq!(ledger_file_state(&path), Ok(LedgerFileState::Missing));
         initialize_database(&path).unwrap();

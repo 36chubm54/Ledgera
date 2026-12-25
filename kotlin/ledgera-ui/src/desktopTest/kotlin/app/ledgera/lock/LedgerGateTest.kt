@@ -1,0 +1,161 @@
+package app.ledgera.lock
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+
+private const val PATH = "ledgera.db"
+private val NAMES = LedgerKeyNames(ledger = "ledger-1", person = "person-1")
+
+private class FakeLock(var lock: LedgerLock) : LedgerLockEngine {
+    var replacedWith: String? = "nothing"
+    var refusal: Exception? = null
+
+    override fun lock(ledger: String) = lock
+    override fun unlock(ledger: String, key: String) = key == "ledger-key"
+    override fun unlockAsPerson(ledger: String, personKey: String) = "ledger-key".takeIf { personKey == "person-key" }
+    override fun recover(ledger: String, recoveryKey: String): LedgerKeys {
+        if (recoveryKey != "recovery") throw LedgerRecoveryException("Wrong recovery key")
+        return LedgerKeys(NAMES, "ledger-key", "person-key")
+    }
+    override fun replaceLocked(ledger: String, backup: String?) {
+        refusal?.let { throw it }
+        replacedWith = backup
+    }
+}
+
+private class FakeStore(var available: Boolean = true) : LedgerKeyStore {
+    val ledgers = mutableMapOf<String, String>()
+    val people = mutableMapOf<String, String>()
+    val paths = mutableMapOf<String, String>()
+
+    private fun <T> asked(answer: () -> T): T = if (available) answer() else error("Secure storage unavailable")
+    override fun ledgerKey(id: String) = asked { ledgers[id] }
+    override fun saveLedgerKey(id: String, key: String) = asked { ledgers[id] = key }
+    override fun personKey(id: String) = asked { people[id] }
+    override fun savePersonKey(id: String, key: String) = asked { people[id] = key }
+    override fun rememberedLedger(ledger: String) = paths[ledger]
+    override fun rememberLedger(ledger: String, id: String) { paths[ledger] = id }
+}
+
+class LedgerGateTest {
+    private val engine = FakeLock(LedgerLock(LedgerFileKind.Encrypted, NAMES))
+    private val store = FakeStore()
+    private val gate = LedgerGate(PATH, engine, store)
+
+    @Test
+    fun aPlainLedgerDoesNotTouchThePasswordStore() {
+        store.available = false
+        for (kind in listOf(LedgerFileKind.Missing, LedgerFileKind.Plain)) {
+            engine.lock = LedgerLock(kind)
+            assertEquals(LedgerDoor.Open, gate.open())
+        }
+        engine.lock = LedgerLock(LedgerFileKind.Damaged)
+        assertEquals(LedgerDoor.Damaged, gate.open())
+    }
+
+    @Test
+    fun theStoredKeyOpensTheLedgerAlsoWithoutItsKeyFile() {
+        store.ledgers["ledger-1"] = "ledger-key"
+        assertEquals(LedgerDoor.Open, gate.open())
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted, names = null)
+        assertEquals(LedgerDoor.Open, gate.open())
+        store.paths.clear()
+        assertEquals(LedgerDoor.Locked(recoverable = false, storeFailed = false), gate.open())
+    }
+
+    @Test
+    fun thePersonKeyOpensALedgerSeenForTheFirstTimeAndItsKeyIsKept() {
+        store.ledgers["ledger-1"] = "a key that no longer fits"
+        store.people["person-1"] = "person-key"
+        assertEquals(LedgerDoor.Open, gate.open())
+        assertEquals("ledger-key", store.ledgers["ledger-1"])
+    }
+
+    @Test
+    fun aSilentStoreIsNotAMissingKey() {
+        assertEquals(LedgerDoor.Locked(recoverable = true, storeFailed = false), gate.open())
+        store.available = false
+        assertEquals(LedgerDoor.Locked(recoverable = true, storeFailed = true), gate.open())
+    }
+
+    @Test
+    fun theRecoveryKeyPutsTheKeysBack() {
+        assertFailsWith<LedgerRecoveryException> { gate.recover("other") }
+        assertTrue(store.ledgers.isEmpty())
+        assertTrue(gate.recover("recovery"))
+        assertEquals(LedgerDoor.Open, gate.open())
+        assertEquals("person-key", store.people["person-1"])
+        store.available = false
+        assertFalse(gate.recover("recovery"))
+    }
+}
+
+class LockedLedgerViewModelTest {
+    private val engine = FakeLock(LedgerLock(LedgerFileKind.Encrypted, NAMES))
+    private val store = FakeStore()
+    private val opened = mutableListOf<String?>()
+    private var syncLeft = 0
+
+    private fun viewModel() = LockedLedgerViewModel(
+        gate = LedgerGate(PATH, engine, store),
+        locked = LedgerDoor.Locked(recoverable = true, storeFailed = false),
+        scope = CoroutineScope(Dispatchers.Unconfined),
+        dispatcher = Dispatchers.Unconfined,
+        leaveSync = { syncLeft++ },
+        onOpen = { opened += it },
+    )
+
+    @Test
+    fun aWrongRecoveryKeyKeepsTheScreen() {
+        val viewModel = viewModel()
+        viewModel.recover("other")
+        assertEquals("Wrong recovery key", viewModel.state.value.error)
+        assertFalse(viewModel.state.value.busy)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun recoveryOpensTheLedgerAndSaysWhenTheKeyIsNotKept() {
+        val viewModel = viewModel()
+        viewModel.recover("recovery")
+        store.available = false
+        viewModel.recover("recovery")
+        assertEquals(2, opened.size)
+        assertEquals(null, opened[0])
+        assertTrue(opened[1]!!.startsWith("The key could not be saved"))
+        assertEquals(0, syncLeft)
+    }
+
+    @Test
+    fun tryingAgainNoticesTheStore() {
+        val viewModel = viewModel()
+        store.available = false
+        viewModel.tryAgain()
+        assertTrue(viewModel.state.value.storeFailed)
+        store.available = true
+        store.ledgers["ledger-1"] = "ledger-key"
+        viewModel.tryAgain()
+        assertEquals(listOf<String?>(null), opened)
+    }
+
+    @Test
+    fun aNewLedgerLeavesSyncOnlyOnceItIsThere() {
+        val viewModel = viewModel()
+        engine.refusal = IllegalStateException("rename failed")
+        viewModel.restore("backup.json")
+        assertEquals("The backup could not be restored. The locked ledger was not changed", viewModel.state.value.error)
+        assertEquals(0, syncLeft)
+        engine.refusal = null
+        viewModel.restore("backup.json")
+        assertEquals("backup.json", engine.replacedWith)
+        viewModel.startNew()
+        assertEquals(null, engine.replacedWith)
+        assertEquals(2, syncLeft)
+        assertEquals(2, opened.size)
+    }
+}

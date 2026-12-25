@@ -28,7 +28,7 @@ jobs:
   rust:
     name: rust-${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -57,6 +57,22 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust/ledgera_engine
+
+      # OpenSSL of the encrypted ledger. Git Bash puts its own Perl first, which cannot build it, and
+      # without NASM the cipher would run without the processor's AES instructions.
+      - name: Tools for OpenSSL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $perl = 'C:\Strawberry\perl\bin\perl.exe'
+          & $perl -v
+          "OPENSSL_SRC_PERL=$perl" >> $env:GITHUB_ENV
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm --no-progress -y
+            'C:\Program Files\NASM' >> $env:GITHUB_PATH
+            & 'C:\Program Files\NASM\nasm.exe' -v
+          }
 
       - name: Cargo clippy
         run: cargo clippy --all-targets -- -D warnings

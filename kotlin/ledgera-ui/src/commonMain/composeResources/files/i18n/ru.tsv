@@ -1080,3 +1080,21 @@ Only if your other devices are lost. They no longer exchange with this one until
 A new group was started. Add your devices with a pairing code from this one	Новая группа создана. Подключайте свои устройства по коду с этого
 Sync port: {port}	Порт синхронизации: {port}
 The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.	Обычный порт синхронизации занят, поэтому это устройство использует порт {port}. На другом устройстве вводите его адрес вместе с этим портом.
+The ledger is locked	База заперта
+This ledger is encrypted, and its key is not in the system password store of this computer.	База зашифрована, а её ключа нет в системном хранилище паролей этого компьютера.
+This ledger is encrypted, and the system password store that keeps its key did not answer. Unlock the store and try again.	База зашифрована, а системное хранилище паролей с её ключом не ответило. Разблокируйте хранилище и попробуйте ещё раз.
+Try again	Попробовать ещё раз
+Unlock with the recovery key	Открыть ключом восстановления
+Unlock	Открыть базу
+Unlocking…	Открываем…
+The recovery key cannot help: the key file (.key) that belongs next to the ledger is missing or damaged. If you have a copy of it, put it back and try again.	Ключ восстановления не поможет: файл ключа (.key), который должен лежать рядом с базой, пропал или повреждён. Если у вас есть его копия, верните её на место и попробуйте ещё раз.
+Continue without the key	Продолжить без ключа
+The locked ledger is not deleted: it stays in the same folder under another name. Sync is turned off for the new one, and you will have to sign in to your account again.	Запертая база не удаляется: она останется в той же папке под другим именем. Для новой базы синхронизация будет выключена, и в аккаунт нужно будет войти заново.
+Start a new ledger	Начать новую базу
+Start a new ledger?	Начать новую базу?
+It will be empty. The locked ledger stays in the same folder under another name.	Она будет пустой. Запертая база останется в той же папке под другим именем.
+The ledger could not be unlocked	Не удалось открыть базу
+The key could not be saved in the system password store. Next time Ledgera will ask for the recovery key again	Не удалось сохранить ключ в системном хранилище паролей. В следующий раз Ledgera снова попросит ключ восстановления
+The backup could not be restored. The locked ledger was not changed	Не удалось восстановить резервную копию. Запертая база не изменилась
+A new ledger could not be started. The locked ledger was not changed	Не удалось начать новую базу. Запертая база не изменилась
+The key file next to the ledger is missing or belongs to another ledger	Файл ключа рядом с базой пропал или относится к другой базе

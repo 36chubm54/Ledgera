@@ -1080,3 +1080,21 @@ Only if your other devices are lost. They no longer exchange with this one until
 A new group was started. Add your devices with a pairing code from this one	Жаңа топ құрылды. Құрылғыларыңызды осы құрылғыдағы кодпен қосыңыз
 Sync port: {port}	Синхрондау порты: {port}
 The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.	Әдеттегі синхрондау порты бос емес, сондықтан бұл құрылғы {port} портын пайдаланады. Басқа құрылғыда оның мекенжайын осы портпен бірге енгізіңіз.
+The ledger is locked	База құлыптаулы
+This ledger is encrypted, and its key is not in the system password store of this computer.	База шифрланған, ал оның кілті осы компьютердің жүйелік құпиясөз қоймасында жоқ.
+This ledger is encrypted, and the system password store that keeps its key did not answer. Unlock the store and try again.	База шифрланған, ал кілті сақталған жүйелік құпиясөз қоймасы жауап бермеді. Қойманы ашып, қайталап көріңіз.
+Try again	Қайталап көру
+Unlock with the recovery key	Қалпына келтіру кілтімен ашу
+Unlock	Базаны ашу
+Unlocking…	Ашылуда…
+The recovery key cannot help: the key file (.key) that belongs next to the ledger is missing or damaged. If you have a copy of it, put it back and try again.	Қалпына келтіру кілті көмектеспейді: базаның жанында тұруы тиіс кілт файлы (.key) жоқ немесе бүлінген. Көшірмесі болса, орнына қойып, қайталап көріңіз.
+Continue without the key	Кілтсіз жалғастыру
+The locked ledger is not deleted: it stays in the same folder under another name. Sync is turned off for the new one, and you will have to sign in to your account again.	Құлыптаулы база жойылмайды: ол сол қалтада басқа атпен қалады. Жаңа база үшін синхрондау өшіріледі, ал аккаунтқа қайта кіру керек болады.
+Start a new ledger	Жаңа база бастау
+Start a new ledger?	Жаңа база бастау керек пе?
+It will be empty. The locked ledger stays in the same folder under another name.	Ол бос болады. Құлыптаулы база сол қалтада басқа атпен қалады.
+The ledger could not be unlocked	Базаны ашу мүмкін болмады
+The key could not be saved in the system password store. Next time Ledgera will ask for the recovery key again	Кілтті жүйелік құпиясөз қоймасына сақтау мүмкін болмады. Келесі жолы Ledgera қалпына келтіру кілтін қайта сұрайды
+The backup could not be restored. The locked ledger was not changed	Сақтық көшірмені қалпына келтіру мүмкін болмады. Құлыптаулы база өзгерген жоқ
+A new ledger could not be started. The locked ledger was not changed	Жаңа база бастау мүмкін болмады. Құлыптаулы база өзгерген жоқ
+The key file next to the ledger is missing or belongs to another ledger	База жанындағы кілт файлы жоқ немесе басқа базаға тиесілі

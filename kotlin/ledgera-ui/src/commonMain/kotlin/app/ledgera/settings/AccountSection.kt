@@ -345,7 +345,7 @@ fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
             )
             OutlinedTextField(
                 recoveryKey,
-                { recoveryKey = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == ' ' }.take(36) },
+                { recoveryKey = recoveryKeyInput(it) },
                 label = { LText("Recovery key") },
                 singleLine = true,
                 enabled = !state.busy,
@@ -497,7 +497,11 @@ fun CloudJoinChoiceDialog(state: AccountUiState, viewModel: AccountViewModel) {
 }
 
 private const val CLOUD_PAIRING_CODE_LENGTH = 10
-private const val RECOVERY_KEY_LENGTH = 24
+internal const val RECOVERY_KEY_LENGTH = 24
+
+/** What a recovery key field keeps of the typed or pasted text. */
+internal fun recoveryKeyInput(text: String): String =
+    text.uppercase().filter { it.isLetterOrDigit() || it == '-' || it == ' ' }.take(36)
 
 internal fun megabytes(bytes: Long): String {
     val tenths = (bytes * 10 + 524_288) / 1_048_576

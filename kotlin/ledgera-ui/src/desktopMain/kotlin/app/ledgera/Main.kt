@@ -16,6 +16,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,7 +29,12 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.ledgera.bridge.RustEngineAdapter
+import app.ledgera.bridge.RustLedgerLock
 import app.ledgera.bridge.RustUpdaterEngine
+import app.ledgera.lock.LedgerDoor
+import app.ledgera.lock.LedgerGate
+import app.ledgera.lock.LockedLedgerScreen
+import app.ledgera.lock.LockedLedgerViewModel
 import app.ledgera.model.UpdateMessages
 import app.ledgera.settings.InitialSetupWizard
 import app.ledgera.distribution.DesktopDistributionPreferences
@@ -75,6 +81,7 @@ import app.ledgera.runtime.DesktopInstallation
 import app.ledgera.runtime.DesktopWindowIcons
 import app.ledgera.runtime.DesktopShortcutTrace
 import app.ledgera.runtime.DesktopCloudSettingsStore
+import app.ledgera.runtime.DesktopLedgerKeyStore
 import app.ledgera.runtime.DesktopSyncSettingsStore
 import app.ledgera.runtime.DesktopTray
 import app.ledgera.runtime.DesktopTraySettingsStore
@@ -260,13 +267,32 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                 if (dbPath.isNullOrBlank()) {
                     EmptyState("Start with --db-path <ledger.db>.")
                 } else {
-                    val engineOpening = rememberEngineOpening(dbPath)
+                    var entry by remember { mutableStateOf(LedgerEntry()) }
+                    val engineOpening = rememberEngineOpening(dbPath, entry)
                     // No crossfade into the app: its first composition holds the UI thread, so a fade
                     // never got a frame and only froze the splash longer.
                     key(engineOpening) {
                     val opening = engineOpening
                     // An early return@key here compiled into an illegal "<anonymous>" method name.
-                    if (opening !is EngineOpening.Ready) {
+                    if (opening is EngineOpening.Locked) {
+                        val scope = rememberCoroutineScope()
+                        val locked = remember(opening) {
+                            LockedLedgerViewModel(
+                                gate = ledgerGate(dbPath),
+                                locked = opening.door,
+                                scope = scope,
+                                dispatcher = Dispatchers.IO,
+                                leaveSync = {
+                                    DesktopSyncSettingsStore.setEnabled(false)
+                                    runCatching { DesktopCloudSettingsStore.clearDeviceToken() }
+                                },
+                                onOpen = { notice -> entry = LedgerEntry(unlocked = true, notice = notice) },
+                            )
+                        }
+                        // The version works, only the key is missing: the previous one could not open the ledger either.
+                        updateViewModel?.let { LaunchedEffect(it) { it.start() } }
+                        LockedLedgerScreen(locked) { DesktopSettingsFileActions(window, appLocalization).openBackupPath() }
+                    } else if (opening !is EngineOpening.Ready) {
                         if (opening is EngineOpening.TooNew) {
                             LaunchSplash(
                                 failed = true,
@@ -305,7 +331,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         onScreen = LedgerOnScreen(ledger, appLocalization)
                         onDispose { onScreen = null }
                     }
-                    var startupNotice by remember { mutableStateOf<String?>(null) }
+                    var startupNotice by remember { mutableStateOf(entry.notice) }
                     val regionOptions = remember(localizationPreferences.language, localizationPreferences.region) {
                         DesktopLocalizationPreferences.regionOptions(
                             localizationPreferences.language,
@@ -486,8 +512,14 @@ private sealed interface EngineOpening {
 
     /** A newer version of the app wrote the ledger; opening it here could damage it. */
     data object TooNew : EngineOpening
+    class Locked(val door: LedgerDoor.Locked) : EngineOpening
     class Ready(val engine: RustEngineAdapter, val initialSetupPending: Boolean) : EngineOpening
 }
+
+/** One attempt to open the ledger. [unlocked]: the locked screen has let it through already. */
+private class LedgerEntry(val unlocked: Boolean = false, val notice: String? = null)
+
+private fun ledgerGate(dbPath: String) = LedgerGate(dbPath, RustLedgerLock, DesktopLedgerKeyStore)
 
 /**
  * Opens the engine off the UI thread. The constructor loads the native library and normalizes tag
@@ -495,11 +527,17 @@ private sealed interface EngineOpening {
  * crashed the whole window instead of showing an error.
  */
 @Composable
-private fun rememberEngineOpening(dbPath: String): EngineOpening =
-    produceState<EngineOpening>(EngineOpening.Pending, dbPath) {
+private fun rememberEngineOpening(dbPath: String, entry: LedgerEntry): EngineOpening =
+    produceState<EngineOpening>(EngineOpening.Pending, dbPath, entry) {
+        value = EngineOpening.Pending
         value = withContext(Dispatchers.IO) {
             runCatching<EngineOpening> {
                 File(dbPath).parentFile?.mkdirs()
+                when (val door = if (entry.unlocked) LedgerDoor.Open else ledgerGate(dbPath).open()) {
+                    LedgerDoor.Open -> Unit
+                    LedgerDoor.Damaged -> return@runCatching EngineOpening.Failed
+                    is LedgerDoor.Locked -> return@runCatching EngineOpening.Locked(door)
+                }
                 if (!RustUpdaterEngine.canOpenLedger(dbPath)) return@runCatching EngineOpening.TooNew
                 val engine = RustEngineAdapter(dbPath)
                 // The engine marks a ledger it creates; the mark stays until setup completes, so
@@ -511,7 +549,8 @@ private fun rememberEngineOpening(dbPath: String): EngineOpening =
                 EngineOpening.Failed
             }.also { opening ->
                 // The first start of an update that cannot open the ledger: the helper restores the old version.
-                if (opening !is EngineOpening.Ready && runCatching { RustUpdaterEngine.reportFailedStart() }.getOrDefault(false)) {
+                val failed = opening is EngineOpening.Failed || opening is EngineOpening.TooNew
+                if (failed && runCatching { RustUpdaterEngine.reportFailedStart() }.getOrDefault(false)) {
                     exitProcess(1)
                 }
             }
