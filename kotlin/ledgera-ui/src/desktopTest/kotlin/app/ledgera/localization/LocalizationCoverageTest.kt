@@ -199,7 +199,7 @@ class LocalizationCoverageTest {
             "item-{x}", "group-{x}", "sub-{x}", "item_{x}", "sub_{x}", "record:{x}", "transfer:{x}",
             "custom:{x}", "desktop-{x}-{x}", "report.{x}", "/native/{x}", "/icons/ledgera-{x}.png", ".probe", "--db-path",
             "#2acbb9", "\$.rates", "Ledgera.CurrencyProvider.", "LEDGERA_CURRENCY_PROVIDER_{x}_API_KEY",
-            "Advapi32", "CredentialBlobSize", "CredentialBlob", "AllowSetForegroundWindow",
+            "Advapi32", "CredentialBlobSize", "CredentialBlob", "AllowSetForegroundWindow", "XTrayIconEmbeddedFrame",
             // The desktop theme for the tray menu, and its seam log
             "--session", "--timeout", "--dest", "org.freedesktop.portal.Desktop", "--object-path",
             "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.Read",
