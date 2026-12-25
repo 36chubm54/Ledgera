@@ -1,18 +1,12 @@
 package app.ledgera.shell
 
 import app.ledgera.bridge.LedgerVersion
-import java.util.PriorityQueue
-import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Delay
-import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -238,36 +232,5 @@ class LedgerRefreshTest {
             loading = ledgerLoads.loadingAfter(loading)
             error = ledgerLoads.errorAfter(error)
         }
-    }
-}
-
-/** Runs coroutines on the test thread; [advance] moves its clock and runs what became due. */
-@OptIn(InternalCoroutinesApi::class)
-private class ManualTime : CoroutineDispatcher(), Delay {
-    private class Task(val at: Long, val order: Long, val run: () -> Unit)
-
-    private val tasks = PriorityQueue(compareBy<Task>({ it.at }, { it.order }))
-    private var now = 0L
-    private var order = 0L
-
-    override fun dispatch(context: CoroutineContext, block: Runnable) {
-        tasks += Task(now, order++) { block.run() }
-    }
-
-    override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) {
-        tasks += Task(now + timeMillis, order++) {
-            with(continuation) { resumeUndispatched(Unit) }
-        }
-    }
-
-    fun advance(millis: Long) {
-        val end = now + millis
-        while (true) {
-            val next = tasks.peek()?.takeIf { it.at <= end } ?: break
-            tasks.remove()
-            now = next.at
-            next.run()
-        }
-        now = end
     }
 }

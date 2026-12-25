@@ -31,21 +31,11 @@ import app.ledgera.bridge.RustEngineAdapter
 import app.ledgera.bridge.RustUpdaterEngine
 import app.ledgera.model.UpdateMessages
 import app.ledgera.settings.InitialSetupWizard
-import app.ledgera.analytics.AnalyticsViewModel
-import app.ledgera.budget.BudgetViewModel
 import app.ledgera.distribution.DesktopDistributionPreferences
-import app.ledgera.distribution.DistributionViewModel
-import app.ledgera.dashboard.DashboardViewModel
-import app.ledgera.debts.DebtsViewModel
-import app.ledgera.mandatory.MandatoryViewModel
 import app.ledgera.mandatory.MandatoryFileActions
 import app.ledgera.operations.ImportFileSnapshotProvider
-import app.ledgera.operations.OperationsViewModel
 import app.ledgera.operations.OperationsFileActions
-import app.ledgera.settings.AccountViewModel
-import app.ledgera.settings.SettingsViewModel
 import app.ledgera.settings.SettingsFileActions
-import app.ledgera.settings.SyncViewModel
 import app.ledgera.settings.UpdateViewModel
 import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.AppLanguage
@@ -58,12 +48,13 @@ import app.ledgera.localization.parseLocalizationCatalog
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.LaunchSplash
 import app.ledgera.ui.ToastHost
-import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
 import app.ledgera.shell.AppShell
-import app.ledgera.shell.AppShellViewModel
-import app.ledgera.shell.DesktopSection
-import app.ledgera.shell.LedgerRefresh
+import app.ledgera.shell.HandOver
+import app.ledgera.shell.LedgerActivity
+import app.ledgera.shell.LedgerBusyDialog
+import app.ledgera.shell.LedgerSurroundings
+import app.ledgera.shell.OpenLedger
 import app.ledgera.shell.TrayCommand
 import app.ledgera.shell.TrayNotices
 import app.ledgera.shell.TraySnapshot
@@ -83,6 +74,8 @@ import app.ledgera.runtime.StartupClassPreloader
 import app.ledgera.runtime.DesktopInstallation
 import app.ledgera.runtime.DesktopWindowIcons
 import app.ledgera.runtime.DesktopShortcutTrace
+import app.ledgera.runtime.DesktopCloudSettingsStore
+import app.ledgera.runtime.DesktopSyncSettingsStore
 import app.ledgera.runtime.DesktopTray
 import app.ledgera.runtime.DesktopTraySettingsStore
 import app.ledgera.runtime.TrayActions
@@ -103,8 +96,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
@@ -136,19 +129,12 @@ private fun applyLocaleSettings(preferences: DesktopLocalizationPreferencesValue
 }
 
 private const val MinWindowWidth = 640
-/** Pause after the first screen has loaded before the hidden tabs, sync and rates start. */
-private const val DeferredStartupDelayMillis = 1_000L
 private const val MinWindowHeight = 480
 /** How often the tray looks for a new day and for the reminder hour. */
 private const val TrayCheckMillis = 60_000L
 
-/** What the tray needs from the open ledger. */
-private class TrayContent(
-    val mandatoryViewModel: MandatoryViewModel,
-    val syncViewModel: SyncViewModel,
-    val accountViewModel: AccountViewModel,
-    val localization: AppLocalization,
-)
+/** The ledger in the window, for everything outside it: the tray, the exit and an update. */
+private class LedgerOnScreen(val ledger: OpenLedger, val localization: AppLocalization)
 
 private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit>) = application {
     val dbPath = args.asList().windowed(2, 1)
@@ -170,8 +156,9 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
 
     val trayModel = remember { WindowTrayModel(DesktopTraySettingsStore(), available = DesktopTray.isSupported()) }
     val trayState by trayModel.state.collectAsState()
-    // Set while a ledger is on screen; before that the close button just quits.
-    var trayContent by remember { mutableStateOf<TrayContent?>(null) }
+    var onScreen by remember { mutableStateOf<LedgerOnScreen?>(null) }
+    // The first-launch setup has nothing to keep running in the tray yet: the close button just quits.
+    val trayContent = onScreen?.takeUnless { it.ledger.setupPending.collectAsState().value }
     var mainWindow by remember { mutableStateOf<Frame?>(null) }
     // Everything about the tray lives outside the window: a hidden window does not recompose.
     val updateViewModel by produceState<UpdateViewModel?>(null) {
@@ -180,18 +167,22 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
     LaunchedEffect(trayState.exiting) {
         if (!trayState.exiting) return@LaunchedEffect
         val updates = updateViewModel?.takeIf { it.state.value.installRequested }
-        val content = trayContent
+        val content = onScreen
         if (updates != null && content != null) {
-            // Nothing may reach the ledger after its copy is made.
-            // The cloud first: its polling would start it again, and it runs on top of local sync.
-            content.accountViewModel.pauseForUpdate()
-            content.syncViewModel.pauseForUpdate()
-            if (!updates.handOver(updateMessages(content.localization))) {
-                content.syncViewModel.start()
-                content.accountViewModel.resumeAfterUpdate()
-                trayModel.cancelExit()
-                return@LaunchedEffect
+            when (content.ledger.handOver { updates.handOver(updateMessages(content.localization)) }) {
+                HandOver.Done -> Unit
+                HandOver.Refused -> {
+                    trayModel.cancelExit()
+                    return@LaunchedEffect
+                }
+                HandOver.StillWriting -> {
+                    updates.stillWriting()
+                    trayModel.cancelExit()
+                    return@LaunchedEffect
+                }
             }
+        } else {
+            content?.ledger?.finishWork()
         }
         exitApplication()
     }
@@ -206,7 +197,10 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
         state = windowState,
         visible = windowShown && !trayState.hidden,
         title = "Ledgera ${DesktopInstallation.app.shortName}",
-        onPreviewKeyEvent = shortcutRuntime::previewKeyEvent,
+        onPreviewKeyEvent = { event ->
+            val closing = onScreen?.ledger?.activity?.value
+            (closing != null && closing != LedgerActivity.Open) || shortcutRuntime.previewKeyEvent(event)
+        },
     ) {
         // Set during the first composition, before the window is shown, so the taskbar never shows
         // the Java icon.
@@ -282,125 +276,34 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             LaunchSplash(failed = opening is EngineOpening.Failed)
                         }
                     } else {
-                    val engine = opening.engine
-                    val operationsViewModel = remember(engine) {
-                        OperationsViewModel(
-                            engine,
-                            importFileSnapshotProvider = DesktopImportFileSnapshotProvider,
-                        ).also { it.startStartupLoad() }
-                    }
-                    val debtsViewModel = remember(engine) { DebtsViewModel(engine) }
-                    val mandatoryViewModel = remember(engine) {
-                        MandatoryViewModel(
-                            engine,
-                            importFileSnapshotProvider = DesktopImportFileSnapshotProvider,
-                        )
-                    }
-                    val reportsViewModel = remember(engine) { ReportsViewModel(engine) }
-                    // Tabs hidden at startup load later (see startupSettled below), so the first
-                    // screen does not share the engine and the CPU with four snapshots nobody sees yet.
-                    val budgetViewModel = remember(engine) { BudgetViewModel(engine, loadOnStart = false) }
-                    val analyticsViewModel = remember(engine) { AnalyticsViewModel(engine, loadOnStart = false) }
-                    val distributionViewModel = remember(engine) {
-                        DistributionViewModel(
-                            engine,
-                            autoFreezeGraceDays = distributionReserveDays,
-                            loadOnStart = false,
-                        )
-                    }
-                    val dashboardViewModel = remember(engine) { DashboardViewModel(engine, loadOnStart = false) }
-                    val settingsViewModel = remember(engine) { SettingsViewModel(engine) }
-                    val syncViewModel = remember(engine) {
-                        app.ledgera.settings.SyncViewModel(
-                            engine = engine,
-                            store = app.ledgera.runtime.DesktopSyncSettingsStore,
-                            deviceName = app.ledgera.runtime.DesktopSyncSettingsStore.deviceName(),
-                            // A locked keyring may hold a thread for as long as its password dialog is open.
-                            storeDispatcher = Dispatchers.IO,
-                        )
-                    }
-                    val accountViewModel = remember(engine) {
-                        app.ledgera.settings.AccountViewModel(
-                            engine = engine,
-                            store = app.ledgera.runtime.DesktopCloudSettingsStore,
-                            host = syncViewModel,
-                            storeDispatcher = Dispatchers.IO,
-                        )
-                    }
-                    val appShellViewModel = remember(engine) { AppShellViewModel(engine) }
-                    val ledgerRefresh = remember(engine) {
-                        LedgerRefresh(
-                            revision = engine.ledgerRevision,
-                            screens = mapOf(
-                                DesktopSection.Operations to operationsViewModel,
-                                DesktopSection.Debts to debtsViewModel,
-                                DesktopSection.Mandatory to mandatoryViewModel,
-                                DesktopSection.Reports to reportsViewModel,
-                                DesktopSection.Budget to budgetViewModel,
-                                DesktopSection.Analytics to analyticsViewModel,
-                                DesktopSection.Distribution to distributionViewModel,
-                                DesktopSection.Dashboard to dashboardViewModel,
-                                DesktopSection.Settings to settingsViewModel,
+                    val ledger = remember(opening) {
+                        OpenLedger(
+                            opening.engine,
+                            setupPending = opening.initialSetupPending,
+                            LedgerSurroundings(
+                                syncStore = DesktopSyncSettingsStore,
+                                cloudStore = DesktopCloudSettingsStore,
+                                deviceName = DesktopSyncSettingsStore.deviceName(),
+                                importFiles = DesktopImportFileSnapshotProvider,
+                                distributionReserveDays = distributionReserveDays,
+                                storeDispatcher = Dispatchers.IO,
                             ),
-                            always = listOf(mandatoryViewModel.pendingPayments),
                         )
                     }
-                    LaunchedEffect(ledgerRefresh) {
-                        // Flows, not composition: a hidden window does not recompose.
-                        ledgerRefresh.run(
-                            combine(appShellViewModel.state, trayModel.state) { shell, tray ->
-                                shell.selectedSection.takeUnless { tray.hidden }
-                            },
-                        )
-                    }
-                    // True once the first screen has its data: background work waits for it.
-                    var startupSettled by remember { mutableStateOf(false) }
-                    LaunchedEffect(engine) {
-                        operationsViewModel.state.first { !it.loading }
-                        delay(DeferredStartupDelayMillis)
-                        startupSettled = true
+                    LaunchedEffect(ledger) {
+                        ledger.start(windowHidden = trayModel.state.map { it.hidden })
+                        ledger.settled.first { it }
                         StartupClassPreloader.stop()
                         launch(Dispatchers.IO) { ClassArchives.refresh() }
-                        ledgerRefresh.preload(
-                            DesktopSection.Dashboard,
-                            DesktopSection.Budget,
-                            DesktopSection.Analytics,
-                            DesktopSection.Distribution,
-                        )
                     }
-                    if (startupSettled) {
-                        LaunchedEffect(syncViewModel) {
-                            syncViewModel.start()
-                            accountViewModel.start()
-                        }
-                        // Seen working by now: an update that was just installed is confirmed.
-                        updateViewModel?.let { LaunchedEffect(it) { it.start() } }
-                    }
-                    DisposableEffect(syncViewModel) {
-                        onDispose {
-                            accountViewModel.close()
-                            syncViewModel.close()
-                        }
-                    }
-                    var showInitialSetup by remember { mutableStateOf(opening.initialSetupPending) }
-                    // Rates are fetched against the base currency, so the refresh waits until the
-                    // first-launch setup has chosen it. A successful refresh reloads the open screen,
-                    // so it also waits for the first screen to settle.
-                    if (!showInitialSetup && startupSettled) {
-                        DisposableEffect(settingsViewModel) {
-                            settingsViewModel.startCurrencyRefresh(autoUpdate = true, intervalMinutes = 60)
-                            onDispose { settingsViewModel.stopCurrencyRefresh() }
-                        }
-                    }
-                    // The first-launch setup has nothing to keep running in the tray yet.
-                    if (!showInitialSetup) {
-                        DisposableEffect(mandatoryViewModel, syncViewModel, accountViewModel, appLocalization) {
-                            trayContent = TrayContent(mandatoryViewModel, syncViewModel, accountViewModel, appLocalization)
-                            onDispose { trayContent = null }
-                        }
-                    }
-                    DisposableEffect(dashboardViewModel) {
-                        onDispose { dashboardViewModel.close() }
+                    val settled by ledger.settled.collectAsState()
+                    val setupPending by ledger.setupPending.collectAsState()
+                    val activity by ledger.activity.collectAsState()
+                    // Seen working by now: an update that was just installed is confirmed.
+                    if (settled) updateViewModel?.let { LaunchedEffect(it) { it.start() } }
+                    DisposableEffect(ledger, appLocalization) {
+                        onScreen = LedgerOnScreen(ledger, appLocalization)
+                        onDispose { onScreen = null }
                     }
                     var startupNotice by remember { mutableStateOf<String?>(null) }
                     val regionOptions = remember(localizationPreferences.language, localizationPreferences.region) {
@@ -422,12 +325,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         localizationPreferences = updated
                         DesktopLocalizationPreferences.saveRegion(region)
                         if (!previousRegion.equals(region, ignoreCase = true)) {
-                            operationsViewModel.onRegionChanged(previousRegion)
-                            debtsViewModel.onRegionChanged(previousRegion)
-                            mandatoryViewModel.onRegionChanged(previousRegion)
-                            reportsViewModel.onRegionChanged(previousRegion)
-                            budgetViewModel.onRegionChanged(previousRegion)
-                            analyticsViewModel.onRegionChanged(previousRegion)
+                            ledger.onRegionChanged(previousRegion)
                         }
                     }
                     val onAppearanceChange: (AppearanceSettings) -> Unit = { updated ->
@@ -444,18 +342,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                     ) {
                         Box(Modifier.fillMaxSize()) {
                             AppShell(
-                            viewModel = appShellViewModel,
-                            operationsViewModel = operationsViewModel,
-                            debtsViewModel = debtsViewModel,
-                            mandatoryViewModel = mandatoryViewModel,
-                            settingsViewModel = settingsViewModel,
-                            syncViewModel = syncViewModel,
-                            accountViewModel = accountViewModel,
-                            reportsViewModel = reportsViewModel,
-                            budgetViewModel = budgetViewModel,
-                            analyticsViewModel = analyticsViewModel,
-                            distributionViewModel = distributionViewModel,
-                            dashboardViewModel = dashboardViewModel,
+                            ledger = ledger,
                             appearance = appearance,
                             regionOptions = regionOptions,
                             onLanguageChange = onLanguageChange,
@@ -465,7 +352,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             onDistributionReserveDaysChange = { days ->
                                 distributionReserveDays = days
                                 DesktopDistributionPreferences.saveAutoFreezeGraceDays(days)
-                                distributionViewModel.updateAutoFreezeGraceDays(days)
+                                ledger.distribution.updateAutoFreezeGraceDays(days)
                             },
                             operationsFileActions = DesktopOperationsFileActions(window, appLocalization),
                             mandatoryFileActions = DesktopMandatoryFileActions(window, appLocalization),
@@ -475,11 +362,10 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             shortcutRuntime = shortcutRuntime,
                             trayModel = trayModel,
                             updateViewModel = updateViewModel,
-                            onRefreshAll = ledgerRefresh::refreshAll,
                             )
-                            if (showInitialSetup) {
+                            if (setupPending) {
                                 InitialSetupWizard(
-                                    engine = engine,
+                                    engine = ledger.engine,
                                     suggestedCurrency = regionCurrency(localizationPreferences.region),
                                     language = localizationPreferences.language,
                                     region = localizationPreferences.region,
@@ -488,14 +374,15 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                                     onRegionChange = onRegionChange,
                                     appearance = appearance,
                                     onAppearanceChange = onAppearanceChange,
-                                    syncViewModel = syncViewModel,
+                                    syncViewModel = ledger.sync,
                                     fileActions = settingsFileActions,
-                                    accountViewModel = accountViewModel,
+                                    accountViewModel = ledger.account,
                                 ) {
-                                    showInitialSetup = false
+                                    ledger.setupCompleted()
                                     startupNotice = "Initial setup saved"
                                 }
                             }
+                            LedgerBusyDialog(activity)
                         }
                     }
                     }
@@ -509,21 +396,26 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
 
 /** The tray icon with its menu, tooltip and notifications, while hiding to the tray is on. */
 @Composable
-private fun TrayPresence(model: WindowTrayModel, state: WindowTrayState, content: TrayContent, updates: UpdateViewModel?) {
-    val payments by content.mandatoryViewModel.pendingPayments.state.collectAsState()
-    val sync by content.syncViewModel.state.collectAsState()
+private fun TrayPresence(model: WindowTrayModel, state: WindowTrayState, content: LedgerOnScreen, updates: UpdateViewModel?) {
+    val payments by content.ledger.mandatory.pendingPayments.state.collectAsState()
+    val sync by content.ledger.sync.state.collectAsState()
     val notices = remember { TrayNotices() }
     val currentContent by rememberUpdatedState(content)
     val tray = remember {
         DesktopTray(
             object : TrayActions {
                 override fun open() = model.show()
-                override fun addExpense() = model.show(TrayCommand.AddExpense)
-                override fun addIncome() = model.show(TrayCommand.AddIncome)
+                override fun addExpense() = add(TrayCommand.AddExpense)
+                override fun addIncome() = add(TrayCommand.AddIncome)
                 override fun sync() {
-                    currentContent.syncViewModel.exchangeAll()
+                    if (!takesInput()) return
+                    currentContent.ledger.sync.exchangeAll()
                 }
                 override fun exit() = model.requestExit()
+
+                private fun add(command: TrayCommand) = model.show(command.takeIf { takesInput() })
+
+                private fun takesInput() = currentContent.ledger.activity.value == LedgerActivity.Open
             },
         )
     }

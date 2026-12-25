@@ -591,7 +591,9 @@ pub use timeline::{
 };
 
 use connection_pool::StorageConnection;
-pub use connection_pool::{storage_close_idle_connections, storage_set_connection_pooling};
+pub use connection_pool::{
+    storage_close_idle_connections, storage_release_ledger, storage_set_connection_pooling,
+};
 
 pub(crate) fn sqlite_err(err: rusqlite::Error) -> String {
     format!("sqlite error: {err}")
@@ -664,6 +666,12 @@ pub(crate) fn with_cached_read_connection<T>(
     db_path: &str,
     callback: impl FnOnce(&Connection) -> StorageResult<T>,
 ) -> StorageResult<T> {
+    // The pool already spares the reopening, and it can close what it holds; a connection kept
+    // by a thread would hold the file open for as long as the thread lives.
+    if connection_pool::pooling() {
+        let conn = open_sqlite_connection(db_path)?;
+        return callback(&conn);
+    }
     READ_CONNECTIONS.with(|connections| {
         let mut connections = connections.borrow_mut();
         if !connections.contains_key(db_path) {

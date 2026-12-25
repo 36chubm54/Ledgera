@@ -22,10 +22,11 @@ internal class SyncTasks(
     private val onError: (SyncErrorCode) -> Unit,
 ) {
     private var pollJob: Job? = null
+    private var held = false
 
-    fun launch(busy: Boolean = false, block: suspend () -> Unit) {
+    fun launch(busy: Boolean = false, block: suspend () -> Unit): Job {
         if (busy) onBusy(true)
-        scope.launch {
+        return scope.launch {
             try {
                 block()
             } catch (error: CancellationException) {
@@ -40,6 +41,7 @@ internal class SyncTasks(
 
     fun startPolling() {
         val interval = pollIntervalMillis ?: return
+        if (held) return
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
             while (isActive) {
@@ -58,6 +60,16 @@ internal class SyncTasks(
     fun stopPolling() {
         pollJob?.cancel()
         pollJob = null
+    }
+
+    /** No polling until [release], whoever asks for it meanwhile. */
+    fun hold() {
+        held = true
+        stopPolling()
+    }
+
+    fun release() {
+        held = false
     }
 }
 

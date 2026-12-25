@@ -54,7 +54,7 @@ class AccountViewModelTest {
         assertEquals("token", store.loadDeviceToken())
         assertNull(vm.state.value.googleUrl)
         assertTrue(host.key)
-        vm.close()
+        vm.hold()
     }
 
     @Test
@@ -80,14 +80,15 @@ class AccountViewModelTest {
         vm.start()
         assertTrue(engine.running)
 
-        runBlocking { vm.pauseForUpdate() }
+        vm.hold()
+        runBlocking { vm.stopService() }
         assertFalse(engine.running)
 
-        vm.resumeAfterUpdate()
+        vm.release(resume = true)
         runBlocking { vm.refreshNow() }
         assertTrue(engine.running)
         assertEquals(AccountStage.SIGNED_IN, vm.state.value.stage)
-        vm.close()
+        vm.hold()
     }
 
     @Test
@@ -132,7 +133,7 @@ class AccountViewModelTest {
         assertEquals("https://relay.example", store.server())
         assertEquals(AccountStage.SIGNED_IN, vm.state.value.stage)
         assertTrue(host.key, "no other device to pair with: this one makes the key")
-        vm.close()
+        vm.hold()
     }
 
     @Test
@@ -270,7 +271,7 @@ class AccountViewModelTest {
         assertNull(engine.backup)
         assertEquals(RecoveryKeyState.NONE, vm.state.value.recoveryKeyState)
         assertEquals("The recovery key was deleted", vm.state.value.notice)
-        vm.close()
+        vm.hold()
     }
 
     @Test
@@ -326,7 +327,7 @@ class AccountViewModelTest {
         vm.restore(KEY)
         assertFalse(vm.state.value.pendingJoinByRecovery)
         assertEquals(KEY.replace("-", "") to false, engine.restored)
-        vm.close()
+        vm.hold()
     }
 
     @Test
@@ -344,7 +345,7 @@ class AccountViewModelTest {
         assertEquals(RecoveryKeyState.STALE, vm.state.value.recoveryKeyState)
         vm.createRecoveryKey()
         assertEquals(RecoveryKeyState.SAVED, vm.state.value.recoveryKeyState)
-        vm.close()
+        vm.hold()
     }
 
     @Test
@@ -358,7 +359,7 @@ class AccountViewModelTest {
         assertEquals(1, engine.signOuts)
         assertNull(store.loadDeviceToken())
         assertEquals(AccountStage.SIGNED_OUT, vm.state.value.stage)
-        vm.close()
+        vm.hold()
     }
 
     @Test
@@ -371,7 +372,7 @@ class AccountViewModelTest {
         assertEquals(0, host.startedNew)
         vm.startNewGroup()
         assertEquals(1, host.startedNew)
-        vm.close()
+        vm.hold()
     }
 
     @Test

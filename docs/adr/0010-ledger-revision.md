@@ -38,7 +38,7 @@ nothing failed when it was not.
 ## Consequences
 
 - A new write path needs nothing in the UI, as long as it goes through the write unit. A new
-  screen implements `LedgerScreen` and is added to one map in `Main.kt`.
+  screen implements `LedgerScreen` and is added to one map in `OpenLedger` (ADR 0012).
 - Reading a screen must not write: a read that commits changes would make that screen reload
   again and again. A test in `kotlin_ffi` holds this.
 - A change on one tab reloads the open tab even when it does not concern it. That is one
