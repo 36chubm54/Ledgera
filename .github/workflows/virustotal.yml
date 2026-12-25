@@ -1,7 +1,7 @@
 name: VirusTotal
 
 # "Kotlin Installers" calls it for a release, before the approval, and there a detection by Microsoft
-# or by three engines stops the release. On its own it only reports on the newest installers of its branch (or beta.1).
+# or by three engines stops the release. On its own it only reports on the newest installers of its branch (or beta.2, beta.1).
 on:
   workflow_call:
     inputs:
@@ -16,6 +16,7 @@ on:
   push:
     branches:
       - v3.0.0-beta.1
+      - v3.0.0-beta.2
     paths:
       - "tools/virustotal/**"
       - ".github/workflows/virustotal.yml"
@@ -52,7 +53,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for branch in "$GITHUB_REF_NAME" v3.0.0-beta.1; do
+          for branch in "$GITHUB_REF_NAME" v3.0.0-beta.2 v3.0.0-beta.1; do
             run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow kotlin-installers.yml \
               --branch "$branch" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
             [[ -z "$run" ]] || break

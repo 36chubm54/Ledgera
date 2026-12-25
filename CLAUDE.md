@@ -6,7 +6,7 @@
 - **Rust** `rust/ledgera_engine` — v3 engine (workspace: `core`, `storage`, `sync`, `ffi` = PyO3 `ledgera_core`, `kotlin_ffi` = UniFFI).
 - **Kotlin Compose Desktop** `kotlin/ledgera-ui` — v3 beta.1 клиент, идёт к feature parity с Tkinter через Rust UniFFI.
 
-Ветка `v3.0.0-beta.1`; живой план — `docs/v3_beta_plan.md`, карта модулей — `docs/architecture.md`, клавиатура Kotlin — `docs/keyboard-architecture.md`, решения — `docs/adr/`. Читай их перед изменениями в соответствующей области вместо угадывания.
+Ветка `v3.0.0-beta.2`; живой план — `docs/v3_beta_plan.md`, карта модулей — `docs/architecture.md`, клавиатура Kotlin — `docs/keyboard-architecture.md`, решения — `docs/adr/`. Читай их перед изменениями в соответствующей области вместо угадывания.
 
 ## Команды
 
