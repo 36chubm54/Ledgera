@@ -57,7 +57,7 @@ def run(tmp_path, monkeypatch, server, *options):
     file.write_bytes(b"installer bytes")
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
-    client = scan.Client("key", server.open, server.sleep, lambda: server.now)
+    client = scan.Client("key", server.open, server.sleep, lambda: server.now, lambda: 10**6)
     code = scan.main([*options, str(file)], client)
     return code, summary.read_text()
 
@@ -118,7 +118,9 @@ def test_all_files_are_sent_before_waiting_for_any(tmp_path):
     for file in files:
         file.write_bytes(b"installer bytes " + file.name.encode())
     server = Server(engines())
-    done = scan.Client("key", server.open, server.sleep, lambda: server.now).scan_all(files)
+    done = scan.Client(
+        "key", server.open, server.sleep, lambda: server.now, lambda: 10**6
+    ).scan_all(files)
     assert [done[file]["results"] for file in files] == [server.engines] * 2
     paths = [path for _, path in server.calls]
     assert paths.index("/analyses/a1") > max(i for i, p in enumerate(paths) if p == "/files")
@@ -143,3 +145,28 @@ def test_only_a_large_file_gets_an_address_of_its_own(tmp_path, monkeypatch, lim
     server = Server(engines())
     assert run(tmp_path, monkeypatch, server)[0] == 0
     assert [path for method, path in server.calls if method == "POST"] == [sent_to]
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "age", "again"),
+    [({}, 3600, False), ({}, 2 * 86400, True), ({"One": "malicious"}, 3600, True)],
+)
+def test_only_a_new_and_clean_report_is_taken_as_it_is(tmp_path, monkeypatch, verdicts, age, again):
+    server = Server(engines(**verdicts), known=True)
+    server.sent, server.report_date = True, 10**6 - age
+    assert run(tmp_path, monkeypatch, server)[0] == 0
+    assert any(path.endswith("/analyse") for _, path in server.calls) == again
+
+
+@pytest.mark.parametrize(("verdict", "code"), [("undetected", 0), ("malicious", 1)])
+def test_an_optional_file_blocks_only_by_a_detection(tmp_path, verdict, code):
+    main, extra = tmp_path / "a.msi", tmp_path / "b.exe"
+    clean, answer = engines(), engines(Microsoft=verdict)
+
+    class Fake:
+        def scan_all(self, paths):
+            extra_scan = {"sha256": "2", "results": answer} if code else scan.ScanError("late")
+            return {main: {"sha256": "1", "results": clean}, extra: extra_scan}
+
+    main_first = [str(main), "--optional", str(extra)]
+    assert scan.main(main_first, Fake()) == code

@@ -3,7 +3,8 @@
     VIRUSTOTAL_API_KEY=... python scan.py [--report-only] FILE...
 
 Stops the release (exit code 1) when Microsoft or at least two engines flag a file; a single other
-engine is only a warning. A scan that could not be finished also fails: run the job again.
+engine is only a warning. A scan that could not be finished also fails: run the job again. For a
+file given with --optional it is only a warning; a detection there still counts.
 The free API key allows 4 requests a minute, so requests are spaced out.
 """
 
@@ -24,8 +25,10 @@ API = "https://www.virustotal.com/api/v3"
 REPORT = "https://www.virustotal.com/gui/file/"
 REQUEST_GAP = 16.0
 POLL_GAP = 45.0
-# Larger files need an address of their own; smaller ones sent there were never analysed.
+# Larger files need an address of their own; smaller ones go straight to /files.
 DIRECT_UPLOAD_LIMIT = 32_000_000
+# A clean report this new is taken as it is: analysing a file again can take over 45 minutes.
+FRESH = 24 * 3600
 SCAN_LIMIT = 45 * 60.0
 # An analysis can stay "queued" for good while the file's own report already has the answers.
 REPORT_AFTER = 10 * 60.0
@@ -40,12 +43,18 @@ class ScanError(Exception):
 
 class Client:
     def __init__(
-        self, key: str, opener=urllib.request.urlopen, sleep=time.sleep, clock=time.monotonic
+        self,
+        key: str,
+        opener=urllib.request.urlopen,
+        sleep=time.sleep,
+        clock=time.monotonic,
+        now=time.time,
     ):
         self._key = key
         self._open = opener
         self._sleep = sleep
         self._clock = clock
+        self._now = now
         self._last: float | None = None
 
     def _request(
@@ -79,10 +88,15 @@ class Client:
             self._sleep(60.0)
         raise ScanError(reason)
 
-    def _start(self, path: Path, digest: str) -> tuple[str, int | None]:
+    def _fresh_clean(self, known: dict | None) -> dict | None:
+        attributes = known["data"]["attributes"] if known else {}
+        results = attributes.get("last_analysis_results")
+        fresh = attributes.get("last_analysis_date", 0) > self._now() - FRESH
+        return results if results and fresh and not flagged_by(results) else None
+
+    def _start(self, path: Path, digest: str, known: dict | None) -> tuple[str, int | None]:
         """The analysis, and when the file was last analysed before it."""
         # A known file is analysed again: engines change their mind after a false positive report.
-        known = self._request("GET", f"{API}/files/{digest}")
         previous = None
         if known is not None:
             previous = known["data"]["attributes"].get("last_analysis_date")
@@ -114,7 +128,12 @@ class Client:
             try:
                 with path.open("rb") as file:
                     digest = hashlib.file_digest(file, "sha256").hexdigest()
-                waiting[path] = (digest, *self._start(path, digest))
+                known = self._request("GET", f"{API}/files/{digest}")
+                if results := self._fresh_clean(known):
+                    done[path] = {"sha256": digest, "results": results}
+                    print(f"{path.name}: already scanned {REPORT}{digest}", flush=True)
+                    continue
+                waiting[path] = (digest, *self._start(path, digest, known))
                 print(f"{path.name}: sent {REPORT}{digest}", flush=True)
             except ScanError as error:
                 done[path] = error
@@ -181,6 +200,7 @@ def main(argv: list[str], client: Client | None = None) -> int:
     parser.add_argument(
         "--report-only", action="store_true", help="never fail because of a detection"
     )
+    parser.add_argument("--optional", nargs="+", type=Path, default=[], metavar="FILE")
     parser.add_argument("files", nargs="+", type=Path)
     options = parser.parse_args(argv)
     if client is None:
@@ -192,13 +212,15 @@ def main(argv: list[str], client: Client | None = None) -> int:
 
     failed = False
     rows = ["| File | Flagged | Engines |", "| --- | --- | --- |"]
-    scans = client.scan_all(options.files)
-    for path in options.files:
+    files = [*options.files, *options.optional]
+    scans = client.scan_all(files)
+    for path in files:
         scan = scans[path]
         if isinstance(scan, ScanError):
-            annotate("error", f"{path.name}: {scan}")
+            optional = path in options.optional
+            annotate("warning" if optional else "error", f"{path.name}: {scan}")
             rows.append(f"| {path.name} | not scanned | {scan} |")
-            failed = True
+            failed |= not optional
             continue
         flags = flagged_by(scan["results"])
         checked = sum(

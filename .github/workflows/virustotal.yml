@@ -83,4 +83,4 @@ jobs:
             # Not released: scanned to compare it with the .msi.
             mapfile -t -O "${#files[@]}" files < <(find installers -name '*.exe')
           fi
-          python3 tools/virustotal/scan.py "${options[@]}" "${files[@]}" programs/*.exe
+          python3 tools/virustotal/scan.py "${options[@]}" "${files[@]}" --optional programs/*.exe
