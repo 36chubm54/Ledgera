@@ -1,0 +1,23 @@
+{
+  "important": false,
+  "notes": {
+    "ru": [
+      "Тестовый выпуск 5: всё, что вошло в программу после четвёртого, перед первой бетой.",
+      "Исправлены долги в чужой валюте, перенос данных из старой Ledgera и восстановление копий со своим поставщиком курсов.",
+      "Синхронизация надёжнее и лучше защищена. Обновите все свои устройства: старые сборки понимают не все её сообщения.",
+      "Linux: карточка в центре приложений и значок в трее без обрезки. Закреплённый на панели значок закрепите заново."
+    ],
+    "en": [
+      "Test release 5: everything added since the fourth one, ahead of the first beta.",
+      "Fixed: debts in a foreign currency, moving data from the old Ledgera, and restoring backups with a custom rate provider.",
+      "Sync is more reliable and better protected. Update all your devices: older builds do not understand all of its messages.",
+      "Linux: a card in the software centre and a tray icon that is no longer cut off. Pin the dock icon again if you had pinned it."
+    ],
+    "kk": [
+      "5-сынақ шығарылымы: алғашқы бета алдында төртіншіден кейін қосылғанның бәрі.",
+      "Шетел валютасындағы қарыздар, ескі Ledgera-дан деректерді көшіру және өз бағам провайдері бар сақтық көшірмелерді қалпына келтіру түзетілді.",
+      "Синхрондау сенімдірек әрі жақсырақ қорғалған. Барлық құрылғыларыңызды жаңартыңыз: ескі жинақтар оның барлық хабарламаларын түсінбейді.",
+      "Linux: қолданбалар орталығындағы карточка және трейдегі қиылмаған белгіше. Панельге бекітілген белгішені қайта бекітіңіз."
+    ]
+  }
+}
