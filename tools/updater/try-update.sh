@@ -114,6 +114,15 @@ grep -q "could not be installed: invalid data" "$work/refused.log" || fail "refu
 is_installed "$old_build"
 report "changed package" "refused"
 
+# Everything else the helper does belongs to the user, never to root.
+mkdir "$work/as-root"
+if pkexec "$helper" "$work/as-root" 2>"$work/refused.log"; then
+  fail "the helper carried out an update as root"
+fi
+grep -q "only --install-package may run as root" "$work/refused.log" || fail "refused for another reason: $(tail -n 3 "$work/refused.log" | tr '\n' '|')"
+[[ -z "$(ls -A "$work/as-root")" ]] || fail "the helper wrote to the updates folder as root"
+report "update as root" "refused"
+
 # A good update: installed, started, confirmed by the app itself.
 "$driver" "$updates" "$launcher" "$ledger" "$lock"
 wait_until "update installed" 180 is_installed "$new_build"

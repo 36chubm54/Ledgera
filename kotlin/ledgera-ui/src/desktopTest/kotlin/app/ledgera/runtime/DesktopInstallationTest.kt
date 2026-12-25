@@ -38,6 +38,7 @@ class DesktopInstallationTest {
         val dpkgList = Path.of("/var/lib/dpkg/info/ledgera-beta.list")
         assertNull(DesktopInstallation.find(deb::get) { it != dpkgList })
         assertNull(DesktopInstallation.find((deb + ("os.arch" to "aarch64"))::get) { true })
+        assertNull(DesktopInstallation.find((deb + ("user.name" to "root"))::get) { true })
     }
 
     @Test
