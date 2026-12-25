@@ -146,19 +146,25 @@ class Report:
                 errors.append("expected exactly one source leg")
             if len([record for record in linked if record.type == "income"]) != 1:
                 errors.append("expected exactly one target leg")
-            source_amount = float(source.amount_original if source else transfer.amount_original)
-            target_amount = float(target.amount_original if target else transfer.amount_original)
+            source_amount = float(
+                (source.amount_original if source else transfer.amount_original) or 0.0
+            )
+            target_amount = float(
+                (target.amount_original if target else transfer.amount_original) or 0.0
+            )
             source_currency = str(source.currency if source else transfer.currency).upper()
             target_currency = str(target.currency if target else source_currency).upper()
-            source_base = float(source.amount_base if source else transfer.amount_base)
-            target_base = float(target.amount_base if target else transfer.amount_base)
+            source_base = float((source.amount_base if source else transfer.amount_base) or 0.0)
+            target_base = float((target.amount_base if target else transfer.amount_base) or 0.0)
             commission = commissions_by_transfer.get(transfer_id, [])
             if len(commission) > 1:
                 errors.append("multiple commission records found")
             commission_record = commission[0] if commission else None
             current_source = source_base
             current_target = target_base
-            commission_current = float(commission_record.amount_base) if commission_record else 0.0
+            commission_current = (
+                float(commission_record.amount_base or 0.0) if commission_record else 0.0
+            )
             if currency_service is not None and not errors:
                 current_source = float(currency_service.convert(source_amount, source_currency))
                 current_target = float(currency_service.convert(target_amount, target_currency))
@@ -193,9 +199,13 @@ class Report:
                     target_amount_base=target_base,
                     source_amount_current=current_source,
                     target_amount_current=current_target,
-                    commission_amount=float(commission_record.amount_original) if commission_record else 0.0,
+                    commission_amount=(
+                        float(commission_record.amount_original or 0.0) if commission_record else 0.0
+                    ),
                     commission_currency=str(commission_record.currency).upper() if commission_record else "",
-                    commission_amount_base=float(commission_record.amount_base) if commission_record else 0.0,
+                    commission_amount_base=(
+                        float(commission_record.amount_base or 0.0) if commission_record else 0.0
+                    ),
                     commission_amount_current=commission_current,
                     tags_text=" ".join(tags),
                     description=str(transfer.description or ""),

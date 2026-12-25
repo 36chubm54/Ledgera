@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from typing import Any, cast
 
 
 def build_api_key_status(
@@ -138,7 +139,9 @@ def get_runtime_currency_config(
 ) -> dict[str, object]:
     provider_mode = str(config.get("provider_mode", "personal") or "personal").lower()
     try:
-        provider_timeout_seconds = max(1, int(config.get("provider_timeout_seconds", 10) or 10))
+        provider_timeout_seconds = max(
+            1, int(cast(Any, config.get("provider_timeout_seconds", 10) or 10))
+        )
     except (TypeError, ValueError):
         provider_timeout_seconds = 10
     fallback_key = (

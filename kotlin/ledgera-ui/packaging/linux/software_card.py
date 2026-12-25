@@ -42,8 +42,11 @@ def add_release(component: ET.Element, package_version: str, version: str) -> No
     version people know goes to the text.
     """
     built = int(os.environ.get("SOURCE_DATE_EPOCH") or time.time())
+    releases = component.find("releases")
+    if releases is None:
+        raise SystemExit("metainfo: no <releases>")
     release = ET.SubElement(
-        component.find("releases"),
+        releases,
         "release",
         version=package_version,
         type="development" if "-" in version else "stable",
@@ -89,7 +92,10 @@ def describe(package: Path) -> str:
     if count != 1:
         raise SystemExit("control: no description to replace")
     control.write_text(text)
-    return re.search(r"^Version: (.+)$", text, flags=re.MULTILINE)[1]
+    version = re.search(r"^Version: (.+)$", text, flags=re.MULTILINE)
+    if version is None:
+        raise SystemExit("control: no version")
+    return version[1]
 
 
 def main(package: Path, version: str) -> None:

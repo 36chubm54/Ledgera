@@ -62,6 +62,7 @@ class Client:
         self, method: str, url: str, body: bytes | None = None, content_type: str | None = None
     ):
         """The JSON answer, or None for 404."""
+        reason = ""
         for attempt in range(5):
             if self._last is not None:
                 self._sleep(max(0.0, self._last + REQUEST_GAP - self._clock()))

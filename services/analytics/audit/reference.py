@@ -44,8 +44,9 @@ def load_audit_reference_rows(repo: AuditRepositoryProtocol) -> AuditReferenceRo
         ),
         mandatory_expense_rows=_query_all_dicts(
             repo,
-            """
-            SELECT id, amount_original, amount_base, category, description, date, auto_pay
+            f"""
+            SELECT id, amount_original, amount_base, category,
+                   {repo.note_column} AS description, date, auto_pay
             FROM mandatory_expenses
             ORDER BY id
             """,

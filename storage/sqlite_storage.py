@@ -79,6 +79,19 @@ class _SynchronizedConnection:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
         self._lock = threading.RLock()
+        self._note_column: str | None = None
+
+    @property
+    def note_column(self) -> str:
+        """Column with the user's note: ``note`` in the shared v3 schema, ``description`` in
+        ledgers created by the 2.x releases, which are read and written as they are."""
+        if self._note_column is None:
+            with self._lock:
+                columns = {row[1] for row in self._conn.execute("PRAGMA table_info(records)")}
+            if not columns:
+                return "note"
+            self._note_column = "note" if "note" in columns else "description"
+        return self._note_column
 
     def __enter__(self):
         self._lock.acquire()
@@ -158,6 +171,10 @@ class SQLiteStorage(SQLiteEntitiesMixin, Storage):
 
     def close(self) -> None:
         self._conn.close()
+
+    @property
+    def note_column(self) -> str:
+        return self._conn.note_column
 
     def set_sqlite_sequence(self, table: str, seq: int | None = None) -> None:
         table_name = str(table)

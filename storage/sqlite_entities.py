@@ -113,7 +113,7 @@ class SQLiteEntitiesMixin:
 
     def get_records(self) -> list[Record]:
         rows = self._conn.execute(
-            """
+            f"""
             SELECT
                 id,
                 type,
@@ -129,7 +129,7 @@ class SQLiteEntitiesMixin:
                 amount_base,
                 amount_base_minor,
                 category,
-                description,
+                {self._conn.note_column} AS description,
                 period
             FROM records
             ORDER BY id
@@ -176,7 +176,7 @@ class SQLiteEntitiesMixin:
         ).fetchone()
         if row is not None:
             self._conn.execute(
-                """
+                f"""
                 UPDATE records
                 SET
                     type = ?,
@@ -192,7 +192,7 @@ class SQLiteEntitiesMixin:
                     amount_base = ?,
                     amount_base_minor = ?,
                     category = ?,
-                    description = ?,
+                    {self._conn.note_column} = ?,
                     period = ?
                 WHERE id = ?
                 """,
@@ -217,7 +217,7 @@ class SQLiteEntitiesMixin:
             )
         else:
             cursor = self._conn.execute(
-                """
+                f"""
                 INSERT INTO records (
                     id,
                     type,
@@ -233,7 +233,7 @@ class SQLiteEntitiesMixin:
                     amount_base,
                     amount_base_minor,
                     category,
-                    description,
+                    {self._conn.note_column},
                     period
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -264,7 +264,7 @@ class SQLiteEntitiesMixin:
 
     def get_transfers(self) -> list[Transfer]:
         rows = self._conn.execute(
-            """
+            f"""
             SELECT
                 id,
                 from_wallet_id,
@@ -277,7 +277,7 @@ class SQLiteEntitiesMixin:
                 rate_at_operation_text,
                 amount_base,
                 amount_base_minor,
-                description
+                {self._conn.note_column} AS description
             FROM transfers
             ORDER BY id
             """
@@ -306,7 +306,7 @@ class SQLiteEntitiesMixin:
         ).fetchone()
         if row is not None:
             self._conn.execute(
-                """
+                f"""
                 UPDATE transfers
                 SET
                     from_wallet_id = ?,
@@ -319,7 +319,7 @@ class SQLiteEntitiesMixin:
                     rate_at_operation_text = ?,
                     amount_base = ?,
                     amount_base_minor = ?,
-                    description = ?
+                    {self._conn.note_column} = ?
                 WHERE id = ?
                 """,
                 (
@@ -339,7 +339,7 @@ class SQLiteEntitiesMixin:
             )
         else:
             cursor = self._conn.execute(
-                """
+                f"""
                 INSERT INTO transfers (
                     from_wallet_id,
                     to_wallet_id,
@@ -351,7 +351,7 @@ class SQLiteEntitiesMixin:
                     rate_at_operation_text,
                     amount_base,
                     amount_base_minor,
-                    description
+                    {self._conn.note_column}
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -381,7 +381,7 @@ class SQLiteEntitiesMixin:
         }
         has_date = "date" in columns
         has_auto_pay = "auto_pay" in columns
-        select_columns = """
+        select_columns = f"""
                 id,
                 wallet_id,
                 amount_original,
@@ -392,7 +392,7 @@ class SQLiteEntitiesMixin:
                 amount_base,
                 amount_base_minor,
                 category,
-                description,
+                {self._conn.note_column} AS description,
                 period
         """
         if has_date:

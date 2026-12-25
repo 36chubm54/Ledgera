@@ -58,7 +58,7 @@ def build_test_db(
                 """
                 INSERT INTO transfers (
                     id, from_wallet_id, to_wallet_id, date, amount_original, currency,
-                    rate_at_operation, amount_base, description
+                    rate_at_operation, amount_base, note
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -80,7 +80,7 @@ def build_test_db(
                 INSERT INTO records (
                     id, type, date, wallet_id, transfer_id, related_debt_id,
                     amount_original, currency, rate_at_operation, amount_base,
-                    category, description, period
+                    category, note, period
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -175,7 +175,7 @@ def build_test_db(
                 """
                 INSERT INTO mandatory_expenses (
                     id, wallet_id, amount_original, currency, rate_at_operation, amount_base,
-                    category, description, period, date, auto_pay
+                    category, note, period, date, auto_pay
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -197,7 +197,7 @@ def build_test_db(
             conn.execute(
                 """
                 INSERT INTO assets (
-                    id, name, category, currency, is_active, created_at, description
+                    id, name, category, currency, is_active, created_at, note
                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -233,7 +233,7 @@ def build_test_db(
                 """
                 INSERT INTO goals (
                     id, title, target_amount_minor, currency, target_date, is_completed,
-                    created_at, description
+                    created_at, note
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (

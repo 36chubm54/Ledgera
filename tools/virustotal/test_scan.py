@@ -1,6 +1,7 @@
 import io
 import json
 import urllib.error
+from email.message import Message
 from itertools import pairwise
 
 import pytest
@@ -23,7 +24,7 @@ class Server:
         path = request.full_url.removeprefix(scan.API)
         self.calls.append((request.get_method(), path))
         if self.errors:
-            raise urllib.error.HTTPError(request.full_url, self.errors.pop(0), "", {}, None)
+            raise urllib.error.HTTPError(request.full_url, self.errors.pop(0), "", Message(), None)
         if path == "/files/upload_url":
             answer = {"data": "https://upload.test/x"}
         elif path in ("https://upload.test/x", "/files"):
@@ -42,7 +43,7 @@ class Server:
             report = {"last_analysis_date": date, "last_analysis_results": self.engines}
             answer = {"data": {"attributes": report}}
         else:
-            raise urllib.error.HTTPError(request.full_url, 404, "", {}, None)
+            raise urllib.error.HTTPError(request.full_url, 404, "", Message(), None)
         return io.BytesIO(json.dumps(answer).encode())
 
 
@@ -122,7 +123,11 @@ def test_all_files_are_sent_before_waiting_for_any(tmp_path):
     done = scan.Client(
         "key", server.open, server.sleep, lambda: server.now, lambda: 10**6
     ).scan_all(files)
-    assert [done[file]["results"] for file in files] == [server.engines] * 2
+    answers = [done[file] for file in files]
+    assert all(isinstance(answer, dict) for answer in answers)
+    assert [answer["results"] for answer in answers if isinstance(answer, dict)] == (
+        [server.engines] * 2
+    )
     paths = [path for _, path in server.calls]
     assert paths.index("/analyses/a1") > max(i for i, p in enumerate(paths) if p == "/files")
 
@@ -164,7 +169,10 @@ def test_an_optional_file_blocks_only_by_a_detection(tmp_path, verdict, code):
     main, extra = tmp_path / "a.msi", tmp_path / "b.exe"
     clean, answer = engines(), engines(Microsoft=verdict)
 
-    class Fake:
+    class Fake(scan.Client):
+        def __init__(self):
+            pass
+
         def scan_all(self, paths):
             extra_scan = {"sha256": "2", "results": answer} if code else scan.ScanError("late")
             return {main: {"sha256": "1", "results": clean}, extra: extra_scan}

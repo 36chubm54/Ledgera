@@ -57,7 +57,7 @@ class SQLiteAssetsGoalsMixin:
 
     def load_assets(self, *, active_only: bool = False) -> list[Asset]:
         params: tuple[object, ...] = ()
-        sql = """
+        sql = f"""
             SELECT
                 id,
                 name,
@@ -65,7 +65,7 @@ class SQLiteAssetsGoalsMixin:
                 currency,
                 is_active,
                 created_at,
-                description
+                {self._conn.note_column} AS description
             FROM assets
         """
         if active_only:
@@ -85,7 +85,7 @@ class SQLiteAssetsGoalsMixin:
 
     def get_asset_by_id(self, asset_id: int) -> Asset:
         row = self._conn.execute(
-            """
+            f"""
             SELECT
                 id,
                 name,
@@ -93,7 +93,7 @@ class SQLiteAssetsGoalsMixin:
                 currency,
                 is_active,
                 created_at,
-                description
+                {self._conn.note_column} AS description
             FROM assets
             WHERE id = ?
             """,
@@ -247,7 +247,7 @@ class SQLiteAssetsGoalsMixin:
 
     def load_goals(self) -> list[Goal]:
         rows = self._conn.execute(
-            """
+            f"""
             SELECT
                 id,
                 title,
@@ -256,7 +256,7 @@ class SQLiteAssetsGoalsMixin:
                 target_date,
                 is_completed,
                 created_at,
-                description
+                {self._conn.note_column} AS description
             FROM goals
             ORDER BY id
             """
@@ -265,7 +265,7 @@ class SQLiteAssetsGoalsMixin:
 
     def get_goal_by_id(self, goal_id: int) -> Goal:
         row = self._conn.execute(
-            """
+            f"""
             SELECT
                 id,
                 title,
@@ -274,7 +274,7 @@ class SQLiteAssetsGoalsMixin:
                 target_date,
                 is_completed,
                 created_at,
-                description
+                {self._conn.note_column} AS description
             FROM goals
             WHERE id = ?
             """,

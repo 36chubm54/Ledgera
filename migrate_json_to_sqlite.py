@@ -435,12 +435,12 @@ def _insert_transfers(
         )
         if preserve_ids:
             cursor = sqlite_storage.execute(
-                """
+                f"""
                 INSERT INTO transfers (
                     id, from_wallet_id, to_wallet_id, date,
                     amount_original, amount_original_minor, currency,
                     rate_at_operation, rate_at_operation_text,
-                    amount_base, amount_base_minor, description
+                    amount_base, amount_base_minor, {sqlite_storage.note_column}
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -466,12 +466,12 @@ def _insert_transfers(
             mapping[int(transfer.id)] = int(transfer.id)
         else:
             cursor = sqlite_storage.execute(
-                """
+                f"""
                 INSERT INTO transfers (
                     from_wallet_id, to_wallet_id, date,
                     amount_original, amount_original_minor, currency,
                     rate_at_operation, rate_at_operation_text,
-                    amount_base, amount_base_minor, description
+                    amount_base, amount_base_minor, {sqlite_storage.note_column}
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -556,13 +556,13 @@ def _insert_records(
         payload = _record_row_payload(record, wallet_map, transfer_map)
         if preserve_ids:
             cursor = sqlite_storage.execute(
-                """
+                f"""
                 INSERT INTO records (
                     id, type, date, wallet_id, transfer_id, related_debt_id,
                     amount_original, amount_original_minor, currency,
                     rate_at_operation, rate_at_operation_text,
                     amount_base, amount_base_minor,
-                    category, description, period
+                    category, {sqlite_storage.note_column}, period
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -588,13 +588,13 @@ def _insert_records(
             mapping[int(record.id)] = int(record.id)
         else:
             cursor = sqlite_storage.execute(
-                """
+                f"""
                 INSERT INTO records (
                     type, date, wallet_id, transfer_id, related_debt_id,
                     amount_original, amount_original_minor, currency,
                     rate_at_operation, rate_at_operation_text,
                     amount_base, amount_base_minor,
-                    category, description, period
+                    category, {sqlite_storage.note_column}, period
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -701,13 +701,13 @@ def _insert_mandatory_expenses(
         )
         if preserve_ids:
             cursor = sqlite_storage.execute(
-                """
+                f"""
                 INSERT INTO mandatory_expenses (
                     id, wallet_id,
                     amount_original, amount_original_minor, currency,
                     rate_at_operation, rate_at_operation_text,
                     amount_base, amount_base_minor,
-                    category, description, period, date, auto_pay
+                    category, {sqlite_storage.note_column}, period, date, auto_pay
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -731,13 +731,13 @@ def _insert_mandatory_expenses(
             mapping[int(expense.id)] = int(expense.id)
         else:
             cursor = sqlite_storage.execute(
-                """
+                f"""
                 INSERT INTO mandatory_expenses (
                     wallet_id,
                     amount_original, amount_original_minor, currency,
                     rate_at_operation, rate_at_operation_text,
                     amount_base, amount_base_minor,
-                    category, description, period, date, auto_pay
+                    category, {sqlite_storage.note_column}, period, date, auto_pay
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -915,9 +915,10 @@ def _insert_assets(sqlite_storage: SQLiteStorage, assets: list[Asset]) -> dict[i
         )
         if preserve_ids:
             sqlite_storage.execute(
-                """
+                f"""
                 INSERT INTO assets (
-                    id, name, category, currency, is_active, created_at, description
+                    id, name, category, currency, is_active, created_at,
+                    {sqlite_storage.note_column}
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -926,9 +927,9 @@ def _insert_assets(sqlite_storage: SQLiteStorage, assets: list[Asset]) -> dict[i
             mapping[int(asset.id)] = int(asset.id)
         else:
             cursor = sqlite_storage.execute(
-                """
+                f"""
                 INSERT INTO assets (
-                    name, category, currency, is_active, created_at, description
+                    name, category, currency, is_active, created_at, {sqlite_storage.note_column}
                 )
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
@@ -1003,10 +1004,10 @@ def _insert_goals(sqlite_storage: SQLiteStorage, goals: list[Goal]) -> dict[int,
         )
         if preserve_ids:
             sqlite_storage.execute(
-                """
+                f"""
                 INSERT INTO goals (
                     id, title, target_amount_minor, currency, target_date,
-                    is_completed, created_at, description
+                    is_completed, created_at, {sqlite_storage.note_column}
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -1015,10 +1016,10 @@ def _insert_goals(sqlite_storage: SQLiteStorage, goals: list[Goal]) -> dict[int,
             mapping[int(goal.id)] = int(goal.id)
         else:
             cursor = sqlite_storage.execute(
-                """
+                f"""
                 INSERT INTO goals (
                     title, target_amount_minor, currency, target_date,
-                    is_completed, created_at, description
+                    is_completed, created_at, {sqlite_storage.note_column}
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -1172,10 +1173,10 @@ def _transfer_signatures_from_json(
 
 def _transfer_signatures_from_sqlite(sqlite_storage: SQLiteStorage) -> list[tuple]:
     rows = sqlite_storage.query_all(
-        """
+        f"""
         SELECT id, from_wallet_id, to_wallet_id, date,
                amount_original_minor, currency, rate_at_operation_text,
-               amount_base_minor, description
+               amount_base_minor, {sqlite_storage.note_column} AS description
         FROM transfers
         ORDER BY id
         """
@@ -1230,10 +1231,10 @@ def _record_signatures_from_json(
 
 def _record_signatures_from_sqlite(sqlite_storage: SQLiteStorage) -> list[tuple]:
     rows = sqlite_storage.query_all(
-        """
+        f"""
         SELECT id, type, date, wallet_id, transfer_id, related_debt_id,
                amount_original_minor, currency, rate_at_operation_text,
-               amount_base_minor, category, description, period
+               amount_base_minor, category, {sqlite_storage.note_column} AS description, period
         FROM records
         ORDER BY id
         """
@@ -1331,9 +1332,10 @@ def _mandatory_signatures_from_json(
 
 def _mandatory_signatures_from_sqlite(sqlite_storage: SQLiteStorage) -> list[tuple]:
     rows = sqlite_storage.query_all(
-        """
+        f"""
         SELECT id, date, wallet_id, amount_original_minor, currency, rate_at_operation_text,
-               amount_base_minor, category, description, period, auto_pay
+               amount_base_minor, category,
+               {sqlite_storage.note_column} AS description, period, auto_pay
         FROM mandatory_expenses
         ORDER BY id
         """
@@ -1619,8 +1621,9 @@ def _asset_signatures_from_json(assets: list[Asset]) -> list[tuple]:
 
 def _asset_signatures_from_sqlite(sqlite_storage: SQLiteStorage) -> list[tuple]:
     rows = sqlite_storage.query_all(
-        """
-        SELECT id, name, category, currency, is_active, created_at, description
+        f"""
+        SELECT id, name, category, currency, is_active, created_at,
+        {sqlite_storage.note_column} AS description
         FROM assets
         ORDER BY id
         """
@@ -1696,7 +1699,7 @@ def _goal_signatures_from_json(goals: list[Goal]) -> list[tuple]:
 
 def _goal_signatures_from_sqlite(sqlite_storage: SQLiteStorage) -> list[tuple]:
     rows = sqlite_storage.query_all(
-        """
+        f"""
         SELECT id,
         title,
         target_amount_minor,
@@ -1704,7 +1707,7 @@ def _goal_signatures_from_sqlite(sqlite_storage: SQLiteStorage) -> list[tuple]:
         target_date,
         is_completed,
         created_at,
-        description
+        {sqlite_storage.note_column} AS description
         FROM goals
         ORDER BY id
         """

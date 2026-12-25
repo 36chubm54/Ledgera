@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-import re
 import ipaddress
 import json
 import os
+import re
 import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
+from typing import Any, cast
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
@@ -140,9 +141,9 @@ class DeclarativeProviderDefinition:
             auth_mode=auth_mode,
             credential_ref=str(value.get("credential_ref", "") or ""),
             request_body=str(value.get("request_body", "") or ""),
-            timeout_seconds=max(1, min(120, int(value.get("timeout_seconds", 10) or 10))),
-            retry_count=max(0, min(3, int(value.get("retry_count", 0) or 0))),
-            redirect_limit=max(0, min(5, int(value.get("redirect_limit", 3) or 3))),
+            timeout_seconds=max(1, min(120, int(cast(Any, value.get("timeout_seconds", 10) or 10)))),
+            retry_count=max(0, min(3, int(cast(Any, value.get("retry_count", 0) or 0)))),
+            redirect_limit=max(0, min(5, int(cast(Any, value.get("redirect_limit", 3) or 3)))),
             active=bool(value.get("active", False)),
         )
 

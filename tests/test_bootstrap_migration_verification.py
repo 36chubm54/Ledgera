@@ -46,7 +46,7 @@ def test_validate_sqlite_integrity_only_detects_broken_transfer(tmp_path) -> Non
             """
             INSERT INTO transfers (
                 from_wallet_id, to_wallet_id, date, amount_original, currency,
-                rate_at_operation, amount_base, description
+                rate_at_operation, amount_base, note
             )
             VALUES (1, 2, '2026-03-01', 100, 'KZT', 1, 100, '')
             """
@@ -55,7 +55,7 @@ def test_validate_sqlite_integrity_only_detects_broken_transfer(tmp_path) -> Non
             """
             INSERT INTO records (
                 type, date, wallet_id, transfer_id, amount_original, currency,
-                rate_at_operation, amount_base, category, description, period
+                rate_at_operation, amount_base, category, note, period
             )
             VALUES ('expense', '2026-03-01', 1, 1, 100, 'KZT', 1, 100, 'Transfer', '', NULL)
             """
@@ -137,7 +137,7 @@ def test_validate_sqlite_integrity_only_detects_wrong_transfer_types(tmp_path) -
             """
             INSERT INTO transfers (
                 from_wallet_id, to_wallet_id, date, amount_original, currency,
-                rate_at_operation, amount_base, description
+                rate_at_operation, amount_base, note
             )
             VALUES (1, 2, '2026-03-01', 100, 'KZT', 1, 100, '')
             """
@@ -146,7 +146,7 @@ def test_validate_sqlite_integrity_only_detects_wrong_transfer_types(tmp_path) -
             """
             INSERT INTO records (
                 type, date, wallet_id, transfer_id, amount_original, currency,
-                rate_at_operation, amount_base, category, description, period
+                rate_at_operation, amount_base, category, note, period
             )
             VALUES ('expense', '2026-03-01', 1, 1, 100, 'KZT', 1, 100, 'Transfer', '', NULL)
             """
@@ -155,7 +155,7 @@ def test_validate_sqlite_integrity_only_detects_wrong_transfer_types(tmp_path) -
             """
             INSERT INTO records (
                 type, date, wallet_id, transfer_id, amount_original, currency,
-                rate_at_operation, amount_base, category, description, period
+                rate_at_operation, amount_base, category, note, period
             )
             VALUES ('expense', '2026-03-01', 2, 1, 100, 'KZT', 1, 100, 'Transfer', '', NULL)
             """

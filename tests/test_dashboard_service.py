@@ -39,7 +39,7 @@ def _build_repo(tmp_path: Path, name: str = "dashboard.db") -> SQLiteRecordRepos
             INSERT INTO records (
                 id, type, date, wallet_id, amount_original, amount_original_minor,
                 currency, rate_at_operation, rate_at_operation_text,
-                amount_base, amount_base_minor, category, description
+                amount_base, amount_base_minor, category, note
             )
             VALUES
                 (1, 'income', '2026-04-01', 2, 500, 50000, 'KZT', 1, '1.000000', 500, 50000, 'Salary', ''),

@@ -87,10 +87,10 @@ class GoalService:
             self._repo.execute("DELETE FROM sqlite_sequence WHERE name = ?", ("goals",))
             for goal in sorted(goals, key=lambda item: int(item.id)):
                 self._repo.execute(
-                    """
+                    f"""
                     INSERT INTO goals (
                         id, title, target_amount_minor, currency, target_date,
-                        is_completed, created_at, description
+                        is_completed, created_at, {self._repo.note_column}
                     )
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,

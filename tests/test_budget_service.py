@@ -60,7 +60,7 @@ def _insert_expense(
         INSERT INTO records (
             type, date, wallet_id, transfer_id, amount_original, amount_original_minor,
             currency, rate_at_operation, rate_at_operation_text,
-            amount_base, amount_base_minor, category, description, period
+            amount_base, amount_base_minor, category, note, period
         )
         VALUES (?, ?, ?, ?, ?, ?, 'KZT', 1.0, '1.0', ?, ?, ?, '', ?)
         """,
