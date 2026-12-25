@@ -184,6 +184,17 @@ fn announce_key(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P
     Ok(())
 }
 
+/// The request for everybody's ledger. The nonce keeps requests of two devices
+/// apart: made in the same second, they would carry the same signature, and each
+/// would take the other's for its own and not answer.
+fn resync_mark(group_key: &[u8]) -> P2pResult<Mark> {
+    let nonce = crypto::b64e(&crypto::random_bytes::<8>());
+    Mark::new(
+        format!("{RESYNC_MARK}{}:{nonce}", key_fingerprint(group_key)),
+        group_key,
+    )
+}
+
 /// Asks the other devices with this group key to send their whole ledger again.
 fn ask_resync(
     link: &HostLink,
@@ -191,10 +202,7 @@ fn ask_resync(
     client: &RelayClient,
     group_key: &[u8],
 ) -> P2pResult<()> {
-    let mark = Mark::new(
-        format!("{RESYNC_MARK}{}", key_fingerprint(group_key)),
-        group_key,
-    )?;
+    let mark = resync_mark(group_key)?;
     // This device's own request asks nothing of it, whoever sends it back.
     link.with_db_lock(|| position::note_requests(engine, std::slice::from_ref(&mark.signatures)))?;
     client.push(&[mark.into_change()]).map(|_| ())
@@ -1498,6 +1506,15 @@ pub fn restore(recovery_key: &str, replace: bool) -> P2pResult<RelayJoin> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requests_of_two_devices_in_one_second_differ() {
+        let key = [7; 32];
+        let requests: BTreeSet<String> = (0..20)
+            .map(|_| resync_mark(&key).unwrap().signatures)
+            .collect();
+        assert_eq!(requests.len(), 20);
+    }
 
     #[test]
     fn pairing_salt_differs_between_accounts() {

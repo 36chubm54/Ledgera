@@ -64,6 +64,10 @@ class SQLiteRecordRepository(
     def db_path(self) -> str:
         return str(self._storage._db_path)
 
+    @property
+    def note_column(self) -> str:
+        return self._conn.note_column
+
     def set_sqlite_sequence(self, table: str, seq: int | None = None) -> None:
         self._storage.set_sqlite_sequence(table, seq)
 
@@ -403,9 +407,8 @@ class SQLiteRecordRepository(
         # must be visible outside the current Python connection immediately.
         self._conn.commit()
 
-    @staticmethod
-    def _select_record_columns() -> str:
-        return """
+    def _select_record_columns(self) -> str:
+        return f"""
             id,
             type,
             date,
@@ -420,7 +423,7 @@ class SQLiteRecordRepository(
             amount_base,
             amount_base_minor,
             category,
-            description,
+            {self._conn.note_column} AS description,
             period
         """
 
@@ -682,14 +685,14 @@ class SQLiteRecordRepository(
 
     def _insert_asset_row(self, asset: Asset) -> int:
         cursor = self._conn.execute(
-            """
+            f"""
             INSERT INTO assets (
                 name,
                 category,
                 currency,
                 is_active,
                 created_at,
-                description
+                {self._conn.note_column}
             )
             VALUES (?, ?, ?, ?, ?, ?)
             """,
@@ -706,7 +709,7 @@ class SQLiteRecordRepository(
 
     def _update_asset_row(self, asset_id: int, asset: Asset) -> None:
         self._conn.execute(
-            """
+            f"""
             UPDATE assets
             SET
                 name = ?,
@@ -714,7 +717,7 @@ class SQLiteRecordRepository(
                 currency = ?,
                 is_active = ?,
                 created_at = ?,
-                description = ?
+                {self._conn.note_column} = ?
             WHERE id = ?
             """,
             (
@@ -785,7 +788,7 @@ class SQLiteRecordRepository(
 
     def _insert_goal_row(self, goal: Goal) -> int:
         cursor = self._conn.execute(
-            """
+            f"""
             INSERT INTO goals (
                 title,
                 target_amount_minor,
@@ -793,7 +796,7 @@ class SQLiteRecordRepository(
                 target_date,
                 is_completed,
                 created_at,
-                description
+                {self._conn.note_column}
             )
             VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
@@ -811,7 +814,7 @@ class SQLiteRecordRepository(
 
     def _update_goal_row(self, goal_id: int, goal: Goal) -> None:
         self._conn.execute(
-            """
+            f"""
             UPDATE goals
             SET
                 title = ?,
@@ -820,7 +823,7 @@ class SQLiteRecordRepository(
                 target_date = ?,
                 is_completed = ?,
                 created_at = ?,
-                description = ?
+                {self._conn.note_column} = ?
             WHERE id = ?
             """,
             (

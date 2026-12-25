@@ -3,6 +3,7 @@ import os
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
@@ -66,7 +67,8 @@ def _append_transfer_summary(elems: list, report: Report, *, available_width: fl
     title.setStyle(build_pdf_title_style(font_name, align="LEFT"))
     elems.append(title)
     headers = ["#", "Date", "From", "Debited", "To", "Credited", "Rate", "Commission", "Status / Note"]
-    data = [headers]
+    data: list[list] = [headers]
+    cell_style = ParagraphStyle("transfer_cell", fontName=font_name, fontSize=8, leading=10)
     for row in rows:
         status = row.integrity_status.upper()
         if row.integrity_message:
@@ -83,15 +85,14 @@ def _append_transfer_summary(elems: list, report: Report, *, available_width: fl
                 f"#{row.transfer_id}",
                 safe_export_str(row.date),
                 f"Wallet #{row.from_wallet_id}",
-                Paragraph(source.replace("\n", "<br/>"), f"{font_name}", 8),
+                Paragraph(source.replace("\n", "<br/>"), cell_style),
                 f"Wallet #{row.to_wallet_id}",
-                Paragraph(target.replace("\n", "<br/>"), f"{font_name}", 8),
+                Paragraph(target.replace("\n", "<br/>"), cell_style),
                 safe_export_str(row.historical_rate),
                 commission,
                 Paragraph(
                     f"{status}<br/>{safe_export_str(row.description)}" if row.description else status,
-                    f"{font_name}",
-                    8,
+                    cell_style,
                 ),
             ]
         )
@@ -354,7 +355,7 @@ def report_to_pdf(
     )
     style.add("FONTSIZE", (0, 0), (-1, 0), 10)
     table.setStyle(style)
-    elems: list[Table] = [table]
+    elems: list[Table | Spacer] = [table]
     # Add a header before the statement table
     title_table = Table(
         [[localized_statement_title(report.statement_title)]], colWidths=[available_width]
@@ -393,7 +394,7 @@ def report_to_pdf(
         )
     )
 
-    elems: list[Table] = [title_table, overview, Spacer(1, 10), table]
+    elems = [title_table, overview, Spacer(1, 10), table]
     _append_transfer_summary(
         elems,
         report,

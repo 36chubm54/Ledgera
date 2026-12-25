@@ -554,7 +554,7 @@ class DebtService:
             "amount_base": to_money_float(record.amount_base or 0.0),
             "amount_base_minor": to_minor_units(record.amount_base or 0.0),
             "category": str(record.category),
-            "description": str(record.description or ""),
+            "note": str(record.description or ""),
             "period": getattr(record, "period", None),
         }
 

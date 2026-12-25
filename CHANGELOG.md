@@ -140,6 +140,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Cloud sync: when two devices asked each other for the whole ledger in the same second, one took the other's request for its own and did not answer, so a device restored with the recovery key could stay without the older entries.
+- The Python storage layer and the JSON to SQLite migration work with the current schema again, where `description` is called `note`. A ledger created by 2.x keeps its `description` columns and is read and written as it is.
 - Cloud sync: a device that was left out of the group and paired again no longer says for a while that the other device has an old key.
 - Cloud sync: a page of changes larger than 10 MB no longer stops the feed. The server ends a page near 4 MB, and the app reads larger ones from an older server.
 - A full backup of a ledger with a custom rate provider can be restored again: it was refused with "missing required column 'updated_at'". Backups already made this way restore too.

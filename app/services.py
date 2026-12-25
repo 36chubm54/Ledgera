@@ -1,12 +1,23 @@
 import logging
 import os as _os
 import threading
-from dataclasses import replace
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, cast
 
+from app.currency.backend import (
+    BACKEND_PYTHON,
+    BACKEND_RUST,
+    BACKEND_SHADOW,
+    SUPPORTED_BACKENDS,
+    build_refresh_request,
+    call_rust_refresh,
+    compare_refresh_rates,
+    normalize_backend,
+    python_result,
+)
 from app.currency.config_flow import (
     load_config_payload as load_currency_config_payload,
 )
@@ -37,17 +48,6 @@ from app.currency.file_store import (
     write_config_file,
 )
 from app.currency.online_mode import refresh_online_rates, set_online_mode
-from app.currency.backend import (
-    BACKEND_PYTHON,
-    BACKEND_RUST,
-    BACKEND_SHADOW,
-    SUPPORTED_BACKENDS,
-    build_refresh_request,
-    call_rust_refresh,
-    compare_refresh_rates,
-    normalize_backend,
-    python_result,
-)
 from app.currency.runtime_config import (
     build_api_key_status,
     default_rates_for_base,
@@ -506,7 +506,9 @@ class CurrencyService:
             forced_python = os.environ.get("LEDGERA_FORCE_PYTHON_FALLBACK", "").strip() == "1"
             if not forced_python and backend in {BACKEND_RUST, BACKEND_SHADOW}:
                 try:
-                    timeout_seconds = max(1, int(self._config.get("provider_timeout_seconds", 10)))
+                    timeout_seconds = max(
+                        1, int(cast(Any, self._config.get("provider_timeout_seconds", 10)))
+                    )
                 except (TypeError, ValueError):
                     timeout_seconds = 10
                 primary_provider = str(self._config.get("primary_provider", "") or "").strip().lower()
@@ -531,10 +533,11 @@ class CurrencyService:
                         if not python_rates:
                             return False
                         python_refresh = python_result(python_rates)
-                        if self._aggregator.last_rate_texts:
+                        rate_texts = getattr(self._aggregator, "last_rate_texts", None)
+                        if rate_texts:
                             python_refresh = replace(
                                 python_refresh,
-                                rate_texts=self._aggregator.last_rate_texts,
+                                rate_texts=rate_texts,
                             )
                         differences = compare_refresh_rates(
                             python_refresh, rust_result

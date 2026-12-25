@@ -93,7 +93,7 @@ def _init_sync_db(path: Path) -> None:
                 amount_base REAL NOT NULL,
                 amount_base_minor INTEGER DEFAULT NULL,
                 category TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '',
                 period TEXT,
                 FOREIGN KEY(wallet_id) REFERENCES wallets(id)
             );
@@ -113,7 +113,7 @@ def _insert_standalone_record(path: Path) -> None:
             INSERT INTO records (
                 type, date, wallet_id, amount_original, amount_original_minor,
                 currency, rate_at_operation, rate_at_operation_text,
-                amount_base, amount_base_minor, category, description
+                amount_base, amount_base_minor, category, note
             )
             VALUES ('income', '2026-03-01', 1, 100.0, 10000, 'KZT', 1.0, '1.000000',
                     100.0, 10000, 'Salary', 'March')

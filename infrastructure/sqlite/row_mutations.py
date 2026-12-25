@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 from typing import Any
 
 from domain.debt import Debt, DebtPayment
@@ -13,7 +12,7 @@ SYSTEM_WALLET_ID = 1
 
 
 class SQLiteRowMutationsMixin:
-    _conn: sqlite3.Connection
+    _conn: Any
 
     @staticmethod
     def _require_lastrowid(lastrowid: int | None, table: str) -> int: ...
@@ -114,7 +113,7 @@ class SQLiteRowMutationsMixin:
             transfer.amount_base,
         )
         cursor = self._conn.execute(
-            """
+            f"""
             INSERT INTO transfers (
                 from_wallet_id,
                 to_wallet_id,
@@ -126,7 +125,7 @@ class SQLiteRowMutationsMixin:
                 rate_at_operation_text,
                 amount_base,
                 amount_base_minor,
-                description
+                {self._conn.note_column}
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
@@ -167,7 +166,7 @@ class SQLiteRowMutationsMixin:
             transfer.amount_base,
         )
         self._conn.execute(
-            """
+            f"""
             UPDATE transfers
             SET
                 from_wallet_id = ?,
@@ -180,7 +179,7 @@ class SQLiteRowMutationsMixin:
                 rate_at_operation_text = ?,
                 amount_base = ?,
                 amount_base_minor = ?,
-                description = ?
+                {self._conn.note_column} = ?
             WHERE id = ?
             """,
             (
@@ -346,7 +345,7 @@ class SQLiteRowMutationsMixin:
             record.amount_base or 0.0,
         )
         cursor = self._conn.execute(
-            """
+            f"""
             INSERT INTO records (
                 type,
                 date,
@@ -361,7 +360,7 @@ class SQLiteRowMutationsMixin:
                 amount_base,
                 amount_base_minor,
                 category,
-                description,
+                {self._conn.note_column},
                 period
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -411,7 +410,7 @@ class SQLiteRowMutationsMixin:
             record.amount_base or 0.0,
         )
         self._conn.execute(
-            """
+            f"""
             UPDATE records
             SET
                 type = ?,
@@ -427,7 +426,7 @@ class SQLiteRowMutationsMixin:
                 amount_base = ?,
                 amount_base_minor = ?,
                 category = ?,
-                description = ?,
+                {self._conn.note_column} = ?,
                 period = ?
             WHERE id = ?
             """,
@@ -467,7 +466,7 @@ class SQLiteRowMutationsMixin:
             expense.amount_base or 0.0,
         )
         cursor = self._conn.execute(
-            """
+            f"""
             INSERT INTO mandatory_expenses (
                 wallet_id,
                 amount_original,
@@ -478,7 +477,7 @@ class SQLiteRowMutationsMixin:
                 amount_base,
                 amount_base_minor,
                 category,
-                description,
+                {self._conn.note_column},
                 period,
                 date,
                 auto_pay

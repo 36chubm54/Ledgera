@@ -55,6 +55,9 @@ class SqliteSnapshotRepositoryProtocol(Protocol):
 
 @runtime_checkable
 class AssetRepositoryProtocol(SqlMutationRepository, Protocol):
+    @property
+    def note_column(self) -> str: ...
+
     def save_asset(self, asset: Asset) -> None: ...
 
     def get_asset_by_id(self, asset_id: int) -> Asset: ...
@@ -72,6 +75,9 @@ class AssetRepositoryProtocol(SqlMutationRepository, Protocol):
 
 @runtime_checkable
 class GoalRepositoryProtocol(SqlMutationRepository, Protocol):
+    @property
+    def note_column(self) -> str: ...
+
     def save_goal(self, goal: Goal) -> None: ...
 
     def get_goal_by_id(self, goal_id: int) -> Goal: ...
@@ -120,6 +126,9 @@ class DistributionRepositoryProtocol(SqlMutationRepository, Protocol):
 
 @runtime_checkable
 class AuditRepositoryProtocol(SqlQueryRepository, Protocol):
+    @property
+    def note_column(self) -> str: ...
+
     @property
     def db_path(self) -> str: ...
 

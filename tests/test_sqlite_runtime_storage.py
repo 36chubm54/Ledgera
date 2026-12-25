@@ -840,7 +840,7 @@ def test_sqlite_replace_records_and_transfers_remaps_debt_payment_record_id(tmp_
                 id, type, date, wallet_id, transfer_id, related_debt_id,
                 amount_original, amount_original_minor, currency,
                 rate_at_operation, rate_at_operation_text,
-                amount_base, amount_base_minor, category, description, period
+                amount_base, amount_base_minor, category, note, period
             ) VALUES (
                 10, 'expense', '2026-04-02', 4, NULL, 1,
                 300.0, 30000, 'KZT',
@@ -1104,7 +1104,7 @@ def test_sqlite_repository_reopen_restores_missing_debt_payment_record_id_during
                 id, type, date, wallet_id, transfer_id, related_debt_id,
                 amount_original, amount_original_minor, currency,
                 rate_at_operation, rate_at_operation_text,
-                amount_base, amount_base_minor, category, description, period
+                amount_base, amount_base_minor, category, note, period
             ) VALUES (
                 9, 'income', '2026-02-10', 4, NULL, 7,
                 600.0, 60000, 'KZT',
