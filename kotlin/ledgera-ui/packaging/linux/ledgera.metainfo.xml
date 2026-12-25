@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github._36chubm54.Ledgera</id>
+  <launchable type="desktop-id">io.github._36chubm54.Ledgera.desktop</launchable>
+  <icon type="stock">io.github._36chubm54.Ledgera</icon>
+  <pkgname>ledgera-beta</pkgname>
+  <provides>
+    <binary>LedgeraBeta</binary>
+  </provides>
+
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Ledgera Beta</name>
+  <summary>Track wallets, budgets and debts in several currencies</summary>
+  <summary xml:lang="ru">Учёт кошельков, бюджетов и долгов в разных валютах</summary>
+  <summary xml:lang="kk">Әмияндарды, бюджеттерді және қарыздарды әртүрлі валютада есепке алу</summary>
+  <developer id="io.github._36chubm54">
+    <name>36chubm54</name>
+  </developer>
+  <!-- For software centres older than AppStream 1.0, such as the one in Ubuntu 22.04. -->
+  <developer_name>36chubm54</developer_name>
+
+  <description>
+    <p>Ledgera keeps your personal finances on your own computer: what you have, what you spend and what you owe. No account is needed.</p>
+    <p xml:lang="ru">Ledgera ведёт личные финансы на вашем компьютере: сколько у вас есть, на что вы тратите и кому должны. Учётная запись не нужна.</p>
+    <p xml:lang="kk">Ledgera жеке қаржыңызды өз компьютеріңізде жүргізеді: қанша ақшаңыз бар, неге жұмсайсыз және кімге қарызсыз. Тіркелгі қажет емес.</p>
+    <ul>
+      <li>Wallets, income, expenses and transfers in several currencies, with categories and tags</li>
+      <li xml:lang="ru">Кошельки, доходы, расходы и переводы в разных валютах, с категориями и тегами</li>
+      <li xml:lang="kk">Әртүрлі валютадағы әмияндар, кірістер, шығыстар және аударымдар, санаттармен және тегтермен</li>
+      <li>Budgets with a spending forecast, debts and loans, assets and savings goals</li>
+      <li xml:lang="ru">Бюджеты с прогнозом расходов, долги и займы, активы и цели накоплений</li>
+      <li xml:lang="kk">Шығыс болжамы бар бюджеттер, қарыздар мен займдар, активтер және жинақ мақсаттары</li>
+      <li>Regular payments that are booked only after you confirm them</li>
+      <li xml:lang="ru">Обязательные платежи, которые записываются только после вашего подтверждения</li>
+      <li xml:lang="kk">Сіз растағаннан кейін ғана жазылатын міндетті төлемдер</li>
+      <li>Analytics, and reports in PDF, XLSX and CSV</li>
+      <li xml:lang="ru">Аналитика и отчёты в PDF, XLSX и CSV</li>
+      <li xml:lang="kk">Талдау және PDF, XLSX, CSV форматындағы есептер</li>
+      <li>Encrypted sync between your computers on one network</li>
+      <li xml:lang="ru">Зашифрованная синхронизация между вашими компьютерами в одной сети</li>
+      <li xml:lang="kk">Бір желідегі компьютерлеріңіз арасында шифрланған синхрондау</li>
+    </ul>
+    <p>This is a beta version: keep a backup of your data.</p>
+    <p xml:lang="ru">Это бета-версия: храните резервную копию своих данных.</p>
+    <p xml:lang="kk">Бұл бета-нұсқа: деректеріңіздің сақтық көшірмесін сақтаңыз.</p>
+  </description>
+
+  <!-- Pinned to a commit: the address must keep working in packages that are already installed. -->
+  <screenshots>
+    <screenshot type="default">
+      <caption>Operations and wallets</caption>
+      <caption xml:lang="ru">Операции и кошельки</caption>
+      <caption xml:lang="kk">Операциялар мен әмияндар</caption>
+      <image type="source" width="1600" height="900">https://raw.githubusercontent.com/36chubm54/Ledgera/ef3df461fcb4b160cbe83e581c079aaf4511f4db/kotlin/ledgera-ui/packaging/linux/screenshots/operations.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Net worth, assets and goals</caption>
+      <caption xml:lang="ru">Капитал, активы и цели</caption>
+      <caption xml:lang="kk">Капитал, активтер және мақсаттар</caption>
+      <image type="source" width="1600" height="900">https://raw.githubusercontent.com/36chubm54/Ledgera/ef3df461fcb4b160cbe83e581c079aaf4511f4db/kotlin/ledgera-ui/packaging/linux/screenshots/dashboard.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Budgets with a spending forecast</caption>
+      <caption xml:lang="ru">Бюджеты с прогнозом расходов</caption>
+      <caption xml:lang="kk">Шығыс болжамы бар бюджеттер</caption>
+      <image type="source" width="1600" height="900">https://raw.githubusercontent.com/36chubm54/Ledgera/ef3df461fcb4b160cbe83e581c079aaf4511f4db/kotlin/ledgera-ui/packaging/linux/screenshots/budget.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Analytics in the dark theme</caption>
+      <caption xml:lang="ru">Аналитика в тёмной теме</caption>
+      <caption xml:lang="kk">Қараңғы тақырыптағы талдау</caption>
+      <image type="source" width="1600" height="900">https://raw.githubusercontent.com/36chubm54/Ledgera/ef3df461fcb4b160cbe83e581c079aaf4511f4db/kotlin/ledgera-ui/packaging/linux/screenshots/analytics-dark.png</image>
+    </screenshot>
+  </screenshots>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#d5e6df</color>
+    <color type="primary" scheme_preference="dark">#285c52</color>
+  </branding>
+
+  <url type="homepage">https://github.com/36chubm54/Ledgera</url>
+  <url type="bugtracker">https://github.com/36chubm54/Ledgera/issues</url>
+  <url type="vcs-browser">https://github.com/36chubm54/Ledgera</url>
+
+  <categories>
+    <category>Office</category>
+    <category>Finance</category>
+  </categories>
+  <!-- No <languages>: GNOME Software 46 (Ubuntu 24.04) then says "This app will be displayed in English"
+       in every other language, even in one listed at 100%. -->
+  <requires>
+    <display_length compare="ge">640</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <!-- GNOME Software takes a rating without attributes for an unknown one. -->
+  <content_rating type="oars-1.1">
+    <content_attribute id="money-purchasing">none</content_attribute>
+    <content_attribute id="social-info">none</content_attribute>
+  </content_rating>
+
+  <!-- Filled in by software_card.py from docs/releases. -->
+  <releases />
+</component>

@@ -13,7 +13,9 @@ TAG_COLOR_PALETTE = (
     "#00A3A3",
 )
 
-_TAG_TOKEN_RE = re.compile(r"[^0-9A-Za-zА-Яа-я]+")
+# Ё and the Kazakh letters lie outside А-я. Keep in sync with Rust storage `normalize_tag_name`
+# and Kotlin `TagValidation`: a side that strips them would rewrite tags created by another.
+_TAG_TOKEN_RE = re.compile(r"[^0-9A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі]+")
 
 
 def normalize_tag_name(value: object) -> str:

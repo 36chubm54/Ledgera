@@ -3,6 +3,10 @@ name = "ledgera_core"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = []
+typst-pdf = ["ledgera_engine_storage/typst-pdf"]
+
 [lib]
 name = "ledgera_core"
 crate-type = ["cdylib"]
@@ -10,7 +14,6 @@ crate-type = ["cdylib"]
 [dependencies]
 ledgera_engine_core.workspace = true
 ledgera_engine_storage.workspace = true
-ledgera_engine_sync.workspace = true
 pyo3.workspace = true
 
 [dev-dependencies]

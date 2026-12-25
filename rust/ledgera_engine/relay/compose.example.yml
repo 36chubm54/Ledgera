@@ -1,0 +1,31 @@
+# Example: the relay behind Caddy, which gets a Let's Encrypt certificate for
+# your domain. Copy to compose.yml, set the domain and the emails, then
+#   docker compose up -d
+services:
+  relay:
+    image: ghcr.io/36chubm54/ledgera-relay:latest
+    restart: unless-stopped
+    environment:
+      LEDGERA_RELAY_ALLOWED_EMAILS: "me@example.com"
+      LEDGERA_RELAY_TRUST_FORWARDED_FOR: "true"
+      # "log" prints codes to `docker compose logs relay` (testing only).
+      LEDGERA_RELAY_MAIL: "smtp"
+      LEDGERA_RELAY_SMTP_HOST: "smtp.example.com"
+      LEDGERA_RELAY_SMTP_PORT: "587"
+      LEDGERA_RELAY_SMTP_USER: "ledgera@example.com"
+      LEDGERA_RELAY_SMTP_PASSWORD: "change-me"
+      LEDGERA_RELAY_MAIL_FROM: "Ledgera <ledgera@example.com>"
+    volumes:
+      - relay-data:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from relay.example.com --to relay:8787
+    volumes:
+      - caddy-data:/data
+
+volumes:
+  relay-data:
+  caddy-data:

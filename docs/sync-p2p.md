@@ -1,0 +1,391 @@
+# Local-network sync (P2P, protocol v1)
+
+Ledgera syncs the ledger between one person's devices directly over the local
+network, without a cloud, the way LocalSend moves files: devices find each
+other with multicast announcements, pair once with a short code and exchange
+end-to-end encrypted changes over HTTPS with pinned self-signed certificates.
+A relay server may come later; the
+change format already suits it (the server would store only encrypted rows).
+
+Status: beta.1. Rust engine, network layer, the UniFFI / Kotlin adapter
+(`LocalSyncEngine`) and the Kotlin Desktop UI (Settings → "Sync between
+devices", `settings/SyncViewModel.kt` + `SyncSection.kt`) are in place.
+The group key lives in OS secure storage (`Ledgera.Sync.GroupKey`: Windows
+Credential Manager, libsecret, Keychain); the on/off choice in user
+preferences, and sync resumes at launch when it was on. The UI polls the
+status every 2 s. Changes received from another device advance the ledger
+revision, and the screens reload by it (ADR 0010); `changes_received`
+(counted for every pull, background ones included) stays in the status.
+
+## Layers
+
+| Layer | Module | Role |
+| --- | --- | --- |
+| Schema (migration 003) | `storage/src/sync_metadata.rs` | `uuid`, HLC `updated_at`, triggers → `sync_outbox` |
+| Clock | `sync/src/p2p/hlc.rs` | hybrid logical clock, merging remote stamps |
+| Tables | `sync/src/p2p/schema.rs` | what syncs, foreign keys, natural keys |
+| Engine | `sync/src/p2p/engine.rs` | `sync_entities` journal, serving and applying changes (LWW) |
+| Crypto | `sync/src/p2p/crypto.rs` | group key, XChaCha20-Poly1305, request signing, pairing |
+| Transport | `sync/src/p2p/http.rs`, `transport.rs` | minimal HTTP/1.1 over TCP or TLS, wire format, client |
+| TLS | `sync/src/p2p/tls.rs` | self-signed certificate, fingerprint pinning (rustls, TLS 1.3) |
+| Discovery | `sync/src/p2p/discovery.rs` | UDP multicast `239.255.76.67:53318` |
+| Service | `sync/src/p2p/service.rs`, `mod.rs` | server, pairing, background sync, process-wide service |
+| FFI | `kotlin_ffi/src/sync_ffi.rs` | `LedgeraEngine.sync_*` for Kotlin |
+
+## Schema (migration 003)
+
+Sync metadata is **opt-in**: it is added the first time sync starts for a
+ledger, not on every open, so ledgers that never sync keep the exact v2.6
+schema and the frozen Tkinter app sees no change.
+
+- Every synced table gets `uuid` (UUIDv7), `created_at_utc`, `updated_at`
+  (HLC `<ms:13>-<counter:4 hex>-<device_id>`, ordered as a string),
+  `updated_by` and the reserved `deleted_at`.
+- Triggers fill them and log every insert, content update and delete into
+  `sync_outbox`, whichever code wrote the row (Rust storage, Python, tools).
+- **Deletion journal:** deletes stay physical; each leaves a tombstone
+  (`op = 'delete'`, by uuid) that travels to peers.
+- Derived columns (debt remaining/status/closed_at, tag usage) are not
+  changes; peers recompute them.
+- Local id renumbering in Rust storage (records, transfers, debts, mandatory
+  templates) runs with capture paused: rows keep their uuid and stamps and
+  peers see no spurious edits.
+- Full JSON backups leave the sync columns out, so the backup format is
+  unchanged. Restoring a backup on a synced ledger replaces data on every
+  device (all rows are re-created with new identities); the restore
+  dialog warns about it when the ledger has paired devices.
+
+## Protocol
+
+1. **Journal.** `SyncEngine::ingest` moves `sync_outbox` into
+   `sync_entities`: one row per entity with its HLC, tombstone flag and
+   `lseq`, a local sequence bumped on local edits and on applied remote
+   changes, so a device relays what it got from a third device.
+2. **Pull.** `GET /v1/changes?since=<cursor>` returns encrypted changes with
+   `lseq > cursor`, 500 per page; the cursor per peer lives in `sync_peers`.
+2. **Push.** After pulling, the same device sends its own changes over its
+   own connection: `GET /v1/push` returns how far the peer has this device's
+   feed (the same per-peer cursor pulls use), then `POST /v1/push` sends
+   pages of up to 200 changes (under 768 KiB) from there. The peer never has
+   to connect back, so a device behind NAT (a virtual machine) or a firewall
+   still delivers its edits. A page that starts after the peer's cursor (the
+   peer forgot this device) gets `409` with the cursor and is resent from it.
+   A peer of an older build without `/v1/push` gets `POST /v1/notify` and
+   pulls back. Hearing a same-group announcement triggers the same exchange
+   (pull, then push).
+4. **Apply.** A page is applied in one transaction with capture paused. The
+   newer HLC wins per row, deletions included (records: see "Edits of
+   different fields" below). A change that references a row not yet
+   received waits in `sync_pending`. Debts and tag usage are recomputed
+   after a page only when it touched them.
+5. **Acknowledge.** A pull ends with signed `POST /v1/ack {"cursor"}`: the
+   serving device counts its last page as delivered only then, not when it
+   served it.
+
+## Joining by address
+
+"Join a group" takes an address (`192.168.1.20`, or `host:port`) and the
+code. Discovery fills the address in when multicast reaches the device.
+With the code left empty, the address must belong to an already paired
+device: it is checked by its signed answer, remembered and synced at once,
+and "Exchange" uses it from then on. This is how a host reaches a guest it
+cannot discover, such as a VirtualBox VM behind NAT with a forwarded port
+(host `53320` → guest `53319`; the host's own Ledgera already holds `53319`),
+entered as `127.0.0.1:53320`.
+
+## Exchanges and what the user sees
+
+There is one action, "Exchange": pull the peer's changes, then push this
+device's (`/v1/push`). It always goes both ways because every row is merged
+by its stamp; a one-way action would only leave a device behind.
+
+- **Counters.** Received = changes that took effect here (`ApplyReport::
+  received_by_table`, echoes of versions already held do not count); sent =
+  pushed changes except the peer's own versions coming back. A peer's own
+  versions are not sent back to it at all, pulled or pushed: they go as
+  `-skip` placeholders that only move its cursor (except a pull from 0,
+  when the peer starts over). Both sides keep
+  the last exchange in `sync_peers` (`last_exchange_at`, `last_received`,
+  `last_sent`, `last_breakdown`); requests of one peer within 20 s form one
+  exchange on the serving side.
+- **Waiting to be sent.** `sync_peers.sent_lseq` is how far into this
+  device's journal the peer holds (a page it asked past, an acknowledged
+  last page or an accepted push);
+  pending = journal entries after it not stamped by the peer, plus local
+  edits not in the journal yet. Unknown (not shown) until the first exchange.
+- **Reach.** `direct`: heard in announcements or answered within 2 min;
+  `inbound`: cannot be reached, but connected here within 2 min (a guest
+  behind NAT; the host's manual exchange reports `waits_for_peer` instead of
+  an error); `offline` otherwise.
+- **Automatic exchanges.** On by default; "Sync automatically" in the card
+  turns them off (stored per device, `sync_set_auto`), and then only the
+  "Exchange" buttons and incoming requests move changes (a notify is
+  ignored). When on:
+  - announcements carry `head`, the last `lseq` of the sender's journal
+    (`0` from older builds = always news); a heard peer is exchanged with
+    only when its `head` grew since the last successful exchange, or when it
+    is heard for the first time or after 90 s of silence (caught up at once,
+    without the 5 s throttle);
+  - every 30 s a device visits the paired peers it has not heard for 60 s at
+    their remembered address (a 3 s probe first, failures stay quiet);
+  - local edits go to every reachable peer 2 s after the last one;
+  - a peer whose automatic exchange or probe failed is left alone for
+    5 s, 30 s, 2 min, then 5 min between attempts; a success, the peer
+    coming back after silence, or a manual "Exchange" resets the pause.
+- **Status.** `syncing` (an exchange is running) and `last_sync_s` (last
+  successful exchange with anyone) give "Syncing…" / "Synced N min ago"
+  under the switch. Changes received in the background advance the ledger
+  revision, so the open tab reloads and the others do when they are opened
+  (ADR 0010): open dialogs, drafts, the message on screen and a filter or
+  period still being typed stay as they are.
+
+## Base currency
+
+Amounts are stored in the ledger's base currency, which itself does not
+sync, so all devices of a group must use the same one. `GET /v1/pair`
+names the host's: a joining ledger without entries takes it (this also
+completes its first-launch setup; the change happens before
+`join_existing_group`, so the group's system wallet still wins), and one
+with entries in another currency is refused before the code is tried (the
+host also refuses a `POST /v1/pair` naming another currency). Change pages
+(`/v1/changes`) and pushed pages carry `base_currency` as well; a device
+whose ledger differs (say, after restoring a backup of another ledger)
+refuses to apply them with "the devices use different base currencies".
+
+## Joining with entries of its own
+
+Joining a group by code from a ledger that already has entries asks first
+(`sync_ledger_has_entries`): **Merge** keeps them and sends them to the
+group, as before; **Replace with the group's data**
+(`sync_join_replacing`) saves a full JSON backup next to the ledger
+(`backups/ledgera-before-sync-<unix s>.json`, its path is in the result and
+in the notice), then, once the code has been accepted, removes every synced
+row except the system wallet and forgets the journal with change capture
+off, so no deletion reaches the group. Its base currency does not hold the
+join back: the emptied ledger takes the group's.
+
+## A copied ledger file
+
+The app keeps an installation id in its user settings (not in the ledger)
+and passes it to `sync_start` (`install_id`). The ledger records the first
+one in `sync_state.install_id`. A file copied to another computer arrives
+with another id and becomes a new device: a new device id and TLS
+certificate, no paired devices (the group key stayed on the original). The
+original keeps its identity.
+
+## Locking
+
+The sync lock serialises writes to this ledger only: ingesting edits,
+applying one fetched or pushed page, saving a cursor. Requests to the peer
+run without it, so two devices exchanging with each other at the same time
+never wait on each other's lock. One exchange runs per peer at a time: the
+user's "Exchange" and a notify wait for a running one, a background
+exchange is skipped.
+
+## Taking pages and ending an exchange
+
+Pages asked from a peer, pages a peer pushes and pages from the cloud relay go
+into the ledger through one module, `sync/src/intake.rs`. Before every page,
+sent ones included, it asks under the sync lock whether the exchange may go
+on: sync still runs, and the group key is the one the exchange began with. So
+stopping sync waits for the page being written and nothing is written after
+it; a revoke, leaving the group or a new key ends the exchange at once, and
+the other device does not come back into the list. Pages taken before stay,
+and the next exchange goes on from the same place. One page already on its way
+to a device while it is revoked may still arrive. An exchange that ended
+because the group changed is not reported as an error. A signed request that
+was overtaken by the change gets `401`, one overtaken by a stop `503`.
+
+On the network a page with a change that does not open is refused as a whole;
+in the cloud feed such a change is skipped (see `sync-relay.md`).
+
+## Special cases
+
+- **Natural keys** get deterministic UUIDv5: the system wallet, tags and
+  distribution items by name, subitems, asset snapshots (asset + date),
+  monthly distribution snapshots and auto-generated mandatory payments
+  (type, wallet, category, note, period, date — the storage's own
+  "already generated" key). Rows with UNIQUE constraints that still collide
+  are merged (smaller uuid wins, the other becomes an alias and a tombstone).
+  Records are never merged by content: two identical manual records stay two.
+- Auto-payment decisions (`mandatory_decisions`, one row per template and
+  planned date) follow last-writer-wins with three exceptions: "paid" here is
+  kept and re-published against a newer "skipped"; when both devices booked the
+  date as different records, the later decision wins and the device whose record
+  lost deletes it with a tombstone; a decision whose template is deleted is
+  dropped, not parked. The first start with this table resets the peer cursors
+  to 0, because a build without it skipped the decisions it received.
+- **Commission markers** (`note = "[transfer:<id>]"`) travel as
+  `[transfer-uuid:<uuid>]` and are mapped back to the local transfer id.
+- **Delete of a still-referenced row** (wallet deleted on one device while
+  the other added records to it) keeps the row and re-publishes it, so it is
+  restored everywhere. Money never silently disappears.
+- **Replaced local edits** (a peer's later version or deletion of a row this
+  device edited last, made without seeing that edit) are kept for 30 days
+  in `sync_conflicts`. Each journal entry carries `base`, the version its
+  author had before the edit (sent inside the sealed payload); when it
+  equals this device's version the peer saw it and edited on purpose, and
+  nothing is listed. Versions from builds without `base` are listed as
+  before. The card lists the newest 100 with the total, and handles all at
+  once with "Keep all as is" (`sync_dismiss_all_conflicts`) and "Restore all
+  mine" (`sync_restore_all_conflicts`: the newest lost version of each
+  entry; those referring to deleted entries stay listed). The user can
+  restore one: the old payload is applied again with a fresh stamp of this
+  device, so it wins everywhere at the next exchange (refused when it refers
+  to a row deleted since). "Keep as is" sets `dismissed_at`.
+- **Edits of different fields.** Each journaled record version keeps short
+  hashes of its fields (`sync_entities.fields`, about 140 bytes) and the
+  fields it changed relative to its base (`changed`, sent sealed with the
+  change). Two record versions made from the same base that changed
+  different fields (one the amount, the other the category; tags count as
+  one field) are merged on every device into the same row: the stamp is
+  `<newer>~<older>`, which sorts after both, and the author is the newer
+  one's. Nothing is listed as replaced. Edits of the same field, chains of
+  several unsynced edits and versions from older builds fall back to the
+  newer version winning.
+- **New device:** `join` calls `join_existing_group`, so the group's versions
+  of shared rows (system wallet, …) win over the new device's defaults. A
+  device joining again a peer it already synced with (after a key change)
+  only takes the new key.
+
+## Errors
+
+Whoever finds an error names its code there and then: `SyncError { code, detail }`
+in `sync/src/error.rs`, one list (`ErrorCode`) for local-network and cloud sync.
+The app shows its own words for the code (`settings/SyncErrorText.kt`; a code
+without words does not compile) and never the detail, which is English and only
+for diagnostics. In Kotlin a failed call is a `SyncException(code)`, and the
+status and a peer's result carry the code as a field. "Sync failed" is left for
+`other`: damaged data, a full disk, a request nobody understood.
+
+Devices tell each other the code next to the text, as `{"error": "…", "code":
+"wrong_code"}`. Builds before the field ignore it; their own answers are
+understood by the text (`said_without_code`). The receiver turns the answer
+into what it means from its side (`SyncError::from_peer`): the other device's
+`stopped` is `peer_stopping`, its `not_paired` (or a `401` whose `group` is null)
+is `peer_left`, its `update_app` is `peer_outdated`. An answer is not always
+signed, so it only picks the words, never an action. Codes a peer has no
+business sending count as `other`.
+
+Network failures are
+told apart by `io::ErrorKind`, never by the system's text (Windows words it
+in the user's language): a silent or dropped connection is `unreachable`,
+not a missing TLS.
+
+## Discovery and the firewall
+
+Discovery joins the multicast group on every IPv4 interface that is up and
+sends announcements through one socket per interface, re-reading the list
+every 30 s, so a VirtualBox, Hyper-V or VPN adapter on the default route no
+longer hides the Wi-Fi. A paired device signs its announcements with the
+group's auth key and a timestamp; an announcement that claims the group or
+a paired device without a valid, fresh and newer signature is ignored (it
+could otherwise redirect exchanges or push a real peer into backoff).
+
+The per-user installer cannot add a firewall rule (no administrator
+rights), and on Windows a dismissed firewall prompt blocks the ports. When
+sync has run for a minute without hearing any device or reaching a paired
+one, the card asks to allow Ledgera on private networks: UDP 53318
+(discovery) and TCP 53319 (exchange).
+
+The server serves at most 32 connections at once; more are closed at once
+instead of getting a thread each.
+
+## Security
+
+- The group key (32 random bytes) never touches SQLite: Kotlin stores it in
+  secure storage and passes it to `sync_start`; pairing returns it.
+- HKDF-SHA256 derives the data (XChaCha20-Poly1305), index (HMAC entity id)
+  and auth (request HMAC) keys. Entity id, HLC and tombstone flag are bound
+  as AAD; the network sees only opaque ids and stamps.
+- Requests are signed with a timestamp (±5 min) and a one-time nonce; the
+  signature also covers the sender's `X-Ledgera-Device`, so a request cannot
+  be passed off as another device's (and move that device's cursor).
+- **Pairing:** the existing device shows a 10-character code (Crockford
+  base32), valid 2 minutes and 5 attempts. The new device proves the code
+  (Argon2id + HMAC) and receives the group key wrapped with the code key.
+  Announcements say when a device accepts pairing, so the new device can
+  list it.
+
+## TLS (like LocalSend)
+
+Payloads were already end-to-end encrypted; TLS hides the metadata (device
+ids, entity ids, stamps, the pairing exchange) from the rest of the LAN.
+
+- **Certificate.** Each device makes a self-signed ECDSA P-256 certificate
+  the first time sync starts and keeps it in the ledger's `sync_state`
+  (`tls_cert`, `tls_key`), next to the device id: the same on every
+  platform, and the key protects only metadata. TLS 1.3 only, rustls with
+  the `ring` provider (no cmake/NASM on Windows).
+- **Pins.** `sync_peers.cert` holds each peer's SHA-256 fingerprint. A pinned
+  peer is reached only with that certificate.
+- **Pairing.** The guest binds the fingerprint it saw into its proof of the
+  code (`pairing_proof_tls`: device id, host fingerprint, guest
+  fingerprint) and sends its own fingerprint; the host checks the proof
+  against its real certificate, so a machine in the middle fails it and
+  spends one of the 5 attempts. Both sides pin each other. As an extra
+  check the user compares a short fingerprint (`7F3A-91C2`, its first 32
+  bits) shown next to the code on the host with the one the guest shows
+  after joining; the host's is also always shown on the sync card.
+- **Changed certificate** (reinstall, restored ledger, damaged key) or a peer
+  with no pin yet (paired before TLS): before anything else the client asks
+  signed `GET /v1/cert`; the answer, signed with the group key, must name
+  the fingerprint this connection saw. Then it is pinned without asking the
+  user. A stranger cannot sign it and is refused; the old pin stays.
+- **TLS only.** Every request, pairing included, goes over TLS. The server
+  peeks at the first byte of each connection: `0x16` (TLS handshake) goes
+  to rustls; plain HTTP gets the public `GET /v1/info` and `426` ("update
+  Ledgera on both devices", code `insecure`) for everything else. There is
+  no plain fallback, so an unsigned `/v1/info` can no longer talk a device
+  out of TLS. Builds before TLS cannot sync with this one.
+
+## Limits
+
+- One sync service per process (one open ledger).
+- Leaving the group (`sync_leave_group`) does not change the group key and
+  changes nothing for the others; the device forgets its key and peers, signs
+  out of the cloud account and keeps its ledger.
+- For a lost or given-away device there is "Revoke" (`sync_revoke_device`,
+  also for a device known only from the cloud account): it forgets the
+  device, moves this one to a new group key, returned to the app for
+  secure storage, and signs the device out of the cloud account. Without a
+  connection the key changes at once and the sign-out is repeated until it
+  succeeds. There is no "Forget": a device that still holds the key would go
+  on exchanging (ADR 0011). The revoked device keeps only the old key and gets
+  nothing new. The other devices join again with a pairing code from this
+  one: a 401 from a paired device carries its group hint, so they show
+  `key_changed` ("join its group again") instead of a bare refusal. The new
+  key is not handed to them automatically, because the revoked device holds
+  the same old key and could not be told apart. A device that enters its own
+  group again takes only the new key: the pairing answer lists fingerprints
+  of the group's past keys (`past`), and the device recognises the one it
+  holds. Its later edits win as in any exchange.
+- Showing a pairing code without a key starts a group, except when the cloud
+  account has other devices (`group_exists`): then the device joins one of
+  them, or the person starts a new group by choice (`sync_start_group`).
+- Without OS secure storage (Linux without `secret-tool`) the key is kept in
+  memory only and pairing is lost on exit; it is never written to a file.
+  The `.deb` depends on `libsecret-tools` for that reason. When a paired
+  device starts without its key, the card asks to join the group again.
+- Received changes that cannot be applied yet wait in `sync_pending`; the
+  card shows how many, and names the cause when it is a device clock more
+  than a day ahead.
+- Two devices can each pay off the rest of a debt while apart: both
+  payments stay. The Debts tab marks such a debt "Overpaid by" so the extra
+  payment can be deleted.
+- An edit dialog open while another device changes its entry says so and
+  offers the new version (operations, transfers, debts); saving anyway
+  replaces that change.
+- The device name is the host name and cannot be edited yet (planned with
+  the Android client). The UI polls the status every 2 s (the
+  service answers from one kept connection); a push callback from Rust is
+  left for mobile.
+
+## Tests
+
+```
+cd rust/ledgera_engine
+cargo test -p ledgera_engine_storage sync_metadata
+cargo test -p ledgera_engine_sync --lib --test p2p_engine --test p2p_network
+./gradlew :ledgera-ui:desktopTest --tests 'app.ledgera.bridge.RustSyncAdapterTest'
+```

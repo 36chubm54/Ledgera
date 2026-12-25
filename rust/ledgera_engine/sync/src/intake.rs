@@ -1,0 +1,331 @@
+//! Taking changes from other devices into the ledger.
+//!
+//! Pages come three ways: this device asks a peer for them, a peer pushes
+//! them, and the cloud relay hands them on. The ways only deliver; whether a
+//! page may go into the ledger, and how, is decided here once: the service
+//! still runs, the group key is still the one the exchange began with, the
+//! base currency is the same, and the feed moves forward.
+//!
+//! Requests run outside the ledger lock, so anything may happen between two
+//! pages: sync stops, a device is revoked, this one leaves the group. The
+//! [`Permit`] is therefore asked again under the lock before every step that
+//! reads or writes the ledger for an exchange, sending included.
+
+use crate::group::Held;
+use crate::p2p::transport::{DbLock, check_base_currency};
+use crate::p2p::{Change, P2pResult, SyncEngine, TableCounts};
+use crate::{ErrorCode, SyncError};
+
+/// Sync stopped while the exchange ran, or before it began.
+pub(crate) fn stopped() -> SyncError {
+    ErrorCode::Stopped.because("sync is stopped")
+}
+
+/// The key changed under the exchange: a device was revoked, or this one left
+/// the group or entered another. Not a fault to show to anybody.
+pub(crate) fn group_changed() -> SyncError {
+    ErrorCode::GroupChanged.because("the exchange ended: the group key changed")
+}
+
+/// What an exchange needs to go on.
+pub(crate) trait Permit {
+    fn ledger(&self) -> &DbLock;
+
+    /// An error ([`stopped`], [`group_changed`]) once the exchange must end.
+    fn check(&self) -> P2pResult<()>;
+
+    /// Runs one step of the exchange on the ledger, if it may still go on.
+    /// Whoever stops sync or changes the group waits for the step to end.
+    fn step<T>(&self, work: impl FnOnce(&Held<'_>) -> P2pResult<T>) -> P2pResult<T>
+    where
+        Self: Sized,
+    {
+        let held = self
+            .ledger()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.check()?;
+        work(&held)
+    }
+}
+
+/// How far this device has taken a feed. All of it runs in a [`Permit::step`].
+pub(crate) trait Place {
+    fn through(&self, engine: &SyncEngine) -> P2pResult<i64>;
+
+    /// Whether nothing of this ledger's own waits to go back the same way.
+    fn quiet(&self, _engine: &SyncEngine) -> P2pResult<bool> {
+        Ok(false)
+    }
+
+    /// The feed up to `through` is in the ledger. `quiet` is what
+    /// [`Place::quiet`] said just before.
+    fn moved(
+        &self,
+        engine: &SyncEngine,
+        held: &Held<'_>,
+        through: i64,
+        quiet: bool,
+    ) -> P2pResult<()>;
+}
+
+/// A page of somebody's feed, opened with the group key.
+#[derive(Debug, Default)]
+pub(crate) struct Page {
+    pub changes: Vec<Change>,
+    /// The feed place after this page.
+    pub next: i64,
+    pub more: bool,
+    /// The sender's base currency, when the way tells it.
+    pub base_currency: Option<String>,
+}
+
+/// A feed this device reads page by page.
+pub(crate) trait Delivery: Place + Permit {
+    /// The page after `since`.
+    fn fetch(&mut self, engine: &SyncEngine, since: i64) -> P2pResult<Page>;
+
+    /// The page is in the ledger.
+    fn taken(&mut self, since: i64, page: &Page) -> P2pResult<()>;
+}
+
+/// Puts one page into the ledger and moves the place with it. Returns the
+/// changes that took effect, by table.
+pub(crate) fn accept(
+    engine: &SyncEngine,
+    held: &Held<'_>,
+    place: &impl Place,
+    page: &Page,
+) -> P2pResult<TableCounts> {
+    check_base_currency(
+        engine.base_currency()?.as_deref(),
+        page.base_currency.as_deref(),
+    )?;
+    engine.ingest()?;
+    let quiet = place.quiet(engine)?;
+    let received = if page.changes.is_empty() {
+        TableCounts::new()
+    } else {
+        engine.apply(&page.changes)?.received_by_table
+    };
+    let through = page.next.max(place.through(engine)?);
+    place.moved(engine, held, through, quiet)?;
+    Ok(received)
+}
+
+/// Takes everything new from a feed, adding what took effect to `received`,
+/// also when it ends early: the pages before stay, and the next exchange goes
+/// on from there.
+pub(crate) fn take_all(
+    engine: &SyncEngine,
+    feed: &mut impl Delivery,
+    received: &mut TableCounts,
+) -> P2pResult<()> {
+    loop {
+        let since = feed.step(|_| feed.through(engine))?;
+        let page = feed.fetch(engine, since)?;
+        if page.more && page.next <= since {
+            // The other side claims more but stays where it is: stop instead
+            // of asking for the same page forever.
+            return Err("a change feed does not advance; try again later".into());
+        }
+        let counts = feed.step(|held| accept(engine, held, feed, &page))?;
+        for (table, count) in counts {
+            *received.entry(table).or_default() += count;
+        }
+        feed.taken(since, &page)?;
+        if !page.more {
+            return Ok(());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::collections::VecDeque;
+
+    /// A feed in memory: no sockets, no waiting.
+    struct Memory {
+        lock: DbLock,
+        pages: VecDeque<Page>,
+        asked: Vec<i64>,
+        through: Cell<i64>,
+        /// Ends the exchange while this page (counted from 1) is on its way.
+        ends_at: Option<(usize, fn() -> SyncError)>,
+    }
+
+    impl Memory {
+        fn new(pages: impl IntoIterator<Item = Page>) -> Self {
+            Self {
+                lock: DbLock::default(),
+                pages: pages.into_iter().collect(),
+                asked: Vec::new(),
+                through: Cell::new(0),
+                ends_at: None,
+            }
+        }
+    }
+
+    impl Permit for Memory {
+        fn ledger(&self) -> &DbLock {
+            &self.lock
+        }
+
+        fn check(&self) -> P2pResult<()> {
+            match self.ends_at {
+                Some((page, reason)) if self.asked.len() >= page => Err(reason()),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    impl Place for Memory {
+        fn through(&self, _engine: &SyncEngine) -> P2pResult<i64> {
+            Ok(self.through.get())
+        }
+
+        fn moved(
+            &self,
+            _engine: &SyncEngine,
+            _held: &Held<'_>,
+            through: i64,
+            _quiet: bool,
+        ) -> P2pResult<()> {
+            self.through.set(through);
+            Ok(())
+        }
+    }
+
+    impl Delivery for Memory {
+        fn fetch(&mut self, _engine: &SyncEngine, since: i64) -> P2pResult<Page> {
+            self.asked.push(since);
+            self.pages.pop_front().ok_or_else(|| "nothing left".into())
+        }
+
+        fn taken(&mut self, _since: i64, _page: &Page) -> P2pResult<()> {
+            Ok(())
+        }
+    }
+
+    fn ledger(name: &str) -> SyncEngine {
+        let dir =
+            std::env::temp_dir().join(format!("ledgera-intake-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("ledger.db").to_string_lossy().into_owned();
+        ledgera_engine_storage::initialize_database(&db).unwrap();
+        SyncEngine::open(&db).unwrap()
+    }
+
+    /// Another ledger's journal in pages of one change.
+    fn pages(name: &str) -> Vec<Page> {
+        let other = ledger(name);
+        for tag in ["one", "two", "three"] {
+            other
+                .connection()
+                .execute(
+                    "INSERT INTO tags (name, color) VALUES (?1, '#112233')",
+                    [tag],
+                )
+                .unwrap();
+        }
+        other.ingest().unwrap();
+        let (changes, _) = other.changes_since(0, 500, None).unwrap();
+        let changes: Vec<_> = changes
+            .into_iter()
+            .filter(|change| change.table == "tags")
+            .collect();
+        assert_eq!(changes.len(), 3);
+        let last = changes.len() - 1;
+        changes
+            .into_iter()
+            .enumerate()
+            .map(|(index, change)| Page {
+                next: i64::try_from(index + 1).unwrap() * 10,
+                more: index < last,
+                changes: vec![change],
+                base_currency: None,
+            })
+            .collect()
+    }
+
+    fn tags(engine: &SyncEngine) -> i64 {
+        engine
+            .connection()
+            .query_row(
+                "SELECT COUNT(*) FROM tags WHERE name IN ('one', 'two', 'three')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn run(engine: &SyncEngine, feed: &mut Memory) -> (P2pResult<()>, u32) {
+        let mut received = TableCounts::new();
+        let result = take_all(engine, feed, &mut received);
+        (result, received.values().sum())
+    }
+
+    #[test]
+    fn every_page_is_taken_once_and_moves_the_place() {
+        let engine = ledger("all");
+        let mut feed = Memory::new(pages("all-other"));
+        assert_eq!(run(&engine, &mut feed), (Ok(()), 3));
+        assert_eq!(feed.asked, [0, 10, 20]);
+        assert_eq!((feed.through.get(), tags(&engine)), (30, 3));
+    }
+
+    #[test]
+    fn an_exchange_that_must_end_writes_nothing_more() {
+        for reason in [stopped as fn() -> SyncError, group_changed] {
+            let engine = ledger("ends");
+            let mut feed = Memory::new(pages("ends-other"));
+            feed.ends_at = Some((2, reason));
+            assert_eq!(run(&engine, &mut feed), (Err(reason()), 1));
+            assert_eq!((feed.through.get(), tags(&engine)), (10, 1));
+            // The next exchange goes on from the same place.
+            feed.ends_at = None;
+            feed.pages = pages("ends-again").into_iter().skip(1).collect();
+            assert!(run(&engine, &mut feed).0.is_ok());
+            assert_eq!((feed.through.get(), tags(&engine)), (30, 3));
+        }
+    }
+
+    #[test]
+    fn a_ledger_in_another_currency_is_refused() {
+        let engine = ledger("currency");
+        let mut other = pages("currency-other");
+        other[0].base_currency = Some("ZZZ".to_owned());
+        let mut feed = Memory::new(other);
+        let (result, received) = run(&engine, &mut feed);
+        assert!(result.is_err());
+        assert_eq!((received, feed.through.get(), tags(&engine)), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_feed_that_stands_still_is_not_asked_forever() {
+        let engine = ledger("still");
+        let mut feed = Memory::new([Page {
+            more: true,
+            ..Page::default()
+        }]);
+        assert!(run(&engine, &mut feed).0.is_err());
+        assert_eq!(feed.asked.len(), 1);
+    }
+
+    #[test]
+    fn a_late_page_does_not_take_the_place_back() {
+        let engine = ledger("late");
+        let feed = Memory::new([]);
+        feed.through.set(50);
+        let page = Page {
+            next: 20,
+            ..Page::default()
+        };
+        feed.step(|held| accept(&engine, held, &feed, &page))
+            .unwrap();
+        assert_eq!(feed.through.get(), 50);
+    }
+}

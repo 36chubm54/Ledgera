@@ -1,0 +1,757 @@
+use crate::write_unit;
+use crate::{StorageResult, sqlite_err, with_cached_read_connection};
+use crate::money::{CurrentAmount, CurrentSum};
+use ledgera_engine_core::to_minor_units;
+use rusqlite::{Connection, OptionalExtension, params};
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssetPayload {
+    pub id: i64,
+    pub name: String,
+    pub category: String,
+    pub currency: String,
+    pub is_active: bool,
+    pub created_at: String,
+    pub note: String,
+    pub current_value_minor: i64,
+    pub current_snapshot_date: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssetBreakdownPayload {
+    pub label: String,
+    pub amount_base: i64,
+    pub asset_count: i64,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CapitalPointPayload {
+    pub month: String,
+    pub balance_base: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GoalPayload {
+    pub id: i64,
+    pub title: String,
+    pub target_amount_minor: i64,
+    pub currency: String,
+    pub target_date: Option<String>,
+    pub is_completed: bool,
+    pub created_at: String,
+    pub note: String,
+    pub current_amount_minor: i64,
+}
+
+/// Base-currency totals are minor units at the current rates, each rounded once from the
+/// exact sum.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DashboardPayload {
+    pub base_currency: String,
+    pub net_worth_base: i64,
+    pub total_assets_base: i64,
+    pub active_asset_count: i64,
+    pub total_asset_count: i64,
+    pub completed_goal_count: i64,
+    pub total_goal_count: i64,
+    pub capital: Vec<CapitalPointPayload>,
+    pub asset_breakdown: Vec<AssetBreakdownPayload>,
+    pub assets: Vec<AssetPayload>,
+    pub goals: Vec<GoalPayload>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssetSnapshotUpdatePayload {
+    pub asset_id: i64,
+    pub value: String,
+    pub note: String,
+}
+
+const CATEGORY_COLORS: &[(&str, &str)] = &[
+    ("bank", "#4F8EF7"),
+    ("crypto", "#F5C542"),
+    ("cash", "#2E8B70"),
+    ("other", "#858585"),
+];
+
+fn category_color(category: &str) -> String {
+    CATEGORY_COLORS
+        .iter()
+        .find(|(key, _)| *key == category)
+        .map(|(_, color)| (*color).to_owned())
+        .unwrap_or_else(|| "#858585".to_owned())
+}
+
+fn validate_asset_fields(name: &str, category: &str, currency: &str) -> StorageResult<()> {
+    if name.trim().is_empty() {
+        return Err("Asset name is required".to_owned());
+    }
+    if !matches!(category, "bank" | "crypto" | "cash" | "other") {
+        return Err("Invalid asset category".to_owned());
+    }
+    let normalized = currency.trim().to_uppercase();
+    if normalized.len() != 3 || !normalized.chars().all(|value| value.is_ascii_uppercase()) {
+        return Err("Invalid asset currency".to_owned());
+    }
+    Ok(())
+}
+
+fn asset_from_conn(conn: &Connection, asset_id: i64) -> StorageResult<AssetPayload> {
+    conn.query_row(
+        "SELECT a.id, a.name, a.category, a.currency, a.is_active, a.created_at, a.note,
+                COALESCE(s.value_minor, 0), s.snapshot_date
+         FROM assets a
+         LEFT JOIN asset_snapshots s ON s.id = (
+             SELECT latest.id FROM asset_snapshots latest
+             WHERE latest.asset_id = a.id
+             ORDER BY latest.snapshot_date DESC, latest.id DESC LIMIT 1
+         )
+         WHERE a.id = ?",
+        [asset_id],
+        |row| {
+            let currency: String = row.get(3)?;
+            let value_minor: i64 = row.get(7)?;
+            Ok(AssetPayload {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                category: row.get(2)?,
+                currency,
+                is_active: row.get(4)?,
+                created_at: row.get(5)?,
+                note: row.get(6)?,
+                current_value_minor: value_minor,
+                current_snapshot_date: row.get(8)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(sqlite_err)?
+    .ok_or_else(|| format!("Asset not found: {asset_id}"))
+}
+
+pub fn asset_rows(db_path: &str, active_only: bool) -> StorageResult<Vec<AssetPayload>> {
+    with_cached_read_connection(db_path, |conn| {
+        let filter = if active_only {
+            "WHERE a.is_active = 1"
+        } else {
+            ""
+        };
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT a.id FROM assets a {filter} ORDER BY a.id ASC"
+            ))
+            .map_err(sqlite_err)?;
+        let ids = stmt
+            .query_map([], |row| row.get::<_, i64>(0))
+            .map_err(sqlite_err)?;
+        ids.map(|id| {
+            id.map_err(sqlite_err)
+                .and_then(|id| asset_from_conn(conn, id))
+        })
+        .collect()
+    })
+}
+
+pub fn asset_create(
+    db_path: &str,
+    name: &str,
+    category: &str,
+    currency: &str,
+    value: &str,
+    snapshot_date: &str,
+    note: &str,
+) -> StorageResult<AssetPayload> {
+    validate_asset_fields(name, category, currency)?;
+    let value_minor = to_minor_units(value)?;
+    if value_minor < 0 {
+        return Err("Asset value must be zero or positive".to_owned());
+    }
+    let id = write_unit::write(db_path, |tx| {
+        tx.execute(
+            "INSERT INTO assets (name, category, currency, created_at, note) VALUES (?, ?, ?, ?, ?)",
+            params![name.trim(), category, currency.trim().to_uppercase(), snapshot_date, note.trim()],
+        )
+        .map_err(sqlite_err)?;
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO asset_snapshots (asset_id, snapshot_date, value_minor, currency, note) VALUES (?, ?, ?, ?, '')",
+            params![id, snapshot_date, value_minor, currency.trim().to_uppercase()],
+        )
+        .map_err(sqlite_err)?;
+        Ok(id)
+    })?.value;
+    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    asset_from_conn(&conn, id)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn asset_update(
+    db_path: &str,
+    asset_id: i64,
+    name: &str,
+    category: &str,
+    currency: &str,
+    value: &str,
+    snapshot_date: &str,
+    note: &str,
+) -> StorageResult<AssetPayload> {
+    validate_asset_fields(name, category, currency)?;
+    let value_minor = to_minor_units(value)?;
+    if value_minor < 0 {
+        return Err("Asset value must be zero or positive".to_owned());
+    }
+    write_unit::write(db_path, |tx| {
+        let changed = tx
+            .execute(
+                "UPDATE assets SET name = ?, category = ?, currency = ?, note = ? WHERE id = ?",
+                params![
+                    name.trim(),
+                    category,
+                    currency.trim().to_uppercase(),
+                    note.trim(),
+                    asset_id
+                ],
+            )
+            .map_err(sqlite_err)?;
+        if changed == 0 {
+            return Err(format!("Asset not found: {asset_id}"));
+        }
+        tx.execute(
+            "INSERT INTO asset_snapshots (asset_id, snapshot_date, value_minor, currency, note)
+             VALUES (?, ?, ?, ?, 'Updated from asset form')
+             ON CONFLICT(asset_id, snapshot_date) DO UPDATE SET value_minor = excluded.value_minor, currency = excluded.currency",
+            params![asset_id, snapshot_date, value_minor, currency.trim().to_uppercase()],
+        )
+        .map_err(sqlite_err)?;
+        Ok(())
+    })?;
+    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    asset_from_conn(&conn, asset_id)
+}
+
+pub fn asset_add_snapshot(
+    db_path: &str,
+    asset_id: i64,
+    value: &str,
+    snapshot_date: &str,
+    note: &str,
+) -> StorageResult<AssetPayload> {
+    asset_add_snapshots_bulk(
+        db_path,
+        &[AssetSnapshotUpdatePayload {
+            asset_id,
+            value: value.to_owned(),
+            note: note.to_owned(),
+        }],
+        snapshot_date,
+    )?
+    .into_iter()
+    .next()
+    .ok_or_else(|| "Asset snapshot was not saved".to_owned())
+}
+
+pub fn asset_add_snapshots_bulk(
+    db_path: &str,
+    updates: &[AssetSnapshotUpdatePayload],
+    snapshot_date: &str,
+) -> StorageResult<Vec<AssetPayload>> {
+    write_unit::write(db_path, |tx| {
+        for update in updates {
+            let value_minor = to_minor_units(&update.value)?;
+            if value_minor < 0 {
+                return Err("Asset value must be zero or positive".to_owned());
+            }
+            let currency: String = tx
+                .query_row(
+                    "SELECT currency FROM assets WHERE id = ? AND is_active = 1",
+                    [update.asset_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(sqlite_err)?
+                .ok_or_else(|| format!("Active asset not found: {}", update.asset_id))?;
+            tx.execute(
+                "INSERT INTO asset_snapshots (asset_id, snapshot_date, value_minor, currency, note)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(asset_id, snapshot_date) DO UPDATE SET value_minor = excluded.value_minor, note = excluded.note",
+                params![update.asset_id, snapshot_date, value_minor, currency, update.note.trim()],
+            ).map_err(sqlite_err)?;
+        }
+        Ok(())
+    })?;
+    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    updates
+        .iter()
+        .map(|update| asset_from_conn(&conn, update.asset_id))
+        .collect()
+}
+
+pub fn asset_set_active(db_path: &str, asset_id: i64, active: bool) -> StorageResult<AssetPayload> {
+    write_unit::write(db_path, |tx| {
+        let changed = tx
+            .execute(
+                "UPDATE assets SET is_active = ? WHERE id = ?",
+                params![active, asset_id],
+            )
+            .map_err(sqlite_err)?;
+        if changed == 0 {
+            return Err(format!("Asset not found: {asset_id}"));
+        }
+        Ok(())
+    })?;
+    let conn = Connection::open(db_path).map_err(sqlite_err)?;
+    asset_from_conn(&conn, asset_id)
+}
+
+pub fn goal_rows(db_path: &str) -> StorageResult<Vec<GoalPayload>> {
+    with_cached_read_connection(db_path, |conn| {
+        let mut stmt = conn.prepare(
+            "SELECT id, title, target_amount_minor, currency, target_date, is_completed, created_at, note
+             FROM goals ORDER BY is_completed ASC, target_date IS NULL ASC, target_date ASC, id ASC"
+        ).map_err(sqlite_err)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(GoalPayload {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    target_amount_minor: row.get(2)?,
+                    currency: row.get(3)?,
+                    target_date: row.get(4)?,
+                    is_completed: row.get(5)?,
+                    created_at: row.get(6)?,
+                    note: row.get(7)?,
+                    current_amount_minor: 0,
+                })
+            })
+            .map_err(sqlite_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sqlite_err)
+    })
+}
+
+pub fn goal_create(
+    db_path: &str,
+    title: &str,
+    target_amount: &str,
+    currency: &str,
+    target_date: Option<&str>,
+    note: &str,
+    created_at: &str,
+) -> StorageResult<GoalPayload> {
+    let target_minor = to_minor_units(target_amount)?;
+    if title.trim().is_empty() || target_minor <= 0 {
+        return Err("Goal title and positive target amount are required".to_owned());
+    }
+    let normalized = currency.trim().to_uppercase();
+    if normalized.len() != 3 || !normalized.chars().all(|value| value.is_ascii_uppercase()) {
+        return Err("Invalid goal currency".to_owned());
+    }
+    let id = write_unit::write(db_path, |tx| {
+        tx.execute("INSERT INTO goals (title, target_amount_minor, currency, target_date, created_at, note) VALUES (?, ?, ?, ?, ?, ?)", params![title.trim(), target_minor, normalized, target_date, created_at, note.trim()]).map_err(sqlite_err)?;
+        Ok(tx.last_insert_rowid())
+    })?
+    .value;
+    let rows = goal_rows(db_path)?;
+    rows.into_iter()
+        .find(|row| row.id == id)
+        .ok_or_else(|| format!("Goal not found: {id}"))
+}
+
+pub fn goal_set_completed(db_path: &str, goal_id: i64, completed: bool) -> StorageResult<()> {
+    write_unit::write(db_path, |tx| {
+        if tx
+            .execute(
+                "UPDATE goals SET is_completed = ? WHERE id = ?",
+                params![completed, goal_id],
+            )
+            .map_err(sqlite_err)?
+            == 0
+        {
+            return Err(format!("Goal not found: {goal_id}"));
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+pub fn goal_delete(db_path: &str, goal_id: i64) -> StorageResult<()> {
+    write_unit::write(db_path, |tx| {
+        if tx
+            .execute("DELETE FROM goals WHERE id = ?", [goal_id])
+            .map_err(sqlite_err)?
+            == 0
+        {
+            return Err(format!("Goal not found: {goal_id}"));
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f64>> {
+    crate::current_currency_rates(db_path)
+}
+
+fn convert_minor(
+    value_minor: i64,
+    currency: &str,
+    rates: &HashMap<String, f64>,
+) -> StorageResult<CurrentAmount> {
+    let rate = rates
+        .get(&currency.trim().to_uppercase())
+        .copied()
+        .ok_or_else(|| {
+            format!(
+                "Dashboard has no usable rate for currency {}",
+                currency.trim().to_uppercase()
+            )
+        })?;
+    Ok(CurrentAmount::at_rate(value_minor, rate))
+}
+
+fn sum_amounts(amounts: impl IntoIterator<Item = StorageResult<CurrentAmount>>) -> StorageResult<CurrentSum> {
+    let mut sum = CurrentSum::default();
+    for amount in amounts {
+        sum.add(amount?);
+    }
+    Ok(sum)
+}
+
+fn wallet_total_base(
+    db_path: &str,
+    rates: &HashMap<String, f64>,
+    up_to_date: Option<&str>,
+) -> StorageResult<CurrentSum> {
+    let mut total = CurrentSum::default();
+    if up_to_date.is_none() {
+        for wallet in crate::wallets::wallet_current_balances(db_path)? {
+            total.add_sum(wallet.total);
+        }
+        return Ok(total);
+    }
+
+    // Records count at their operation rate (`amount_base`); the opening balance at the
+    // current rate, as the current balance does.
+    for row in crate::wallet_balance_rows(db_path, up_to_date)? {
+        total.add(convert_minor(row.3, &row.2, rates)?);
+        total.add(CurrentAmount::base(row.4));
+    }
+    Ok(total)
+}
+
+fn asset_total_base_at(
+    db_path: &str,
+    rates: &HashMap<String, f64>,
+    up_to_date: &str,
+) -> StorageResult<CurrentSum> {
+    with_cached_read_connection(db_path, |conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT snapshot.value_minor, snapshot.currency
+             FROM assets AS asset JOIN asset_snapshots AS snapshot ON snapshot.asset_id = asset.id
+             WHERE asset.is_active = 1 AND snapshot.id = (
+                 SELECT previous.id FROM asset_snapshots AS previous
+                 WHERE previous.asset_id = snapshot.asset_id AND previous.snapshot_date <= ?1
+                 ORDER BY previous.snapshot_date DESC, previous.id DESC LIMIT 1
+             )",
+            )
+            .map_err(sqlite_err)?;
+        let rows = stmt
+            .query_map([up_to_date], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(sqlite_err)?;
+        sum_amounts(rows.map(|row| {
+            row.map_err(sqlite_err)
+                .and_then(|(minor, currency)| convert_minor(minor, &currency, rates))
+        }))
+    })
+}
+
+fn current_asset_total_base(
+    db_path: &str,
+    rates: &HashMap<String, f64>,
+) -> StorageResult<CurrentSum> {
+    sum_amounts(
+        asset_rows(db_path, true)?
+            .iter()
+            .map(|asset| convert_minor(asset.current_value_minor, &asset.currency, rates)),
+    )
+}
+
+fn net_worth_base_at(
+    db_path: &str,
+    rates: &HashMap<String, f64>,
+    up_to_date: Option<&str>,
+) -> StorageResult<i64> {
+    let mut total = wallet_total_base(db_path, rates, up_to_date)?;
+    total.add_sum(match up_to_date {
+        Some(date) => asset_total_base_at(db_path, rates, date)?,
+        None => current_asset_total_base(db_path, rates)?,
+    });
+    Ok(total.minor())
+}
+
+fn capital_points(
+    db_path: &str,
+    rates: &HashMap<String, f64>,
+) -> StorageResult<Vec<CapitalPointPayload>> {
+    let months = with_cached_read_connection(db_path, |conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT DISTINCT month FROM (
+                    SELECT substr(snapshot_date, 1, 7) AS month FROM asset_snapshots
+                    UNION
+                    SELECT substr(date, 1, 7) AS month FROM records
+                ) WHERE month IS NOT NULL ORDER BY month",
+            )
+            .map_err(sqlite_err)?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(sqlite_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sqlite_err)
+    })?;
+
+    let current_date = crate::current_local_date();
+    let current_month = format!("{:04}-{:02}", current_date.0, current_date.1);
+    let months = if months.is_empty() {
+        vec![current_month]
+    } else if months.iter().any(|month| month == &current_month) {
+        months
+    } else {
+        months
+            .into_iter()
+            .chain(std::iter::once(current_month))
+            .collect()
+    };
+
+    months
+        .into_iter()
+        .map(|month| {
+            let month_end = format!("{month}-31");
+            Ok(CapitalPointPayload {
+                month,
+                balance_base: net_worth_base_at(db_path, rates, Some(&month_end))?,
+            })
+        })
+        .collect()
+}
+
+pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
+    let base_currency = crate::base_currency_code(db_path)?;
+    let rates = current_currency_rates(db_path)?;
+    let assets = asset_rows(db_path, false)?;
+    let active_assets: Vec<_> = assets.iter().filter(|asset| asset.is_active).collect();
+    let total_assets_base = current_asset_total_base(db_path, &rates)?.minor();
+    let mut breakdown = Vec::new();
+    for category in ["bank", "crypto", "cash", "other"] {
+        let rows: Vec<_> = active_assets
+            .iter()
+            .filter(|asset| asset.category == category)
+            .collect();
+        let amount = sum_amounts(
+            rows.iter()
+                .map(|asset| convert_minor(asset.current_value_minor, &asset.currency, &rates)),
+        )?
+        .minor();
+        if !rows.is_empty() {
+            breakdown.push(AssetBreakdownPayload {
+                label: category.to_owned(),
+                amount_base: amount,
+                asset_count: rows.len() as i64,
+                color: category_color(category),
+            });
+        }
+    }
+    let wallet_rows = crate::wallet_balance_rows(db_path, None)?;
+    let mut goals = goal_rows(db_path)?;
+    for goal in &mut goals {
+        let asset_minor = active_assets
+            .iter()
+            .filter(|asset| asset.currency == goal.currency)
+            .map(|asset| asset.current_value_minor)
+            .sum::<i64>();
+        let wallet_minor = wallet_rows
+            .iter()
+            .filter(|row| row.2 == goal.currency)
+            .map(|row| row.3 + row.4)
+            .sum::<i64>();
+        goal.current_amount_minor = asset_minor + wallet_minor;
+    }
+    let completed_goal_count = goals.iter().filter(|goal| goal.is_completed).count() as i64;
+    let capital = capital_points(db_path, &rates)?;
+    Ok(DashboardPayload {
+        base_currency,
+        net_worth_base: net_worth_base_at(db_path, &rates, None)?,
+        total_assets_base,
+        active_asset_count: active_assets.len() as i64,
+        total_asset_count: assets.len() as i64,
+        completed_goal_count,
+        total_goal_count: goals.len() as i64,
+        capital,
+        asset_breakdown: breakdown,
+        assets,
+        goals,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        AssetSnapshotUpdatePayload, CurrencyRatePayload, StandaloneRecordCreatePayload,
+        WalletCreatePayload, asset_add_snapshot, asset_add_snapshots_bulk, asset_create,
+        create_standalone_record, create_wallet, dashboard_payload, goal_create, goal_delete,
+        goal_set_completed, initialize_database, set_system_wallet_details, upsert_currency_rate,
+    };
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn test_db_path() -> String {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        std::env::temp_dir()
+            .join(format!("ledgera_dashboard_{unique}.db"))
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    #[test]
+    fn dashboard_uses_latest_asset_snapshot_and_builds_capital_history() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        let asset = asset_create(&db_path, "Reserve", "bank", "KZT", "1000", "2026-01-01", "")
+            .expect("asset creation");
+        asset_add_snapshot(&db_path, asset.id, "1250", "2026-02-01", "").expect("asset snapshot");
+
+        let snapshot = dashboard_payload(&db_path).expect("dashboard snapshot");
+
+        assert_eq!(snapshot.total_assets_base, 125000);
+        assert_eq!(snapshot.net_worth_base, 125000);
+        assert_eq!(snapshot.assets[0].current_value_minor, 125000);
+        assert!(snapshot.capital.len() >= 2);
+        assert_eq!(snapshot.capital[0].month, "2026-01");
+        assert_eq!(snapshot.capital[0].balance_base, 100000);
+        assert_eq!(snapshot.capital[1].month, "2026-02");
+        assert_eq!(snapshot.capital[1].balance_base, 125000);
+
+        let goal = goal_create(
+            &db_path,
+            "Emergency fund",
+            "5000",
+            "KZT",
+            None,
+            "",
+            "2026-01-01",
+        )
+        .expect("goal creation");
+        assert_eq!(
+            dashboard_payload(&db_path).unwrap().goals[0].current_amount_minor,
+            125000
+        );
+        goal_set_completed(&db_path, goal.id, true).expect("goal completion");
+        assert_eq!(dashboard_payload(&db_path).unwrap().completed_goal_count, 1);
+        goal_delete(&db_path, goal.id).expect("goal deletion");
+        assert_eq!(dashboard_payload(&db_path).unwrap().total_goal_count, 0);
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn bulk_asset_snapshots_are_atomic() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        let asset = asset_create(&db_path, "Reserve", "bank", "KZT", "1000", "2026-01-01", "")
+            .expect("asset creation");
+        let result = asset_add_snapshots_bulk(
+            &db_path,
+            &[
+                AssetSnapshotUpdatePayload {
+                    asset_id: asset.id,
+                    value: "2000".to_owned(),
+                    note: "".to_owned(),
+                },
+                AssetSnapshotUpdatePayload {
+                    asset_id: -1,
+                    value: "3000".to_owned(),
+                    note: "".to_owned(),
+                },
+            ],
+            "2026-02-01",
+        );
+        assert!(result.is_err());
+        let snapshot = dashboard_payload(&db_path).expect("dashboard snapshot");
+        assert_eq!(snapshot.assets[0].current_value_minor, 100000);
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn net_worth_does_not_reapply_currency_rate_to_base_record_delta() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "457.43".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "test".to_owned(),
+            },
+        )
+        .expect("currency rate");
+        let wallet = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "USD wallet".to_owned(),
+                currency: "USD".to_owned(),
+                initial_balance: "18.01".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .expect("wallet creation");
+        create_standalone_record(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "income".to_owned(),
+                date: "2026-01-01".to_owned(),
+                wallet_id: wallet.id,
+                amount_original: "2988".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "2988".to_owned(),
+                category: "Income".to_owned(),
+                note: "base-currency delta".to_owned(),
+                tags: vec![],
+            },
+        )
+        .expect("record creation");
+
+        let snapshot = dashboard_payload(&db_path).expect("dashboard snapshot");
+        assert_eq!(snapshot.net_worth_base, 1122631);
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn new_database_with_system_wallet_balance_counts_it_in_net_worth() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        let empty = dashboard_payload(&db_path).expect("empty dashboard");
+        assert_eq!(empty.total_assets_base, 0);
+        assert_eq!(empty.net_worth_base, 0);
+
+        set_system_wallet_details(&db_path, "Main Wallet", "150000").expect("initial balance");
+
+        let snapshot = dashboard_payload(&db_path).expect("dashboard snapshot");
+        assert_eq!(snapshot.net_worth_base, 15000000);
+        assert_eq!(snapshot.total_assets_base, 0);
+        assert_eq!(
+            snapshot.capital.last().map(|p| p.balance_base),
+            Some(15000000)
+        );
+
+        let _ = std::fs::remove_file(db_path);
+    }
+}

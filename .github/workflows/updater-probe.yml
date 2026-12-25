@@ -1,0 +1,48 @@
+name: Updater Probe
+
+# Answers how a jpackage MSI (JDK 21 template, the one Compose packages with)
+# behaves when it is upgraded silently, interrupted and rolled back. The updater
+# relies on these answers. Results are printed as notices, one per check.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updater-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  msi:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build two probe installers
+        run: ./tools/updater/probe-msi.ps1 -Step build
+      - name: Upgrade and downgrade
+        if: always()
+        run: ./tools/updater/probe-msi.ps1 -Step upgrade
+      - name: Custom folder
+        if: always()
+        run: ./tools/updater/probe-msi.ps1 -Step folder
+      - name: Failed installation
+        if: always()
+        run: ./tools/updater/probe-msi.ps1 -Step failure
+      - name: Killed installation
+        if: always()
+        run: ./tools/updater/probe-msi.ps1 -Step killed
+      - name: Running application
+        if: always()
+        run: ./tools/updater/probe-msi.ps1 -Step running
+      - name: User files in the program folder
+        if: always()
+        run: ./tools/updater/probe-msi.ps1 -Step leftovers

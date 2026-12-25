@@ -19,6 +19,96 @@ compatibility, and controlled fallback during the beta cycle.
 Goal: make Kotlin Compose Desktop feature-complete with the current Tkinter
 desktop app while preserving Rust/Python fallback boundaries.
 
+Current status:
+
+- Foundation shell is started: Kotlin Desktop has beta.1 runtime framing,
+  navigation entries for all 9 roadmap sections, shared engine status/error
+  state, and Operations is the active functional workflow.
+- Operations standalone record CRUD is wired for income/expense rows, including
+  create/list/update/delete, tag replacement, and Rust-side rejection for
+  transfer/debt-linked edits.
+- Operations transfer creation, editing and deletion are wired between wallets
+  in any currencies, with an optional commission marker record.
+- Operations safe bulk deletion is wired for delete-all and selective-delete
+  flows over Operations-owned standalone records, generated mandatory rows,
+  transfers, and debt-linked cashflow rows; matching debt history rows are removed
+  synchronously when present, while unsupported linked records are preserved and
+  reported as skipped. Rust storage normalizes `records.id` after Operations
+  write/delete flows and keeps record tags plus debt payment record links
+  remapped.
+- Operations CSV/XLSX import/export is wired for standalone records, generated
+  mandatory rows, aggregate transfer rows, and debt-linked operation rows while
+  preserving debt payment record links during same-database replace-import.
+  Debt-linked import is strict: rows whose existing debt card, source record,
+  or matching payment history cannot be verified are rejected instead of
+  detached or recreated.
+  The files keep the Tkinter column names (`description` for the note; `note`
+  is still read). Columns `target_amount`, `target_currency`, `target_rate`,
+  `target_amount_base` and `conversion_rate` after them carry the receiving
+  side of a transfer between currencies, which Tkinter does not have. Tags are
+  written as `a, b` where Tkinter writes `#a #b`; both builds read either form.
+  Transfer list parity, current-rate import, and commission editing remain
+  later Operations slices.
+- Operations wallet list shows 30-day balance sparklines (base currency at
+  current rates, last point = shown balance) from Rust
+  `wallet_balance_series`; the Operations date filter does not affect them.
+- Operations create/edit dialogs now use the fixed 32-color tag palette plus
+  `no color`; tag colors are persisted in SQLite and manual reassignment is
+  validated by Rust/Kotlin UniFFI without changing migration headers.
+- Settings wallet listing and active base-currency wallet creation are wired,
+  which unlocks manual transfer-creator smoke testing on copied ledger DBs.
+- Debts wiring is moving in phased slices: Kotlin Desktop can list debts/loans,
+  show selected debt payment history, create debts/loans, register
+  payments, register write-offs, close debts/loans, edit debt cards (contact,
+  opening date, total amount with the opening record kept in step), delete debt
+  cards, and delete payments through Rust/Kotlin UniFFI while import/export
+  stays a pending follow-up slice. Rust storage normalizes
+  `debts.id` after debt create/delete flows and remaps debt-linked operation
+  rows plus payment history links in the same transaction.
+  A debt in another currency is booked at the rate of the operation date and
+  its funds check runs in the wallet's currency. This intentionally differs
+  from the frozen Python `DebtService`, which books every debt at rate 1.
+- Mandatory wiring has started: Kotlin Desktop can list/create/update/delete
+  mandatory templates, add a template to Operations records, confirm
+  or skip waiting auto-payments, and run CSV/XLSX previewed replace-import/export through
+  Rust/Kotlin UniFFI. An auto-payment in another currency is booked at the
+  rate of its date, and waits while there is none. This intentionally differs
+  from the frozen Python, which books it at the rate saved in the template.
+  Current-rate import and
+  wallet creation from import stay pending follow-up slices.
+- Full-backup restore also reads the JSON backup of the Tkinter build (plain
+  payload or `{meta, data}` snapshot, checksum verified) by turning it into the
+  native payload first. This intentionally differs from Python in two ways: a
+  row that cannot be read stops the restore instead of being skipped, and a
+  read-only snapshot needs no separate confirmation: Settings asks before
+  every restore, and the first-launch wizard has nothing to overwrite. A row in
+  the base currency with a rate other than 1 (Tkinter leaves one when the amount
+  of a template is changed) takes `amount_base` as its amount and a rate of 1 if
+  the other operations confirm the base currency, and stops the restore if not.
+- Reports foundation is wired through Rust/Kotlin UniFFI: Kotlin Desktop can
+  generate read-only period reports with Python-compatible wallet/category/tag,
+  fixed/current, monthly, category, tag, and debt summaries, and export the
+  generated view as CSV, XLSX, or PDF. Reports import is deliberately not part
+  of beta.1. The report CSV intentionally differs from Python: a fifth column
+  holds the tags, and dates follow the region's format instead of ISO.
+- Local-network P2P sync engine slice is in Rust with a Kotlin adapter
+  (`LocalSyncEngine`): opt-in sync metadata (migration 003), per-row LWW with
+  a deletion journal, discovery, code pairing and encrypted exchange
+  (`docs/sync-p2p.md`). Kotlin Desktop Settings has the "Sync between
+  devices" card: on/off, pairing by code, joining a nearby device or an
+  address, "Exchange with all devices" and per-device "Exchange" with
+  received/sent counters, pending changes and reach (direct / from its side /
+  offline), replaced edits with "Restore mine", leaving the group; the group
+  key is kept in OS secure storage.
+- Cloud sync is in beta.1 as well (`docs/sync-relay.md`): the relay server, the
+  engine's cloud transport, sign-in by an emailed code or with Google, pairing
+  through the cloud and the recovery key, with the "Account" card in Settings
+  and an account page in the first-launch wizard. Using Ledgera without an
+  account stays the default.
+- Remaining beta.1 work is capability wiring and screen parity for the other
+  Operations flows and the other sections through Rust/Kotlin UniFFI, not a
+  Kotlin-to-Python runtime bridge.
+
 Scope:
 
 - Kotlin Desktop implements all 9 main tabs: Operations, Reports, Analytics,
@@ -30,13 +120,28 @@ Scope:
 - Dashboard uses `AssetEngine`, `GoalEngine`, and `NetWorthEngine` surfaces.
 - Budget, Debts, Distribution, and Mandatory screens use their Rust-backed
   planning service surfaces.
+- Distribution auto-fixes a closed month only after a reserve, 3 days by
+  default (`DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS`): May is fixed from
+  June 4, so late entries for the month can still land. Users set the reserve
+  in Settings within 0–7 days (`MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS`); it is
+  a per-user desktop preference, not stored in the database. This intentionally
+  differs from the frozen Python `freeze_closed_months`, which fixes on June 1.
 - Settings exposes `SettingsEngine`, `UpdaterEngine`, `AuditEngine`,
   persistence, and runtime configuration controls without moving business rules
   into Kotlin.
+  Done: the updater for Windows and for the Linux `.deb`
+  (`rust/ledgera_engine/updater`, `docs/updater.md`), both tried on real
+  computers with the releases 3.0.0-test.1 to 3.0.0-test.4. With stable
+  3.0.0: an install folder other than `%LOCALAPPDATA%\Ledgera`, because the MSI
+  wipes its own folder and the ledger lives there.
 - Kotlin navigation supports back-stack behavior and deep links where workflows
   cross screens.
 - Kotlin Desktop uses native file dialogs, system tray behavior, and keyboard
   handling appropriate for repeated desktop use.
+  Done: tab history (`shell/AppShellViewModel`) and the tray
+  (`shell/WindowTrayModel`, `runtime/DesktopTray`). A hidden Compose window does
+  not recompose, so everything about the tray lives in the application scope of
+  `Main.kt`. Later: autostart, a small quick-entry window, `ledgera://` links.
 - Windows and Linux Kotlin Desktop artifacts build reproducibly in CI,
   including the beta.1 installer/package formats chosen for the branch.
 
@@ -89,7 +194,8 @@ Out of scope:
 
 - iOS client.
 - Full operation-aware CRDT v2.
-- Cloud relay, external sync service, or account server.
+- Cloud relay, external sync service, or account server in the beta.2 exit
+  criteria. Desktop already has them (`docs/sync-relay.md`).
 
 ## Beta.3 - iOS and CRDT v2
 
@@ -168,7 +274,7 @@ Out of scope:
 
 ## Carry-Forward Constraints
 
-- No external cloud service is part of the planned local sync contract.
+- The local sync contract needs no external cloud service; the relay is optional.
 - Local sync duplicate detection must preserve record multiplicity; two
   distinct identical-looking records are not the same operation unless a later
   CRDT/source-identity layer proves that relationship explicitly.

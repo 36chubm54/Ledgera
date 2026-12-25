@@ -1,0 +1,534 @@
+package app.ledgera.debts
+
+import app.ledgera.bridge.DebtsEngine
+import app.ledgera.bridge.currentVersion
+import app.ledgera.model.CreateDebtRequest
+import app.ledgera.model.DebtActionDraft
+import app.ledgera.model.DebtDraft
+import app.ledgera.model.DebtEditDraft
+import app.ledgera.model.DebtItem
+import app.ledgera.model.DebtPaymentItem
+import app.ledgera.model.RegisterDebtPaymentRequest
+import app.ledgera.model.UpdateDebtRequest
+import app.ledgera.model.WalletOption
+import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LedgerScreen
+import app.ledgera.validation.DateValidation
+import app.ledgera.validation.MoneyValidation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class DebtsUiState(
+    val loading: Boolean = false,
+    val debts: List<DebtItem> = emptyList(),
+    val selectedDebtId: Long? = null,
+    val selectedHistory: List<DebtPaymentItem> = emptyList(),
+    val wallets: List<WalletOption> = emptyList(),
+    val baseCurrency: String = "KZT",
+    val createDraft: DebtDraft? = null,
+    val createInProgress: Boolean = false,
+    val editDraft: DebtEditDraft? = null,
+    val editInProgress: Boolean = false,
+    val actionDraft: DebtActionDraft? = null,
+    val actionInProgress: Boolean = false,
+    val deleteDebtId: Long? = null,
+    val deletePayment: DebtPaymentItem? = null,
+    val deleteLinkedRecord: Boolean = false,
+    val deleteInProgress: Boolean = false,
+    val error: String? = null,
+    val notice: String? = null,
+    /** The debt open in the edit dialog changed on another device since the dialog opened. */
+    val changedElsewhere: Boolean = false,
+)
+
+private fun DebtItem.toEditDraft(): DebtEditDraft = DebtEditDraft(
+    debtId = id,
+    kind = kind,
+    contactName = contactName,
+    amount = totalAmount.toDecimalText(),
+    createdAt = DateValidation.formatForDisplay(createdAt),
+    closed = status == "closed",
+)
+
+/** What the edit dialog shows of a debt: a payment elsewhere changes none of it. */
+private fun DebtItem.editedFields(): List<Any?> = listOf(contactName, kind, totalAmount, createdAt, status)
+
+internal const val DEBT_CHANGED_ELSEWHERE_GONE_NOTICE = "Another device deleted this debt or loan"
+
+class DebtsViewModel(
+    private val engine: DebtsEngine,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+) : LedgerScreen {
+    private val mutableState = MutableStateFlow(DebtsUiState(loading = true))
+    val state: StateFlow<DebtsUiState> = mutableState.asStateFlow()
+
+    /** The debt as its edit dialog last showed it, to tell when another device changes it. */
+    private var editSource: DebtItem? = null
+    private val listLoads = LatestLoad(scope, engine::currentVersion)
+    override val ledgerLoads get() = listLoads
+    private val historyLoads = LatestLoad(scope)
+
+    /** Keeps typed dates meaning the same calendar day after the format region changes. */
+    fun onRegionChanged(previousRegion: String) {
+        fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
+        val current = mutableState.value
+        mutableState.value = current.copy(
+            createDraft = current.createDraft?.let { it.copy(createdAt = it.createdAt.reformat()) },
+            editDraft = current.editDraft?.let { it.copy(createdAt = it.createdAt.reformat()) },
+            actionDraft = current.actionDraft?.let { it.copy(paymentDate = it.paymentDate.reformat()) },
+        )
+    }
+
+    override fun refresh() {
+        refresh(notice = null)
+    }
+
+    /**
+     * The ledger changed: open dialogs, drafts and the message on screen stay as they are.
+     */
+    override fun reloadQuietly(reportFailure: Boolean): Boolean {
+        load(quiet = true, reportFailure = reportFailure)
+        return true
+    }
+
+    private fun refresh(notice: String?) {
+        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = notice)
+        load()
+    }
+
+    private fun load(quiet: Boolean = false, reportFailure: Boolean = true) {
+        listLoads.launch(
+            quiet = quiet,
+            reportFailure = reportFailure,
+            onFailure = { error -> showLoadError(error, listLoads.loadingAfter(mutableState.value.loading)) },
+        ) { isCurrent ->
+            val baseCurrency = engine.baseCurrency()
+            val wallets = engine.listWallets()
+            val debts = engine.listDebts()
+            val wanted = mutableState.value.selectedDebtId?.takeIf { selectedId ->
+                debts.any { it.id == selectedId }
+            } ?: debts.firstOrNull()?.id
+            val history = wanted?.let { engine.listDebtPayments(it) }.orEmpty()
+            if (!isCurrent()) return@launch
+            // Merge into the state as it is now: a dialog opened or a debt picked during
+            // the load stays as the user left it.
+            val current = mutableState.value
+            val selectedDebtId = current.selectedDebtId?.takeIf { selectedId ->
+                debts.any { it.id == selectedId }
+            } ?: wanted
+            val selectedHistory = if (selectedDebtId == wanted) history else current.selectedHistory
+            val edited = current.editDraft?.let { draft -> editSource?.takeIf { it.id == draft.debtId } }
+            val editNow = edited?.let { source -> debts.firstOrNull { it.id == source.id } }
+            val editGone = edited != null && editNow == null
+            val changedElsewhere = current.editDraft != null && (
+                current.changedElsewhere ||
+                    (edited != null && editNow != null && editNow.editedFields() != edited.editedFields())
+                )
+            if (editNow != null) editSource = editNow
+            mutableState.value = current.copy(
+                loading = listLoads.loadingAfter(current.loading),
+                error = listLoads.errorAfter(current.error),
+                debts = debts,
+                selectedDebtId = selectedDebtId,
+                selectedHistory = selectedHistory,
+                wallets = wallets,
+                baseCurrency = baseCurrency,
+                editDraft = current.editDraft?.takeIf { draft ->
+                    debts.any { it.id == draft.debtId }
+                },
+                changedElsewhere = changedElsewhere && !editGone,
+                deleteDebtId = current.deleteDebtId?.takeIf { deleteId ->
+                    debts.any { it.id == deleteId }
+                },
+                deletePayment = current.deletePayment?.takeIf { payment ->
+                    selectedHistory.any { it.id == payment.id }
+                },
+                notice = if (editGone) DEBT_CHANGED_ELSEWHERE_GONE_NOTICE else current.notice,
+            )
+        }
+    }
+
+    fun selectDebt(debtId: Long) {
+        val debt = mutableState.value.debts.firstOrNull { it.id == debtId }
+        if (debt == null) {
+            mutableState.value = mutableState.value.copy(error = "Debt not found", notice = null)
+            return
+        }
+        mutableState.value = mutableState.value.copy(
+            selectedDebtId = debtId,
+            selectedHistory = emptyList(),
+            loading = true,
+            error = null,
+            notice = null,
+        )
+        // Fast clicks cancel older history loads, so a slow answer for the previous
+        // debt can never bring its selection (and its payment actions) back.
+        historyLoads.launch(onFailure = { error -> showLoadError(error) }) { isCurrent ->
+            val history = engine.listDebtPayments(debtId)
+            if (!isCurrent() || mutableState.value.selectedDebtId != debtId) return@launch
+            mutableState.value = mutableState.value.copy(
+                loading = false,
+                selectedHistory = history,
+            )
+        }
+    }
+
+    private fun showLoadError(error: Throwable, loading: Boolean = false) {
+        mutableState.value = mutableState.value.copy(
+            loading = loading,
+            error = error.message ?: error::class.simpleName ?: "Unknown error",
+            notice = null,
+        )
+    }
+
+    fun openCreateDialog(kind: String) {
+        val state = mutableState.value
+        mutableState.value = state.copy(
+            createDraft = DebtDraft(
+                kind = kind,
+                walletId = state.wallets.firstOrNull()?.id ?: 0,
+                currency = state.baseCurrency,
+                createdAt = todayDisplayText(),
+            ),
+            error = null,
+            notice = null,
+        )
+    }
+
+    fun closeCreateDialog() {
+        mutableState.value = mutableState.value.copy(createDraft = null, createInProgress = false, error = null)
+    }
+
+    fun updateDraft(draft: DebtDraft) {
+        mutableState.value = mutableState.value.copy(createDraft = draft, error = null, notice = null)
+    }
+
+    fun createDebt() {
+        val draft = mutableState.value.createDraft ?: return
+        DebtsValidation.validateCreateDraft(draft, mutableState.value.baseCurrency)?.let { validationError ->
+            mutableState.value = mutableState.value.copy(error = validationError, notice = null)
+            return
+        }
+        mutableState.value = mutableState.value.copy(createInProgress = true, error = null, notice = null)
+        launchSafely {
+            runCatching {
+                val created = engine.createDebt(
+                    CreateDebtRequest(
+                        kind = draft.kind.trim().lowercase(),
+                        contactName = draft.contactName.trim(),
+                        walletId = draft.walletId,
+                        amount = MoneyValidation.normalizeDecimalText(draft.amount),
+                        currency = draft.currency.trim().uppercase(),
+                        createdAt = draft.createdAt.toStorageDate(),
+                        note = draft.note.trim(),
+                    )
+                )
+                mutableState.value = mutableState.value.copy(
+                    createDraft = null,
+                    createInProgress = false,
+                    selectedDebtId = created.id,
+                )
+                refresh(
+                    notice = if (created.kind == "loan") {
+                        "Loan created (id=${created.id})"
+                    } else {
+                        "Debt created (id=${created.id})"
+                    }
+                )
+            }.onFailure { error ->
+                mutableState.value = mutableState.value.copy(
+                    createInProgress = false,
+                    error = error.message ?: error::class.simpleName ?: "Unknown error",
+                    notice = null,
+                )
+            }
+        }
+    }
+
+    fun openEditDialog() {
+        val state = mutableState.value
+        val debt = selectedDebt(state)
+        if (debt == null) {
+            mutableState.value = state.copy(error = "Select a debt or loan first", notice = null)
+            return
+        }
+        editSource = debt
+        mutableState.value = state.copy(
+            editDraft = debt.toEditDraft(),
+            changedElsewhere = false,
+            error = null,
+            notice = null,
+        )
+    }
+
+    fun closeEditDialog() {
+        mutableState.value = mutableState.value.copy(
+            editDraft = null,
+            editInProgress = false,
+            changedElsewhere = false,
+            error = null,
+        )
+    }
+
+    /** The open dialog drops what was typed and shows the debt as another device changed it. */
+    fun takeChangedVersion() {
+        val current = mutableState.value
+        val draft = current.editDraft ?: return
+        val debt = editSource?.takeIf { it.id == draft.debtId } ?: return
+        mutableState.value = current.copy(editDraft = debt.toEditDraft(), changedElsewhere = false)
+    }
+
+    fun updateEditDraft(draft: DebtEditDraft) {
+        mutableState.value = mutableState.value.copy(editDraft = draft, error = null, notice = null)
+    }
+
+    fun saveDebtEdit() {
+        val draft = mutableState.value.editDraft ?: return
+        DebtsValidation.validateEditDraft(draft)?.let { validationError ->
+            mutableState.value = mutableState.value.copy(error = validationError, notice = null)
+            return
+        }
+        mutableState.value = mutableState.value.copy(editInProgress = true, error = null, notice = null)
+        launchSafely {
+            runCatching {
+                val updated = engine.updateDebt(
+                    UpdateDebtRequest(
+                        debtId = draft.debtId,
+                        contactName = draft.contactName.trim(),
+                        amount = MoneyValidation.normalizeDecimalText(draft.amount),
+                        createdAt = draft.createdAt.toStorageDate(),
+                    )
+                )
+                mutableState.value = mutableState.value.copy(
+                    editDraft = null,
+                    editInProgress = false,
+                    // A new date can renumber the cards: follow the edited one.
+                    selectedDebtId = updated.id,
+                )
+                refresh(
+                    notice = if (updated.kind == "loan") {
+                        "Loan updated (id=${updated.id})"
+                    } else {
+                        "Debt updated (id=${updated.id})"
+                    }
+                )
+            }.onFailure { error ->
+                mutableState.value = mutableState.value.copy(
+                    editInProgress = false,
+                    error = error.message ?: error::class.simpleName ?: "Unknown error",
+                    notice = null,
+                )
+            }
+        }
+    }
+
+    fun openDebtAction(action: String) {
+        val state = mutableState.value
+        val debt = selectedDebt(state)
+        if (debt == null) {
+            mutableState.value = state.copy(error = "Select a debt or loan first", notice = null)
+            return
+        }
+        if (debt.status == "closed") {
+            mutableState.value = state.copy(error = "Debt is already closed", notice = null)
+            return
+        }
+        mutableState.value = state.copy(
+            actionDraft = DebtActionDraft(
+                action = action,
+                debtId = debt.id,
+                walletId = state.wallets.firstOrNull()?.id ?: 0,
+                amount = if (action == "close") debt.remainingAmount.toDecimalText() else "",
+                paymentDate = todayDisplayText(),
+            ),
+            error = null,
+            notice = null,
+        )
+    }
+
+    fun closeActionDialog() {
+        mutableState.value = mutableState.value.copy(actionDraft = null, actionInProgress = false, error = null)
+    }
+
+    fun updateActionDraft(draft: DebtActionDraft) {
+        mutableState.value = mutableState.value.copy(actionDraft = draft, error = null, notice = null)
+    }
+
+    fun submitDebtAction() {
+        val draft = mutableState.value.actionDraft ?: return
+        val requiresWallet = draft.action != "write_off"
+        DebtsValidation.validateActionDraft(draft, requiresWallet)?.let { validationError ->
+            mutableState.value = mutableState.value.copy(error = validationError, notice = null)
+            return
+        }
+        mutableState.value = mutableState.value.copy(actionInProgress = true, error = null, notice = null)
+        launchSafely {
+            runCatching {
+                val request = RegisterDebtPaymentRequest(
+                    debtId = draft.debtId,
+                    walletId = if (requiresWallet) draft.walletId else null,
+                    amount = MoneyValidation.normalizeDecimalText(draft.amount),
+                    paymentDate = draft.paymentDate.toStorageDate(),
+                    note = draft.note.trim(),
+                )
+                val notice = when (draft.action) {
+                    "write_off" -> {
+                        val payment = engine.registerDebtWriteOff(request)
+                        "Write-off registered (id=${payment.id})"
+                    }
+                    "close" -> {
+                        val closed = engine.closeDebt(request)
+                        if (closed.kind == "loan") {
+                            "Loan closed (id=${closed.id})"
+                        } else {
+                            "Debt closed (id=${closed.id})"
+                        }
+                    }
+                    else -> {
+                        val payment = engine.registerDebtPayment(request)
+                        "Payment registered (id=${payment.id})"
+                    }
+                }
+                mutableState.value = mutableState.value.copy(
+                    actionDraft = null,
+                    actionInProgress = false,
+                    selectedDebtId = draft.debtId,
+                )
+                refresh(notice = notice)
+            }.onFailure { error ->
+                mutableState.value = mutableState.value.copy(
+                    actionInProgress = false,
+                    error = error.message ?: error::class.simpleName ?: "Unknown error",
+                    notice = null,
+                )
+            }
+        }
+    }
+
+    fun requestDeleteSelectedDebt() {
+        val state = mutableState.value
+        val debt = selectedDebt(state)
+        if (debt == null) {
+            mutableState.value = state.copy(error = "Select a debt or loan first", notice = null)
+            return
+        }
+        mutableState.value = state.copy(
+            deleteDebtId = debt.id,
+            deletePayment = null,
+            deleteInProgress = false,
+            error = null,
+            notice = null,
+        )
+    }
+
+    fun closeDeleteDebtDialog() {
+        mutableState.value = mutableState.value.copy(deleteDebtId = null, deleteInProgress = false, error = null)
+    }
+
+    fun deleteSelectedDebt() {
+        val state = mutableState.value
+        val debtId = state.deleteDebtId ?: return
+        val debt = state.debts.firstOrNull { it.id == debtId }
+        if (debt == null) {
+            mutableState.value = state.copy(error = "Debt not found", notice = null)
+            return
+        }
+        mutableState.value = state.copy(deleteInProgress = true, error = null, notice = null)
+        launchSafely {
+            runCatching {
+                engine.deleteDebt(debtId)
+                val notice = if (debt.kind == "loan") {
+                    "Loan deleted (id=$debtId)"
+                } else {
+                    "Debt deleted (id=$debtId)"
+                }
+                mutableState.value = mutableState.value.copy(
+                    deleteDebtId = null,
+                    deleteInProgress = false,
+                    selectedDebtId = null,
+                    selectedHistory = emptyList(),
+                )
+                refresh(notice = notice)
+            }.onFailure { error ->
+                mutableState.value = mutableState.value.copy(
+                    deleteInProgress = false,
+                    error = error.message ?: error::class.simpleName ?: "Unknown error",
+                    notice = null,
+                )
+            }
+        }
+    }
+
+    fun requestDeletePayment(payment: DebtPaymentItem) {
+        mutableState.value = mutableState.value.copy(
+            deleteDebtId = null,
+            deletePayment = payment,
+            deleteLinkedRecord = false,
+            deleteInProgress = false,
+            error = null,
+            notice = null,
+        )
+    }
+
+    fun updateDeleteLinkedRecord(deleteLinkedRecord: Boolean) {
+        mutableState.value = mutableState.value.copy(deleteLinkedRecord = deleteLinkedRecord, error = null)
+    }
+
+    fun closeDeletePaymentDialog() {
+        mutableState.value = mutableState.value.copy(
+            deletePayment = null,
+            deleteLinkedRecord = false,
+            deleteInProgress = false,
+            error = null,
+        )
+    }
+
+    fun deleteSelectedPayment() {
+        val state = mutableState.value
+        val payment = state.deletePayment ?: return
+        mutableState.value = state.copy(deleteInProgress = true, error = null, notice = null)
+        launchSafely {
+            runCatching {
+                val updated = engine.deleteDebtPayment(payment.id, state.deleteLinkedRecord && payment.recordId != null)
+                mutableState.value = mutableState.value.copy(
+                    deletePayment = null,
+                    deleteLinkedRecord = false,
+                    deleteInProgress = false,
+                    selectedDebtId = updated.id,
+                )
+                refresh(notice = "Payment deleted (id=${payment.id})")
+            }.onFailure { error ->
+                mutableState.value = mutableState.value.copy(
+                    deleteInProgress = false,
+                    error = error.message ?: error::class.simpleName ?: "Unknown error",
+                    notice = null,
+                )
+            }
+        }
+    }
+
+    fun clearNotice() {
+        mutableState.value = mutableState.value.copy(notice = null)
+    }
+
+    fun clearFeedback() {
+        mutableState.value = mutableState.value.copy(error = null, notice = null)
+    }
+
+    private fun launchSafely(block: suspend () -> Unit) {
+        scope.launch { block() }
+    }
+
+    private fun todayDisplayText(): String = DateValidation.todayForDisplay()
+
+    private fun String.toStorageDate(): String =
+        DateValidation.formatGuiDateToYmd(this) ?: trim()
+
+    private fun selectedDebt(state: DebtsUiState): DebtItem? =
+        state.debts.firstOrNull { it.id == state.selectedDebtId }
+}

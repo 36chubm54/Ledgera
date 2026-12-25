@@ -1,0 +1,1458 @@
+//! Standalone income/expense records: list, filter, create, update, delete.
+
+use super::*;
+
+pub(crate) fn record_row_dicts(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn rusqlite::ToSql],
+) -> StorageResult<Vec<RecordRow>> {
+    // Load tags only for the records the main query selects: a single-record
+    // lookup or a filtered page must not scan every record_tags row in the DB.
+    let mut tags_by_record: HashMap<i64, Vec<String>> = HashMap::new();
+    let tag_sql = format!(
+        "SELECT rt.record_id, t.name
+         FROM record_tags AS rt
+         JOIN tags AS t ON t.id = rt.tag_id
+         WHERE rt.record_id IN (SELECT id FROM ({sql}))
+         ORDER BY rt.record_id, t.name COLLATE NOCASE, t.name"
+    );
+    let mut tag_stmt = conn.prepare(&tag_sql).map_err(sqlite_err)?;
+    let tag_rows = tag_stmt
+        .query_map(params, |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(sqlite_err)?;
+    for row in tag_rows {
+        let (record_id, tag_name) = row.map_err(sqlite_err)?;
+        tags_by_record.entry(record_id).or_default().push(tag_name);
+    }
+
+    let mut stmt = conn.prepare(sql).map_err(sqlite_err)?;
+    let rows = stmt
+        .query_map(params, |row| {
+            let record_id: i64 = row.get(0)?;
+            Ok(RecordRow {
+                id: record_id,
+                record_type: row.get(1)?,
+                date: row.get(2)?,
+                wallet_id: row.get(3)?,
+                transfer_id: row.get(4)?,
+                related_debt_id: row.get(5)?,
+                amount_original: money_minor_from_sql_row(row, 6, 7)?,
+                currency: row.get(8)?,
+                rate_at_operation: rate_value_from_sql_row(row, 9, 10)?,
+                amount_base: money_minor_from_sql_row(row, 11, 12)?,
+                category: row.get(13)?,
+                note: row.get(14)?,
+                period: row.get(15)?,
+                tags: tags_by_record.remove(&record_id).unwrap_or_default(),
+            })
+        })
+        .map_err(sqlite_err)?;
+
+    let mut result = Vec::new();
+    for row in rows {
+        result.push(row.map_err(sqlite_err)?);
+    }
+    Ok(result)
+}
+
+pub fn record_list_rows(db_path: &str) -> StorageResult<Vec<RecordRow>> {
+    with_cached_read_connection(db_path, |conn| {
+        record_row_dicts(conn, &format!("{RECORD_SELECT} ORDER BY id"), &[])
+    })
+}
+
+pub fn filtered_record_list_rows(
+    db_path: &str,
+    filter: &RecordFilterPayload,
+) -> StorageResult<Vec<RecordRow>> {
+    let mut sql = String::from(RECORD_SELECT);
+    let mut clauses: Vec<String> = Vec::new();
+    let mut params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+
+    if let Some(start_date) = filter
+        .start_date
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    {
+        clauses.push("date >= ?".to_owned());
+        params.push(Box::new(start_date.to_owned()));
+    }
+    if let Some(end_date) = filter.end_date.as_deref().filter(|value| !value.is_empty()) {
+        clauses.push("date <= ?".to_owned());
+        params.push(Box::new(end_date.to_owned()));
+    }
+    if let Some(wallet_id) = filter.wallet_id {
+        clauses.push("wallet_id = ?".to_owned());
+        params.push(Box::new(wallet_id));
+    }
+    if let Some(record_type) = filter
+        .record_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        clauses.push("type = ?".to_owned());
+        params.push(Box::new(record_type.to_owned()));
+    }
+
+    if !clauses.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(&clauses.join(" AND "));
+    }
+    sql.push_str(" ORDER BY date DESC, id DESC");
+
+    let param_refs: Vec<&dyn rusqlite::ToSql> = params
+        .iter()
+        .map(|param| param.as_ref() as &dyn rusqlite::ToSql)
+        .collect();
+    with_cached_read_connection(db_path, |conn| record_row_dicts(conn, &sql, &param_refs))
+}
+
+pub fn record_get_row(db_path: &str, record_id: i64) -> StorageResult<Option<RecordRow>> {
+    let mut rows = with_cached_read_connection(db_path, |conn| {
+        record_row_dicts(
+            conn,
+            &format!("{RECORD_SELECT} WHERE id = ?1"),
+            &[&record_id],
+        )
+    })?;
+    Ok(rows.pop())
+}
+
+pub fn standalone_record_get_row(
+    db_path: &str,
+    record_id: i64,
+) -> StorageResult<Option<RecordRow>> {
+    let row = record_get_row(db_path, record_id)?;
+    match row {
+        Some(record) if record.transfer_id.is_none() && record.related_debt_id.is_none() => {
+            Ok(Some(record))
+        }
+        Some(_) => Err("Only standalone records can be edited from Kotlin Operations".to_owned()),
+        None => Ok(None),
+    }
+}
+
+pub fn record_rows_by_tag(db_path: &str, tag_name: &str) -> StorageResult<Vec<RecordRow>> {
+    with_cached_read_connection(db_path, |conn| record_rows_by_tag_from_conn(conn, tag_name))
+}
+
+pub(crate) fn record_rows_by_tag_from_conn(
+    conn: &Connection,
+    tag_name: &str,
+) -> StorageResult<Vec<RecordRow>> {
+    record_row_dicts(
+        conn,
+        &format!(
+            "{RECORD_SELECT}
+         WHERE EXISTS (
+            SELECT 1
+            FROM record_tags AS rt
+            JOIN tags AS t ON t.id = rt.tag_id
+            WHERE rt.record_id = records.id
+              AND lower(t.name) = lower(?1)
+         )
+         ORDER BY id"
+        ),
+        &[&tag_name],
+    )
+}
+
+pub fn create_standalone_record(
+    db_path: &str,
+    payload: &StandaloneRecordCreatePayload,
+) -> StorageResult<RecordRow> {
+    create_standalone_record_with_tag_colors(db_path, payload, &[])
+}
+
+pub fn create_standalone_record_with_tag_colors(
+    db_path: &str,
+    payload: &StandaloneRecordCreatePayload,
+    tag_colors: &[TagColorAssignment],
+) -> StorageResult<RecordRow> {
+    let committed = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        normalize_tag_colors_in_tx(tx)?;
+
+        let record_type = payload.record_type.trim().to_lowercase();
+        if record_type != "income" && record_type != "expense" {
+            return Err("Unsupported record type for Kotlin Operations MVP".to_owned());
+        }
+        if payload.date.trim().is_empty() {
+            return Err("Record date is required".to_owned());
+        }
+        validate_ymd_date(payload.date.trim())?;
+        if payload.wallet_id <= 0 {
+            return Err("wallet_id must be positive".to_owned());
+        }
+        let category = payload.category.trim();
+        if category.is_empty() {
+            return Err("Category is required".to_owned());
+        }
+        let currency = payload.currency.trim().to_uppercase();
+        validate_currency_code(&currency)?;
+        let base_currency = base_currency_code_in_tx(tx)?;
+
+        ensure_record_wallet_usable_in_tx(tx, payload.wallet_id, None)?;
+        reject_transfer_marker_note(&payload.note)?;
+
+        let amount_original_minor = to_minor_units(&payload.amount_original)?;
+        if amount_original_minor <= 0 {
+            return Err("Record amount must be positive".to_owned());
+        }
+        let requested_amount_original = quantize_money_text(&payload.amount_original)?
+            .parse::<f64>()
+            .map_err(|_| "invalid amount_original".to_owned())?;
+        let supplied_rate_text = quantize_rate_text(&payload.rate_at_operation)?;
+        let supplied_rate = supplied_rate_text
+            .parse::<f64>()
+            .map_err(|_| "invalid rate_at_operation".to_owned())?;
+        let rate_at_operation_text = if currency != base_currency && supplied_rate == 1.0 {
+            resolve_currency_rate_in_tx(tx, &base_currency, &currency, payload.date.trim())?
+        } else {
+            supplied_rate_text
+        };
+        let rate_at_operation = rate_at_operation_text
+            .parse::<f64>()
+            .map_err(|_| "invalid rate_at_operation".to_owned())?;
+        if rate_at_operation <= 0.0 {
+            return Err("rate_at_operation must be positive".to_owned());
+        }
+        let amount_base_minor =
+            ((requested_amount_original * rate_at_operation) * 100.0).round() as i64;
+        if amount_base_minor <= 0 {
+            return Err("Base amount must be positive".to_owned());
+        }
+        let amount_base = amount_base_minor as f64 / 100.0;
+        let amount_original = requested_amount_original;
+
+        let cursor = tx
+            .execute(
+                "INSERT INTO records (
+                    type,
+                    date,
+                    wallet_id,
+                    transfer_id,
+                    related_debt_id,
+                    amount_original,
+                    amount_original_minor,
+                    currency,
+                    rate_at_operation,
+                    rate_at_operation_text,
+                    amount_base,
+                    amount_base_minor,
+                    category,
+                    note,
+                    period
+                )
+                VALUES (?1, ?2, ?3, NULL, NULL, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL)",
+                (
+                    record_type.as_str(),
+                    payload.date.trim(),
+                    payload.wallet_id,
+                    amount_original,
+                    amount_original_minor,
+                    currency.as_str(),
+                    rate_at_operation,
+                    rate_at_operation_text.as_str(),
+                    amount_base,
+                    amount_base_minor,
+                    category,
+                    payload.note.as_str(),
+                ),
+            )
+            .map_err(sqlite_err)?;
+        if cursor != 1 {
+            return Err("Failed to insert record".to_owned());
+        }
+        let record_id = tx.last_insert_rowid();
+        replace_record_tags_in_tx(tx, record_id, &payload.tags, tag_colors)?;
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(record_id)
+    })?;
+    let normalized_record_id = committed.ids.resolve(IdSequence::Records, committed.value);
+    record_get_row(db_path, normalized_record_id)?
+        .ok_or_else(|| format!("Record not found: {normalized_record_id}"))
+}
+
+pub fn update_standalone_record(
+    db_path: &str,
+    record_id: i64,
+    payload: &StandaloneRecordUpdatePayload,
+) -> StorageResult<RecordRow> {
+    update_standalone_record_with_tag_colors(db_path, record_id, payload, &[])
+}
+
+pub fn update_standalone_record_with_tag_colors(
+    db_path: &str,
+    record_id: i64,
+    payload: &StandaloneRecordUpdatePayload,
+    tag_colors: &[TagColorAssignment],
+) -> StorageResult<RecordRow> {
+    let committed = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        normalize_tag_colors_in_tx(tx)?;
+        ensure_standalone_record_exists_in_tx(tx, record_id)?;
+        let commission_marker = transfer_commission_marker_in_tx(tx, record_id)?;
+        let is_commission_marker = commission_marker.is_some();
+        if let Some(marker) = commission_marker {
+            validate_transfer_commission_update(&marker, payload)?;
+        }
+
+        let record_type = payload.record_type.trim().to_lowercase();
+        if record_type != "income" && record_type != "expense" {
+            return Err("Unsupported record type for Kotlin Operations".to_owned());
+        }
+        if payload.date.trim().is_empty() {
+            return Err("Record date is required".to_owned());
+        }
+        validate_ymd_date(payload.date.trim())?;
+        if payload.wallet_id <= 0 {
+            return Err("wallet_id must be positive".to_owned());
+        }
+        let category = payload.category.trim();
+        if category.is_empty() {
+            return Err("Category is required".to_owned());
+        }
+        let currency = payload.currency.trim().to_uppercase();
+        validate_currency_code(&currency)?;
+        let base_currency = base_currency_code_in_tx(tx)?;
+        ensure_record_wallet_usable_in_tx(tx, payload.wallet_id, Some(record_id))?;
+        if !is_commission_marker {
+            reject_transfer_marker_note(&payload.note)?;
+        }
+
+        let amount_original_minor = to_minor_units(&payload.amount_original)?;
+        if amount_original_minor <= 0 {
+            return Err("Record amount must be positive".to_owned());
+        }
+        let requested_amount_original = quantize_money_text(&payload.amount_original)?
+            .parse::<f64>()
+            .map_err(|_| "invalid amount_original".to_owned())?;
+        let supplied_rate_text = quantize_rate_text(&payload.rate_at_operation)?;
+        let supplied_rate = supplied_rate_text
+            .parse::<f64>()
+            .map_err(|_| "invalid rate_at_operation".to_owned())?;
+        let rate_at_operation_text = if currency != base_currency && supplied_rate == 1.0 {
+            resolve_currency_rate_in_tx(tx, &base_currency, &currency, payload.date.trim())?
+        } else {
+            supplied_rate_text
+        };
+        let rate_at_operation = rate_at_operation_text
+            .parse::<f64>()
+            .map_err(|_| "invalid rate_at_operation".to_owned())?;
+        if rate_at_operation <= 0.0 {
+            return Err("rate_at_operation must be positive".to_owned());
+        }
+        let amount_base_minor =
+            ((requested_amount_original * rate_at_operation) * 100.0).round() as i64;
+        if amount_base_minor <= 0 {
+            return Err("Base amount must be positive".to_owned());
+        }
+        let amount_base = amount_base_minor as f64 / 100.0;
+        let amount_original = requested_amount_original;
+
+        let updated = tx
+            .execute(
+                "UPDATE records
+                 SET type = ?1,
+                     date = ?2,
+                     wallet_id = ?3,
+                     amount_original = ?4,
+                     amount_original_minor = ?5,
+                     currency = ?6,
+                     rate_at_operation = ?7,
+                     rate_at_operation_text = ?8,
+                     amount_base = ?9,
+                     amount_base_minor = ?10,
+                     category = ?11,
+                     note = ?12
+                 WHERE id = ?13
+                   AND transfer_id IS NULL
+                   AND related_debt_id IS NULL",
+                (
+                    record_type.as_str(),
+                    payload.date.trim(),
+                    payload.wallet_id,
+                    amount_original,
+                    amount_original_minor,
+                    currency.as_str(),
+                    rate_at_operation,
+                    rate_at_operation_text.as_str(),
+                    amount_base,
+                    amount_base_minor,
+                    category,
+                    payload.note.as_str(),
+                    record_id,
+                ),
+            )
+            .map_err(sqlite_err)?;
+        if updated != 1 {
+            return Err(format!("Record not found: {record_id}"));
+        }
+        replace_record_tags_in_tx(tx, record_id, &payload.tags, tag_colors)?;
+        // A date change moves the record in the (date, id) order, so ids are renumbered
+        // the same way as after a create.
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(record_id)
+    })?;
+    let normalized_record_id = committed.ids.resolve(IdSequence::Records, committed.value);
+    record_get_row(db_path, normalized_record_id)?
+        .ok_or_else(|| format!("Record not found: {normalized_record_id}"))
+}
+
+pub fn delete_standalone_record(db_path: &str, record_id: i64) -> StorageResult<bool> {
+    let deleted = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        let deleted = delete_operation_record_in_tx(tx, record_id)?;
+        refresh_tag_metrics_in_tx(tx)?;
+        prune_orphan_tags_in_tx(tx)?;
+        tx.renumber_on_commit(IdSequence::Records);
+        Ok(deleted)
+    })?.value;
+    Ok(deleted > 0)
+}
+
+pub(crate) fn ensure_standalone_record_exists_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    record_id: i64,
+) -> StorageResult<()> {
+    let row = tx
+        .query_row(
+            "SELECT transfer_id, related_debt_id FROM records WHERE id = ?1",
+            [record_id],
+            |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, Option<i64>>(1)?)),
+        )
+        .optional()
+        .map_err(sqlite_err)?;
+    match row {
+        Some((None, None)) => Ok(()),
+        Some(_) => Err("Only standalone records can be edited from Kotlin Operations".to_owned()),
+        None => Err(format!("Record not found: {record_id}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::*;
+    use rusqlite::Connection;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn standalone_record_create_and_update_reject_invalid_dates() {
+        let db_path = create_balance_test_db();
+        let create_error = create_standalone_record(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "income".to_owned(),
+                date: "2026-13-32".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Salary".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(create_error.contains("Date month must be between 01 and 12"));
+
+        let update_error = update_standalone_record(
+            &db_path,
+            2,
+            &StandaloneRecordUpdatePayload {
+                record_type: "expense".to_owned(),
+                date: "2026-02-30".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Food".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(update_error.contains("Date day must be between 01 and 28"));
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_record_note_cannot_forge_a_transfer_commission_marker() {
+        let db_path = create_balance_test_db();
+        let create_error =
+            create_standalone_record(&db_path, &standalone_create_payload("2026-01-05", 1, "[transfer:1]"))
+                .unwrap_err();
+        assert!(create_error.contains("transfer commission marker"));
+        let update_error =
+            update_standalone_record(&db_path, 2, &standalone_payload("2026-01-02", 1, " [transfer:1] "))
+                .unwrap_err();
+        assert!(update_error.contains("transfer commission marker"));
+        // Text that merely mentions a transfer stays allowed.
+        let created = create_standalone_record(
+            &db_path,
+            &standalone_create_payload("2026-01-05", 1, "fee for [transfer:1] to mom"),
+        )
+        .unwrap();
+        assert_eq!(created.note, "fee for [transfer:1] to mom");
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_record_cannot_be_added_or_moved_to_an_archived_wallet() {
+        let db_path = create_balance_test_db();
+        let create_error =
+            create_standalone_record(&db_path, &standalone_create_payload("2026-01-05", 3, ""))
+                .unwrap_err();
+        assert!(create_error.contains("Wallet is archived: 3"));
+        let move_error =
+            update_standalone_record(&db_path, 2, &standalone_payload("2026-01-02", 3, ""))
+                .unwrap_err();
+        assert!(move_error.contains("Wallet is archived: 3"));
+
+        // A record that already lives in an archived wallet can still be edited.
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute("UPDATE wallets SET is_active = 0 WHERE id = 1", [])
+            .unwrap();
+        drop(conn);
+        let edited =
+            update_standalone_record(&db_path, 2, &standalone_payload("2026-01-02", 1, "kept"))
+                .unwrap();
+        assert_eq!(edited.note, "kept");
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_record_date_change_renumbers_ids_in_date_order() {
+        let db_path = create_balance_test_db();
+        // Record 1 (2026-01-01) moves after the transfer rows dated 2026-01-04.
+        let moved =
+            update_standalone_record(&db_path, 1, &standalone_payload("2026-01-10", 1, "moved"))
+                .unwrap();
+        let records = filtered_record_list_rows(&db_path, &RecordFilterPayload::default()).unwrap();
+        let mut ordered = records.clone();
+        ordered.sort_by(|a, b| (a.date.as_str(), a.id).cmp(&(b.date.as_str(), b.id)));
+        let ids: Vec<i64> = ordered.iter().map(|record| record.id).collect();
+        let expected: Vec<i64> = (1..=i64::try_from(ids.len()).unwrap()).collect();
+        assert_eq!(ids, expected);
+        assert_eq!(moved.id, ordered.last().unwrap().id);
+        assert_eq!(moved.note, "moved");
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_record_create_and_update_reject_future_dates() {
+        let db_path = create_balance_test_db();
+        let create_error = create_standalone_record(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "income".to_owned(),
+                date: "2999-01-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Salary".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(create_error.contains("Date cannot be in the future"));
+
+        let update_error = update_standalone_record(
+            &db_path,
+            2,
+            &StandaloneRecordUpdatePayload {
+                record_type: "expense".to_owned(),
+                date: "2999-01-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Food".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(update_error.contains("Date cannot be in the future"));
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_record_create_and_update_reject_invalid_currency() {
+        let db_path = create_balance_test_db();
+        let create_error = create_standalone_record(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "income".to_owned(),
+                date: "2026-01-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "K1T".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Salary".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(create_error.contains("Currency code must contain 3 letters"));
+
+        let update_error = update_standalone_record(
+            &db_path,
+            2,
+            &StandaloneRecordUpdatePayload {
+                record_type: "expense".to_owned(),
+                date: "2026-01-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "US1".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Food".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(update_error.contains("Currency code must contain 3 letters"));
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_record_create_and_update_reject_unsupported_currency() {
+        let db_path = create_balance_test_db();
+        let create_error = create_standalone_record(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "income".to_owned(),
+                date: "2026-01-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "US".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Salary".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(create_error.contains("3 letters"));
+
+        let update_error = update_standalone_record(
+            &db_path,
+            2,
+            &StandaloneRecordUpdatePayload {
+                record_type: "expense".to_owned(),
+                date: "2026-01-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "US".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Food".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(update_error.contains("3 letters"));
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_record_create_and_update_support_non_base_currency() {
+        let db_path = create_balance_test_db();
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500.123456".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "test".to_owned(),
+            },
+        )
+        .unwrap();
+        let created = create_standalone_record(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "income".to_owned(),
+                date: "2026-01-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "USD".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Salary".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(created.currency, "USD");
+        assert_eq!(created.rate_at_operation, 500.123456);
+        assert_eq!(created.amount_base, 500123);
+
+        let updated = update_standalone_record(
+            &db_path,
+            2,
+            &StandaloneRecordUpdatePayload {
+                record_type: "expense".to_owned(),
+                date: "2026-01-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "USD".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Food".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.currency, "USD");
+        assert_eq!(updated.amount_base, 500123);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_record_create_and_update_reject_non_positive_amounts() {
+        let db_path = create_balance_test_db();
+        let create_error = create_standalone_record(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "income".to_owned(),
+                date: "2026-01-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "0".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "0".to_owned(),
+                category: "Salary".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(create_error.contains("Record amount must be positive"));
+
+        let update_error = update_standalone_record(
+            &db_path,
+            2,
+            &StandaloneRecordUpdatePayload {
+                record_type: "expense".to_owned(),
+                date: "2026-01-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "-1".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "-1".to_owned(),
+                category: "Food".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(update_error.contains("Record amount must be positive"));
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_record_delete_removes_tags_and_rejects_linked_rows() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO records (
+                id, type, date, wallet_id, related_debt_id, amount_original,
+                amount_original_minor, amount_base, amount_base_minor, category
+             ) VALUES (6, 'expense', '2026-01-05', 1, 10, 20.0, 2000, 20.0, 2000, 'Debt')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        assert!(
+            update_standalone_record(
+                &db_path,
+                4,
+                &StandaloneRecordUpdatePayload {
+                    record_type: "expense".to_owned(),
+                    date: "2026-01-10".to_owned(),
+                    wallet_id: 1,
+                    amount_original: "10".to_owned(),
+                    currency: "KZT".to_owned(),
+                    rate_at_operation: "1".to_owned(),
+                    amount_base: "10".to_owned(),
+                    category: "Blocked".to_owned(),
+                    note: "".to_owned(),
+                    tags: vec![],
+                },
+            )
+            .unwrap_err()
+            .contains("Only standalone records")
+        );
+        let before = record_list_rows(&db_path).unwrap();
+        let deleted = before.iter().find(|row| row.id == 2).unwrap();
+        assert!(delete_standalone_record(&db_path, 2).unwrap());
+        // The next record takes the id, so look for the deleted row by its contents.
+        let after = record_list_rows(&db_path).unwrap();
+        assert_eq!(after.len(), before.len() - 1);
+        assert!(!after.iter().any(|row| {
+            (&row.date, &row.category, &row.note, row.amount_base)
+                == (&deleted.date, &deleted.category, &deleted.note, deleted.amount_base)
+        }));
+        assert!(tag_names(&db_path).unwrap().is_empty());
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn deleting_a_record_closes_the_gap_in_ids_and_keeps_links() {
+        let db_path = create_balance_test_db();
+        // Dense ids first, as any create leaves them.
+        write_unit::write(&db_path, |tx| {
+            tx.renumber_on_commit(IdSequence::Records);
+            Ok(())
+        })
+        .unwrap();
+        let ids = || -> Vec<i64> {
+            let mut ids: Vec<i64> =
+                record_list_rows(&db_path).unwrap().iter().map(|row| row.id).collect();
+            ids.sort_unstable();
+            ids
+        };
+        let count = ids().len() as i64;
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt_record_payment(&conn, 1, count + 1, 1, "Debt payment");
+        let first: i64 = conn
+            .query_row(
+                "SELECT MIN(id) FROM records WHERE transfer_id IS NULL AND related_debt_id IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        drop(conn);
+
+        assert!(delete_standalone_record(&db_path, first).unwrap());
+
+        assert_eq!(ids(), (1..=count).collect::<Vec<_>>());
+        let note: String = Connection::open(&db_path)
+            .unwrap()
+            .query_row(
+                "SELECT r.note FROM debt_payments p JOIN records r ON r.id = p.record_id",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(note, "Debt payment");
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn delete_debt_linked_record_removes_payment_and_restores_debt() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        insert_test_debt(&conn, 1, "Alex");
+        insert_test_debt_record_payment(&conn, 1, 6, 1, "Debt payment");
+        drop(conn);
+
+        assert!(delete_standalone_record(&db_path, 6).unwrap());
+
+        let conn = Connection::open(&db_path).unwrap();
+        let record_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM records WHERE id = 6", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        let payment_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM debt_payments WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let debt_state: (i64, String, Option<String>) = conn
+            .query_row(
+                "SELECT remaining_amount_minor, status, closed_at FROM debts WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(record_count, 0);
+        assert_eq!(payment_count, 0);
+        assert_eq!(debt_state, (10000, "open".to_owned(), None));
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn transfer_commission_marker_survives_standalone_amount_edit_and_transfer_delete() {
+        let db_path = create_balance_test_db();
+        let created = create_transfer(
+            &db_path,
+            &TransferCreatePayload {
+                from_wallet_id: 1,
+                to_wallet_id: 2,
+                date: "2026-02-01".to_owned(),
+                amount: "100".to_owned(),
+                currency: "KZT".to_owned(),
+                note: "Move funds".to_owned(),
+                commission_amount: "3.5".to_owned(),
+                commission_currency: "KZT".to_owned(),
+            },
+        )
+        .unwrap();
+        let marker = format!("[transfer:{}]", created.id);
+        let commission = filtered_record_list_rows(&db_path, &RecordFilterPayload::default())
+            .unwrap()
+            .into_iter()
+            .find(|record| record.transfer_id.is_none() && record.note == marker)
+            .unwrap();
+
+        let updated = update_standalone_record(
+            &db_path,
+            commission.id,
+            &StandaloneRecordUpdatePayload {
+                record_type: "expense".to_owned(),
+                date: commission.date,
+                wallet_id: commission.wallet_id,
+                amount_original: "7.25".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "7.25".to_owned(),
+                category: "Commission".to_owned(),
+                note: marker.clone(),
+                tags: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.amount_base, 725);
+        assert_eq!(updated.note, marker);
+
+        assert!(delete_transfer(&db_path, created.id).unwrap());
+        let rows = filtered_record_list_rows(&db_path, &RecordFilterPayload::default()).unwrap();
+        assert!(!rows.iter().any(|record| record.note == marker));
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn standalone_crud_rejects_transfer_commission_marker_detach() {
+        let db_path = create_balance_test_db();
+        let created = create_transfer(
+            &db_path,
+            &TransferCreatePayload {
+                from_wallet_id: 1,
+                to_wallet_id: 2,
+                date: "2026-02-01".to_owned(),
+                amount: "100".to_owned(),
+                currency: "KZT".to_owned(),
+                note: "Move funds".to_owned(),
+                commission_amount: "3.5".to_owned(),
+                commission_currency: "KZT".to_owned(),
+            },
+        )
+        .unwrap();
+        let marker = format!("[transfer:{}]", created.id);
+        let commission = filtered_record_list_rows(&db_path, &RecordFilterPayload::default())
+            .unwrap()
+            .into_iter()
+            .find(|record| record.transfer_id.is_none() && record.note == marker)
+            .unwrap();
+
+        let update_error = update_standalone_record(
+            &db_path,
+            commission.id,
+            &StandaloneRecordUpdatePayload {
+                record_type: "expense".to_owned(),
+                date: commission.date,
+                wallet_id: commission.wallet_id,
+                amount_original: "7.25".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "7.25".to_owned(),
+                category: "Fee".to_owned(),
+                note: "edited".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(update_error.contains("controlled by the transfer"));
+
+        let delete_error = delete_standalone_record(&db_path, commission.id).unwrap_err();
+        assert!(delete_error.contains("deleted with its transfer"));
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn delete_operations_selection_removes_selected_records_and_transfers_only() {
+        let db_path = create_balance_test_db();
+
+        let result = delete_operations_selection(&db_path, &[2], &[1]).unwrap();
+
+        assert_eq!(
+            result,
+            OperationDeleteResult {
+                deleted_records: 1,
+                deleted_transfers: 1,
+                deleted_debt_linked_records: 0,
+                skipped_records: 0,
+            }
+        );
+        let rows = filtered_record_list_rows(&db_path, &RecordFilterPayload::default()).unwrap();
+        let mut ids: Vec<i64> = rows.iter().map(|record| record.id).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec![1, 2]);
+        let created = create_standalone_record(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "income".to_owned(),
+                date: "2026-02-10".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Next".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(created.id, 3);
+        assert!(transfer_get_row(&db_path, 1).unwrap().is_none());
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn delete_operations_selection_removes_mandatory_expense_record() {
+        let db_path = create_balance_test_db();
+
+        let result = delete_operations_selection(&db_path, &[3], &[]).unwrap();
+
+        assert_eq!(
+            result,
+            OperationDeleteResult {
+                deleted_records: 1,
+                deleted_transfers: 0,
+                deleted_debt_linked_records: 0,
+                skipped_records: 0,
+            }
+        );
+        let rows = filtered_record_list_rows(&db_path, &RecordFilterPayload::default()).unwrap();
+        assert!(
+            !rows
+                .iter()
+                .any(|record| record.record_type == "mandatory_expense")
+        );
+        let created = create_standalone_record(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "income".to_owned(),
+                date: "2026-02-10".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Next".to_owned(),
+                note: "".to_owned(),
+                tags: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(created.id, 5);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_preview_then_commit_replaces_operations_owned_rows() {
+        let db_path = create_balance_test_db();
+        create_standalone_record_with_tag_colors(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "expense".to_owned(),
+                date: "2026-01-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "1".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "1".to_owned(),
+                category: "Existing".to_owned(),
+                note: "Existing tag owner".to_owned(),
+                tags: vec!["work".to_owned()],
+            },
+            &[TagColorAssignment {
+                name: "work".to_owned(),
+                color: TAG_PALETTE[10].to_owned(),
+            }],
+        )
+        .unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "ledgera_ops_import_{}.csv",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::write(
+            &path,
+            "date,type,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,tags,period,transfer_id,from_wallet_id,to_wallet_id\n\
+             2026-02-01,income,1,Salary,100.00,KZT,1,100.00,Imported salary,\"work, main\",,,,,\n\
+             2026-02-02,transfer,,Transfer,25.00,KZT,1,25.00,Imported transfer,,,7,1,2\n",
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!(preview.imported, 2);
+        assert!(preview.dry_run);
+        assert_eq!(record_list_rows(&db_path).unwrap().len(), 6);
+
+        let result = import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(result.imported, 2);
+        assert!(!result.dry_run);
+        let records = record_list_rows(&db_path).unwrap();
+        assert!(
+            !records
+                .iter()
+                .any(|record| record.record_type == "mandatory_expense")
+        );
+        assert!(records.iter().any(|record| {
+            record.transfer_id.is_none()
+                && record.record_type == "income"
+                && record.category == "Salary"
+                && record.tags == vec!["main".to_owned(), "work".to_owned()]
+        }));
+        let imported_tag_colors = tag_color_rows(&db_path).unwrap();
+        assert_eq!(
+            imported_tag_colors
+                .iter()
+                .find(|row| row.name == "work")
+                .unwrap()
+                .color,
+            TAG_PALETTE[10]
+        );
+        let transfer_rows: Vec<_> = records
+            .iter()
+            .filter(|record| record.transfer_id.is_some())
+            .collect();
+        assert_eq!(transfer_rows.len(), 2);
+        let transfers = transfer_list_rows(&db_path).unwrap();
+        assert_eq!(transfers.len(), 1);
+        assert_eq!(transfers[0].id, 1);
+        assert!(
+            transfer_rows
+                .iter()
+                .all(|record| record.transfer_id == Some(1))
+        );
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_preserves_file_order_for_journal_sorting() {
+        let db_path = create_balance_test_db();
+        let path = std::env::temp_dir().join(format!(
+            "ledgera_ops_import_order_{}.csv",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::write(
+            &path,
+            "date,type,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,tags,period,transfer_id,from_wallet_id,to_wallet_id\n\
+             2026-02-01,income,1,Salary,100.00,KZT,1,100.00,Oldest,,,,,\n\
+             2026-02-02,expense,1,Food,10.00,KZT,1,10.00,Same day first,,,,,\n\
+             2026-02-02,expense,1,Food,20.00,KZT,1,20.00,Same day second,,,,,\n\
+             2026-02-03,transfer,,Transfer,25.00,KZT,1,25.00,Newest transfer,,,9,1,2\n",
+        )
+        .unwrap();
+
+        import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        let imported_rows: Vec<_> = record_list_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .filter(|record| {
+                record.note == "Oldest"
+                    || record.note == "Same day first"
+                    || record.note == "Same day second"
+                    || record.note == "Newest transfer"
+            })
+            .collect();
+        let oldest_id = imported_rows
+            .iter()
+            .find(|record| record.note == "Oldest")
+            .unwrap()
+            .id;
+        let same_day_first_id = imported_rows
+            .iter()
+            .find(|record| record.note == "Same day first")
+            .unwrap()
+            .id;
+        let same_day_second_id = imported_rows
+            .iter()
+            .find(|record| record.note == "Same day second")
+            .unwrap()
+            .id;
+        assert!(oldest_id < same_day_first_id);
+        assert!(same_day_first_id < same_day_second_id);
+
+        let journal_rows =
+            filtered_record_list_rows(&db_path, &RecordFilterPayload::default()).unwrap();
+        let notes: Vec<_> = journal_rows
+            .iter()
+            .map(|record| record.note.as_str())
+            .collect();
+        let newest_transfer_position = notes
+            .iter()
+            .position(|note| *note == "Newest transfer")
+            .unwrap();
+        let same_day_second_position = notes
+            .iter()
+            .position(|note| *note == "Same day second")
+            .unwrap();
+        let same_day_first_position = notes
+            .iter()
+            .position(|note| *note == "Same day first")
+            .unwrap();
+        let oldest_position = notes
+            .iter()
+            .position(|note| *note == "Oldest")
+            .unwrap();
+        assert!(newest_transfer_position < same_day_second_position);
+        assert!(same_day_second_position < same_day_first_position);
+        assert!(same_day_first_position < oldest_position);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn import_records_csv_accepts_commission_marker_before_aggregate_transfer() {
+        let db_path = create_balance_test_db();
+        let path = std::env::temp_dir().join(format!(
+            "ledgera_ops_import_commission_{}.csv",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::write(
+            &path,
+            "date,type,wallet_id,category,amount_original,currency,rate_at_operation,amount_base,note,tags,period,record_id,related_debt_id,transfer_id,from_wallet_id,to_wallet_id\n\
+             2026-02-01,expense,1,Commission,3.50,KZT,1,3.50,[transfer:42],,,,,,,\n\
+             2026-02-01,transfer,,Transfer,100.00,KZT,1,100.00,Move funds,,,,,42,1,2\n",
+        )
+        .unwrap();
+
+        let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!(preview.imported, 2);
+        assert_eq!(preview.skipped, 0);
+        assert!(preview.errors.is_empty());
+
+        let result = import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+        assert_eq!(result.imported, 2);
+        assert_eq!(result.skipped, 0);
+
+        let transfer = transfer_list_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .find(|transfer| transfer.note == "Move funds")
+            .unwrap();
+        let marker = format!("[transfer:{}]", transfer.id);
+        let commission = record_list_rows(&db_path)
+            .unwrap()
+            .into_iter()
+            .find(|record| record.note == marker)
+            .unwrap();
+        assert!(delete_standalone_record(&db_path, commission.id).is_err());
+
+        assert!(delete_transfer(&db_path, transfer.id).unwrap());
+        let rows = record_list_rows(&db_path).unwrap();
+        assert!(!rows.iter().any(|record| record.note == marker));
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn record_reads_attach_tags_only_for_selected_rows() {
+        let db_path = create_balance_test_db();
+        assert_eq!(record_get_row(&db_path, 2).unwrap().unwrap().tags, ["food"]);
+        assert!(
+            record_get_row(&db_path, 1)
+                .unwrap()
+                .unwrap()
+                .tags
+                .is_empty()
+        );
+
+        let filter = RecordFilterPayload {
+            wallet_id: Some(1),
+            record_type: Some("expense".to_owned()),
+            ..RecordFilterPayload::default()
+        };
+        let rows = filtered_record_list_rows(&db_path, &filter).unwrap();
+        let tagged = rows.iter().find(|row| row.id == 2).unwrap();
+        assert_eq!(tagged.tags, ["food"]);
+        assert!(
+            rows.iter()
+                .filter(|row| row.id != 2)
+                .all(|row| row.tags.is_empty())
+        );
+        storage_clear_read_connection_cache();
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn tag_palette_assigns_first_free_color_and_allows_manual_reassignment() {
+        let db_path = create_balance_test_db();
+        assert_eq!(TAG_PALETTE.len(), 32);
+        assert!(TAG_PALETTE.iter().all(|color| is_valid_tag_color(color)));
+
+        let first = create_standalone_record(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "expense".to_owned(),
+                date: "2026-02-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Food".to_owned(),
+                note: "First".to_owned(),
+                tags: vec!["alpha".to_owned()],
+            },
+        )
+        .unwrap();
+        create_standalone_record(
+            &db_path,
+            &StandaloneRecordCreatePayload {
+                record_type: "expense".to_owned(),
+                date: "2026-02-02".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Food".to_owned(),
+                note: "Second".to_owned(),
+                tags: vec!["beta".to_owned()],
+            },
+        )
+        .unwrap();
+        let initial = tag_color_rows(&db_path).unwrap();
+        let alpha_color = initial
+            .iter()
+            .find(|row| row.name == "alpha")
+            .unwrap()
+            .color
+            .clone();
+        let beta_color = initial
+            .iter()
+            .find(|row| row.name == "beta")
+            .unwrap()
+            .color
+            .clone();
+        assert!(!alpha_color.is_empty());
+        assert_ne!(alpha_color, beta_color);
+
+        update_standalone_record_with_tag_colors(
+            &db_path,
+            first.id,
+            &StandaloneRecordUpdatePayload {
+                record_type: "expense".to_owned(),
+                date: "2026-02-01".to_owned(),
+                wallet_id: 1,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "10".to_owned(),
+                category: "Food".to_owned(),
+                note: "First".to_owned(),
+                tags: vec!["alpha".to_owned()],
+            },
+            &[TagColorAssignment {
+                name: "alpha".to_owned(),
+                color: TAG_PALETTE[10].to_owned(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            tag_color_rows(&db_path)
+                .unwrap()
+                .into_iter()
+                .find(|row| row.name == "alpha")
+                .unwrap()
+                .color,
+            TAG_PALETTE[10]
+        );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn tag_palette_rejects_color_conflicts_and_invalid_values() {
+        let db_path = create_balance_test_db();
+        let payload = StandaloneRecordCreatePayload {
+            record_type: "expense".to_owned(),
+            date: "2026-02-01".to_owned(),
+            wallet_id: 1,
+            amount_original: "10".to_owned(),
+            currency: "KZT".to_owned(),
+            rate_at_operation: "1".to_owned(),
+            amount_base: "10".to_owned(),
+            category: "Food".to_owned(),
+            note: "Tagged".to_owned(),
+            tags: vec!["alpha".to_owned()],
+        };
+        create_standalone_record_with_tag_colors(
+            &db_path,
+            &payload,
+            &[TagColorAssignment {
+                name: "alpha".to_owned(),
+                color: TAG_PALETTE[0].to_owned(),
+            }],
+        )
+        .unwrap();
+        let beta_payload = StandaloneRecordCreatePayload {
+            tags: vec!["beta".to_owned()],
+            ..payload.clone()
+        };
+        let conflict = create_standalone_record_with_tag_colors(
+            &db_path,
+            &beta_payload,
+            &[TagColorAssignment {
+                name: "beta".to_owned(),
+                color: TAG_PALETTE[0].to_owned(),
+            }],
+        )
+        .unwrap_err();
+        assert!(conflict.contains("already assigned"));
+        let invalid = create_standalone_record_with_tag_colors(
+            &db_path,
+            &payload,
+            &[TagColorAssignment {
+                name: "alpha".to_owned(),
+                color: "#ffffff".to_owned(),
+            }],
+        )
+        .unwrap_err();
+        assert!(invalid.contains("Unsupported tag color"));
+        remove_test_db(&db_path);
+    }
+}

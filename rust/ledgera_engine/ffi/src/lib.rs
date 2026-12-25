@@ -65,18 +65,14 @@ use ledgera_engine_storage::{
     wallet_balance_rows as storage_wallet_balance_rows,
     wallet_list_rows as storage_wallet_list_rows,
 };
-use ledgera_engine_sync::{
-    SyncApplyResult, SyncConfig, SyncPeer, SyncStatus,
-    sync_discover_peers as engine_sync_discover_peers, sync_push_once as engine_sync_push_once,
-    sync_start_daemon as engine_sync_start_daemon, sync_status as engine_sync_status,
-    sync_stop_daemon as engine_sync_stop_daemon,
-};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 type CompactCategoryRows = Vec<(String, f64, i64)>;
 type CompactTagRows = Vec<(String, String, f64, i64)>;
+/// `WalletBalanceRow` with amounts as the money values Python expects.
+type PyWalletBalanceRow = (i64, String, String, f64, f64);
 type CompactMonthlySummaryRows = Vec<(String, f64, f64, f64, f64)>;
 type CompactMonthlyCashflowRows = Vec<(String, f64, f64, f64)>;
 type BudgetRowPayload = (i64, String, String, String, f64, i64, bool, String, String);
@@ -233,8 +229,24 @@ fn wallet_balance_parts(
 }
 
 #[pyfunction]
-fn wallet_balance_rows(db_path: &str, up_to_date: Option<&str>) -> PyResult<Vec<WalletBalanceRow>> {
-    storage_wallet_balance_rows(db_path, up_to_date).map_err(core_err)
+fn wallet_balance_rows(
+    db_path: &str,
+    up_to_date: Option<&str>,
+) -> PyResult<Vec<PyWalletBalanceRow>> {
+    let rows: Vec<WalletBalanceRow> =
+        storage_wallet_balance_rows(db_path, up_to_date).map_err(core_err)?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, currency, initial, delta)| {
+            (
+                id,
+                name,
+                currency,
+                money_value(initial),
+                money_value(delta),
+            )
+        })
+        .collect())
 }
 
 #[pyfunction]
@@ -247,15 +259,22 @@ fn cashflow_sum(
     storage_cashflow_sum(db_path, record_type, start_date, end_date).map_err(core_err)
 }
 
+/// A stored amount (minor units) as the money float Python reads.
+fn money_value(minor: i64) -> f64 {
+    ledgera_engine_core::minor_to_money_value(minor)
+}
+
 fn wallet_to_dict(py: Python<'_>, row: WalletRow) -> PyResult<Py<PyAny>> {
     let payload = PyDict::new(py);
     payload.set_item("id", row.id)?;
     payload.set_item("name", row.name)?;
     payload.set_item("currency", row.currency)?;
-    payload.set_item("initial_balance", row.initial_balance)?;
+    payload.set_item("initial_balance", money_value(row.initial_balance))?;
     payload.set_item("system", row.system)?;
     payload.set_item("allow_negative", row.allow_negative)?;
     payload.set_item("is_active", row.is_active)?;
+    payload.set_item("color", row.color)?;
+    payload.set_item("icon", row.icon)?;
     Ok(payload.into_any().unbind())
 }
 
@@ -265,11 +284,11 @@ fn transfer_to_dict(py: Python<'_>, row: TransferRow) -> PyResult<Py<PyAny>> {
     payload.set_item("from_wallet_id", row.from_wallet_id)?;
     payload.set_item("to_wallet_id", row.to_wallet_id)?;
     payload.set_item("date", row.date)?;
-    payload.set_item("amount_original", row.amount_original)?;
+    payload.set_item("amount_original", money_value(row.amount_original))?;
     payload.set_item("currency", row.currency)?;
     payload.set_item("rate_at_operation", row.rate_at_operation)?;
-    payload.set_item("amount_base", row.amount_base)?;
-    payload.set_item("description", row.description)?;
+    payload.set_item("amount_base", money_value(row.amount_base))?;
+    payload.set_item("note", row.note)?;
     Ok(payload.into_any().unbind())
 }
 
@@ -277,12 +296,12 @@ fn mandatory_expense_to_dict(py: Python<'_>, row: MandatoryExpenseRow) -> PyResu
     let payload = PyDict::new(py);
     payload.set_item("id", row.id)?;
     payload.set_item("wallet_id", row.wallet_id)?;
-    payload.set_item("amount_original", row.amount_original)?;
+    payload.set_item("amount_original", money_value(row.amount_original))?;
     payload.set_item("currency", row.currency)?;
     payload.set_item("rate_at_operation", row.rate_at_operation)?;
-    payload.set_item("amount_base", row.amount_base)?;
+    payload.set_item("amount_base", money_value(row.amount_base))?;
     payload.set_item("category", row.category)?;
-    payload.set_item("description", row.description)?;
+    payload.set_item("note", row.note)?;
     payload.set_item("period", row.period)?;
     payload.set_item("date", row.date)?;
     payload.set_item("auto_pay", row.auto_pay)?;
@@ -297,12 +316,12 @@ fn record_to_dict(py: Python<'_>, row: RecordRow) -> PyResult<Py<PyAny>> {
     payload.set_item("wallet_id", row.wallet_id)?;
     payload.set_item("transfer_id", row.transfer_id)?;
     payload.set_item("related_debt_id", row.related_debt_id)?;
-    payload.set_item("amount_original", row.amount_original)?;
+    payload.set_item("amount_original", money_value(row.amount_original))?;
     payload.set_item("currency", row.currency)?;
     payload.set_item("rate_at_operation", row.rate_at_operation)?;
-    payload.set_item("amount_base", row.amount_base)?;
+    payload.set_item("amount_base", money_value(row.amount_base))?;
     payload.set_item("category", row.category)?;
-    payload.set_item("description", row.description)?;
+    payload.set_item("note", row.note)?;
     payload.set_item("period", row.period)?;
     payload.set_item("tags", row.tags)?;
     Ok(payload.into_any().unbind())
@@ -471,7 +490,7 @@ fn debt_record_from_dict(payload: &Bound<'_, PyDict>) -> PyResult<DebtRecordPayl
         amount_base: dict_required(payload, "amount_base")?,
         amount_base_minor: dict_required(payload, "amount_base_minor")?,
         category: dict_required(payload, "category")?,
-        description: dict_required(payload, "description")?,
+        note: dict_required(payload, "note")?,
         period: dict_optional(payload, "period")?,
     })
 }
@@ -963,92 +982,6 @@ fn storage_clear_read_cache() -> PyResult<()> {
     Ok(())
 }
 
-fn sync_config_from_dict(payload: &Bound<'_, PyDict>) -> PyResult<SyncConfig> {
-    Ok(SyncConfig {
-        db_path: dict_required(payload, "db_path")?,
-        device_id: dict_required(payload, "device_id")?,
-        device_name: dict_required(payload, "device_name")?,
-        bind_host: dict_required(payload, "bind_host")?,
-        bind_port: dict_required(payload, "bind_port")?,
-        discovery_enabled: dict_required(payload, "discovery_enabled")?,
-        discovery_port: dict_required(payload, "discovery_port")?,
-        poll_interval_ms: dict_required(payload, "poll_interval_ms")?,
-    })
-}
-
-fn sync_status_to_dict(py: Python<'_>, status: SyncStatus) -> PyResult<Py<PyAny>> {
-    let payload = PyDict::new(py);
-    payload.set_item("enabled", status.enabled)?;
-    payload.set_item("running", status.running)?;
-    payload.set_item("bind_host", status.bind_host)?;
-    payload.set_item("bind_port", status.bind_port)?;
-    payload.set_item("device_id", status.device_id)?;
-    payload.set_item("device_name", status.device_name)?;
-    payload.set_item("last_error", status.last_error)?;
-    Ok(payload.into_any().unbind())
-}
-
-fn sync_peer_to_dict(py: Python<'_>, peer: SyncPeer) -> PyResult<Py<PyAny>> {
-    let payload = PyDict::new(py);
-    payload.set_item("host", peer.host)?;
-    payload.set_item("port", peer.port)?;
-    payload.set_item("device_id", peer.device_id)?;
-    payload.set_item("device_name", peer.device_name)?;
-    Ok(payload.into_any().unbind())
-}
-
-fn sync_result_to_dict(py: Python<'_>, result: SyncApplyResult) -> PyResult<Py<PyAny>> {
-    let payload = PyDict::new(py);
-    payload.set_item("inserted", result.inserted)?;
-    payload.set_item("skipped", result.skipped)?;
-    payload.set_item("errors", result.errors)?;
-    Ok(payload.into_any().unbind())
-}
-
-#[pyfunction]
-fn sync_start_daemon(py: Python<'_>, config: &Bound<'_, PyDict>) -> PyResult<Py<PyAny>> {
-    engine_sync_start_daemon(sync_config_from_dict(config)?)
-        .map_err(core_err)
-        .and_then(|status| sync_status_to_dict(py, status))
-}
-
-#[pyfunction]
-fn sync_stop_daemon(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    engine_sync_stop_daemon()
-        .map_err(core_err)
-        .and_then(|status| sync_status_to_dict(py, status))
-}
-
-#[pyfunction]
-fn sync_status(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    sync_status_to_dict(py, engine_sync_status())
-}
-
-#[pyfunction]
-#[pyo3(signature = (timeout_ms, discovery_port = 37639))]
-fn sync_discover_peers(
-    py: Python<'_>,
-    timeout_ms: u64,
-    discovery_port: u16,
-) -> PyResult<Vec<Py<PyAny>>> {
-    engine_sync_discover_peers(timeout_ms, discovery_port)
-        .map_err(core_err)?
-        .into_iter()
-        .map(|peer| sync_peer_to_dict(py, peer))
-        .collect()
-}
-
-#[pyfunction]
-fn sync_push_once(
-    py: Python<'_>,
-    config: &Bound<'_, PyDict>,
-    peer_host: &str,
-    peer_port: u16,
-) -> PyResult<Py<PyAny>> {
-    engine_sync_push_once(sync_config_from_dict(config)?, peer_host, peer_port)
-        .map_err(core_err)
-        .and_then(|result| sync_result_to_dict(py, result))
-}
 
 #[pyfunction]
 fn timeline_monthly_cashflow(
@@ -1696,10 +1629,5 @@ fn ledgera_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(debt_recalculate_payload, m)?)?;
     m.add_function(wrap_pyfunction!(debt_validate_payment_amount, m)?)?;
     m.add_function(wrap_pyfunction!(storage_clear_read_cache, m)?)?;
-    m.add_function(wrap_pyfunction!(sync_start_daemon, m)?)?;
-    m.add_function(wrap_pyfunction!(sync_stop_daemon, m)?)?;
-    m.add_function(wrap_pyfunction!(sync_status, m)?)?;
-    m.add_function(wrap_pyfunction!(sync_discover_peers, m)?)?;
-    m.add_function(wrap_pyfunction!(sync_push_once, m)?)?;
     Ok(())
 }

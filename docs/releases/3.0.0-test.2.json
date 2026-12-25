@@ -1,0 +1,22 @@
+{
+  "important": false,
+  "reason": {
+    "ru": "",
+    "en": "",
+    "kk": ""
+  },
+  "notes": {
+    "ru": [
+      "Тестовое обновление: проверяем, что Ledgera обновляется сама.",
+      "Настройки разделены на страницы."
+    ],
+    "en": [
+      "A test update: it checks that Ledgera updates itself.",
+      "Settings are split into pages."
+    ],
+    "kk": [
+      "Сынақ жаңартуы: Ledgera өзі жаңара алатынын тексереміз.",
+      "Параметрлер беттерге бөлінді."
+    ]
+  }
+}

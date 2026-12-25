@@ -1,0 +1,14 @@
+{
+  "important": false,
+  "notes": {
+    "ru": [
+      "Тестовый выпуск 6: проверка обновления из программы. Отличий от пятого нет."
+    ],
+    "en": [
+      "Test release 6: checks updating from the app. Nothing else differs from the fifth."
+    ],
+    "kk": [
+      "6-сынақ шығарылымы: бағдарламадан жаңартуды тексеру. Бесіншіден айырмашылығы жоқ."
+    ]
+  }
+}

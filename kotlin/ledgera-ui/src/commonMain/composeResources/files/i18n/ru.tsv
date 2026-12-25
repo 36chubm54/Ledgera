@@ -1,0 +1,1082 @@
++	+
++ Item	+ Элемент
++ Subitem	+ Подэлемент
+A rate for this date already exists. Saving will replace it.	Курс на эту дату уже существует. Сохранение заменит его.
+Actions	Действия
+Activate	Активировать
+Active	Активен
+Active assets by category	Активы по категориям
+Add	Добавить
+Add currency rate	Добавить курс валюты
+Add custom	Добавить свой вариант
+Add custom provider	Добавить пользовательского провайдера
+Add debt	Добавить долг
+Add loan	Добавить заём
+Add mandatory template	Добавить обязательный шаблон
+Add mandatory template to records	Добавить обязательный шаблон в операции
+Add operation	Добавить операцию
+Add rate	Добавить курс
+Add to records	Добавить в записи
+Add transfer	Добавить перевод
+Add wallet	Добавить кошелек
+Adding...	Добавление...
+Advanced	Дополнительно
+Advanced network settings	Дополнительные сетевые настройки
+Advanced provider parameters	Дополнительные параметры провайдера
+All	Все
+All mandatory templates deleted ({count})	Все шаблоны обязательных расходов удалены ({count})
+All time	За все время
+All wallets	Все кошельки
+Allow negative	Разрешён отрицательный остаток
+Allow negative balance	Разрешить отрицательный баланс
+Already booked or skipped on another device	Уже проведено или пропущено на другом устройстве
+Amber	Янтарь
+Amount	Сумма
+Amount currency	Валюта суммы
+Amount currency must match the source or target wallet	Валюта суммы должна совпадать с валютой одного из кошельков перевода
+Amount in base currency	Сумма в базовой валюте
+Amount is required	Укажите сумму
+Amount must be a positive number	Сумма должна быть положительным числом
+Amount must be greater than the amount already paid	Сумма должна быть больше уже выплаченной
+Amount must be zero or a positive number	Сумма должна быть нулём или положительным числом
+Analytics	Аналитика
+Analytics generation is unavailable	Расчёт аналитики недоступен
+API key	Ключ API
+API key is required	Укажите ключ API
+Appearance	Внешний вид
+Asset	Актив
+Asset structure	Структура активов
+Assets	Активы
+Assets: {active} active / {total} total	Активы: {active} активны / всего {total}
+At least two active wallets are required to create a transfer.	Для перевода нужны как минимум два активных кошелька.
+Audit	Аудит
+Audit completed: {errors} errors, {warnings} warnings	Проверка завершена: ошибок — {errors}, предупреждений — {warnings}
+Audit report	Отчет аудита
+Authentication mode	Способ авторизации
+Auto-fixed	Исправлено автоматически
+Auto-pay anchor	Дата автоплатежа
+Auto-pay anchor {date}	Автоплатёж от {date}
+Auto-pay disabled	Автоплатёж отключён
+Auto-pay enabled from {date}	Автоплатёж включён с {date}
+Auto-payments are waiting	Автоплатежи ждут решения
+Auto-payments are unavailable	Автоплатежи недоступны
+Auto-payments booked: {count}	Проведено автоплатежей: {count}
+Automatic refresh: {status} · {provider} · {date}	Автоматическое обновление: {status} · {provider} · {date}
+Available providers: {providers}	Доступные источники: {providers}
+Average monthly expenses	Средние расходы за месяц
+Average monthly income	Средний доход за месяц
+Back to the previous tab	Назад к предыдущей вкладке
+Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия экспортирована: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
+Backup file is required	Выберите файл резервной копии
+Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Резервная копия восстановлена: строк — {rows}, активов — {assets}, целей — {goals}, записей распределения — {distribution}
+Balance	Баланс
+Balance: {amount}	Баланс: {amount}
+Balance after: {amount}	Останется: {amount}
+Balance unavailable	Баланс недоступен
+Bank	Банк
+Base amount	Базовая сумма
+Base currency	Базовая валюта
+Base currency is not loaded yet	Базовая валюта ещё не загружена
+Base currency: {currency}. Provider stays inactive until Test succeeds.	Базовая валюта: {currency}. Источник останется неактивным, пока проверка не пройдёт.
+Book selected	Провести выбранные
+Budget	Бюджет
+Budget created	Бюджет создан
+Budget deleted	Бюджет удалён
+Budget limit must be positive	Лимит бюджета должен быть больше нуля
+Budget limit updated	Лимит бюджета обновлён
+Budgets	Бюджеты
+Budgets are unavailable	Бюджеты недоступны
+Built-in: {items}	Встроенные: {items}
+Burn rate	Скорость расходования
+Calculating transfer	Расчёт перевода…
+Can be booked now: {ready} of {count}	Сейчас можно провести: {ready} из {count}
+Cancel	Отмена
+Cannot change the amount of a closed debt	Сумму закрытого долга изменить нельзя
+Capital dynamics	Динамика капитала
+Cash	Наличные
+Cashflow	Денежный поток
+Change over 30 days: {change}	Изменение за 30 дней: {change}
+Categories	Категории
+Categories: {categories}	Категории: {categories}
+Category	Категория
+Category breakdown	Разбивка по категориям
+Category is required	Укажите категорию
+Category or tag is required	Укажите категорию или тег
+Checking engine	Проверка движка…
+Choose how Ledgera should display its colors	Выберите оформление цветов Ledgera
+Choose interface language and number/date formats separately	Язык интерфейса и форматы чисел и дат настраиваются отдельно
+Close	Закрыть
+Close debt	Закрыть долг
+Closed	Закрыт
+Debt payment	Платёж по долгу
+Debt updated (id={id})	Долг изменён (id={id})
+Enter a valid date that is not in the future	Введите дату не позже сегодняшней
+Final balance	Итоговый баланс
+Forward to the next tab	Вперёд к следующей вкладке
+Later	Позже
+Loan payment	Платёж по займу
+Loan updated (id={id})	Заём изменён (id={id})
+Looks already entered: {date} · {category}	Похоже, уже внесено: {date} · {category}
+No auto-payments are waiting	Нет автоплатежей, которые ждут решения
+No currency rate for this payment. Add one in Settings or change the date.	Для этого платежа нет курса валюты. Добавьте его в Настройках или измените дату.
+Not enough money in the wallet. Choose another wallet, change the amount or top it up.	В кошельке не хватает денег. Выберите другой кошелёк, измените сумму или пополните его.
+Nothing is booked until you confirm it. Unchecked payments stay in this list.	Без вашего подтверждения ничего не проводится. Неотмеченные платежи останутся в этом списке.
+Planned for {date}	Запланировано на {date}
+Planned for {from} – {to}	Запланировано на {from} – {to}
+Scroll sideways to see more columns	Прокрутите вбок, чтобы увидеть остальные колонки
+closed {date}	закрыт {date}
+Color	Цвет
+Color theme	Цветовая тема
+Commission	Комиссия
+Commission currency	Валюта комиссии
+Commission currency must match the source wallet	Валюта комиссии должна совпадать с валютой кошелька-источника
+Commission must be zero or a positive number	Комиссия должна быть нулём или положительным числом
+Complete	Завершить
+Completed	Завершено
+Configure key	Настроить ключ
+Configure response mapping, authentication, and network policies	Настройте соответствие ответа, аутентификацию и сетевые политики
+Configured	Настроен
+Contact	Контакт
+Contact name is required	Укажите имя контакта
+Continue	Продолжить
+Count: {count}	Количество: {count}
+Create	Создать
+Create asset	Создать актив
+Create budget	Создать бюджет
+Create debt	Создать долг
+Create distribution item	Создать элемент распределения
+Create expense	Создать расход
+Create goal	Создать цель
+Create income	Создать доход
+Create mandatory template	Создать обязательный шаблон
+Create transfer	Создать перевод
+Created	Создан
+Creating...	Создание...
+Credential cannot be blank	Учётные данные не могут быть пустыми
+Credential reference	Ссылка на учетные данные
+Credential saved	Учётные данные сохранены
+Credential storage is unavailable	Хранилище учётных данных недоступно
+Credential: {status}	Учётные данные: {status}
+Crypto	Криптовалюта
+CSV	CSV
+Currencies	Валюты
+Currency	Валюта
+Currency aliases JSON	Псевдонимы валют в формате JSON
+Currency code must contain 3 letters	Код валюты должен состоять из 3 букв
+Currency code path	Путь к коду валюты
+Currency must contain 3 letters	Код валюты должен состоять из 3 букв
+Currency provider settings are unavailable	Настройки провайдеров курсов недоступны
+Currency provider test is unavailable	Проверка провайдера курсов недоступна
+Currency rate deleted	Курс валюты удалён
+Currency rate history	История курсов валют
+Currency rate is unavailable for the selected currency and date	Нет курса для выбранной валюты и даты
+Currency rate saved	Курс валюты сохранён
+Currency refresh completed: {count} rates	Обновление валют завершено: курсов — {count}
+Currency refresh is unavailable	Обновление курсов недоступно
+Currency refresh status is unavailable	Статус обновления курсов недоступен
+Currency settings are unavailable	Настройки валют недоступны
+Currency transfer created (id={id})	Валютный перевод создан (id={id})
+Currency transfer quotes are unavailable	Расчёт валютного перевода недоступен
+Currency transfers are unavailable	Валютные переводы недоступны
+Current	Текущий
+Current amounts using export-time rates	Текущие суммы по курсам на момент экспорта
+Current capital based on wallets and tracked assets	Текущий капитал по кошелькам и отслеживаемым активам
+Current mandatory templates will be replaced. Generated operation rows are kept.	Текущие обязательные шаблоны будут заменены. Созданные строки операций сохранятся.
+Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Текущие отдельные операции и переводы будут заменены. Проверенные строки, связанные с долгами, заменят исходные операции; неподдерживаемые связи сохранятся.
+Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Текущие кошельки, операции, долги, обязательные шаблоны, теги, бюджеты и распределение будут заменены.
+Selected: {count} · {amount}	Выбрано: {count} · {amount}
+Show record	Показать запись
+Skip	Пропустить
+Skip these {count} payments for good? They will not be offered again on any device.	Пропустить эти платежи навсегда ({count})? Они больше не будут предлагаться ни на одном устройстве.
+Skip this payment for good? It will not be offered again on any device.	Пропустить этот платёж навсегда? Он больше не будет предлагаться ни на одном устройстве.
+The template stays as it is.	Сам шаблон не изменится.
+This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.	Этот учёт синхронизируется с другими устройствами: их данные тоже будут заменены, а записи, добавленные там после этого бэкапа, удалятся.
+Cycle interface language	Переключить язык интерфейса
+Cycle theme mode	Переключить тему
+daily	Ежедневно
+Daily cashflow	Денежный поток по дням
+Dark	Тёмная
+Dashboard	Дашборд
+Dashboard is unavailable	Дашборд недоступен
+Dashboard loading failed	Не удалось загрузить панель
+Dashboard update failed	Не удалось обновить панель
+Dashboard updated	Панель обновлена
+Date	Дата
+Date cannot be in the future	Дата не может быть в будущем
+Date cannot be later than the first payment	Дата не может быть позже первого платежа
+Date is invalid	Дата указана неверно
+Date is required	Укажите дату
+Date must use a valid date	Введите корректную дату
+Date must use a valid YYYY-MM-DD value	Введите корректную дату в формате ГГГГ-ММ-ДД
+Date must use the selected regional date format	Дата должна соответствовать выбранному региональному формату
+Dates must use the selected regional date format	Даты должны соответствовать выбранному региональному формату
+Day cost	Расходы за день
+Deactivate	Деактивировать
+Debt	Долг
+Debt action must be payment, write_off, or close	Действие с долгом должно быть оплатой, списанием или закрытием
+Debt closed (id={id})	Долг закрыт (id={id})
+Debt created (id={id})	Долг создан (id={id})
+Debt deleted (id={id})	Долг удалён (id={id})
+Debt is already closed	Долг уже закрыт
+Debt is required	Выберите долг
+Debt kind must be debt or loan	Тип должен быть «долг» или «заём»
+Debt not found	Долг не найден
+Debt-linked	Связано с долгом
+Debt-linked rows are read-only. Use Selective delete to remove them from Operations and debt history.	Связанные с долгом строки доступны только для чтения. Используйте выборочное удаление, чтобы удалить их из операций и истории долга.
+Debts	Долги
+Delete	Удалить
+Delete all	Удалить все
+Delete all mandatory templates?	Удалить все обязательные шаблоны?
+Delete all mandatory templates? Existing operation rows are kept.	Удалить все обязательные шаблоны? Существующие операции останутся.
+Delete all operations	Удалить все операции
+Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Удалить отдельные операции, созданные обязательные строки, переводы и связанные с долгами операции? Соответствующие записи об оплате долга тоже будут удалены. Неподдерживаемые строки сохранятся.
+Delete budget	Удалить бюджет
+Delete budget?	Удалить бюджет?
+Delete debt	Удалить долг
+Delete linked operation row too	Также удалить связанную операцию
+Delete loan	Удалить заём
+Delete mandatory template	Удалить обязательный шаблон
+Delete mandatory template?	Удалить обязательный шаблон?
+Delete operation	Удалить операцию
+Delete payment	Удалить платеж
+Delete selected	Удалить выбранное
+Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Удалить выбранный долг или заём? Связанные операции останутся самостоятельными записями. История платежей будет удалена.
+Delete selected distribution node	Удалить выбранный элемент распределения
+Delete selected goal	Удалить выбранную цель
+Delete selected mandatory template (id={id})? Existing operation rows are kept.	Удалить выбранный обязательный шаблон (id={id})? Существующие операции останутся.
+Delete selected operation	Удалить выбранную операцию
+Delete selected operations	Удалить выбранные операции
+Delete selected payment? The debt or loan remaining amount will be recalculated.	Удалить выбранный платеж? Остаток долга или займа будет пересчитан.
+Delete selected standalone operation?	Удалить выбранную отдельную операцию?
+Delete selected transfer and linked operation rows?	Удалить выбранный перевод и связанные операции?
+Delete transfer	Удалить перевод
+Delete wallet	Удалить кошелек
+Delete wallet? Empty wallets without history are removed permanently. Wallets with zero balance and history are deactivated.	Удалить кошелёк? Пустые кошельки без истории удаляются безвозвратно. Кошельки с нулевым балансом и историей деактивируются.
+Delete {count} selected operations and transfers?	Удалить выбранные операции и переводы ({count})?
+Deleted {records} records, {transfers} transfers, and {linked} debt-linked records	Удалено записей: {records}, переводов: {transfers}, записей по долгам: {linked}
+Deleted {records} records, {transfers} transfers, and {linked} debt-linked records. Skipped {skipped} unsupported linked records	Удалено записей: {records}, переводов: {transfers}, записей по долгам: {linked}. Пропущено неподдерживаемых связанных записей: {skipped}
+Deleting...	Удаление...
+Display name	Отображаемое имя
+Distribution	Распределение
+Distribution is unavailable	Распределение недоступно
+Sync is unavailable	Синхронизация недоступна
+Distribution item was not found	Элемент распределения не найден
+Distribution row updated	Строка распределения обновлена
+Distribution structure	Структура распределения
+Distribution subitem was not found	Подэлемент распределения не найден
+Distribution table	Таблица распределения
+Distribution update failed	Не удалось обновить распределение
+Distribution updated	Распределение обновлено
+Done	Готово
+Edit	Редактировать
+Edit asset	Изменить актив
+Edit budget	Изменить бюджет
+Edit budget limit	Изменить лимит бюджета
+Edit custom provider	Изменить пользовательского провайдера
+Edit debt	Изменить долг
+Edit distribution item	Изменить элемент распределения
+Edit limit	Изменить лимит
+Edit loan	Изменить заём
+Edit mandatory template	Изменить обязательный шаблон
+Edit operation	Изменить операцию
+Edit selected asset	Изменить выбранный актив
+Edit selected distribution node	Изменить выбранный элемент распределения
+Edit selected operation	Изменить выбранную операцию
+Edit transfer #{id}	Изменить перевод №{id}
+Edit wallet	Изменить кошелек
+Effective date	Дата действия
+Effective date path	Путь к дате действия
+Engine unavailable	Движок недоступен
+Enter a number from 0 to 100	Введите число от 0 до 100
+Enter a valid non-negative number	Введите корректное неотрицательное число
+Enter a wallet name	Введите название кошелька
+Enter the starting balance for the system wallet	Введите начальный остаток системного кошелька
+Environment override	Задан переменной окружения
+Error: {message}	Ошибка: {message}
+Errors	Ошибки
+Errors {errors} · Warnings {warnings} · Passed {passed} · Total {total}	Ошибки: {errors} · Предупреждения: {warnings} · Успешно: {passed} · Всего: {total}
+Every new value must be zero or greater	Каждое новое значение должно быть не меньше нуля
+Example: USD	Например: USD
+Exchange rate credential: {status}	Учётные данные курса валют: {status}
+ExchangeRate API key	Ключ API ExchangeRate
+Expense	Расход
+Expenses	Расходы
+Expenses by category	Расходы по категориям
+Expired	Истёк
+Export	Экспорт
+Export creates a readable file with financial data. Save it only to a trusted location.	Экспорт создаёт файл с финансовыми данными. Сохраняйте его только в надёжном месте.
+Export CSV	Экспорт CSV
+Export full backup	Экспорт полной резервной копии
+Export JSON	Экспорт JSON
+Export mandatory templates	Экспорт обязательных шаблонов
+Export operations	Экспорт операций
+Export or restore the complete JSON database snapshot, including budgets	Экспорт или восстановление полного снимка базы данных JSON
+Export PDF	Экспорт PDF
+Export report	Экспорт отчёта
+Export XLSX	Экспорт XLSX
+Exported {count} rows to {path}	Экспортировано строк: {count}; файл: {path}
+Failed	Ошибка
+Failed to create budget	Не удалось создать бюджет
+Failed to delete budget	Не удалось удалить бюджет
+Failed to export report	Не удалось экспортировать отчёт
+Failed to generate Analytics	Не удалось сформировать аналитику
+Failed to generate report	Не удалось сформировать отчёт
+Failed to load budget suggestions	Не удалось загрузить предложения бюджета
+Failed to load budgets	Не удалось загрузить бюджеты
+Failed to load Distribution	Не удалось загрузить распределение
+Failed to load Reports	Не удалось загрузить отчёты
+Failed to update budget	Не удалось обновить бюджет
+Failed to update row	Не удалось обновить строку
+Fallback	Резервный
+Fallback provider	Резервный провайдер
+Fill only assets that need updating. Empty rows will be skipped.	Заполняйте только те активы, которые нужно обновить. Пустые строки будут пропущены.
+First errors	Сначала ошибки
+Fix row	Зафиксировать строку
+Fixed	Фиксация
+Fixed amounts using operation-time rates	Фиксированные суммы по курсам на момент операции
+For a standard JSON API with rates in $.rates. Technical mapping stays hidden.	Для стандартного JSON API с курсами в $.rates. Технические настройки скрыты.
+Forecast remaining: {amount}	Прогнозируемый остаток: {amount}
+Forecast: overspend	Прогноз: превышение лимита
+Forecast: overspend in {days} days	Прогноз: превышение лимита через {days} дн.
+From	С
+From wallet	Из кошелька
+From: {error}	С: {error}
+Full backup	Полная резервная копия
+Full backup export is unavailable	Экспорт резервной копии недоступен
+Full backup preview is unavailable	Предпросмотр резервной копии недоступен
+Full backup restore is unavailable	Восстановление резервной копии недоступно
+Future	Будущий
+FX difference: {amount}	Разница курсов: {amount}
+Generate	Сформировать
+Generate a report before exporting	Сначала сформируйте отчёт, затем экспортируйте его
+Generate report	Сформировать отчёт
+Global	Глобально
+Goals	Цели
+Goals have not been added	Цели еще не добавлены
+Graphite	Графит
+Group	Группа
+Group by category	Группировать по категориям
+Grouped category breakdown	Разбивка по группам категорий
+History	История
+Hour cost	Расходы за час
+HTTPS endpoint	Конечная точка HTTPS
+Icon	Значок
+Import	Импорт
+Import file changed after preview. Run preview again.	Файл импорта изменился после предварительного просмотра. Запустите просмотр ещё раз.
+Import file is required	Укажите файл для импорта
+Import mandatory templates	Импорт обязательных шаблонов
+Import operations	Импорт операций
+Import preview	Предпросмотр импорта
+Import preview has blocking errors. Fix the file and run preview again.	В предварительном просмотре импорта есть блокирующие ошибки. Исправьте файл и повторите просмотр.
+Imported {count} rows	Импортировано строк: {count}
+Imported {count} rows. Skipped {skipped} rows	Импортировано строк: {count}. Пропущено строк: {skipped}
+Imported {count} rows. Skipped {skipped} rows. First error: {error}	Импортировано строк: {count}. Пропущено строк: {skipped}. Первая ошибка: {error}
+Inactive	Неактивен
+Include mandatory	Включая обязательные
+Income	Доход
+Infographics	Инфографика
+Initial balance	Начальный баланс
+Initial {amount} {currency}	Начальный остаток: {amount} {currency}
+Interface language	Язык интерфейса
+Invalid mandatory period	Недопустимый период обязательного платежа
+Invalid tag: tags must not contain numbers only ({tag})	Недопустимый тег: тег не может состоять только из цифр ({tag})
+Invalid values block saving. Empty values are ignored.	Некорректные значения мешают сохранению. Пустые значения игнорируются.
+Keyboard shortcut recovered: {message}	Сочетание клавиш восстановлено: {message}
+Keyboard shortcuts	Сочетания клавиш
+Language and region	Язык и регион
+Latest snapshot: {date}	Последний снимок: {date}
+Lavender	Лаванда
+Ledgera	Ledgera
+Light	Светлая
+Limit	Лимит
+Linked record is kept	Связанная запись сохранена
+Live	Текущий
+Loan	Заём
+Loan closed (id={id})	Займ закрыт (id={id})
+Loan created (id={id})	Заём создан (id={id})
+Loan deleted (id={id})	Заём удалён (id={id})
+Main Wallet	Основной кошелёк
+Manage assets	Управление активами
+Mandatory	Обязательные
+Mandatory record added (id={id})	Запись обязательного расхода добавлена (id={id})
+Mandatory template created (id={id})	Обязательный шаблон создан (id={id})
+Mandatory template deleted (id={id})	Шаблон обязательного расхода удалён (id={id})
+Mandatory template is required	Выберите обязательный шаблон
+Mandatory template not found	Шаблон обязательного расхода не найден
+Mandatory template updated (id={id})	Обязательный шаблон обновлён (id={id})
+Mandatory templates	Обязательные шаблоны
+Mandatory templates exported: {count}	Экспортировано шаблонов обязательных расходов: {count}
+Mandatory templates imported: {count}	Импортировано шаблонов обязательных расходов: {count}
+Manual	Вручную
+Manual source label	Название источника вручную
+Manual source label contains unsupported characters	Название источника содержит недопустимые символы
+Manual source label is required	Укажите название источника
+Manual source label must be 64 characters or fewer	Название источника должно быть не длиннее 64 символов
+Manual template	Ручной шаблон
+Manual-only	Только вручную
+Minute cost	Расходы за минуту
+Missing	Не задан
+Mode	Режим
+Month	Месяц
+Month {month} is auto-fixed and cannot be unfixed	Месяц {month} зафиксирован автоматически, снять фиксацию нельзя
+Monthly	По месяцам
+debt_forgive	Списание
+debt_repay	Платёж по долгу
+loan_collect	Платёж по займу
+monthly	Ежемесячно
+Monthly cashflow	Денежный поток по месяцам
+Monthly report	Помесячный отчет
+More...	Ещё...
+my-provider	my-provider
+Name	Название
+Name is required	Укажите название
+No matching regions	Подходящие регионы не найдены
+Net income	Чистый доход
+Net worth	Чистый капитал
+New budget	Новый бюджет
+New item	Новый элемент
+New subitem	Новый подэлемент
+New value	Новое значение
+New wallet	Новый кошелёк
+No active wallets found in the selected database. Create or copy a ledger DB with at least one wallet.	В выбранной базе нет активных кошельков. Создайте или скопируйте базу учёта хотя бы с одним кошельком.
+No analytics data for the selected period	Нет данных аналитики за выбранный период
+No breakdown data	Нет данных для разбивки
+No budgets found	Бюджеты не найдены
+No capital data	Нет данных о капитале
+No cashflow data	Нет данных о движении средств
+No category data	Нет данных по категориям
+No custom providers configured	Пользовательские провайдеры не настроены
+No data	Нет данных
+No date	Без даты
+No debts or loans found in the selected database	В выбранной базе данных долги и займы не найдены
+No distribution data for the selected period	За выбранный период нет данных о распределении
+No mandatory templates found in the selected database	В выбранной базе данных обязательные шаблоны не найдены
+No negative	Отрицательный остаток запрещён
+No note	Нет примечания
+No operations for the selected filter	По выбранному фильтру операций нет
+No operations, transfers, mandatory, or debt-linked rows to delete	Нет операций, переводов, обязательных или связанных с долгами строк для удаления
+No payments registered for {contact}	Для контакта «{contact}» платежей нет
+No saved currency rates	Сохраненные курсы валют отсутствуют
+No snapshot	Нет снимка
+No wallets found in the selected database	В выбранной базе данных кошельки не найдены
+none, api_key_header, api_key_query, or bearer	none, api_key_header, api_key_query или bearer
+Note	Примечание
+Note is required	Укажите примечание
+Ocean	Океан
+OK	ОК
+On track	В пределах плана
+Online providers	Онлайн-провайдеры
+Only income and expense are supported	Поддерживаются только доходы и расходы
+Open	Открыт
+Open and closed debts	Открытые и закрытые долги
+Opening the ledger…	Открываем базу…
+Operation added	Операция добавлена
+Operation added, but hidden by the current filter	Операция добавлена, но скрыта фильтром
+Operation deleted	Операция удалена
+Operation updated	Операция обновлена
+Operations	Операции
+Other	Другое
+Other categories	Другие категории
+Over pace	Выше темпа расходов
+Overspent	Лимит превышен
+Overview	Обзор
+Passed	Успешно
+Pay	Погасить
+Payment	Платёж
+Payment deleted (id={id})	Платёж удалён (id={id})
+Payment registered (id={id})	Платёж зарегистрирован (id={id})
+Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too.	Платежи не меняются: остаток изменится на ту же разницу. Операция открытия долга обновится вместе с ним.
+PDF	PDF
+Pending	Ожидает
+Percent	Процент
+Percent cannot be greater than 100	Процент не может быть больше 100
+Period	Период
+Period dates must use the selected regional date format	Даты периода должны соответствовать выбранному региональному формату
+Period must use YYYY-MM and start must not be after end	Период должен быть в формате ГГГГ-ММ, начало не может быть позже окончания
+POST request body	Тело POST-запроса
+Primary	Основной
+Primary provider	Основной провайдер
+Provider base currency	Базовая валюта провайдера
+Provider deleted	Провайдер удалён
+Provider mode updated	Режим провайдера обновлён
+Provider saved; test connection to activate it	Провайдер сохранён; проверьте соединение, чтобы активировать его
+Provider slug	Идентификатор провайдера
+Provider test failed	Проверка провайдера не выполнена
+Provider test succeeded	Проверка провайдера выполнена успешно
+Pure black background	Чистый чёрный фон
+Rate	Курс
+Rate history	История курсов
+Rate must be a positive number	Курс должен быть положительным числом
+Rate must be greater than zero	Курс должен быть больше нуля
+Rate semantics	Смысл значения курса
+Rate to {currency}	Курс к {currency}
+Rate value path	Путь к значению курса
+Record is required	Требуется запись
+Record not found	Запись не найдена
+Redirects (0-5)	Перенаправления (0–5)
+Refresh	Обновить
+Refresh all data	Обновить все данные
+Refresh analytics	Обновить аналитику
+Refresh assets	Обновить активы
+Refresh now	Обновить сейчас
+Regional format	Региональный формат
+Register debt payment	Зарегистрировать платёж по долгу
+Register payment	Зарегистрировать платёж
+Remaining	Остаток
+Remaining amount	Остаток
+Report exported: {count}	Экспортировано строк отчёта: {count}
+Report generated	Отчёт сформирован
+Reports	Отчеты
+Reports export is unavailable	Экспорт отчётов недоступен
+Reports generation is unavailable	Формирование отчётов недоступно
+Response base currency	Базовая валюта ответа
+Response format: json or xml	Формат ответа: JSON или XML
+Restore	Восстановить
+Restore backup?	Восстановить резервную копию?
+Restore full backup	Восстановление полной резервной копии
+Restore JSON	Восстановить JSON
+Retries (0-3)	Повторные попытки (0–3)
+Review current values, status, and snapshot details for tracked assets	Просматривайте текущие значения, состояние и сведения о снимках отслеживаемых активов
+Rows skipped: {count}	Пропущено строк: {count}
+Rows to import: {count}	Строк для импорта: {count}
+Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Записи: {rows} · Активы: {assets} · Снимки: {snapshots} · Цели: {goals} · Распределение: {distribution} · Курсы: {rates}
+Run a read-only Rust AuditEngine v2 report for the selected database	Запустить отчёт Rust AuditEngine v2 в режиме чтения для выбранной базы данных
+Run audit	Запустить аудит
+Running...	Выполняется...
+Save	Сохранить
+Save snapshots	Сохранить снимки
+Saved, but hidden by the current filter	Сохранено, но скрыто фильтром
+Saving...	Сохранение...
+Savings %	Сбережения %
+Savings rate	Норма сбережений
+Secure storage error: {error}	Ошибка защищённого хранилища: {error}
+Secure storage unavailable	Защищённое хранилище недоступно
+Search by code or country	Поиск по коду или стране
+Select a budget first	Сначала выберите бюджет
+Select a debt or loan first	Сначала выберите долг или займ
+Select a debt or loan to view history	Выберите долг или заём, чтобы посмотреть историю
+Select a distribution item first	Сначала выберите элемент распределения
+Select a mandatory template first	Сначала выберите шаблон обязательного расхода
+Select a month	Выберите месяц
+Select a record first	Сначала выберите запись
+Select a transfer first	Сначала выберите перевод
+Select a valid amount currency	Выберите корректную валюту суммы
+Select at least one operation or transfer	Выберите хотя бы одну операцию или перевод
+Select date	Выбрать дату
+Select different source and target wallets	Выберите разные кошельки для списания и зачисления
+Select first operation	Выбрать первую операцию
+Select last operation	Выбрать последнюю операцию
+Select next budget	Выбрать следующий бюджет
+Select next distribution node	Выбрать следующий элемент распределения
+Select previous budget	Выбрать предыдущий бюджет
+Select previous distribution node	Выбрать предыдущий элемент распределения
+Selected month: {month}	Выбран месяц: {month}
+Selected provider: {provider}	Выбранный источник: {provider}
+Selected: {note}	Выбрано: {note}
+Selective delete	Выборочное удаление
+Set	Установить
+Settings	Настройки
+Setup mode	Режим настройки
+Show keyboard shortcuts	Показать сочетания клавиш
+Simple	Простой
+Snapshot date	Дата среза
+Source wallet is required	Выберите кошелёк-источник
+Spent {spent} · Remaining {remaining}	Потрачено {spent} · Осталось {remaining}
+Start date is required when an end date is set	Укажите дату начала, если задана дата окончания
+Start date must be before end date	Дата начала должна быть раньше даты окончания
+Start date must not be after end date	Дата начала не может быть позже даты окончания
+Start with --db-path <ledger.db>.	Запустите с параметром --db-path <ledger.db>.
+Status	Статус
+Status: {status}	Статус: {status}
+Structure is valid	Структура корректна
+Success	Успешно
+Summary	Сводка
+Supported: {currencies}	Поддерживаются: {currencies}
+Switch to Analytics	Перейти к аналитике
+Switch to Budget	Перейти к бюджету
+Switch to Dashboard	Перейти к дашборду
+Switch to Debts	Перейти к долгам
+Switch to Distribution	Перейти к распределению
+Switch to Mandatory	Перейти к обязательным платежам
+Switch to Operations	Перейти к операциям
+Switch to Reports	Перейти к отчётам
+Switch to Settings	Перейти к настройкам
+Switch to {section}	Перейти: {section}
+System	Системный
+Tag	Тег
+Tag breakdown	Разбивка по тегам
+Tag color	Цвет тега
+Tags	Теги
+Tags AND	Теги И
+Tags OR	Теги ИЛИ
+Tags, comma-separated	Теги через запятую
+Target amount	Целевая сумма
+Target amount must be greater than zero	Целевая сумма должна быть больше нуля
+Target date	Целевая дата
+Target wallet is required	Выберите кошелёк-получатель
+Templates to import: {count}	Шаблонов для импорта: {count}
+Test	Проверить
+The key is stored in Windows Credential Manager and is not included in backups.	Ключ хранится в Диспетчере учетных данных Windows и не включается в резервные копии.
+The ledger database could not be opened	Не удалось открыть базу данных
+The selected budget and its tracking result will be removed.	Выбранный бюджет и результаты его отслеживания будут удалены.
+These settings are kept in the provider draft until you save it.	Эти параметры останутся в черновике провайдера, пока вы его не сохраните.
+This payment has no linked operation row	У этого платежа нет связанной операции
+This preview has blocking validation errors. Fix the file and run preview again.	В предварительной проверке есть блокирующие ошибки. Исправьте файл и запустите проверку повторно.
+This record cannot be selected for bulk delete	Эту запись нельзя включить в массовое удаление
+This wallet is unavailable. Choose another one.	Этот кошелёк недоступен. Выберите другой.
+Timeout seconds (1-120)	Тайм-аут в секундах (1–120)
+Title	Название
+Title is required	Укажите заголовок
+To	По
+To wallet	В кошелек
+To: {error}	По: {error}
+Toggle tag mode	Переключить режим тегов
+Total	Итого
+Total assets	Всего активов
+Transaction statement	Выписка по операциям
+Transaction statement ({period})	Выписка по операциям ({period})
+Transfer	Перевод
+Transfer amount must be positive	Сумма перевода должна быть больше нуля
+Transfer commission is edited as a standalone operation and deleted with the transfer.	Комиссия за перевод редактируется как отдельная операция и удаляется вместе с переводом.
+Transfer created (id={id}): {from} -> {to}, {amount} {currency}	Перевод создан (id={id}): {from} → {to}, {amount} {currency}
+Transfer deleted (id={id})	Перевод удалён (id={id})
+Transfer flow currently supports base-currency transfers only ({currency})	Сейчас поддерживаются только переводы в базовой валюте ({currency})
+Transfer is required	Требуется перевод
+Transfer net: {amount} {currency}	Сальдо переводов: {amount} {currency}
+Transfer not found	Перевод не найден
+Transfer not found: {id}	Перевод не найден: {id}
+Transfer updated (id={id})	Перевод обновлён (id={id})
+Transfer wallets must be different	Кошельки перевода должны различаться
+Transfer · transfer #{id}	Перевод · перевод №{id}
+Transfer-linked	Связано с переводом
+Transfer-linked rows are read-only in this beta.1 slice	Строки переводов доступны только для чтения в этой версии beta.1
+Transfers	Переводы
+Transfers: {count}	Переводов: {count}
+Turns off unlit pixels on OLED screens. Works in dark mode.	Выключает неосвещённые пиксели на OLED-экранах. Работает в тёмном режиме.
+Type	Тип
+Unable to calculate transfer	Не удалось рассчитать перевод
+Unable to complete the request	Не удалось выполнить запрос.
+Unable to save balance	Не удалось сохранить баланс
+Unfix row	Снять фиксацию строки
+Ungrouped	Без группы
+Unknown error	Неизвестная ошибка
+Unknown wallet	Неизвестный кошелёк
+Unsupported currency	Валюта не поддерживается
+Unsupported mandatory file format. Use .csv or .xlsx	Формат файла не поддерживается. Используйте .csv или .xlsx
+Unsupported operations file format. Use .csv or .xlsx	Формат файла не поддерживается. Используйте .csv или .xlsx
+Unsupported report format	Формат отчёта не поддерживается
+Update	Обновить
+Update currency rate	Обновить курс валюты
+Use a short label such as manual or bank	Укажите короткую метку, например manual или bank
+Value	Значение
+Value must be zero or greater	Значение должно быть не меньше нуля
+View report	Посмотреть отчет
+Waiting auto-payments: {count}	Ожидают автоплатежи: {count}
+Wallet	Кошелек
+wallet #{id}	кошелёк №{id}
+Wallet created (id={id})	Кошелёк создан (id={id})
+Wallet deactivated (id={id})	Кошелёк отключён (id={id})
+Wallet deleted (id={id})	Кошелёк удалён (id={id})
+Wallet is required	Требуется кошелёк
+Wallet name	Название кошелька
+Wallet name is required	Укажите название кошелька
+Wallet name must be 100 characters or fewer	Название кошелька должно быть не длиннее 100 символов
+Wallet profile editing is unavailable	Редактирование кошелька недоступно
+Wallet profile saved (id={id})	Профиль кошелька сохранён (id={id})
+Wallet updated (id={id})	Кошелёк обновлён (id={id})
+Wallets	Кошельки
+Warnings	Предупреждения
+weekly	Еженедельно
+Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})	Будет списано {sourceAmount} {sourceCurrency} и зачислено {targetAmount} {targetCurrency} (курс {rate})
+Write off	Списать
+Write off debt	Списать долг
+Write-off registered (id={id})	Списание зарегистрировано (id={id})
+XLSX	XLSX
+Year	Год
+Year expenses	Расходы за год
+Year income	Доход за год
+yearly	Ежегодно
+{completed} / {total} completed	Выполнено: {completed} из {total}
+{count} selected	Выбрано: {count}
+{date} · {type} · {wallet}	{date} · {type} · {wallet}
+{kind} · {status} · created {date}	{kind} · {status} · создано {date}
+{label}: {amount} ({count})	{label}: {amount} ({count})
+{month}: income {income}, expenses {expenses}	{month}: доходы {income}, расходы {expenses}
+{name} · {remaining} / {total} {currency}	{name} · осталось {remaining} из {total} {currency}
+{name} · {remaining} {currency} remaining	{name} · осталось {remaining} {currency}
+{percent}% used · {status}	Использовано {percent}% · {status}
+{provider} API key	Ключ API: {provider}
+{provider} · {authMode} · {state}	{provider} · {authMode} · {state}
+{scope}: {value}	{scope}: {value}
+{start} -> {end} · {status}	{start} → {end} · {status}
+×	×
+Distribution reserve	Резерв распределения
+Days a finished month stays editable before Distribution fixes it automatically.	Сколько дней завершившийся месяц остаётся доступным для правок, прежде чем распределение зафиксирует его автоматически.
+Months that are already fixed are not reopened.	Уже зафиксированные месяцы не открываются заново.
+Transfer currency must match the wallet currency ({currency})	Валюта перевода должна совпадать с валютой кошелька ({currency})
+Wallet currencies differ; use a currency transfer	Валюты кошельков разные: используйте валютный перевод
+Secure storage is not reachable	Защищённое хранилище недоступно
+Secure storage request failed (exit {code})	Ошибка запроса к защищённому хранилищу (код {code})
+Secure storage refused the credential (exit {code})	Защищённое хранилище не приняло ключ (код {code})
+Credential cannot contain line breaks	Ключ не может содержать переносы строк
+Credential cannot contain quotes or backslashes on macOS	На macOS ключ не может содержать кавычки и обратную косую черту
+Keychain request failed	Ошибка запроса к связке ключей
+The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Текущий фильтр не учитывается: будут удалены все операции в базе, а не только показанные. Связанные записи истории платежей по долгам тоже будут удалены. Неподдерживаемые строки сохранятся.
+Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.	Строки обязательных платежей здесь только для чтения. Измените шаблон на вкладке «Обязательные» или используйте выборочное удаление.
+Sync between devices	Синхронизация между устройствами
+Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.	Устройства в одной сети обмениваются изменениями напрямую, без облака. Данные шифруются ключом группы.
+This device: {name}	Это устройство: {name}
+Paired devices: {count}	Связанные устройства: {count}
+No paired devices yet	Связанных устройств пока нет
+Nearby devices cannot be found automatically on this network. Enter the address of the other device.	В этой сети устройства не находятся автоматически. Введите адрес другого устройства.
+Sync now	Синхронизировать
+Add a device	Добавить устройство
+Join a group	Присоединиться к группе
+Pairing code	Код сопряжения
+On the other device choose Join a group and enter this code. Expires in {seconds} s	На другом устройстве выберите «Присоединиться к группе» и введите этот код. Истекает через {seconds} с
+Starting sync…	Запуск синхронизации…
+Secure storage is unavailable: pairing will be lost when the app closes.	Защищённое хранилище недоступно: сопряжение пропадёт после закрытия приложения.
+Nearby devices	Устройства рядом
+In your group	В вашей группе
+Showing a pairing code	Показывает код сопряжения
+Not paired	Не связано
+Join	Присоединиться
+Paired devices	Связанные устройства
+Online	В сети
+Offline	Не в сети
+Last sync: {time}	Последняя синхронизация: {time}
+Overwritten versions: {count}	Перезаписанные версии: {count}
+When two devices changed the same entry, the later change wins. Recent cases:	Если два устройства изменили одну запись, побеждает более позднее изменение. Последние случаи:
+Leave the sync group	Выйти из группы синхронизации
+Leave the sync group?	Выйти из группы синхронизации?
+Leave	Выйти
+Join {name}	Присоединиться к {name}
+On the device that already syncs, choose Add a device and type the code it shows.	На устройстве, которое уже синхронизируется, выберите «Добавить устройство» и введите показанный код.
+Device address	Адрес устройства
+Joining…	Подключение…
+Device address is required	Укажите адрес устройства
+Pairing code is required	Введите код сопряжения
+Joined the group of {name}	Устройство присоединилось к группе {name}
+Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.	Например: 192.168.1.20 или 127.0.0.1:53320. Для уже связанного устройства оставьте код пустым.
+Connected to {name}	Подключено к {name}
+Certificate fingerprint: {fingerprint}	Отпечаток сертификата: {fingerprint}
+Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.	Отпечаток этого устройства: {fingerprint}. После присоединения другое устройство покажет такой же.
+Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, leave the group and pair again.	Отпечаток устройства {name}: {fingerprint}. Он должен совпадать с отпечатком рядом с кодом на том устройстве; если нет, выйдите из группы и выполните сопряжение заново.
+Fingerprints match	Отпечатки совпадают
+This address leads to this device	Этот адрес ведёт на это же устройство
+That device is not paired yet: enter its pairing code	Это устройство ещё не связано: введите его код сопряжения
+The amount of a closed debt can't be changed.	Сумму закрытого долга изменить нельзя.
+No paired devices are reachable	Ни одно связанное устройство не доступно
+Sync finished: {count} changes received	Синхронизация завершена: получено изменений — {count}
+Everything is up to date	Всё актуально
+Left the sync group	Вы вышли из группы синхронизации
+Device paired	Устройство связано
+Wrong pairing code	Неверный код сопряжения
+The other device is not showing a pairing code	Другое устройство не показывает код сопряжения
+Device clocks differ: check the date and time on both devices	Часы устройств расходятся: проверьте дату и время на обоих
+Devices use different base currencies: sync is not possible	У устройств разные базовые валюты: синхронизация невозможна
+The device's certificate is not confirmed by your sync group: it may not be your device	Сертификат устройства не подтверждён вашей группой синхронизации: возможно, это не ваше устройство
+No secure connection to the device: update Ledgera on both devices	Не удалось установить защищённое соединение: обновите Ledgera на обоих устройствах
+This device is not paired yet	Это устройство ещё не связано
+The sync key could not be saved to secure storage	Не удалось сохранить ключ синхронизации в защищённом хранилище
+The device is not reachable	Устройство недоступно
+The sync port is busy: another copy of Ledgera may be running	Порт синхронизации занят: возможно, запущена другая копия Ledgera
+Sync failed	Синхронизация не удалась
+That device is no longer in your group: pair it again with a code	Это устройство больше не в вашей группе: свяжите его снова по коду
+The other device runs an older Ledgera, so sync is paused. Update Ledgera there; edits wait and nothing is lost.	На другом устройстве более старая Ledgera, поэтому синхронизация приостановлена. Обновите Ledgera там; правки подождут, ничего не потеряется.
+Sync is being turned off on the other device: try again later	На другом устройстве синхронизация выключается: повторите позже
+Devices cannot be found automatically on this network. Connect by address	В этой сети устройства не находятся сами. Подключайтесь по адресу
+Sync between devices is not running	Синхронизация между устройствами не запущена
+The cloud server's certificate could not be verified	Сертификат облачного сервера не прошёл проверку
+The server could not send the email with the code: try again later	Сервер не смог отправить письмо с кодом: повторите позже
+Exchange with all devices	Обменяться со всеми
+Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.	Получает изменения с ваших устройств и отправляет им ваши. Устройства в одной сети обмениваются и сами.
+Waiting to be sent: {count}	К отправке: {count}
+Exchange	Обменяться
+Exchanges from its side	Обмен идёт с его стороны
+Last exchange: {time} · ↓ {received} · ↑ {sent}	Последний обмен: {time} · ↓ {received} · ↑ {sent}
+Show details	Подробнее
+Hide details	Скрыть подробности
+Received: {items}	Получено: {items}
+Sent: {items}	Отправлено: {items}
+Nothing changed	Ничего не изменилось
+Exchange finished: received {received}, sent {sent}	Обмен завершён: получено {received}, отправлено {sent}
+{name}: received {received}, sent {sent}	{name}: получено {received}, отправлено {sent}
+{name}: already up to date	{name}: уже совпадает
+{name} cannot be reached from here: changes go when it connects	До {name} отсюда не достучаться: изменения уйдут, когда оно подключится само
+Your edits replaced by later changes: {count}	Ваши правки заменены более поздними: {count}
+When two devices change the same entry, the later change wins. You can bring your version back.	Если два устройства изменили одну запись, побеждает более поздняя правка. Свою версию можно вернуть.
+{section} · replaced by {device} · {time}	{section} · заменено на {device} · {time}
+another device	другом устройстве
+Your version: {value}	Ваша версия: {value}
+Now: {value}	Сейчас: {value}
+Now: deleted	Сейчас: удалено
+Restore mine	Вернуть мою
+Keep as is	Оставить как есть
+Show more ({count})	Показать ещё ({count})
+Your version is back and will reach your other devices	Ваша версия возвращена и уйдёт на остальные устройства
+This edit refers to an entry deleted since and cannot be restored	Эта правка ссылается на уже удалённую запись, вернуть её нельзя
+This replaced edit is no longer kept	Эта заменённая правка больше не хранится
+Custom provider id must match custom:<lowercase-slug>	ID провайдера должен иметь вид custom:<slug строчными буквами>
+Provider display name is required and must be at most 128 characters	Укажите название провайдера, не длиннее 128 символов
+Provider endpoint must use HTTPS	Адрес провайдера должен использовать HTTPS
+Provider endpoint must use a public HTTPS host	Адрес провайдера должен указывать на публичный HTTPS-сервер
+Provider endpoint cannot target a private or loopback address	Адрес провайдера не может быть локальным или частным
+Provider definition must not contain API keys or authorization values	Настройки провайдера не должны содержать API-ключи и данные авторизации
+Provider HTTP method must be GET or POST	HTTP-метод провайдера должен быть GET или POST
+Provider response format must be json or xml	Формат ответа провайдера должен быть json или xml
+Provider currency and rate paths are required	Укажите пути к коду валюты и к курсу
+Provider rate semantics must be quote_per_base or base_per_quote	Смысл курса должен быть quote_per_base или base_per_quote
+Provider auth mode must be none, api_key_header, api_key_query, or bearer	Режим аутентификации: none, api_key_header, api_key_query или bearer
+Credential reference is required for an authenticated provider	Для провайдера с аутентификацией нужна ссылка на ключ
+Provider aliases must be a JSON object	Псевдонимы провайдера должны быть JSON-объектом
+Provider timeout must be 1 to 120 seconds	Тайм-аут провайдера: от 1 до 120 секунд
+Provider retry count must be 0 to 3	Число повторов: от 0 до 3
+Provider redirect limit must be 0 to 5	Лимит перенаправлений: от 0 до 5
+Mandatory template quotes are unavailable	Расчёт суммы шаблона недоступен
+Welcome to Ledgera	Добро пожаловать в Ledgera
+Choose the base currency of this ledger. All totals are kept in it, and it cannot be changed after the first entry.	Выберите базовую валюту учёта. В ней хранятся все итоги, и после первой записи её нельзя изменить.
+Initial setup saved	Начальная настройка сохранена
+Initial setup can only run before user data exists	Начальную настройку можно выполнить только до появления данных
+Initial setup is unavailable	Начальная настройка недоступна
+Sync automatically	Синхронизировать автоматически
+Syncing…	Синхронизация…
+Not synced yet	Ещё не синхронизировано
+Synced just now	Синхронизировано только что
+Synced {minutes} min ago	Синхронизировано {minutes} мин назад
+Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Ещё не применено: {pending}. Часы другого устройства спешат больше чем на сутки: исправьте на нём дату.
+Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Ещё не применено: {pending}. Ждут связанных записей и применятся после следующего обмена.
+Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port {port}.	Не видно других устройств? Разрешите Ledgera в брандмауэре для частных сетей: UDP-порт 53318 и TCP-порт {port}.
+This ledger already has entries	В этом учёте уже есть записи
+Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.	Объедините их с данными группы, тогда они появятся на всех устройствах, или замените их данными группы. Перед заменой ваши записи сохраняются в файл резервной копии рядом с учётом.
+Replace with the group's data	Заменить данными группы
+Merge	Объединить
+Joined the group of {name}. Your previous entries were saved to {path}	Устройство присоединилось к группе {name}. Прежние записи сохранены в {path}
+Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.	Переплачено на {amount} {currency}: похоже, платёж записали на двух устройствах. Проверьте историю и удалите лишний.
+Restore all your versions?	Вернуть все ваши версии?
+Keep all as is?	Оставить всё как есть?
+Your versions of {count} replaced edits come back as new edits and replace the current ones on every device.	Ваши версии {count} заменённых правок вернутся как новые правки и заменят текущие на всех устройствах.
+The ledger stays as it is now and {count} replaced edits leave the list. They cannot be restored later.	Учёт останется как сейчас, а {count} заменённых правок уйдут из списка. Вернуть их потом будет нельзя.
+Restore all mine	Вернуть все мои
+Keep all as is	Оставить всё как есть
+Restored: {restored}. Not restored, the entries were deleted since: {failed}	Возвращено: {restored}. Не возвращено, записи с тех пор удалены: {failed}
+Restored: {restored}. Your versions will reach your other devices	Возвращено: {restored}. Ваши версии дойдут до других устройств
+The newest {count} are shown. The buttons above handle all {total}.	Показаны последние {count}. Кнопки выше обрабатывают все {total}.
+Sign in	Вход
+Your ledger	Ваш учёт
+All set	Всё готово
+Step {position} of {total}	Шаг {position} из {total}
+Next	Далее
+Back	Назад
+Start using Ledgera	Начать работу
+Let's set up Ledgera. You can change all of this later in Settings.	Давайте настроим Ledgera. Всё это можно поменять позже в Настройках.
+Moving from another computer? Restore a Ledgera backup instead of starting from scratch.	Переезжаете с другого компьютера? Восстановите резервную копию Ledgera вместо настройки с нуля.
+Restore from backup	Восстановить из резервной копии
+Unable to restore backup	Не удалось восстановить резервную копию
+Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.	Уже пользуетесь Ledgera на другом устройстве? Присоединитесь к его группе, чтобы получить здесь тот же учёт. Шаг можно пропустить и включить синхронизацию позже в Настройках.
+Sync is not available in this build.	Синхронизация недоступна в этой сборке.
+Choose how to use Ledgera on this device.	Выберите, как пользоваться Ledgera на этом устройстве.
+Use without an account	Без аккаунта
+Your data stays on this device. Devices on the same network can still sync directly.	Данные хранятся только на этом устройстве. Устройства в одной сети по-прежнему могут синхронизироваться напрямую.
+Everything is ready. Here is what will be saved:	Всё готово. Будет сохранено:
+Base currency: {code}	Базовая валюта: {code}
+Wallet: {name}	Кошелёк: {name}
+Starting balance: {amount}	Начальный баланс: {amount}
+The ledger was restored from a backup.	Учёт восстановлен из резервной копии.
+The ledger was received from another device.	Учёт получен с другого устройства.
+Sync is off. You can turn it on in Settings.	Синхронизация выключена. Её можно включить в Настройках.
+Sync is on. Paired devices: {count}	Синхронизация включена. Связанных устройств: {count}
+Sync is on. No paired devices yet	Синхронизация включена. Связанных устройств пока нет
+Cloud sync is unavailable	Облачная синхронизация недоступна
+Finish signing in, or choose to use Ledgera without an account	Завершите вход или выберите работу без аккаунта
+Enter the code from your other device first	Сначала введите код с другого вашего устройства
+Signing in to sync through the cloud is not available in this build.	Вход для синхронизации через облако недоступен в этой сборке.
+Sign in with Google or email	Войти через Google или по email
+Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.	Синхронизируйте устройства через облако, где бы они ни были. Сервер хранит только зашифрованные изменения.
+Signed in as {email}	Вы вошли как {email}
+Receiving the ledger…	Получение учёта…
+We sent a code to {email}	Мы отправили код на {email}
+Signed out. Your data stays on this device	Вы вышли. Данные остаются на этом устройстве
+The account was deleted. Your data stays on this device	Аккаунт удалён. Данные остаются на этом устройстве
+This device was signed out of the cloud. Sign in again to sync through it	Это устройство выведено из облака. Войдите снова, чтобы синхронизироваться через него
+Enter your email address	Введите адрес email
+This email address is not valid: check it for typos	Адрес email указан неверно: проверьте, нет ли опечатки
+Finish signing in in the browser that opened. Ledgera waits up to 5 minutes.	Завершите вход в открывшемся браузере. Ledgera ждёт до 5 минут.
+Open the page again	Открыть страницу ещё раз
+Continue with Google	Продолжить с Google
+Or get a sign-in code by email:	Или получите код для входа по email:
+You are signed in to Ledgera. You can close this tab.	Вы вошли в Ledgera. Эту вкладку можно закрыть.
+Signing in to Ledgera did not finish. Go back to the app and try again.	Вход в Ledgera не завершён. Вернитесь в приложение и попробуйте ещё раз.
+This server does not offer signing in with Google	Этот сервер не поддерживает вход через Google
+The browser did not come back from Google in 5 minutes: try again	Браузер не вернулся от Google за 5 минут: попробуйте ещё раз
+Google did not confirm the sign-in: try again	Google не подтвердил вход: попробуйте ещё раз
+The email address of this Google account is not verified	Адрес почты этого аккаунта Google не подтверждён
+Google could not be reached from the server: try again later	Сервер не смог связаться с Google: попробуйте позже
+Signing in with Google was cancelled	Вход через Google отменён
+This server does not accept this email address	Этот сервер не принимает этот адрес email
+Wrong sign-in code	Неверный код входа
+The sign-in code has expired: ask for a new one	Срок действия кода истёк: запросите новый
+Too many wrong codes: ask for a new one	Слишком много неверных кодов: запросите новый
+Too many attempts: wait a minute and try again	Слишком много попыток: подождите минуту и попробуйте снова
+The account has run out of cloud space	В аккаунте закончилось место в облаке
+Enter the server address: it must start with https://	Введите адрес сервера: он должен начинаться с https://
+The cloud server is not reachable	Облачный сервер недоступен
+No device answered: check that the code is still shown on the other device	Ни одно устройство не ответило: проверьте, что код ещё показан на другом устройстве
+The other device is not showing a code: press Add a device there and enter the new code	Другое устройство не показывает код: нажмите там «Добавить устройство» и введите новый код
+Cloud sync is not running	Облачная синхронизация не запущена
+The sign-in could not be saved to secure storage	Не удалось сохранить вход в защищённом хранилище
+Cloud sync failed	Ошибка облачной синхронизации
+Account	Аккаунт
+Sign in to sync your devices through the cloud when they are not on one network. The server only keeps encrypted changes: it cannot read your ledger.	Войдите, чтобы синхронизировать устройства через облако, когда они не в одной сети. Сервер хранит только зашифрованные изменения и не может прочитать ваш учёт.
+Without an account your data stays on this device. Devices on the same network can still sync directly.	Без аккаунта данные остаются на этом устройстве. Устройства в одной сети всё равно могут синхронизироваться напрямую.
+Sign out of the cloud?	Выйти из облака?
+This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.	Это устройство перестанет синхронизироваться через облако. Данные останутся на нём, а устройства в одной сети продолжат синхронизироваться напрямую.
+Sign out	Выйти
+Delete the account?	Удалить аккаунт?
+The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.	Сервер забудет аккаунт, его устройства и хранимые изменения. Все устройства будут выведены из аккаунта. Данные на ваших устройствах останутся.
+Delete account	Удалить аккаунт
+Cloud sync starts when sync between devices is on	Облачная синхронизация запустится, когда включена синхронизация между устройствами
+The cloud server is not reachable: changes wait on this device	Облачный сервер недоступен: изменения ждут на этом устройстве
+Exchange now	Обменяться сейчас
+On the other device sign in to the same account and enter this code. Expires in {seconds} s	На другом устройстве войдите в тот же аккаунт и введите этот код. Истекает через {seconds} с
+Devices of the account: {count} of {max}	Устройства аккаунта: {count} из {max}
+This device	Это устройство
+Last seen {time}	Был в сети {time}
+Cloud space used: {used} of {total} MB	Использовано места в облаке: {used} из {total} МБ
+Server address	Адрес сервера
+Your own Ledgera sync server, for example https://sync.example.com	Ваш сервер синхронизации Ledgera, например https://sync.example.com
+Use your own server	Использовать свой сервер
+Email	Email
+Code from the email	Код из письма
+The code is valid for 10 minutes	Код действует 10 минут
+Signing in…	Вход…
+Send again in {seconds} s	Отправить снова через {seconds} с
+Send again	Отправить снова
+Change email	Изменить email
+Sending…	Отправка…
+Send a code	Отправить код
+Signing in with Apple comes in a later version.	Вход через Apple появится в следующей версии.
+Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.	В аккаунте уже есть другие устройства. На одном из них откройте Настройки, выберите «Добавить устройство» в карточке «Аккаунт» и введите здесь показанный код.
+Secure storage is unavailable: you will have to sign in again after the app closes.	Защищённое хранилище недоступно: после закрытия приложения придётся войти снова.
+This entry was changed on another device. Saving replaces that change.	Эту запись изменили на другом устройстве. Сохранение заменит то изменение.
+Show the new version	Показать новую версию
+Another device deleted this entry or moved it out of the current filter	Другое устройство удалило эту запись или она больше не подходит под фильтр
+Another device deleted this debt or loan	Другое устройство удалило этот долг или займ
+Revoke	Отозвать
+Revoke access for this device?	Отозвать доступ у этого устройства?
+Access revoked. Join your other devices again with a pairing code from this one	Доступ отозван. Подключите остальные устройства заново по коду с этого устройства
+The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay.	На этом устройстве нет ключа синхронизации. На другом устройстве нажмите «Добавить устройство», здесь выберите «Присоединиться к группе» и введите код. Ваши записи останутся.
+The other device changed the sync key: join its group again with a pairing code	Другое устройство сменило ключ синхронизации: подключитесь к нему заново по коду
+Another device replaced your edits. Keep or restore them in Settings	Другое устройство заменило ваши правки. Оставьте или верните их в Настройках
+Add expense	Добавить расход
+Add income	Добавить доход
+Back to the form	Вернуться к форме
+Close Ledgera?	Закрыть Ledgera?
+Close the app	Закрыть приложение
+Exit	Выход
+Hide to tray	Свернуть в трей
+Hide to tray when closed	Сворачивать в трей при закрытии
+In the tray it keeps syncing and reminds you about auto-payments. You can change this later in Settings.	В трее она продолжит синхронизироваться и напомнит об автоплатежах. Изменить это можно в Настройках.
+Keep Ledgera running in the tray?	Оставить Ledgera работать в трее?
+Open window	Открыть
+Sync needs your answer	Синхронизация ждёт вашего решения
+The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.	Крестик оставит Ledgera работать рядом с часами: она продолжит синхронизироваться и напомнит об автоплатежах.
+What you entered in the open window is not saved and will be lost.	Введённое в открытом окне не сохранено и будет потеряно.
+Beta.{number}	Бета {number}
+Updates	Обновления
+Update available	Доступно обновление
+Version {version}	Версия {version}
+Version {version}, build {build}	Версия {version}, сборка {build}
+Version {version} is available	Доступна версия {version}
+Version {version} is skipped	Версия {version} пропущена
+Version {version} is ready. Open Settings to install it	Версия {version} готова. Откройте настройки, чтобы установить её
+This copy does not update itself: install new versions by hand.	Эта копия не обновляется сама: новые версии нужно устанавливать вручную.
+Got it	Понятно
+Updates have not been checked yet	Обновления ещё не проверялись
+You have the latest version	У вас последняя версия
+Downloaded {done} of {total} MB	Загружено {done} из {total} МБ
+Check daily and download in the background	Проверять раз в день и загружать в фоне
+Nothing is installed until you choose it.	Ничего не устанавливается, пока вы сами этого не выберете.
+The system will ask for the administrator password after Ledgera closes.	После закрытия Ledgera система спросит пароль администратора.
+Preparing the update…	Подготовка обновления…
+Finishing what was started…	Завершаем начатое…
+The update did not begin: something was still being saved. Try again in a moment	Обновление не началось: ещё шла запись. Повторите чуть позже
+Checking…	Проверка…
+Stop the download	Остановить загрузку
+Check for updates	Проверить обновления
+Open the release page	Открыть страницу выпуска
+Restart and update	Перезапустить и обновить
+Download	Загрузить
+Download ({size} MB)	Загрузить ({size} МБ)
+Offer it again	Предлагать снова
+Skip this version	Пропустить эту версию
+Checked just now	Проверено только что
+Checked {hours} h ago	Проверено {hours} ч назад
+Checked {days} days ago	Проверено {days} дн. назад
+Important update {version}	Важное обновление {version}
+You can keep working and update later.	Можно продолжить работу и обновиться позже.
+Ledgera was updated to {version}	Ledgera обновлена до версии {version}
+Version {version} did not work on this computer, so the previous one was brought back. Your data is as it was before the update.	Версия {version} не заработала на этом компьютере, поэтому возвращена прежняя. Данные в том же виде, что и до обновления.
+The update was cancelled. Nothing was changed.	Обновление отменено. Ничего не изменилось.
+The update did not start because Ledgera was still running. Try again.	Обновление не началось, потому что Ledgera ещё работала. Попробуйте снова.
+The update to {version} was not installed. Nothing was changed.	Обновление до версии {version} не установлено. Ничего не изменилось.
+The update server cannot be reached. Check the connection and try again.	Сервер обновлений недоступен. Проверьте подключение и попробуйте снова.
+The update information did not pass the signature check, so nothing was downloaded.	Сведения об обновлении не прошли проверку подписи, поэтому ничего не загружено.
+The downloaded file did not pass the check and was removed. Download it again.	Загруженный файл не прошёл проверку и удалён. Загрузите его ещё раз.
+Not enough free disk space for the update.	Для обновления не хватает свободного места на диске.
+An update operation is already running.	Операция обновления уже выполняется.
+This version cannot be updated from the app. Download the installer from the release page.	Эту версию нельзя обновить из приложения. Загрузите установщик со страницы выпуска.
+Your ledger is inside the program folder, which the installer clears. Move the ledger to another folder first.	База лежит в папке программы, а установщик очищает эту папку. Сначала перенесите базу в другое место.
+The update could not be prepared. Nothing was changed.	Не удалось подготовить обновление. Ничего не изменилось.
+Restart the computer to finish the update of Ledgera.	Перезагрузите компьютер, чтобы завершить обновление Ledgera.
+The new version of Ledgera did not work. To bring the previous one back, the system will ask for the administrator password again.	Новая версия Ledgera не заработала. Чтобы вернуть прежнюю, система ещё раз спросит пароль администратора.
+Ledgera could not be installed. Your data is safe. Download the installer from the release page and run it.	Не удалось установить Ledgera. Данные в сохранности. Загрузите установщик со страницы выпуска и запустите его.
+This ledger was written by a newer version of Ledgera. Install the latest version to open it.	Эту базу записала более новая версия Ledgera. Установите последнюю версию, чтобы открыть её.
+Another device runs a newer Ledgera, so sync is paused. Update Ledgera on this device; edits wait and nothing is lost.	На другом устройстве более новая Ledgera, поэтому синхронизация приостановлена. Обновите Ledgera на этом устройстве: правки подождут, ничего не потеряется.
+Your other devices moved to a new group key: pair this device again	Другие ваши устройства перешли на новый ключ группы: свяжите это устройство заново
+Changes from a device with an old group key were skipped: pair that device again	Изменения с устройства со старым ключом группы пропущены: свяжите то устройство заново
+Restored with the recovery key. Your previous entries were saved to {path}. The ledger arrives when another device of the account goes online	Восстановлено ключом восстановления. Прежние записи сохранены в {path}. Учёт придёт, когда другое устройство аккаунта будет в сети
+Restored with the recovery key. The ledger arrives when another device of the account goes online	Восстановлено ключом восстановления. Учёт придёт, когда другое устройство аккаунта будет в сети
+The recovery key could not be saved to the file	Не удалось сохранить ключ восстановления в файл
+The recovery key was saved to {path}	Ключ восстановления сохранён в {path}
+The recovery key was deleted	Ключ восстановления удалён
+Wrong recovery key	Неверный ключ восстановления
+A recovery key has 24 letters and digits: check it for typos	В ключе восстановления 24 буквы и цифры: проверьте, нет ли опечатки
+This account has no recovery key: join with a code from another device	У аккаунта нет ключа восстановления: подключитесь по коду с другого устройства
+Delete the recovery key?	Удалить ключ восстановления?
+The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.	Сервер забудет копию ключа группы, и сохранённый вами ключ перестанет работать. Устройства, которые уже в группе, продолжат синхронизироваться.
+Delete the key	Удалить ключ
+No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.	Другого устройства нет под рукой? Введите ключ восстановления. Учёт придёт, когда другое устройство аккаунта будет в сети.
+Recovery key	Ключ восстановления
+Restore with the key	Восстановить по ключу
+A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.	Ключ восстановления сохранён: с ним новое устройство подключится без другого устройства под рукой. Новый ключ заменит его.
+Make a new key	Создать новый ключ
+The recovery key belongs to an older group key and no longer works: make a new one.	Ключ восстановления относится к старому ключу группы и больше не работает: создайте новый.
+A recovery key lets a new device join when no other device of the account is at hand. Write it down or save it to a file.	Ключ восстановления позволяет подключить новое устройство, когда других устройств аккаунта нет под рукой. Запишите его или сохраните в файл.
+Create a recovery key	Создать ключ восстановления
+Your recovery key	Ваш ключ восстановления
+Write it down or save it to a file, and keep it safe. It is shown only once: Ledgera does not keep it.	Запишите его или сохраните в файл и храните в надёжном месте. Он показывается только один раз: Ledgera его не хранит.
+Anyone with this key and access to your account can read your data.	Любой, у кого есть этот ключ и доступ к вашему аккаунту, сможет прочитать ваши данные.
+Copied	Скопировано
+Copy	Копировать
+Save to file	Сохранить в файл
+Ledgera recovery key	Ключ восстановления Ledgera
+Account: {email}	Аккаунт: {email}
+With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.	С этим ключом новое устройство подключится к аккаунту, когда других устройств нет под рукой. Любой, у кого есть этот ключ и доступ к аккаунту, сможет прочитать ваши данные: храните его в надёжном месте.
+I saved it	Ключ сохранён
+Save the recovery key	Сохранить ключ восстановления
+General	Общие
+Synchronization	Синхронизация
+Data	Данные
+The ledger has changed since this report	Учёт изменился после этого отчёта
+This account already has the most devices it can have: revoke one first	В аккаунте уже максимум устройств: сначала отзовите одно из них
+This device stops syncing, forgets its paired devices and signs out of the account. Your data stays on this device, and nothing changes for the others.	Устройство перестанет синхронизироваться, забудет связанные устройства и выйдет из аккаунта. Данные останутся на этом устройстве, у остальных ничего не изменится.
+For a lost or given-away device. It is signed out of the account, the sync key changes, and it never gets your changes again. Your other devices then join again with a pairing code from this one.	Для потерянного или отданного устройства. Оно будет выведено из аккаунта, ключ синхронизации сменится, и ваших изменений оно больше не получит. Остальные устройства нужно будет снова подключить по коду с этого устройства.
+Access revoked. Join your other devices again with a pairing code from this one. Your recovery key no longer works: make a new one in the Account card	Доступ отозван. Подключите остальные устройства заново по коду с этого устройства. Ваш ключ восстановления больше не действует: создайте новый в карточке «Аккаунт»
+Your account already has other devices. Enter the code of one of them in the Account card, or start a new group there	В вашем аккаунте уже есть другие устройства. Введите код одного из них в карточке «Аккаунт» или начните там новую группу
+Start a new group	Начать новую группу
+Start a new group?	Начать новую группу?
+Only if your other devices are lost. They no longer exchange with this one until they join it with a pairing code.	Только если остальные ваши устройства потеряны. Они больше не будут обмениваться с этим, пока не подключатся к нему по коду.
+A new group was started. Add your devices with a pairing code from this one	Новая группа создана. Подключайте свои устройства по коду с этого
+Sync port: {port}	Порт синхронизации: {port}
+The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.	Обычный порт синхронизации занят, поэтому это устройство использует порт {port}. На другом устройстве вводите его адрес вместе с этим портом.

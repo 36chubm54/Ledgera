@@ -11,3 +11,5 @@
 *.ini text eol=lf
 *.cfg text eol=lf
 *.csv text eol=lf
+# Files written by the Tkinter build, kept byte for byte.
+rust/ledgera_engine/storage/testdata/* -text

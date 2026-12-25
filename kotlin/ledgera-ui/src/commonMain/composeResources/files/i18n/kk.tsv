@@ -1,0 +1,1082 @@
++	+
++ Item	+ Элемент
++ Subitem	+ Ішкі элемент
+A rate for this date already exists. Saving will replace it.	Бұл күнге арналған бағам бар. Сақтасаңыз, ол жаңартылады.
+Actions	Әрекеттер
+Activate	Белсендіру
+Active	Белсенді
+Active assets by category	Санаттар бойынша белсенді активтер
+Add	Қосу
+Add currency rate	Валюта бағамын қосу
+Add custom	Өз мәнін қосу
+Add custom provider	Теңшелетін провайдерді қосу
+Add debt	Қарыз қосу
+Add loan	Несие қосу
+Add mandatory template	Міндетті үлгі қосу
+Add mandatory template to records	Міндетті үлгіні операцияларға қосу
+Add operation	Операция қосу
+Add rate	Бағам қосу
+Add to records	Операцияларға қосу
+Add transfer	Аударым қосу
+Add wallet	Әмиян қосу
+Adding...	Қосылуда...
+Advanced	Қосымша
+Advanced network settings	Желінің қосымша параметрлері
+Advanced provider parameters	Провайдердің қосымша параметрлері
+All	Барлығы
+All mandatory templates deleted ({count})	Барлық міндетті шығыс үлгілері жойылды ({count})
+All time	Барлық уақыт
+All wallets	Барлық әмиян
+Allow negative	Теріс қалдыққа рұқсат
+Allow negative balance	Теріс қалдыққа рұқсат беру
+Already booked or skipped on another device	Басқа құрылғыда өткізілген немесе өткізіп жіберілген
+Amber	Кәріптас
+Amount	Сома
+Amount currency	Сома валютасы
+Amount currency must match the source or target wallet	Сома валютасы аударым әмияндарының бірінің валютасымен сәйкес болуы керек
+Amount in base currency	Базалық валютадағы сома
+Amount is required	Соманы енгізіңіз
+Amount must be a positive number	Сома оң сан болуы керек
+Amount must be greater than the amount already paid	Сома төленген сомадан көп болуы керек
+Amount must be zero or a positive number	Сома нөл немесе оң сан болуы керек
+Analytics	Талдау
+Analytics generation is unavailable	Аналитиканы есептеу қолжетімсіз
+API key	API кілті
+API key is required	API кілтін енгізіңіз
+Appearance	Сыртқы көрініс
+Asset	Актив
+Asset structure	Актив құрылымы
+Assets	Активтер
+Assets: {active} active / {total} total	Активтер: {active} белсенді / барлығы {total}
+At least two active wallets are required to create a transfer.	Аударым жасау үшін кемінде екі белсенді әмиян қажет.
+Audit	Аудит
+Audit completed: {errors} errors, {warnings} warnings	Тексеру аяқталды: қателер — {errors}, ескертулер — {warnings}
+Audit report	Аудит есебі
+Authentication mode	Аутентификация тәсілі
+Auto-fixed	Автоматты түзетілді
+Auto-pay anchor	Автотөлем күні
+Auto-pay anchor {date}	Автотөлем күні: {date}
+Auto-pay disabled	Автотөлем өшірулі
+Auto-pay enabled from {date}	Автотөлем {date} күнінен бастап қосылған
+Auto-payments are waiting	Автотөлемдер шешімді күтуде
+Auto-payments are unavailable	Автотөлемдер қолжетімсіз
+Auto-payments booked: {count}	Өткізілген автотөлемдер: {count}
+Automatic refresh: {status} · {provider} · {date}	Автоматты жаңарту: {status} · {provider} · {date}
+Available providers: {providers}	Қолжетімді провайдерлер: {providers}
+Average monthly expenses	Айлық орташа шығыс
+Average monthly income	Айлық орташа кіріс
+Back to the previous tab	Алдыңғы қойындыға оралу
+Backup exported: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме экспортталды: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
+Backup file is required	Сақтық көшірме файлын таңдаңыз
+Backup restored: {rows} rows, {assets} assets, {goals} goals, {distribution} Distribution entries	Сақтық көшірме қалпына келтірілді: жолдар — {rows}, активтер — {assets}, мақсаттар — {goals}, бөлу жазбалары — {distribution}
+Balance	Қалдық
+Balance: {amount}	Қалдық: {amount}
+Balance after: {amount}	Қалады: {amount}
+Balance unavailable	Баланс қолжетімсіз
+Bank	Банк
+Base amount	Базалық сома
+Base currency	Базалық валюта
+Base currency is not loaded yet	Негізгі валюта әлі жүктелмеді
+Base currency: {currency}. Provider stays inactive until Test succeeds.	Негізгі валюта: {currency}. Тексеру сәтті өтпейінше провайдер белсенді болмайды.
+Book selected	Таңдалғандарын өткізу
+Budget	Бюджет
+Budget created	Бюджет құрылды
+Budget deleted	Бюджет жойылды
+Budget limit must be positive	Бюджет шегі нөлден үлкен болуы керек
+Budget limit updated	Бюджет шегі жаңартылды
+Budgets	Бюджеттер
+Budgets are unavailable	Бюджеттер қолжетімсіз
+Built-in: {items}	Кірістірілген: {items}
+Burn rate	Шығын қарқыны
+Calculating transfer	Аударым есептелуде…
+Can be booked now: {ready} of {count}	Қазір өткізуге болады: {count} ішінен {ready}
+Cancel	Болдырмау
+Cannot change the amount of a closed debt	Жабылған қарыздың сомасын өзгертуге болмайды
+Capital dynamics	Капитал динамикасы
+Cash	Қолма-қол ақша
+Cashflow	Ақша ағыны
+Change over 30 days: {change}	30 күндегі өзгеріс: {change}
+Categories	Санаттар
+Categories: {categories}	Санаттар: {categories}
+Category	Санат
+Category breakdown	Санаттар бойынша бөлу
+Category is required	Санатты көрсетіңіз
+Category or tag is required	Санатты немесе тегті көрсетіңіз
+Checking engine	Қозғалтқыш тексерілуде…
+Choose how Ledgera should display its colors	Ledgera түстерінің көрсетілуін таңдаңыз
+Choose interface language and number/date formats separately	Интерфейс тілін және сан мен күн пішімдерін бөлек таңдаңыз
+Close	Жабу
+Close debt	Қарызды жабу
+Closed	Жабық
+Debt payment	Қарыз бойынша төлем
+Debt updated (id={id})	Қарыз өзгертілді (id={id})
+Enter a valid date that is not in the future	Бүгіннен кеш емес күнді енгізіңіз
+Final balance	Соңғы қалдық
+Forward to the next tab	Келесі қойындыға өту
+Later	Кейінірек
+Loan payment	Заём бойынша төлем
+Loan updated (id={id})	Несие өзгертілді (id={id})
+Looks already entered: {date} · {category}	Енгізілген сияқты: {date} · {category}
+No auto-payments are waiting	Шешімді күтіп тұрған автотөлем жоқ
+No currency rate for this payment. Add one in Settings or change the date.	Бұл төлем үшін валюта бағамы жоқ. Оны Баптауларда қосыңыз немесе күнді өзгертіңіз.
+Not enough money in the wallet. Choose another wallet, change the amount or top it up.	Әмиянда ақша жеткіліксіз. Басқа әмиянды таңдаңыз, соманы өзгертіңіз немесе толықтырыңыз.
+Nothing is booked until you confirm it. Unchecked payments stay in this list.	Сіз растамайынша ештеңе өткізілмейді. Белгіленбеген төлемдер осы тізімде қалады.
+Planned for {date}	Жоспарланған күні: {date}
+Planned for {from} – {to}	Жоспарланған күндері: {from} – {to}
+Scroll sideways to see more columns	Басқа бағандарды көру үшін көлденеңінен айналдырыңыз
+closed {date}	жабылған күні {date}
+Color	Түс
+Color theme	Түс тақырыбы
+Commission	Комиссия
+Commission currency	Комиссия валютасы
+Commission currency must match the source wallet	Комиссия валютасы бастапқы әмиян валютасымен сәйкес болуы керек
+Commission must be zero or a positive number	Комиссия нөл немесе оң сан болуы керек
+Complete	Аяқтау
+Completed	Аяқталды
+Configure key	Кілтті баптау
+Configure response mapping, authentication, and network policies	Жауап сәйкестігін, аутентификацияны және желі саясатын баптаңыз
+Configured	Бапталған
+Contact	Байланыс
+Contact name is required	Байланыс атауын енгізіңіз
+Continue	Жалғастыру
+Count: {count}	Саны: {count}
+Create	Жасау
+Create asset	Актив жасау
+Create budget	Бюджет жасау
+Create debt	Қарыз жасау
+Create distribution item	Үлестіру элементін жасау
+Create expense	Шығыс жасау
+Create goal	Мақсат жасау
+Create income	Кіріс жасау
+Create mandatory template	Міндетті үлгі жасау
+Create transfer	Аударым жасау
+Created	Жасалды
+Creating...	Жасалуда...
+Credential cannot be blank	Тіркелгі деректері бос болмауы керек
+Credential reference	Тіркелгі деректеріне сілтеме
+Credential saved	Тіркелгі деректері сақталды
+Credential storage is unavailable	Тіркелгі деректерінің қоймасы қолжетімсіз
+Credential: {status}	Тіркелгі деректері: {status}
+Crypto	Криптовалюта
+CSV	CSV
+Currencies	Валюталар
+Currency	Валюта
+Currency aliases JSON	Валюталардың JSON бүркеншік атаулары
+Currency code must contain 3 letters	Валюта коды 3 әріптен тұруы керек
+Currency code path	Валюта кодының жолы
+Currency must contain 3 letters	Валюта коды 3 әріптен тұруы керек
+Currency provider settings are unavailable	Бағам провайдерлерінің баптаулары қолжетімсіз
+Currency provider test is unavailable	Бағам провайдерін тексеру қолжетімсіз
+Currency rate deleted	Валюта бағамы жойылды
+Currency rate history	Валюта бағамдарының тарихы
+Currency rate is unavailable for the selected currency and date	Таңдалған валюта мен күнге бағам жоқ
+Currency rate saved	Валюта бағамы сақталды
+Currency refresh completed: {count} rates	Валюта бағамдарын жаңарту аяқталды: бағам саны — {count}
+Currency refresh is unavailable	Бағамдарды жаңарту қолжетімсіз
+Currency refresh status is unavailable	Бағамдарды жаңарту күйі қолжетімсіз
+Currency settings are unavailable	Валюта баптаулары қолжетімсіз
+Currency transfer created (id={id})	Валюта аударымы жасалды (id={id})
+Currency transfer quotes are unavailable	Валюта аударымын есептеу қолжетімсіз
+Currency transfers are unavailable	Валюта аударымдары қолжетімсіз
+Current	Ағымдағы
+Current amounts using export-time rates	Экспорт кезіндегі бағамдар бойынша ағымдағы сомалар
+Current capital based on wallets and tracked assets	Әмияндар мен бақыланатын активтер бойынша ағымдағы капитал
+Current mandatory templates will be replaced. Generated operation rows are kept.	Ағымдағы міндетті үлгілер ауыстырылады. Жасалған операция жолдары сақталады.
+Current standalone operations and transfers will be replaced. Verified debt-linked rows replace their source operation rows; unsupported linked rows are kept.	Ағымдағы жеке операциялар мен аударымдар ауыстырылады. Тексерілген қарызға байланысқан жолдар бастапқы операцияларды алмастырады; қолдау көрсетілмейтін байланыстар сақталады.
+Current wallets, operations, debts, mandatory templates, tags, budgets, and Distribution will be replaced.	Ағымдағы әмияндар, операциялар, қарыздар, міндетті үлгілер, тегтер, бюджеттер және үлестіру деректері ауыстырылады.
+Selected: {count} · {amount}	Таңдалды: {count} · {amount}
+Show record	Жазбаны көрсету
+Skip	Өткізіп жіберу
+Skip these {count} payments for good? They will not be offered again on any device.	Бұл төлемдерді біржола өткізіп жіберу керек пе ({count})? Олар ешбір құрылғыда қайта ұсынылмайды.
+Skip this payment for good? It will not be offered again on any device.	Бұл төлемді біржола өткізіп жіберу керек пе? Ол ешбір құрылғыда қайта ұсынылмайды.
+The template stays as it is.	Үлгінің өзі өзгермейді.
+This ledger syncs with other devices: their data will be replaced too, and entries added there after this backup will be deleted.	Бұл есеп басқа құрылғылармен синхрондалады: олардағы деректер де ауыстырылады, ал осы сақтық көшірмеден кейін онда қосылған жазбалар жойылады.
+Cycle interface language	Интерфейс тілін ауыстыру
+Cycle theme mode	Тақырыпты ауыстыру
+daily	Күн сайын
+Daily cashflow	Күндік ақша ағыны
+Dark	Қараңғы
+Dashboard	Бақылау тақтасы
+Dashboard is unavailable	Дашборд қолжетімсіз
+Dashboard loading failed	Бақылау тақтасын жүктеу сәтсіз аяқталды
+Dashboard update failed	Бақылау тақтасын жаңарту сәтсіз аяқталды
+Dashboard updated	Бақылау тақтасы жаңартылды
+Date	Күн
+Date cannot be in the future	Күн болашақта болмауы керек
+Date cannot be later than the first payment	Күн бірінші төлемнен кеш болмауы керек
+Date is invalid	Күн қате көрсетілген
+Date is required	Күнді енгізіңіз
+Date must use a valid date	Дұрыс күнді енгізіңіз
+Date must use a valid YYYY-MM-DD value	Күн дұрыс пішімде болуы керек: ЖЖЖЖ-АА-КК
+Date must use the selected regional date format	Күн таңдалған аймақ пішіміне сай болуы керек
+Dates must use the selected regional date format	Күндер таңдалған аймақ пішіміне сай болуы керек
+Day cost	Күндік шығын
+Deactivate	Белсенділіктен шығару
+Debt	Қарыз
+Debt action must be payment, write_off, or close	Қарыз әрекеті төлем, есептен шығару немесе жабу болуы керек
+Debt closed (id={id})	Берешек жабылды (id={id})
+Debt created (id={id})	Қарыз жасалды (id={id})
+Debt deleted (id={id})	Қарыз жойылды (id={id})
+Debt is already closed	Берешек әлдеқашан жабылған
+Debt is required	Қарызды таңдаңыз
+Debt kind must be debt or loan	Түрі «қарыз» немесе «несие» болуы керек
+Debt not found	Берешек табылмады
+Debt-linked	Қарызға байланысты
+Debt-linked rows are read-only. Use Selective delete to remove them from Operations and debt history.	Қарызға байланыстырылған жолдар тек оқуға арналған. Оларды операциялар мен қарыз тарихынан жою үшін таңдаулы жоюды пайдаланыңыз.
+Debts	Қарыздар
+Delete	Жою
+Delete all	Барлығын жою
+Delete all mandatory templates?	Барлық міндетті үлгілер жойылсын ба?
+Delete all mandatory templates? Existing operation rows are kept.	Барлық міндетті үлгілер жойылсын ба? Бар операциялар сақталады.
+Delete all operations	Барлық операцияны жою
+Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Жеке операциялар, жасалған міндетті жолдар, аударымдар және қарызға байланыстырылған операциялар жойылсын ба? Сәйкес қарыз төлемдерінің тарихы да жойылады. Қолдау көрсетілмейтін жолдар сақталады.
+Delete budget	Бюджетті жою
+Delete budget?	Бюджет жойылсын ба?
+Delete debt	Қарызды жою
+Delete linked operation row too	Байланысты операцияны да жою
+Delete loan	Несиені жою
+Delete mandatory template	Міндетті үлгіні жою
+Delete mandatory template?	Міндетті үлгі жойылсын ба?
+Delete operation	Операцияны жою
+Delete payment	Төлемді жою
+Delete selected	Таңдалғанды жою
+Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Таңдалған қарыз немесе несие жойылсын ба? Байланысты операциялар жеке жазба ретінде сақталады. Төлем тарихы жойылады.
+Delete selected distribution node	Таңдалған үлестіру элементін жою
+Delete selected goal	Таңдалған мақсатты жою
+Delete selected mandatory template (id={id})? Existing operation rows are kept.	Таңдалған міндетті үлгі жойылсын ба (id={id})? Бұрынғы операциялар сақталады.
+Delete selected operation	Таңдалған операцияны жою
+Delete selected operations	Таңдалған операцияларды жою
+Delete selected payment? The debt or loan remaining amount will be recalculated.	Таңдалған төлем жойылсын ба? Қарыз несиесінің қалған сомасы қайта есептеледі.
+Delete selected standalone operation?	Таңдалған жеке операция жойылсын ба?
+Delete selected transfer and linked operation rows?	Таңдалған аударым мен байланысты операциялар жойылсын ба?
+Delete transfer	Аударымды жою
+Delete wallet	Әмиянды жою
+Delete wallet? Empty wallets without history are removed permanently. Wallets with zero balance and history are deactivated.	Әмиян жойылсын ба? Тарихы жоқ бос әмияндар біржола жойылады. Қалдығы нөл және тарихы бар әмияндар өшіріледі.
+Delete {count} selected operations and transfers?	Таңдалған операциялар мен аударымдар жойылсын ба ({count})?
+Deleted {records} records, {transfers} transfers, and {linked} debt-linked records	Жойылған жазбалар: {records}, аударымдар: {transfers}, қарызға қатысты жазбалар: {linked}
+Deleted {records} records, {transfers} transfers, and {linked} debt-linked records. Skipped {skipped} unsupported linked records	Жойылған жазбалар: {records}, аударымдар: {transfers}, қарызға қатысты жазбалар: {linked}. Қолдау көрсетілмейтін байланысқан жазбалар өткізіліп жіберілді: {skipped}
+Deleting...	Жойылуда...
+Display name	Көрсетілетін атау
+Distribution	Үлестіру
+Distribution is unavailable	Үлестіру қолжетімсіз
+Sync is unavailable	Синхрондау қолжетімсіз
+Distribution item was not found	Үлестіру элементі табылмады
+Distribution row updated	Бөлу жолы жаңартылды
+Distribution structure	Үлестіру құрылымы
+Distribution subitem was not found	Үлестіру ішкі элементі табылмады
+Distribution table	Үлестіру кестесі
+Distribution update failed	Бөлуді жаңарту сәтсіз аяқталды
+Distribution updated	Бөлу жаңартылды
+Done	Дайын
+Edit	Өңдеу
+Edit asset	Активті өңдеу
+Edit budget	Бюджетті өңдеу
+Edit budget limit	Бюджет шегін өңдеу
+Edit custom provider	Теңшелетін провайдерді өңдеу
+Edit debt	Қарызды өзгерту
+Edit distribution item	Үлестіру элементін өңдеу
+Edit limit	Шекті өңдеу
+Edit loan	Несиені өзгерту
+Edit mandatory template	Міндетті үлгіні өңдеу
+Edit operation	Операцияны өңдеу
+Edit selected asset	Таңдалған активті өңдеу
+Edit selected distribution node	Таңдалған үлестіру элементін өңдеу
+Edit selected operation	Таңдалған операцияны өңдеу
+Edit transfer #{id}	Аударымды өзгерту №{id}
+Edit wallet	Әмиянды өңдеу
+Effective date	Қолданыс күні
+Effective date path	Қолданыс күнінің жолы
+Engine unavailable	Қозғалтқыш қолжетімсіз
+Enter a number from 0 to 100	0 мен 100 аралығындағы санды енгізіңіз
+Enter a valid non-negative number	Дұрыс теріс емес санды енгізіңіз
+Enter a wallet name	Әмиян атауын енгізіңіз
+Enter the starting balance for the system wallet	Жүйелік әмиянның бастапқы қалдығын енгізіңіз
+Environment override	Орта айнымалысымен берілген
+Error: {message}	Қате: {message}
+Errors	Қателер
+Errors {errors} · Warnings {warnings} · Passed {passed} · Total {total}	Қателер: {errors} · Ескертулер: {warnings} · Өтті: {passed} · Барлығы: {total}
+Every new value must be zero or greater	Әрбір жаңа мән нөлден кем болмауы керек
+Example: USD	Мысалы: USD
+Exchange rate credential: {status}	Валюта бағамының тіркелгі деректері: {status}
+ExchangeRate API key	ExchangeRate API кілті
+Expense	Шығыс
+Expenses	Шығыстар
+Expenses by category	Санаттар бойынша шығыстар
+Expired	Мерзімі өткен
+Export	Экспорттау
+Export creates a readable file with financial data. Save it only to a trusted location.	Экспорт қаржы деректері бар файл жасайды. Оны тек сенімді орынға сақтаңыз.
+Export CSV	CSV экспорттау
+Export full backup	Толық сақтық көшірмені экспорттау
+Export JSON	JSON экспорттау
+Export mandatory templates	Міндетті үлгілерді экспорттау
+Export operations	Операцияларды экспорттау
+Export or restore the complete JSON database snapshot, including budgets	Дерекқордың толық JSON көшірмесін экспорттау немесе қалпына келтіру
+Export PDF	PDF экспорттау
+Export report	Есепті экспорттау
+Export XLSX	XLSX экспорттау
+Exported {count} rows to {path}	{count} жол экспортталды; файл: {path}
+Failed	Сәтсіз
+Failed to create budget	Бюджетті жасау сәтсіз аяқталды
+Failed to delete budget	Бюджетті жою сәтсіз аяқталды
+Failed to export report	Есепті экспорттау сәтсіз аяқталды
+Failed to generate Analytics	Талдауды жасау сәтсіз аяқталды
+Failed to generate report	Есепті жасау сәтсіз аяқталды
+Failed to load budget suggestions	Бюджет ұсыныстарын жүктеу сәтсіз аяқталды
+Failed to load budgets	Бюджеттерді жүктеу сәтсіз аяқталды
+Failed to load Distribution	Бөлуді жүктеу сәтсіз аяқталды
+Failed to load Reports	Есептерді жүктеу сәтсіз аяқталды
+Failed to update budget	Бюджетті жаңарту сәтсіз аяқталды
+Failed to update row	Жолды жаңарту сәтсіз аяқталды
+Fallback	Қосалқы
+Fallback provider	Қосалқы провайдер
+Fill only assets that need updating. Empty rows will be skipped.	Тек жаңартылатын активтерді толтырыңыз. Бос жолдар өткізіледі.
+First errors	Алдымен қателер
+Fix row	Жолды бекіту
+Fixed	Бекітілген
+Fixed amounts using operation-time rates	Операция кезіндегі бағамдар бойынша бекітілген сомалар
+For a standard JSON API with rates in $.rates. Technical mapping stays hidden.	Курстары $.rates ішінде берілетін стандартты JSON API үшін. Техникалық баптаулар жасырылған.
+Forecast remaining: {amount}	Болжамды қалдық: {amount}
+Forecast: overspend	Болжам: шығын шектен асады
+Forecast: overspend in {days} days	Болжам: шектен {days} күннен кейін асады
+From	Бастап
+From wallet	Қай әмияннан
+From: {error}	Бастап: {error}
+Full backup	Толық сақтық көшірме
+Full backup export is unavailable	Сақтық көшірмені экспорттау қолжетімсіз
+Full backup preview is unavailable	Сақтық көшірмені алдын ала қарау қолжетімсіз
+Full backup restore is unavailable	Сақтық көшірмені қалпына келтіру қолжетімсіз
+Future	Болашақ
+FX difference: {amount}	Валюталық бағам айырмасы: {amount}
+Generate	Жасау
+Generate a report before exporting	Экспорттау алдында есеп жасаңыз
+Generate report	Есеп жасау
+Global	Жалпы
+Goals	Мақсаттар
+Goals have not been added	Мақсаттар әлі қосылмаған
+Graphite	Графит
+Group	Топ
+Group by category	Санат бойынша топтау
+Grouped category breakdown	Санат топтары бойынша бөлу
+History	Тарих
+Hour cost	Сағаттық шығын
+HTTPS endpoint	HTTPS мекенжайы
+Icon	Белгіше
+Import	Импорттау
+Import file changed after preview. Run preview again.	Алдын ала қараудан кейін импорт файлы өзгерді. Қарауды қайта іске қосыңыз.
+Import file is required	Импорт файлын көрсету қажет
+Import mandatory templates	Міндетті үлгілерді импорттау
+Import operations	Операцияларды импорттау
+Import preview	Импортты алдын ала қарау
+Import preview has blocking errors. Fix the file and run preview again.	Импортты алдын ала қарауда бөгейтін қателер бар. Файлды түзетіп, қайта қараңыз.
+Imported {count} rows	Импортталған жолдар: {count}
+Imported {count} rows. Skipped {skipped} rows	Импортталған жолдар: {count}. Өткізілген жолдар: {skipped}
+Imported {count} rows. Skipped {skipped} rows. First error: {error}	Импортталған жолдар: {count}. Өткізілген жолдар: {skipped}. Бірінші қате: {error}
+Inactive	Белсенді емес
+Include mandatory	Міндетті шығындарды қосу
+Income	Кіріс
+Infographics	Инфографика
+Initial balance	Бастапқы қалдық
+Initial {amount} {currency}	Бастапқы қалдық: {amount} {currency}
+Interface language	Интерфейс тілі
+Invalid mandatory period	Міндетті төлем кезеңі жарамсыз
+Invalid tag: tags must not contain numbers only ({tag})	Жарамсыз тег: тег тек сандардан тұрмауы керек ({tag})
+Invalid values block saving. Empty values are ignored.	Қате мәндер сақтауға кедергі болады. Бос мәндер еленбейді.
+Keyboard shortcut recovered: {message}	Пернелер тіркесімі қалпына келтірілді: {message}
+Keyboard shortcuts	Пернетақта тіркесімдері
+Language and region	Тіл және аймақ
+Latest snapshot: {date}	Соңғы күй: {date}
+Lavender	Лаванда
+Ledgera	Ledgera
+Light	Жарық
+Limit	Шек
+Linked record is kept	Байланыстырылған жазба сақталады
+Live	Ағымдағы
+Loan	Несие
+Loan closed (id={id})	Қарыз жабылды (id={id})
+Loan created (id={id})	Несие жасалды (id={id})
+Loan deleted (id={id})	Несие жойылды (id={id})
+Main Wallet	Негізгі әмиян
+Manage assets	Активтерді басқару
+Mandatory	Міндетті
+Mandatory record added (id={id})	Міндетті шығыс жазбасы қосылды (id={id})
+Mandatory template created (id={id})	Міндетті үлгі жасалды (id={id})
+Mandatory template deleted (id={id})	Міндетті шығыс үлгісі жойылды (id={id})
+Mandatory template is required	Міндетті үлгіні таңдаңыз
+Mandatory template not found	Міндетті шығыс үлгісі табылмады
+Mandatory template updated (id={id})	Міндетті үлгі жаңартылды (id={id})
+Mandatory templates	Міндетті үлгілер
+Mandatory templates exported: {count}	Міндетті шығыс үлгілері экспортталды: {count}
+Mandatory templates imported: {count}	Міндетті шығыс үлгілері импортталды: {count}
+Manual	Қолмен
+Manual source label	Дереккөз атауын қолмен енгізу
+Manual source label contains unsupported characters	Дереккөз атауында жарамсыз таңбалар бар
+Manual source label is required	Дереккөз атауын енгізіңіз
+Manual source label must be 64 characters or fewer	Дереккөз атауы 64 таңбадан аспауы керек
+Manual template	Қолмен басқарылатын үлгі
+Manual-only	Тек қолмен
+Minute cost	Минуттық шығын
+Missing	Берілмеген
+Mode	Режим
+Month	Ай
+Month {month} is auto-fixed and cannot be unfixed	{month} айы автоматты түрде бекітілген, бекітуді алып тастауға болмайды
+Monthly	Айлар бойынша
+debt_forgive	Есептен шығару
+debt_repay	Қарыз бойынша төлем
+loan_collect	Заём бойынша төлем
+monthly	Ай сайын
+Monthly cashflow	Айлық ақша ағыны
+Monthly report	Айлық есеп
+More...	Тағы...
+my-provider	my-provider
+Name	Атау
+Name is required	Атауын енгізіңіз
+No matching regions	Сәйкес өңірлер табылмады
+Net income	Таза кіріс
+Net worth	Таза капитал
+New budget	Жаңа бюджет
+New item	Жаңа элемент
+New subitem	Жаңа ішкі элемент
+New value	Жаңа мән
+New wallet	Жаңа әмиян
+No active wallets found in the selected database. Create or copy a ledger DB with at least one wallet.	Таңдалған дерекқорда белсенді әмияндар жоқ. Кемінде бір әмияны бар есеп дерекқорын жасаңыз немесе көшіріңіз.
+No analytics data for the selected period	Таңдалған кезең бойынша талдау деректері жоқ
+No breakdown data	Топтастыру деректері жоқ
+No budgets found	Бюджеттер табылмады
+No capital data	Капитал деректері жоқ
+No cashflow data	Ақша ағыны туралы дерек жоқ
+No category data	Санат деректері жоқ
+No custom providers configured	Теңшелетін провайдерлер бапталмаған
+No data	Дерек жоқ
+No date	Күн жоқ
+No debts or loans found in the selected database	Таңдалған дерекқорда қарыздар мен несиелер табылмады
+No distribution data for the selected period	Таңдалған кезеңде үлестіру деректері жоқ
+No mandatory templates found in the selected database	Таңдалған дерекқорда міндетті үлгілер табылмады
+No negative	Теріс қалдыққа тыйым салынған
+No note	Ескертпе жоқ
+No operations for the selected filter	Таңдалған сүзгі бойынша операция жоқ
+No operations, transfers, mandatory, or debt-linked rows to delete	Жойылатын операциялар, аударымдар, міндетті немесе қарызға қатысты жолдар жоқ
+No payments registered for {contact}	«{contact}» байланысы бойынша төлемдер тіркелмеген
+No saved currency rates	Сақталған валюта бағамдары жоқ
+No snapshot	Күй дерегі жоқ
+No wallets found in the selected database	Таңдалған дерекқорда әмияндар табылмады
+none, api_key_header, api_key_query, or bearer	none, api_key_header, api_key_query немесе bearer
+Note	Ескертпе
+Note is required	Ескертпені енгізіңіз
+Ocean	Мұхит
+OK	Жарайды
+On track	Жоспар бойынша
+Online providers	Онлайн провайдерлер
+Only income and expense are supported	Тек кіріс пен шығысқа қолдау көрсетіледі
+Open	Ашық
+Open and closed debts	Ашық және жабық қарыздар
+Opening the ledger…	Деректер қоры ашылуда…
+Operation added	Операция қосылды
+Operation added, but hidden by the current filter	Операция қосылды, бірақ сүзгімен жасырылған
+Operation deleted	Операция жойылды
+Operation updated	Операция жаңартылды
+Operations	Операциялар
+Other	Басқа
+Other categories	Басқа санаттар
+Over pace	Шығын қарқыны жоғары
+Overspent	Шығын артық
+Overview	Шолу
+Passed	Өтті
+Pay	Төлеу
+Payment	Төлем
+Payment deleted (id={id})	Төлем жойылды (id={id})
+Payment registered (id={id})	Төлем тіркелді (id={id})
+Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too.	Төлемдер өзгермейді: қалдық сол айырмаға өзгереді. Ашу операциясы да бірге жаңартылады.
+PDF	PDF
+Pending	Күтуде
+Percent	Пайыз
+Percent cannot be greater than 100	Пайыз 100-ден аспауы керек
+Period	Кезең
+Period dates must use the selected regional date format	Кезең күндері таңдалған аймақ пішіміне сай болуы керек
+Period must use YYYY-MM and start must not be after end	Кезең ЖЖЖЖ-АА пішімінде болуы керек, басталу күні аяқталу күнінен кейін болмауы тиіс
+POST request body	POST сұрауының денесі
+Primary	Негізгі
+Primary provider	Негізгі провайдер
+Provider base currency	Провайдердің базалық валютасы
+Provider deleted	Провайдер жойылды
+Provider mode updated	Провайдер режимі жаңартылды
+Provider saved; test connection to activate it	Провайдер сақталды; оны іске қосу үшін қосылымды тексеріңіз
+Provider slug	Провайдердің қысқа атауы
+Provider test failed	Провайдерді тексеру сәтсіз аяқталды
+Provider test succeeded	Провайдерді тексеру сәтті аяқталды
+Pure black background	Таза қара фон
+Rate	Бағам
+Rate history	Бағамдар тарихы
+Rate must be a positive number	Бағам оң сан болуы керек
+Rate must be greater than zero	Бағам нөлден үлкен болуы керек
+Rate semantics	Бағамның түсіндірмесі
+Rate to {currency}	{currency} валютасына бағам
+Rate value path	Бағам мәнінің жолы
+Record is required	Жазба қажет
+Record not found	Жазба табылмады
+Redirects (0-5)	Қайта бағыттау (0–5)
+Refresh	Жаңарту
+Refresh all data	Барлық деректерді жаңарту
+Refresh analytics	Аналитиканы жаңарту
+Refresh assets	Активтерді жаңарту
+Refresh now	Қазір жаңарту
+Regional format	Аймақтық пішім
+Register debt payment	Қарыз төлемін тіркеу
+Register payment	Төлемді тіркеу
+Remaining	Қалдық
+Remaining amount	Қалған сома
+Report exported: {count}	Есеп жолдары экспортталды: {count}
+Report generated	Есеп жасалды
+Reports	Есептер
+Reports export is unavailable	Есептерді экспорттау қолжетімсіз
+Reports generation is unavailable	Есеп жасау қолжетімсіз
+Response base currency	Жауаптың базалық валютасы
+Response format: json or xml	Жауап пішімі: JSON немесе XML
+Restore	Қалпына келтіру
+Restore backup?	Сақтық көшірме қалпына келтірілсін бе?
+Restore full backup	Толық сақтық көшірмені қалпына келтіру
+Restore JSON	JSON файлын қалпына келтіру
+Retries (0-3)	Қайталау саны (0–3)
+Review current values, status, and snapshot details for tracked assets	Бақыланатын активтердің ағымдағы мәндерін, күйін және сурет мәліметтерін қараңыз
+Rows skipped: {count}	Өткізілген жолдар: {count}
+Rows to import: {count}	Импортталатын жолдар: {count}
+Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Жазбалар: {rows} · Активтер: {assets} · Күйлер: {snapshots} · Мақсаттар: {goals} · Бөлу: {distribution} · Бағамдар: {rates}
+Run a read-only Rust AuditEngine v2 report for the selected database	Таңдалған дерекқор үшін тек оқуға арналған Rust AuditEngine v2 есебін іске қосу
+Run audit	Аудитті іске қосу
+Running...	Орындалуда...
+Save	Сақтау
+Save snapshots	Суреттерді сақтау
+Saved, but hidden by the current filter	Сақталды, бірақ сүзгімен жасырылған
+Saving...	Сақталуда...
+Savings %	Жинақ пайызы
+Savings rate	Жинақтау үлесі
+Secure storage error: {error}	Қорғалған қойма қатесі: {error}
+Secure storage unavailable	Қорғалған қойма қолжетімсіз
+Search by code or country	Код немесе ел бойынша іздеу
+Select a budget first	Алдымен бюджетті таңдаңыз
+Select a debt or loan first	Алдымен берешекті немесе қарызды таңдаңыз
+Select a debt or loan to view history	Тарихын көру үшін қарызды немесе несиені таңдаңыз
+Select a distribution item first	Алдымен бөлу элементін таңдаңыз
+Select a mandatory template first	Алдымен міндетті шығыс үлгісін таңдаңыз
+Select a month	Айды таңдаңыз
+Select a record first	Алдымен жазбаны таңдаңыз
+Select a transfer first	Алдымен аударымды таңдаңыз
+Select a valid amount currency	Сома валютасын дұрыс таңдаңыз
+Select at least one operation or transfer	Кемінде бір операцияны немесе аударымды таңдаңыз
+Select date	Күнді таңдау
+Select different source and target wallets	Шығару және есептеу үшін әртүрлі әмияндарды таңдаңыз
+Select first operation	Бірінші операцияны таңдау
+Select last operation	Соңғы операцияны таңдау
+Select next budget	Келесі бюджетті таңдау
+Select next distribution node	Келесі үлестіру элементін таңдау
+Select previous budget	Алдыңғы бюджетті таңдау
+Select previous distribution node	Алдыңғы үлестіру элементін таңдау
+Selected month: {month}	Таңдалған ай: {month}
+Selected provider: {provider}	Таңдалған провайдер: {provider}
+Selected: {note}	Таңдалды: {note}
+Selective delete	Таңдап жою
+Set	Орнату
+Settings	Баптаулар
+Setup mode	Баптау режимі
+Show keyboard shortcuts	Пернелер тіркесімдерін көрсету
+Simple	Қарапайым
+Snapshot date	Кесінді күні
+Source wallet is required	Бастапқы әмиянды таңдаңыз
+Spent {spent} · Remaining {remaining}	Жұмсалды {spent} · Қалды {remaining}
+Start date is required when an end date is set	Аяқталу күні берілсе, басталу күнін енгізіңіз
+Start date must be before end date	Басталу күні аяқталу күнінен бұрын болуы керек
+Start date must not be after end date	Басталу күні аяқталу күнінен кейін болмауы тиіс
+Start with --db-path <ledger.db>.	--db-path <ledger.db> параметрімен іске қосыңыз.
+Status	Күйі
+Status: {status}	Күйі: {status}
+Structure is valid	Құрылым дұрыс
+Success	Сәтті
+Summary	Қорытынды
+Supported: {currencies}	Қолдау көрсетілетін валюталар: {currencies}
+Switch to Analytics	Аналитикаға өту
+Switch to Budget	Бюджетке өту
+Switch to Dashboard	Дашбордқа өту
+Switch to Debts	Қарыздарға өту
+Switch to Distribution	Үлестіруге өту
+Switch to Mandatory	Міндетті төлемдерге өту
+Switch to Operations	Операцияларға өту
+Switch to Reports	Есептерге өту
+Switch to Settings	Баптауларға өту
+Switch to {section}	Өту: {section}
+System	Жүйелік
+Tag	Тег
+Tag breakdown	Тегтер бойынша бөлу
+Tag color	Тег түсі
+Tags	Тегтер
+Tags AND	Тегтер ЖӘНЕ
+Tags OR	Тегтер НЕМЕСЕ
+Tags, comma-separated	Тегтерді үтірмен бөліңіз
+Target amount	Мақсатты сома
+Target amount must be greater than zero	Мақсатты сома нөлден үлкен болуы керек
+Target date	Мақсатты күн
+Target wallet is required	Алушы әмиянды таңдаңыз
+Templates to import: {count}	Импортталатын үлгілер: {count}
+Test	Тексеру
+The key is stored in Windows Credential Manager and is not included in backups.	Кілт Windows Credential Manager ішінде сақталады және сақтық көшірмеге кірмейді.
+The ledger database could not be opened	Деректер қорын ашу мүмкін болмады
+The selected budget and its tracking result will be removed.	Таңдалған бюджет пен оның бақылау нәтижесі жойылады.
+These settings are kept in the provider draft until you save it.	Бұл параметрлер сақтағанша провайдер нобайында қалады.
+This payment has no linked operation row	Бұл төлемге байланыстырылған операция жоқ
+This preview has blocking validation errors. Fix the file and run preview again.	Алдын ала тексеруде бөгет болатын қателер бар. Файлды түзетіп, тексеруді қайта бастаңыз.
+This record cannot be selected for bulk delete	Бұл жазбаны жаппай жою үшін таңдауға болмайды
+This wallet is unavailable. Choose another one.	Бұл әмиян қолжетімсіз. Басқасын таңдаңыз.
+Timeout seconds (1-120)	Күту уақыты (секунд, 1–120)
+Title	Тақырып
+Title is required	Тақырыпты енгізіңіз
+To	Дейін
+To wallet	Қай әмиянға
+To: {error}	Дейін: {error}
+Toggle tag mode	Тег режимін ауыстыру
+Total	Барлығы
+Total assets	Барлық активтер
+Transaction statement	Операциялар көшірмесі
+Transaction statement ({period})	Операциялар көшірмесі ({period})
+Transfer	Аударым
+Transfer amount must be positive	Аударым сомасы нөлден үлкен болуы керек
+Transfer commission is edited as a standalone operation and deleted with the transfer.	Аударым комиссиясы бөлек операция ретінде өңделеді және аударыммен бірге жойылады.
+Transfer created (id={id}): {from} -> {to}, {amount} {currency}	Аударым жасалды (id={id}): {from} → {to}, {amount} {currency}
+Transfer deleted (id={id})	Аударым жойылды (id={id})
+Transfer flow currently supports base-currency transfers only ({currency})	Қазір тек базалық валютадағы аударымдарға қолдау көрсетіледі ({currency})
+Transfer is required	Аударым қажет
+Transfer net: {amount} {currency}	Аударымдардың таза сомасы: {amount} {currency}
+Transfer not found	Аударым табылмады
+Transfer not found: {id}	Аударым табылмады: {id}
+Transfer updated (id={id})	Аударым жаңартылды (id={id})
+Transfer wallets must be different	Аударым әмияндары әртүрлі болуы керек
+Transfer · transfer #{id}	Аударым · аударым №{id}
+Transfer-linked	Аударымға байланысты
+Transfer-linked rows are read-only in this beta.1 slice	Бұл beta.1 нұсқасында аударым жолдары тек оқуға арналған
+Transfers	Аударымдар
+Transfers: {count}	Аударымдар: {count}
+Turns off unlit pixels on OLED screens. Works in dark mode.	OLED экрандарда жарықсыз пиксельдерді өшіреді. Қараңғы режимде жұмыс істейді.
+Type	Түрі
+Unable to calculate transfer	Аударымды есептеу мүмкін болмады
+Unable to complete the request	Сұрауды орындау мүмкін болмады.
+Unable to save balance	Қалдықты сақтау мүмкін болмады
+Unfix row	Жол бекітімін алу
+Ungrouped	Топсыз
+Unknown error	Белгісіз қате
+Unknown wallet	Белгісіз әмиян
+Unsupported currency	Бұл валютаға қолдау көрсетілмейді
+Unsupported mandatory file format. Use .csv or .xlsx	Файл пішіміне қолдау көрсетілмейді. .csv немесе .xlsx пайдаланыңыз
+Unsupported operations file format. Use .csv or .xlsx	Файл пішіміне қолдау көрсетілмейді. .csv немесе .xlsx пайдаланыңыз
+Unsupported report format	Есеп пішіміне қолдау көрсетілмейді
+Update	Жаңарту
+Update currency rate	Валюта бағамын жаңарту
+Use a short label such as manual or bank	manual немесе bank сияқты қысқа белгіні қолданыңыз
+Value	Мән
+Value must be zero or greater	Мән нөлден кем болмауы керек
+View report	Есепті көру
+Waiting auto-payments: {count}	Күтіп тұрған автотөлемдер: {count}
+Wallet	Әмиян
+wallet #{id}	№{id} әмиян
+Wallet created (id={id})	Әмиян құрылды (id={id})
+Wallet deactivated (id={id})	Әмиян өшірілді (id={id})
+Wallet deleted (id={id})	Әмиян жойылды (id={id})
+Wallet is required	Әмиян қажет
+Wallet name	Әмиян атауы
+Wallet name is required	Әмиян атауын енгізіңіз
+Wallet name must be 100 characters or fewer	Әмиян атауы 100 таңбадан аспауы керек
+Wallet profile editing is unavailable	Әмиянды өңдеу қолжетімсіз
+Wallet profile saved (id={id})	Әмиян профилі сақталды (id={id})
+Wallet updated (id={id})	Әмиян жаңартылды (id={id})
+Wallets	Әмияндар
+Warnings	Ескертулер
+weekly	Апта сайын
+Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})	{sourceAmount} {sourceCurrency} алынып, {targetAmount} {targetCurrency} есептеледі (бағам {rate})
+Write off	Есептен шығару
+Write off debt	Қарызды есептен шығару
+Write-off registered (id={id})	Есептен шығару тіркелді (id={id})
+XLSX	XLSX
+Year	Жыл
+Year expenses	Жылдық шығыс
+Year income	Жылдық кіріс
+yearly	Жыл сайын
+{completed} / {total} completed	Орындалды: {completed} / {total}
+{count} selected	Таңдалды: {count}
+{date} · {type} · {wallet}	{date} · {type} · {wallet}
+{kind} · {status} · created {date}	{kind} · {status} · жасалған күні {date}
+{label}: {amount} ({count})	{label}: {amount} ({count})
+{month}: income {income}, expenses {expenses}	{month}: кіріс {income}, шығыс {expenses}
+{name} · {remaining} / {total} {currency}	{name} · {total} ішінен {remaining} {currency} қалды
+{name} · {remaining} {currency} remaining	{name} · {remaining} {currency} қалды
+{percent}% used · {status}	Пайдаланылды {percent}% · {status}
+{provider} API key	{provider} API кілті
+{provider} · {authMode} · {state}	{provider} · {authMode} · {state}
+{scope}: {value}	{scope}: {value}
+{start} -> {end} · {status}	{start} → {end} · {status}
+×	×
+Distribution reserve	Үлестіру резерві
+Days a finished month stays editable before Distribution fixes it automatically.	Аяқталған ай үлестіру оны автоматты түрде бекіткенге дейін неше күн өзгертуге қолжетімді болады.
+Months that are already fixed are not reopened.	Бекітілген айлар қайта ашылмайды.
+Transfer currency must match the wallet currency ({currency})	Аударым валютасы әмиян валютасымен сәйкес болуы керек ({currency})
+Wallet currencies differ; use a currency transfer	Әмияндардың валюталары әртүрлі: валюта аударымын пайдаланыңыз
+Secure storage is not reachable	Қорғалған қойма қолжетімсіз
+Secure storage request failed (exit {code})	Қорғалған қоймаға сұрау сәтсіз аяқталды (код {code})
+Secure storage refused the credential (exit {code})	Қорғалған қойма кілтті қабылдамады (код {code})
+Credential cannot contain line breaks	Кілтте жол ауысуы болмауы керек
+Credential cannot contain quotes or backslashes on macOS	macOS жүйесінде кілтте тырнақша мен кері қиғаш сызық болмауы керек
+Keychain request failed	Кілттер байламына сұрау сәтсіз аяқталды
+The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept.	Ағымдағы сүзгі ескерілмейді: тек көрсетілгендер емес, базадағы барлық операция жойылады. Қарыз төлемдері тарихының сәйкес жазбалары да жойылады. Қолдау көрсетілмейтін жолдар сақталады.
+Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.	Міндетті төлем жолдарын мұнда өзгертуге болмайды. Үлгіні «Міндетті» қойындысында өзгертіңіз немесе таңдап жоюды пайдаланыңыз.
+Sync between devices	Құрылғылар арасындағы синхрондау
+Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.	Бір желідегі құрылғылар өзгерістермен бұлтсыз, тікелей алмасады. Деректер топ кілтімен шифрланады.
+This device: {name}	Осы құрылғы: {name}
+Paired devices: {count}	Байланысқан құрылғылар: {count}
+No paired devices yet	Байланысқан құрылғылар әзірге жоқ
+Nearby devices cannot be found automatically on this network. Enter the address of the other device.	Бұл желіде құрылғылар автоматты түрде табылмайды. Басқа құрылғының мекенжайын енгізіңіз.
+Sync now	Қазір синхрондау
+Add a device	Құрылғы қосу
+Join a group	Топқа қосылу
+Pairing code	Жұптау коды
+On the other device choose Join a group and enter this code. Expires in {seconds} s	Басқа құрылғыда «Топқа қосылу» таңдап, осы кодты енгізіңіз. {seconds} с кейін жарамсыз болады
+Starting sync…	Синхрондау іске қосылуда…
+Secure storage is unavailable: pairing will be lost when the app closes.	Қорғалған қойма қолжетімсіз: қолданба жабылғанда жұптау жоғалады.
+Nearby devices	Жақын құрылғылар
+In your group	Сіздің топта
+Showing a pairing code	Жұптау кодын көрсетіп тұр
+Not paired	Байланыспаған
+Join	Қосылу
+Paired devices	Байланысқан құрылғылар
+Online	Желіде
+Offline	Желіден тыс
+Last sync: {time}	Соңғы синхрондау: {time}
+Overwritten versions: {count}	Қайта жазылған нұсқалар: {count}
+When two devices changed the same entry, the later change wins. Recent cases:	Екі құрылғы бір жазбаны өзгертсе, кейінгі өзгеріс жеңеді. Соңғы жағдайлар:
+Leave the sync group	Синхрондау тобынан шығу
+Leave the sync group?	Синхрондау тобынан шығу керек пе?
+Leave	Шығу
+Join {name}	{name} тобына қосылу
+On the device that already syncs, choose Add a device and type the code it shows.	Синхрондалып тұрған құрылғыда «Құрылғы қосу» таңдап, көрсетілген кодты енгізіңіз.
+Device address	Құрылғы мекенжайы
+Joining…	Қосылуда…
+Device address is required	Құрылғы мекенжайын көрсетіңіз
+Pairing code is required	Жұптау кодын енгізіңіз
+Joined the group of {name}	{name} тобына қосылды
+Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.	Мысалы: 192.168.1.20 немесе 127.0.0.1:53320. Жұпталған құрылғы үшін кодты бос қалдырыңыз.
+Connected to {name}	{name} құрылғысына қосылды
+Certificate fingerprint: {fingerprint}	Сертификат таңбасы: {fingerprint}
+Fingerprint of this device: {fingerprint}. The other device shows the same one after joining.	Осы құрылғының таңбасы: {fingerprint}. Қосылғаннан кейін басқа құрылғы дәл осындайды көрсетеді.
+Fingerprint of {name}: {fingerprint}. It must match the fingerprint shown next to the code on that device; if not, leave the group and pair again.	{name} таңбасы: {fingerprint}. Ол сол құрылғыдағы код жанындағы таңбамен сәйкес келуі керек; әйтпесе топтан шығып, қайта жұптаңыз.
+Fingerprints match	Таңбалар сәйкес
+This address leads to this device	Бұл мекенжай осы құрылғының өзіне апарады
+That device is not paired yet: enter its pairing code	Ол құрылғы әлі жұпталмаған: оның жұптау кодын енгізіңіз
+The amount of a closed debt can't be changed.	Жабылған қарыздың сомасын өзгертуге болмайды.
+No paired devices are reachable	Байланысқан құрылғылардың ешқайсысы қолжетімсіз
+Sync finished: {count} changes received	Синхрондау аяқталды: {count} өзгеріс алынды
+Everything is up to date	Барлығы өзекті
+Left the sync group	Синхрондау тобынан шықтыңыз
+Device paired	Құрылғы байланысты
+Wrong pairing code	Жұптау коды қате
+The other device is not showing a pairing code	Басқа құрылғы жұптау кодын көрсетпей тұр
+Device clocks differ: check the date and time on both devices	Құрылғылардың сағаты сәйкес емес: екеуінде де күн мен уақытты тексеріңіз
+Devices use different base currencies: sync is not possible	Құрылғылардың базалық валютасы әртүрлі: синхрондау мүмкін емес
+The device's certificate is not confirmed by your sync group: it may not be your device	Құрылғы сертификатын синхрондау тобыңыз растамады: бұл сіздің құрылғыңыз болмауы мүмкін
+No secure connection to the device: update Ledgera on both devices	Құрылғымен қорғалған байланыс орнатылмады: Ledgera-ны екі құрылғыда да жаңартыңыз
+This device is not paired yet	Бұл құрылғы әлі байланыспаған
+The sync key could not be saved to secure storage	Синхрондау кілтін қорғалған қоймаға сақтау мүмкін болмады
+The device is not reachable	Құрылғы қолжетімсіз
+The sync port is busy: another copy of Ledgera may be running	Синхрондау порты бос емес: Ledgera-ның басқа көшірмесі іске қосылған болуы мүмкін
+Sync failed	Синхрондау сәтсіз аяқталды
+That device is no longer in your group: pair it again with a code	Бұл құрылғы енді сіздің тобыңызда емес: оны код арқылы қайта байланыстырыңыз
+The other device runs an older Ledgera, so sync is paused. Update Ledgera there; edits wait and nothing is lost.	Басқа құрылғыда Ledgera ескірек, сондықтан синхрондау тоқтатылды. Ledgera-ны сол жерде жаңартыңыз; өзгерістер күтеді, ештеңе жоғалмайды.
+Sync is being turned off on the other device: try again later	Басқа құрылғыда синхрондау өшіріліп жатыр: кейінірек қайталаңыз
+Devices cannot be found automatically on this network. Connect by address	Бұл желіде құрылғылар өздігінен табылмайды. Мекенжай бойынша қосылыңыз
+Sync between devices is not running	Құрылғылар арасындағы синхрондау іске қосылмаған
+The cloud server's certificate could not be verified	Бұлттық сервердің сертификаты тексеруден өтпеді
+The server could not send the email with the code: try again later	Сервер коды бар хатты жібере алмады: кейінірек қайталаңыз
+Exchange with all devices	Барлық құрылғымен алмасу
+Receives changes from your devices and sends yours to them. Devices on one network also exchange on their own.	Құрылғыларыңыздан өзгерістерді алып, оларға сіздікін жібереді. Бір желідегі құрылғылар өздігінен де алмасады.
+Waiting to be sent: {count}	Жіберуді күтуде: {count}
+Exchange	Алмасу
+Exchanges from its side	Алмасу оның тарапынан жүреді
+Last exchange: {time} · ↓ {received} · ↑ {sent}	Соңғы алмасу: {time} · ↓ {received} · ↑ {sent}
+Show details	Толығырақ
+Hide details	Толығын жасыру
+Received: {items}	Алынды: {items}
+Sent: {items}	Жіберілді: {items}
+Nothing changed	Ештеңе өзгерген жоқ
+Exchange finished: received {received}, sent {sent}	Алмасу аяқталды: {received} алынды, {sent} жіберілді
+{name}: received {received}, sent {sent}	{name}: {received} алынды, {sent} жіберілді
+{name}: already up to date	{name}: бәрі өзекті
+{name} cannot be reached from here: changes go when it connects	{name} құрылғысына осы жерден қосылу мүмкін емес: ол өзі қосылғанда өзгерістер жіберіледі
+Your edits replaced by later changes: {count}	Кейінгі өзгерістермен ауыстырылған түзетулеріңіз: {count}
+When two devices change the same entry, the later change wins. You can bring your version back.	Екі құрылғы бір жазбаны өзгертсе, кейінгі өзгеріс жеңеді. Өз нұсқаңызды қайтара аласыз.
+{section} · replaced by {device} · {time}	{section} · {device} ауыстырды · {time}
+another device	басқа құрылғы
+Your version: {value}	Сіздің нұсқаңыз: {value}
+Now: {value}	Қазір: {value}
+Now: deleted	Қазір: жойылған
+Restore mine	Менікін қайтару
+Keep as is	Осылай қалдыру
+Show more ({count})	Тағы көрсету ({count})
+Your version is back and will reach your other devices	Нұсқаңыз қайтарылды және басқа құрылғыларға жіберіледі
+This edit refers to an entry deleted since and cannot be restored	Бұл түзету кейін жойылған жазбаға сілтейді, оны қайтару мүмкін емес
+This replaced edit is no longer kept	Бұл ауыстырылған түзету енді сақталмайды
+Custom provider id must match custom:<lowercase-slug>	Провайдер ID-і custom:<кіші әріптермен slug> түрінде болуы керек
+Provider display name is required and must be at most 128 characters	Провайдер атауын көрсетіңіз, 128 таңбадан аспауы керек
+Provider endpoint must use HTTPS	Провайдер мекенжайы HTTPS қолдануы керек
+Provider endpoint must use a public HTTPS host	Провайдер мекенжайы жария HTTPS серверін көрсетуі керек
+Provider endpoint cannot target a private or loopback address	Провайдер мекенжайы жергілікті немесе жеке болмауы керек
+Provider definition must not contain API keys or authorization values	Провайдер баптауларында API кілттері мен авторизация деректері болмауы керек
+Provider HTTP method must be GET or POST	Провайдердің HTTP әдісі GET немесе POST болуы керек
+Provider response format must be json or xml	Провайдер жауабының пішімі json немесе xml болуы керек
+Provider currency and rate paths are required	Валюта коды мен бағамға жолдарды көрсетіңіз
+Provider rate semantics must be quote_per_base or base_per_quote	Бағам мағынасы quote_per_base немесе base_per_quote болуы керек
+Provider auth mode must be none, api_key_header, api_key_query, or bearer	Аутентификация режимі: none, api_key_header, api_key_query немесе bearer
+Credential reference is required for an authenticated provider	Аутентификациясы бар провайдерге кілтке сілтеме қажет
+Provider aliases must be a JSON object	Провайдер бүркеншік аттары JSON нысаны болуы керек
+Provider timeout must be 1 to 120 seconds	Провайдер күту уақыты: 1-ден 120 секундқа дейін
+Provider retry count must be 0 to 3	Қайталау саны: 0-ден 3-ке дейін
+Provider redirect limit must be 0 to 5	Қайта бағыттау шегі: 0-ден 5-ке дейін
+Mandatory template quotes are unavailable	Үлгі сомасын есептеу қолжетімсіз
+Welcome to Ledgera	Ledgera-ға қош келдіңіз
+Choose the base currency of this ledger. All totals are kept in it, and it cannot be changed after the first entry.	Есептің базалық валютасын таңдаңыз. Барлық қорытынды соған сақталады және алғашқы жазбадан кейін оны өзгертуге болмайды.
+Initial setup saved	Бастапқы баптау сақталды
+Initial setup can only run before user data exists	Бастапқы баптауды деректер пайда болғанға дейін ғана орындауға болады
+Initial setup is unavailable	Бастапқы баптау қолжетімсіз
+Sync automatically	Автоматты синхрондау
+Syncing…	Синхрондау…
+Not synced yet	Әлі синхрондалмаған
+Synced just now	Жаңа ғана синхрондалды
+Synced {minutes} min ago	{minutes} мин бұрын синхрондалды
+Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Әлі қолданылмаған: {pending}. Басқа құрылғының сағаты бір тәуліктен артық алда: ондағы күнді түзетіңіз.
+Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Әлі қолданылмаған: {pending}. Байланысты жазбаларды күтуде, келесі алмасудан кейін қолданылады.
+Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port {port}.	Басқа құрылғыларыңыз көрінбей ме? Брандмауэрде жеке желілер үшін Ledgera-ға рұқсат беріңіз: UDP порты 53318 және TCP порты {port}.
+This ledger already has entries	Бұл есепте жазбалар бар
+Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.	Оларды топ деректерімен біріктіріңіз, сонда олар барлық құрылғыда пайда болады, немесе топ деректерімен ауыстырыңыз. Ауыстыру алдында жазбаларыңыз есептің жанындағы резервтік көшірме файлына сақталады.
+Replace with the group's data	Топ деректерімен ауыстыру
+Merge	Біріктіру
+Joined the group of {name}. Your previous entries were saved to {path}	{name} тобына қосылды. Бұрынғы жазбалар {path} файлына сақталды
+Overpaid by {amount} {currency}: payments were probably recorded on two devices. Check the history and delete the extra one.	{amount} {currency} артық төленді: төлем екі құрылғыда жазылған болуы мүмкін. Тарихты тексеріп, артығын жойыңыз.
+Restore all your versions?	Барлық нұсқаларыңызды қайтару керек пе?
+Keep all as is?	Барлығын сол күйінде қалдыру керек пе?
+Your versions of {count} replaced edits come back as new edits and replace the current ones on every device.	Ауыстырылған {count} түзетудің сіздің нұсқаларыңыз жаңа түзету ретінде қайтып, барлық құрылғыдағы ағымдағыларын ауыстырады.
+The ledger stays as it is now and {count} replaced edits leave the list. They cannot be restored later.	Есеп қазіргідей қалады, ал ауыстырылған {count} түзету тізімнен шығады. Оларды кейін қайтару мүмкін болмайды.
+Restore all mine	Барлық менікін қайтару
+Keep all as is	Барлығын сол күйінде қалдыру
+Restored: {restored}. Not restored, the entries were deleted since: {failed}	Қайтарылды: {restored}. Қайтарылмады, жазбалар содан бері жойылған: {failed}
+Restored: {restored}. Your versions will reach your other devices	Қайтарылды: {restored}. Нұсқаларыңыз басқа құрылғыларға жетеді
+The newest {count} are shown. The buttons above handle all {total}.	Соңғы {count} көрсетілген. Жоғарыдағы батырмалар барлық {total} өңдейді.
+Sign in	Кіру
+Your ledger	Сіздің есебіңіз
+All set	Бәрі дайын
+Step {position} of {total}	{total} қадамның {position}-қадамы
+Next	Әрі қарай
+Back	Артқа
+Start using Ledgera	Жұмысты бастау
+Let's set up Ledgera. You can change all of this later in Settings.	Ledgera-ны баптайық. Мұның бәрін кейін Баптауларда өзгертуге болады.
+Moving from another computer? Restore a Ledgera backup instead of starting from scratch.	Басқа компьютерден көшесіз бе? Нөлден бастаудың орнына Ledgera сақтық көшірмесін қалпына келтіріңіз.
+Restore from backup	Сақтық көшірмеден қалпына келтіру
+Unable to restore backup	Сақтық көшірмені қалпына келтіру мүмкін болмады
+Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.	Ledgera-ны басқа құрылғыда қолданасыз ба? Осында сол есепті алу үшін оның тобына қосылыңыз. Бұл қадамды өткізіп, синхрондауды кейін Баптауларда қосуға болады.
+Sync is not available in this build.	Бұл құрастырмада синхрондау қолжетімсіз.
+Choose how to use Ledgera on this device.	Бұл құрылғыда Ledgera-ны қалай қолданатыныңызды таңдаңыз.
+Use without an account	Аккаунтсыз
+Your data stays on this device. Devices on the same network can still sync directly.	Деректер тек осы құрылғыда сақталады. Бір желідегі құрылғылар бәрібір тікелей синхрондала алады.
+Everything is ready. Here is what will be saved:	Бәрі дайын. Мыналар сақталады:
+Base currency: {code}	Базалық валюта: {code}
+Wallet: {name}	Әмиян: {name}
+Starting balance: {amount}	Бастапқы баланс: {amount}
+The ledger was restored from a backup.	Есеп сақтық көшірмеден қалпына келтірілді.
+The ledger was received from another device.	Есеп басқа құрылғыдан алынды.
+Sync is off. You can turn it on in Settings.	Синхрондау өшірулі. Оны Баптауларда қосуға болады.
+Sync is on. Paired devices: {count}	Синхрондау қосулы. Байланысқан құрылғылар: {count}
+Sync is on. No paired devices yet	Синхрондау қосулы. Әзірге байланысқан құрылғылар жоқ
+Cloud sync is unavailable	Бұлттық синхрондау қолжетімсіз
+Finish signing in, or choose to use Ledgera without an account	Кіруді аяқтаңыз немесе Ledgera-ны аккаунтсыз пайдалануды таңдаңыз
+Enter the code from your other device first	Алдымен басқа құрылғыңыздағы кодты енгізіңіз
+Signing in to sync through the cloud is not available in this build.	Бұлт арқылы синхрондауға кіру бұл жинақта қолжетімсіз.
+Sign in with Google or email	Google немесе email арқылы кіру
+Sync your devices through the cloud wherever they are. The server only keeps encrypted changes.	Құрылғыларыңызды қай жерде болса да бұлт арқылы синхрондаңыз. Сервер тек шифрланған өзгерістерді сақтайды.
+Signed in as {email}	Сіз {email} ретінде кірдіңіз
+Receiving the ledger…	Есеп алынуда…
+We sent a code to {email}	Кодты {email} адресіне жібердік
+Signed out. Your data stays on this device	Сіз шықтыңыз. Деректер осы құрылғыда қалады
+The account was deleted. Your data stays on this device	Аккаунт жойылды. Деректер осы құрылғыда қалады
+This device was signed out of the cloud. Sign in again to sync through it	Бұл құрылғы бұлттан шығарылды. Ол арқылы синхрондау үшін қайта кіріңіз
+Enter your email address	Email мекенжайын енгізіңіз
+This email address is not valid: check it for typos	Email мекенжайы қате: қате жазылмағанын тексеріңіз
+Finish signing in in the browser that opened. Ledgera waits up to 5 minutes.	Ашылған браузерде кіруді аяқтаңыз. Ledgera 5 минутқа дейін күтеді.
+Open the page again	Бетті қайта ашу
+Continue with Google	Google арқылы жалғастыру
+Or get a sign-in code by email:	Немесе кіру кодын email арқылы алыңыз:
+You are signed in to Ledgera. You can close this tab.	Сіз Ledgera-ға кірдіңіз. Бұл қойындыны жабуға болады.
+Signing in to Ledgera did not finish. Go back to the app and try again.	Ledgera-ға кіру аяқталмады. Қолданбаға оралып, қайталап көріңіз.
+This server does not offer signing in with Google	Бұл сервер Google арқылы кіруді қолдамайды
+The browser did not come back from Google in 5 minutes: try again	Браузер Google-дан 5 минут ішінде оралмады: қайталап көріңіз
+Google did not confirm the sign-in: try again	Google кіруді растамады: қайталап көріңіз
+The email address of this Google account is not verified	Бұл Google аккаунтының email мекенжайы расталмаған
+Google could not be reached from the server: try again later	Сервер Google-мен байланыса алмады: кейінірек қайталап көріңіз
+Signing in with Google was cancelled	Google арқылы кіру тоқтатылды
+This server does not accept this email address	Бұл сервер бұл email мекенжайын қабылдамайды
+Wrong sign-in code	Кіру коды қате
+The sign-in code has expired: ask for a new one	Кіру кодының мерзімі өтті: жаңасын сұраңыз
+Too many wrong codes: ask for a new one	Қате кодтар тым көп: жаңасын сұраңыз
+Too many attempts: wait a minute and try again	Әрекеттер тым көп: бір минут күтіп, қайталап көріңіз
+The account has run out of cloud space	Аккаунттың бұлттағы орны таусылды
+Enter the server address: it must start with https://	Сервер мекенжайын енгізіңіз: ол https:// деп басталуы керек
+The cloud server is not reachable	Бұлт серверіне қосылу мүмкін емес
+No device answered: check that the code is still shown on the other device	Ешбір құрылғы жауап бермеді: код басқа құрылғыда әлі көрсетіліп тұрғанын тексеріңіз
+The other device is not showing a code: press Add a device there and enter the new code	Басқа құрылғы код көрсетпей тұр: сол жерде «Құрылғы қосу» батырмасын басып, жаңа кодты енгізіңіз
+Cloud sync is not running	Бұлттық синхрондау іске қосылмаған
+The sign-in could not be saved to secure storage	Кіруді қорғалған қоймаға сақтау мүмкін болмады
+Cloud sync failed	Бұлттық синхрондау сәтсіз аяқталды
+Account	Аккаунт
+Sign in to sync your devices through the cloud when they are not on one network. The server only keeps encrypted changes: it cannot read your ledger.	Құрылғылар бір желіде болмаса, оларды бұлт арқылы синхрондау үшін кіріңіз. Сервер тек шифрланған өзгерістерді сақтайды: есебіңізді оқи алмайды.
+Without an account your data stays on this device. Devices on the same network can still sync directly.	Аккаунтсыз деректер осы құрылғыда қалады. Бір желідегі құрылғылар бәрібір тікелей синхрондала алады.
+Sign out of the cloud?	Бұлттан шығу керек пе?
+This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.	Бұл құрылғы бұлт арқылы синхрондауды тоқтатады. Деректер осы құрылғыда қалады, ал бір желідегі құрылғылар тікелей синхрондалуын жалғастырады.
+Sign out	Шығу
+Delete the account?	Аккаунтты жою керек пе?
+The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.	Сервер аккаунтты, оның құрылғыларын және сақтаған өзгерістерін ұмытады. Барлық құрылғы шығарылады. Құрылғыларыңыздағы деректер қалады.
+Delete account	Аккаунтты жою
+Cloud sync starts when sync between devices is on	Бұлттық синхрондау құрылғылар арасындағы синхрондау қосулы болғанда басталады
+The cloud server is not reachable: changes wait on this device	Бұлт серверіне қосылу мүмкін емес: өзгерістер осы құрылғыда күтеді
+Exchange now	Қазір алмасу
+On the other device sign in to the same account and enter this code. Expires in {seconds} s	Басқа құрылғыда сол аккаунтқа кіріп, осы кодты енгізіңіз. {seconds} с кейін жарамсыз болады
+Devices of the account: {count} of {max}	Аккаунт құрылғылары: {max} ішінен {count}
+This device	Осы құрылғы
+Last seen {time}	Соңғы рет желіде: {time}
+Cloud space used: {used} of {total} MB	Бұлттағы пайдаланылған орын: {total} МБ ішінен {used}
+Server address	Сервер мекенжайы
+Your own Ledgera sync server, for example https://sync.example.com	Өзіңіздің Ledgera синхрондау серверіңіз, мысалы https://sync.example.com
+Use your own server	Өз серверіңізді пайдалану
+Email	Email
+Code from the email	Хаттағы код
+The code is valid for 10 minutes	Код 10 минут жарамды
+Signing in…	Кіруде…
+Send again in {seconds} s	{seconds} с кейін қайта жіберу
+Send again	Қайта жіберу
+Change email	Email-ді өзгерту
+Sending…	Жіберілуде…
+Send a code	Код жіберу
+Signing in with Apple comes in a later version.	Apple арқылы кіру келесі нұсқада пайда болады.
+Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.	Аккаунтта басқа құрылғылар бар. Олардың біреуінде Баптауларды ашып, «Аккаунт» картасында «Құрылғы қосу» таңдаңыз да, көрсетілген кодты осында енгізіңіз.
+Secure storage is unavailable: you will have to sign in again after the app closes.	Қорғалған қойма қолжетімсіз: қолданба жабылғаннан кейін қайта кіру керек болады.
+This entry was changed on another device. Saving replaces that change.	Бұл жазба басқа құрылғыда өзгертілді. Сақтау сол өзгерісті ауыстырады.
+Show the new version	Жаңа нұсқасын көрсету
+Another device deleted this entry or moved it out of the current filter	Басқа құрылғы бұл жазбаны жойды немесе ол енді сүзгіге сай келмейді
+Another device deleted this debt or loan	Басқа құрылғы бұл қарызды немесе несиені жойды
+Revoke	Кері қайтару
+Revoke access for this device?	Бұл құрылғының қолжетімділігін кері қайтару керек пе?
+Access revoked. Join your other devices again with a pairing code from this one	Қолжетімділік кері қайтарылды. Басқа құрылғыларды осы құрылғыдағы код арқылы қайта қосыңыз
+The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay.	Бұл құрылғыда синхрондау кілті жоқ. Басқа құрылғыда «Құрылғы қосу» түймесін басып, осында «Топқа қосылу» таңдаңыз да, кодты енгізіңіз. Жазбаларыңыз сақталады.
+The other device changed the sync key: join its group again with a pairing code	Басқа құрылғы синхрондау кілтін өзгертті: оған код арқылы қайта қосылыңыз
+Another device replaced your edits. Keep or restore them in Settings	Басқа құрылғы түзетулеріңізді ауыстырды. Оларды Баптауларда қалдырыңыз немесе қайтарыңыз
+Add expense	Шығыс қосу
+Add income	Кіріс қосу
+Back to the form	Пішінге оралу
+Close Ledgera?	Ledgera жабылсын ба?
+Close the app	Қолданбаны жабу
+Exit	Шығу
+Hide to tray	Трейге жасыру
+Hide to tray when closed	Жапқанда трейге жасыру
+In the tray it keeps syncing and reminds you about auto-payments. You can change this later in Settings.	Трейде ол синхрондауды жалғастырып, автотөлемдер туралы еске салады. Мұны кейін Баптауларда өзгертуге болады.
+Keep Ledgera running in the tray?	Ledgera трейде жұмыс істей берсін бе?
+Open window	Ашу
+Sync needs your answer	Синхрондау шешіміңізді күтеді
+The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.	Жабу түймесі Ledgera-ны сағат жанында жұмыс істеуге қалдырады: ол синхрондауды жалғастырып, автотөлемдер туралы еске салады.
+What you entered in the open window is not saved and will be lost.	Ашық терезеге енгізілгендер сақталмаған және жоғалады.
+Beta.{number}	Бета {number}
+Updates	Жаңартулар
+Update available	Жаңарту бар
+Version {version}	{version} нұсқасы
+Version {version}, build {build}	{version} нұсқасы, {build}-жинақ
+Version {version} is available	{version} нұсқасы қолжетімді
+Version {version} is skipped	{version} нұсқасы өткізіп жіберілді
+Version {version} is ready. Open Settings to install it	{version} нұсқасы дайын. Орнату үшін параметрлерді ашыңыз
+This copy does not update itself: install new versions by hand.	Бұл көшірме өздігінен жаңармайды: жаңа нұсқаларды қолмен орнатыңыз.
+Got it	Түсінікті
+Updates have not been checked yet	Жаңартулар әлі тексерілген жоқ
+You have the latest version	Сізде соңғы нұсқа
+Downloaded {done} of {total} MB	{total} МБ-тан {done} МБ жүктелді
+Check daily and download in the background	Күн сайын тексеріп, фонда жүктеу
+Nothing is installed until you choose it.	Өзіңіз таңдамайынша ештеңе орнатылмайды.
+The system will ask for the administrator password after Ledgera closes.	Ledgera жабылғаннан кейін жүйе әкімші құпиясөзін сұрайды.
+Preparing the update…	Жаңарту дайындалуда…
+Finishing what was started…	Басталған іс аяқталуда…
+The update did not begin: something was still being saved. Try again in a moment	Жаңарту басталмады: жазу әлі жүріп жатты. Сәл кейінірек қайталаңыз
+Checking…	Тексерілуде…
+Stop the download	Жүктеуді тоқтату
+Check for updates	Жаңартуларды тексеру
+Open the release page	Шығарылым бетін ашу
+Restart and update	Қайта іске қосып, жаңарту
+Download	Жүктеу
+Download ({size} MB)	Жүктеу ({size} МБ)
+Offer it again	Қайта ұсыну
+Skip this version	Бұл нұсқаны өткізіп жіберу
+Checked just now	Жаңа ғана тексерілді
+Checked {hours} h ago	{hours} сағ бұрын тексерілді
+Checked {days} days ago	{days} күн бұрын тексерілді
+Important update {version}	Маңызды жаңарту {version}
+You can keep working and update later.	Жұмысты жалғастырып, кейінірек жаңартуға болады.
+Ledgera was updated to {version}	Ledgera {version} нұсқасына жаңартылды
+Version {version} did not work on this computer, so the previous one was brought back. Your data is as it was before the update.	{version} нұсқасы бұл компьютерде жұмыс істемеді, сондықтан алдыңғысы қайтарылды. Деректеріңіз жаңартуға дейінгі күйінде.
+The update was cancelled. Nothing was changed.	Жаңарту тоқтатылды. Ештеңе өзгерген жоқ.
+The update did not start because Ledgera was still running. Try again.	Ledgera әлі жұмыс істеп тұрғандықтан, жаңарту басталмады. Қайталап көріңіз.
+The update to {version} was not installed. Nothing was changed.	{version} нұсқасына жаңарту орнатылмады. Ештеңе өзгерген жоқ.
+The update server cannot be reached. Check the connection and try again.	Жаңарту серверіне қосылу мүмкін емес. Байланысты тексеріп, қайталап көріңіз.
+The update information did not pass the signature check, so nothing was downloaded.	Жаңарту туралы мәлімет қолтаңба тексерісінен өтпеді, сондықтан ештеңе жүктелмеді.
+The downloaded file did not pass the check and was removed. Download it again.	Жүктелген файл тексерістен өтпей, жойылды. Оны қайта жүктеңіз.
+Not enough free disk space for the update.	Жаңартуға дискіде бос орын жеткіліксіз.
+An update operation is already running.	Жаңарту әрекеті орындалып жатыр.
+This version cannot be updated from the app. Download the installer from the release page.	Бұл нұсқаны қолданбадан жаңарту мүмкін емес. Орнатқышты шығарылым бетінен жүктеңіз.
+Your ledger is inside the program folder, which the installer clears. Move the ledger to another folder first.	Деректер базасы бағдарлама қалтасында, ал орнатқыш бұл қалтаны тазалайды. Алдымен базаны басқа қалтаға көшіріңіз.
+The update could not be prepared. Nothing was changed.	Жаңартуды дайындау мүмкін болмады. Ештеңе өзгерген жоқ.
+Restart the computer to finish the update of Ledgera.	Ledgera жаңартуын аяқтау үшін компьютерді қайта іске қосыңыз.
+The new version of Ledgera did not work. To bring the previous one back, the system will ask for the administrator password again.	Ledgera-ның жаңа нұсқасы жұмыс істемеді. Алдыңғысын қайтару үшін жүйе әкімші құпиясөзін тағы бір рет сұрайды.
+Ledgera could not be installed. Your data is safe. Download the installer from the release page and run it.	Ledgera орнатылмады. Деректеріңіз сақтаулы. Орнатқышты шығарылым бетінен жүктеп, іске қосыңыз.
+This ledger was written by a newer version of Ledgera. Install the latest version to open it.	Бұл базаны Ledgera қолданбасының жаңарақ нұсқасы жазған. Оны ашу үшін соңғы нұсқаны орнатыңыз.
+Another device runs a newer Ledgera, so sync is paused. Update Ledgera on this device; edits wait and nothing is lost.	Басқа құрылғыда Ledgera жаңарақ, сондықтан синхрондау кідіртілді. Осы құрылғыда Ledgera қолданбасын жаңартыңыз: өзгертулер күтеді, ештеңе жоғалмайды.
+Your other devices moved to a new group key: pair this device again	Басқа құрылғыларыңыз жаңа топ кілтіне көшті: бұл құрылғыны қайта жұптаңыз
+Changes from a device with an old group key were skipped: pair that device again	Ескі топ кілті бар құрылғының өзгерістері өткізілді: сол құрылғыны қайта жұптаңыз
+Restored with the recovery key. Your previous entries were saved to {path}. The ledger arrives when another device of the account goes online	Қалпына келтіру кілтімен қалпына келтірілді. Бұрынғы жазбалар {path} файлына сақталды. Есеп аккаунттың басқа құрылғысы желіге қосылғанда келеді
+Restored with the recovery key. The ledger arrives when another device of the account goes online	Қалпына келтіру кілтімен қалпына келтірілді. Есеп аккаунттың басқа құрылғысы желіге қосылғанда келеді
+The recovery key could not be saved to the file	Қалпына келтіру кілтін файлға сақтау мүмкін болмады
+The recovery key was saved to {path}	Қалпына келтіру кілті {path} файлына сақталды
+The recovery key was deleted	Қалпына келтіру кілті жойылды
+Wrong recovery key	Қалпына келтіру кілті қате
+A recovery key has 24 letters and digits: check it for typos	Қалпына келтіру кілтінде 24 әріп пен сан бар: қате жоқ па, тексеріңіз
+This account has no recovery key: join with a code from another device	Аккаунтта қалпына келтіру кілті жоқ: басқа құрылғыдағы кодпен қосылыңыз
+Delete the recovery key?	Қалпына келтіру кілтін жою керек пе?
+The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.	Сервер топ кілтінің көшірмесін ұмытады, ал сіз сақтаған кілт жұмыс істемей қалады. Топтағы құрылғылар синхрондауды жалғастырады.
+Delete the key	Кілтті жою
+No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.	Басқа құрылғы қолыңызда жоқ па? Қалпына келтіру кілтін енгізіңіз. Есеп аккаунттың басқа құрылғысы желіге қосылғанда келеді.
+Recovery key	Қалпына келтіру кілті
+Restore with the key	Кілтпен қалпына келтіру
+A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.	Қалпына келтіру кілті сақталған: онымен жаңа құрылғы басқа құрылғысыз қосылады. Жаңа кілт оны алмастырады.
+Make a new key	Жаңа кілт жасау
+The recovery key belongs to an older group key and no longer works: make a new one.	Қалпына келтіру кілті ескі топ кілтіне тиесілі және енді жұмыс істемейді: жаңасын жасаңыз.
+A recovery key lets a new device join when no other device of the account is at hand. Write it down or save it to a file.	Қалпына келтіру кілті аккаунттың басқа құрылғылары қолыңызда болмағанда жаңа құрылғыны қосуға мүмкіндік береді. Оны жазып алыңыз немесе файлға сақтаңыз.
+Create a recovery key	Қалпына келтіру кілтін жасау
+Your recovery key	Қалпына келтіру кілтіңіз
+Write it down or save it to a file, and keep it safe. It is shown only once: Ledgera does not keep it.	Оны жазып алыңыз немесе файлға сақтап, қауіпсіз жерде ұстаңыз. Ол тек бір рет көрсетіледі: Ledgera оны сақтамайды.
+Anyone with this key and access to your account can read your data.	Осы кілт пен аккаунтыңызға кіру мүмкіндігі бар кез келген адам деректеріңізді оқи алады.
+Copied	Көшірілді
+Copy	Көшіру
+Save to file	Файлға сақтау
+Ledgera recovery key	Ledgera қалпына келтіру кілті
+Account: {email}	Аккаунт: {email}
+With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.	Осы кілтпен басқа құрылғылар қолыңызда болмағанда жаңа құрылғы аккаунтқа қосылады. Осы кілт пен аккаунтқа кіру мүмкіндігі бар кез келген адам деректеріңізді оқи алады: оны қауіпсіз жерде сақтаңыз.
+I saved it	Мен кілтті сақтадым
+Save the recovery key	Қалпына келтіру кілтін сақтау
+General	Жалпы
+Synchronization	Синхрондау
+Data	Деректер
+The ledger has changed since this report	Осы есептен кейін деректер өзгерді
+This account already has the most devices it can have: revoke one first	Аккаунтта құрылғылар саны шегіне жетті: алдымен біреуін қайтарып алыңыз
+This device stops syncing, forgets its paired devices and signs out of the account. Your data stays on this device, and nothing changes for the others.	Бұл құрылғы синхрондауды тоқтатады, жұпталған құрылғыларды ұмытады және аккаунттан шығады. Деректеріңіз осы құрылғыда қалады, басқаларында ештеңе өзгермейді.
+For a lost or given-away device. It is signed out of the account, the sync key changes, and it never gets your changes again. Your other devices then join again with a pairing code from this one.	Жоғалған немесе берілген құрылғы үшін. Ол аккаунттан шығарылады, синхрондау кілті ауысады, және ол өзгерістеріңізді енді алмайды. Басқа құрылғыларды осы құрылғыдағы кодпен қайта қосу керек болады.
+Access revoked. Join your other devices again with a pairing code from this one. Your recovery key no longer works: make a new one in the Account card	Қолжетімділік қайтарып алынды. Басқа құрылғыларды осы құрылғыдағы кодпен қайта қосыңыз. Қалпына келтіру кілтіңіз енді жарамсыз: «Аккаунт» карточкасында жаңасын жасаңыз
+Your account already has other devices. Enter the code of one of them in the Account card, or start a new group there	Аккаунтыңызда басқа құрылғылар бар. «Аккаунт» карточкасында олардың бірінің кодын енгізіңіз немесе сол жерде жаңа топ бастаңыз
+Start a new group	Жаңа топ бастау
+Start a new group?	Жаңа топ бастау керек пе?
+Only if your other devices are lost. They no longer exchange with this one until they join it with a pairing code.	Басқа құрылғыларыңыз жоғалған болса ғана. Олар осы құрылғыға кодпен қосылғанша онымен алмаспайды.
+A new group was started. Add your devices with a pairing code from this one	Жаңа топ құрылды. Құрылғыларыңызды осы құрылғыдағы кодпен қосыңыз
+Sync port: {port}	Синхрондау порты: {port}
+The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.	Әдеттегі синхрондау порты бос емес, сондықтан бұл құрылғы {port} портын пайдаланады. Басқа құрылғыда оның мекенжайын осы портпен бірге енгізіңіз.

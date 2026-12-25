@@ -62,7 +62,7 @@ def _insert_transfer(
     conn.execute(
         "INSERT INTO transfers "
         "(id, from_wallet_id, to_wallet_id, date, amount_original, currency, "
-        "rate_at_operation, amount_base, description) "
+        "rate_at_operation, amount_base, note) "
         "VALUES (?, ?, ?, ?, ?, 'KZT', 1.0, ?, 'Transfer')",
         (
             int(transfer_id),

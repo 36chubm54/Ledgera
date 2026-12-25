@@ -1,0 +1,6 @@
+target
+target*/
+**/__pycache__
+**/*.pyc
+python/**/*.so
+python/**/*.pyd

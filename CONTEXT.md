@@ -1,0 +1,40 @@
+# Ledgera domain glossary
+
+Terms that name seams in the code. Read before restructuring a module; add a term when a refactor introduces a concept that is not here.
+
+## Storage
+
+**Write unit**: one change to the database, as storage makes it. It is a single IMMEDIATE SQLite transaction (`storage/src/write_unit.rs`). The operation body says which **id sequences** it disturbed. The commit renumbers those sequences inside the same transaction, with sync change capture paused, and then drops the cached read connections. A failed body rolls back and leaves the cache alone. Nothing else in storage opens a transaction for writing or clears the read cache.
+_Avoid_: "write connection", "transaction helper".
+
+**Id sequence**: a table whose local integer ids are kept dense and ordered (`records`, `transfers`, `debts`, `mandatory_expenses`). This matches the legacy Python contract: ids are shown to the user (for example "transfer #N") and change after inserts back in time or deletes. Sync addresses rows by uuid, so renumbering is local only. Callers translate ids they inserted through the write unit's id maps.
+
+**Read cache**: the per-thread map of open read connections keyed by database path (`with_cached_read_connection`). Only the write unit, and the Python bridge after its own writes, clear it.
+
+**Ledger revision** (версия учёта): a number the engine advances after every commit that changed rows and after every page of changes received from another device (`storage/src/ledger_revision.rs`). It lives in process memory per database path, starts at 0 and is never stored or synced. The UI compares the revision (and the day) it read a screen at with the current one; a screen that shows an older one is out of date and reloads (ADR 0010). It says that something changed, not what.
+_Avoid_: "changes counter", "dirty flag", "data version" (the file's own version number is `user_version`).
+
+**Open ledger** (открытый учёт): one ledger while the app has it open: the models of its screens, the order they start in, its sync, cloud and rates, the pause before an update and the closing (`shell/OpenLedger.kt`, ADR 0012). The window, the tray and the updater use it and know nothing about the order.
+_Avoid_: "session", "engine" for the whole of it (the engine is what it works on), "profile" (a profile is a ledger the app can open).
+
+## Sync
+
+**Sync group** (группа синхронизации): the devices that hold one **group key** and so exchange one ledger, over the local network, through the cloud, or both. `sync/src/group.rs` is the only place that decides membership: starting a group, entering one, entering again after the key changed, revoking a device, leaving. The network and the relay ask it; the app only stores the key it returns (ADR 0011). The cloud account is not the group: signing in gives no key.
+_Avoid_: "paired devices" for the group, "sync network", "account" for the group.
+
+**Left out**: a device of the group that has not got its new key yet. Its ledger is still the group's, so it takes the key by a pairing code and is not asked to merge or replace.
+_Avoid_: "unpaired" (that device has no key at all).
+
+**Revoke** (отозвать): the only way to put another device out of the group. The group gets a new key, the device is signed out of the cloud account, and the old recovery key stops working.
+_Avoid_: "forget", "sign out" for another device.
+
+**Exchange position** (позиция обмена): how far this ledger's exchange with the cloud relay has come: how far into the relay's feed it has read, how far into its own journal the relay has, and what it still has to tell the others. Only `sync/src/relay/position.rs` reads and writes it; the rest of the relay code names events (another account, a newcomer, a new key). A **turn** is the stretch between two restarts: an answer to a request from an ended turn does not move the position.
+_Avoid_: "cursor" for the whole of it (a cursor is one of its two places).
+
+**Intake** (приём): taking a page of changes from another device into the ledger, whichever way it came: asked from a peer, pushed by a peer, or read from the cloud relay. The rules are in `sync/src/intake.rs`; the ways only deliver pages. Every step of an exchange on the ledger, sending included, needs a **permit**: sync still runs and the group key is the one the exchange began with.
+_Avoid_: "import" (that is a file), "pull" for all of it (a pull is one of the three ways).
+
+## Engine seam
+
+**Money**: an amount in minor units (cents) together with its currency code. It crosses the UniFFI seam as `MoneyDto { minor, currency }` in every read DTO and lives in Kotlin as `app.ledgera.model.Money`. Kotlin shows it with `regionAmount()`, adds or compares only amounts of one currency, and uses `toDouble()` only for chart geometry and ratios. Write requests still send decimal text (ADR 0008). Rates and percentages are not Money.
+_Avoid_: "amount string", "`*_minor` field next to a formatted amount".

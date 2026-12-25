@@ -27,6 +27,13 @@ artifacts/
 !question.png
 *.ico
 !app.ico
+# Kotlin UI icon, splash and window icon (made from the icon export, see packaging/icons/README.md)
+!kotlin/ledgera-ui/packaging/icons/*.png
+!kotlin/ledgera-ui/packaging/linux/screenshots/*.png
+!kotlin/ledgera-ui/packaging/icons/*.ico
+!kotlin/ledgera-ui/appResources/common/*.png
+!kotlin/ledgera-ui/src/commonMain/composeResources/drawable/app_icon.png
+!kotlin/ledgera-ui/src/desktopMain/resources/icons/*.png
 
 # Data files
 *.csv
@@ -35,8 +42,17 @@ artifacts/
 *.json
 !pyrightconfig.json
 !appstream_metadata.json
+!.specify/**/*.json
+!docs/releases/*.json
 
 # Database files
 *.db
 *.db-shm
 *.db-wal
+
+# Claude Code: share only project skills; keep local settings/credentials out
+.claude/*
+!.claude/skills/
+
+# Hand-drawn icon export (~20 MB of rasters); its vector source is kotlin/ledgera-ui/packaging/icons/ledgera-foreground.svg
+/assets/

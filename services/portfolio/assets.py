@@ -182,9 +182,10 @@ class AssetService:
             self._repo.execute("DELETE FROM sqlite_sequence WHERE name = ?", ("assets",))
             for asset in sorted(assets, key=lambda item: int(item.id)):
                 self._repo.execute(
-                    """
+                    f"""
                     INSERT INTO assets (
-                        id, name, category, currency, is_active, created_at, description
+                        id, name, category, currency, is_active, created_at,
+                        {self._repo.note_column}
                     )
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,

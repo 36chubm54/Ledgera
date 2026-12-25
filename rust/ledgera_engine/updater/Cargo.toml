@@ -1,0 +1,43 @@
+[package]
+name = "ledgera_engine_updater"
+version.workspace = true
+edition.workspace = true
+
+[features]
+default = []
+# The tool CI signs releases with; it never ships in the app.
+release-tool = ["dep:minisign"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+minisign-verify = "0.3"
+minisign = { version = "0.11", optional = true }
+# HTTPS with ring, as in sync. Certificates are checked by the operating system,
+# so the updater also works behind an antivirus that re-signs HTTPS traffic.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier", "win-system-proxy"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Security", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[dev-dependencies]
+minisign = "0.11"
+rusqlite.workspace = true
+ledgera_engine_storage.workspace = true
+
+[[bin]]
+name = "ledgera-update-helper"
+path = "src/programs/update_helper.rs"
+
+[[bin]]
+name = "ledgera-release"
+path = "src/programs/release.rs"
+required-features = ["release-tool"]

@@ -5,6 +5,49 @@ CREATE TABLE IF NOT EXISTS schema_meta (
     value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS currency_rates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    base_currency TEXT NOT NULL CHECK(length(trim(base_currency)) = 3 AND upper(trim(base_currency)) = trim(base_currency)),
+    currency TEXT NOT NULL CHECK(length(trim(currency)) = 3 AND upper(trim(currency)) = trim(currency)),
+    rate REAL NOT NULL CHECK(rate > 0),
+    rate_text TEXT NOT NULL CHECK(length(trim(rate_text)) > 0),
+    effective_date TEXT NOT NULL CHECK(effective_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    source TEXT NOT NULL DEFAULT 'manual',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(base_currency, currency, effective_date),
+    CHECK(base_currency <> currency)
+);
+
+CREATE TABLE IF NOT EXISTS currency_refresh_runs (
+    refresh_id TEXT PRIMARY KEY,
+    backend TEXT NOT NULL,
+    requested_provider TEXT NOT NULL,
+    selected_provider TEXT NOT NULL,
+    status TEXT NOT NULL,
+    effective_date TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    fallback_chain TEXT NOT NULL DEFAULT '',
+    diagnostic TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS currency_rate_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    refresh_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    base_currency TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    rate REAL NOT NULL,
+    rate_text TEXT NOT NULL,
+    effective_date TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'success',
+    diagnostic TEXT NOT NULL DEFAULT '',
+    UNIQUE(refresh_id, provider, base_currency, currency, effective_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_currency_snapshots_lookup
+    ON currency_rate_snapshots(base_currency, currency, effective_date DESC, fetched_at DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS wallets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL CHECK(length(trim(name)) > 0),
@@ -13,7 +56,9 @@ CREATE TABLE IF NOT EXISTS wallets (
     initial_balance_minor INTEGER DEFAULT NULL CHECK(initial_balance_minor >= 0 OR initial_balance_minor IS NULL),
     system INTEGER NOT NULL DEFAULT 0 CHECK(system IN (0, 1)),
     allow_negative INTEGER NOT NULL DEFAULT 0 CHECK(allow_negative IN (0, 1)),
-    is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1))
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1)),
+    color TEXT NOT NULL DEFAULT '#2acbb9',
+    icon TEXT NOT NULL DEFAULT 'wallet'
 );
 
 CREATE TABLE IF NOT EXISTS transfers (
@@ -28,7 +73,15 @@ CREATE TABLE IF NOT EXISTS transfers (
     rate_at_operation_text TEXT DEFAULT NULL,
     amount_base REAL NOT NULL CHECK(amount_base > 0),
     amount_base_minor INTEGER DEFAULT NULL CHECK(amount_base_minor > 0 OR amount_base_minor IS NULL),
-    description TEXT NOT NULL DEFAULT '',
+    source_amount_original REAL DEFAULT NULL,
+    source_amount_original_minor INTEGER DEFAULT NULL,
+    source_currency TEXT DEFAULT NULL,
+    target_amount_original REAL DEFAULT NULL,
+    target_amount_original_minor INTEGER DEFAULT NULL,
+    target_currency TEXT DEFAULT NULL,
+    conversion_rate REAL DEFAULT NULL,
+    conversion_rate_text TEXT DEFAULT NULL,
+    note TEXT NOT NULL DEFAULT '',
     FOREIGN KEY(from_wallet_id) REFERENCES wallets(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     FOREIGN KEY(to_wallet_id) REFERENCES wallets(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CHECK(from_wallet_id <> to_wallet_id)
@@ -49,7 +102,7 @@ CREATE TABLE IF NOT EXISTS records (
     amount_base REAL NOT NULL CHECK(amount_base >= 0),
     amount_base_minor INTEGER DEFAULT NULL CHECK(amount_base_minor >= 0 OR amount_base_minor IS NULL),
     category TEXT NOT NULL CHECK(length(trim(category)) > 0),
-    description TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
     period TEXT CHECK(period IN ('daily', 'weekly', 'monthly', 'yearly') OR period IS NULL),
     FOREIGN KEY(wallet_id) REFERENCES wallets(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     FOREIGN KEY(transfer_id) REFERENCES transfers(id) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -121,7 +174,7 @@ CREATE TABLE IF NOT EXISTS assets (
     currency TEXT NOT NULL CHECK(length(trim(currency)) = 3 AND upper(trim(currency)) = trim(currency)),
     is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1)),
     created_at TEXT NOT NULL CHECK(created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
-    description TEXT NOT NULL DEFAULT ''
+    note TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS asset_snapshots (
@@ -148,7 +201,7 @@ CREATE TABLE IF NOT EXISTS goals (
     ),
     is_completed INTEGER NOT NULL DEFAULT 0 CHECK(is_completed IN (0, 1)),
     created_at TEXT NOT NULL CHECK(created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
-    description TEXT NOT NULL DEFAULT ''
+    note TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS mandatory_expenses (
@@ -162,7 +215,7 @@ CREATE TABLE IF NOT EXISTS mandatory_expenses (
     amount_base REAL NOT NULL CHECK(amount_base >= 0),
     amount_base_minor INTEGER DEFAULT NULL CHECK(amount_base_minor >= 0 OR amount_base_minor IS NULL),
     category TEXT NOT NULL CHECK(length(trim(category)) > 0),
-    description TEXT NOT NULL CHECK(length(trim(description)) > 0),
+    note TEXT NOT NULL CHECK(length(trim(note)) > 0),
     period TEXT NOT NULL CHECK(period IN ('daily', 'weekly', 'monthly', 'yearly')),
     date TEXT DEFAULT NULL,
     auto_pay INTEGER NOT NULL DEFAULT 0 CHECK(auto_pay IN (0, 1)),
@@ -253,6 +306,7 @@ CREATE INDEX IF NOT EXISTS idx_records_date ON records(date);
 CREATE INDEX IF NOT EXISTS idx_records_wallet_id ON records(wallet_id);
 CREATE INDEX IF NOT EXISTS idx_records_wallet_date ON records(wallet_id, date);
 CREATE INDEX IF NOT EXISTS idx_records_related_debt_id ON records(related_debt_id);
+CREATE INDEX IF NOT EXISTS idx_records_transfer_id ON records(transfer_id);
 CREATE INDEX IF NOT EXISTS idx_tags_name ON tags(name);
 CREATE INDEX IF NOT EXISTS idx_record_tags_record_id ON record_tags(record_id);
 CREATE INDEX IF NOT EXISTS idx_record_tags_tag_id ON record_tags(tag_id);

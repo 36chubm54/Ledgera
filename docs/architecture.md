@@ -78,10 +78,78 @@ Current Kotlin/Rust contract:
 - generated bindings live under the Kotlin package `app.ledgera.engine`
 - handwritten Kotlin adapter code lives under `app.ledgera.bridge` to avoid
   namespace collisions with generated UniFFI code
-- Kotlin calls Rust through `RustEngineAdapter` and keeps UI state in
-  `OperationsViewModel`
-- the current Kotlin surface supports standalone `income` and `expense` record
-  listing and creation only
+- Kotlin calls Rust through `RustEngineAdapter`; ViewModels depend on grouped
+  capability interfaces such as runtime status and operations instead of the
+  full native adapter
+- `AppShellViewModel` owns beta.1 section selection and engine status/error
+  state for the Kotlin Desktop shell
+- the current Kotlin shell exposes all 9 roadmap sections, while Operations
+  supports standalone `income` and `expense` record listing, creation, update,
+  delete, tag replacement, basic wallet/date/type filters, and base-currency
+  transfer creation/editing/deletion with optional base-currency commission
+  records, safe delete-all and selective-delete flows for Operations-owned
+  standalone/generated mandatory records, transfers, and debt-linked cashflow
+  rows, and CSV/XLSX import/export for Operations-owned standalone, generated
+  mandatory, transfer, and debt-linked records
+- Operations create/edit dialogs also use a persistent fixed tag palette stored in
+  `tags.color`; Rust assigns first-free colors and validates manual assignments,
+  while the existing CSV/XLSX row contract remains unchanged
+- Kotlin Settings supports wallet listing, active base-currency wallet
+  creation/deletion, and read-only AuditEngine v2 report runs through
+  Rust/Kotlin UniFFI; wallet edit, runtime currency, sync, updater controls,
+  audit repair actions, and migrations remain separate beta.1 slices
+- Kotlin Debts uses Rust/Kotlin UniFFI for debt/loan listing, selected payment
+  history, base-currency debt/loan creation with Rust-owned linked cashflow
+  rows, payment registration, write-offs, close-by-payment flows, debt-card
+  deletion, and payment deletion; debt import/export and debt-card editing
+  remain separate beta.1 slices
+- Kotlin Mandatory uses Rust/Kotlin UniFFI for template listing, creation,
+  update, deletion, delete-all, add-to-records, auto-pay confirmation, and
+  previewed CSV/XLSX replace-import/export. `.xls`, JSON backup/export,
+  current-rate import, and wallet creation from import remain outside the
+  beta.1 Mandatory slice.
+- Kotlin Reports now uses a Rust-owned reporting contract for inclusive period
+  generation, opening balances, wallet/category/tag filters, fixed/current
+  totals, monthly/category/tag breakdowns, and overlapping debt summaries.
+  CSV, XLSX, and PDF are export-only from the generated report; Reports does
+  not introduce a second import contract.
+- Debts payment, write-off, and close actions keep remaining-balance validation,
+  linked cashflow row writes, debt payment inserts, and debt status updates in a
+  single Rust storage transaction; closing an already closed debt remains
+  idempotent to match the Python legacy contract
+- Debts deletion preserves the Python legacy contract: deleting a debt card
+  removes the card and payment history while preserving linked operation rows as
+  standalone records, and deleting a payment can optionally remove its linked
+  cashflow row
+- Kotlin Operations rejects transfer-linked and debt-linked record edits at the
+  Rust storage boundary; transfer-linked mirror rows are grouped into one
+  transfer journal row with source/target wallet direction and transfer-level
+  editing/deletion through modal dialogs; selective delete and delete-all can
+  remove debt-linked cashflow rows, deleting the matching `debt_payments`
+  history row and restoring debt remaining/status when such history exists;
+  unsupported linked rows are preserved and reported as skipped; CSV/XLSX import
+  uses a previewed replace flow over Operations-owned standalone
+  records/transfers/debt-linked rows, remaps `debt_payments.record_id` for
+  same-database debt-linked round-trips, rejects debt-linked rows whose debt
+  card/source record/history contract cannot be verified, and exports transfers
+  as aggregate `type=transfer` rows; XLSX export mirrors the Python/Tkinter records `Data`
+  sheet contract and shares reusable Rust CSV and Excel tabular utilities for
+  later tabs; transfer list parity, `.xls`/JSON import/export, current-rate
+  import, and full inline editor keyboard parity remain separate beta.1 slices
+- Rust storage normalizes `records.id`, `transfers.id`, and `debts.id` after
+  Kotlin-facing write/delete paths that can create gaps, remapping dependent
+  rows such as record tags, transfer links, debt payment links, and debt-linked
+  operation rows inside the same transaction; every storage write runs in one
+  write unit (`storage/src/write_unit.rs`): an IMMEDIATE transaction where the
+  operation names the id sequences it disturbed, and the commit renumbers them,
+  then drops the cached read connections. `storage/src/lib.rs` keeps the
+  shared types and connection helpers; the operations live in `wallets`,
+  `records`, `transfers`, `operations` (bulk deletion), `mandatory`,
+  `currency`, `tags`, `tabular_io` (CSV/XLSX), `renumber` and `dates`
+- transfer commissions are represented as standalone expense records adjacent
+  to the transfer, so commission amount/category edits use standalone
+  operation editing rather than a separate transfer-level commission contract;
+  deleting the transfer also deletes its commission marker records
 - wallet balances exposed to Kotlin include both wallet initial balance and
   record delta
 - Kotlin does not create production databases implicitly; manual smoke testing
@@ -92,8 +160,11 @@ Current Kotlin/Rust contract:
 Deferred Kotlin scope:
 
 - all 9-tab Desktop feature parity is the beta.1 target
-- Android, iOS, CRDT sync, transfer/debt/budget/distribution Kotlin screens,
-  updater UI, import/export, and Tkinter deprecation remain later beta/RC
+- analytics, dashboard, budget, distribution, wallet edit, runtime settings,
+  sync, updater, transfer list parity, remaining import/export slices, and
+  broader operations workflows still need Rust UniFFI capability wiring before
+  beta.1 parity can be claimed
+- Android, iOS, CRDT sync, and Tkinter deprecation remain later beta/RC
   milestones
 
 ### Runtime currency configuration
@@ -107,6 +178,14 @@ Current contract:
 - failed config persistence must not leave partially applied runtime currency state in memory
 - `exchange_rate_api_key` should be persisted through OS-backed secure storage rather than plaintext `currency_config.json`
 - env var `LEDGERA_EXCHANGE_RATE_API_KEY` is now the primary runtime override, while `FINACCOUNTING_EXCHANGE_RATE_API_KEY` remains a compatibility fallback rather than the preferred default persistence path
+
+Automatic refresh compatibility:
+
+- `refresh_backend` accepts `python`, `rust`, and `shadow`; Python remains the default until the parity gate is complete, and `LEDGERA_FORCE_PYTHON_FALLBACK=1` always wins
+- Rust stores provider observations in `currency_rate_snapshots` and refresh diagnostics in `currency_refresh_runs`; the manual `currency_rates` table remains authoritative for the same effective date
+- UniFFI exposes refresh requests/results/status, provider statuses, and snapshots without changing the existing manual rate CRUD methods
+- a Kotlin `CurrencyRefreshCoordinator` owns cancellation and serializes automatic/manual refresh calls; it is intentionally independent from the existing manual rate editor
+- old databases and legacy JSON cache values remain usable because historical operation rates are never recalculated and snapshot storage is additive
 
 ## 3. Key Runtime Flows
 
@@ -140,6 +219,9 @@ Packaging note:
 - `GNOME Software` may still omit license details or release notes for locally installed third-party packages even when the package ships valid AppStream metadata; this has been observed to differ between Ubuntu GNOME and Fedora GNOME
 
 ### 3.0.1 Application update flow
+
+The Kotlin desktop client has its own updater in `rust/ledgera_engine/updater`: see `docs/updater.md`.
+The rest of this section is about the frozen Tkinter build.
 
 The desktop app now has a packaged-runtime updater surface in `Settings`.
 
@@ -271,6 +353,8 @@ Current report/export contract:
 - base-amount columns explicitly include the actual base code, for example `Amount (KZT)` / `Сумма (KZT)`
 - localized statement exports must stay compatible with the generic import parser, not only with direct `report_from_*` helpers
 - Linux export popup helpers must treat app-level focus loss as a real close condition so custom popup surfaces do not survive after app switching
+- Kotlin beta.1 Reports exports use English presentation labels and a fixed five-column Transactions statement (`Date`, `Type`, `Category`, `Amount (BASE)`, `Tags`); Rust owns CSV width consistency, XLSX sections, and PDF rendering while Reports import remains out of scope
+- Rust PDF statement export uses an A4 landscape layout with an Overview, separate Operations and Transfers sections, repeated headers, Unicode-safe amount formatting, and metadata; it consumes the same fixed/current `ReportResult` snapshot as CSV/XLSX
 
 ### Money and transfer semantics
 
@@ -403,6 +487,13 @@ owns selected atomic SQLite mutations and read helpers for budget
 create/list/delete/update-limit/replace, overlap checks, and spent-minor
 calculation when the bridge is enabled.
 
+The beta.1 Kotlin Budget screen uses the Rust/Kotlin UniFFI BudgetEngine for
+the same category/tag scope, mandatory-expense inclusion, overlap, pace, and
+forecast semantics. Full JSON backup/restore is also exposed through the
+Rust/Kotlin bridge: budgets are part of the atomic full-database snapshot,
+with preview validation and compatibility for legacy category-only rows. No
+standalone CSV/XLSX Budget contract is introduced.
+
 ### 4.3 Debts and Loans
 
 Core modules:
@@ -432,6 +523,16 @@ Core modules:
 - `gui/tabs/mandatory/`
 
 This subsystem owns reusable mandatory-payment templates, add-to-records flows, startup auto-application, and the dedicated `Mandatory` desktop tab introduced during the final `2.0.0` GUI cleanup wave.
+
+The beta.1 Kotlin Mandatory track exposes live template CRUD, add-to-records,
+auto-pay confirmation, and CSV/XLSX template migration through Rust/Kotlin UniFFI
+without a Kotlin-to-Python runtime bridge. Rust storage owns validation, wallet
+checks, generated `mandatory_expense` records, duplicate prevention for
+auto-pay, atomic replace-import, template id normalization, Excel styling, and
+cache invalidation. Kotlin owns only screen state, fast form validation, modal
+confirmation, file-picker dispatch, preview confirmation, and Toast feedback.
+Mandatory `.xls`, JSON backup/export, current-rate import, and wallet creation
+from import remain out of this beta.1 slice.
 
 ### 4.5 Distribution
 
@@ -507,6 +608,18 @@ Current sync contract:
   credentials, and pairing UI are out of the current sync scope
 - if discovery is enabled and the UDP discovery port cannot be bound, daemon
   startup fails instead of reporting a listening but undiscoverable instance
+
+### 4.7.2 Local-network P2P sync (beta.1 engine slice)
+
+Core modules: `rust/ledgera_engine/storage/src/sync_metadata.rs`,
+`rust/ledgera_engine/sync/src/p2p/`, `rust/ledgera_engine/kotlin_ffi/src/sync_ffi.rs`,
+`app.ledgera.bridge.LocalSyncEngine`.
+
+Kotlin's sync path, replacing the alpha MVP for the v3 client: full-ledger
+sync with uuid identity, HLC last-writer-wins per row, a deletion journal,
+pairing and end-to-end encryption. Sync metadata is opt-in per ledger, and
+Rust id renumbering pauses change capture. The alpha MVP above stays for the
+Python bridge. Details: `docs/sync-p2p.md`.
 
 ### 4.8 Import / Backup Reliability
 

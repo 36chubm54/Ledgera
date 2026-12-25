@@ -2,10 +2,22 @@ import logging
 import os as _os
 import threading
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, cast
 
+from app.currency.backend import (
+    BACKEND_PYTHON,
+    BACKEND_RUST,
+    BACKEND_SHADOW,
+    SUPPORTED_BACKENDS,
+    build_refresh_request,
+    call_rust_refresh,
+    compare_refresh_rates,
+    normalize_backend,
+    python_result,
+)
 from app.currency.config_flow import (
     load_config_payload as load_currency_config_payload,
 )
@@ -61,6 +73,7 @@ from app.currency.runtime_engine import (
 from app.runtime.secret_storage import (
     delete_exchange_rate_api_key,
     get_exchange_rate_api_key,
+    get_secret,
     get_secret_storage_status,
     set_exchange_rate_api_key,
 )
@@ -127,11 +140,15 @@ class CurrencyService:
         "enable_cbr": False,
         "auto_update": True,
         "update_interval_minutes": 60,
+        "refresh_backend": BACKEND_PYTHON,
+        "provider_timeout_seconds": 10,
+        "custom_provider_definitions": {},
     }
     API_KEY_SOURCE_FIELD = "_exchange_rate_api_key_source"
     API_KEY_PERSISTED_FIELD = "_exchange_rate_api_key_persisted_value"
     SUPPORTED_SETUP_CURRENCIES = ("KZT", "USD", "EUR", "RUB")
     SUPPORTED_PROVIDER_MODES = ("personal", "commercial")
+    SUPPORTED_REFRESH_BACKENDS = SUPPORTED_BACKENDS
 
     @staticmethod
     def _cleanup_temp_file(temp_path: str | None, *, context: str) -> None:
@@ -148,6 +165,7 @@ class CurrencyService:
         use_online: bool = False,
         aggregator: RateAggregator | None = None,
         provider_registry: CurrencyProviderRegistry | None = None,
+        rust_refresh_backend: object | None = None,
     ):
         self._base = (base or "KZT").upper()
         self._display_currency = self._base
@@ -158,6 +176,7 @@ class CurrencyService:
         self._api_key_status = self._build_api_key_status(self._config)
         self._default_rates = self.default_rates_for_base(self._base)
         self._provider_registry = provider_registry or DEFAULT_PROVIDER_REGISTRY
+        self._rust_refresh_backend = rust_refresh_backend
         self._aggregator: RateAggregator = aggregator or self._build_default_aggregator()
 
         if rates is not None:
@@ -184,6 +203,20 @@ class CurrencyService:
             os.environ.get(cls.EXCHANGE_RATE_API_KEY_ENV, "")
             or os.environ.get(cls.LEGACY_EXCHANGE_RATE_API_KEY_ENV, "")
         )
+
+    def _read_provider_credential(self, provider_id: str) -> tuple[str, str]:
+        normalized = str(provider_id or "").strip().lower()
+        definitions = self._config.get("custom_provider_definitions", {})
+        definition = definitions.get(normalized, {}) if isinstance(definitions, Mapping) else {}
+        credential_ref = str(definition.get("credential_ref", "") or "") if isinstance(definition, Mapping) else ""
+        slug = normalized.removeprefix("custom:").upper().replace("-", "_")
+        env_name = f"LEDGERA_CURRENCY_PROVIDER_{slug}_API_KEY" if slug else ""
+        env_value = _os.environ.get(env_name, "") if env_name else ""
+        if env_value.strip():
+            return credential_ref, env_value.strip()
+        if credential_ref:
+            return credential_ref, get_secret(credential_ref)
+        return credential_ref, ""
 
     @classmethod
     def _build_api_key_status(cls, config: Mapping[str, object]) -> dict[str, object]:
@@ -286,7 +319,9 @@ class CurrencyService:
             raise ValueError(f"Unsupported currency: {currency}") from err
 
     def get_rate(self, currency: str) -> float:
-        if _RUST_CURRENCY_CORE is not None:
+        # Keep the public Python validation contract: the Rust helper may normalize
+        # whitespace, while the legacy service deliberately rejects it.
+        if _RUST_CURRENCY_CORE is not None and currency == currency.strip():
             try:
                 return _RUST_CURRENCY_CORE.currency_rate_for(
                     currency, self._service.base_currency, self._service.get_all_rates()
@@ -378,6 +413,7 @@ class CurrencyService:
         exchange_rate_api_key: str,
         auto_update: bool,
         update_interval_minutes: int | str,
+        refresh_backend: str | None = None,
     ) -> None:
         update = prepare_runtime_currency_config_update(
             current_config=self._config,
@@ -397,6 +433,9 @@ class CurrencyService:
             supported_setup_currencies=self.SUPPORTED_SETUP_CURRENCIES,
             supported_provider_modes=self.SUPPORTED_PROVIDER_MODES,
         )
+
+        if refresh_backend is not None:
+            update.next_config["refresh_backend"] = normalize_backend(refresh_backend)
 
         self.save_config_payload(update.next_config)
         self._config = update.next_config
@@ -463,12 +502,68 @@ class CurrencyService:
 
     def refresh_rates(self) -> bool:
         with self._online_lock:
+            backend = normalize_backend(self._config.get("refresh_backend", BACKEND_PYTHON))
+            forced_python = os.environ.get("LEDGERA_FORCE_PYTHON_FALLBACK", "").strip() == "1"
+            if not forced_python and backend in {BACKEND_RUST, BACKEND_SHADOW}:
+                try:
+                    timeout_seconds = max(
+                        1, int(cast(Any, self._config.get("provider_timeout_seconds", 10)))
+                    )
+                except (TypeError, ValueError):
+                    timeout_seconds = 10
+                primary_provider = str(self._config.get("primary_provider", "") or "").strip().lower()
+                credential_ref, provider_secret = self._read_provider_credential(primary_provider)
+                if not provider_secret and primary_provider == "exchange_rate":
+                    provider_secret = get_exchange_rate_api_key() or self._read_api_key_env()
+                rust_result = call_rust_refresh(
+                    self._rust_refresh_backend or _RUST_CURRENCY_CORE,
+                    build_refresh_request(
+                        base_currency=self._base,
+                        primary_provider=primary_provider,
+                        fallback_provider=str(self._config.get("fallback_provider", "") or ""),
+                        backend=backend,
+                        api_key=provider_secret,
+                        credential_ref=credential_ref,
+                        timeout_seconds=timeout_seconds,
+                    ),
+                )
+                if rust_result is not None:
+                    if backend == BACKEND_SHADOW:
+                        python_rates = self._fetch_online_rates()
+                        if not python_rates:
+                            return False
+                        python_refresh = python_result(python_rates)
+                        rate_texts = getattr(self._aggregator, "last_rate_texts", None)
+                        if rate_texts:
+                            python_refresh = replace(
+                                python_refresh,
+                                rate_texts=rate_texts,
+                            )
+                        differences = compare_refresh_rates(
+                            python_refresh, rust_result
+                        )
+                        if differences:
+                            logger.warning(
+                                "Currency refresh shadow mismatch: %s",
+                                ", ".join(differences),
+                            )
+                        return True
+                    self._apply_fetched_rates(rust_result.rates)
+                    self._last_fetched_at = rust_result.fetched_at or datetime.now()
+                    return True
+                logger.warning("Rust currency refresh is unavailable; using Python fallback")
             return refresh_online_rates(
                 is_online=self._use_online,
                 refresh_online_service=lambda log_context: self._refresh_online_service(
                     log_context=log_context
                 ),
             )
+
+    def set_refresh_backend(self, backend: str) -> str:
+        normalized = normalize_backend(backend)
+        self._config["refresh_backend"] = normalized
+        self.save_config_payload(self._config)
+        return normalized
 
     def _load_offline_rates(self) -> None:
         self._service = load_offline_rates(

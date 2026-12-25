@@ -25,7 +25,7 @@ class _RustRecordRow(TypedDict):
     rate_at_operation: float
     amount_base: float
     category: str
-    description: str
+    note: str
     period: str | None
     tags: list[str]
 
@@ -39,7 +39,7 @@ class _RustTransferRow(TypedDict):
     currency: str
     rate_at_operation: float
     amount_base: float
-    description: str
+    note: str
 
 
 class _RustWalletRow(TypedDict):
@@ -60,7 +60,7 @@ class _RustMandatoryExpenseRow(TypedDict):
     rate_at_operation: float
     amount_base: float
     category: str
-    description: str
+    note: str
     period: str
     date: str
     auto_pay: bool
@@ -157,7 +157,7 @@ class SQLiteRecordsWalletsMixin:
             currency=str(row["currency"]),
             rate_at_operation=float(row["rate_at_operation"]),
             amount_base=float(row["amount_base"]),
-            description=str(row["description"] or ""),
+            description=str(row["note"] or ""),
         )
 
     @staticmethod
@@ -187,10 +187,11 @@ class SQLiteRecordsWalletsMixin:
 
     def _reset_autoincrement_many(self, tables: tuple[str, ...]) -> None: ...
 
+    def _refresh_tag_metrics(self) -> None: ...
+
     def _prune_orphan_tags(self) -> None: ...
 
-    @staticmethod
-    def _select_record_columns() -> str: ...
+    def _select_record_columns(self) -> str: ...
 
     def _renormalize_current_ids(self) -> None: ...
 
@@ -212,7 +213,7 @@ class SQLiteRecordsWalletsMixin:
             "rate_at_operation": float(row["rate_at_operation"]),
             "amount_base": float(row["amount_base"]),
             "category": str(row["category"]),
-            "description": str(row["description"] or ""),
+            "description": str(row["note"] or ""),
             "tags": tuple(str(tag) for tag in cast(list[object], row["tags"])),
         }
         if record_type == "income":
@@ -234,7 +235,7 @@ class SQLiteRecordsWalletsMixin:
             rate_at_operation=float(row["rate_at_operation"]),
             amount_base=float(row["amount_base"]),
             category=str(row["category"]),
-            description=str(row["description"] or ""),
+            description=str(row["note"] or ""),
             period=str(row["period"] or "monthly"),  # type: ignore[arg-type]
             date=str(row["date"] or ""),
             auto_pay=bool(row["auto_pay"]),
@@ -455,7 +456,7 @@ class SQLiteRecordsWalletsMixin:
                 return self._record_from_rust_row(cast(_RustRecordRow, row))
             raise ValueError(f"Record not found: {record_id}")
         row = self._conn.execute(
-            """
+            f"""
             SELECT
                 id,
                 type,
@@ -471,7 +472,7 @@ class SQLiteRecordsWalletsMixin:
                 amount_base,
                 amount_base_minor,
                 category,
-                description,
+                {self._conn.note_column} AS description,
                 period
             FROM records
             WHERE id = ?
@@ -570,8 +571,11 @@ class SQLiteRecordsWalletsMixin:
 
     def delete_all(self) -> None:
         with self._conn:
+            self._conn.execute("DELETE FROM record_tags")
             self._conn.execute("DELETE FROM records")
-            self._reset_autoincrement("records")
+            self._conn.execute("DELETE FROM transfers")
+            self._reset_autoincrement_many(("records", "transfers"))
+            self._refresh_tag_metrics()
             self._prune_orphan_tags()
 
     def save_initial_balance(self, balance: float) -> None:
@@ -615,7 +619,7 @@ class SQLiteRecordsWalletsMixin:
                 return self._mandatory_from_rust_row(cast(_RustMandatoryExpenseRow, row))
             raise ValueError(f"Mandatory expense не найден: {expense_id}")
         row = self._conn.execute(
-            """
+            f"""
             SELECT
                 id,
                 wallet_id,
@@ -627,7 +631,7 @@ class SQLiteRecordsWalletsMixin:
                 amount_base,
                 amount_base_minor,
                 category,
-                description,
+                {self._conn.note_column} AS description,
                 period,
                 date,
                 auto_pay
@@ -658,7 +662,7 @@ class SQLiteRecordsWalletsMixin:
         )
         with self._conn:
             self._conn.execute(
-                """
+                f"""
                 UPDATE mandatory_expenses
                 SET wallet_id         = ?,
                     amount_original   = ?,
@@ -669,7 +673,7 @@ class SQLiteRecordsWalletsMixin:
                     amount_base        = ?,
                     amount_base_minor  = ?,
                     category          = ?,
-                    description       = ?,
+                    {self._conn.note_column}       = ?,
                     period            = ?,
                     date              = ?,
                     auto_pay          = ?

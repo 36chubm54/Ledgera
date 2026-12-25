@@ -1,0 +1,551 @@
+package app.ledgera.settings
+
+import app.ledgera.bridge.LocalSyncEngine
+import app.ledgera.model.SyncConflict
+import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncException
+import app.ledgera.model.SyncNearbyDevice
+import app.ledgera.model.SyncPairing
+import app.ledgera.model.SyncPeer
+import app.ledgera.model.SyncPeerResult
+import app.ledgera.model.SyncStartRequest
+import app.ledgera.model.SyncStatus
+import app.ledgera.validation.currentEpochSeconds
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Where the sync group key and the on/off choice live. The key belongs in the
+ * operating system's secure storage; it is never written to the ledger database.
+ */
+interface SyncSettingsStore {
+    /** The stored group key, or null. Throws when secure storage cannot be read. */
+    fun loadGroupKey(): String?
+    fun saveGroupKey(key: String)
+    fun clearGroupKey()
+    /**
+     * True after the group was left until its key is deleted or replaced. Secure storage may
+     * refuse to delete it: the key still there then no longer counts, after a restart too.
+     */
+    fun isGroupKeyDiscarded(): Boolean
+    fun setGroupKeyDiscarded(discarded: Boolean)
+    fun isEnabled(): Boolean
+    fun setEnabled(enabled: Boolean)
+    /** Exchange on its own (on by default); off = only the "Exchange" buttons. */
+    fun isAutoSync(): Boolean = true
+    fun setAutoSync(enabled: Boolean) {}
+    /**
+     * Id of this installation, created once and kept outside the ledger file. A copy of
+     * the file opened elsewhere sees another id and syncs as a new device. Null skips the check.
+     */
+    fun installId(): String? = null
+}
+
+/** Keeps everything in memory: sync works for this session but is not remembered. */
+class InMemorySyncSettingsStore(
+    private var key: String? = null,
+    private var enabled: Boolean = false,
+    private var autoSync: Boolean = true,
+) : SyncSettingsStore {
+    private var keyDiscarded = false
+    override fun isAutoSync(): Boolean = autoSync
+    override fun setAutoSync(enabled: Boolean) { autoSync = enabled }
+    override fun loadGroupKey(): String? = key
+    override fun saveGroupKey(key: String) { this.key = key }
+    override fun clearGroupKey() { key = null }
+    override fun isGroupKeyDiscarded(): Boolean = keyDiscarded
+    override fun setGroupKeyDiscarded(discarded: Boolean) { keyDiscarded = discarded }
+    override fun isEnabled(): Boolean = enabled
+    override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
+}
+
+data class SyncUiState(
+    val enabled: Boolean = false,
+    /** Exchange on its own after edits and when a peer has news. */
+    val autoSync: Boolean = true,
+    val busy: Boolean = false,
+    val status: SyncStatus? = null,
+    val pairing: SyncPairing? = null,
+    val pairingSecondsLeft: Long = 0,
+    val nearby: List<SyncNearbyDevice> = emptyList(),
+    val peers: List<SyncPeer> = emptyList(),
+    val conflicts: List<SyncConflict> = emptyList(),
+    /** All replaced edits still listed; [conflicts] holds only the newest 100. */
+    val conflictTotal: Long = 0,
+    val lastResults: List<SyncPeerResult> = emptyList(),
+    /** True when this device holds a group key (it showed a code or joined a group). */
+    val inGroup: Boolean = false,
+    /** True when the key could not be kept in secure storage: sync works until the app closes. */
+    val keyNotStored: Boolean = false,
+    val error: String? = null,
+    val notice: String? = null,
+    /** After joining by code: the other device's name and short TLS fingerprint, to compare by eye. */
+    val joinedFingerprint: Pair<String, String>? = null,
+    /** When sync last started (Unix s), to tell a slow start from a network that hides other devices. */
+    val startedAtSeconds: Long = 0,
+    /** Joining a group with entries of its own: the address and code waiting for "merge or replace". */
+    val pendingJoin: Pair<String, String>? = null,
+) {
+    /** Paired devices but no group key: secure storage lost it or did not give it back at launch. */
+    val keyLost: Boolean get() = status != null && !inGroup && peers.isNotEmpty()
+}
+
+/**
+ * Local-network sync on this device: turning it on, pairing by code, exchanging now,
+ * and noticing changes that arrived in the background so the other screens reload.
+ */
+class SyncViewModel(
+    private val engine: LocalSyncEngine,
+    private val store: SyncSettingsStore,
+    private val deviceName: String,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    /** How often the status is polled while sync runs; null polls only on demand (tests). */
+    pollIntervalMillis: Long? = 2_000,
+    /** Secure storage may start a process or wait for a keychain: keep it off the UI thread. */
+    private val storeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : CloudSyncHost {
+    private val mutableState = MutableStateFlow(SyncUiState())
+    val state: StateFlow<SyncUiState> = mutableState.asStateFlow()
+
+    private var groupKey: String? = null
+    private var starting: Job? = null
+    private var stopped = false
+    private var cloud: CloudSyncListener? = null
+    private val tasks = SyncTasks(
+        scope = scope,
+        pollIntervalMillis = pollIntervalMillis,
+        poll = ::refreshNow,
+        onBusy = { busy ->
+            mutableState.update { if (busy) it.copy(busy = true, error = null, notice = null) else it.copy(busy = false) }
+        },
+        onError = { code -> mutableState.update { it.copy(error = syncErrorText(code), notice = null) } },
+    )
+
+    /** Called once at launch: resumes sync if it was on when the app closed. */
+    fun start() {
+        val enabled = runCatching { store.isEnabled() }.getOrDefault(false)
+        if (!enabled) return
+        mutableState.update { it.copy(enabled = true) }
+        starting = tasks.launch { startService() }
+    }
+
+    /** Turns automatic exchanges on or off; the "Exchange" buttons always work. */
+    fun setAutoSync(enabled: Boolean) {
+        runCatching { store.setAutoSync(enabled) }
+        mutableState.update { it.copy(autoSync = enabled) }
+        if (state.value.status != null) launchSafely { engine.setAutoSync(enabled) }
+    }
+
+    fun enable() {
+        runCatching { store.setEnabled(true) }
+        mutableState.update { it.copy(enabled = true, error = null, notice = null) }
+        launchSafely { startService() }
+    }
+
+    fun disable() {
+        runCatching { store.setEnabled(false) }
+        tasks.stopPolling()
+        launchSafely {
+            engine.stopSync()
+            mutableState.value = SyncUiState(
+                enabled = false,
+                autoSync = state.value.autoSync,
+                inGroup = groupKey != null,
+                keyNotStored = state.value.keyNotStored,
+            )
+        }
+    }
+
+    /**
+     * The ledger is about to close: polling ends, and so does a start still waiting for secure
+     * storage, which would otherwise bring sync up after [stopService]. What the user began goes on.
+     */
+    fun hold() {
+        tasks.hold()
+        starting?.cancel()
+    }
+
+    suspend fun stopService() {
+        stopped = true
+        runCatching { engine.stopSync() }
+    }
+
+    /** The ledger stays open after [hold]; [resume]: sync had been started before. */
+    fun release(resume: Boolean) {
+        tasks.release()
+        if (!resume) return
+        if (stopped || !isRunning()) start() else tasks.startPolling()
+        stopped = false
+    }
+
+    fun openPairing() = launchSafely(busy = true) {
+        // Otherwise a new group would start and its key would replace the one still stored.
+        recoverKey()
+        val pairing = engine.openSyncPairing()
+        rememberKey(pairing.groupKey)
+        mutableState.update {
+            it.copy(pairing = pairing, pairingSecondsLeft = pairing.expiresInSeconds, notice = null, error = null)
+        }
+    }
+
+    fun closePairing() = launchSafely {
+        engine.closeSyncPairing()
+        mutableState.update { it.copy(pairing = null, pairingSecondsLeft = 0) }
+    }
+
+    /**
+     * Joins the group of the device at [address] that shows [code]. A missing port means the default.
+     * Without a code it connects to an already paired device at [address] (for example a virtual
+     * machine behind NAT with a forwarded port), remembers that address and syncs with it.
+     */
+    fun join(address: String, code: String) = launchSafely(busy = true) {
+        val target = normalizeSyncAddress(address)
+        if (target.isEmpty()) throw SyncException(SyncErrorCode.ADDRESS_REQUIRED)
+        val paired = code.none { it.isLetterOrDigit() }
+        // A new group and entries of this device's own: ask whether to merge or replace them first.
+        if (!paired && state.value.peers.isEmpty() && runCatching { engine.ledgerHasEntries() }.getOrDefault(false)) {
+            mutableState.update { it.copy(pendingJoin = target to code) }
+            return@launchSafely
+        }
+        completeJoin(target, if (paired) "" else code, replace = false)
+    }
+
+    /** Answer to "merge or replace": [replace] saves a backup of this ledger's entries, then takes the group's. */
+    fun confirmJoin(replace: Boolean) {
+        val (target, code) = state.value.pendingJoin ?: return
+        mutableState.update { it.copy(pendingJoin = null) }
+        launchSafely(busy = true) { completeJoin(target, code, replace) }
+    }
+
+    fun cancelJoin() {
+        mutableState.update { it.copy(pendingJoin = null) }
+    }
+
+    private suspend fun completeJoin(target: String, code: String, replace: Boolean) {
+        val paired = code.isEmpty()
+        val result = if (replace) engine.joinSyncGroupReplacing(target, code) else engine.joinSyncGroup(target, code)
+        rememberKey(result.groupKey)
+        val notice =
+            if (paired) "Connected to ${result.peerName}" else joinedNotice(result.peerName, result.backupPath)
+        val fingerprint = result.peerFingerprint.takeIf { !paired && it.isNotBlank() }
+        mutableState.update { it.copy(notice = notice, joinedFingerprint = fingerprint?.let { result.peerName to it }) }
+        refreshNow()
+    }
+
+    /** "Exchange with all devices": receive their changes, then send this device's. */
+    fun exchangeAll() = launchSafely(busy = true) {
+        if (!recoverKey()) return@launchSafely
+        val results = engine.syncNow()
+        val failed = results.firstOrNull { it.error != null }
+        val waiting = results.firstOrNull { it.waitsForPeer }
+        val received = results.sumOf { it.received }
+        val sent = results.sumOf { it.sent }
+        mutableState.update {
+            it.copy(
+                lastResults = results,
+                notice = when {
+                    results.isEmpty() -> "No paired devices are reachable"
+                    failed != null -> null
+                    received > 0 || sent > 0 -> "Exchange finished: received $received, sent $sent"
+                    waiting != null -> waitingNotice(waiting.name)
+                    else -> "Everything is up to date"
+                },
+                error = failed?.error?.let(::syncErrorText),
+            )
+        }
+        refreshNow()
+    }
+
+    /** "Exchange" on one paired device. */
+    fun exchangeWith(deviceId: String) = launchSafely(busy = true) {
+        if (!recoverKey()) return@launchSafely
+        val result = engine.syncWithPeer(deviceId)
+        mutableState.update { current ->
+            current.copy(
+                lastResults = current.lastResults.filterNot { it.deviceId == deviceId } + result,
+                notice = when {
+                    result.error != null -> null
+                    result.waitsForPeer -> waitingNotice(result.name)
+                    result.received > 0 || result.sent > 0 ->
+                        "${result.name}: received ${result.received}, sent ${result.sent}"
+                    else -> "${result.name}: already up to date"
+                },
+                error = result.error?.let(::syncErrorText),
+            )
+        }
+        refreshNow()
+    }
+
+    /** Puts this device's replaced version back; it reaches the other devices with the next exchange. */
+    fun restoreConflict(id: Long) = launchSafely(busy = true) {
+        engine.restoreSyncConflict(id)
+        mutableState.update { it.copy(notice = "Your version is back and will reach your other devices") }
+        refreshNow()
+    }
+
+    /** Keeps the version in the ledger and drops the replaced edit from the list. */
+    fun dismissConflict(id: Long) = launchSafely {
+        engine.dismissSyncConflict(id)
+        mutableState.update { current ->
+            current.copy(
+                conflicts = current.conflicts.filterNot { it.id == id },
+                conflictTotal = (current.conflictTotal - 1).coerceAtLeast(0),
+            )
+        }
+    }
+
+    /** "Keep all as is": the ledger stays as it is and the list empties. */
+    fun dismissAllConflicts() = launchSafely(busy = true) {
+        engine.dismissAllSyncConflicts()
+        mutableState.update { it.copy(conflicts = emptyList(), conflictTotal = 0) }
+        refreshNow()
+    }
+
+    /** "Restore all mine": this device's newest replaced version of every entry comes back. */
+    fun restoreAllConflicts() = launchSafely(busy = true) {
+        val (restored, failed) = engine.restoreAllSyncConflicts()
+        val notice = if (failed > 0) {
+            "Restored: $restored. Not restored, the entries were deleted since: $failed"
+        } else {
+            "Restored: $restored. Your versions will reach your other devices"
+        }
+        mutableState.update { it.copy(notice = notice) }
+        refreshNow()
+    }
+
+    private fun waitingNotice(name: String) =
+        "$name cannot be reached from here: changes go when it connects"
+
+    /** Revokes a lost or given-away device; see [revokeFromGroup]. */
+    fun revokeDevice(deviceId: String) = launchSafely(busy = true) {
+        val notice = revokeFromGroup(deviceId)
+        mutableState.update { it.copy(notice = notice) }
+    }
+
+    /**
+     * Leaves the group and the cloud account: this device forgets its peers and its key, so it can join
+     * another group or start a new one. Its ledger stays, and nothing changes for the others.
+     */
+    fun leaveGroup() = launchSafely(busy = true) {
+        cloud?.onLeaveGroup()
+        engine.leaveSyncGroup()
+        groupKey = null
+        withContext(storeDispatcher) {
+            store.setGroupKeyDiscarded(true)
+            deleteDiscardedKey()
+        }
+        mutableState.update {
+            it.copy(
+                inGroup = false,
+                keyNotStored = false,
+                pairing = null,
+                peers = emptyList(),
+                lastResults = emptyList(),
+                notice = "Left the sync group",
+            )
+        }
+        if (state.value.enabled) refreshNow()
+    }
+
+    fun clearFeedback() {
+        mutableState.update { it.copy(error = null, notice = null) }
+    }
+
+    // ----- for cloud sync, which runs on top of this service -----
+
+    override fun isRunning(): Boolean = state.value.status?.running == true
+
+    /** Turns sync on (remembered, as the switch does) and waits until the service runs. */
+    override suspend fun ensureRunning() {
+        if (isRunning()) return
+        // Sync is starting already (launch resumes it): wait for that instead of starting twice.
+        if (state.value.enabled) {
+            withTimeoutOrNull(SERVICE_START_WAIT_MILLIS) { state.first { it.status != null || it.error != null } }
+            if (isRunning()) return
+        }
+        runCatching { store.setEnabled(true) }
+        mutableState.update { it.copy(enabled = true, error = null) }
+        startService()
+    }
+
+    override fun listen(listener: CloudSyncListener) {
+        cloud = listener
+    }
+
+    override fun hasGroupKey(): Boolean = groupKey != null
+
+    /**
+     * Starts a group on this device: the first device of a cloud account has no other device to
+     * pair with. The key comes from a pairing window that closes at once.
+     */
+    override suspend fun createGroupKey() {
+        if (groupKey != null) return
+        recoverKey()
+        if (groupKey != null) return
+        val pairing = engine.openSyncPairing()
+        runCatching { engine.closeSyncPairing() }
+        rememberKey(pairing.groupKey)
+        refreshNow()
+    }
+
+    override suspend fun startNewGroup() {
+        rememberKey(engine.startSyncGroup())
+        refreshNow()
+    }
+
+    override suspend fun revokeFromGroup(deviceId: String): String {
+        engine.revokeSyncDevice(deviceId)?.let { rememberKey(it) }
+        refreshNow()
+        return if (cloud?.onKeyReplaced() == true) REVOKED_WITH_RECOVERY_NOTICE else REVOKED_NOTICE
+    }
+
+    /** The group key a cloud pairing brought: kept like one from a local pairing. */
+    override suspend fun adoptGroupKey(key: String) {
+        rememberKey(key)
+        refreshNow()
+    }
+
+    override suspend fun ledgerHasEntries(): Boolean = runCatching { engine.ledgerHasEntries() }.getOrDefault(false)
+
+    fun dismissJoinedFingerprint() {
+        mutableState.update { it.copy(joinedFingerprint = null) }
+    }
+
+    /** Polls status, nearby devices, peers and conflicts once. */
+    suspend fun refreshNow() {
+        val status = engine.syncStatus()
+        if (status == null) {
+            mutableState.update { it.copy(status = null, pairing = null, nearby = emptyList()) }
+            return
+        }
+        val nearby = runCatching { engine.nearbySyncDevices() }.getOrDefault(state.value.nearby)
+        val peers = runCatching { engine.syncPeers() }.getOrDefault(state.value.peers)
+        val conflicts = runCatching { engine.syncConflicts() }.getOrDefault(state.value.conflicts)
+        val conflictTotal = runCatching { engine.syncConflictCount() }.getOrDefault(state.value.conflictTotal)
+            .coerceAtLeast(conflicts.size.toLong())
+        mutableState.update { current ->
+            val pairingClosed = current.pairing != null && !status.pairingOpen
+            val newPeer = pairingClosed && peers.size > current.peers.size
+            current.copy(
+                status = status,
+                pairing = if (status.pairingOpen) current.pairing else null,
+                pairingSecondsLeft = if (status.pairingOpen) status.pairingExpiresInSeconds else 0,
+                nearby = nearby,
+                peers = peers,
+                conflicts = conflicts,
+                conflictTotal = conflictTotal,
+                notice = if (newPeer) "Device paired" else current.notice,
+            )
+        }
+    }
+
+    private suspend fun startService() {
+        val keyResult = withContext(storeDispatcher) { runCatching { groupKey ?: loadStoredKey() } }
+        groupKey = keyResult.getOrNull()
+        val autoSync = runCatching { store.isAutoSync() }.getOrDefault(true)
+        val installId = withContext(storeDispatcher) { runCatching { store.installId() }.getOrNull() }
+        val status = engine.startSync(
+            SyncStartRequest(deviceName = deviceName, groupKey = groupKey, autoSync = autoSync, installId = installId),
+        )
+        mutableState.update {
+            it.copy(
+                enabled = true,
+                autoSync = autoSync,
+                startedAtSeconds = currentEpochSeconds(),
+                status = status,
+                inGroup = groupKey != null,
+                keyNotStored = it.keyNotStored || keyResult.isFailure,
+            )
+        }
+        refreshNow()
+        tasks.startPolling()
+    }
+
+    /**
+     * Asks secure storage once more for a key it did not give at launch (a keyring still locked then).
+     * False when this device is paired and the key is still missing: the card explains what to do.
+     */
+    private suspend fun recoverKey(): Boolean {
+        if (!state.value.keyLost) return true
+        val key = withContext(storeDispatcher) { runCatching { loadStoredKey() }.getOrNull() } ?: return false
+        engine.stopSync()
+        groupKey = key
+        mutableState.update { it.copy(keyNotStored = false) }
+        startService()
+        return true
+    }
+
+    /** The key in secure storage, unless it belongs to a group this device left. */
+    private fun loadStoredKey(): String? {
+        if (!store.isGroupKeyDiscarded()) return store.loadGroupKey()
+        deleteDiscardedKey()
+        return null
+    }
+
+    /** Deletes the key of a group this device left; one that stays is tried again at the next start. */
+    private fun deleteDiscardedKey() {
+        runCatching {
+            store.clearGroupKey()
+            store.setGroupKeyDiscarded(false)
+        }
+    }
+
+    private suspend fun rememberKey(key: String) {
+        // A key that could not be stored before gets another try: secure storage may work by now.
+        if (key == groupKey && !state.value.keyNotStored) return
+        groupKey = key
+        val saved = withContext(storeDispatcher) {
+            runCatching {
+                store.saveGroupKey(key)
+                store.setGroupKeyDiscarded(false)
+            }.isSuccess
+        }
+        mutableState.update { it.copy(inGroup = true, keyNotStored = !saved) }
+    }
+
+    private fun launchSafely(busy: Boolean = false, block: suspend () -> Unit) {
+        tasks.launch(busy, block)
+    }
+}
+
+internal const val DEFAULT_SYNC_PORT = 53319
+private const val SERVICE_START_WAIT_MILLIS = 15_000L
+
+/** "192.168.1.5" becomes "192.168.1.5:53319"; an address with a port is kept; bare IPv6 gets brackets. */
+internal fun normalizeSyncAddress(address: String): String {
+    val trimmed = address.trim()
+    if (trimmed.isEmpty()) return ""
+    return when {
+        trimmed.startsWith("[") -> if (trimmed.contains("]:")) trimmed else "$trimmed:$DEFAULT_SYNC_PORT"
+        trimmed.count { it == ':' } > 1 -> "[$trimmed]:$DEFAULT_SYNC_PORT"
+        trimmed.contains(':') -> trimmed
+        else -> "$trimmed:$DEFAULT_SYNC_PORT"
+    }
+}
+
+/** The port other devices reach this one on; another than the usual one has to be typed after the address. */
+internal fun syncPortText(port: Long): String =
+    if (port == DEFAULT_SYNC_PORT.toLong()) {
+        "Sync port: $port"
+    } else {
+        "The usual sync port is taken, so this device uses port $port. On another device enter its address with this port."
+    }
+
+internal const val KEY_LOST_MESSAGE =
+    "The sync key is missing on this device. Choose Add a device on your other device, then Join a group here and enter the code. Your entries stay."
+
+internal const val REVOKED_NOTICE =
+    "Access revoked. Join your other devices again with a pairing code from this one"
+
+internal const val REVOKED_WITH_RECOVERY_NOTICE =
+    "Access revoked. Join your other devices again with a pairing code from this one. Your recovery key no longer works: make a new one in the Account card"

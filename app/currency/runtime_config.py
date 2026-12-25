@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from typing import Any, cast
 
 
 def build_api_key_status(
@@ -137,6 +138,12 @@ def get_runtime_currency_config(
     api_key_status: Mapping[str, object],
 ) -> dict[str, object]:
     provider_mode = str(config.get("provider_mode", "personal") or "personal").lower()
+    try:
+        provider_timeout_seconds = max(
+            1, int(cast(Any, config.get("provider_timeout_seconds", 10) or 10))
+        )
+    except (TypeError, ValueError):
+        provider_timeout_seconds = 10
     fallback_key = (
         "commercial_fallback_provider" if provider_mode == "commercial" else "fallback_provider"
     )
@@ -154,6 +161,8 @@ def get_runtime_currency_config(
         "update_interval_minutes": normalize_update_interval_minutes(
             config.get("update_interval_minutes", 60)
         ),
+        "refresh_backend": str(config.get("refresh_backend", "python") or "python").lower(),
+        "provider_timeout_seconds": provider_timeout_seconds,
     }
 
 
@@ -194,6 +203,16 @@ def get_supported_provider_names_for_config(
     for name in provider_registry.names():
         if provider_registry.create(name, context) is not None:
             supported.append(name)
+    definitions = config.get("custom_provider_definitions", {})
+    if isinstance(definitions, Mapping):
+        for name, definition in definitions.items():
+            normalized = str(name or "").strip().lower()
+            if not normalized.startswith("custom:") or not isinstance(definition, Mapping):
+                continue
+            if not bool(definition.get("active", False)):
+                continue
+            if provider_registry.create(normalized, context) is not None and normalized not in supported:
+                supported.append(normalized)
     return supported
 
 

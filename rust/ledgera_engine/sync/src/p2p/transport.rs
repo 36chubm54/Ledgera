@@ -1,0 +1,796 @@
+//! Wire format and HTTP client between devices on the local network.
+//!
+//! Endpoints (JSON):
+//!
+//! * `GET  /v1/info`                   public: device id, name, protocol version, `tls`
+//! * `GET  /v1/cert`                   signed: the fingerprint of this device's TLS certificate
+//! * `GET  /v1/changes?since=&limit=`  signed: encrypted changes after a cursor
+//! * `GET  /v1/push`                   signed: how far this device has the caller's feed
+//! * `POST /v1/push`                   signed: the caller sends its own changes
+//! * `POST /v1/ack`                    signed: "I applied your feed up to `cursor`"
+//! * `POST /v1/notify`                 signed: "I have changes, pull from me"
+//! * `GET  /v1/pair`                   public while pairing is open: Argon2 salt
+//! * `POST /v1/pair`                   public while pairing is open: proof -> wrapped group key
+//!
+//! Requests between paired devices are signed with the group's auth key and
+//! change payloads are encrypted end to end, so a device that is not paired
+//! learns nothing but opaque ids and timestamps.
+//!
+//! All of it runs over TLS 1.3 to the peer's pinned self-signed certificate
+//! (`tls.rs`). There is no plain HTTP fallback: an unsigned `/v1/info` that
+//! hid the `tls` flag must not be able to talk a device out of TLS.
+//!
+//! An exchange is started by one device and runs both ways over its own
+//! connections: it pulls the peer's changes, then pushes its own. The peer
+//! never has to connect back, so a device behind NAT (a virtual machine, a
+//! guest Wi-Fi) or a firewall still delivers its edits. `notify` remains
+//! for peers of an older build that have no `/v1/push`.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use super::P2pResult;
+use super::crypto::{self, GroupKeys};
+use super::engine::{Change, SyncEngine, TableCounts, stamp_device};
+use super::http;
+use super::tls;
+use crate::group::Held;
+use crate::intake::{self, Delivery, Page, Permit, Place};
+use crate::{ErrorCode, SyncError};
+
+pub const PROTOCOL_VERSION: i64 = 1;
+pub const DEFAULT_PORT: u16 = 53319;
+pub const MAX_CLOCK_SKEW_S: i64 = 300;
+pub const PAGE_LIMIT: usize = 500;
+/// Changes per pushed page; the body is also kept under [`PUSH_BODY_BUDGET`].
+pub const PUSH_PAGE_LIMIT: usize = 200;
+/// Pushed pages stay well below the server's request limit (1 MiB).
+pub const PUSH_BODY_BUDGET: usize = 768 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WireChange {
+    pub seq: i64,
+    pub entity: String,
+    pub hlc: String,
+    pub deleted: bool,
+    pub blob: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChangesPage {
+    pub changes: Vec<WireChange>,
+    pub has_more: bool,
+    pub next: i64,
+    /// The serving ledger's base currency: amounts are stored in it, so
+    /// ledgers with different ones must not exchange. Absent from older builds.
+    #[serde(default)]
+    pub base_currency: Option<String>,
+}
+
+/// A page of the caller's own changes, sent with `POST /v1/push`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushPage {
+    /// The cursor the page starts after; must not be ahead of the receiver's.
+    pub since: i64,
+    /// The cursor after this page.
+    pub next: i64,
+    pub changes: Vec<WireChange>,
+    /// The sender's base currency (see [`ChangesPage::base_currency`]).
+    #[serde(default)]
+    pub base_currency: Option<String>,
+}
+
+/// What a receiver answers to a push: how far it now has the caller's feed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushAnswer {
+    Accepted {
+        cursor: i64,
+    },
+    /// The page starts after the receiver's cursor (it forgot this device or
+    /// lost its data): send again from this cursor.
+    Gap {
+        cursor: i64,
+    },
+}
+
+pub fn encrypt_change(keys: &GroupKeys, change: &Change) -> P2pResult<WireChange> {
+    let entity = keys.entity_id(&change.table, &change.uuid);
+    let mut payload = json!({"table": change.table, "uuid": change.uuid, "data": change.payload});
+    // Inside the sealed payload: the base stamp names a version too.
+    if let Some(base) = &change.base {
+        payload["base"] = Value::String(base.clone());
+    }
+    if let Some(changed) = &change.changed {
+        payload["changed"] = json!(changed);
+    }
+    Ok(WireChange {
+        seq: change.lseq,
+        blob: keys.seal(&entity, &change.hlc, change.deleted, &payload)?,
+        entity,
+        hlc: change.hlc.clone(),
+        deleted: change.deleted,
+    })
+}
+
+pub fn decrypt_change(keys: &GroupKeys, item: &WireChange) -> P2pResult<Change> {
+    let payload = keys.open(&item.entity, &item.hlc, item.deleted, &item.blob)?;
+    let table = payload
+        .get("table")
+        .and_then(Value::as_str)
+        .ok_or("payload has no table")?;
+    let uuid = payload
+        .get("uuid")
+        .and_then(Value::as_str)
+        .ok_or("payload has no uuid")?;
+    if keys.entity_id(table, uuid) != item.entity {
+        return Err("entity id does not match the payload".into());
+    }
+    Ok(Change {
+        table: table.to_owned(),
+        uuid: uuid.to_owned(),
+        hlc: item.hlc.clone(),
+        deleted: item.deleted,
+        payload: payload.get("data").cloned().filter(|data| !data.is_null()),
+        lseq: item.seq,
+        base: payload
+            .get("base")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        changed: payload
+            .get("changed")
+            .and_then(|changed| serde_json::from_value(changed.clone()).ok()),
+    })
+}
+
+/// A paired device answers with another group's hint: it changed the group
+/// key (it revoked a device) and this one has to join it again with a code.
+pub(crate) fn key_changed() -> SyncError {
+    ErrorCode::KeyChanged
+        .because("the other device changed the sync key: join its group again with a pairing code")
+}
+
+/// Refuse to exchange when both ledgers name a base currency and they differ.
+pub fn check_base_currency(local: Option<&str>, remote: Option<&str>) -> P2pResult<()> {
+    match (local, remote) {
+        (Some(local), Some(remote)) if !local.eq_ignore_ascii_case(remote.trim()) => {
+            Err(ErrorCode::BaseCurrency.because(format!(
+                "the devices use different base currencies ({local} here, {} on the other device)",
+                remote.trim().to_uppercase()
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
+pub fn now_s() -> i64 {
+    super::hlc::wall_ms() / 1000
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub struct PeerClient {
+    pub address: String,
+    device_id: String,
+    keys: Option<GroupKeys>,
+    /// The fingerprint the peer must present: pinned earlier, vouched for by
+    /// the group in this session, or (pairing only) the first one seen.
+    cert: Mutex<Option<String>>,
+    /// `cert` is confirmed for this session, so a mismatch is not a hint to
+    /// ask the group again but a different machine.
+    vouched: AtomicBool,
+}
+
+/// What `GET /v1/pair` says while a device shows a pairing code.
+#[derive(Debug, Clone)]
+pub struct PairingOpening {
+    pub salt: Vec<u8>,
+    /// The host's base currency; `None` from a build that does not send it.
+    pub base_currency: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PairAnswer {
+    pub group_key: Vec<u8>,
+    pub device_id: String,
+    pub name: String,
+    /// The host's TLS fingerprint, bound into the proof.
+    pub cert: Option<String>,
+    /// Fingerprints of the group's earlier keys (none from an older build).
+    pub past: Vec<String>,
+}
+
+/// The strings of a JSON list; anything else counts as an empty one.
+pub(crate) fn text_list(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+impl PeerClient {
+    pub fn new(address: &str, device_id: &str, keys: Option<GroupKeys>) -> Self {
+        Self {
+            address: address.to_owned(),
+            device_id: device_id.to_owned(),
+            keys,
+            cert: Mutex::new(None),
+            vouched: AtomicBool::new(false),
+        }
+    }
+
+    /// Talk to a peer whose fingerprint is pinned: TLS only. `None` keeps the
+    /// client as it is (the peer has not shown a certificate yet).
+    #[must_use]
+    pub fn with_cert(mut self, cert: Option<String>) -> Self {
+        if let Some(cert) = cert.filter(|cert| !cert.is_empty()) {
+            self.cert = Mutex::new(Some(cert));
+        }
+        self
+    }
+
+    /// The peer's fingerprint to pin after a successful exchange; `None`
+    /// before the first TLS connection.
+    pub fn cert(&self) -> Option<String> {
+        lock(&self.cert).clone()
+    }
+
+    fn signed_headers(
+        &self,
+        keys: &GroupKeys,
+        method: &str,
+        target: &str,
+        raw: &[u8],
+    ) -> (Vec<(&'static str, String)>, String) {
+        let ts = now_s();
+        let nonce = crypto::b64e(&crypto::random_bytes::<16>());
+        let headers = vec![
+            ("X-Ledgera-Device", self.device_id.clone()),
+            ("X-Ledgera-Ts", ts.to_string()),
+            (
+                "X-Ledgera-Sig",
+                keys.sign_request(&self.device_id, method, target, ts, &nonce, raw),
+            ),
+            ("X-Ledgera-Nonce", nonce.clone()),
+        ];
+        (headers, nonce)
+    }
+
+    /// Ask the peer to confirm, with the group's signature, the certificate
+    /// this very connection saw. Only a member of the group can sign the
+    /// answer, so a changed certificate (reinstall, restored ledger) is
+    /// accepted and an intercepted connection is refused.
+    fn vouch(&self) -> P2pResult<()> {
+        let keys = self
+            .keys
+            .as_ref()
+            .ok_or_else(|| ErrorCode::NotPaired.because("this device is not paired"))?;
+        let (headers, nonce) = self.signed_headers(keys, "GET", "/v1/cert", b"");
+        let dial = tls::Dial::new(None);
+        let response = http::send_tls(
+            &self.address,
+            "GET",
+            "/v1/cert",
+            &headers,
+            b"",
+            TIMEOUT,
+            &dial,
+        )?;
+        if response.status != 200 {
+            let answer = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
+            return Err(self.refused("GET /v1/cert", response.status, &answer));
+        }
+        if !keys.verify_response(
+            &nonce,
+            200,
+            &response.body,
+            response.header("x-ledgera-sig"),
+        ) {
+            return Err(ErrorCode::Certificate.because(format!(
+                "{}: the device's certificate is not confirmed by this sync group",
+                self.address
+            )));
+        }
+        let claimed = serde_json::from_slice::<Value>(&response.body)
+            .ok()
+            .and_then(|value| value.get("cert").and_then(Value::as_str).map(str::to_owned));
+        let seen = dial.seen();
+        if claimed.is_none() || claimed != seen {
+            return Err(ErrorCode::Certificate.because(format!(
+                "{}: the certificate does not belong to the device; the connection may be intercepted",
+                self.address
+            )));
+        }
+        *lock(&self.cert) = seen;
+        self.vouched.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn send_tls(
+        &self,
+        method: &str,
+        target: &str,
+        headers: &[(&str, String)],
+        raw: &[u8],
+    ) -> P2pResult<http::Response> {
+        let paired = self.keys.is_some();
+        if paired && lock(&self.cert).is_none() {
+            // First TLS contact inside the group: confirm the certificate
+            // before sending anything else over it.
+            self.vouch()?;
+        }
+        let dial = tls::Dial::new(lock(&self.cert).clone());
+        match http::send_tls(&self.address, method, target, headers, raw, TIMEOUT, &dial) {
+            Ok(response) => {
+                if dial.expected.is_none() {
+                    // Pairing: keep the first certificate for the rest of it;
+                    // the proof of the code binds it.
+                    *lock(&self.cert) = dial.seen();
+                }
+                Ok(response)
+            }
+            Err(_) if paired && dial.mismatched() && !self.vouched.load(Ordering::SeqCst) => {
+                // The pinned certificate changed: accept the new one only if
+                // the group vouches for it, then send the request again.
+                self.vouch()?;
+                let dial = tls::Dial::new(lock(&self.cert).clone());
+                http::send_tls(&self.address, method, target, headers, raw, TIMEOUT, &dial)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn request(
+        &self,
+        method: &str,
+        target: &str,
+        body: Option<&Value>,
+        signed: bool,
+    ) -> P2pResult<Value> {
+        let (status, value) = self.request_status(method, target, body, signed)?;
+        if status != 200 {
+            return Err(self.refused(&format!("{method} {target}"), status, &value));
+        }
+        Ok(value)
+    }
+
+    /// The error of a non-200 answer. Another group's hint means that the
+    /// other device changed the key.
+    fn refused(&self, request: &str, status: u16, answer: &Value) -> SyncError {
+        if status == 401
+            && let (Some(keys), Some(theirs)) =
+                (&self.keys, answer.get("group").and_then(Value::as_str))
+            && !theirs.is_empty()
+            && theirs != keys.group_hint()
+        {
+            return key_changed();
+        }
+        SyncError::from_peer(request, status, answer)
+    }
+
+    /// Like `request`, but a non-200 answer with a JSON body is returned with
+    /// its status instead of as an error. Only 200 answers are signed, so the
+    /// caller must not trust anything else in a non-200 body.
+    fn request_status(
+        &self,
+        method: &str,
+        target: &str,
+        body: Option<&Value>,
+        signed: bool,
+    ) -> P2pResult<(u16, Value)> {
+        let raw = body.map(Value::to_string).unwrap_or_default().into_bytes();
+        let mut headers = Vec::new();
+        let mut request_nonce = None;
+        if signed {
+            let keys = self
+                .keys
+                .as_ref()
+                .ok_or_else(|| ErrorCode::NotPaired.because("this device is not paired"))?;
+            let (signed_headers, nonce) = self.signed_headers(keys, method, target, &raw);
+            headers = signed_headers;
+            request_nonce = Some((keys, nonce));
+        }
+        let response = self.send_tls(method, target, &headers, &raw)?;
+        if let Some((keys, nonce)) = request_nonce
+            && response.status == 200
+            && !keys.verify_response(
+                &nonce,
+                response.status,
+                &response.body,
+                response.header("x-ledgera-sig"),
+            )
+        {
+            return Err(
+                format!("{method} {target}: the answer is not signed by this sync group").into(),
+            );
+        }
+        let value: Value = serde_json::from_slice(&response.body)
+            .map_err(|_| format!("{method} {target} -> {}: bad response", response.status))?;
+        Ok((response.status, value))
+    }
+
+    pub fn info(&self) -> P2pResult<Value> {
+        self.request("GET", "/v1/info", None, false)
+    }
+
+    pub fn changes(&self, since: i64, limit: usize) -> P2pResult<ChangesPage> {
+        let value = self.request(
+            "GET",
+            &format!("/v1/changes?since={since}&limit={limit}"),
+            None,
+            true,
+        )?;
+        serde_json::from_value(value).map_err(|error| error.to_string().into())
+    }
+
+    /// How far the peer has this device's changes; `None` when the peer runs
+    /// an older build without push (it then has to pull after a notify).
+    pub fn push_cursor(&self) -> P2pResult<Option<i64>> {
+        let (status, value) = self.request_status("GET", "/v1/push", None, true)?;
+        match status {
+            200 => value
+                .get("cursor")
+                .and_then(Value::as_i64)
+                .map(Some)
+                .ok_or_else(|| "GET /v1/push: answer has no cursor".into()),
+            404 if value.get("error").and_then(Value::as_str) == Some("not found") => Ok(None),
+            _ => Err(self.refused("GET /v1/push", status, &value)),
+        }
+    }
+
+    pub fn push(&self, page: &PushPage) -> P2pResult<PushAnswer> {
+        let body = serde_json::to_value(page).map_err(|error| error.to_string())?;
+        let (status, value) = self.request_status("POST", "/v1/push", Some(&body), true)?;
+        let cursor = value.get("cursor").and_then(Value::as_i64);
+        match (status, cursor) {
+            (200, Some(cursor)) => Ok(PushAnswer::Accepted { cursor }),
+            // Unsigned, so only used as a hint to resend from an earlier point:
+            // a forged gap can make this device resend, never skip changes.
+            (409, Some(cursor)) if cursor >= 0 && cursor < page.since => {
+                Ok(PushAnswer::Gap { cursor })
+            }
+            _ => Err(self.refused("POST /v1/push", status, &value)),
+        }
+    }
+
+    /// Tell the peer this device applied its feed up to `cursor`, so its
+    /// count of changes still to send drops to what is really left. A peer
+    /// of an older build has no such endpoint; that is not an error.
+    pub fn ack(&self, cursor: i64) -> P2pResult<()> {
+        let (status, value) =
+            self.request_status("POST", "/v1/ack", Some(&json!({"cursor": cursor})), true)?;
+        match status {
+            200 => Ok(()),
+            404 if value.get("error").and_then(Value::as_str) == Some("not found") => Ok(()),
+            _ => Err(self.refused("POST /v1/ack", status, &value)),
+        }
+    }
+
+    pub fn notify(&self, port: u16) -> P2pResult<()> {
+        self.request("POST", "/v1/notify", Some(&json!({"port": port})), true)
+            .map(|_| ())
+    }
+
+    /// Join the group of the device at this address using its pairing code.
+    /// `fast` is this device's own setting (test builds only): a server cannot
+    /// talk the client into the weak KDF and make the code cheaper to brute-force.
+    /// `own_cert` is this device's TLS fingerprint, sent so the host pins it.
+    pub fn pair(
+        &self,
+        code: &str,
+        name: &str,
+        own_cert: &str,
+        fast: bool,
+    ) -> P2pResult<PairAnswer> {
+        let opening = self.pairing_opening()?;
+        self.pair_with(&opening, code, name, own_cert, fast, None)
+    }
+
+    /// Step one of pairing (`GET /v1/pair`): the code's salt and the host's
+    /// base currency, checked before a guess spends one of the attempts.
+    pub fn pairing_opening(&self) -> P2pResult<PairingOpening> {
+        let salt_info = self.request("GET", "/v1/pair", None, false)?;
+        Ok(PairingOpening {
+            salt: crypto::b64d(salt_info.get("salt").and_then(Value::as_str).unwrap_or(""))?,
+            base_currency: salt_info
+                .get("base_currency")
+                .and_then(Value::as_str)
+                .map(|code| code.trim().to_uppercase()),
+        })
+    }
+
+    /// Step two of pairing: prove the code and receive the group key.
+    /// `base_currency` is this device's, sent so the host can refuse a ledger
+    /// in another currency as well.
+    pub fn pair_with(
+        &self,
+        opening: &PairingOpening,
+        code: &str,
+        name: &str,
+        own_cert: &str,
+        fast: bool,
+        base_currency: Option<&str>,
+    ) -> P2pResult<PairAnswer> {
+        let salt = &opening.salt;
+        let key = crypto::pairing_key(code, salt, fast)?;
+        // `GET /v1/pair` ran over TLS, so the host's certificate is known.
+        let host_cert = self
+            .cert()
+            .ok_or_else(|| ErrorCode::Insecure.because("no secure connection to the device"))?;
+        let mut request = json!({
+            "device_id": self.device_id,
+            "name": name,
+            "cert": own_cert,
+            "proof": crypto::pairing_proof_tls(&key, &self.device_id, &host_cert, own_cert),
+        });
+        if let (Some(base), Some(object)) = (base_currency, request.as_object_mut()) {
+            object.insert("base_currency".to_owned(), Value::String(base.to_owned()));
+        }
+        let answer = self.request("POST", "/v1/pair", Some(&request), false)?;
+        let wrapped = answer
+            .get("wrapped_key")
+            .and_then(Value::as_str)
+            .ok_or("pairing answer has no key")?;
+        Ok(PairAnswer {
+            group_key: crypto::unwrap_group_key(&key, wrapped)?,
+            device_id: answer
+                .get("device_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            name: answer
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            cert: Some(host_cert),
+            past: text_list(answer.get("past")),
+        })
+    }
+}
+
+/// Serialises this device's writes to its own ledger during sync. Network
+/// requests run without it, so two devices exchanging with each other at the
+/// same time never wait on each other's lock (only on short database work).
+pub type DbLock = std::sync::Mutex<()>;
+
+/// The feed of one peer, asked page by page.
+struct PeerFeed<'a, P: Permit> {
+    client: &'a PeerClient,
+    peer: PeerPlace<'a>,
+    keys: &'a GroupKeys,
+    permit: &'a P,
+    start: Option<i64>,
+}
+
+/// The cursor of a peer's feed. Pushing and pulling share it, so they never
+/// resend or skip anything between them.
+pub(crate) struct PeerPlace<'a>(pub &'a str);
+
+impl Place for PeerPlace<'_> {
+    fn through(&self, engine: &SyncEngine) -> P2pResult<i64> {
+        engine.peer_cursor(self.0)
+    }
+
+    fn moved(
+        &self,
+        engine: &SyncEngine,
+        _held: &Held<'_>,
+        through: i64,
+        _quiet: bool,
+    ) -> P2pResult<()> {
+        engine.save_peer(self.0, None, Some(through), None)
+    }
+}
+
+impl<P: Permit> Permit for PeerFeed<'_, P> {
+    fn ledger(&self) -> &DbLock {
+        self.permit.ledger()
+    }
+
+    fn check(&self) -> P2pResult<()> {
+        self.permit.check()
+    }
+}
+
+impl<P: Permit> Place for PeerFeed<'_, P> {
+    fn through(&self, engine: &SyncEngine) -> P2pResult<i64> {
+        self.peer.through(engine)
+    }
+
+    fn moved(
+        &self,
+        engine: &SyncEngine,
+        held: &Held<'_>,
+        through: i64,
+        quiet: bool,
+    ) -> P2pResult<()> {
+        self.peer.moved(engine, held, through, quiet)
+    }
+}
+
+impl<P: Permit> Delivery for PeerFeed<'_, P> {
+    fn fetch(&mut self, _engine: &SyncEngine, since: i64) -> P2pResult<Page> {
+        self.start.get_or_insert(since);
+        let page = self.client.changes(since, PAGE_LIMIT)?;
+        Ok(Page {
+            // Both devices hold the same key: a change that does not open is
+            // damaged, and the page is refused as a whole.
+            changes: page
+                .changes
+                .iter()
+                .map(|item| decrypt_change(self.keys, item))
+                .collect::<P2pResult<_>>()?,
+            next: page.next,
+            more: page.has_more,
+            base_currency: page.base_currency,
+        })
+    }
+
+    fn taken(&mut self, _since: i64, page: &Page) -> P2pResult<()> {
+        if !page.more && self.start.is_some_and(|start| page.next > start) {
+            // Only the peer's count of changes to send depends on it: what
+            // was applied here stays applied if this fails.
+            let _ = self.client.ack(page.next);
+        }
+        Ok(())
+    }
+}
+
+/// Exchanges on a ledger nothing else works with.
+struct Alone(DbLock);
+
+impl Permit for Alone {
+    fn ledger(&self) -> &DbLock {
+        &self.0
+    }
+
+    fn check(&self) -> P2pResult<()> {
+        Ok(())
+    }
+}
+
+/// Fetch and apply everything new on a peer, adding to `received` the changes
+/// that took effect here, by table (versions this device already held do not
+/// count).
+pub(crate) fn pull_counted(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    peer_id: &str,
+    keys: &GroupKeys,
+    permit: &impl Permit,
+    received: &mut TableCounts,
+) -> P2pResult<()> {
+    let mut feed = PeerFeed {
+        client,
+        peer: PeerPlace(peer_id),
+        keys,
+        permit,
+        start: None,
+    };
+    intake::take_all(engine, &mut feed, received)
+}
+
+pub fn pull(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    peer_id: &str,
+    keys: &GroupKeys,
+) -> P2pResult<usize> {
+    let mut counts = TableCounts::new();
+    let alone = Alone(DbLock::default());
+    pull_counted(engine, client, peer_id, keys, &alone, &mut counts)?;
+    Ok(counts.values().map(|count| *count as usize).sum())
+}
+
+/// What a push delivered: the changes the peer did not have, by table, and
+/// how far into this device's journal the peer now holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PushReport {
+    pub sent: TableCounts,
+    pub cursor: i64,
+}
+
+/// Send everything the peer does not have yet from this device. Returns the
+/// number of changes sent, or `None` when the peer has no push (older build).
+pub fn push(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    keys: &GroupKeys,
+) -> P2pResult<Option<usize>> {
+    Ok(
+        push_counted(engine, client, keys, None, &Alone(DbLock::default()))?
+            .map(|report| report.sent.values().map(|count| *count as usize).sum()),
+    )
+}
+
+/// [`push`] with the changes counted by table. Versions that came from
+/// `peer_id` itself go back only as placeholders and are not counted. The
+/// permit is asked before every page: a revoked device gets no other.
+pub(crate) fn push_counted(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    keys: &GroupKeys,
+    peer_id: Option<&str>,
+    permit: &impl Permit,
+) -> P2pResult<Option<PushReport>> {
+    let base = permit.step(|_| {
+        engine.ingest()?;
+        engine.base_currency()
+    })?;
+    let Some(mut cursor) = client.push_cursor()? else {
+        return Ok(None);
+    };
+    let mut total = TableCounts::new();
+    let mut gaps = 0;
+    loop {
+        let (changes, _) =
+            permit.step(|_| engine.changes_since(cursor, PUSH_PAGE_LIMIT, peer_id))?;
+        if changes.is_empty() {
+            return Ok(Some(PushReport {
+                sent: total,
+                cursor,
+            }));
+        }
+        let mut wire = Vec::with_capacity(changes.len());
+        let mut size = 0;
+        for change in &changes {
+            let item = encrypt_change(keys, change)?;
+            let item_size = serde_json::to_string(&item)
+                .map_err(|error| error.to_string())?
+                .len();
+            if item_size > PUSH_BODY_BUDGET {
+                return Err("a change is too large to send to a peer".into());
+            }
+            if size + item_size > PUSH_BODY_BUDGET {
+                break;
+            }
+            size += item_size;
+            wire.push(item);
+        }
+        let next = wire.last().map_or(cursor, |item| item.seq);
+        let mut sent = TableCounts::new();
+        for change in changes.iter().take(wire.len()) {
+            let echo = peer_id.is_some_and(|peer| stamp_device(&change.hlc) == peer);
+            if !change.hlc.ends_with("-skip") && !echo {
+                *sent.entry(change.table.clone()).or_default() += 1;
+            }
+        }
+        let page = PushPage {
+            since: cursor,
+            next,
+            changes: wire,
+            base_currency: base.clone(),
+        };
+        match client.push(&page)? {
+            PushAnswer::Accepted { cursor: accepted } => {
+                if accepted < next {
+                    return Err(
+                        "a peer does not accept this device's changes; try again later".into(),
+                    );
+                }
+                for (table, count) in sent {
+                    *total.entry(table).or_default() += count;
+                }
+                cursor = accepted;
+            }
+            PushAnswer::Gap { cursor: from } => {
+                gaps += 1;
+                if gaps > 2 {
+                    return Err("a peer keeps losing this device's changes; try again later".into());
+                }
+                cursor = from;
+            }
+        }
+    }
+}

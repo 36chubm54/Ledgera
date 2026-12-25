@@ -1,0 +1,5 @@
+# Public keys the app trusts for updates, one minisign key per line:
+# the working key first, then the spare one kept offline (docs/updater.md).
+# While there is no key, the app does not look for updates.
+RWTndkEVf/dEzzuAImc6QVpTk0xNLWJ52tjh5n/X8/m788qPJRtjZFSO
+RWQPZR9DL+inysGnZxxoNXWKgVdD76q/mnnIPPNFy1R9o90+chl21dgo

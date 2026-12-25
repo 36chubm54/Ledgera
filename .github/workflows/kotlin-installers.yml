@@ -1,0 +1,243 @@
+name: Kotlin Installers
+
+# Test installers of the Kotlin Compose Desktop client (v3 beta) with a bundled
+# JRE and the Rust engine, so a second machine needs no JDK, Gradle or Git.
+#
+# Started by hand with a version it also publishes a release: the installers go
+# to a draft, and after the approval of the "release" environment the update
+# feed is signed, the release is made public and the feed is pushed last. It is
+# the same workflow on purpose: installers and releases share the build number.
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Version to publish, e.g. 3.0.0-beta.2 (empty: only build installers)"
+        required: false
+        default: ""
+  push:
+    branches:
+      - v3.0.0-beta.1
+      - claude/project-thread-c6s888
+    tags:
+      - "v3.*"
+    paths:
+      - "kotlin/**"
+      - "rust/ledgera_engine/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/kotlin-installers.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kotlin-installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: package-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04: the .deb and the Rust library then run on older glibc too.
+          - os: ubuntu-22.04
+            tasks: ":ledgera-ui:suggestRuntimeModules :ledgera-ui:desktopTest :ledgera-ui:packageDeb"
+            artifact: Ledgera-beta-linux-deb
+            path: kotlin/ledgera-ui/build/compose/binaries/main/deb/*.deb
+          - os: windows-latest
+            tasks: ":ledgera-ui:packageMsi :ledgera-ui:packageExe"
+            artifact: Ledgera-beta-windows
+            path: |
+              kotlin/ledgera-ui/build/compose/binaries/main/msi/*.msi
+              kotlin/ledgera-ui/build/compose/binaries/main/exe/*.exe
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check the release notes
+        if: inputs.release_version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.release_version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(beta|test)\.[0-9]+$ ]] || { echo "::error::$VERSION is not a beta or test version"; exit 1; }
+          [[ -f "docs/releases/$VERSION.json" ]] || { echo "::error::docs/releases/$VERSION.json is missing"; exit 1; }
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+        with:
+          toolchain: stable
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust/ledgera_engine
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: "9.5.1"
+
+      - name: Build installers
+        shell: bash
+        env:
+          VERSION: ${{ inputs.release_version }}
+        run: |
+          set -o pipefail
+          ./gradlew ${{ matrix.tasks }} \
+            -Pledgera.packageVersion=3.0.${{ github.run_number }} \
+            ${VERSION:+-Pledgera.version=$VERSION} \
+            --no-daemon 2>&1 | tee build.log && exit 0
+          # Shown on the run's page, without opening the log.
+          grep -E '^(e: |error(\[|:))|FAILED$|^\s+(java|kotlin|org)\.[A-Za-z.]+(Error|Exception)' build.log | head -60 | paste -sd'~' | sed 's/~/%0A/g; s/^/::error::/'
+          # What each failed test said.
+          grep -rhoE '<failure message="[^"]*"' kotlin/ledgera-ui/build/test-results 2>/dev/null \
+            | cut -c1-1500 | sed 's/&#10;/%0A/g; s/^<failure message=/::error::/' | head -8 || true
+          exit 1
+
+      - name: Upload installers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.artifact }}-3.0.${{ github.run_number }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+  # Before the approval of "publish", so the owner approves knowing the result.
+  virustotal:
+    needs: package
+    if: inputs.release_version != ''
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/virustotal.yml
+    with:
+      release: true
+    secrets:
+      VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+
+  linux-card:
+    name: linux-software-card
+    needs: package
+    # Newer than the build machine: AppStream 1.0 knows every tag of the card.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download the package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Ledgera-beta-linux-deb-3.0.${{ github.run_number }}
+          path: installers
+      - name: Install it and check its card
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream desktop-file-utils ./installers/*.deb
+          id=io.github._36chubm54.Ledgera
+          # With the network: the screenshots must open, so a missing one is an error here.
+          appstreamcli validate "/usr/share/metainfo/$id.metainfo.xml"
+          desktop-file-validate "/usr/share/applications/$id.desktop"
+          # A menu entry that no package owns leaves the app without a card.
+          dpkg -S "/usr/share/applications/$id.desktop" | grep -q '^ledgera-beta:'
+          appstreamcli get "$id"
+
+  publish:
+    name: publish-release
+    needs: [package, linux-card, virustotal]
+    if: inputs.release_version != ''
+    runs-on: ubuntu-22.04
+    # Holds the signing key and waits for the owner's approval.
+    environment: release
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.release_version }}
+      # Not "v<version>": a branch may have that name, and the Tkinter app reads such tags as its own.
+      TAG: ledgera-${{ inputs.release_version }}
+      BUILD: ${{ github.run_number }}
+      REPOSITORY: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+        with:
+          toolchain: stable
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust/ledgera_engine
+
+      - name: Build the release tool
+        run: >
+          cargo build --release --locked --manifest-path rust/ledgera_engine/Cargo.toml
+          -p ledgera_engine_updater --features release-tool --bin ledgera-release
+
+      - name: Download installers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: installers
+          merge-multiple: true
+
+      - name: Fetch the current update feed
+        run: |
+          git fetch origin update-feed || { git ls-remote --exit-code origin update-feed && exit 1 || true; }
+          if git rev-parse -q --verify FETCH_HEAD >/dev/null && git ls-remote --exit-code origin update-feed; then
+            git worktree add -B update-feed feed FETCH_HEAD
+          else
+            git worktree add --orphan -b update-feed feed
+          fi
+
+      - name: Sign the update feed
+        env:
+          LEDGERA_UPDATE_KEY: ${{ secrets.LEDGERA_UPDATE_KEY }}
+          LEDGERA_UPDATE_KEY_PASSWORD: ${{ secrets.LEDGERA_UPDATE_KEY_PASSWORD }}
+        run: |
+          mkdir release
+          mv "$(find installers -name '*.msi')" "release/Ledgera-$VERSION-windows-x64.msi"
+          mv "$(find installers -name '*.deb')" "release/Ledgera-$VERSION-linux-x64.deb"
+          current=()
+          [[ -f feed/beta.json ]] && current=(--feed feed/beta.json)
+          rust/ledgera_engine/target/release/ledgera-release publish \
+            --channel beta --version "$VERSION" --build "$BUILD" \
+            --page "https://github.com/$REPOSITORY/releases/tag/$TAG" \
+            --files-url "https://github.com/$REPOSITORY/releases/download/$TAG" \
+            --published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --notes "docs/releases/$VERSION.json" \
+            --file "windows-x64-msi=release/Ledgera-$VERSION-windows-x64.msi" \
+            --file "linux-x64-deb=release/Ledgera-$VERSION-linux-x64.deb" \
+            "${current[@]}" --out beta.json
+          jq -r '"## Что нового", (.notes.ru[] | "- " + .), "", "## What is new", (.notes.en[] | "- " + .)' \
+            "docs/releases/$VERSION.json" > notes.md
+
+      - name: Publish the release
+        run: |
+          gh release create "$TAG" release/* --repo "$REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Ledgera $VERSION" --notes-file notes.md --prerelease --draft
+          gh release edit "$TAG" --repo "$REPOSITORY" --draft=false
+
+      # Last: from here on the app offers the version.
+      - name: Publish the update feed
+        run: |
+          cp beta.json feed/beta.json
+          cd feed
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add beta.json
+          git commit -m "chore(release): offer $VERSION"
+          git push origin HEAD:refs/heads/update-feed
