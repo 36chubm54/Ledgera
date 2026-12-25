@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -176,6 +176,9 @@ impl From<StoreError> for ApiError {
             }
             StoreError::DeviceLimit => Self::new(StatusCode::CONFLICT, "device_limit"),
             StoreError::QuotaExceeded => Self::new(StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded"),
+            // The oldest messages expire within minutes.
+            StoreError::TooManyMessages => Self::too_many(60),
+            StoreError::LedgerLimit => Self::new(StatusCode::CONFLICT, "ledger_limit"),
             StoreError::NotFound => Self::new(StatusCode::NOT_FOUND, "not_found"),
             StoreError::Sql(message) => {
                 tracing::error!("storage: {message}");
@@ -189,7 +192,9 @@ type ApiResult<T> = Result<T, ApiError>;
 
 // ----- extractors ---------------------------------------------------------
 
-/// The client's address, for limits. Behind a proxy, from `X-Forwarded-For`.
+/// The client's address, for limits. Behind a proxy, the last address of
+/// `X-Forwarded-For`: the proxy wrote that one itself, while anything before it
+/// may have come with the request.
 pub struct ClientIp(pub String);
 
 impl FromRequestParts<AppState> for ClientIp {
@@ -200,21 +205,34 @@ impl FromRequestParts<AppState> for ClientIp {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         if state.config.trust_forwarded_for
-            && let Some(first) = parts
+            && let Some(last) = parts
                 .headers
-                .get("x-forwarded-for")
+                .get_all("x-forwarded-for")
+                .iter()
+                .next_back()
                 .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.split(',').next())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
+                .and_then(|v| v.rsplit(',').next())
+                .and_then(|v| v.trim().parse().ok())
         {
-            return Ok(Self(first.to_owned()));
+            return Ok(Self(limit_address(last)));
         }
         let address = parts
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
-            .map_or_else(|| "unknown".to_owned(), |info| info.0.ip().to_string());
+            .map_or_else(|| "unknown".to_owned(), |info| limit_address(info.0.ip()));
         Ok(Self(address))
+    }
+}
+
+/// The part of an address the limits count: a home or a server gets a whole
+/// IPv6 /64, so its single addresses would be a limit each.
+fn limit_address(address: IpAddr) -> String {
+    match address.to_canonical() {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => {
+            let [a, b, c, d, ..] = v6.segments();
+            format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
+        }
     }
 }
 
@@ -244,6 +262,15 @@ impl FromRequestParts<AppState> for Device {
             )
             .map_err(ApiError::too_many)?;
         Ok(Self(session))
+    }
+}
+
+/// After a long poll: a device revoked while it waited gets nothing more.
+fn still_signed_in(state: &AppState, session: &Session) -> ApiResult<()> {
+    if state.store.is_signed_in(session)? {
+        Ok(())
+    } else {
+        Err(ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized"))
     }
 }
 
@@ -773,6 +800,7 @@ async fn pull_changes(
     if page.0.is_empty() && !page.2 && expired.is_none() && query.wait > 0 {
         let wait = Duration::from_secs(query.wait.min(MAX_WAIT_S));
         if tokio::time::timeout(wait, notified).await.is_ok() {
+            still_signed_in(&state, &session)?;
             page = state.store.changes_since(
                 &session.account_id,
                 &session.device_id,
@@ -841,6 +869,7 @@ async fn send_message(
         &body.to,
         &body.body,
         now(),
+        state.config.message_ttl_s,
     )?;
     state.waiter(&session.account_id).notify_waiters();
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
@@ -871,6 +900,7 @@ async fn take_messages(
     if messages.is_empty() && query.wait > 0 {
         let wait = Duration::from_secs(query.wait.min(MAX_WAIT_S));
         if tokio::time::timeout(wait, notified).await.is_ok() {
+            still_signed_in(&state, &session)?;
             messages =
                 state
                     .store
@@ -891,6 +921,14 @@ mod tests {
             assert_eq!(code.len(), 6);
             assert!(code.chars().all(|c| c.is_ascii_digit()));
         }
+    }
+
+    #[test]
+    fn limits_count_an_ipv6_network_as_one_address() {
+        let key = |address: &str| limit_address(address.parse().unwrap());
+        assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff::9"));
+        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+        assert_eq!(key("::ffff:192.0.2.1"), "192.0.2.1");
     }
 
     #[test]

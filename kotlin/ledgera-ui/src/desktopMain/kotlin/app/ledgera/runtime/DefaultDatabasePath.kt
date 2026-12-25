@@ -24,6 +24,9 @@ object DefaultDatabasePath {
     /** Downloaded installers, ledger copies and the state of an update; never in the program folder. */
     fun updatesFolder(): Path = dataFolder().resolve("updates")
 
+    /** The unpacked Rust library: code, so only in a folder other users of the computer cannot write to. */
+    fun nativeFolder(): Path = dataFolder().resolve("native")
+
     private fun dataFolder(
         osName: String = System.getProperty("os.name").orEmpty(),
         env: (String) -> String? = System::getenv,

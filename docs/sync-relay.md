@@ -244,8 +244,12 @@ Configuration is environment variables:
 | `LEDGERA_RELAY_MAIL_FROM` | — | sender, e.g. `Ledgera <ledgera@example.com>` |
 | `LEDGERA_RELAY_GOOGLE_CLIENT_ID`, `_CLIENT_SECRET` | — | "Sign in with Google" (an OAuth client of type Desktop app); both or neither |
 | `LEDGERA_RELAY_GOOGLE_TOKEN_URL` | Google's | token endpoint, for tests |
-| `LEDGERA_RELAY_TRUST_FORWARDED_FOR` | `false` | take the client address from `X-Forwarded-For` (behind a proxy) |
+| `LEDGERA_RELAY_TRUST_FORWARDED_FOR` | `false` | take the client address from `X-Forwarded-For` (behind a proxy): the last one in the header, which the proxy nearest to the relay must write itself. Leave it off when the relay is reachable without the proxy |
 | `LEDGERA_RELAY_QUOTA_MB`, `_MAX_DEVICES`, `_RETENTION_DAYS` | 100, 5, 90 | limits per account |
+
+Fixed limits per account: 100 ledgers, 100 waiting device-to-device messages
+(1 MB in all). A page of changes ends near 4 MB. Addresses are limited as a
+whole IPv6 /64.
 
 Locally, for development (codes appear in the console):
 

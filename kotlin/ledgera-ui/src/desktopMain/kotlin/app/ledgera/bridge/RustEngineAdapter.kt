@@ -573,6 +573,7 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
                 providerPayload = request.providerPayload,
                 payloadFormat = request.payloadFormat,
                 apiKey = request.apiKey,
+                fallbackApiKey = request.fallbackApiKey,
                 credentialRef = request.credentialRef,
                 timeoutSeconds = request.timeoutSeconds,
                 dryRun = request.dryRun,

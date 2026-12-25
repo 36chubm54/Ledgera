@@ -393,6 +393,59 @@ async fn messages_between_devices() {
     );
 }
 
+/// The proxy adds the real address last; what a client wrote before it does not
+/// give it a fresh limit.
+#[tokio::test]
+async fn a_forged_forwarded_address_does_not_pass_the_limit() {
+    let relay = Relay::new(Config {
+        trust_forwarded_for: true,
+        ..Config::default()
+    });
+    let mut refused = 0;
+    for n in 0..40 {
+        let request = Request::builder()
+            .method("POST")
+            .uri("/v1/auth/email/start")
+            .header("content-type", "application/json")
+            .header("x-forwarded-for", format!("10.0.0.{n}, 192.0.2.7"))
+            .body(Body::from(json!({ "email": "a@example.com" }).to_string()))
+            .unwrap();
+        let response = relay.app.clone().oneshot(request).await.unwrap();
+        refused += usize::from(response.status() == StatusCode::TOO_MANY_REQUESTS);
+    }
+    assert_eq!(refused, 20);
+}
+
+#[tokio::test]
+async fn a_device_revoked_while_it_waits_gets_nothing() {
+    for path in [
+        "/v1/changes?since=0&wait=20",
+        "/v1/messages?since=0&wait=20",
+    ] {
+        let relay = Relay::private();
+        let (_, laptop) = relay.sign_in("laptop").await;
+        let (_, phone) = relay.sign_in("phone").await;
+        let act = async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let (status, _) = relay
+                .call("DELETE", "/v1/devices/phone", Some(&laptop), None)
+                .await;
+            assert_eq!(status, StatusCode::NO_CONTENT);
+            let (status, _) = relay
+                .call(
+                    "POST",
+                    "/v1/changes",
+                    Some(&laptop),
+                    Some(json!({ "changes": [change("secret")] })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK);
+        };
+        let ((status, body), ()) = tokio::join!(relay.call("GET", path, Some(&phone), None), act);
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}: {body}");
+    }
+}
+
 /// A stand-in for Google's token endpoint on 127.0.0.1: the code decides the
 /// answer ("me", "stranger", "unverified"; anything else is refused).
 async fn fake_google() -> String {

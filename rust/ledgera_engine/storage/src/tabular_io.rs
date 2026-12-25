@@ -1,6 +1,9 @@
 //! CSV/XLSX import and export of operations and mandatory templates (legacy Python formats).
 
 use super::*;
+use calamine::{Cell, Range, Xlsx, XlsxError, open_workbook};
+use std::io;
+use std::io::Read;
 
 pub fn preview_import_records_csv(
     db_path: &str,
@@ -513,39 +516,13 @@ pub(crate) fn parse_operation_csv_import(conn: &Connection, path: &str) -> Stora
     parse_operation_tabular_import(conn, rows)
 }
 
-pub(crate) fn parse_operation_xlsx_import(conn: &Connection, path: &str) -> StorageResult<OperationCsvPlan> {
-    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
-    if metadata.len() > MAX_OPERATION_CSV_FILE_SIZE {
-        return Err(format!(
-            "XLSX import file is too large: {} bytes",
-            metadata.len()
-        ));
-    }
-    let mut workbook = open_workbook_auto(path).map_err(|error| error.to_string())?;
-    let Some(sheet_name) = workbook.sheet_names().first().cloned() else {
+pub(crate) fn parse_operation_xlsx_import(
+    conn: &Connection,
+    path: &str,
+) -> StorageResult<OperationCsvPlan> {
+    let Some(rows) = read_xlsx_rows(path, MAX_OPERATION_CSV_FILE_SIZE, MAX_OPERATION_CSV_ROWS, "XLSX import")? else {
         return Ok(OperationCsvPlan::default());
     };
-    let range = workbook
-        .worksheet_range(&sheet_name)
-        .map_err(|error| error.to_string())?;
-    let mut rows_iter = range.rows();
-    let Some(header_row) = rows_iter.next() else {
-        return Ok(OperationCsvPlan::default());
-    };
-    let headers = header_row
-        .iter()
-        .map(xlsx_cell_to_string)
-        .map(|value| normalize_tabular_key(&value))
-        .collect::<Vec<_>>();
-    let mut rows = Vec::new();
-    for (index, row) in rows_iter.enumerate() {
-        if index >= MAX_OPERATION_CSV_ROWS {
-            return Err(format!(
-                "XLSX import exceeded row limit ({MAX_OPERATION_CSV_ROWS})"
-            ));
-        }
-        rows.push((index + 2, xlsx_row_values(&headers, row)));
-    }
     parse_operation_tabular_import(conn, rows)
 }
 
@@ -563,38 +540,9 @@ pub(crate) fn parse_mandatory_xlsx_import(
     conn: &Connection,
     path: &str,
 ) -> StorageResult<MandatoryImportPlan> {
-    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
-    if metadata.len() > MAX_MANDATORY_IMPORT_FILE_SIZE {
-        return Err(format!(
-            "Mandatory XLSX import file is too large: {} bytes",
-            metadata.len()
-        ));
-    }
-    let mut workbook = open_workbook_auto(path).map_err(|error| error.to_string())?;
-    let Some(sheet_name) = workbook.sheet_names().first().cloned() else {
+    let Some(rows) = read_xlsx_rows(path, MAX_MANDATORY_IMPORT_FILE_SIZE, MAX_MANDATORY_IMPORT_ROWS, "Mandatory XLSX import")? else {
         return Ok(empty_mandatory_import_plan());
     };
-    let range = workbook
-        .worksheet_range(&sheet_name)
-        .map_err(|error| error.to_string())?;
-    let mut rows_iter = range.rows();
-    let Some(header_row) = rows_iter.next() else {
-        return Ok(empty_mandatory_import_plan());
-    };
-    let headers = header_row
-        .iter()
-        .map(xlsx_cell_to_string)
-        .map(|value| normalize_tabular_key(&value))
-        .collect::<Vec<_>>();
-    let mut rows = Vec::new();
-    for (index, row) in rows_iter.enumerate() {
-        if index >= MAX_MANDATORY_IMPORT_ROWS {
-            return Err(format!(
-                "Mandatory XLSX import exceeded row limit ({MAX_MANDATORY_IMPORT_ROWS})"
-            ));
-        }
-        rows.push((index + 2, xlsx_row_values(&headers, row)));
-    }
     parse_mandatory_tabular_import(conn, rows)
 }
 
@@ -1380,6 +1328,99 @@ fn parse_transfer_target(
         amount_base_minor,
         conversion_rate_text,
     }))
+}
+
+/// Line number in the file and the values by header.
+type SheetRows = Vec<(usize, HashMap<String, String>)>;
+
+/// Cells of the used area, empty ones included: room for every row limit with columns to spare.
+const MAX_XLSX_CELLS: u64 = 5_000_000;
+/// All parts of the workbook unpacked: a small file can hold gigabytes of repeated text.
+const MAX_XLSX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The first sheet as rows keyed by its header, `None` when it is empty. The limits are checked
+/// before memory is taken: two cells in far corners make a huge table out of a tiny file.
+fn read_xlsx_rows(
+    path: &str,
+    max_file_size: u64,
+    max_rows: usize,
+    label: &str,
+) -> StorageResult<Option<SheetRows>> {
+    let file_size = fs::metadata(path).map_err(|error| error.to_string())?.len();
+    if file_size > max_file_size {
+        return Err(format!("{label} file is too large: {file_size} bytes"));
+    }
+    check_xlsx_unpacked_size(path, MAX_XLSX_UNPACKED_BYTES, label)?;
+    let mut workbook: Xlsx<_> = open_workbook(path).map_err(|error: XlsxError| error.to_string())?;
+    let Some(sheet_name) = workbook.sheet_names().first().cloned() else {
+        return Ok(None);
+    };
+    let range = read_xlsx_range(&mut workbook, &sheet_name, max_rows, label)?;
+    let mut rows = range.rows();
+    let Some(header_row) = rows.next() else {
+        return Ok(None);
+    };
+    let headers = header_row
+        .iter()
+        .map(xlsx_cell_to_string)
+        .map(|value| normalize_tabular_key(&value))
+        .collect::<Vec<_>>();
+    Ok(Some(
+        rows.enumerate()
+            .map(|(index, row)| (index + 2, xlsx_row_values(&headers, row)))
+            .collect(),
+    ))
+}
+
+/// Unpacks every part once without keeping it: the sizes written in the file may lie.
+fn check_xlsx_unpacked_size(path: &str, limit: u64, label: &str) -> StorageResult<()> {
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut archive =
+        zip::ZipArchive::new(io::BufReader::new(file)).map_err(|error| error.to_string())?;
+    let mut left = limit;
+    for index in 0..archive.len() {
+        let part = archive.by_index(index).map_err(|error| error.to_string())?;
+        let size = io::copy(&mut part.take(left + 1), &mut io::sink())
+            .map_err(|error| error.to_string())?;
+        left = left
+            .checked_sub(size)
+            .ok_or_else(|| format!("{label} file is too large when unpacked"))?;
+    }
+    Ok(())
+}
+
+fn read_xlsx_range<RS: io::Read + io::Seek>(
+    workbook: &mut Xlsx<RS>,
+    sheet_name: &str,
+    max_rows: usize,
+    label: &str,
+) -> StorageResult<Range<Data>> {
+    let mut reader = workbook
+        .worksheet_cells_reader(sheet_name)
+        .map_err(|error| error.to_string())?;
+    let mut cells = Vec::new();
+    let (mut first, mut last) = ((u32::MAX, u32::MAX), (0, 0));
+    while let Some(cell) = reader.next_cell().map_err(|error| error.to_string())? {
+        let value = Data::from(cell.get_value().clone());
+        if value == Data::Empty {
+            continue;
+        }
+        let (row, column) = cell.get_position();
+        first = (first.0.min(row), first.1.min(column));
+        last = (last.0.max(row), last.1.max(column));
+        // The first row is the header.
+        let rows = u64::from(last.0 - first.0);
+        if rows > max_rows as u64 {
+            return Err(format!("{label} exceeded row limit ({max_rows})"));
+        }
+        let area = (rows + 1) * (u64::from(last.1 - first.1) + 1);
+        if area.max(cells.len() as u64 + 1) > MAX_XLSX_CELLS {
+            return Err(format!("{label} exceeded cell limit ({MAX_XLSX_CELLS})"));
+        }
+        cells.push(Cell::new((row, column), value));
+    }
+    cells.sort_by_key(Cell::get_position);
+    Range::from_sparse(cells).map_err(|error| error.to_string())
 }
 
 pub(crate) fn xlsx_row_values(headers: &[String], row: &[Data]) -> HashMap<String, String> {
@@ -3725,5 +3766,61 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
             parse_csv_tags("#one, #two; #three"),
             vec!["#one".to_owned(), "#two".to_owned(), "#three".to_owned()]
         );
+    }
+}
+
+#[cfg(test)]
+mod xlsx_limit_tests {
+    use super::*;
+    use std::io::Write;
+
+    fn sheet(name: &str, cells: &[(u32, u16, &str)]) -> String {
+        let path = std::env::temp_dir().join(format!("ledgera-{name}-{}.xlsx", std::process::id()));
+        let mut workbook = rust_xlsxwriter::Workbook::new();
+        let sheet = workbook.add_worksheet();
+        for (row, column, value) in cells {
+            sheet.write_string(*row, *column, *value).unwrap();
+        }
+        workbook.save(&path).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    fn read(path: &str) -> StorageResult<Option<SheetRows>> {
+        let result = read_xlsx_rows(path, 10_000_000, 1_000, "XLSX import");
+        let _ = fs::remove_file(path);
+        result
+    }
+
+    #[test]
+    fn rows_keep_their_columns_and_numbers() {
+        let path = sheet("xlsx-plain", &[(0, 0, "Date"), (0, 1, "Note"), (1, 1, "a"), (3, 0, "b")]);
+        let rows = read(&path).unwrap().unwrap();
+        assert_eq!(rows.iter().map(|row| row.0).collect::<Vec<_>>(), [2, 3, 4]);
+        assert_eq!(rows[0].1["note"], "a");
+        assert_eq!(rows[2].1["date"], "b");
+    }
+
+    #[test]
+    fn far_corners_are_refused_before_the_table_is_built() {
+        let wide = sheet("xlsx-wide", &[(0, 0, "date"), (600, 16_383, "x")]);
+        assert!(read(&wide).unwrap_err().contains("cell limit"));
+        let tall = sheet("xlsx-tall", &[(0, 0, "date"), (1_048_575, 0, "x")]);
+        assert!(read(&tall).unwrap_err().contains("row limit (1000)"));
+    }
+
+    #[test]
+    fn a_file_that_unpacks_too_large_is_refused() {
+        let path = std::env::temp_dir().join(format!("ledgera-xlsx-bomb-{}.xlsx", std::process::id()));
+        let mut archive = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        for name in ["a.xml", "b.xml"] {
+            archive.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            archive.write_all(&[b' '; 60_000]).unwrap();
+        }
+        archive.finish().unwrap();
+        let path = path.to_string_lossy().into_owned();
+        assert!(check_xlsx_unpacked_size(&path, 120_000, "XLSX import").is_ok());
+        let error = check_xlsx_unpacked_size(&path, 119_999, "XLSX import").unwrap_err();
+        assert!(error.contains("too large when unpacked"), "{error}");
+        let _ = fs::remove_file(path);
     }
 }

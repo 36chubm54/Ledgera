@@ -5,8 +5,11 @@ import app.ledgera.model.money
 import app.ledgera.model.AuditFinding
 import app.ledgera.model.CreateWalletRequest
 import app.ledgera.model.CurrencyProviderDefinitionRequest
+import app.ledgera.model.CurrencyProviderSetting
 import app.ledgera.model.CurrencyProviderTestRequest
 import app.ledgera.model.CurrencyProviderTestResult
+import app.ledgera.model.CurrencyRefreshRequest
+import app.ledgera.model.CurrencyRefreshResult
 import app.ledgera.model.WalletDeleteResult
 import app.ledgera.model.WalletSettingsItem
 import kotlin.test.Test
@@ -108,6 +111,21 @@ class SettingsViewModelTest {
 
         assertEquals(false, viewModel.state.value.loading)
         assertEquals(true, viewModel.state.value.error != null)
+    }
+
+    @Test
+    fun everyRateProviderGetsOnlyItsOwnKey() {
+        val engine = FakeSettingsEngine()
+        engine.providerSettings = listOf(
+            CurrencyProviderSetting("exchange_rate", "primary", true, false, "configured", "never", "", ""),
+            CurrencyProviderSetting("custom:rates", "fallback", false, true, "configured", "never", "", ""),
+        )
+
+        SettingsViewModel(engine, CoroutineScope(Dispatchers.Unconfined)).refreshCurrencyRates()
+
+        val request = engine.refreshRequests.single()
+        assertEquals("secret of exchange_rate", request.apiKey)
+        assertEquals("secret of custom:rates", request.fallbackApiKey)
     }
 
     @Test
@@ -283,7 +301,17 @@ private class FakeSettingsEngine(
 ) : SettingsEngine {
     override suspend fun resolveCurrencyProviderCredential(providerId: String): String {
         credentialError?.let { throw it }
-        return "secret"
+        return "secret of $providerId"
+    }
+
+    var providerSettings = emptyList<CurrencyProviderSetting>()
+    val refreshRequests = mutableListOf<CurrencyRefreshRequest>()
+
+    override suspend fun currencyProviderSettings(): List<CurrencyProviderSetting> = providerSettings
+
+    override suspend fun refreshCurrencyRates(request: CurrencyRefreshRequest): CurrencyRefreshResult {
+        refreshRequests += request
+        error("no refresh here")
     }
 
     override suspend fun testCurrencyProvider(request: CurrencyProviderTestRequest): CurrencyProviderTestResult =

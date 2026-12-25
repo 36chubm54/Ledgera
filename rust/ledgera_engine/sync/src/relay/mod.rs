@@ -438,6 +438,11 @@ impl Delivery for RelayFeed<'_> {
                 }
             }
         }
+        // Left out, it is this device that has the old key, not the authors:
+        // blaming them would show up right after it pairs again.
+        if self.left_out.unwrap_or_else(|| self.link.left_out()) {
+            read.stale_authors.clear();
+        }
         read.readable = changes.len() as u64;
         self.read = read;
         self.read_with = Some(mine);

@@ -158,9 +158,11 @@ fn read_table(conn: &Connection, table: &str) -> StorageResult<Vec<JsonValue>> {
     }
     // Sync metadata (uuid, HLC, ...) is device-local identity, not ledger
     // content: backups keep the v2.6 format and restore into any database.
+    // A table outside sync may have an ordinary column of the same name.
+    let synced = crate::sync_metadata::SYNCED_TABLES.contains(&table);
     let columns: Vec<String> = table_columns(conn, table)?
         .into_iter()
-        .filter(|column| !crate::sync_metadata::is_sync_column(column))
+        .filter(|column| !(synced && crate::sync_metadata::is_sync_column(column)))
         // Where a template starts asking means nothing without the decisions.
         .filter(|column| column.as_str() != "confirm_from")
         .collect();
@@ -265,11 +267,31 @@ fn load_backup(path: &str) -> StorageResult<LoadedBackup> {
         });
     }
     let checksum = verify_checksum(&payload)?;
+    let mut payload = payload;
+    distrust_custom_providers(&mut payload);
     Ok(LoadedBackup {
         payload,
         checksum,
         from_tkinter: false,
     })
+}
+
+/// A custom provider from a backup is an address someone else may have chosen, and a refresh
+/// sends it a key: it stays off until the user tests it on this device. Backups made before
+/// `updated_at` was exported get it from `created_at`.
+fn distrust_custom_providers(payload: &mut JsonValue) {
+    let rows = payload
+        .get_mut("currency_provider_definitions")
+        .and_then(JsonValue::as_array_mut);
+    for row in rows.into_iter().flatten().filter_map(JsonValue::as_object_mut) {
+        row.insert("active".to_owned(), JsonValue::from(0));
+        row.insert("tested_at".to_owned(), JsonValue::from(""));
+        if !row.contains_key("updated_at")
+            && let Some(created_at) = row.get("created_at").cloned()
+        {
+            row.insert("updated_at".to_owned(), created_at);
+        }
+    }
 }
 
 /// Tables a Tkinter backup knows nothing about, so restoring it leaves them alone.
@@ -1228,5 +1250,111 @@ mod blob_tests {
         assert_eq!(decode_blob_text("base64:00abff"), Some(vec![0x00, 0xab, 0xff]));
         assert_eq!(decode_blob_text("hex:abc"), None);
         assert_eq!(decode_blob_text("plain note"), None);
+    }
+}
+
+#[cfg(test)]
+mod custom_provider_tests {
+    use super::*;
+    use crate::{
+        CurrencyProviderDefinitionPayload, CurrencyProviderSettingPayload,
+        activate_currency_provider_definition, currency_provider_definition_rows,
+        currency_provider_setting_rows, upsert_currency_provider_definition,
+        upsert_currency_provider_setting,
+    };
+
+    fn temp(name: &str) -> String {
+        let path = std::env::temp_dir().join(format!("ledgera-{name}-{}", std::process::id()));
+        let _ = fs::remove_file(&path);
+        path.to_string_lossy().into_owned()
+    }
+
+    fn ledger_with_active_provider(name: &str) -> String {
+        let db = temp(name);
+        crate::initialize_database(&db).unwrap();
+        upsert_currency_provider_definition(
+            &db,
+            &CurrencyProviderDefinitionPayload {
+                provider_id: "custom:rates".to_owned(),
+                display_name: "Rates".to_owned(),
+                endpoint: "https://example.com/rates".to_owned(),
+                http_method: "GET".to_owned(),
+                response_format: "json".to_owned(),
+                currency_path: "$.rates".to_owned(),
+                rate_path: "$.rates".to_owned(),
+                effective_date_path: String::new(),
+                aliases_json: "{}".to_owned(),
+                response_base_currency: "USD".to_owned(),
+                rate_semantics: "quote_per_base".to_owned(),
+                auth_mode: "bearer".to_owned(),
+                credential_ref: "secure-storage:custom:rates".to_owned(),
+                request_body: String::new(),
+                timeout_seconds: 10,
+                retry_count: 0,
+                redirect_limit: 3,
+            },
+            "2026-10-19",
+        )
+        .unwrap();
+        activate_currency_provider_definition(&db, "custom:rates", "2026-10-20").unwrap();
+        upsert_currency_provider_setting(
+            &db,
+            &CurrencyProviderSettingPayload {
+                provider_id: "custom:rates".to_owned(),
+                mode: "fallback".to_owned(),
+                primary_enabled: false,
+                fallback_enabled: true,
+                credential_status: "configured".to_owned(),
+            },
+        )
+        .unwrap();
+        db
+    }
+
+    #[test]
+    fn a_backup_with_a_custom_provider_restores_and_the_provider_waits_for_a_test() {
+        let source = ledger_with_active_provider("provider-source.db");
+        let backup = temp("provider-backup.json");
+        let target = temp("provider-target.db");
+        crate::initialize_database(&target).unwrap();
+        export_full_backup_json(&source, &backup).unwrap();
+
+        preview_full_backup_json(&target, &backup).unwrap();
+        import_full_backup_json(&target, &backup).unwrap();
+
+        let provider = currency_provider_definition_rows(&target).unwrap().remove(0);
+        assert_eq!(provider.endpoint, "https://example.com/rates");
+        assert_eq!(provider.updated_at, "2026-10-20");
+        assert!(!provider.active);
+        assert_eq!(provider.tested_at, "");
+        let setting = currency_provider_setting_rows(&target).unwrap();
+        assert!(setting.iter().any(|row| row.provider_id == "custom:rates" && row.mode == "fallback"));
+        for path in [source, backup, target] {
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    #[test]
+    fn a_backup_made_without_updated_at_restores_too() {
+        let source = ledger_with_active_provider("provider-old-source.db");
+        let backup = temp("provider-old-backup.json");
+        export_full_backup_json(&source, &backup).unwrap();
+        let mut payload = load_json(&backup).unwrap();
+        payload["currency_provider_definitions"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("updated_at");
+        let checksum = payload_checksum(&payload).unwrap();
+        payload["checksum"] = JsonValue::from(format!("sha256:{checksum}"));
+        fs::write(&backup, payload.to_string()).unwrap();
+
+        import_full_backup_json(&source, &backup).unwrap();
+
+        let provider = currency_provider_definition_rows(&source).unwrap().remove(0);
+        assert_eq!(provider.updated_at, "2026-10-19");
+        assert!(!provider.active);
+        for path in [source, backup] {
+            let _ = fs::remove_file(path);
+        }
     }
 }

@@ -6,10 +6,12 @@
 //! The same code runs over TLS ([`send_tls`], see `tls.rs`) and over plain
 //! TCP (tests and the public `/v1/info`): it only needs a byte stream.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use super::P2pResult;
 use super::tls;
@@ -62,6 +64,65 @@ pub struct Response {
 impl Response {
     pub fn header(&self, name: &str) -> &str {
         self.headers.get(name).map_or("", String::as_str)
+    }
+}
+
+/// A connection that must be done by a moment set with [`Deadline::set`],
+/// however it spreads its bytes: a timeout per read alone lets a peer send one
+/// byte at a time and hold the connection for hours.
+pub struct Timed {
+    stream: TcpStream,
+    until: Deadline,
+}
+
+/// When a [`Timed`] connection ends; clones share it.
+#[derive(Clone)]
+pub struct Deadline(Rc<Cell<Instant>>);
+
+impl Deadline {
+    pub fn after(time: Duration) -> Self {
+        Self(Rc::new(Cell::new(Instant::now() + time)))
+    }
+
+    /// Starts over: `time` from now.
+    pub fn set(&self, time: Duration) {
+        self.0.set(Instant::now() + time);
+    }
+
+    /// The timeout of the next read or write: `step`, or less near the end.
+    fn step(&self, step: Duration) -> std::io::Result<Option<Duration>> {
+        let left = self.0.get().saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        Ok(Some(left.min(step)))
+    }
+}
+
+/// Longest silence inside a request or an answer.
+const SILENCE: Duration = Duration::from_secs(15);
+
+impl Timed {
+    pub fn new(stream: TcpStream, until: Deadline) -> Self {
+        Self { stream, until }
+    }
+}
+
+impl Read for Timed {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.stream.set_read_timeout(self.until.step(SILENCE)?)?;
+        self.stream.read(buffer)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        self.stream.set_write_timeout(self.until.step(SILENCE)?)?;
+        self.stream.write(buffer)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.stream.flush()
     }
 }
 
@@ -291,4 +352,27 @@ fn exchange(
         headers: response_headers,
         body,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_sent_byte_by_byte_runs_into_the_deadline() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut slow = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let sender = std::thread::spawn(move || {
+            while slow.write_all(b"x").is_ok() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let started = Instant::now();
+        let mut timed = Timed::new(stream, Deadline::after(Duration::from_millis(300)));
+        assert!(read_request(&mut timed).is_err());
+        assert!(started.elapsed() < Duration::from_secs(5));
+        drop(timed);
+        sender.join().unwrap();
+    }
 }

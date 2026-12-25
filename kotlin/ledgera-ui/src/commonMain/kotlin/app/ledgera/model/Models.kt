@@ -259,7 +259,9 @@ data class CurrencyRefreshRequest(
     val fetchedAt: String,
     val providerPayload: String = "",
     val payloadFormat: String = "",
+    /** Key of the primary provider; the fallback has its own, so no key reaches another service. */
     val apiKey: String = "",
+    val fallbackApiKey: String = "",
     val credentialRef: String = "",
     val timeoutSeconds: Long = 10,
     val dryRun: Boolean = false,

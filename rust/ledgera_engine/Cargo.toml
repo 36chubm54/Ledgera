@@ -8,15 +8,15 @@ edition = "2024"
 
 [workspace.dependencies]
 pyo3 = { version = "0.28.3", features = ["extension-module"] }
-rusqlite = { version = "0.37.0", features = ["bundled", "backup"] }
+rusqlite = { version = "0.41.0", features = ["bundled", "backup"] }
 criterion = "0.7.0"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.150", features = ["preserve_order", "float_roundtrip"] }
-quick-xml = "0.38.4"
+quick-xml = "0.42"
 sha2 = "0.10.9"
 csv = "1.4.0"
-calamine = "0.31"
-rust_xlsxwriter = "0.92"
+calamine = "0.41"
+rust_xlsxwriter = "0.107"
 printpdf = { version = "0.12.8", default-features = false }
 typst = "0.15.1"
 typst-layout = "0.15.1"

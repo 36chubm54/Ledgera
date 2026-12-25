@@ -66,6 +66,7 @@ internal interface TrayMenu {
 /** The icon in the system tray. Every call belongs on the AWT event thread. */
 class DesktopTray(private val actions: TrayActions) {
     private var icon: TrayIcon? = null
+    private var linuxIcon: LinuxTrayIcon? = null
     private var entries: List<TrayMenuEntry> = emptyList()
 
     private var themedMenu: TrayMenu? = null
@@ -90,7 +91,7 @@ class DesktopTray(private val actions: TrayActions) {
                 })
             }
             if (LinuxTrayIcon.isCurrentOs()) {
-                LinuxTrayIcon.add(created, DesktopWindowIcons.load())
+                linuxIcon = LinuxTrayIcon(created, DesktopWindowIcons.load()).apply { add() }
             } else {
                 SystemTray.getSystemTray().add(created)
             }
@@ -129,7 +130,8 @@ class DesktopTray(private val actions: TrayActions) {
     }
 
     fun remove() {
-        icon?.let { SystemTray.getSystemTray().remove(it) }
+        linuxIcon?.remove() ?: icon?.let { SystemTray.getSystemTray().remove(it) }
+        linuxIcon = null
         icon = null
         themedMenu?.close()
         themedMenu = null

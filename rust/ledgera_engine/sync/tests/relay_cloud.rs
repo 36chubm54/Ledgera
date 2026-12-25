@@ -472,6 +472,8 @@ fn a_left_out_device_that_joins_over_the_network_is_back_in_the_cloud() {
 
     let code = a.open_pairing().unwrap().code;
     b.join(&format!("127.0.0.1:{}", a.port()), &code).unwrap();
+    // The exchanges after pairing must not blame A for the time B was left out.
+    std::thread::sleep(Duration::from_secs(3));
     let status = cloud_b.status();
     assert!(!status.needs_pairing);
     assert_eq!(status.last_error, None);
