@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Ledgera Beta
+GenericName=Personal Finance
+GenericName[ru]=Личные финансы
+GenericName[kk]=Жеке қаржы
+Comment=Track wallets, budgets and debts in several currencies
+Comment[ru]=Учёт кошельков, бюджетов и долгов в разных валютах
+Comment[kk]=Әмияндарды, бюджеттерді және қарыздарды әртүрлі валютада есепке алу
+Exec=/opt/ledgera-beta/bin/LedgeraBeta
+Icon=io.github._36chubm54.Ledgera
+Terminal=false
+Categories=Office;Finance;
+Keywords=finance;budget;money;expense;wallet;debt;accounting;
+Keywords[ru]=финансы;бюджет;деньги;расходы;доходы;кошелёк;долги;учёт;
+Keywords[kk]=қаржы;бюджет;ақша;шығыс;кіріс;әмиян;қарыз;есеп;
+StartupNotify=true
+StartupWMClass=app-ledgera-MainKt

@@ -321,13 +321,15 @@ compose.resources {
 // directory; desktopRun gets the project copy below.
 val splashImage = layout.projectDirectory.file("appResources/common/splash.png")
 
+// Shown to people; updates compare the third number of packageVersion.
+val appVersion = providers.gradleProperty("ledgera.version").orElse("3.0.0-beta.1").get()
+
 compose.desktop {
     application {
         mainClass = "app.ledgera.MainKt"
         jvmArgs += listOf(
             "-splash:\$APPDIR/resources/splash.png",
-            // Shown to people; updates compare the third number of packageVersion.
-            "-Dledgera.version=${providers.gradleProperty("ledgera.version").orElse("3.0.0-beta.1").get()}",
+            "-Dledgera.version=$appVersion",
         )
         // The cloud sync server this build offers by default; empty (the beta) asks for one.
         providers.gradleProperty("ledgera.relayServer").orNull?.takeIf { it.isNotBlank() }?.let { server ->
@@ -375,10 +377,15 @@ tasks.withType<AbstractJPackageTask>().matching { it.name == "packageDeb" }.conf
 
     // Compose copies the app resources without their permissions, but an update starts the helper of the
     // installed program as root (docs/updater.md), so inside the package it has to be executable.
+    // The package also gets its card for software centres (packaging/linux/README.md).
     val execSupport = objects.newInstance<ExecSupport>()
     val packages = destinationDir
-    val unpacked = layout.buildDirectory.dir("tmp/deb-permissions")
+    val unpacked = layout.buildDirectory.dir("tmp/deb-contents")
     val helperName = updateHelperName
+    val softwareCard = layout.projectDirectory.file("packaging/linux/software_card.py").asFile
+    val shownVersion = appVersion
+    inputs.dir(layout.projectDirectory.dir("packaging/linux"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("docs/releases"))
     doLast {
         val deb = packages.get().asFile.listFiles().orEmpty().single { it.extension == "deb" }
         val folder = unpacked.get().asFile
@@ -387,6 +394,7 @@ tasks.withType<AbstractJPackageTask>().matching { it.name == "packageDeb" }.conf
         execSupport.exec.exec { commandLine("dpkg-deb", "--raw-extract", deb.path, folder.path) }
         val helper = folder.walk().single { it.isFile && it.name == helperName }
         check(helper.setExecutable(true, false)) { "The update helper could not be made executable" }
+        execSupport.exec.exec { commandLine("python3", softwareCard.path, folder.path, shownVersion) }
         execSupport.exec.exec { commandLine("dpkg-deb", "--root-owner-group", "--build", folder.path, deb.path) }
         folder.deleteRecursively()
     }
