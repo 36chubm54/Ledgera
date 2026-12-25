@@ -7,5 +7,6 @@
 //! status, which now reads "Sync: off".
 
 mod group;
+mod intake;
 pub mod p2p;
 pub mod relay;

@@ -37,6 +37,8 @@ use super::crypto::{self, GroupKeys};
 use super::engine::{Change, SyncEngine, TableCounts, stamp_device};
 use super::http;
 use super::tls;
+use crate::group::Held;
+use crate::intake::{self, Delivery, Page, Permit, Place};
 
 pub const PROTOCOL_VERSION: i64 = 1;
 pub const DEFAULT_PORT: u16 = 53319;
@@ -577,78 +579,132 @@ impl PeerClient {
 /// same time never wait on each other's lock (only on short database work).
 pub type DbLock = std::sync::Mutex<()>;
 
-fn db_guard(lock: Option<&DbLock>) -> Option<MutexGuard<'_, ()>> {
-    lock.map(self::lock)
+/// The feed of one peer, asked page by page.
+struct PeerFeed<'a, P: Permit> {
+    client: &'a PeerClient,
+    peer: PeerPlace<'a>,
+    keys: &'a GroupKeys,
+    permit: &'a P,
+    start: Option<i64>,
 }
 
-/// Fetch and apply everything new on a peer. Returns the changes that took
-/// effect here, by table (versions this device already held do not count).
-pub fn pull_counted(
-    engine: &SyncEngine,
-    client: &PeerClient,
-    peer_id: &str,
-    keys: &GroupKeys,
-) -> P2pResult<TableCounts> {
-    pull_counted_locked(engine, client, peer_id, keys, None)
-}
+/// The cursor of a peer's feed. Pushing and pulling share it, so they never
+/// resend or skip anything between them.
+pub(crate) struct PeerPlace<'a>(pub &'a str);
 
-/// [`pull_counted`] that holds `db` only while it writes a fetched page.
-pub fn pull_counted_locked(
-    engine: &SyncEngine,
-    client: &PeerClient,
-    peer_id: &str,
-    keys: &GroupKeys,
-    db: Option<&DbLock>,
-) -> P2pResult<TableCounts> {
-    let (mut cursor, base) = {
-        let _guard = db_guard(db);
-        engine.ingest()?;
-        (engine.peer_cursor(peer_id)?, engine.base_currency()?)
-    };
-    let start = cursor;
-    let mut total = TableCounts::new();
-    loop {
-        let page = client.changes(cursor, PAGE_LIMIT)?;
-        check_base_currency(base.as_deref(), page.base_currency.as_deref())?;
-        let changes = page
-            .changes
-            .iter()
-            .map(|item| decrypt_change(keys, item))
-            .collect::<P2pResult<Vec<_>>>()?;
-        if page.has_more && page.next <= cursor {
-            // The peer claims more but did not move the cursor: stop instead
-            // of asking for the same page forever.
-            return Err("a peer's change feed does not advance; try again later".to_owned());
-        }
-        cursor = page.next.max(cursor);
-        {
-            let _guard = db_guard(db);
-            if !changes.is_empty() {
-                for (table, count) in engine.apply(&changes)?.received_by_table {
-                    *total.entry(table).or_default() += count;
-                }
-            }
-            engine.save_peer(peer_id, None, Some(cursor), None)?;
-        }
-        if !page.has_more {
-            if cursor > start {
-                // Only the peer's count of changes to send depends on it:
-                // what was applied here stays applied if this fails.
-                let _ = client.ack(cursor);
-            }
-            return Ok(total);
-        }
+impl Place for PeerPlace<'_> {
+    fn through(&self, engine: &SyncEngine) -> P2pResult<i64> {
+        engine.peer_cursor(self.0)
+    }
+
+    fn moved(
+        &self,
+        engine: &SyncEngine,
+        _held: &Held<'_>,
+        through: i64,
+        _quiet: bool,
+    ) -> P2pResult<()> {
+        engine.save_peer(self.0, None, Some(through), None)
     }
 }
 
-/// [`pull_counted`] as one number.
+impl<P: Permit> Permit for PeerFeed<'_, P> {
+    fn ledger(&self) -> &DbLock {
+        self.permit.ledger()
+    }
+
+    fn check(&self) -> P2pResult<()> {
+        self.permit.check()
+    }
+}
+
+impl<P: Permit> Place for PeerFeed<'_, P> {
+    fn through(&self, engine: &SyncEngine) -> P2pResult<i64> {
+        self.peer.through(engine)
+    }
+
+    fn moved(
+        &self,
+        engine: &SyncEngine,
+        held: &Held<'_>,
+        through: i64,
+        quiet: bool,
+    ) -> P2pResult<()> {
+        self.peer.moved(engine, held, through, quiet)
+    }
+}
+
+impl<P: Permit> Delivery for PeerFeed<'_, P> {
+    fn fetch(&mut self, _engine: &SyncEngine, since: i64) -> P2pResult<Page> {
+        self.start.get_or_insert(since);
+        let page = self.client.changes(since, PAGE_LIMIT)?;
+        Ok(Page {
+            // Both devices hold the same key: a change that does not open is
+            // damaged, and the page is refused as a whole.
+            changes: page
+                .changes
+                .iter()
+                .map(|item| decrypt_change(self.keys, item))
+                .collect::<P2pResult<_>>()?,
+            next: page.next,
+            more: page.has_more,
+            base_currency: page.base_currency,
+        })
+    }
+
+    fn taken(&mut self, _since: i64, page: &Page) -> P2pResult<()> {
+        if !page.more && self.start.is_some_and(|start| page.next > start) {
+            // Only the peer's count of changes to send depends on it: what
+            // was applied here stays applied if this fails.
+            let _ = self.client.ack(page.next);
+        }
+        Ok(())
+    }
+}
+
+/// Exchanges on a ledger nothing else works with.
+struct Alone(DbLock);
+
+impl Permit for Alone {
+    fn ledger(&self) -> &DbLock {
+        &self.0
+    }
+
+    fn check(&self) -> P2pResult<()> {
+        Ok(())
+    }
+}
+
+/// Fetch and apply everything new on a peer, adding to `received` the changes
+/// that took effect here, by table (versions this device already held do not
+/// count).
+pub(crate) fn pull_counted(
+    engine: &SyncEngine,
+    client: &PeerClient,
+    peer_id: &str,
+    keys: &GroupKeys,
+    permit: &impl Permit,
+    received: &mut TableCounts,
+) -> P2pResult<()> {
+    let mut feed = PeerFeed {
+        client,
+        peer: PeerPlace(peer_id),
+        keys,
+        permit,
+        start: None,
+    };
+    intake::take_all(engine, &mut feed, received)
+}
+
 pub fn pull(
     engine: &SyncEngine,
     client: &PeerClient,
     peer_id: &str,
     keys: &GroupKeys,
 ) -> P2pResult<usize> {
-    let counts = pull_counted(engine, client, peer_id, keys)?;
+    let mut counts = TableCounts::new();
+    let alone = Alone(DbLock::default());
+    pull_counted(engine, client, peer_id, keys, &alone, &mut counts)?;
     Ok(counts.values().map(|count| *count as usize).sum())
 }
 
@@ -667,44 +723,34 @@ pub fn push(
     client: &PeerClient,
     keys: &GroupKeys,
 ) -> P2pResult<Option<usize>> {
-    Ok(push_counted(engine, client, keys, None)?
-        .map(|report| report.sent.values().map(|count| *count as usize).sum()))
+    Ok(
+        push_counted(engine, client, keys, None, &Alone(DbLock::default()))?
+            .map(|report| report.sent.values().map(|count| *count as usize).sum()),
+    )
 }
 
 /// [`push`] with the changes counted by table. Versions that came from
-/// `peer_id` itself go back only as placeholders and are not counted.
-pub fn push_counted(
+/// `peer_id` itself go back only as placeholders and are not counted. The
+/// permit is asked before every page: a revoked device gets no other.
+pub(crate) fn push_counted(
     engine: &SyncEngine,
     client: &PeerClient,
     keys: &GroupKeys,
     peer_id: Option<&str>,
+    permit: &impl Permit,
 ) -> P2pResult<Option<PushReport>> {
-    push_counted_locked(engine, client, keys, peer_id, None)
-}
-
-/// [`push_counted`] that holds `db` only while it reads this device's journal.
-pub fn push_counted_locked(
-    engine: &SyncEngine,
-    client: &PeerClient,
-    keys: &GroupKeys,
-    peer_id: Option<&str>,
-    db: Option<&DbLock>,
-) -> P2pResult<Option<PushReport>> {
-    let base = {
-        let _guard = db_guard(db);
+    let base = permit.step(|_| {
         engine.ingest()?;
-        engine.base_currency()?
-    };
+        engine.base_currency()
+    })?;
     let Some(mut cursor) = client.push_cursor()? else {
         return Ok(None);
     };
     let mut total = TableCounts::new();
     let mut gaps = 0;
     loop {
-        let (changes, _) = {
-            let _guard = db_guard(db);
-            engine.changes_since(cursor, PUSH_PAGE_LIMIT, peer_id)?
-        };
+        let (changes, _) =
+            permit.step(|_| engine.changes_since(cursor, PUSH_PAGE_LIMIT, peer_id))?;
         if changes.is_empty() {
             return Ok(Some(PushReport {
                 sent: total,

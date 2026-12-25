@@ -1033,3 +1033,20 @@ fn a_device_that_gets_the_new_key_late_misses_nothing() {
     cloud_a.stop();
     cloud_b.stop();
 }
+
+#[test]
+fn a_page_on_its_way_while_the_device_leaves_is_not_taken() {
+    let (relay, [path_a, path_b], [_a, b], [cloud_a, cloud_b]) = synced("leave-midway");
+    cloud_b.stop();
+    let (url, gate) = gated(&relay, "GET /v1/changes");
+    gate.held.store(true, SeqCst);
+    let cloud_b = RelayService::start(b.host_link(), &url, &relay.sign_in(&b)).unwrap();
+    add_record(&path_a, "After");
+    wait_for("the page to reach B", || gate.waiting.load(SeqCst));
+    b.leave_group().unwrap();
+    gate.held.store(false, SeqCst);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(categories(&path_b), ["Groceries"]);
+    cloud_a.stop();
+    cloud_b.stop();
+}

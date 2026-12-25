@@ -84,7 +84,9 @@ write at once. Local-network sync must be running first.
   (`p2p::transport::encrypt_change`). A pusher sends this device's journal
   2 s after an edit, in pages within the network's body budget; a puller
   long-polls the feed (25 s), applies pages under the ledger lock and acks
-  them. Two cursors in `sync_state`: `relay_push_lseq` and `relay_pull_seq`
+  them. Pages go through the same `sync/src/intake.rs` as on the network
+  ("Taking pages and ending an exchange" in `sync-p2p.md`): a page read with a
+  key this device gave up meanwhile is not taken but read again. Two cursors in `sync_state`: `relay_push_lseq` and `relay_pull_seq`
   (both reset when the ledger meets another account, `relay_account`). What
   came from the relay is not sent back: when nothing of this device's own was
   waiting, the push cursor moves past what was just applied. Failures back

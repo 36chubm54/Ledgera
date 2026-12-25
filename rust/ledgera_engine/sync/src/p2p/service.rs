@@ -27,6 +27,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::group::{Entered, Entry, Group, Held};
+use crate::intake::{self, GROUP_CHANGED, Page, Permit, STOPPED};
 
 use super::P2pResult;
 use super::crypto::{self, GroupKeys, KEY_BYTES};
@@ -35,8 +36,8 @@ use super::engine::{SyncEngine, TableCounts, stamp_device};
 use super::http;
 use super::tls::{self, Identity};
 use super::transport::{
-    self, DEFAULT_PORT, MAX_CLOCK_SKEW_S, PAGE_LIMIT, PROTOCOL_VERSION, PeerClient, PushPage,
-    decrypt_change, encrypt_change,
+    self, DEFAULT_PORT, DbLock, MAX_CLOCK_SKEW_S, PAGE_LIMIT, PROTOCOL_VERSION, PeerClient,
+    PeerPlace, PushPage, decrypt_change, encrypt_change,
 };
 
 pub const PAIRING_TTL: Duration = Duration::from_secs(120);
@@ -373,6 +374,30 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// An exchange of this service, for as long as the group key is the one it
+/// began with.
+struct Pass<'a> {
+    shared: &'a Shared,
+    keys: &'a GroupKeys,
+}
+
+impl Permit for Pass<'_> {
+    fn ledger(&self) -> &DbLock {
+        &self.shared.sync_lock
+    }
+
+    fn check(&self) -> P2pResult<()> {
+        if self.shared.stopping() {
+            return Err(STOPPED.to_owned());
+        }
+        let now = self.shared.keys().map(|keys| keys.group_hint());
+        if now.as_deref() != Some(self.keys.group_hint().as_str()) {
+            return Err(GROUP_CHANGED.to_owned());
+        }
+        Ok(())
+    }
+}
+
 impl Shared {
     /// Runs a small read on the kept connection. Attaching costs a new
     /// connection, parsing the whole schema with its sync triggers and reading
@@ -465,7 +490,8 @@ impl Shared {
     }
 
     fn set_error(&self, error: Option<String>) {
-        *lock(&self.last_error) = error;
+        // The person changed the group; that an exchange ended is no news.
+        *lock(&self.last_error) = error.filter(|error| !error.ends_with(GROUP_CHANGED));
     }
 
     fn pin(&self, device_id: &str) -> Option<String> {
@@ -482,10 +508,10 @@ impl Shared {
         Ok(())
     }
 
-    /// The signing device, if the request is signed with this group's key;
+    /// The signing device and the key it signed with, if that is this group's;
     /// otherwise the 401 answer. A correctly signed request from a device whose
     /// clock is off says so, because "unauthorized" alone gives no hint.
-    fn authorized(&self, request: &http::Request) -> Result<String, (u16, Value)> {
+    fn authorized(&self, request: &http::Request) -> Result<(String, GroupKeys), (u16, Value)> {
         let keys = self.keys();
         // The group hint is in every announcement anyway. A paired device
         // whose requests fail here learns from it that this device changed
@@ -520,7 +546,22 @@ impl Shared {
         if !self.remember_nonce(nonce) {
             return Err(unauthorized());
         }
-        Ok(peer.to_owned())
+        Ok((peer.to_owned(), keys))
+    }
+
+    /// The answer to a signed request whose work on the ledger failed.
+    fn refusal(&self, error: String) -> (u16, Value) {
+        let hint = self.keys().map(|keys| keys.group_hint());
+        if error == STOPPED {
+            (503, json!({"error": error}))
+        } else if error == GROUP_CHANGED {
+            // As if the request had come after the change (see `authorized`).
+            (401, json!({"error": "unauthorized", "group": hint}))
+        } else if error.contains(transport::BASE_CURRENCY_MISMATCH) {
+            (409, json!({"error": error}))
+        } else {
+            (500, json!({"error": error}))
+        }
     }
 
     fn handle(self: &Arc<Self>, request: &http::Request, peer_ip: &str) -> (u16, Value) {
@@ -563,8 +604,8 @@ impl Shared {
             },
             ("POST", "/v1/pair") => self.pair(request),
             ("GET", "/v1/changes") => {
-                let peer = match self.authorized(request) {
-                    Ok(peer) => peer,
+                let (peer, keys) = match self.authorized(request) {
+                    Ok(signed) => signed,
                     Err(answer) => return answer,
                 };
                 let since = request
@@ -576,14 +617,14 @@ impl Shared {
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(PAGE_LIMIT)
                     .clamp(1, PAGE_LIMIT);
-                match self.serve_changes(&peer, since, limit) {
+                match self.serve_changes(&peer, &keys, since, limit) {
                     Ok(page) => (200, page),
-                    Err(error) => (500, json!({"error": error})),
+                    Err(error) => self.refusal(error),
                 }
             }
             ("POST", "/v1/ack") => {
-                let peer = match self.authorized(request) {
-                    Ok(peer) => peer,
+                let (peer, keys) = match self.authorized(request) {
+                    Ok(signed) => signed,
                     Err(answer) => return answer,
                 };
                 let Some(cursor) = serde_json::from_slice::<Value>(&request.body)
@@ -592,17 +633,24 @@ impl Shared {
                 else {
                     return (400, json!({"error": "bad ack"}));
                 };
-                match self.read(|engine| {
-                    let cursor = cursor.min(engine.last_lseq()?);
-                    engine.mark_sent(&peer, cursor)
-                }) {
+                let pass = Pass {
+                    shared: self,
+                    keys: &keys,
+                };
+                let marked = pass.step(|_| {
+                    self.read(|engine| {
+                        let cursor = cursor.min(engine.last_lseq()?);
+                        engine.mark_sent(&peer, cursor)
+                    })
+                });
+                match marked {
                     Ok(()) => (200, json!({"ok": true})),
-                    Err(error) => (500, json!({"error": error})),
+                    Err(error) => self.refusal(error),
                 }
             }
             ("POST", "/v1/notify") => {
-                let peer = match self.authorized(request) {
-                    Ok(peer) => peer,
+                let (peer, _) = match self.authorized(request) {
+                    Ok(signed) => signed,
                     Err(answer) => return answer,
                 };
                 let port = serde_json::from_slice::<Value>(&request.body)
@@ -627,8 +675,8 @@ impl Shared {
                 (200, json!({"ok": true}))
             }
             ("GET", "/v1/push") => {
-                let peer = match self.authorized(request) {
-                    Ok(peer) => peer,
+                let (peer, _) = match self.authorized(request) {
+                    Ok(signed) => signed,
                     Err(answer) => return answer,
                 };
                 match self.read(|engine| engine.peer_cursor(&peer)) {
@@ -637,52 +685,61 @@ impl Shared {
                 }
             }
             ("POST", "/v1/push") => {
-                let peer = match self.authorized(request) {
-                    Ok(peer) => peer,
+                let (peer, keys) = match self.authorized(request) {
+                    Ok(signed) => signed,
                     Err(answer) => return answer,
                 };
-                self.receive_push(&peer, &request.body)
+                self.receive_push(&peer, &keys, &request.body)
             }
             _ => (404, json!({"error": "not found"})),
         }
     }
 
-    fn serve_changes(&self, peer: &str, since: i64, limit: usize) -> P2pResult<Value> {
-        let keys = self.keys().ok_or("this device is not paired")?;
-        let engine = SyncEngine::attach(&self.db_path)?;
-        engine.ingest()?;
-        // From 0 the peer starts over (it joined or replaced its ledger): it
-        // gets its own versions back too.
-        let echo_of = (since > 0).then_some(peer);
-        let (changes, has_more) = engine.changes_since(since, limit, echo_of)?;
-        let next = changes.last().map_or(since, |change| change.lseq);
-        // Asking from `since` means the peer holds everything before it. The
-        // page itself counts as delivered only once the peer has applied it:
-        // it asks for the next page, or acknowledges the last one.
-        engine.mark_sent(peer, since)?;
-        let mut sent = TableCounts::new();
-        for change in &changes {
-            if !change.hlc.ends_with("-skip") && stamp_device(&change.hlc) != peer {
-                *sent.entry(change.table.clone()).or_default() += 1;
+    fn serve_changes(
+        &self,
+        peer: &str,
+        keys: &GroupKeys,
+        since: i64,
+        limit: usize,
+    ) -> P2pResult<Value> {
+        let pass = Pass { shared: self, keys };
+        pass.step(|_| {
+            let engine = SyncEngine::attach(&self.db_path)?;
+            engine.ingest()?;
+            // From 0 the peer starts over (it joined or replaced its ledger):
+            // it gets its own versions back too.
+            let echo_of = (since > 0).then_some(peer);
+            let (changes, has_more) = engine.changes_since(since, limit, echo_of)?;
+            let next = changes.last().map_or(since, |change| change.lseq);
+            // Asking from `since` means the peer holds everything before it.
+            // The page itself counts as delivered only once the peer has
+            // applied it: it asks for the next page, or acknowledges the last
+            // one.
+            engine.mark_sent(peer, since)?;
+            let mut sent = TableCounts::new();
+            for change in &changes {
+                if !change.hlc.ends_with("-skip") && stamp_device(&change.hlc) != peer {
+                    *sent.entry(change.table.clone()).or_default() += 1;
+                }
             }
-        }
-        self.note_inbound(&engine, peer, &TableCounts::new(), &sent)?;
-        let wire = changes
-            .iter()
-            .map(|change| encrypt_change(&keys, change))
-            .collect::<P2pResult<Vec<_>>>()?;
-        Ok(json!({
-            "changes": wire,
-            "has_more": has_more,
-            "next": next,
-            "base_currency": engine.base_currency()?,
-        }))
+            self.note_inbound(&engine, peer, &TableCounts::new(), &sent)?;
+            let wire = changes
+                .iter()
+                .map(|change| encrypt_change(keys, change))
+                .collect::<P2pResult<Vec<_>>>()?;
+            Ok(json!({
+                "changes": wire,
+                "has_more": has_more,
+                "next": next,
+                "base_currency": engine.base_currency()?,
+            }))
+        })
     }
 
     /// Apply a page of changes a peer pushed from its own feed. The peer's
     /// cursor is the same one pulls use, so pushing and pulling never resend
     /// or skip anything between them.
-    fn receive_push(&self, peer: &str, body: &[u8]) -> (u16, Value) {
+    fn receive_push(&self, peer: &str, keys: &GroupKeys, body: &[u8]) -> (u16, Value) {
         let Ok(page) = serde_json::from_slice::<PushPage>(body) else {
             return (400, json!({"error": "bad push page"}));
         };
@@ -694,51 +751,39 @@ impl Shared {
         {
             return (400, json!({"error": "bad push page"}));
         }
-        let Some(keys) = self.keys() else {
-            return (401, json!({"error": "unauthorized"}));
-        };
-        if let Err(error) = transport::check_base_currency(
-            self.base_currency().as_deref(),
-            page.base_currency.as_deref(),
-        ) {
-            return (409, json!({"error": error}));
-        }
         let changes = match page
             .changes
             .iter()
-            .map(|item| decrypt_change(&keys, item))
+            .map(|item| decrypt_change(keys, item))
             .collect::<P2pResult<Vec<_>>>()
         {
             Ok(changes) => changes,
             Err(error) => return (400, json!({"error": error})),
         };
-        let _guard = lock(&self.sync_lock);
-        if self.stopping() {
-            return (503, json!({"error": SYNC_STOPPED}));
-        }
-        let result = (|| -> P2pResult<(u16, Value)> {
+        let since = page.since;
+        let page = Page {
+            changes,
+            next: page.next,
+            more: false,
+            base_currency: page.base_currency,
+        };
+        let pass = Pass { shared: self, keys };
+        let result = pass.step(|held| {
             let engine = SyncEngine::attach(&self.db_path)?;
             let cursor = engine.peer_cursor(peer)?;
-            if page.since > cursor {
+            if since > cursor {
                 return Ok((
                     409,
                     json!({"error": "push starts after the cursor", "cursor": cursor}),
                 ));
             }
-            engine.ingest()?;
-            let received = if changes.is_empty() {
-                TableCounts::new()
-            } else {
-                engine.apply(&changes)?.received_by_table
-            };
+            let received = intake::accept(&engine, held, &PeerPlace(peer), &page)?;
             self.changes_received
                 .fetch_add(total(&received), Ordering::SeqCst);
-            let cursor = cursor.max(page.next);
-            engine.save_peer(peer, None, Some(cursor), None)?;
             self.note_inbound(&engine, peer, &received, &TableCounts::new())?;
-            Ok((200, json!({"cursor": cursor})))
-        })();
-        result.unwrap_or_else(|error| (500, json!({"error": error})))
+            Ok((200, json!({"cursor": engine.peer_cursor(peer)?})))
+        });
+        result.unwrap_or_else(|error| self.refusal(error))
     }
 
     /// A paired peer connected to this device: remember when, and add what
@@ -1116,11 +1161,6 @@ impl Shared {
         if !self.stopping() {
             self.note_outbound(device_id, result.is_ok());
         }
-        if let Ok(done) = &result
-            && let Ok(engine) = SyncEngine::attach(&self.db_path)
-        {
-            let _ = engine.save_exchange(device_id, &done.received, &done.sent);
-        }
         result
     }
 
@@ -1132,7 +1172,7 @@ impl Shared {
         exchange: Exchange,
     ) -> P2pResult<Exchanged> {
         if self.stopping() {
-            return Err(SYNC_STOPPED.to_owned());
+            return Err(STOPPED.to_owned());
         }
         let keys = self.keys().ok_or("this device is not paired yet")?;
         let client = PeerClient::new(address, &self.device_id, Some(keys.clone()))
@@ -1143,17 +1183,23 @@ impl Shared {
         // each hold its own lock while waiting for the other's, until the
         // 15 s timeout.
         let engine = SyncEngine::attach(&self.db_path)?;
-        let received = transport::pull_counted_locked(
+        let pass = Pass {
+            shared: self,
+            keys: &keys,
+        };
+        let mut done = Exchanged::default();
+        let pulled = transport::pull_counted(
             &engine,
             &client,
             device_id,
             &keys,
-            Some(&self.sync_lock),
-        )?;
+            &pass,
+            &mut done.received,
+        );
         self.changes_received
-            .fetch_add(total(&received), Ordering::SeqCst);
-        {
-            let _guard = lock(&self.sync_lock);
+            .fetch_add(total(&done.received), Ordering::SeqCst);
+        pulled?;
+        pass.step(|_| {
             // Only an address that answered with this group's signature is
             // remembered: a forged announcement cannot redirect a peer. The
             // same goes for its certificate, vouched for by the group.
@@ -1161,31 +1207,34 @@ impl Shared {
             if let Some(cert) = client.cert() {
                 self.save_pin(&engine, device_id, &cert)?;
             }
+            if exchange == Exchange::Pull {
+                engine.save_exchange(device_id, &done.received, &done.sent)?;
+            }
+            Ok(())
+        })?;
+        if exchange == Exchange::Pull {
+            return Ok(done);
         }
-        if exchange == Exchange::Pull || self.stopping() {
-            return Ok(Exchanged {
-                received,
-                sent: TableCounts::new(),
-            });
-        }
-        let pushed = transport::push_counted_locked(
-            &engine,
-            &client,
-            &keys,
-            Some(device_id),
-            Some(&self.sync_lock),
-        )?;
-        if let Some(report) = &pushed {
-            let _guard = lock(&self.sync_lock);
-            engine.mark_sent(device_id, report.cursor)?;
-        }
-        if pushed.is_none() && exchange == Exchange::Manual {
-            client.notify(self.port.load(Ordering::SeqCst))?;
-        }
-        Ok(Exchanged {
-            received,
-            sent: pushed.map(|report| report.sent).unwrap_or_default(),
-        })
+        let pushed = transport::push_counted(&engine, &client, &keys, Some(device_id), &pass)?;
+        let cursor = match pushed {
+            Some(report) => {
+                done.sent = report.sent;
+                Some(report.cursor)
+            }
+            None => {
+                if exchange == Exchange::Manual {
+                    client.notify(self.port.load(Ordering::SeqCst))?;
+                }
+                None
+            }
+        };
+        pass.step(|_| {
+            if let Some(cursor) = cursor {
+                engine.mark_sent(device_id, cursor)?;
+            }
+            engine.save_exchange(device_id, &done.received, &done.sent)
+        })?;
+        Ok(done)
     }
 }
 
@@ -1198,7 +1247,6 @@ fn answers(address: &str) -> bool {
         .is_some_and(|socket| TcpStream::connect_timeout(&socket, PROBE_TIMEOUT).is_ok())
 }
 
-const SYNC_STOPPED: &str = "sync is stopped";
 /// A background exchange found another exchange with the same peer running.
 const PEER_BUSY: &str = "an exchange with this device is already running";
 /// Sent with a 401 when the signature is valid but the device clocks differ.
@@ -1347,6 +1395,9 @@ impl P2pService {
         for worker in workers {
             let _ = worker.join();
         }
+        // An exchange the person started runs on another thread: its current
+        // page is waited for, and it writes no other.
+        drop(lock(&self.shared.sync_lock));
         // Close the kept connection with the service (status reads after
         // this open it again).
         *lock(&self.shared.reader) = None;
@@ -1641,7 +1692,7 @@ impl P2pService {
         let mut results = Vec::new();
         for peer in peers {
             if self.shared.stopping() {
-                return Err(SYNC_STOPPED.to_owned());
+                return Err(STOPPED.to_owned());
             }
             if let Some(result) = self.exchange_peer(&peer.device_id, &peer.name, &peer.address) {
                 results.push(result);
@@ -1702,7 +1753,9 @@ impl P2pService {
             sent: done.sent_total(),
             received_by_table: done.received,
             sent_by_table: done.sent,
-            error: if waits_for_peer { None } else { outcome.err() },
+            error: outcome
+                .err()
+                .filter(|error| !waits_for_peer && error != GROUP_CHANGED),
             waits_for_peer,
         })
     }
@@ -1920,6 +1973,10 @@ impl HostLink {
 
     pub fn base_currency(&self) -> Option<String> {
         self.0.base_currency()
+    }
+
+    pub(crate) fn ledger_lock(&self) -> &DbLock {
+        &self.0.sync_lock
     }
 
     /// [`HostLink::with_db_lock`] for work on the group.
@@ -2143,7 +2200,9 @@ mod tests {
         let now = transport::now_s();
 
         assert_eq!(
-            shared.authorized(&signed(&keys, "peer", now, "a")),
+            shared
+                .authorized(&signed(&keys, "peer", now, "a"))
+                .map(|(peer, _)| peer),
             Ok("peer".to_owned())
         );
         // The same nonce again is a replay.

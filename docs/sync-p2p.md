@@ -182,6 +182,23 @@ never wait on each other's lock. One exchange runs per peer at a time: the
 user's "Exchange" and a notify wait for a running one, a background
 exchange is skipped.
 
+## Taking pages and ending an exchange
+
+Pages asked from a peer, pages a peer pushes and pages from the cloud relay go
+into the ledger through one module, `sync/src/intake.rs`. Before every page,
+sent ones included, it asks under the sync lock whether the exchange may go
+on: sync still runs, and the group key is the one the exchange began with. So
+stopping sync waits for the page being written and nothing is written after
+it; a revoke, leaving the group or a new key ends the exchange at once, and
+the other device does not come back into the list. Pages taken before stay,
+and the next exchange goes on from the same place. One page already on its way
+to a device while it is revoked may still arrive. An exchange that ended
+because the group changed is not reported as an error. A signed request that
+was overtaken by the change gets `401`, one overtaken by a stop `503`.
+
+On the network a page with a change that does not open is refused as a whole;
+in the cloud feed such a change is skipped (see `sync-relay.md`).
+
 ## Special cases
 
 - **Natural keys** get deterministic UUIDv5: the system wallet, tags and

@@ -1474,3 +1474,118 @@ fn a_device_cannot_revoke_itself() {
     assert!(a.revoke_device(a.device_id()).is_err());
     assert_eq!(a.host_link().group_key(), key);
 }
+
+/// Two paired devices, A with far more new entries than one page holds. Gives
+/// B's ledger, A, B and the group key.
+fn pair_with_many(name: &str) -> (String, P2pService, P2pService, String) {
+    let (path_a, path_b) = (ledger(&format!("{name}-a")), ledger(&format!("{name}-b")));
+    let (a, b) = (service(&path_a, "A"), service(&path_b, "B"));
+    let pairing = a.open_pairing().unwrap();
+    let joined = b.join(&address(&a), &pairing.code).unwrap();
+    add_record(&path_a, "Bulk");
+    let conn = Connection::open(&path_a).unwrap();
+    let columns = conn
+        .prepare("PRAGMA table_info(records)")
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(1))
+        .unwrap()
+        .map(Result::unwrap)
+        .filter(|column| !["id", "uuid", "updated_at", "updated_by"].contains(&column.as_str()))
+        .collect::<Vec<_>>()
+        .join(",");
+    conn.execute(
+        &format!(
+            "WITH RECURSIVE k(x) AS (SELECT 2 UNION ALL SELECT x + 1 FROM k WHERE x < {MANY})
+             INSERT INTO records (id, {columns})
+             SELECT x, {columns} FROM records, k WHERE records.id = 1"
+        ),
+        [],
+    )
+    .unwrap();
+    (path_b, a, b, joined.group_key)
+}
+
+const MANY: i64 = 4000;
+
+fn record_count(path: &str) -> i64 {
+    Connection::open(path)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM records", [], |row| row.get(0))
+        .unwrap()
+}
+
+/// Waits for the first page and returns with the exchange still running.
+fn first_page(path: &str) {
+    let started = Instant::now();
+    while record_count(path) == 0 {
+        assert!(started.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn stopping_ends_an_exchange_after_the_page_being_written() {
+    let (path_b, a, b, key) = pair_with_many("stop-midway");
+    let at_stop = std::thread::scope(|scope| {
+        let exchange = scope.spawn(|| b.sync_all());
+        first_page(&path_b);
+        b.stop();
+        let at_stop = record_count(&path_b);
+        let _ = exchange.join().unwrap();
+        at_stop
+    });
+    assert!(at_stop < MANY, "the exchange was over before the stop");
+    assert_eq!(record_count(&path_b), at_stop);
+
+    // The rest comes with the next exchange, from the same place.
+    drop(b);
+    let b = P2pService::start(P2pConfig {
+        port: 0,
+        discovery: false,
+        fast_pairing_kdf: true,
+        auto_exchange_interval_ms: 0,
+        push_delay_ms: 0,
+        group_key: Some(key),
+        ..P2pConfig::new(&path_b, "B")
+    })
+    .unwrap();
+    b.sync_with(a.device_id(), &address(&a)).unwrap();
+    assert_eq!(record_count(&path_b), MANY);
+}
+
+#[test]
+fn a_device_revoked_midway_gets_no_more_and_stays_out() {
+    let (path_b, a, b, _) = pair_with_many("revoke-midway");
+    let revoked = b.device_id().to_owned();
+    let to = address(&b);
+    let at_revoke = std::thread::scope(|scope| {
+        let exchange = scope.spawn(|| a.join(&to, ""));
+        first_page(&path_b);
+        a.revoke_device(&revoked).unwrap();
+        let at_revoke = record_count(&path_b);
+        let _ = exchange.join().unwrap();
+        at_revoke
+    });
+    // The page that was on its way may still arrive.
+    assert!(record_count(&path_b) <= at_revoke + 200);
+    assert!(record_count(&path_b) < MANY);
+    assert!(a.peers().unwrap().is_empty());
+    assert_eq!(a.status().last_error, None);
+}
+
+#[test]
+fn leaving_midway_takes_nothing_more_and_lists_nobody() {
+    let (path_b, _a, b, _) = pair_with_many("leave-midway");
+    let (at_leave, results) = std::thread::scope(|scope| {
+        let exchange = scope.spawn(|| b.sync_all());
+        first_page(&path_b);
+        b.leave_group().unwrap();
+        let at_leave = record_count(&path_b);
+        (at_leave, exchange.join().unwrap().unwrap())
+    });
+    assert!(at_leave < MANY, "the exchange was over before leaving");
+    assert_eq!(record_count(&path_b), at_leave);
+    assert!(b.peers().unwrap().is_empty());
+    // The person left; that the exchange ended is no error.
+    assert_eq!(results[0].error, None);
+}

@@ -28,9 +28,12 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::group;
+use crate::intake::{self, Delivery, GROUP_CHANGED, Page, Permit, Place, STOPPED};
 use crate::p2p::crypto::{self, GroupKeys, key_fingerprint};
-use crate::p2p::transport::{self, PAGE_LIMIT, PUSH_BODY_BUDGET, PUSH_PAGE_LIMIT, WireChange};
-use crate::p2p::{HostLink, P2pResult, SyncEngine};
+use crate::p2p::transport::{
+    self, DbLock, PAGE_LIMIT, PUSH_BODY_BUDGET, PUSH_PAGE_LIMIT, WireChange,
+};
+use crate::p2p::{HostLink, P2pResult, SyncEngine, TableCounts};
 pub use client::{Account, RelayClient, RelayDevice, SIGNED_OUT, SignIn};
 use client::{RelayChange, RelayMessage};
 
@@ -226,8 +229,14 @@ pub struct RelayExchange {
     pub received: u64,
 }
 
-/// Sends this device's changes the relay does not have yet.
-pub fn push_pending(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P2pResult<u64> {
+/// Sends this device's changes the relay does not have yet. Nothing more goes
+/// up once `cancelled` says so; the next push goes on from there.
+pub fn push_pending(
+    link: &HostLink,
+    engine: &SyncEngine,
+    client: &RelayClient,
+    cancelled: &dyn Fn() -> bool,
+) -> P2pResult<u64> {
     sign_out_revoked(link, engine, client)?;
     announce_key(link, engine, client)?;
     let ask = link.with_db_lock(|| -> P2pResult<_> {
@@ -241,7 +250,7 @@ pub fn push_pending(link: &HostLink, engine: &SyncEngine, client: &RelayClient) 
         link.with_db_lock(|| position::asked_for_all(engine, turn))?;
     }
     let mut sent = 0;
-    loop {
+    while !cancelled() {
         // The key and the turn belong to the page: if the group moves to a new
         // key or a newcomer needs everything meanwhile, it does not count.
         let (changes, cursor, group_key, turn) = link.with_db_lock(|| -> P2pResult<_> {
@@ -289,6 +298,7 @@ pub fn push_pending(link: &HostLink, engine: &SyncEngine, client: &RelayClient) 
         sent += page.len() as u64;
         link.with_db_lock(|| position::sent(engine, turn, next))?;
     }
+    Ok(sent)
 }
 
 /// What one pull brought.
@@ -306,122 +316,186 @@ pub struct PullOutcome {
     pub readable_authors: BTreeSet<String>,
 }
 
-/// Applies what other devices left on the relay. The first request may wait
-/// up to `wait_s` for news (long poll); nothing is applied once `cancelled`
-/// says so (the service stopped during the wait).
-pub fn pull_available(
-    link: &HostLink,
-    engine: &SyncEngine,
-    client: &RelayClient,
-    keys: &GroupKeys,
+/// The relay's feed for this device.
+struct RelayFeed<'a> {
+    link: &'a HostLink,
+    client: &'a RelayClient,
+    cancelled: &'a dyn Fn() -> bool,
+    /// How long the next request may wait for news.
     wait_s: u64,
-    cancelled: &dyn Fn() -> bool,
-) -> P2pResult<PullOutcome> {
-    let mut outcome = PullOutcome::default();
-    let mut wait = wait_s;
-    let mut asked = false;
-    loop {
-        let since = link.with_db_lock(|| position::read_through(engine))?;
-        let page = client.pull(since, PAGE_LIMIT, wait)?;
-        wait = 0;
-        if cancelled() {
-            return Ok(outcome);
+    /// Fingerprint of the key the last page was read with.
+    read_with: Option<String>,
+    asked: bool,
+    /// What the markers of the last page say (see [`Mark`]).
+    left_out: Option<bool>,
+    requests: Vec<String>,
+    /// What the last page held, counted once it is taken: a page read with a
+    /// key this device just gave up is read again.
+    read: PullOutcome,
+    outcome: PullOutcome,
+}
+
+impl Permit for RelayFeed<'_> {
+    fn ledger(&self) -> &DbLock {
+        self.link.ledger_lock()
+    }
+
+    fn check(&self) -> P2pResult<()> {
+        if (self.cancelled)() {
+            return Err(STOPPED.to_owned());
         }
+        let now = self.link.group_key().map(|key| key_fingerprint(&key));
+        if self.read_with.is_some() && now != self.read_with {
+            return Err(GROUP_CHANGED.to_owned());
+        }
+        Ok(())
+    }
+}
+
+impl Place for RelayFeed<'_> {
+    fn through(&self, engine: &SyncEngine) -> P2pResult<i64> {
+        position::read_through(engine)
+    }
+
+    fn quiet(&self, engine: &SyncEngine) -> P2pResult<bool> {
+        position::all_sent(engine)
+    }
+
+    fn moved(
+        &self,
+        engine: &SyncEngine,
+        held: &group::Held<'_>,
+        through: i64,
+        quiet: bool,
+    ) -> P2pResult<()> {
+        position::read(engine, through, quiet)?;
+        if let Some(left_out) = self.left_out {
+            self.link.set_left_out(engine, held, left_out)?;
+        }
+        if position::note_requests(engine, &self.requests)? {
+            position::send_all_again(engine)?;
+        }
+        Ok(())
+    }
+}
+
+impl Delivery for RelayFeed<'_> {
+    fn fetch(&mut self, engine: &SyncEngine, since: i64) -> P2pResult<Page> {
+        let wait = std::mem::take(&mut self.wait_s);
+        let page = self.client.pull(since, PAGE_LIMIT, wait)?;
         // The long poll may have started before this device joined a group
         // (or a new key): read with the key it holds now, or the group's
         // fresh changes would be skipped as unreadable.
-        let current = link
-            .group_key()
-            .and_then(|key| GroupKeys::from_group_key(&key).ok());
-        let keys = current.as_ref().unwrap_or(keys);
-        // Asked before the cursor moves on: if this fails, the next pull hears
+        let Some(group_key) = self.link.group_key().filter(|_| !(self.cancelled)()) else {
+            return Err(STOPPED.to_owned());
+        };
+        let keys = GroupKeys::from_group_key(&group_key)?;
+        let mine = key_fingerprint(&group_key);
+        // Asked before the place moves on: if this fails, the next pull hears
         // of the missed changes again.
-        if page.missed && !asked {
-            let Some(group_key) = link.group_key() else {
-                return Ok(outcome);
-            };
-            ask_resync(link, engine, client, &group_key)?;
-            asked = true;
+        if page.missed && !self.asked {
+            ask_resync(self.link, engine, self.client, &group_key)?;
+            self.asked = true;
             // It may have missed such a request itself.
-            link.with_db_lock(|| position::send_all_again(engine))?;
+            self.link
+                .with_db_lock(|| position::send_all_again(engine))?;
         }
         // A change sealed with another key comes from a device the group moved
         // away from (a revoked one, or one that missed the new key). It is
         // skipped so it never blocks the feed; the devices resend everything
         // when that device pairs again.
         let mut changes = Vec::with_capacity(page.changes.len());
-        let mut requests = Vec::new();
+        let mut read = PullOutcome::default();
+        self.requests.clear();
         // The last key marker signed with this device's key says whether the
         // group moved to a key this device does not have.
-        let mine = link.group_key().map(|key| key_fingerprint(&key));
-        let mut left_out = None;
-        for item in &page.changes {
+        self.left_out = None;
+        for item in page.changes {
             if let Some(fingerprint) = item.entity.strip_prefix(KEY_MARK) {
-                if Mark::signature(item, keys).is_some() {
-                    left_out = Some(mine.as_deref() != Some(fingerprint));
+                if Mark::signature(&item, &keys).is_some() {
+                    self.left_out = Some(mine != fingerprint);
                 }
                 continue;
             }
             if item.entity.starts_with(RESYNC_MARK) {
-                requests.extend(Mark::signature(item, keys).map(str::to_owned));
+                self.requests
+                    .extend(Mark::signature(&item, &keys).map(str::to_owned));
                 continue;
             }
             let wire = WireChange {
                 seq: item.seq,
-                entity: item.entity.clone(),
-                hlc: item.hlc.clone(),
+                entity: item.entity,
+                hlc: item.hlc,
                 deleted: item.deleted,
-                blob: item.blob.clone(),
+                blob: item.blob,
             };
-            match transport::decrypt_change(keys, &wire) {
+            match transport::decrypt_change(&keys, &wire) {
                 Ok(change) => {
-                    outcome.readable_authors.insert(item.author.clone());
+                    read.readable_authors.insert(item.author);
                     changes.push(change);
                 }
                 Err(_) => {
-                    outcome.unreadable += 1;
-                    outcome.stale_authors.insert(item.author.clone());
+                    read.unreadable += 1;
+                    read.stale_authors.insert(item.author);
                 }
             }
         }
-        outcome.readable += changes.len() as u64;
-        if page.more && page.next <= since {
-            return Err("the cloud's change feed does not advance; try again later".to_owned());
-        }
-        let applied = link.with_held_lock(|held| -> P2pResult<Option<u64>> {
-            // Asked again under the lock: `RelayService::stop` waits for it,
-            // so nothing is written once the service has stopped.
-            if cancelled() {
-                return Ok(None);
-            }
-            engine.ingest()?;
-            let all_sent = position::all_sent(engine)?;
-            let received = if changes.is_empty() {
-                0
-            } else {
-                u64::from(engine.apply(&changes)?.received())
-            };
-            position::read(engine, page.next, all_sent)?;
-            // A device that took a new key while the page was read is not out.
-            if let Some(left_out) = left_out
-                && link.group_key().map(|key| key_fingerprint(&key)) == mine
-            {
-                link.set_left_out(engine, held, left_out)?;
-            }
-            if position::note_requests(engine, &requests)? {
-                position::send_all_again(engine)?;
-            }
-            Ok(Some(received))
-        })?;
-        let Some(applied) = applied else {
-            return Ok(outcome);
-        };
+        read.readable = changes.len() as u64;
+        self.read = read;
+        self.read_with = Some(mine);
+        Ok(Page {
+            changes,
+            next: page.next,
+            more: page.more,
+            // Compared when a device enters the group.
+            base_currency: None,
+        })
+    }
+
+    fn taken(&mut self, since: i64, page: &Page) -> P2pResult<()> {
+        // The next page is read with the key of then.
+        self.read_with = None;
+        let read = std::mem::take(&mut self.read);
+        self.outcome.readable += read.readable;
+        self.outcome.unreadable += read.unreadable;
+        self.outcome.stale_authors.extend(read.stale_authors);
+        self.outcome.readable_authors.extend(read.readable_authors);
         if page.next > since {
-            client.ack(page.next)?;
+            self.client.ack(page.next)?;
         }
-        outcome.received += applied;
-        if !page.more {
-            return Ok(outcome);
+        Ok(())
+    }
+}
+
+/// Applies what other devices left on the relay. The first request may wait
+/// up to `wait_s` for news (long poll); nothing is applied once `cancelled`
+/// says so (the service stopped during the wait), nor a page read with a key
+/// this device no longer has: the next pull reads it again.
+pub fn pull_available(
+    link: &HostLink,
+    engine: &SyncEngine,
+    client: &RelayClient,
+    wait_s: u64,
+    cancelled: &dyn Fn() -> bool,
+) -> P2pResult<PullOutcome> {
+    let mut feed = RelayFeed {
+        link,
+        client,
+        cancelled,
+        wait_s,
+        read_with: None,
+        asked: false,
+        left_out: None,
+        requests: Vec::new(),
+        read: PullOutcome::default(),
+        outcome: PullOutcome::default(),
+    };
+    let mut received = TableCounts::new();
+    match intake::take_all(engine, &mut feed, &mut received) {
+        Err(error) if error != STOPPED && error != GROUP_CHANGED => Err(error),
+        _ => {
+            feed.outcome.received = received.values().copied().map(u64::from).sum();
+            Ok(feed.outcome)
         }
     }
 }
@@ -548,12 +622,6 @@ impl Shared {
         self.stop.load(Ordering::SeqCst) || self.link.stopped()
     }
 
-    fn keys(&self) -> Option<GroupKeys> {
-        self.link
-            .group_key()
-            .and_then(|key| GroupKeys::from_group_key(&key).ok())
-    }
-
     fn record(&self, result: &P2pResult<RelayExchange>) {
         match result {
             Ok(done) => {
@@ -624,13 +692,14 @@ impl Shared {
         engine: &SyncEngine,
         wait_s: u64,
     ) -> P2pResult<(RelayExchange, PullOutcome)> {
-        let keys = self.keys().ok_or("this device is not paired yet")?;
+        if self.link.group_key().is_none() {
+            return Err("this device is not paired yet".to_owned());
+        }
         self.syncing.store(true, Ordering::SeqCst);
         let result = (|| {
-            let sent = push_pending(&self.link, engine, &self.client)?;
-            let pulled = pull_available(&self.link, engine, &self.client, &keys, wait_s, &|| {
-                self.stopped()
-            })?;
+            let sent = push_pending(&self.link, engine, &self.client, &|| self.stopped())?;
+            let pulled =
+                pull_available(&self.link, engine, &self.client, wait_s, &|| self.stopped())?;
             Ok((
                 RelayExchange {
                     sent,
@@ -651,15 +720,14 @@ impl Shared {
         };
         let mut failures = 0;
         while !self.stopped() && !self.signed_out.load(Ordering::SeqCst) {
-            let Some(keys) = self.keys() else {
+            if self.link.group_key().is_none() {
                 self.pause(Duration::from_secs(1));
                 continue;
-            };
+            }
             let pulled = pull_available(
                 &self.link,
                 &engine,
                 &self.client,
-                &keys,
                 client::MAX_WAIT_S,
                 &|| self.stopped(),
             );
@@ -712,7 +780,7 @@ impl Shared {
                 self.pause(PUSH_DELAY);
             }
             self.syncing.store(true, Ordering::SeqCst);
-            let result = push_pending(&self.link, &engine, &self.client)
+            let result = push_pending(&self.link, &engine, &self.client, &|| self.stopped())
                 .map(|sent| RelayExchange { sent, received: 0 });
             self.syncing.store(false, Ordering::SeqCst);
             self.record(&result);
