@@ -25,6 +25,9 @@ _Avoid_: "unpaired" (that device has no key at all).
 **Revoke** (отозвать): the only way to put another device out of the group. The group gets a new key, the device is signed out of the cloud account, and the old recovery key stops working.
 _Avoid_: "forget", "sign out" for another device.
 
+**Exchange position** (позиция обмена): how far this ledger's exchange with the cloud relay has come: how far into the relay's feed it has read, how far into its own journal the relay has, and what it still has to tell the others. Only `sync/src/relay/position.rs` reads and writes it; the rest of the relay code names events (another account, a newcomer, a new key). A **turn** is the stretch between two restarts: an answer to a request from an ended turn does not move the position.
+_Avoid_: "cursor" for the whole of it (a cursor is one of its two places).
+
 ## Engine seam
 
 **Money**: an amount in minor units (cents) together with its currency code. It crosses the UniFFI seam as `MoneyDto { minor, currency }` in every read DTO and lives in Kotlin as `app.ledgera.model.Money`. Kotlin shows it with `regionAmount()`, adds or compares only amounts of one currency, and uses `toDouble()` only for chart geometry and ratios. Write requests still send decimal text (ADR 0008). Rates and percentages are not Money.

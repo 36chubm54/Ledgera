@@ -429,12 +429,8 @@ impl SyncEngine {
             // moved on: read their journals once more from the start.
             conn.execute("UPDATE sync_peers SET cursor = 0", [])
                 .map_err(sql_err)?;
-            // The same for the cloud feed (`relay::PULL_KEY`).
-            conn.execute(
-                "UPDATE sync_state SET value = '0' WHERE key = 'relay_pull_seq'",
-                [],
-            )
-            .map_err(sql_err)?;
+            // The same for the cloud feed.
+            crate::relay::position::read_feed_again(&conn)?;
         }
         // Columns added after the first beta.1 builds.
         add_missing_columns(&conn, "sync_peers", PEER_COLUMNS)?;
