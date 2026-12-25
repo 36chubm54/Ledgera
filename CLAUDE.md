@@ -24,7 +24,7 @@ cargo clippy --all-targets -- -D warnings    # CI падает на любом w
 maturin develop                              # быстро: локальная пересборка ledgera_core (нужен активный venv)
 maturin build --out dist/wheels \
   && python -m pip install --ignore-installed --no-deps dist/wheels/*.whl
-                                             # как в CI (rust-alpha / windows-build / linux-build) — прогоняй перед push
+                                             # прогоняй перед push: в CI ветки v3 Python не проверяется
 
 # Kotlin (из корня; Gradle 9.5.1, JDK 21)
 ./gradlew :ledgera-ui:desktopTest            # сам собирает Rust kotlin_ffi и UniFFI-биндинги
@@ -33,7 +33,7 @@ maturin build --out dist/wheels \
 ./gradlew :ledgera-ui:traceHotkeys           # самопроверка реестра шорткатов
 ```
 
-Rust-путь в Python включается env `LEDGERA_ENABLE_RUST_CORE=1`; `LEDGERA_FORCE_PYTHON_FALLBACK=1` его перебивает. Изменения в bridge/обёртках проверяй в **обоих** режимах (см. набор тестов в `.github/workflows/rust-alpha.yml`).
+Rust-путь в Python включается env `LEDGERA_ENABLE_RUST_CORE=1`; `LEDGERA_FORCE_PYTHON_FALLBACK=1` его перебивает. Изменения в bridge/обёртках проверяй в **обоих** режимах (`tests/test_ledgera_bridge.py`, `tests/test_*_core_wrapper.py`).
 
 ## Архитектурные правила
 

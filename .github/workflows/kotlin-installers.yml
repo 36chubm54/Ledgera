@@ -50,7 +50,7 @@ jobs:
             artifact: Ledgera-beta-linux-deb
             path: kotlin/ledgera-ui/build/compose/binaries/main/deb/*.deb
           - os: windows-latest
-            tasks: ":ledgera-ui:packageMsi :ledgera-ui:packageExe"
+            tasks: ":ledgera-ui:desktopTest :ledgera-ui:packageMsi :ledgera-ui:packageExe"
             artifact: Ledgera-beta-windows
             path: |
               kotlin/ledgera-ui/build/compose/binaries/main/msi/*.msi
