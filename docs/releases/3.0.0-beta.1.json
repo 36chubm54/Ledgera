@@ -7,25 +7,34 @@
   },
   "notes": {
     "ru": [
-      "Первая бета новой Ledgera: операции, отчёты, аналитика, бюджет, долги, распределение и обязательные платежи в новом интерфейсе на русском, английском и казахском.",
-      "Синхронизация между компьютерами в одной сети и через облако. Облаку пока нужен свой сервер.",
+      "Первая бета новой Ledgera: операции, отчёты, аналитика, дашборд, бюджет, долги, распределение и обязательные платежи в новом интерфейсе на русском, английском и казахском, со светлыми и тёмными темами.",
+      "Переход из прежней Ledgera: нажмите в её настройках «Экспорт полной копии», а при первом запуске новой выберите «Восстановить из резервной копии». Прежняя программа и её данные останутся на месте.",
+      "Синхронизация между компьютерами в одной сети и через облако. Записи шифруются на вашем устройстве, и сервер не может их прочитать. Облаку пока нужен свой сервер.",
       "Автоплатежи записываются только после вашего подтверждения.",
+      "Отчёты сохраняются в PDF, XLSX и CSV, операции можно выгрузить и загрузить в CSV и XLSX.",
       "Программа может остаться в трее, чтобы синхронизироваться и напоминать о платежах.",
-      "Обновления приходят в самой программе: раздел «Обновления» в настройках."
+      "Обновления приходят в самой программе, на Windows и на Ubuntu или Debian: раздел «Обновления» в настройках.",
+      "Это бета-версия: храните резервную копию. Её можно сохранить в настройках, на странице «Данные»."
     ],
     "en": [
-      "The first beta of the new Ledgera: operations, reports, analytics, budget, debts, distribution and mandatory payments in a new interface in Russian, English and Kazakh.",
-      "Sync between computers on one network and through the cloud. The cloud needs a server of your own for now.",
+      "The first beta of the new Ledgera: operations, reports, analytics, dashboard, budget, debts, distribution and mandatory payments in a new interface in Russian, English and Kazakh, with light and dark themes.",
+      "Moving from the old Ledgera: choose \"Export full backup\" in its settings, then \"Restore from backup\" when you first start the new one. The old app and its data stay as they are.",
+      "Sync between computers on one network and through the cloud. Entries are encrypted on your device, and the server cannot read them. The cloud needs a server of your own for now.",
       "Auto-payments are booked only after you confirm them.",
+      "Reports are saved as PDF, XLSX and CSV, and operations can be exported and imported as CSV and XLSX.",
       "The app can stay in the tray to keep syncing and remind you about payments.",
-      "Updates arrive in the app itself: see Updates in Settings."
+      "Updates arrive in the app itself, on Windows and on Ubuntu or Debian: see Updates in Settings.",
+      "This is a beta version: keep a backup. You can save one in Settings, on the Data page."
     ],
     "kk": [
-      "Жаңа Ledgera-ның алғашқы бетасы: операциялар, есептер, талдау, бюджет, қарыздар, бөлу және міндетті төлемдер орыс, ағылшын және қазақ тілдеріндегі жаңа интерфейсте.",
-      "Бір желідегі компьютерлер арасында және бұлт арқылы синхрондау. Бұлтқа әзірге өз серверіңіз керек.",
+      "Жаңа Ledgera-ның алғашқы бетасы: операциялар, есептер, талдау, бақылау тақтасы, бюджет, қарыздар, үлестіру және міндетті төлемдер орыс, ағылшын және қазақ тілдеріндегі жаңа интерфейсте, ашық және қараңғы тақырыптармен.",
+      "Бұрынғы Ledgera-дан көшу: оның баптауларында толық сақтық көшірмені экспорттаңыз, ал жаңасын алғаш іске қосқанда «Сақтық көшірмеден қалпына келтіру» дегенді таңдаңыз. Бұрынғы бағдарлама мен оның деректері орнында қалады.",
+      "Бір желідегі компьютерлер арасында және бұлт арқылы синхрондау. Жазбалар құрылғыңызда шифрланады, сервер оларды оқи алмайды. Бұлтқа әзірге өз серверіңіз керек.",
       "Автотөлемдер сіз растағаннан кейін ғана жазылады.",
+      "Есептер PDF, XLSX және CSV форматында сақталады, операцияларды CSV және XLSX арқылы экспорттауға және импорттауға болады.",
       "Бағдарлама синхрондау және төлемдерді еске салу үшін трейде қала алады.",
-      "Жаңартулар бағдарламаның өзінде келеді: параметрлердегі «Жаңартулар» бөлімі."
+      "Жаңартулар бағдарламаның өзінде келеді, Windows-та және Ubuntu немесе Debian-да: баптаулардағы «Жаңартулар» бөлімі.",
+      "Бұл бета-нұсқа: сақтық көшірмені сақтап жүріңіз. Оны баптаулардағы «Деректер» бетінде жасауға болады."
     ]
   }
 }
