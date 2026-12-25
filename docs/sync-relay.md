@@ -101,6 +101,16 @@ write at once. Local-network sync must be running first.
   relay sees neither the code nor the key. Both devices then send their whole
   journal again, so the newcomer gets the ledger; `replace` swaps the
   newcomer's entries for the group's after a backup, as on the network.
+- **Starting over.** What the exchange remembers is in one module,
+  `sync/src/relay/position.rs`. Requests run without the ledger lock, so a
+  restart ("send everything again": a newcomer, a `resync:` marker, another
+  account, a new key) can come while a page is on its way. Every restart
+  begins a new turn (`relay_turn`), and an answer to a page of an earlier turn
+  does not count. A device that already had a group key and takes a new one
+  through the cloud also asks for everything (`resync:`): it was reading the
+  feed with the old key and may have passed over what was already sealed with
+  the new one. Builds before this one could lose entries in both cases, so
+  the first start of a newer one sends the whole ledger once (`relay_repaired`).
 - **Away for too long.** When changes a device had not confirmed expire, its
   next `GET /v1/changes` says `missed: true`. The device leaves
   `resync:<fingerprint>` in the feed, so each device with that key sends its

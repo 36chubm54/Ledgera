@@ -17,6 +17,7 @@ use rusqlite::OptionalExtension;
 
 use crate::p2p::crypto::{self, GroupKeys, KEY_BYTES};
 use crate::p2p::{P2pResult, SyncEngine, transport};
+use crate::relay::position;
 
 /// The account already has devices, so a new group would split its ledger.
 pub const GROUP_EXISTS: &str = "other devices of this account already sync: join their group";
@@ -124,8 +125,8 @@ impl Group {
             return Ok(key);
         }
         let engine = SyncEngine::attach(&self.db_path)?;
-        crate::relay::drop_key_moves(&engine)?;
-        crate::relay::send_all_again(&engine)?;
+        position::drop_key_moves(&engine)?;
+        position::send_all_again(&engine)?;
         set_past_keys(&engine, &[])?;
         self.set_left_out(&engine, held, false)?;
         let key = crypto::new_group_key().to_vec();
@@ -188,7 +189,7 @@ impl Group {
             self.move_key(&engine, held, entry.key, &mut past)?;
         } else {
             // Another group's key says nothing to the devices of the old one.
-            crate::relay::drop_key_moves(&engine)?;
+            position::drop_key_moves(&engine)?;
         }
         set_past_keys(&engine, &past)?;
         *self.lock_key() = Some(entry.key.to_vec());
@@ -203,7 +204,7 @@ impl Group {
             SyncEngine::attach(&self.db_path)?.join_existing_group()?;
         }
         // What went up sealed with the old key cannot be read any more.
-        crate::relay::send_all_again(&engine)?;
+        position::send_all_again(&engine)?;
         Ok(Entered { backup, again })
     }
 
@@ -288,7 +289,7 @@ pub(crate) fn leave_stored(engine: &SyncEngine) -> P2pResult<()> {
         set(engine, key, "")?;
     }
     set(engine, LEFT_OUT_KEY, "0")?;
-    crate::relay::forget_group(engine)
+    position::group_left(engine)
 }
 
 /// The revoked devices the relay still has to sign out.

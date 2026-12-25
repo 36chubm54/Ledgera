@@ -9,6 +9,8 @@ use ledgera_engine_sync::p2p::{P2pConfig, P2pService};
 use ledgera_engine_sync::relay::{self, RecoveryState, RelayService};
 use ledgera_relay::{AppState, Config, MailConfig};
 use rusqlite::Connection;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
 const EMAIL: &str = "me@example.com";
@@ -916,6 +918,118 @@ fn a_new_group_key_drops_the_recovery_copy_of_the_old_one() {
     // A new key can be made for the new group key.
     cloud_a.create_recovery_key().unwrap();
     assert_eq!(cloud_a.recovery_state().unwrap(), RecoveryState::Saved);
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
+/// A way to the relay on which answers to requests that start with `what` wait
+/// while the gate is held.
+struct Gate {
+    held: AtomicBool,
+    /// An answer has reached the closed gate.
+    waiting: AtomicBool,
+}
+
+fn gated(relay: &Relay, what: &'static str) -> (String, Arc<Gate>) {
+    use std::io::{Read, Write};
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    let target = relay.url.strip_prefix("http://").unwrap().to_owned();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let gate = Arc::new(Gate {
+        held: AtomicBool::new(false),
+        waiting: AtomicBool::new(false),
+    });
+    let shared = Arc::clone(&gate);
+    std::thread::spawn(move || {
+        for client in listener.incoming().flatten() {
+            let Ok(server) = TcpStream::connect(&target) else {
+                return;
+            };
+            let gate = Arc::clone(&shared);
+            let concerned = Arc::new(AtomicBool::new(false));
+            let asked = Arc::clone(&concerned);
+            let (mut from, mut to) = (client.try_clone().unwrap(), server.try_clone().unwrap());
+            std::thread::spawn(move || {
+                let mut bytes = [0; 65536];
+                while let Ok(count @ 1..) = from.read(&mut bytes) {
+                    let text = String::from_utf8_lossy(&bytes[..count]);
+                    if text.contains(" HTTP/1.1\r\n") {
+                        asked.store(text.starts_with(what), SeqCst);
+                    }
+                    if to.write_all(&bytes[..count]).is_err() {
+                        break;
+                    }
+                }
+                let _ = to.shutdown(Shutdown::Both);
+            });
+            let (mut from, mut to) = (server, client);
+            std::thread::spawn(move || {
+                let mut bytes = [0; 65536];
+                while let Ok(count @ 1..) = from.read(&mut bytes) {
+                    while concerned.load(SeqCst) && gate.held.load(SeqCst) {
+                        gate.waiting.store(true, SeqCst);
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    if to.write_all(&bytes[..count]).is_err() {
+                        break;
+                    }
+                }
+                let _ = to.shutdown(Shutdown::Both);
+            });
+        }
+    });
+    (url, gate)
+}
+
+#[test]
+fn a_newcomer_gets_everything_although_a_push_is_on_its_way() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("slow-push");
+    add_record(&path_a, "Old");
+    let (url, gate) = gated(&relay, "POST /v1/changes ");
+    let cloud_a = RelayService::start(a.host_link(), &url, &relay.sign_in(&a)).unwrap();
+    wait_for("the first push", || cloud_a.status().sent > 0);
+    // The feed of B starts after the old record.
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    gate.held.store(true, SeqCst);
+    add_record(&path_a, "New");
+    wait_for("the push of the new record", || gate.waiting.load(SeqCst));
+    let code = cloud_a.open_pairing().unwrap().code;
+    cloud_b.join(&code, false).unwrap();
+    wait_for("the window to close", || !cloud_a.status().pairing_open);
+    gate.held.store(false, SeqCst);
+    wait_for("both records on B", || {
+        categories(&path_b) == ["New", "Old"]
+    });
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
+#[test]
+fn a_device_that_gets_the_new_key_late_misses_nothing() {
+    let (relay, [path_a, path_b], [a, b], [cloud_a, cloud_b]) = synced("late-key");
+    cloud_b.stop();
+    let (url, gate) = gated(&relay, "GET /v1/messages");
+    let cloud_b = RelayService::start(b.host_link(), &url, &relay.sign_in(&b)).unwrap();
+    a.revoke_device("lost-phone").unwrap();
+    add_record(&path_a, "After");
+    wait_for("B to be left out", || cloud_b.status().needs_pairing);
+    let code = cloud_a.open_pairing().unwrap().code;
+    let sent = cloud_a.status().sent;
+    gate.held.store(true, SeqCst);
+    std::thread::scope(|scope| {
+        let joining = scope.spawn(|| cloud_b.join(&code, false));
+        // A already sends everything with the new key, and B reads the feed
+        // with the old one.
+        wait_for("A to send its ledger", || cloud_a.status().sent > sent);
+        std::thread::sleep(Duration::from_secs(1));
+        gate.held.store(false, SeqCst);
+        joining.join().unwrap().unwrap();
+    });
+    wait_for("both records on B", || {
+        categories(&path_b) == ["After", "Groceries"]
+    });
     cloud_a.stop();
     cloud_b.stop();
 }
