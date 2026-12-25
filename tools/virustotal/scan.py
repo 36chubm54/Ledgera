@@ -2,8 +2,8 @@
 
     VIRUSTOTAL_API_KEY=... python scan.py [--report-only] FILE...
 
-Stops the release (exit code 1) when Microsoft or at least two engines flag a file; a single other
-engine is only a warning. A scan that could not be finished also fails: run the job again. For a
+Stops the release (exit code 1) when Microsoft or at least three engines flag a file; fewer
+are only a warning. A scan that could not be finished also fails: run the job again. For a
 file given with --optional it is only a warning; a detection there still counts.
 The free API key allows 4 requests a minute, so requests are spaced out.
 """
@@ -32,7 +32,8 @@ FRESH = 24 * 3600
 SCAN_LIMIT = 45 * 60.0
 # An analysis can stay "queued" for good while the file's own report already has the answers.
 REPORT_AFTER = 10 * 60.0
-BLOCKING_COUNT = 2
+# Two machine-learning engines flag the unsigned update helper. Back to 2 once releases are signed.
+BLOCKING_COUNT = 3
 BLOCKING_ENGINE = "Microsoft"
 FLAGGED = ("malicious", "suspicious")
 

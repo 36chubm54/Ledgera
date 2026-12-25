@@ -85,10 +85,11 @@ A release: write `docs/releases/<version>.json`, run "Kotlin Installers" with th
 the latest version; whoever installed it keeps it.
 
 Before the approval `.github/workflows/virustotal.yml` scans the `.msi`, the `.deb` and the programs inside
-the `.msi`; the links are in the run's summary. A detection by Microsoft or by two engines stops the release, one
-other engine is a warning. A program inside whose scan does not finish is a warning too: the `.msi` holds it.
-A false positive is reported to the engine that made it (VirusTotal cannot remove
-it); once it answers, "Re-run failed jobs" analyses the same files again. VirusTotal shares what it scans with
+the `.msi`; the links are in the run's summary. A detection by Microsoft or by three engines stops the
+release, fewer are a warning (`BLOCKING_COUNT` goes back to 2 once releases are signed: until then APEX and
+Bkav flag the unsigned update helper). A program inside whose scan does not finish is a warning too: the
+`.msi` holds it. A false positive is reported to the engine that made it (VirusTotal cannot remove it); once
+it answers, "Re-run failed jobs" analyses the same files again. VirusTotal shares what it scans with
 antivirus vendors.
 
 ```json

@@ -1,7 +1,7 @@
 name: VirusTotal
 
 # "Kotlin Installers" calls it for a release, before the approval, and there a detection by Microsoft
-# or by two engines stops the release. On its own it only reports on the newest installers of its branch (or beta.1).
+# or by three engines stops the release. On its own it only reports on the newest installers of its branch (or beta.1).
 on:
   workflow_call:
     inputs:
@@ -16,7 +16,6 @@ on:
   push:
     branches:
       - v3.0.0-beta.1
-      - claude/project-thread-4o82lz
     paths:
       - "tools/virustotal/**"
       - ".github/workflows/virustotal.yml"

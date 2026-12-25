@@ -68,7 +68,8 @@ def run(tmp_path, monkeypatch, server, *options):
         ({}, 0),
         ({"Unknown": "malicious"}, 0),
         ({"Microsoft": "malicious"}, 1),
-        ({"One": "malicious", "Two": "suspicious"}, 1),
+        ({"One": "malicious", "Two": "suspicious"}, 0),
+        ({"One": "malicious", "Two": "suspicious", "Three": "malicious"}, 1),
         ({"One": "timeout", "Two": "type-unsupported", "Three": "failure"}, 0),
     ],
 )

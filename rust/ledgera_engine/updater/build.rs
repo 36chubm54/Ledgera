@@ -1,5 +1,4 @@
-//! Tells Windows who made the update helper. Without a name, a maker and a version it is an unknown
-//! program that installs others, which some antivirus programs take for malware.
+//! Tells Windows, and whoever looks at the file, what the update helper is and who made it.
 
 use std::path::Path;
 use std::{env, fs};
