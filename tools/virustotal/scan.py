@@ -24,6 +24,8 @@ API = "https://www.virustotal.com/api/v3"
 REQUEST_GAP = 16.0
 POLL_GAP = 45.0
 SCAN_LIMIT = 45 * 60.0
+# An analysis can stay "queued" for good while the file's own report already has the answers.
+REPORT_AFTER = 10 * 60.0
 BLOCKING_COUNT = 2
 BLOCKING_ENGINE = "Microsoft"
 FLAGGED = ("malicious", "suspicious")
@@ -74,9 +76,13 @@ class Client:
             self._sleep(60.0)
         raise ScanError(reason)
 
-    def _start(self, path: Path, digest: str) -> str:
+    def _start(self, path: Path, digest: str) -> tuple[str, int | None]:
+        """The analysis, and when the file was last analysed before it."""
         # A known file is analysed again: engines change their mind after a false positive report.
-        if self._request("GET", f"{API}/files/{digest}") is not None:
+        known = self._request("GET", f"{API}/files/{digest}")
+        previous = None
+        if known is not None:
+            previous = known["data"]["attributes"].get("last_analysis_date")
             answer = self._request("POST", f"{API}/files/{digest}/analyse", b"")
         else:
             target = self._request("GET", f"{API}/files/upload_url")
@@ -94,23 +100,55 @@ class Client:
             )
         if answer is None:
             raise ScanError("VirusTotal did not accept the file")
-        return answer["data"]["id"]
+        return answer["data"]["id"], previous
 
-    def scan(self, path: Path) -> dict:
-        """Every engine's answer about the file, by engine name."""
-        with path.open("rb") as file:
-            digest = hashlib.file_digest(file, "sha256").hexdigest()
-        analysis = self._start(path, digest)
-        deadline = self._clock() + SCAN_LIMIT
-        while self._clock() < deadline:
+    def scan_all(self, paths: list[Path]) -> dict[Path, dict | ScanError]:
+        """Every engine's answer about each file. All are sent before waiting for any."""
+        done: dict[Path, dict | ScanError] = {}
+        waiting: dict[Path, tuple[str, str, int | None]] = {}
+        for path in paths:
+            try:
+                with path.open("rb") as file:
+                    digest = hashlib.file_digest(file, "sha256").hexdigest()
+                waiting[path] = (digest, *self._start(path, digest))
+                print(f"{path.name}: sent", flush=True)
+            except ScanError as error:
+                done[path] = error
+        sent = self._clock()
+        while waiting and self._clock() < sent + SCAN_LIMIT:
             self._sleep(POLL_GAP)
-            answer = self._request("GET", f"{API}/analyses/{analysis}")
-            if answer and answer["data"]["attributes"]["status"] == "completed":
-                results = answer["data"]["attributes"]["results"]
-                if not results:
-                    raise ScanError("VirusTotal returned no engine results")
-                return {"sha256": digest, "results": results}
-        raise ScanError("VirusTotal did not finish in time")
+            for path, (digest, analysis, previous) in list(waiting.items()):
+                try:
+                    results = self._results(analysis)
+                    if results is None and self._clock() > sent + REPORT_AFTER:
+                        results = self._report(digest, previous)
+                except ScanError as error:
+                    done[path] = error
+                else:
+                    if results is None:
+                        continue
+                    done[path] = {"sha256": digest, "results": results}
+                del waiting[path]
+                print(f"{path.name}: finished", flush=True)
+        done.update(dict.fromkeys(waiting, ScanError("VirusTotal did not finish in time")))
+        return done
+
+    def _results(self, analysis: str) -> dict | None:
+        """The engines' answers, or None while they work."""
+        answer = self._request("GET", f"{API}/analyses/{analysis}")
+        if not answer or answer["data"]["attributes"]["status"] != "completed":
+            return None
+        if not (results := answer["data"]["attributes"]["results"]):
+            raise ScanError("VirusTotal returned no engine results")
+        return results
+
+    def _report(self, digest: str, previous: int | None) -> dict | None:
+        """The answers in the file's own report, if newer than before this scan."""
+        answer = self._request("GET", f"{API}/files/{digest}")
+        attributes = answer["data"]["attributes"] if answer else {}
+        if attributes.get("last_analysis_date") in (None, previous):
+            return None
+        return attributes.get("last_analysis_results") or None
 
 
 def flagged_by(results: dict) -> dict[str, str]:
@@ -148,12 +186,12 @@ def main(argv: list[str], client: Client | None = None) -> int:
 
     failed = False
     rows = ["| File | Flagged | Engines |", "| --- | --- | --- |"]
+    scans = client.scan_all(options.files)
     for path in options.files:
-        try:
-            scan = client.scan(path)
-        except ScanError as error:
-            annotate("error", f"{path.name}: {error}")
-            rows.append(f"| {path.name} | not scanned | {error} |")
+        scan = scans[path]
+        if isinstance(scan, ScanError):
+            annotate("error", f"{path.name}: {scan}")
+            rows.append(f"| {path.name} | not scanned | {scan} |")
             failed = True
             continue
         flags = flagged_by(scan["results"])

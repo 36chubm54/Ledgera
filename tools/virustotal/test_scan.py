@@ -10,8 +10,9 @@ import scan
 class Server:
     """VirusTotal as the script sees it; time moves only when the script sleeps."""
 
-    def __init__(self, engines, known=False, errors=()):
+    def __init__(self, engines, known=False, errors=(), stuck=False, report_date=1):
         self.engines, self.known, self.errors = engines, known, list(errors)
+        self.stuck, self.report_date, self.sent = stuck, report_date, False
         self.now, self.times, self.calls, self.polls = 0.0, [], [], 0
 
     def sleep(self, seconds):
@@ -27,15 +28,19 @@ class Server:
             answer = {"data": "https://upload.test/x"}
         elif path == "https://upload.test/x":
             assert b"installer bytes" in request.data
+            self.sent = True
             answer = {"data": {"id": "a1"}}
         elif path.endswith("/analyse"):
+            self.sent = True
             answer = {"data": {"id": "a1"}}
         elif path.startswith("/analyses/"):
             self.polls += 1
-            status = "completed" if self.polls > 1 else "queued"
+            status = "completed" if self.polls > 1 and not self.stuck else "queued"
             answer = {"data": {"attributes": {"status": status, "results": self.engines}}}
-        elif self.known:
-            answer = {"data": {}}
+        elif self.known or self.sent:
+            date = self.report_date if self.sent else 1
+            report = {"last_analysis_date": date, "last_analysis_results": self.engines}
+            answer = {"data": {"attributes": report}}
         else:
             raise urllib.error.HTTPError(request.full_url, 404, "", {}, None)
         return io.BytesIO(json.dumps(answer).encode())
@@ -106,3 +111,27 @@ def test_no_engine_results_never_pass(tmp_path, monkeypatch):
 def test_a_missing_key_fails(tmp_path, monkeypatch):
     monkeypatch.delenv("VIRUSTOTAL_API_KEY", raising=False)
     assert scan.main([str(tmp_path / "x")]) == 1
+
+
+def test_all_files_are_sent_before_waiting_for_any(tmp_path):
+    files = [tmp_path / name for name in ("a", "b")]
+    for file in files:
+        file.write_bytes(b"installer bytes " + file.name.encode())
+    server = Server(engines())
+    done = scan.Client("key", server.open, server.sleep, lambda: server.now).scan_all(files)
+    assert [done[file]["results"] for file in files] == [server.engines] * 2
+    paths = [path for _, path in server.calls]
+    assert paths.index("/analyses/a1") > max(i for i, p in enumerate(paths) if "upload.test" in p)
+
+
+def test_a_stuck_analysis_is_answered_by_a_newer_report(tmp_path, monkeypatch):
+    server = Server(engines(Microsoft="malicious"), known=True, stuck=True, report_date=2)
+    code, summary = run(tmp_path, monkeypatch, server)
+    assert code == 1
+    assert "Microsoft" in summary
+
+
+def test_an_old_report_does_not_stand_in_for_a_stuck_analysis(tmp_path, monkeypatch):
+    code, summary = run(tmp_path, monkeypatch, Server(engines(), known=True, stuck=True))
+    assert code == 1
+    assert "did not finish in time" in summary
