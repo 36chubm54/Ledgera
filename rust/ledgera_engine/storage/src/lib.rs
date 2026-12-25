@@ -43,7 +43,9 @@ use write_unit::{IdSequence, Setup};
 pub use backup::{
     FullBackupResult, export_full_backup_json, import_full_backup_json, preview_full_backup_json,
 };
-use calamine::{Data, Reader, open_workbook_auto};
+#[cfg(test)]
+use calamine::open_workbook_auto;
+use calamine::{Data, Reader};
 use csv::{normalize_tabular_key, read_csv_rows, write_csv_rows};
 pub use currency_refresh::{
     CurrencyProviderDefinitionPayload, CurrencyProviderDefinitionRow,

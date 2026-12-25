@@ -430,14 +430,6 @@ class SettingsViewModel(
             ?: if (explicitBuiltinChoice) "" else providers.firstOrNull {
                 it.name == "exchange_rate" && it.name != primary
             }?.name ?: "static"
-        val credentialProvider = listOf(primary, fallback).firstOrNull { provider ->
-            provider == "exchange_rate" || provider.startsWith("custom:")
-        }
-        val apiKey = if (credentialProvider.isNullOrBlank()) {
-            ""
-        } else {
-            runCatching { engine.resolveCurrencyProviderCredential(credentialProvider) }.getOrDefault("")
-        }
         return CurrencyRefreshRequest(
             refreshId = "desktop-${date}-${Random.nextLong().toString(16)}",
             backend = "rust",
@@ -446,9 +438,17 @@ class SettingsViewModel(
             fallbackProvider = fallback,
             effectiveDate = date,
             fetchedAt = currentUtcTimestamp(),
-            apiKey = apiKey,
+            apiKey = refreshCredential(primary),
+            fallbackApiKey = refreshCredential(fallback),
         )
     }
+
+    private suspend fun refreshCredential(providerId: String): String =
+        if (providerId == "exchange_rate" || providerId.startsWith("custom:")) {
+            runCatching { engine.resolveCurrencyProviderCredential(providerId) }.getOrDefault("")
+        } else {
+            ""
+        }
 
     private suspend fun handleCurrencyRefreshSuccess(result: CurrencyRefreshResult) {
         refresh(

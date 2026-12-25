@@ -159,10 +159,26 @@ pub struct CurrencyRefreshRequestPayload {
     pub fetched_at: String,
     pub provider_payload: String,
     pub payload_format: String,
+    /// Key of the primary provider; no other provider gets it.
     pub api_key: String,
+    /// Key of the fallback provider; no other provider gets it.
+    pub fallback_api_key: String,
     pub credential_ref: String,
     pub timeout_seconds: i64,
     pub dry_run: bool,
+}
+
+impl CurrencyRefreshRequestPayload {
+    fn api_key_for(&self, provider: &str) -> &str {
+        let is = |name: &str| name.trim().eq_ignore_ascii_case(provider);
+        if is(&self.primary_provider) {
+            &self.api_key
+        } else if is(&self.fallback_provider) {
+            &self.fallback_api_key
+        } else {
+            ""
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -773,14 +789,10 @@ pub fn parse_nbk_xml(xml: &str) -> StorageResult<Vec<ProviderRate>> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(event)) => {
-                current_tag = String::from_utf8_lossy(event.name().as_ref()).to_lowercase()
+                current_tag = event.name().as_ref().to_lowercase()
             }
             Ok(Event::Text(text)) => {
-                let value = text
-                    .decode()
-                    .map_err(|_| "NBK XML contains invalid text".to_owned())?
-                    .trim()
-                    .to_owned();
+                let value = text.trim().to_owned();
                 match current_tag.as_str() {
                     "title" => title = value,
                     "description" => price = value,
@@ -789,7 +801,7 @@ pub fn parse_nbk_xml(xml: &str) -> StorageResult<Vec<ProviderRate>> {
                 }
             }
             Ok(Event::End(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).to_lowercase();
+                let tag = event.name().as_ref().to_lowercase();
                 if tag == "item" {
                     let units = if quantity.is_empty() { "1" } else { &quantity };
                     if title.len() == 3
@@ -827,14 +839,10 @@ pub fn parse_cbr_xml(xml: &str) -> StorageResult<Vec<ProviderRate>> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(event)) => {
-                current_tag = String::from_utf8_lossy(event.name().as_ref()).to_lowercase()
+                current_tag = event.name().as_ref().to_lowercase()
             }
             Ok(Event::Text(text)) => {
-                let text = text
-                    .decode()
-                    .map_err(|_| "CBR XML contains invalid text".to_owned())?
-                    .trim()
-                    .to_owned();
+                let text = text.trim().to_owned();
                 match current_tag.as_str() {
                     "charcode" => code = text,
                     "nominal" => nominal = text,
@@ -843,7 +851,7 @@ pub fn parse_cbr_xml(xml: &str) -> StorageResult<Vec<ProviderRate>> {
                 }
             }
             Ok(Event::End(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).to_lowercase();
+                let tag = event.name().as_ref().to_lowercase();
                 if tag == "valute" {
                     if code.len() == 3
                         && let Ok(rate) = divide_decimal_text(&value, &nominal) {
@@ -1191,14 +1199,10 @@ fn parse_custom_xml(
     loop {
         match reader.read_event() {
             Ok(Event::Start(event)) => {
-                current_tag = String::from_utf8_lossy(event.name().as_ref()).to_lowercase()
+                current_tag = event.name().as_ref().to_lowercase()
             }
             Ok(Event::Text(text)) => {
-                let value = text
-                    .decode()
-                    .map_err(|_| "Custom provider XML contains invalid text".to_owned())?
-                    .trim()
-                    .to_owned();
+                let value = text.trim().to_owned();
                 if current_tag == currency_tag {
                     currency = value.clone();
                 }
@@ -1207,7 +1211,7 @@ fn parse_custom_xml(
                 }
             }
             Ok(Event::End(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).to_lowercase();
+                let tag = event.name().as_ref().to_lowercase();
                 if !currency.is_empty()
                     && !rate.is_empty()
                     && tag != currency_tag
@@ -1336,17 +1340,10 @@ fn resolve_custom_effective_date(
             loop {
                 match reader.read_event() {
                     Ok(Event::Start(event)) => {
-                        current_tag = String::from_utf8_lossy(event.name().as_ref()).to_lowercase();
+                        current_tag = event.name().as_ref().to_lowercase();
                     }
                     Ok(Event::Text(text)) if current_tag == tag => {
-                        date = Some(
-                            text.decode()
-                                .map_err(|_| {
-                                    "Custom provider XML contains invalid text".to_owned()
-                                })?
-                                .trim()
-                                .to_owned(),
-                        );
+                        date = Some(text.trim().to_owned());
                     }
                     Ok(Event::Eof) => break,
                     Err(error) => {
@@ -2017,7 +2014,7 @@ pub fn refresh_currency_rates(
                 .map(|rates| (rates, request.effective_date.trim().to_owned()))
             } else if let Some(definition) = custom_definition.as_ref() {
                 let fetched = if request.provider_payload.trim().is_empty() {
-                    fetch_custom_provider_payload(definition, &request.api_key)
+                    fetch_custom_provider_payload(definition, request.api_key_for(provider))
                 } else {
                     Ok((
                         request.provider_payload.clone(),
@@ -2041,7 +2038,7 @@ pub fn refresh_currency_rates(
                         fetch_provider_payload(
                             provider,
                             &base,
-                            &request.api_key,
+                            request.api_key_for(provider),
                             request.timeout_seconds,
                         )
                     }
@@ -2300,6 +2297,31 @@ mod tests {
     }
 
     #[test]
+    fn every_provider_gets_only_its_own_key() {
+        let mut request = CurrencyRefreshRequestPayload {
+            refresh_id: "keys".to_owned(),
+            backend: "rust".to_owned(),
+            base_currency: "KZT".to_owned(),
+            primary_provider: "exchange_rate".to_owned(),
+            fallback_provider: "custom:rates".to_owned(),
+            effective_date: "2026-10-12".to_owned(),
+            fetched_at: "2026-10-12T10:00:00Z".to_owned(),
+            provider_payload: String::new(),
+            payload_format: String::new(),
+            api_key: "primary-key".to_owned(),
+            fallback_api_key: String::new(),
+            credential_ref: String::new(),
+            timeout_seconds: 10,
+            dry_run: true,
+        };
+        assert_eq!(request.api_key_for("exchange_rate"), "primary-key");
+        assert_eq!(request.api_key_for("custom:rates"), "");
+        request.fallback_api_key = "fallback-key".to_owned();
+        assert_eq!(request.api_key_for("custom:rates"), "fallback-key");
+        assert_eq!(request.api_key_for("static"), "");
+    }
+
+    #[test]
     fn rejects_unknown_refresh_provider_instead_of_silently_falling_back() {
         let path = std::env::temp_dir().join(format!(
             "ledgera-currency-provider-{}.db",
@@ -2321,6 +2343,7 @@ mod tests {
                 provider_payload: String::new(),
                 payload_format: String::new(),
                 api_key: String::new(),
+                fallback_api_key: String::new(),
                 credential_ref: String::new(),
                 timeout_seconds: 10,
                 dry_run: true,
@@ -2354,6 +2377,7 @@ mod tests {
                     .to_owned(),
                 payload_format: "json".to_owned(),
                 api_key: String::new(),
+                fallback_api_key: String::new(),
                 credential_ref: String::new(),
                 timeout_seconds: 10,
                 dry_run: false,
@@ -2593,6 +2617,7 @@ mod tests {
                 provider_payload: r#"{"rates":{"USD":"1","KZT":"500"}}"#.to_owned(),
                 payload_format: "json".to_owned(),
                 api_key: String::new(),
+                fallback_api_key: String::new(),
                 credential_ref: String::new(),
                 timeout_seconds: 10,
                 dry_run: false,

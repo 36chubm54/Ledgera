@@ -926,7 +926,10 @@ pub struct CurrencyRefreshRequest {
     pub fetched_at: String,
     pub provider_payload: String,
     pub payload_format: String,
+    /// Key of the primary provider only.
     pub api_key: String,
+    /// Key of the fallback provider only.
+    pub fallback_api_key: String,
     pub credential_ref: String,
     pub timeout_seconds: i64,
     pub dry_run: bool,
@@ -1589,6 +1592,7 @@ impl LedgeraEngine {
                 provider_payload: request.provider_payload,
                 payload_format: request.payload_format,
                 api_key: request.api_key,
+                fallback_api_key: request.fallback_api_key,
                 credential_ref: request.credential_ref,
                 timeout_seconds: request.timeout_seconds,
                 dry_run: request.dry_run,

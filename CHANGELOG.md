@@ -11,6 +11,9 @@ This project adheres to Semantic Versioning.
 
 ### Security
 
+- Currency rates: each provider gets only its own API key. One key used to serve the whole chain, so when the primary provider failed its key went to the fallback one. A custom provider restored from a backup is off until you test it again on this device: the backup may come from someone else and name any address. `CurrencyRefreshRequest` has a separate `fallback_api_key`.
+- Kotlin Desktop unpacks the Rust library into the user's own data folder (`native`), not the shared temporary folder, and uses a file already there only when it is the same library byte for byte. On a shared Linux computer another user could have put their own library in its place.
+- XLSX import checks the size of the table and of the unpacked file before taking memory: a file of a few kilobytes could use up all of it. Only `.xlsx` workbooks are read. `calamine` is updated to 0.41 and `quick-xml` to 0.42, which fix known crashes on damaged files.
 - Kotlin Desktop: the optional shortcut trace (`ledgera.trace.hotkeys`) no longer writes what is typed (digits of amounts, letters of descriptions) to its file, only shortcuts and keys that type nothing. It is written off the UI thread.
 - Sync server: wrong sign-in codes count only against the sign-in they were typed for. Anyone who knew the email could lock its owner out for an hour, or replace a mailed code with a new one. Signing in by email now needs this build of both the server and the app; devices already signed in stay signed in.
 - Cloud sync: the service markers in the feed ("the group has a new key", "send your ledger again") are signed with the group key, and unsigned ones are ignored. The sync server, or a revoked device still signed in to the account, could ask every device to pair again or to upload everything over and over. Markers of earlier builds are ignored too: update every device.
@@ -127,6 +130,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- A full backup of a ledger with a custom rate provider can be restored again: it was refused with "missing required column 'updated_at'". Backups already made this way restore too.
 - Sync: five problems that showed only "Sync failed" now have their own words: the other device left the group, the other device is just turning sync off, devices cannot be found automatically on this network, the cloud server could not send the email with the code, its certificate could not be verified. When the other device runs the older build, the message asks to update Ledgera there instead of here.
 - Kotlin Desktop: the tray notification about a changed sync key no longer comes again when another sync error shows in between.
 - Kotlin Desktop on Linux: the tray icon is no longer cut off, and its rounded corners show the panel instead of a light square. It is drawn at the size the panel gives it (16 px in GNOME) and again when that size changes.
