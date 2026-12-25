@@ -1,5 +1,6 @@
 //! CSV/XLSX import and export of operations and mandatory templates (legacy Python formats).
 
+use crate::tkinter_backup::operations_at_rate_one;
 use super::*;
 use calamine::{Cell, Range, Xlsx, XlsxError, open_workbook};
 use std::io;
@@ -546,11 +547,57 @@ pub(crate) fn parse_mandatory_xlsx_import(
     parse_mandatory_tabular_import(conn, rows)
 }
 
+/// Gives a row the ledger's base currency at a rate of 1.
+///
+/// Changing the amount of a template in the Tkinter build sets `amount_base` and the rate but
+/// leaves `amount_original`, and payments copy all three. That build counts and shows
+/// `amount_base`, so it is the amount of such a row. Transfers never come from a template.
+fn settle_edited_template_amounts(rows: &mut [(usize, HashMap<String, String>)], base_currency: &str) {
+    let currency = |values: &HashMap<String, String>| csv_value(values, "currency").trim().to_uppercase();
+    let rate = |values: &HashMap<String, String>| {
+        parse_positive_rate(values, "rate_at_operation", "").ok().map(|(_, rate)| rate)
+    };
+    // The rate of 1 on the side of another currency means a file of a ledger with that base.
+    // Such rows keep their rate, and the row parsers refuse them.
+    let (base, other) = operations_at_rate_one(
+        base_currency,
+        rows.iter().filter_map(|(_, values)| Some((currency(values), rate(values)?))),
+    );
+    if other > 0 && other >= base {
+        return;
+    }
+    for (_, values) in rows {
+        if currency(values) == base_currency
+            && csv_value(values, "type").trim().to_lowercase() != "transfer"
+            && rate(values).is_some_and(|rate| rate != 1.0)
+            && let Some(amount_base) = values.get("amount_base").cloned()
+        {
+            values.insert("amount_original".to_owned(), amount_base);
+            values.insert("rate_at_operation".to_owned(), "1".to_owned());
+        }
+    }
+}
+
+fn require_base_rate_of_one(
+    row_label: &str,
+    base_currency: &str,
+    currency: &str,
+    rate: f64,
+) -> StorageResult<()> {
+    if currency == base_currency && rate != 1.0 {
+        return Err(format!(
+            "{row_label}: rate of {currency} is not 1, so this file is of a ledger with another base currency"
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn parse_mandatory_tabular_import(
     conn: &Connection,
-    rows: Vec<(usize, HashMap<String, String>)>,
+    mut rows: Vec<(usize, HashMap<String, String>)>,
 ) -> StorageResult<MandatoryImportPlan> {
     let base_currency = base_currency_code_in_conn(conn)?;
+    settle_edited_template_amounts(&mut rows, &base_currency);
     let wallet_ids = active_wallet_ids_in_conn(conn)?;
     let mut plan = MandatoryImportPlan::default();
     for (row_number, values) in rows {
@@ -587,7 +634,7 @@ pub(crate) fn empty_mandatory_import_plan() -> MandatoryImportPlan {
 pub(crate) fn parse_mandatory_template_row(
     values: &HashMap<String, String>,
     row_label: &str,
-    _base_currency: &str,
+    base_currency: &str,
     wallet_ids: &HashSet<i64>,
 ) -> StorageResult<ParsedMandatoryTemplate> {
     let row_type = required_csv_value(values, "type", row_label)?
@@ -615,6 +662,7 @@ pub(crate) fn parse_mandatory_template_row(
     let (_amount_base_text, amount_base, amount_base_minor) =
         parse_abs_positive_money(values, "amount_base", row_label)?;
     let (rate_text, rate) = parse_positive_rate(values, "rate_at_operation", row_label)?;
+    require_base_rate_of_one(row_label, base_currency, &currency, rate)?;
     Ok(ParsedMandatoryTemplate {
         wallet_id,
         amount_original,
@@ -633,9 +681,10 @@ pub(crate) fn parse_mandatory_template_row(
 
 pub(crate) fn parse_operation_tabular_import(
     conn: &Connection,
-    rows: Vec<(usize, HashMap<String, String>)>,
+    mut rows: Vec<(usize, HashMap<String, String>)>,
 ) -> StorageResult<OperationCsvPlan> {
     let base_currency = base_currency_code_in_conn(conn)?;
+    settle_edited_template_amounts(&mut rows, &base_currency);
     let wallet_ids = active_wallet_ids_in_conn(conn)?;
     let debt_ids = debt_ids_in_conn(conn)?;
     let aggregate_transfer_ids = valid_aggregate_transfer_ids(&rows, &base_currency, &wallet_ids);
@@ -815,6 +864,7 @@ pub(crate) fn parse_operation_csv_row(
     let (_amount_base_text, amount_base, amount_base_minor) =
         parse_positive_money(values, "amount_base", row_label)?;
     let (rate_text, rate) = parse_positive_rate(values, "rate_at_operation", row_label)?;
+    require_base_rate_of_one(row_label, base_currency, &currency, rate)?;
     let debt_link_kind = match (related_debt_id, source_record_id) {
         (Some(debt_id), Some(record_id)) => Some(validate_debt_linked_import_source_in_conn(
             conn,
@@ -3129,6 +3179,104 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
             .map(|row| row.note)
             .collect();
         assert_eq!(notes, ["Flat", "Mobile"]);
+        remove_test_db(&db_path);
+    }
+
+    /// The same table as numbers and text in a workbook, as the Tkinter build writes it.
+    fn csv_as_xlsx(csv_path: &str) -> String {
+        let mut workbook = rust_xlsxwriter::Workbook::new();
+        let worksheet = workbook.add_worksheet();
+        let mut reader = ::csv::ReaderBuilder::new().has_headers(false).from_path(csv_path).unwrap();
+        for (row, record) in reader.records().enumerate() {
+            for (column, text) in record.unwrap().iter().enumerate() {
+                let (row, column) = (row as u32, column as u16);
+                match text.parse::<f64>() {
+                    Ok(number) => worksheet.write_number(row, column, number).unwrap(),
+                    Err(_) => worksheet.write_string(row, column, text).unwrap(),
+                };
+            }
+        }
+        let path = temp_test_path("ledgera_edited_template", "xlsx");
+        workbook.save(&path).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    /// A Tkinter file after the amount of the Rent template was changed from 100 to 150.
+    fn edited_template_files(source: &str, edit: impl Fn(String) -> String) -> [String; 2] {
+        let text = fs::read_to_string(testdata(source)).unwrap();
+        let edited = text.replace(",Rent,100.0,KZT,1.0,100.0,", ",Rent,100.0,KZT,1.5,150.0,");
+        assert_ne!(edited, text);
+        let path = temp_test_path("ledgera_edited_template", "csv");
+        fs::write(&path, edit(edited)).unwrap();
+        let path = path.to_string_lossy().into_owned();
+        let xlsx = csv_as_xlsx(&path);
+        [path, xlsx]
+    }
+
+    #[test]
+    fn tkinter_files_take_the_base_amount_of_an_edited_template_and_its_payments() {
+        for path in edited_template_files("tkinter_operations.csv", |text| text) {
+            let db_path = wallet_series_test_db("tkinter_edited_template");
+            insert_series_wallet(&db_path, 2, "USD", 0.0, true);
+            insert_series_wallet(&db_path, 3, "KZT", 0.0, true);
+            let result = if path.ends_with("csv") {
+                import_records_csv(&db_path, &path)
+            } else {
+                import_records_xlsx(&db_path, &path)
+            }
+            .unwrap();
+            assert_eq!((result.imported, result.skipped), (8, 0), "{:?}", result.errors);
+            let rows = operation_rows(&db_path);
+            for expected in [
+                "mandatory_expense|2026-01-05|1||15000|KZT|1.0|15000|Rent|Flat",
+                "expense|2026-01-03|2||1234|USD|512.345678|632235|Food|Lunch \\ tab\there",
+            ] {
+                assert!(rows.contains(&expected.to_owned()), "{path}: {rows:?}");
+            }
+            fs::remove_file(&path).ok();
+            remove_test_db(&db_path);
+        }
+
+        // The edited template alone, too: the ledger knows its base currency.
+        let alone = |text: String| text.lines().take(2).collect::<Vec<_>>().join("\n");
+        for path in edited_template_files("tkinter_mandatory.csv", |text| text)
+            .into_iter()
+            .chain(edited_template_files("tkinter_mandatory.csv", alone))
+        {
+            let db_path = create_balance_test_db();
+            if path.ends_with("csv") {
+                import_mandatory_csv(&db_path, &path)
+            } else {
+                import_mandatory_xlsx(&db_path, &path)
+            }
+            .unwrap();
+            let template = mandatory_expense_rows(&db_path).unwrap().remove(0);
+            assert_eq!(
+                (template.amount_original, template.rate_at_operation, template.amount_base),
+                (15000, 1.0, 15000),
+                "{path}"
+            );
+            fs::remove_file(&path).ok();
+            remove_test_db(&db_path);
+        }
+    }
+
+    #[test]
+    fn a_file_of_a_ledger_with_another_base_currency_is_not_read_as_edited_templates() {
+        // Here USD has the rate of 1, so 1.5 is the price of KZT in another ledger.
+        let other_base = |text: String| text.replace(",Phone,25.5,KZT,", ",Phone,25.5,USD,");
+        let db_path = create_balance_test_db();
+        for path in edited_template_files("tkinter_mandatory.csv", other_base) {
+            let preview = if path.ends_with("csv") {
+                preview_import_mandatory_csv(&db_path, &path)
+            } else {
+                preview_import_mandatory_xlsx(&db_path, &path)
+            }
+            .unwrap();
+            assert_eq!((preview.imported, preview.skipped), (1, 1), "{path}");
+            assert!(preview.errors[0].contains("rate of KZT is not 1"), "{:?}", preview.errors);
+            fs::remove_file(&path).ok();
+        }
         remove_test_db(&db_path);
     }
 
