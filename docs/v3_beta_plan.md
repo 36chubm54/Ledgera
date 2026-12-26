@@ -165,10 +165,9 @@ Out of scope:
 ## Beta.2 - Android Client
 
 Desktop work carried by the same branch: an encrypted ledger
-(`docs/adr/0013-encrypted-ledger.md`). Beta.2 opens encrypted ledgers. The
-switch that encrypts one, protected copies and new keys are done on their own
-branch and are published only after beta.2, so that a previous build can always
-open the ledger.
+(`docs/adr/0013-encrypted-ledger.md`). Done: opening one, the switch that
+encrypts it, protected copies and new keys. Beta.1 cannot open an encrypted
+ledger; the release notes of beta.2 have to say so.
 
 Goal: bring the shared Kotlin UI and Rust engine to Android.
 

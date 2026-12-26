@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted. The first build reads encrypted ledgers. The second one encrypts them, and is published
-only after the first, so that nobody has a ledger their previous build cannot open.
+Accepted. Reading encrypted ledgers and encrypting them come out together in 3.0.0-beta.2. The
+first plan was to publish reading one version earlier; instead, a ledger encrypted in beta.2 does
+not open in 3.0.0-beta.1. To go back, turn encryption off first or restore a plain JSON copy.
 
 ## Context
 
