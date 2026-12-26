@@ -3,7 +3,9 @@ package app.ledgera.lock
 /** What a person decided about the protection of the open ledger. Not data classes: a key must never be printed. */
 sealed interface ProtectionChange {
     class Encrypt(val recoveryKey: String) : ProtectionChange
-    /** New keys: the old recovery key opens only the copies made before. */
+    /** Another profile is encrypted already: this one opens with the same recovery key. */
+    data object EncryptAsOthers : ProtectionChange
+    /** New keys, for every profile: the old recovery key opens only the copies made before. */
     class Renew(val recoveryKey: String) : ProtectionChange
     data object Decrypt : ProtectionChange
 }
@@ -22,6 +24,8 @@ class LedgerProtection(
     /** Deletes the plain copies kept from earlier updates. */
     private val forgetUpdateCopies: () -> Unit,
     private val nowSeconds: () -> Long,
+    /** The ledgers of the other profiles: a person has one recovery key for all of them. */
+    private val others: () -> List<String> = { emptyList() },
 ) {
     /** As the ledger is now: read once, because every change opens it anew. */
     val encrypted: Boolean = engine.lock(ledger).kind == LedgerFileKind.Encrypted
@@ -51,7 +55,11 @@ class LedgerProtection(
     /** Nothing may use the ledger meanwhile. After a failure it is as it was. */
     fun apply(change: ProtectionChange): ProtectionOutcome = try {
         when (change) {
-            is ProtectionChange.Encrypt -> encrypt(change.recoveryKey)
+            is ProtectionChange.Encrypt -> encrypt { withNewKeys(change.recoveryKey) { it.encrypt(ledger) } }
+            ProtectionChange.EncryptAsOthers -> encrypt {
+                val new = checkNotNull(keysAsOthers())
+                withKeys(new) { it.encrypt(ledger) }
+            }
             is ProtectionChange.Renew -> renew(change.recoveryKey)
             ProtectionChange.Decrypt -> decrypt()
         }
@@ -60,7 +68,7 @@ class LedgerProtection(
     } catch (_: Exception) {
         ProtectionOutcome(
             when (change) {
-                is ProtectionChange.Encrypt -> "The ledger could not be encrypted. It was not changed"
+                is ProtectionChange.Encrypt, ProtectionChange.EncryptAsOthers -> "The ledger could not be encrypted. It was not changed"
                 is ProtectionChange.Renew -> "The key could not be replaced. The old recovery key still works"
                 ProtectionChange.Decrypt -> "Encryption could not be turned off. The ledger is still encrypted"
             },
@@ -68,8 +76,76 @@ class LedgerProtection(
         )
     }
 
-    private fun encrypt(recoveryKey: String): ProtectionOutcome {
-        withNewKeys(recoveryKey) { it.encrypt(ledger) }
+    /** Another profile is encrypted and its key is at hand, so this one needs no recovery key of its own. */
+    fun hasSharedKey(): Boolean = encryptedOther() != null
+
+    /**
+     * Encrypts a new profile that is not in the list yet, when this ledger is encrypted. Returns
+     * the names of its keys, for [forgetNew] if the profile is given up. Throws when it fails.
+     */
+    fun encryptLikeThis(draft: String): LedgerKeyNames? {
+        if (!encrypted) return null
+        val new = keysLike(ledger) ?: throw StoreRefusal()
+        keep(new.keys)
+        try {
+            new.encrypt(draft)
+        } catch (failure: Exception) {
+            forgetNew(new.keys.names)
+            throw failure
+        }
+        return new.keys.names
+    }
+
+    fun forgetNew(names: LedgerKeyNames) {
+        runCatching { store.deleteLedgerKey(names.ledger) }
+    }
+
+    /**
+     * After an unlock, before anything uses the ledger: finishes what a new recovery key began.
+     * Closed ledgers only learn the new key; each gets a key of its own when it is opened next.
+     * Whatever does not work now is tried again at the next opening.
+     */
+    fun catchUp() {
+        followNewKey()
+        runCatching {
+            if (engine.lock(ledger).ledgerKeyDue) keysLike(ledger)?.let(::replaceLedgerKey)
+        }
+    }
+
+    private fun replaceLedgerKey(new: LedgerNewKeys) {
+        val old = engine.lock(ledger).names
+        withKeys(new) { it.change(ledger) }
+        forget(old)
+    }
+
+    private fun followNewKey() {
+        val rest = runCatching(others).getOrDefault(emptyList())
+        if (rest.isEmpty()) return
+        for (follower in runCatching { engine.followers(rest + ledger) }.getOrDefault(emptyList())) {
+            runCatching {
+                val old = store.personKey(follower.person) ?: return@runCatching
+                val new = store.personKey(follower.newPerson) ?: return@runCatching
+                engine.follow(follower, old, new)
+                forgetPerson(follower.person)
+            }
+        }
+    }
+
+    private fun encryptedOther(): Pair<String, String>? = others().firstNotNullOfOrNull { other ->
+        val person = runCatching { engine.lock(other).names.firstOrNull()?.person }.getOrNull()
+        person?.let(store::personKey)?.let { other to it }
+    }
+
+    private fun keysAsOthers(): LedgerNewKeys? =
+        encryptedOther()?.let { (other, personKey) -> engine.newKeysOfPerson(other, personKey) }
+
+    private fun keysLike(known: String): LedgerNewKeys? {
+        val person = engine.lock(known).names.firstOrNull()?.person ?: return null
+        return store.personKey(person)?.let { engine.newKeysOfPerson(known, it) }
+    }
+
+    private fun encrypt(convert: () -> Unit): ProtectionOutcome {
+        convert()
         val left = runCatching { engine.protectBackups(ledger) }.getOrDefault(1) > 0
         val copiesLeft = runCatching(forgetUpdateCopies).isFailure
         return ProtectionOutcome(
@@ -85,6 +161,8 @@ class LedgerProtection(
         unlock()
         val old = engine.lock(ledger).names
         withNewKeys(recoveryKey) { it.change(ledger) }
+        // Needs the old key too, which goes once no profile is behind it any more.
+        followNewKey()
         forget(old)
         return ProtectionOutcome("The ledger has a new recovery key. The old one opens only older copies")
     }
@@ -103,7 +181,11 @@ class LedgerProtection(
     private fun unlock() = check(LedgerGate(ledger, engine, store).open() == LedgerDoor.Open) { "locked" }
 
     private fun withNewKeys(recoveryKey: String, use: (LedgerNewKeys) -> Unit) {
-        val new = engine.newKeys(recoveryKey)
+        withKeys(engine.newKeys(recoveryKey), use)
+        store.setReminder(ledger, nowSeconds() + REMIND_AFTER_SECONDS)
+    }
+
+    private fun withKeys(new: LedgerNewKeys, use: (LedgerNewKeys) -> Unit) {
         val keys = new.keys
         try {
             keep(keys)
@@ -115,7 +197,6 @@ class LedgerProtection(
             throw failure
         }
         store.rememberLedger(ledger, keys.names.ledger)
-        store.setReminder(ledger, nowSeconds() + REMIND_AFTER_SECONDS)
     }
 
     /** A store that takes a key and does not give it back would lock the person out at the next start. */
@@ -128,9 +209,18 @@ class LedgerProtection(
         if (!kept) throw StoreRefusal()
     }
 
-    private fun forget(names: List<LedgerKeyNames>) = names.forEach {
-        runCatching { store.deleteLedgerKey(it.ledger) }
-        runCatching { store.deletePersonKey(it.person) }
+    private fun forget(names: List<LedgerKeyNames>) {
+        val current = runCatching { engine.lock(ledger).names.map { it.ledger } }.getOrNull() ?: return
+        names.map { it.ledger }.filterNot { it in current }.forEach { runCatching { store.deleteLedgerKey(it) } }
+        names.map { it.person }.distinct().forEach(::forgetPerson)
+    }
+
+    /** Only once no profile needs it: the person key opens all of them. */
+    private fun forgetPerson(person: String) {
+        runCatching {
+            val needed = (others() + ledger).any { one -> engine.lock(one).names.any { it.person == person } }
+            if (!needed) store.deletePersonKey(person)
+        }
     }
 
     private class StoreRefusal : Exception()

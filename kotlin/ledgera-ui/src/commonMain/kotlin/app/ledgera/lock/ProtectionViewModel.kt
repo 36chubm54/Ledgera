@@ -21,11 +21,15 @@ interface CloudRecovery {
     /** Throws when [recoveryKey] does not open the copy. */
     suspend fun checkCloudRecovery(recoveryKey: String)
     suspend fun saveCloudRecovery(recoveryKey: String)
+    /** The cloud belongs to another profile and may have a recovery key: here it cannot be asked. */
+    suspend fun cloudInAnotherProfile(): Boolean = false
 }
 
 sealed interface ProtectionDialog {
     /** What encryption, or a new key when [renew], does and does not do. */
     data class About(val renew: Boolean) : ProtectionDialog
+    /** Another profile is encrypted: the same recovery key will open this one. */
+    data object AboutShared : ProtectionDialog
     /** [group]: which four characters (from 1) the person types back. Not a data class: it holds a key. */
     class NewKey(val key: String, val group: Int, val renew: Boolean) : ProtectionDialog
     /** The cloud has a recovery key already: the ledger gets the same. */
@@ -73,7 +77,12 @@ class ProtectionViewModel(
     /** Whether to remind of the recovery key outside the card; true once. */
     suspend fun takeReminder(): Boolean = withContext(dispatcher) { protection.takeReminder() }
 
-    fun enable() = show(ProtectionDialog.About(renew = false))
+    fun enable() = run("The recovery key could not be made") {
+        val shared = withContext(dispatcher) { protection.hasSharedKey() }
+        show(if (shared) ProtectionDialog.AboutShared else ProtectionDialog.About(renew = false))
+    }
+
+    fun encryptAsOthers() = decide(ProtectionChange.EncryptAsOthers)
     fun renew() = show(ProtectionDialog.About(renew = true))
     fun disable() = show(ProtectionDialog.Disable)
     fun check() = show(ProtectionDialog.Check)
@@ -93,6 +102,12 @@ class ProtectionViewModel(
     /** From the explanation to the key: a new one, or the one the cloud has already. */
     fun next() = run("The recovery key could not be made") {
         val about = state.value.dialog as? ProtectionDialog.About ?: return@run
+        if (cloud.cloudInAnotherProfile()) {
+            mutableState.update {
+                it.copy(error = "Your cloud account opens with the same recovery key. Open the first profile and do this there")
+            }
+            return@run
+        }
         val next = if (!about.renew && cloud.cloudRecoveryState() == RecoveryKeyState.SAVED) {
             ProtectionDialog.CloudKey
         } else {

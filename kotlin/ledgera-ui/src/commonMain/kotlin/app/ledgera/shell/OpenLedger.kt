@@ -292,6 +292,8 @@ enum class LedgerActivity {
     Closing,
     /** The file is being encrypted, decrypted or given another key; the ledger opens again after it. */
     ChangingProtection,
+    /** Another profile opens in its place. */
+    Switching,
 }
 
 /** How handing the ledger over to an update ended. */

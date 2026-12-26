@@ -1172,3 +1172,36 @@ Four characters	Four characters
 Replace the key	Replace the key
 Do you still have the recovery key of the ledger? Check it in Settings, on the Data page	Do you still have the recovery key of the ledger? Check it in Settings, on the Data page
 Open the copy	Open the copy
+Profiles	Profiles
+New profile	New profile
+Main profile	Main profile
+Manage profiles	Manage profiles
+Open another profile	Open another profile
+Open another profile?	Open another profile?
+Open the profile	Open the profile
+Opening the profile…	Opening the profile…
+A profile is a separate ledger with its own base currency, wallets and sync group. Use one for a new country or a shared budget. The theme and the language are the same in all of them.	A profile is a separate ledger with its own base currency, wallets and sync group. Use one for a new country or a shared budget. The theme and the language are the same in all of them.
+Open now	Open now
+Edit profile	Edit profile
+Profile name	Profile name
+Create and open	Create and open
+Creating the profile…	Creating the profile…
+Enter a profile name	Enter a profile name
+The profile name must be 40 characters or fewer	The profile name must be 40 characters or fewer
+The profile could not be created	The profile could not be created
+The profile could not be saved	The profile could not be saved
+The profile could not be opened. The previous one is open again	The profile could not be opened. The previous one is open again
+The profile was written by a newer version of Ledgera. The previous one is open again	The profile was written by a newer version of Ledgera. The previous one is open again
+Cloud sync works only with the first profile for now. Devices on the same network can sync this one directly.	Cloud sync works only with the first profile for now. Devices on the same network can sync this one directly.
+Cloud sync works only with the first profile for now	Cloud sync works only with the first profile for now
+The other device has another profile open: open this one there to sync	The other device has another profile open: open this one there to sync
+Your other profile is encrypted already. This one will open with the same recovery key, so there is nothing new to keep.	Your other profile is encrypted already. This one will open with the same recovery key, so there is nothing new to keep.
+Your cloud account opens with the same recovery key. Open the first profile and do this there	Your cloud account opens with the same recovery key. Open the first profile and do this there
+Blue	Blue
+Teal	Teal
+Green	Green
+Red	Red
+Pink	Pink
+Violet	Violet
+Slate	Slate
+Switch	Switch

@@ -28,6 +28,8 @@ internal fun syncErrorText(code: SyncErrorCode, cloud: Boolean = false): String 
         "The device's certificate is not confirmed by your sync group: it may not be your device"
     SyncErrorCode.INSECURE -> "No secure connection to the device: update Ledgera on both devices"
     SyncErrorCode.UNREACHABLE -> "The device is not reachable"
+    SyncErrorCode.OTHER_LEDGER -> "The other device has another profile open: open this one there to sync"
+    SyncErrorCode.CLOUD_ONE_LEDGER -> "Cloud sync works only with the first profile for now"
     SyncErrorCode.PEER_STOPPING -> "Sync is being turned off on the other device: try again later"
     SyncErrorCode.NO_DISCOVERY -> "Devices cannot be found automatically on this network. Connect by address"
     SyncErrorCode.PORT_BUSY -> "The sync port is busy: another copy of Ledgera may be running"

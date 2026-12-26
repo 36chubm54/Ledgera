@@ -43,14 +43,19 @@ import app.ledgera.ui.dialogWidth
 
 /** Takes the place of the app while the ledger is encrypted and its key is not at hand. */
 @Composable
-fun LockedLedgerScreen(viewModel: LockedLedgerViewModel, pickBackup: () -> String?) {
+fun LockedLedgerScreen(
+    viewModel: LockedLedgerViewModel,
+    /** Ways out that lead to another ledger. */
+    others: @Composable () -> Unit = {},
+    pickBackup: () -> String?,
+) {
     // This screen stands outside the app shell, whose controller the form fields rely on.
-    ProvideShortcutController(rememberShortcutController()) { LockedLedgerContent(viewModel, pickBackup) }
+    ProvideShortcutController(rememberShortcutController()) { LockedLedgerContent(viewModel, others, pickBackup) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, pickBackup: () -> String?) {
+private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, others: @Composable () -> Unit, pickBackup: () -> String?) {
     val state by viewModel.state.collectAsState()
     var recoveryKey by remember { mutableStateOf("") }
     var confirmNew by remember { mutableStateOf(false) }
@@ -99,6 +104,7 @@ private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, pickBackup: ()
                     }
                 }
             }
+            others()
             SectionCard("Continue without the key") {
                 LText("The locked ledger is not deleted: it stays in the same folder under another name. Sync is turned off for the new one, and you will have to sign in to your account again.")
                 FlowRow(

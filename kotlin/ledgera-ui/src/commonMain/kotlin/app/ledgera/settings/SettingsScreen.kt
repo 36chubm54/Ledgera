@@ -92,6 +92,8 @@ import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.focusOnOpen
 import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.ui.LedgerDateField
+import app.ledgera.profiles.ProfilesSection
+import app.ledgera.profiles.ProfilesViewModel
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.WalletIconKeys
 import app.ledgera.ui.toComposeTagColor
@@ -144,6 +146,7 @@ fun SettingsScreen(
     onInstallUpdate: () -> Unit = {},
     accountViewModel: AccountViewModel? = null,
     protectionViewModel: ProtectionViewModel? = null,
+    profiles: ProfilesViewModel? = null,
 ) {
     val state by viewModel.state.collectAsState()
     val localization = LocalAppLocalization.current
@@ -233,6 +236,7 @@ fun SettingsScreen(
                     onLanguageChange = onLanguageChange,
                     onRegionChange = onRegionChange,
                 )
+                profiles?.let { ProfilesSection(it) }
                 hideOnClose?.let { TraySection(hideOnClose = it, onHideOnCloseChange = onHideOnCloseChange) }
                 DistributionReserveSection(
                     reserveDays = distributionReserveDays,

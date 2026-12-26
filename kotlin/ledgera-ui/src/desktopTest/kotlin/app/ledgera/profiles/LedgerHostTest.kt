@@ -1,0 +1,294 @@
+package app.ledgera.profiles
+
+import app.ledgera.lock.LedgerDoor
+import app.ledgera.lock.ProtectionOutcome
+import app.ledgera.model.SyncStartRequest
+import app.ledgera.model.SyncStatus
+import app.ledgera.operations.FakeEngineAdapter
+import app.ledgera.settings.InMemoryCloudSettingsStore
+import app.ledgera.settings.InMemorySyncSettingsStore
+import app.ledgera.settings.InitialSetupInput
+import app.ledgera.shell.LedgerSurroundings
+import app.ledgera.shell.ManualTime
+import app.ledgera.shell.OpenLedger
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+
+private fun profile(id: String) = LedgerProfile(id, name = if (id == LedgerProfile.FIRST_ID) "" else id, colour = "", ledger = "$id.db")
+
+/** Which ledger is open, and what a failure leads to, on a clock the test moves. */
+class LedgerHostTest {
+    private val time = ManualTime()
+    private val scope = CoroutineScope(time)
+    private val log = mutableListOf<String>()
+    private val list = FakeList()
+    private val opener = FakeOpener()
+    private var quit = 0
+    private val host = LedgerHost(
+        opener, list, profile("main"), scope, time, windowHidden = MutableStateFlow(false), quit = { quit++ },
+    )
+    private val profiles = ProfilesViewModel(host, list, scope, time)
+
+    private inner class FakeList : ProfileEngine {
+        val all = mutableListOf(profile("main"), profile("spain"))
+        var last = "main"
+        var readable = true
+        var draftFails = false
+        override fun list() = if (readable) ProfileList(all.toList(), last) else error("unreadable")
+        override fun rename(id: String, name: String) = put(id) { it.copy(name = name) }
+        override fun setColour(id: String, colour: String) = put(id) { it.copy(colour = colour) }
+        private fun put(id: String, change: (LedgerProfile) -> LedgerProfile) = all.replaceAll { if (it.id == id) change(it) else it }
+        override fun opened(id: String) { last = id }
+        override fun clearDrafts() { log += "drafts" }
+        override fun draft(profile: NewProfile, beside: String) = object : ProfileDraft {
+            override val ledger = "draft.db"
+            override fun finish(): LedgerProfile {
+                if (draftFails) error("disk full")
+                return LedgerProfile("new", profile.name, profile.colour, "new.db").also { all += it }
+            }
+            override fun discard() { log += "discarded" }
+        }
+    }
+
+    private inner class FakeOpener : LedgerOpener {
+        val results = mutableMapOf<String, LedgerOpening>()
+        var afterUpdate = false
+        var hold = CompletableDeferred(Unit)
+
+        override suspend fun open(profile: LedgerProfile, unlocked: Boolean): LedgerOpening {
+            hold.await()
+            log += "open ${profile.id}"
+            val result = results[profile.id]
+            if (result != null && !(unlocked && result is LedgerOpening.Locked)) return result
+            return LedgerOpening.Ready(LoggingEngine(profile.id), setupPending = false, protection = null)
+        }
+
+        override fun load(profile: LedgerProfile, ready: LedgerOpening.Ready, change: ProtectionOutcome?) = OpenLedger(
+            ready.engine,
+            setupPending = false,
+            LedgerSurroundings(
+                syncStore = InMemorySyncSettingsStore(key = "key", enabled = true),
+                cloudStore = InMemoryCloudSettingsStore(),
+                deviceName = "Desk",
+                importFiles = { null },
+                distributionReserveDays = 5,
+                storeDispatcher = time,
+            ),
+            context = time,
+            journalContext = EmptyCoroutineContext,
+        )
+
+        override fun reportFailedStart() = afterUpdate.also { log += "failed start" }
+    }
+
+    private inner class LoggingEngine(private val id: String) : FakeEngineAdapter() {
+        private var syncing = false
+        override suspend fun startSync(request: SyncStartRequest): SyncStatus {
+            log += "sync+ $id"
+            syncing = true
+            return syncStatus()!!
+        }
+        override suspend fun stopSync() {
+            if (syncing) log += "sync- $id"
+            syncing = false
+        }
+        override suspend fun syncStatus(): SyncStatus? = if (!syncing) null else SyncStatus(
+            running = true, deviceId = "me", deviceName = "Desk", port = 1, paired = false, pairingOpen = false,
+            pairingExpiresInSeconds = 0, discoveryActive = true, lastError = null,
+        )
+        override suspend fun close() { log += "close $id" }
+    }
+
+    private fun started() {
+        host.start()
+        settle()
+        log.clear()
+    }
+
+    private fun settle() = time.advance(2 * OpenLedger.SETTLE_MILLIS)
+
+    private val shown get() = host.state.value
+
+    @Test
+    fun theProfileThatWasOpenLastOpensAtTheStart() {
+        list.last = "spain"
+        host.start()
+        settle()
+        assertEquals(listOf("drafts", "open spain", "sync+ spain"), log)
+        assertEquals("spain", shown.current.id)
+        assertTrue(shown.several)
+    }
+
+    @Test
+    fun aListThatCannotBeReadLeavesTheFirstProfile() {
+        list.readable = false
+        host.start()
+        settle()
+        assertEquals("main", shown.current.id)
+        assertIs<LedgerView.Open>(shown.view)
+        assertEquals(false, shown.several)
+    }
+
+    @Test
+    fun theOldLedgerIsStoppedAndClosedBeforeTheNextOneOpens() {
+        started()
+        val before = host.open!!.ledger
+        host.switchTo("spain")
+        settle()
+        assertEquals(listOf("sync- main", "close main", "open spain", "sync+ spain"), log)
+        assertEquals("spain", list.last)
+        assertTrue(host.open!!.ledger !== before)
+    }
+
+    @Test
+    fun switchingBackAndForthLeavesNothingRunning() {
+        started()
+        repeat(20) {
+            host.switchTo(if (it % 2 == 0) "spain" else "main")
+            settle()
+        }
+        assertEquals(20, log.count { it.startsWith("close") })
+        assertEquals(log.count { it.startsWith("sync-") }, log.count { it.startsWith("sync+") })
+        log.clear()
+        host.switchTo("spain")
+        settle()
+        log.clear()
+        time.advance(3 * 60 * 60_000L)
+        assertEquals(emptyList(), log, "only the open ledger works, and quietly")
+    }
+
+    @Test
+    fun aSecondClickWhileAProfileOpensIsIgnored() {
+        started()
+        opener.hold = CompletableDeferred()
+        host.switchTo("spain")
+        settle()
+        assertTrue(host.busy.value)
+        assertEquals("main", shown.current.id)
+        host.switchTo("spain")
+        opener.hold.complete(Unit)
+        settle()
+        assertEquals(1, log.count { it == "open spain" })
+        assertEquals(false, host.busy.value)
+    }
+
+    @Test
+    fun aProfileThatDoesNotOpenGivesThePreviousOneBackAndDoesNotBlameTheUpdate() {
+        for ((opening, words) in listOf(LedgerOpening.Failed to "could not be opened", LedgerOpening.TooNew to "newer version")) {
+            opener.results["spain"] = opening
+            opener.afterUpdate = true
+            started()
+            host.switchTo("spain")
+            settle()
+            assertEquals("main", shown.current.id)
+            assertTrue(words in host.open!!.notice!!)
+            assertTrue("failed start" !in log)
+            assertEquals(0, quit)
+            assertEquals("main", list.last)
+        }
+    }
+
+    @Test
+    fun atTheStartNoOtherProfileOpensByItself() {
+        opener.results["main"] = LedgerOpening.Failed
+        host.start()
+        settle()
+        assertEquals(LedgerView.Failed(tooNew = false), shown.view)
+        assertEquals(listOf("spain"), shown.others.map { it.id })
+        assertEquals(0, quit)
+
+        profiles.open(shown.others.single(), unsavedInput = false)
+        settle()
+        assertEquals("spain", shown.current.id)
+        assertIs<LedgerView.Open>(shown.view)
+    }
+
+    @Test
+    fun aFailedFirstStartAfterAnUpdateGoesBackToTheOldVersion() {
+        opener.results["main"] = LedgerOpening.Failed
+        opener.afterUpdate = true
+        host.start()
+        settle()
+        assertEquals(1, quit)
+        assertEquals(LedgerView.Opening, shown.view)
+    }
+
+    @Test
+    fun aLockedProfileShowsItsLockAndOpensAfterIt() {
+        opener.results["spain"] = LedgerOpening.Locked(LedgerDoor.Locked(recoverable = true, storeFailed = false))
+        started()
+        host.switchTo("spain")
+        settle()
+        assertIs<LedgerView.Locked>(shown.view)
+        assertEquals("spain", shown.current.id)
+        assertEquals("main", list.last, "the next start does not lead to the lock")
+        host.unlocked("notice")
+        settle()
+        assertEquals("notice", host.open!!.notice)
+        assertEquals("spain", list.last)
+    }
+
+    @Test
+    fun aNewProfileOpensAtOnce() {
+        started()
+        profiles.showNew()
+        profiles.create(" ", "teal", InitialSetupInput("EUR", "Cash", ""))
+        assertEquals("Enter a profile name", profiles.state.value.error)
+        profiles.create(" Portugal ", "teal", InitialSetupInput("EUR", "Cash", ""))
+        settle()
+        assertEquals(LedgerProfile("new", "Portugal", "teal", "new.db"), shown.current)
+        assertNull(profiles.state.value.dialog)
+        assertEquals(3, shown.profiles.size)
+    }
+
+    @Test
+    fun aProfileThatCannotBeMadeLeavesTheOpenOneAlone() {
+        started()
+        list.draftFails = true
+        profiles.showNew()
+        profiles.create("Portugal", "teal", InitialSetupInput("EUR", "Cash", ""))
+        settle()
+        assertEquals("The profile could not be created", profiles.state.value.error)
+        assertEquals(ProfileDialog.New, profiles.state.value.dialog)
+        assertEquals(listOf("discarded"), log)
+    }
+
+    @Test
+    fun aFormWithInputAsksFirst() {
+        started()
+        profiles.open(profile("spain"), unsavedInput = true)
+        settle()
+        assertEquals("main", shown.current.id)
+        assertIs<ProfileDialog.UnsavedInput>(profiles.state.value.dialog)
+        profiles.closeDialog()
+        profiles.confirmOpen()
+        settle()
+        assertEquals("main", shown.current.id)
+        profiles.open(profile("spain"), unsavedInput = true)
+        profiles.confirmOpen()
+        settle()
+        assertEquals("spain", shown.current.id)
+    }
+
+    @Test
+    fun aProfileIsRenamedWithoutBeingClosed() {
+        started()
+        profiles.showEdit(shown.current)
+        profiles.edit("", "red")
+        settle()
+        assertEquals("" to "red", shown.current.name to shown.current.colour)
+        profiles.showEdit(shown.current)
+        profiles.edit("Kazakhstan", "red")
+        settle()
+        assertEquals("Kazakhstan", shown.current.name)
+        assertEquals(emptyList(), log)
+        assertEquals("blue", profiles.freeColour())
+    }
+}

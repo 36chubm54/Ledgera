@@ -22,6 +22,8 @@ enum class SyncErrorCode {
     INSECURE,
     UNREACHABLE,
     PEER_STOPPING,
+    /** The other device has another profile open. */
+    OTHER_LEDGER,
     NO_DISCOVERY,
     PORT_BUSY,
     STOPPED,
@@ -33,6 +35,8 @@ enum class SyncErrorCode {
     SERVER_UNREACHABLE,
     SERVER_CERTIFICATE,
     CLOUD_STOPPED,
+    /** The cloud keeps one ledger per account, and this is not it. */
+    CLOUD_ONE_LEDGER,
     /** Checked by the app before it asks the server. */
     EMAIL_REQUIRED,
     EMAIL_NOT_ALLOWED,

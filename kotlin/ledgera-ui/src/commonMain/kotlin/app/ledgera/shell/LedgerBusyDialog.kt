@@ -20,17 +20,18 @@ import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.dialogWidth
 import kotlinx.coroutines.delay
 
-/** An ordinary exit takes a moment: no dialog flashes up unless a save holds it. */
+/** An ordinary exit or change of profile takes a moment: no dialog flashes up unless a save holds it. */
 private const val CLOSING_DIALOG_DELAY_MILLIS = 300L
 
 /**
  * Covers the window, with any form open in it, while the ledger is handed to an update, gets other
- * protection or the app waits for a save to end. Forms stay as they are underneath.
+ * protection gives way to another profile
+ * or the app waits for a save to end. Forms stay as they are underneath.
  */
 @Composable
 fun LedgerBusyDialog(activity: LedgerActivity) {
     if (activity == LedgerActivity.Open) return
-    var shown by remember(activity) { mutableStateOf(activity != LedgerActivity.Closing) }
+    var shown by remember(activity) { mutableStateOf(activity != LedgerActivity.Closing && activity != LedgerActivity.Switching) }
     LaunchedEffect(activity) {
         delay(CLOSING_DIALOG_DELAY_MILLIS)
         shown = true
@@ -49,6 +50,7 @@ fun LedgerBusyDialog(activity: LedgerActivity) {
                     when (activity) {
                         LedgerActivity.PreparingUpdate -> "Preparing the update…"
                         LedgerActivity.ChangingProtection -> "Changing the protection of the ledger. Do not turn off the computer…"
+                        LedgerActivity.Switching -> "Opening the profile…"
                         else -> "Finishing what was started…"
                     },
                 )

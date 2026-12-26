@@ -76,6 +76,9 @@ import app.ledgera.operations.OperationsScreen
 import app.ledgera.operations.OperationsFileActions
 import app.ledgera.operations.NoOperationsFileActions
 import app.ledgera.operations.OperationsViewModel
+import app.ledgera.profiles.ProfileDialogs
+import app.ledgera.profiles.ProfileMenu
+import app.ledgera.profiles.ProfilesViewModel
 import app.ledgera.reports.ReportsScreen
 import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
@@ -154,6 +157,10 @@ fun AppShell(
     updateViewModel: UpdateViewModel? = null,
     startupNotice: String? = null,
     onStartupNoticeShown: () -> Unit = {},
+    /** Null for a ledger outside the list of profiles. */
+    profiles: ProfilesViewModel? = null,
+    /** Offered as the base currency of a new profile. */
+    suggestedCurrency: String? = null,
 ) {
     val viewModel = ledger.shell
     val operationsViewModel = ledger.operations
@@ -611,6 +618,16 @@ fun AppShell(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         LText("Ledgera", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                        if (profiles != null && profiles.host.state.collectAsState().value.several) {
+                            ProfileMenu(
+                                profiles,
+                                unsavedInput = { shortcutController.isModalOpen || pendingState.editedKey != null },
+                                onManage = {
+                                    viewModel.select(DesktopSection.Settings)
+                                    viewModel.selectSettingsPage(SettingsPage.General)
+                                },
+                            )
+                        }
                         if (updateState?.labelVisible == true) {
                             UpdateAvailableLabel(settingsPageScroll) {
                                 viewModel.select(DesktopSection.Settings)
@@ -700,6 +717,7 @@ fun AppShell(
                             onInstallUpdate = installUpdate,
                             accountViewModel = accountViewModel,
                             protectionViewModel = ledger.protection,
+                            profiles = profiles,
                         )
                     }
                 }
@@ -715,6 +733,7 @@ fun AppShell(
                 },
             )
         }
+        profiles?.let { ProfileDialogs(it, suggestedCurrency) }
         if (showShortcutHelp) {
             ShortcutHelpDialog(
                 registry = registry,

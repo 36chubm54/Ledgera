@@ -22,6 +22,8 @@ internal fun NativeSyncErrorCode.toModel(): SyncErrorCode = when (this) {
     NativeSyncErrorCode.INSECURE -> SyncErrorCode.INSECURE
     NativeSyncErrorCode.UNREACHABLE -> SyncErrorCode.UNREACHABLE
     NativeSyncErrorCode.PEER_STOPPING -> SyncErrorCode.PEER_STOPPING
+    NativeSyncErrorCode.OTHER_LEDGER -> SyncErrorCode.OTHER_LEDGER
+    NativeSyncErrorCode.CLOUD_ONE_LEDGER -> SyncErrorCode.CLOUD_ONE_LEDGER
     NativeSyncErrorCode.NO_DISCOVERY -> SyncErrorCode.NO_DISCOVERY
     NativeSyncErrorCode.PORT_BUSY -> SyncErrorCode.PORT_BUSY
     NativeSyncErrorCode.STOPPED -> SyncErrorCode.STOPPED

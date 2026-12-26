@@ -27,8 +27,11 @@ import app.ledgera.engine.UpdatePhase as NativeUpdatePhase
 internal class RustUpdaterEngine(
     private val installation: DesktopInstallation,
     private val app: AppBuild,
-    /** Every ledger of the user: all are copied before an update and come back together. */
-    private val ledgers: List<Path>,
+    /**
+     * Asked when an update begins: every ledger of the user, the open one first, and other files
+     * that belong to them. All are copied and come back together.
+     */
+    private val files: () -> Pair<List<Path>, List<Path>>,
     private val folder: Path = DefaultDatabasePath.updatesFolder(),
 ) : UpdaterEngine {
     private val service: UpdateService by lazy {
@@ -90,10 +93,11 @@ internal class RustUpdaterEngine(
             process.pid() == own ||
                 process.info().command().map { installation.owns(Path.of(it)) }.orElse(false)
         }.map { it.pid() }.toList()
+        val (ledgers, others) = files()
         service.install(
             UpdateInstallDto(
                 ledgers = ledgers.map { it.toAbsolutePath().toString() },
-                dataFiles = emptyList(),
+                dataFiles = others.map { it.toAbsolutePath().toString() },
                 launcher = installation.launcher.toString(),
                 installDir = installation.directory.toString(),
                 helper = installation.helper.toString(),
@@ -125,9 +129,9 @@ internal class RustUpdaterEngine(
 
     companion object {
         /** Null for a copy without an installer, or a build that trusts no signing key. */
-        suspend fun open(app: AppBuild, ledgers: List<Path>): RustUpdaterEngine? {
+        suspend fun open(app: AppBuild, files: () -> Pair<List<Path>, List<Path>>): RustUpdaterEngine? {
             val installation = DesktopInstallation.current ?: return null
-            val engine = RustUpdaterEngine(installation, app, ledgers)
+            val engine = RustUpdaterEngine(installation, app, files)
             return engine.takeIf { runCatching { it.status() }.isSuccess }
         }
 

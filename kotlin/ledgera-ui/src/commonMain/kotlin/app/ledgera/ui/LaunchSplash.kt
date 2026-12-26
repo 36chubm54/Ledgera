@@ -51,6 +51,8 @@ fun LaunchSplash(
     failed: Boolean,
     modifier: Modifier = Modifier,
     failure: String = "The ledger database could not be opened",
+    /** What can be done about the failure. */
+    actions: @Composable () -> Unit = {},
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -78,6 +80,7 @@ fun LaunchSplash(
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                actions()
             } else {
                 // The first ~0.7 s after the window appears the UI thread is busy showing it, so a
                 // progress bar drawn at once stood still. It fades in after that; until then the

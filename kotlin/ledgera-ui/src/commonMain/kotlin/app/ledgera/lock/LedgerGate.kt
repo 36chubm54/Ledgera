@@ -9,7 +9,15 @@ data class LedgerKeyNames(val ledger: String, val person: String)
  * [names] is empty when the key file is missing or unreadable: no recovery key helps then. After a
  * change of the keys that did not end there are more than one, and any of them may be the right one.
  */
-data class LedgerLock(val kind: LedgerFileKind, val names: List<LedgerKeyNames> = emptyList())
+data class LedgerLock(
+    val kind: LedgerFileKind,
+    val names: List<LedgerKeyNames> = emptyList(),
+    /** The recovery key was replaced while this ledger was closed: it is to get a new key of its own. */
+    val ledgerKeyDue: Boolean = false,
+)
+
+/** A closed ledger the new recovery key does not open yet; [newer] is one it opens. */
+data class LedgerFollower(val ledger: String, val newer: String, val person: String, val newPerson: String)
 
 /** Not a data class: its text must never show a key. */
 class LedgerKeys(val names: LedgerKeyNames, val ledgerKey: String, val personKey: String)
@@ -38,6 +46,12 @@ interface LedgerLockEngine {
     fun newRecoveryKey(): String
     /** Keys for a ledger that can be opened with [recoveryKey]. Slow on purpose. */
     fun newKeys(recoveryKey: String): LedgerNewKeys
+    /** Keys for another ledger of the person whose encrypted ledger [known] is: the recovery key stays the same. */
+    fun newKeysOfPerson(known: String, personKey: String): LedgerNewKeys
+    /** Which of [ledgers] are still behind a recovery key that was replaced. */
+    fun followers(ledgers: List<String>): List<LedgerFollower>
+    /** Puts a closed ledger behind the new recovery key, without opening it. */
+    fun follow(follower: LedgerFollower, personKey: String, newPersonKey: String)
     /** Makes an unlocked ledger that nothing uses plain. A failure leaves it encrypted. */
     fun decrypt(ledger: String)
     /** Protects the plain copies the app made next to a ledger before it was encrypted: how many it could not. */

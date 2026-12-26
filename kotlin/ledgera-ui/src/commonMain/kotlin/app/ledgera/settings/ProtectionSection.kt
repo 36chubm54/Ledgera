@@ -82,6 +82,7 @@ internal fun ProtectionSection(viewModel: ProtectionViewModel, fileActions: Sett
     when (val dialog = state.dialog) {
         null -> Unit
         is ProtectionDialog.About -> AboutDialog(dialog.renew, state, viewModel)
+        ProtectionDialog.AboutShared -> SharedKeyDialog(state, viewModel)
         is ProtectionDialog.NewKey -> NewKeyDialog(dialog, state, viewModel, fileActions)
         ProtectionDialog.CloudKey -> RecoveryKeyPrompt(
             title = "Enter your recovery key",
@@ -145,6 +146,26 @@ private fun AboutDialog(renew: Boolean, state: ProtectionUiState, viewModel: Pro
         },
         confirmButton = { Button(onClick = next, enabled = !state.busy) { LText("Next") } },
         dismissButton = { TextButton(onClick = viewModel::close, enabled = !state.busy) { LText("Cancel") } },
+    )
+}
+
+@Composable
+private fun SharedKeyDialog(state: ProtectionUiState, viewModel: ProtectionViewModel) {
+    val encrypt = { if (!state.busy) viewModel.encryptAsOthers() }
+    AlertDialog(
+        onDismissRequest = viewModel::close,
+        title = { LText("Protect the ledger") },
+        text = {
+            Column(
+                Modifier.dialogWidth().formKeyboardNavigation(viewModel::close, encrypt),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+            ) {
+                LText("The ledger file will be encrypted. Someone who takes the computer, the disk or a copy of the file cannot read it.")
+                LText("Your other profile is encrypted already. This one will open with the same recovery key, so there is nothing new to keep.")
+            }
+        },
+        confirmButton = { Button(onClick = encrypt, enabled = !state.busy) { LText("Encrypt") } },
+        dismissButton = { TextButton(onClick = viewModel::close) { LText("Cancel") } },
     )
 }
 

@@ -45,6 +45,9 @@ internal class FakeLock(var lock: LedgerLock) : LedgerLockEngine {
             ledgerKey = keys.ledgerKey
         }
     }
+    override fun newKeysOfPerson(known: String, personKey: String) = error("one ledger only")
+    override fun followers(ledgers: List<String>) = emptyList<LedgerFollower>()
+    override fun follow(follower: LedgerFollower, personKey: String, newPersonKey: String) = Unit
     override fun decrypt(ledger: String) {
         check(!conversionFails)
         lock = LedgerLock(LedgerFileKind.Plain)

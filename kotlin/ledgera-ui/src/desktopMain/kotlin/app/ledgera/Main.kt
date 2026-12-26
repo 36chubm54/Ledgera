@@ -1,6 +1,21 @@
 package app.ledgera
 
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import app.ledgera.bridge.RustProfiles
+import app.ledgera.profiles.DEFAULT_PROFILE_NAME
+import app.ledgera.profiles.LedgerHost
+import app.ledgera.profiles.LedgerProfile
+import app.ledgera.profiles.LedgerView
+import app.ledgera.profiles.OtherProfiles
+import app.ledgera.profiles.ProfilesViewModel
+import app.ledgera.runtime.DesktopLedgerOpener
+import app.ledgera.theme.LedgeraDialogWidth
+import app.ledgera.theme.LedgeraSpacing
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -19,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
@@ -29,13 +43,7 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import app.ledgera.bridge.RustEngineAdapter
-import app.ledgera.bridge.RustLedgerLock
 import app.ledgera.bridge.RustUpdaterEngine
-import app.ledgera.lock.LedgerDoor
-import app.ledgera.lock.LedgerGate
-import app.ledgera.lock.LedgerProtection
-import app.ledgera.lock.ProtectionOutcome
 import app.ledgera.lock.LockedLedgerScreen
 import app.ledgera.lock.LockedLedgerViewModel
 import app.ledgera.model.UpdateMessages
@@ -54,14 +62,12 @@ import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.RegionFormatRuntime
 import app.ledgera.localization.buildLocalizationCatalogs
 import app.ledgera.localization.parseLocalizationCatalog
-import app.ledgera.ui.EmptyState
 import app.ledgera.ui.LaunchSplash
 import app.ledgera.reports.ReportsFileActions
 import app.ledgera.shell.AppShell
 import app.ledgera.shell.HandOver
 import app.ledgera.shell.LedgerActivity
 import app.ledgera.shell.LedgerBusyDialog
-import app.ledgera.shell.LedgerSurroundings
 import app.ledgera.shell.OpenLedger
 import app.ledgera.shell.TrayCommand
 import app.ledgera.shell.TrayNotices
@@ -82,16 +88,12 @@ import app.ledgera.runtime.StartupClassPreloader
 import app.ledgera.runtime.DesktopInstallation
 import app.ledgera.runtime.DesktopWindowIcons
 import app.ledgera.runtime.DesktopShortcutTrace
-import app.ledgera.runtime.DesktopCloudSettingsStore
-import app.ledgera.runtime.DesktopLedgerKeyStore
-import app.ledgera.runtime.DesktopSyncSettingsStore
 import app.ledgera.runtime.LedgerProfileId
 import app.ledgera.runtime.ProfileSettings
 import app.ledgera.runtime.DesktopTray
 import app.ledgera.runtime.DesktopTraySettingsStore
 import app.ledgera.runtime.TrayActions
 import app.ledgera.runtime.TrayTexts
-import app.ledgera.validation.currentEpochSeconds
 import java.awt.Window as AwtWindow
 import java.awt.Dimension
 import java.awt.FileDialog
@@ -105,7 +107,6 @@ import java.time.LocalDateTime
 import java.util.Locale
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
@@ -150,13 +151,8 @@ private const val TrayCheckMillis = 60_000L
 private class LedgerOnScreen(val ledger: OpenLedger, val localization: AppLocalization)
 
 private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit>) = application {
-    val dbPath = args.asList().windowed(2, 1)
-        .firstOrNull { it.first() == "--db-path" }
-        ?.last()
-        // Installer shortcuts pass no arguments: fall back to the per-user data directory.
-        ?: DefaultDatabasePath.resolve().toString()
-    // A ledger given by --db-path is outside the list of profiles and has the settings of the first one.
-    val profile = remember { ProfileSettings(LedgerProfileId.First) }
+    // Installer shortcuts pass no arguments: the profiles are in the per-user data directory.
+    val givenPath = args.asList().windowed(2, 1).firstOrNull { it.first() == "--db-path" }?.last()
     // Start with the bounds the maximized window will have: Compose draws its first frame at the
     // window's initial size, and a smaller one left the rest of the maximized window white.
     val workArea = remember { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
@@ -171,23 +167,26 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
 
     val trayModel = remember { WindowTrayModel(DesktopTraySettingsStore(), available = DesktopTray.isSupported()) }
     val trayState by trayModel.state.collectAsState()
+    val running = remember { LedgeraApp(givenPath, trayModel) { exitProcess(1) } }
+    val host = running.host
+    LaunchedEffect(host) { host.start() }
     var onScreen by remember { mutableStateOf<LedgerOnScreen?>(null) }
-    // The ledger file is being rewritten: the app does not exit in the middle.
-    var changingProtection by remember { mutableStateOf(false) }
     // The first-launch setup has nothing to keep running in the tray yet: the close button just quits.
     val trayContent = onScreen?.takeUnless { it.ledger.setupPending.collectAsState().value }
     var mainWindow by remember { mutableStateOf<Frame?>(null) }
     // Everything about the tray lives outside the window: a hidden window does not recompose.
     val updateViewModel by produceState<UpdateViewModel?>(null) {
-        value = UpdateViewModel(RustUpdaterEngine.open(DesktopInstallation.app, listOf(Path.of(dbPath))), DesktopInstallation.app)
+        value = UpdateViewModel(RustUpdaterEngine.open(DesktopInstallation.app, running::updateFiles), DesktopInstallation.app)
     }
     LaunchedEffect(trayState.exiting) {
         if (!trayState.exiting) return@LaunchedEffect
-        snapshotFlow { changingProtection }.first { !it }
+        // Not while a ledger file is being rewritten or another profile opens.
+        host.idle()
         val updates = updateViewModel?.takeIf { it.state.value.installRequested }
-        val content = onScreen
-        if (updates != null && content != null) {
-            when (content.ledger.handOver { updates.handOver(updateMessages(content.localization)) }) {
+        val ledger = host.open?.ledger
+        val localization = onScreen?.localization
+        if (updates != null && ledger != null && localization != null) {
+            when (ledger.handOver { updates.handOver(updateMessages(localization)) }) {
                 HandOver.Done -> Unit
                 HandOver.Refused -> {
                     trayModel.cancelExit()
@@ -200,7 +199,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                 }
             }
         } else {
-            content?.ledger?.finishWork()
+            ledger?.finishWork()
         }
         exitApplication()
     }
@@ -208,7 +207,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
     LaunchedEffect(trayState.shownVersion) {
         if (trayState.shownVersion > 0 && windowShown) mainWindow?.let(::bringToFront)
     }
-    trayContent?.let { content -> TrayPresence(trayModel, trayState, content, updateViewModel) }
+    trayContent?.let { content -> TrayPresence(trayModel, trayState, content, host, updateViewModel) }
 
     Window(
         onCloseRequest = { trayModel.requestClose(canHide = trayContent != null) },
@@ -231,9 +230,6 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
         // Below this size the navigation rail leaves too little room for the two-pane screens.
         LaunchedEffect(window) { window.minimumSize = Dimension(MinWindowWidth, MinWindowHeight) }
         var appearance by remember { mutableStateOf(DesktopThemePreferences.load()) }
-        var distributionReserveDays by remember {
-            mutableStateOf(profile.distribution.loadAutoFreezeGraceDays())
-        }
         var localizationPreferences by remember {
             mutableStateOf(
                 DesktopLocalizationPreferences.load().also(::applyLocaleSettings),
@@ -275,65 +271,54 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
             LaunchedEffect(Unit) { windowShown = true }
             CompositionLocalProvider(LocalAppLocalization provides appLocalization) {
                 Surface {
-                if (dbPath.isNullOrBlank()) {
-                    EmptyState("Start with --db-path <ledger.db>.")
-                } else {
-                    var entry by remember { mutableStateOf(LedgerEntry()) }
-                    val engineOpening = rememberEngineOpening(dbPath, entry)
-                    // No crossfade into the app: its first composition holds the UI thread, so a fade
-                    // never got a frame and only froze the splash longer.
-                    key(engineOpening) {
-                    val opening = engineOpening
+                val hostState by host.state.collectAsState()
+                val current = hostState.current
+                val suggestedCurrency = regionCurrency(localizationPreferences.region)
+                // No crossfade into the app: its first composition holds the UI thread, so a fade
+                // never got a frame and only froze the splash longer.
+                key(hostState.view) {
+                    val view = hostState.view
                     // An early return@key here compiled into an illegal "<anonymous>" method name.
-                    if (opening is EngineOpening.Locked) {
+                    if (view is LedgerView.Locked) {
                         val scope = rememberCoroutineScope()
-                        val locked = remember(opening) {
+                        val locked = remember(view) {
                             LockedLedgerViewModel(
-                                gate = ledgerGate(dbPath),
-                                locked = opening.door,
+                                gate = running.opener.gate(current),
+                                locked = view.door,
                                 scope = scope,
                                 dispatcher = Dispatchers.IO,
-                                leaveSync = {
-                                    profile.sync.setEnabled(false)
-                                    runCatching { DesktopCloudSettingsStore.clearDeviceToken() }
-                                },
-                                onOpen = { notice -> entry = LedgerEntry(unlocked = true, notice = notice) },
+                                leaveSync = { running.opener.leaveSync(current) },
+                                onOpen = host::unlocked,
                             )
                         }
                         // The version works, only the key is missing: the previous one could not open the ledger either.
                         updateViewModel?.let { LaunchedEffect(it) { it.start() } }
-                        LockedLedgerScreen(locked) { DesktopSettingsFileActions(window, appLocalization, dbPath).openBackupPath() }
-                    } else if (opening !is EngineOpening.Ready) {
-                        if (opening is EngineOpening.TooNew) {
-                            LaunchSplash(
-                                failed = true,
-                                failure = "This ledger was written by a newer version of Ledgera. Install the latest version to open it.",
-                            )
-                        } else {
-                            LaunchSplash(failed = opening is EngineOpening.Failed)
+                        LockedLedgerScreen(locked, others = { running.profiles?.let { OtherProfiles(it) } }) {
+                            DesktopSettingsFileActions(window, appLocalization, current.ledger).openBackupPath()
                         }
+                    } else if (view !is LedgerView.Open) {
+                        val failed = view as? LedgerView.Failed
+                        LaunchSplash(
+                            failed = failed != null,
+                            failure = if (failed?.tooNew == true) {
+                                "This ledger was written by a newer version of Ledgera. Install the latest version to open it."
+                            } else {
+                                "The ledger database could not be opened"
+                            },
+                            actions = {
+                                running.profiles?.let {
+                                    Spacer(Modifier.height(LedgeraSpacing.xl))
+                                    OtherProfiles(it, Modifier.widthIn(max = LedgeraDialogWidth.form))
+                                }
+                            },
+                        )
                     } else {
-                    val ledger = remember(opening) {
-                        OpenLedger(
-                            opening.engine,
-                            setupPending = opening.initialSetupPending,
-                            LedgerSurroundings(
-                                syncStore = profile.sync,
-                                cloudStore = DesktopCloudSettingsStore,
-                                deviceName = DesktopSyncSettingsStore.deviceName(),
-                                importFiles = DesktopImportFileSnapshotProvider,
-                                distributionReserveDays = distributionReserveDays,
-                                storeDispatcher = Dispatchers.IO,
-                                protection = opening.protection,
-                                protectionFailure = entry.protection?.takeIf { it.failed }?.message,
-                            ),
-                        ).also {
-                            // Back to the card the change was made on.
-                            if (entry.protection != null) it.showProtection()
-                        }
+                    val ledger = view.ledger
+                    val settings = remember(view) { running.opener.settings(current) }
+                    var distributionReserveDays by remember(view) {
+                        mutableStateOf(settings.distribution.loadAutoFreezeGraceDays())
                     }
                     LaunchedEffect(ledger) {
-                        ledger.start(windowHidden = trayModel.state.map { it.hidden })
                         ledger.settled.first { it }
                         StartupClassPreloader.stop()
                         launch(Dispatchers.IO) { ClassArchives.refresh() }
@@ -347,20 +332,11 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         onScreen = LedgerOnScreen(ledger, appLocalization)
                         onDispose { onScreen = null }
                     }
-                    var startupNotice by remember { mutableStateOf(entry.notice ?: entry.protection?.message) }
+                    var startupNotice by remember { mutableStateOf(view.notice) }
                     ledger.protection?.let { protection ->
                         val change by protection.change.collectAsState()
-                        LaunchedEffect(change) {
-                            val decided = change ?: return@LaunchedEffect
-                            changingProtection = true
-                            // Leaving the window does not stop it: only its end opens the ledger again.
-                            val outcome = withContext(NonCancellable) {
-                                ledger.close(LedgerActivity.ChangingProtection)
-                                withContext(Dispatchers.IO) { opening.protection.apply(decided) }
-                            }
-                            changingProtection = false
-                            entry = LedgerEntry(protection = outcome)
-                        }
+                        // Not in this composition: leaving the window must not stop it half way.
+                        LaunchedEffect(change) { change?.let(host::changeProtection) }
                         LaunchedEffect(settled) {
                             if (settled && protection.takeReminder()) {
                                 startupNotice = "Do you still have the recovery key of the ledger? Check it in Settings, on the Data page"
@@ -395,7 +371,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         DesktopThemePreferences.save(updated)
                     }
                     val settingsFileActions = remember(window, appLocalization) {
-                        DesktopSettingsFileActions(window, appLocalization, dbPath)
+                        DesktopSettingsFileActions(window, appLocalization, current.ledger)
                     }
                     Box(Modifier.fillMaxSize()) {
                         AppShell(
@@ -408,7 +384,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         distributionReserveDays = distributionReserveDays,
                         onDistributionReserveDaysChange = { days ->
                             distributionReserveDays = days
-                            profile.distribution.saveAutoFreezeGraceDays(days)
+                            settings.distribution.saveAutoFreezeGraceDays(days)
                             ledger.distribution.updateAutoFreezeGraceDays(days)
                         },
                         operationsFileActions = DesktopOperationsFileActions(window, appLocalization),
@@ -421,11 +397,13 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         updateViewModel = updateViewModel,
                         startupNotice = startupNotice,
                         onStartupNoticeShown = { startupNotice = null },
+                        profiles = running.profiles,
+                        suggestedCurrency = suggestedCurrency,
                         )
                         if (setupPending) {
                             InitialSetupWizard(
                                 engine = ledger.engine,
-                                suggestedCurrency = regionCurrency(localizationPreferences.region),
+                                suggestedCurrency = suggestedCurrency,
                                 language = localizationPreferences.language,
                                 region = localizationPreferences.region,
                                 regionOptions = regionOptions,
@@ -435,7 +413,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                                 onAppearanceChange = onAppearanceChange,
                                 syncViewModel = ledger.sync,
                                 fileActions = settingsFileActions,
-                                accountViewModel = ledger.account,
+                                accountViewModel = ledger.account.takeIf { it.available },
                                 canProtect = ledger.protection?.state?.collectAsState()?.value?.storeAvailable == true,
                             ) { protect ->
                                 ledger.setupCompleted()
@@ -449,7 +427,6 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         LedgerBusyDialog(activity)
                     }
                     }
-                    }
                 }
             }
             }
@@ -459,7 +436,14 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
 
 /** The tray icon with its menu, tooltip and notifications, while hiding to the tray is on. */
 @Composable
-private fun TrayPresence(model: WindowTrayModel, state: WindowTrayState, content: LedgerOnScreen, updates: UpdateViewModel?) {
+private fun TrayPresence(
+    model: WindowTrayModel,
+    state: WindowTrayState,
+    content: LedgerOnScreen,
+    host: LedgerHost,
+    updates: UpdateViewModel?,
+) {
+    val profiles by host.state.collectAsState()
     val payments by content.ledger.mandatory.pendingPayments.state.collectAsState()
     val sync by content.ledger.sync.state.collectAsState()
     val notices = remember { TrayNotices() }
@@ -489,7 +473,8 @@ private fun TrayPresence(model: WindowTrayModel, state: WindowTrayState, content
         }
     }
     val text = content.localization::text
-    val tooltip = (listOf(DesktopTray.APP_NAME) + trayTooltipLines(payments.waitingCount, sync.trayError()).map(text))
+    val name = profiles.current.name.ifEmpty { text(DEFAULT_PROFILE_NAME) }.takeIf { profiles.several }
+    val tooltip = (listOfNotNull(DesktopTray.APP_NAME, name) + trayTooltipLines(payments.waitingCount, sync.trayError()).map(text))
         .joinToString("\n")
     SideEffect {
         tray.update(
@@ -543,73 +528,32 @@ private fun updateMessages(localization: AppLocalization) = UpdateMessages(
     },
 )
 
-private sealed interface EngineOpening {
-    data object Pending : EngineOpening
-    data object Failed : EngineOpening
+/** What lives as long as the app does, whichever ledger is open. */
+private class LedgeraApp(givenPath: String?, tray: WindowTrayModel, quit: () -> Unit) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val first = LedgerProfile(
+        id = LedgerProfile.FIRST_ID,
+        name = "",
+        colour = "",
+        ledger = givenPath ?: DefaultDatabasePath.resolve().toString(),
+    )
 
-    /** A newer version of the app wrote the ledger; opening it here could damage it. */
-    data object TooNew : EngineOpening
-    class Locked(val door: LedgerDoor.Locked) : EngineOpening
-    class Ready(
-        val engine: RustEngineAdapter,
-        val initialSetupPending: Boolean,
-        val protection: LedgerProtection,
-    ) : EngineOpening
+    // A ledger given by --db-path is outside the list of profiles and has the settings of the first one.
+    private val list = if (givenPath != null) null else {
+        RustProfiles(Path.of(first.ledger).parent) { ProfileSettings(LedgerProfileId.First).sync.installId() }
+    }
+    val opener = DesktopLedgerOpener(
+        ledgers = { list?.files(first.ledger)?.first?.map(Path::toString).orEmpty() },
+        importFiles = DesktopImportFileSnapshotProvider,
+    )
+    val host = LedgerHost(opener, list, first, scope, Dispatchers.IO, tray.state.map { it.hidden }, quit)
+    val profiles = list?.let { ProfilesViewModel(host, it, scope, Dispatchers.IO) }
+
+    fun updateFiles(): Pair<List<Path>, List<Path>> {
+        val open = host.state.value.current.ledger
+        return list?.files(open) ?: (listOf(Path.of(open)) to emptyList())
+    }
 }
-
-/** One attempt to open the ledger. [unlocked]: the locked screen has let it through already. */
-private class LedgerEntry(
-    val unlocked: Boolean = false,
-    val notice: String? = null,
-    /** The ledger was closed to change its protection. */
-    val protection: ProtectionOutcome? = null,
-)
-
-private fun ledgerGate(dbPath: String) = LedgerGate(dbPath, RustLedgerLock, DesktopLedgerKeyStore)
-
-private fun ledgerProtection(dbPath: String) = LedgerProtection(
-    ledger = dbPath,
-    engine = RustLedgerLock,
-    store = DesktopLedgerKeyStore,
-    forgetUpdateCopies = RustUpdaterEngine::forgetCopies,
-    nowSeconds = ::currentEpochSeconds,
-)
-
-/**
- * Opens the engine off the UI thread. The constructor loads the native library and normalizes tag
- * colours in the database: run inside composition it blocked the first frame, and a failure
- * crashed the whole window instead of showing an error.
- */
-@Composable
-private fun rememberEngineOpening(dbPath: String, entry: LedgerEntry): EngineOpening =
-    produceState<EngineOpening>(EngineOpening.Pending, dbPath, entry) {
-        value = EngineOpening.Pending
-        value = withContext(Dispatchers.IO) {
-            runCatching<EngineOpening> {
-                File(dbPath).parentFile?.mkdirs()
-                when (val door = if (entry.unlocked) LedgerDoor.Open else ledgerGate(dbPath).open()) {
-                    LedgerDoor.Open -> Unit
-                    LedgerDoor.Damaged -> return@runCatching EngineOpening.Failed
-                    is LedgerDoor.Locked -> return@runCatching EngineOpening.Locked(door)
-                }
-                if (!RustUpdaterEngine.canOpenLedger(dbPath)) return@runCatching EngineOpening.TooNew
-                val engine = RustEngineAdapter(dbPath)
-                // The engine marks a ledger it creates; the mark stays until setup completes, so
-                // closing the app during the first launch asks again next time.
-                EngineOpening.Ready(engine, engine.initialSetupPending(), ledgerProtection(dbPath))
-            }.getOrElse { failure ->
-                // Seam log: the exception type only, never the message (it may carry the DB path).
-                System.err.println("Ledgera: engine failed to open: ${failure::class.simpleName}")
-                EngineOpening.Failed
-            }.also { opening ->
-                // The first start of an update that cannot open the ledger: the helper restores the old version.
-                val failed = opening is EngineOpening.Failed || opening is EngineOpening.TooNew
-                if (failed && runCatching { RustUpdaterEngine.reportFailedStart() }.getOrDefault(false)) {
-                    exitProcess(1)
-                }
-            }
-        }
-    }.value
 
 /** The region's currency, offered as the default base currency on first launch. */
 private fun regionCurrency(region: String): String? = runCatching {

@@ -1172,3 +1172,36 @@ Four characters	Төрт таңба
 Replace the key	Кілтті ауыстыру
 Do you still have the recovery key of the ledger? Check it in Settings, on the Data page	Базаның қалпына келтіру кілті әлі сізде ме? Оны Баптаулардағы «Деректер» бетінде тексеріңіз
 Open the copy	Көшірмені ашу
+Profiles	Профильдер
+New profile	Жаңа профиль
+Main profile	Негізгі
+Manage profiles	Профильдерді басқару
+Open another profile	Басқа профильді ашу
+Open another profile?	Басқа профиль ашылсын ба?
+Open the profile	Профильді ашу
+Opening the profile…	Профиль ашылуда…
+A profile is a separate ledger with its own base currency, wallets and sync group. Use one for a new country or a shared budget. The theme and the language are the same in all of them.	Профиль — өз базалық валютасы, әмияндары және синхрондау тобы бар бөлек есеп. Ол басқа елге көшкенде немесе ортақ бюджет үшін қажет болады. Тақырып пен тіл барлық профильде бірдей.
+Open now	Қазір ашық
+Edit profile	Профильді өзгерту
+Profile name	Профиль атауы
+Create and open	Жасау және ашу
+Creating the profile…	Профиль жасалуда…
+Enter a profile name	Профиль атауын енгізіңіз
+The profile name must be 40 characters or fewer	Профиль атауы 40 таңбадан аспауы керек
+The profile could not be created	Профильді жасау мүмкін болмады
+The profile could not be saved	Профильді сақтау мүмкін болмады
+The profile could not be opened. The previous one is open again	Профильді ашу мүмкін болмады. Алдыңғысы қайта ашылды
+The profile was written by a newer version of Ledgera. The previous one is open again	Бұл профильді Ledgera-ның жаңарақ нұсқасы жазған. Алдыңғысы қайта ашылды
+Cloud sync works only with the first profile for now. Devices on the same network can sync this one directly.	Бұлтты синхрондау әзірге тек бірінші профильмен жұмыс істейді. Бұл профильді бір желідегі құрылғылар арасында тікелей синхрондауға болады.
+Cloud sync works only with the first profile for now	Бұлтты синхрондау әзірге тек бірінші профильмен жұмыс істейді
+The other device has another profile open: open this one there to sync	Басқа құрылғыда басқа профиль ашық: синхрондау үшін сол жерде осыны ашыңыз
+Your other profile is encrypted already. This one will open with the same recovery key, so there is nothing new to keep.	Басқа профиліңіз шифрланған. Бұл да сол қалпына келтіру кілтімен ашылады, сондықтан жаңадан ештеңе сақтаудың қажеті жоқ.
+Your cloud account opens with the same recovery key. Open the first profile and do this there	Бұлттағы аккаунтыңыз сол қалпына келтіру кілтімен ашылады. Бірінші профильді ашып, осыны сол жерде жасаңыз
+Blue	Көк
+Teal	Көгілдір жасыл
+Green	Жасыл
+Red	Қызыл
+Pink	Қызғылт
+Violet	Күлгін
+Slate	Сұр көк
+Switch	Ашу

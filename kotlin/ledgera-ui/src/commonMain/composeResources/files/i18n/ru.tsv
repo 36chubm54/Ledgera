@@ -1172,3 +1172,36 @@ Four characters	Четыре символа
 Replace the key	Сменить ключ
 Do you still have the recovery key of the ledger? Check it in Settings, on the Data page	Ключ восстановления базы всё ещё у вас? Проверьте его в Настройках на странице «Данные»
 Open the copy	Открыть копию
+Profiles	Профили
+New profile	Новый профиль
+Main profile	Основной
+Manage profiles	Управление профилями
+Open another profile	Открыть другой профиль
+Open another profile?	Открыть другой профиль?
+Open the profile	Открыть профиль
+Opening the profile…	Открываем профиль…
+A profile is a separate ledger with its own base currency, wallets and sync group. Use one for a new country or a shared budget. The theme and the language are the same in all of them.	Профиль — это отдельный учёт со своей базовой валютой, кошельками и группой синхронизации. Он пригодится после переезда в другую страну или для общего бюджета. Тема и язык во всех профилях одни и те же.
+Open now	Открыт сейчас
+Edit profile	Изменить профиль
+Profile name	Название профиля
+Create and open	Создать и открыть
+Creating the profile…	Создаём профиль…
+Enter a profile name	Введите название профиля
+The profile name must be 40 characters or fewer	Название профиля должно быть не длиннее 40 символов
+The profile could not be created	Не удалось создать профиль
+The profile could not be saved	Не удалось сохранить профиль
+The profile could not be opened. The previous one is open again	Не удалось открыть профиль. Снова открыт прежний
+The profile was written by a newer version of Ledgera. The previous one is open again	Этот профиль записан более новой версией Ledgera. Снова открыт прежний
+Cloud sync works only with the first profile for now. Devices on the same network can sync this one directly.	Облачная синхронизация пока работает только с первым профилем. Этот можно синхронизировать напрямую между устройствами в одной сети.
+Cloud sync works only with the first profile for now	Облачная синхронизация пока работает только с первым профилем
+The other device has another profile open: open this one there to sync	На другом устройстве открыт другой профиль: откройте там этот, чтобы синхронизировать
+Your other profile is encrypted already. This one will open with the same recovery key, so there is nothing new to keep.	Другой ваш профиль уже зашифрован. Этот будет открываться тем же ключом восстановления, так что хранить ничего нового не нужно.
+Your cloud account opens with the same recovery key. Open the first profile and do this there	Ваш облачный аккаунт открывается тем же ключом восстановления. Откройте первый профиль и сделайте это там
+Blue	Синий
+Teal	Бирюзовый
+Green	Зелёный
+Red	Красный
+Pink	Розовый
+Violet	Фиолетовый
+Slate	Серо-синий
+Switch	Открыть

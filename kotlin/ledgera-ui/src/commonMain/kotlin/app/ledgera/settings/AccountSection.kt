@@ -50,6 +50,7 @@ import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LedgeraCard
+import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentEpochSeconds
@@ -60,6 +61,12 @@ import app.ledgera.validation.currentEpochSeconds
  */
 @Composable
 fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions = NoSettingsFileActions) {
+    if (!viewModel.available) {
+        SectionCard("Account") {
+            LText("Cloud sync works only with the first profile for now. Devices on the same network can sync this one directly.")
+        }
+        return
+    }
     val state by viewModel.state.collectAsState()
     var confirmSignOut by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }

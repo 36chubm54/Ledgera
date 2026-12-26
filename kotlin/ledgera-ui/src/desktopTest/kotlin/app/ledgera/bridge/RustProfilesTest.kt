@@ -1,0 +1,115 @@
+package app.ledgera.bridge
+
+import app.ledgera.lock.FakeStore
+import app.ledgera.lock.LedgerDoor
+import app.ledgera.lock.LedgerFileKind
+import app.ledgera.lock.LedgerGate
+import app.ledgera.lock.LedgerProtection
+import app.ledgera.lock.LedgerRecoveryException
+import app.ledgera.lock.ProtectionChange
+import app.ledgera.profiles.LedgerProfile
+import app.ledgera.profiles.NewProfile
+import app.ledgera.settings.InitialSetupInput
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.exists
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+/** Several profiles on real files, with the password store of the tests. */
+class RustProfilesTest {
+    private val folder: Path = Files.createTempDirectory("ledgera-profiles")
+    private val profiles = RustProfiles(folder) { "installation" }
+    private val store = FakeStore()
+    private val first = folder.resolve("ledgera.db").toString()
+
+    @AfterTest
+    fun clean() {
+        folder.toFile().deleteRecursively()
+    }
+
+    private fun protection(ledger: String) = LedgerProtection(
+        ledger, RustLedgerLock, store, forgetUpdateCopies = {}, nowSeconds = { 0 },
+        others = { profiles.list().profiles.map { it.ledger } - ledger },
+    )
+
+    private fun change(ledger: String, change: ProtectionChange) {
+        val outcome = protection(ledger).apply(change)
+        assertFalse(outcome.failed, outcome.message)
+    }
+
+    private fun <T> opened(ledger: String, use: suspend (RustEngineAdapter) -> T): T = runBlocking {
+        assertEquals(LedgerDoor.Open, LedgerGate(ledger, RustLedgerLock, store).open())
+        protection(ledger).catchUp()
+        val engine = RustEngineAdapter(ledger)
+        try { use(engine) } finally { engine.close() }
+    }
+
+    private fun create(name: String, currency: String): LedgerProfile = opened(first) {
+        val draft = profiles.draft(NewProfile(name, "teal", InitialSetupInput(currency, "Cash", "10")), first)
+        protection(first).encryptLikeThis(draft.ledger)
+        draft.finish()
+    }
+
+    private fun opensWith(ledger: String, recoveryKey: String) = try {
+        RustLedgerLock.recover(ledger, recoveryKey)
+        RustEngineAdapter(ledger).let { runBlocking { it.close() } }
+        true
+    } catch (_: LedgerRecoveryException) {
+        false
+    }
+
+    @Test
+    fun aNewProfileIsAnotherLedgerInAnotherCurrency() {
+        opened(first) { it.completeInitialSetup(InitialSetupInput("KZT", "Cash", "0")) }
+        assertEquals(listOf(LedgerProfile.FIRST_ID), profiles.list().profiles.map { it.id })
+        val spain = create("Spain", "EUR")
+        assertEquals("EUR", opened(spain.ledger) { it.baseCurrency() })
+        assertEquals("KZT", opened(first) { it.baseCurrency() })
+        profiles.opened(spain.id)
+        assertEquals(spain.id, profiles.list().last)
+
+        val (ledgers, others) = profiles.files(spain.ledger)
+        assertEquals(listOf(spain.ledger, first), ledgers.map { it.toString() })
+        assertTrue(others.single().exists())
+    }
+
+    @Test
+    fun oneRecoveryKeyOpensEveryProfileAlsoAfterItWasReplaced() {
+        opened(first) { }
+        val old = RustLedgerLock.newRecoveryKey()
+        val plain = create("Plain", "USD")
+        change(first, ProtectionChange.Encrypt(old))
+        val spain = create("Spain", "EUR")
+        assertEquals(LedgerFileKind.Encrypted, RustLedgerLock.lock(spain.ledger).kind)
+        assertTrue(protection(plain.ledger).hasSharedKey())
+        change(plain.ledger, ProtectionChange.EncryptAsOthers)
+        assertEquals(1, store.people.size)
+        for (ledger in listOf(first, spain.ledger, plain.ledger)) assertTrue(opensWith(ledger, old))
+
+        val new = RustLedgerLock.newRecoveryKey()
+        change(first, ProtectionChange.Renew(new))
+        assertEquals(1, store.people.size, "the old key of the person is needed no more")
+        for (ledger in listOf(first, spain.ledger, plain.ledger)) {
+            assertFalse(opensWith(ledger, old))
+            assertTrue(opensWith(ledger, new))
+        }
+        assertTrue(RustLedgerLock.lock(spain.ledger).ledgerKeyDue)
+        val before = store.ledgers.keys.toSet()
+        assertEquals("EUR", opened(spain.ledger) { it.baseCurrency() })
+        assertFalse(RustLedgerLock.lock(spain.ledger).ledgerKeyDue)
+        assertEquals(1, (store.ledgers.keys - before).size)
+        assertEquals(3, store.ledgers.size, "the key it had is gone")
+
+        change(first, ProtectionChange.Decrypt)
+        assertEquals("EUR", opened(spain.ledger) { it.baseCurrency() })
+        assertEquals(1, store.people.size)
+        change(spain.ledger, ProtectionChange.Decrypt)
+        change(plain.ledger, ProtectionChange.Decrypt)
+        assertTrue(store.people.isEmpty() && store.ledgers.isEmpty())
+    }
+}

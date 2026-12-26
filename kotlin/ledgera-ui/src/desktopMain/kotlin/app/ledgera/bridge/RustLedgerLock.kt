@@ -3,7 +3,10 @@ package app.ledgera.bridge
 import app.ledgera.engine.BackupFailure
 import app.ledgera.engine.LedgerKeysDto
 import app.ledgera.engine.LedgerLockException
+import app.ledgera.engine.LedgerFollowerDto
 import app.ledgera.engine.ledgerDecrypt
+import app.ledgera.engine.ledgerFollow
+import app.ledgera.engine.ledgerFollowers
 import app.ledgera.engine.ledgerLockState
 import app.ledgera.engine.ledgerNewRecoveryKey
 import app.ledgera.engine.ledgerProtectBackups
@@ -13,6 +16,7 @@ import app.ledgera.engine.ledgerUnlock
 import app.ledgera.engine.ledgerUnlockAsPerson
 import app.ledgera.lock.BackupSecretException
 import app.ledgera.lock.LedgerFileKind
+import app.ledgera.lock.LedgerFollower
 import app.ledgera.lock.LedgerKeyNames
 import app.ledgera.lock.LedgerKeys
 import app.ledgera.lock.LedgerLock
@@ -36,6 +40,7 @@ internal object RustLedgerLock : LedgerLockEngine {
                 NativeLedgerFileKind.DAMAGED -> LedgerFileKind.Damaged
             },
             names = state.names.map { it.toModel() },
+            ledgerKeyDue = state.ledgerKeyDue,
         )
     }
 
@@ -60,6 +65,20 @@ internal object RustLedgerLock : LedgerLockEngine {
     override fun newRecoveryKey(): String = ledgerNewRecoveryKey()
 
     override fun newKeys(recoveryKey: String): LedgerNewKeys = RustNewKeys(NativeNewKeys(recoveryKey))
+
+    override fun newKeysOfPerson(known: String, personKey: String): LedgerNewKeys =
+        RustNewKeys(NativeNewKeys.ofPerson(known, personKey))
+
+    override fun followers(ledgers: List<String>): List<LedgerFollower> {
+        NativeLibraryLoader.ensureAvailable()
+        return ledgerFollowers(ledgers).map { LedgerFollower(it.ledger, it.newer, it.personId, it.newPersonId) }
+    }
+
+    override fun follow(follower: LedgerFollower, personKey: String, newPersonKey: String) = ledgerFollow(
+        with(follower) { LedgerFollowerDto(ledger, newer, personId = person, newPersonId = newPerson) },
+        personKey,
+        newPersonKey,
+    )
 
     override fun decrypt(ledger: String) = ledgerDecrypt(ledger)
 

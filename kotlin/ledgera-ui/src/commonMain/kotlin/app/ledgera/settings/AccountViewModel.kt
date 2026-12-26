@@ -40,6 +40,24 @@ interface CloudSettingsStore {
     fun loadDeviceToken(): String?
     fun saveDeviceToken(token: String)
     fun clearDeviceToken()
+
+    /** False in a profile that cannot use the cloud: only one ledger of a device can. */
+    val available: Boolean get() = true
+
+    /** The account is signed in, but for another profile. Throws when secure storage cannot be read. */
+    fun usedByAnotherProfile(): Boolean = false
+}
+
+/** For the profiles the cloud does not work with yet: signed out, whatever [first] is signed in to. */
+class CloudOfFirstProfile(private val first: CloudSettingsStore) : CloudSettingsStore {
+    override val available: Boolean get() = false
+    override fun usedByAnotherProfile(): Boolean = first.loadDeviceToken() != null
+    override fun server(): String? = null
+    override fun email(): String? = null
+    override fun saveAccount(server: String, email: String) = Unit
+    override fun loadDeviceToken(): String? = null
+    override fun saveDeviceToken(token: String) = Unit
+    override fun clearDeviceToken() = Unit
 }
 
 /** Keeps everything in memory: the account is forgotten when the app closes. */
@@ -148,6 +166,9 @@ class AccountViewModel(
 ) : CloudRecovery {
     private val mutableState = MutableStateFlow(AccountUiState(ledgerProtected = protection?.encrypted == true))
     val state: StateFlow<AccountUiState> = mutableState.asStateFlow()
+
+    /** False: this profile cannot sign in. */
+    val available: Boolean get() = store.available
 
     private var token: String? = null
     /** A revoke voided the recovery key; the server drops its copy a moment later. */
@@ -427,6 +448,8 @@ class AccountViewModel(
         val running = state.value.stage == AccountStage.SIGNED_IN && state.value.status?.running == true
         return if (running && !state.value.needsPairing) engine.recoveryKeyState() else null
     }
+
+    override suspend fun cloudInAnotherProfile(): Boolean = withContext(storeDispatcher) { store.usedByAnotherProfile() }
 
     override suspend fun checkCloudRecovery(recoveryKey: String) = engine.checkRecoveryKey(recoveryKey)
 
