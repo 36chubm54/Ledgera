@@ -7,6 +7,7 @@ mod data_version;
 mod excel;
 mod ledger_access;
 mod ledger_encryption;
+mod ledger_identity;
 mod ledger_revision;
 pub mod sync_metadata;
 mod tag_palette;
@@ -39,6 +40,10 @@ pub use tags::*;
 use renumber::*;
 pub use data_version::{LedgerCompatibility, copy_ledger, ledger_compatibility};
 pub use dates::*;
+pub use ledger_identity::{
+    DeviceIdentity, describe_new_ledger, device_identity, ledger_name, ledger_number,
+    set_ledger_name, set_ledger_number,
+};
 pub use ledger_access::{
     LedgerFileState, ledger_file_state, lock_ledger, open_ledger, unlock_ledger,
 };

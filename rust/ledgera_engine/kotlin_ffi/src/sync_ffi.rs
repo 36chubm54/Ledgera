@@ -446,6 +446,8 @@ pub enum SyncErrorCode {
     Insecure,
     Unreachable,
     PeerStopping,
+    OtherLedger,
+    CloudOneLedger,
     NoDiscovery,
     PortBusy,
     Stopped,

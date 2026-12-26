@@ -15,7 +15,10 @@
 //! shown. Nothing here opens a ledger or logs, and no error holds a path or a
 //! name.
 
+mod draft;
 mod list_file;
+
+pub use draft::Draft;
 
 use std::fmt;
 use std::fs;
@@ -106,13 +109,7 @@ impl ProfileStore {
     }
 
     pub fn rename(&self, id: &str, name: &str) -> ProfileResult<()> {
-        let name = name.trim();
-        if name.is_empty()
-            || name.chars().count() > NAME_LIMIT
-            || name.chars().any(char::is_control)
-        {
-            return Err(ProfileError::NameInvalid);
-        }
+        let name = valid_name(name)?;
         self.change(id, |_, entry| {
             entry.name = name.to_owned();
             Ok(())
@@ -120,10 +117,7 @@ impl ProfileStore {
     }
 
     pub fn set_colour(&self, id: &str, colour: &str) -> ProfileResult<()> {
-        let known = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
-        if colour.len() > COLOUR_LIMIT || !colour.bytes().all(known) {
-            return Err(ProfileError::ColourInvalid);
-        }
+        valid_colour(colour)?;
         self.change(id, |_, entry| {
             entry.colour = colour.to_owned();
             Ok(())
@@ -258,6 +252,22 @@ impl ProfileStore {
             self.folder.join(PROFILES_FOLDER).join(id).join(LEDGER_FILE)
         }
     }
+}
+
+fn valid_name(name: &str) -> ProfileResult<&str> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > NAME_LIMIT || name.chars().any(char::is_control) {
+        return Err(ProfileError::NameInvalid);
+    }
+    Ok(name)
+}
+
+fn valid_colour(colour: &str) -> ProfileResult<()> {
+    let known = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
+    if colour.len() > COLOUR_LIMIT || !colour.bytes().all(known) {
+        return Err(ProfileError::ColourInvalid);
+    }
+    Ok(())
 }
 
 fn find<'a>(profiles: &'a Profiles, id: &str) -> ProfileResult<&'a Profile> {

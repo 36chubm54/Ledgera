@@ -968,6 +968,10 @@ pub struct RelayService {
 impl RelayService {
     /// Starts relay sync for the running local-network service.
     pub fn start(link: HostLink, server: &str, device_token: &str) -> P2pResult<Self> {
+        if !link.ledger_number().is_empty() {
+            return Err(ErrorCode::CloudOneLedger
+                .because("the cloud keeps only the ledger from before profiles so far"));
+        }
         let client = RelayClient::signed_in(server, device_token)?;
         let account = client.account()?;
         let engine = SyncEngine::attach(link.db_path())?;

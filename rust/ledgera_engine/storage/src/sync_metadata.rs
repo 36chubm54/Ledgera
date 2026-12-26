@@ -27,7 +27,7 @@
 
 use rusqlite::{Connection, OptionalExtension, Transaction};
 
-use crate::StorageResult;
+use crate::{StorageResult, ledger_identity};
 
 fn sqlite_err(error: rusqlite::Error) -> String {
     error.to_string()
@@ -195,8 +195,27 @@ fn new_device_id() -> String {
         .to_owned()
 }
 
+/// A random UUID, from the same source as the device ids.
+pub(crate) fn new_random_id(conn: &Connection) -> StorageResult<String> {
+    conn.query_row(&format!("SELECT {}", new_device_id()), [], |row| row.get(0))
+        .map_err(sqlite_err)
+}
+
 fn ensure_sync_state(conn: &Connection) -> StorageResult<()> {
     conn.execute_batch(SYNC_TABLES_DDL).map_err(sqlite_err)?;
+    // The device this ledger shares with the other ledgers of the installation.
+    for (from, to) in [
+        (ledger_identity::DEVICE_KEY, "device_id"),
+        (ledger_identity::INSTALL_KEY, "install_id"),
+    ] {
+        if let Some(value) = ledger_identity::read(conn, from)? {
+            conn.execute(
+                "INSERT OR IGNORE INTO sync_state (key, value) VALUES (?1, ?2)",
+                [to, &value],
+            )
+            .map_err(sqlite_err)?;
+        }
+    }
     conn.execute(
         &format!(
             "INSERT OR IGNORE INTO sync_state (key, value) VALUES ('device_id', {})",

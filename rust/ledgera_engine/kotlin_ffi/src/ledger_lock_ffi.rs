@@ -31,6 +31,9 @@ pub struct LedgerLockDto {
     /// Empty when there is no readable key file, and then no recovery key helps.
     /// More than one after a change of the keys that did not end: try them all.
     pub names: Vec<LedgerKeyNamesDto>,
+    /// The recovery key was replaced while this ledger was closed: once it is
+    /// unlocked, it is to be encrypted anew.
+    pub ledger_key_due: bool,
 }
 
 /// From the key file: what the keys are called in the password store.
@@ -103,6 +106,14 @@ fn failed(detail: String) -> LedgerLockError {
     LedgerLockError::Failed { detail }
 }
 
+/// `None` when there is no key file or it cannot be made out.
+fn key_file_of(db_path: &str) -> Result<Option<KeyFile>, LedgerLockError> {
+    match KeyFile::read(Path::new(db_path)) {
+        Err(VaultError::Damaged) => Ok(None),
+        read => Ok(read?),
+    }
+}
+
 /// What the file is. Reads its first bytes only and changes nothing.
 #[uniffi::export]
 pub fn ledger_lock_state(db_path: String) -> Result<LedgerLockDto, LedgerLockError> {
@@ -112,20 +123,20 @@ pub fn ledger_lock_state(db_path: String) -> Result<LedgerLockDto, LedgerLockErr
         LedgerFileState::Encrypted => LedgerFileKind::Encrypted,
         LedgerFileState::Damaged => LedgerFileKind::Damaged,
     };
-    let names = if kind == LedgerFileKind::Encrypted {
-        match KeyFile::read(Path::new(&db_path)) {
-            Ok(file) => file
-                .iter()
-                .flat_map(KeyFile::candidates)
-                .map(names)
-                .collect(),
-            Err(VaultError::Damaged) => Vec::new(),
-            Err(error) => return Err(error.into()),
-        }
+    let file = if kind == LedgerFileKind::Encrypted {
+        key_file_of(&db_path)?
     } else {
-        Vec::new()
+        None
     };
-    Ok(LedgerLockDto { kind, names })
+    Ok(LedgerLockDto {
+        kind,
+        names: file
+            .iter()
+            .flat_map(KeyFile::candidates)
+            .map(names)
+            .collect(),
+        ledger_key_due: file.is_some_and(|file| file.ledger_key_due()),
+    })
 }
 
 /// Unlock with the key from the password store; false when it does not fit.
@@ -248,6 +259,21 @@ impl LedgerNewKeys {
         Self::make(&recovery_key, false)
     }
 
+    /// For another ledger of the same person: `known` is an encrypted one of
+    /// theirs, and `person_key` its key from the password store. The recovery
+    /// key stays the same and is not needed.
+    #[uniffi::constructor]
+    pub fn of_person(known: String, person_key: String) -> Result<Self, LedgerLockError> {
+        let known = KeyFile::read(Path::new(&known))?.ok_or(LedgerLockError::NoKeyFile)?;
+        let person = SecretKey::from_hex(&person_key)?;
+        let ledger = SecretKey::random();
+        Ok(Self {
+            file: known.next(&ledger, &person)?,
+            ledger,
+            person,
+        })
+    }
+
     pub fn keys(&self) -> LedgerKeysDto {
         keys_dto(&self.file, &self.ledger, &self.person)
     }
@@ -259,8 +285,64 @@ impl LedgerNewKeys {
 
     /// Give an unlocked encrypted ledger these keys. A failure leaves the old ones.
     pub fn change(&self, db_path: String) -> Result<(), LedgerLockError> {
-        change_ledger_key(&db_path, &self.ledger, &self.file).map_err(failed)
+        let file = match key_file_of(&db_path)? {
+            Some(old) => self.file.in_place_of(&old),
+            None => self.file.clone(),
+        };
+        change_ledger_key(&db_path, &self.ledger, &file).map_err(failed)
     }
+}
+
+/// A ledger whose recovery key was replaced through another one, `newer`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LedgerFollowerDto {
+    pub ledger: String,
+    pub newer: String,
+    pub person_id: String,
+    pub new_person_id: String,
+}
+
+/// Which of the person's ledgers the new recovery key does not open yet. Reads
+/// the key files only, so it does not matter which ledger is open.
+#[uniffi::export]
+pub fn ledger_followers(ledgers: Vec<String>) -> Vec<LedgerFollowerDto> {
+    let files: Vec<_> = ledgers
+        .into_iter()
+        .filter_map(|ledger| Some((key_file_of(&ledger).ok()??, ledger)))
+        .collect();
+    files
+        .iter()
+        .filter_map(|(file, ledger)| {
+            // The key may have been replaced more than once: the last one succeeds them all.
+            let (newer, newer_ledger) = files
+                .iter()
+                .filter(|(newer, _)| newer.succeeds(file))
+                .reduce(|one, other| if other.0.succeeds(&one.0) { other } else { one })?;
+            Some(LedgerFollowerDto {
+                ledger: ledger.clone(),
+                newer: newer_ledger.clone(),
+                person_id: file.person_id().to_owned(),
+                new_person_id: newer.person_id().to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// Put the ledger of `follower` behind the new recovery key. The ledger is not
+/// opened and keeps its own key until it is.
+#[uniffi::export]
+pub fn ledger_follow(
+    follower: LedgerFollowerDto,
+    person_key: String,
+    new_person_key: String,
+) -> Result<(), LedgerLockError> {
+    let read = |ledger: &str| KeyFile::read(Path::new(ledger))?.ok_or(LedgerLockError::NoKeyFile);
+    let person = SecretKey::from_hex(&person_key)?;
+    let new_person = SecretKey::from_hex(&new_person_key)?;
+    read(&follower.ledger)?
+        .following(&read(&follower.newer)?, &person, &new_person)?
+        .write(Path::new(&follower.ledger))?;
+    Ok(())
 }
 
 /// Make an unlocked encrypted ledger plain. A failure leaves it encrypted.

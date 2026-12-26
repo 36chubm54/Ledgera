@@ -21,6 +21,7 @@ ledgera_engine_vault.workspace = true
 uniffi = { workspace = true, features = ["cli"] }
 
 [dev-dependencies]
+serde_json.workspace = true
 rusqlite.workspace = true
 
 [[bin]]

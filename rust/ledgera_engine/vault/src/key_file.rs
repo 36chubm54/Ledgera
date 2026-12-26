@@ -36,6 +36,15 @@ pub struct KeyFile {
     /// not leave a ledger without the file that opens it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     previous: Option<Box<KeyFile>>,
+    /// Ids of the person keys this one took the place of. The other ledgers of
+    /// the person that still have one of them are to get the new one: their
+    /// files cannot all change at one moment either.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    replaced: Vec<String>,
+    /// The person key is new, the key of the ledger is not: only an open ledger
+    /// can be encrypted anew.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ledger_key_due: bool,
 }
 
 /// The person key behind the recovery key. Every ledger of a person has the same.
@@ -108,6 +117,8 @@ impl KeyFile {
             person: Person::new(&person, recovery_key, fast)?,
             ledger: Ledger::new(ledger, &person)?,
             previous: None,
+            replaced: Vec::new(),
+            ledger_key_due: false,
         };
         Ok((file, person))
     }
@@ -122,7 +133,63 @@ impl KeyFile {
             person: self.person.clone(),
             ledger: Ledger::new(ledger, person)?,
             previous: None,
+            replaced: self.replaced.clone(),
+            ledger_key_due: false,
         })
+    }
+
+    /// This file for a ledger that had the keys of `old`, noting the person key
+    /// that is no longer in use when it is another one.
+    pub fn in_place_of(&self, old: &Self) -> Self {
+        let mut file = self.clone();
+        if file.person.id != old.person.id {
+            for id in old.replaced.iter().chain([&old.person.id]) {
+                if !file.replaced.contains(id) {
+                    file.replaced.push(id.clone());
+                }
+            }
+        }
+        file
+    }
+
+    /// Whether the person key of this file took the place of the one in `other`.
+    pub fn succeeds(&self, other: &Self) -> bool {
+        self.replaced.contains(&other.person.id)
+    }
+
+    /// This file with the person key of `newer` instead of its own: the ledger
+    /// itself does not change and need not be open. `person` and `new_person`
+    /// are the two keys.
+    pub fn following(
+        &self,
+        newer: &Self,
+        person: &SecretKey,
+        new_person: &SecretKey,
+    ) -> VaultResult<Self> {
+        newer.ledger_key(new_person)?;
+        let mut file = self.clone();
+        // A change of the keys that did not end left more than one behind.
+        let mut next = Some(&mut file);
+        while let Some(file) = next {
+            if file.person.id == self.person.id {
+                let key = file.ledger_key(person)?;
+                file.ledger.wrapped = wrap(
+                    new_person.as_bytes(),
+                    key.as_bytes(),
+                    &purpose("ledger", &file.ledger.id),
+                )?;
+                file.person = newer.person.clone();
+                file.replaced = newer.replaced.clone();
+                file.ledger_key_due = true;
+            }
+            next = file.previous.as_deref_mut();
+        }
+        Ok(file)
+    }
+
+    /// The ledger is still encrypted with a key the old recovery key opened.
+    pub fn ledger_key_due(&self) -> bool {
+        self.ledger_key_due
     }
 
     /// This file with the one it is about to replace.
@@ -287,6 +354,42 @@ mod tests {
         assert_eq!(second.open(&recovery_key, true).unwrap().ledger, key);
         assert_eq!(second.ledger_key(&person), Ok(key.clone()));
         assert!(first.next(&key, &SecretKey::random()).is_err());
+    }
+
+    #[test]
+    fn a_new_person_key_reaches_the_other_ledgers_without_opening_them() {
+        let (old_recovery, recovery_key) = (recovery::generate(), recovery::generate());
+        let (key, closed_key) = (SecretKey::random(), SecretKey::random());
+        let (first, person) = KeyFile::first(&key, &old_recovery, true).unwrap();
+        let closed = first.next(&closed_key, &person).unwrap();
+
+        let (new, new_person) = KeyFile::first(&key, &recovery_key, true).unwrap();
+        let new = new.in_place_of(&first);
+        assert!(new.succeeds(&closed) && !closed.succeeds(&new));
+        let follower = closed.following(&new, &person, &new_person).unwrap();
+        assert_eq!(follower.ledger_id(), closed.ledger_id());
+        assert_eq!(
+            follower.open(&recovery_key, true).unwrap().ledger,
+            closed_key
+        );
+        assert_eq!(
+            follower.open(&old_recovery, true),
+            Err(VaultError::RecoveryWrong)
+        );
+        assert!(follower.ledger_key_due() && !new.ledger_key_due());
+        assert!(!new.succeeds(&follower));
+        assert!(closed.following(&new, &new_person, &new_person).is_err());
+        assert!(closed.following(&new, &person, &person).is_err());
+
+        // One more change before a ledger that was left out is reached.
+        let (newest, newest_person) = KeyFile::first(&key, &recovery_key, true).unwrap();
+        let newest = newest.in_place_of(&new);
+        assert!(newest.succeeds(&closed) && newest.succeeds(&follower));
+        let late = closed.following(&newest, &person, &newest_person).unwrap();
+        assert_eq!(late.ledger_key(&newest_person), Ok(closed_key));
+        // The ledger's own new key ends it.
+        let own = late.next(&SecretKey::random(), &newest_person).unwrap();
+        assert!(!own.in_place_of(&late).ledger_key_due());
     }
 
     #[test]

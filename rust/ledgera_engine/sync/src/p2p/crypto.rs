@@ -36,9 +36,7 @@ impl From<VaultError> for crate::SyncError {
         let code = match error {
             VaultError::RecoveryInvalid => ErrorCode::RecoveryInvalid,
             VaultError::RecoveryWrong => ErrorCode::RecoveryWrong,
-            VaultError::Damaged | VaultError::CopyWrong | VaultError::Failed(_) => {
-                ErrorCode::Other
-            },
+            VaultError::Damaged | VaultError::CopyWrong | VaultError::Failed(_) => ErrorCode::Other,
         };
         code.because(error.to_string())
     }
@@ -285,6 +283,7 @@ pub fn verify_pairing_proof_tls(
 }
 
 const PAIRING_PURPOSE: &[u8] = b"ledgera-pair/v1";
+const LEDGER_PURPOSE: &[u8] = b"ledgera-pair-ledger/v1";
 
 pub fn wrap_group_key(pair_key: &[u8; KEY_BYTES], group_key: &[u8]) -> P2pResult<String> {
     Ok(seal::wrap(pair_key, group_key, PAIRING_PURPOSE)?)
@@ -293,6 +292,17 @@ pub fn wrap_group_key(pair_key: &[u8; KEY_BYTES], group_key: &[u8]) -> P2pResult
 pub fn unwrap_group_key(pair_key: &[u8; KEY_BYTES], wrapped: &str) -> P2pResult<Vec<u8>> {
     seal::unwrap(pair_key, wrapped, PAIRING_PURPOSE)
         .ok_or_else(|| ErrorCode::WrongCode.because("wrong pairing code"))
+}
+
+/// The number of the group's ledger travels with the key, sealed the same way.
+pub fn wrap_ledger_number(pair_key: &[u8; KEY_BYTES], number: &str) -> P2pResult<String> {
+    Ok(seal::wrap(pair_key, number.as_bytes(), LEDGER_PURPOSE)?)
+}
+
+pub fn unwrap_ledger_number(pair_key: &[u8; KEY_BYTES], wrapped: &str) -> P2pResult<String> {
+    seal::unwrap(pair_key, wrapped, LEDGER_PURPOSE)
+        .and_then(|number| String::from_utf8(number).ok())
+        .ok_or_else(|| "the pairing answer is damaged".into())
 }
 
 /// Short public id of a group key, for the key marker in the feed. It tells

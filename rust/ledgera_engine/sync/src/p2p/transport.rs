@@ -176,9 +176,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Not signed: it only picks the words of a refusal.
+pub(crate) const LEDGER_HEADER: &str = "X-Ledgera-Ledger";
+
 pub struct PeerClient {
     pub address: String,
     device_id: String,
+    /// The number of this device's ledger, empty for one from before profiles.
+    ledger: String,
     keys: Option<GroupKeys>,
     /// The fingerprint the peer must present: pinned earlier, vouched for by
     /// the group in this session, or (pairing only) the first one seen.
@@ -205,6 +210,8 @@ pub struct PairAnswer {
     pub cert: Option<String>,
     /// Fingerprints of the group's earlier keys (none from an older build).
     pub past: Vec<String>,
+    /// The number of the group's ledger; empty for one from before profiles.
+    pub ledger: String,
 }
 
 /// The strings of a JSON list; anything else counts as an empty one.
@@ -223,10 +230,19 @@ impl PeerClient {
         Self {
             address: address.to_owned(),
             device_id: device_id.to_owned(),
+            ledger: String::new(),
             keys,
             cert: Mutex::new(None),
             vouched: AtomicBool::new(false),
         }
+    }
+
+    /// Say which ledger the requests are about: the peer may have another one
+    /// open. Without it they are about the one from before profiles.
+    #[must_use]
+    pub fn for_ledger(mut self, number: String) -> Self {
+        self.ledger = number;
+        self
     }
 
     /// Talk to a peer whose fingerprint is pinned: TLS only. `None` keeps the
@@ -254,7 +270,7 @@ impl PeerClient {
     ) -> (Vec<(&'static str, String)>, String) {
         let ts = now_s();
         let nonce = crypto::b64e(&crypto::random_bytes::<16>());
-        let headers = vec![
+        let mut headers = vec![
             ("X-Ledgera-Device", self.device_id.clone()),
             ("X-Ledgera-Ts", ts.to_string()),
             (
@@ -263,6 +279,9 @@ impl PeerClient {
             ),
             ("X-Ledgera-Nonce", nonce.clone()),
         ];
+        if !self.ledger.is_empty() {
+            headers.push((LEDGER_HEADER, self.ledger.clone()));
+        }
         (headers, nonce)
     }
 
@@ -532,6 +551,8 @@ impl PeerClient {
             "name": name,
             "cert": own_cert,
             "proof": crypto::pairing_proof_tls(&key, &self.device_id, &host_cert, own_cert),
+            // This build understands the number of a ledger.
+            "ledgers": true,
         });
         if let (Some(base), Some(object)) = (base_currency, request.as_object_mut()) {
             object.insert("base_currency".to_owned(), Value::String(base.to_owned()));
@@ -541,7 +562,12 @@ impl PeerClient {
             .get("wrapped_key")
             .and_then(Value::as_str)
             .ok_or("pairing answer has no key")?;
+        let ledger = match answer.get("wrapped_ledger").and_then(Value::as_str) {
+            Some(wrapped) => crypto::unwrap_ledger_number(&key, wrapped)?,
+            None => String::new(),
+        };
         Ok(PairAnswer {
+            ledger,
             group_key: crypto::unwrap_group_key(&key, wrapped)?,
             device_id: answer
                 .get("device_id")

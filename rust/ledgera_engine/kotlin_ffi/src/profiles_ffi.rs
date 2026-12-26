@@ -4,8 +4,15 @@
 //! `folder` is the one the first ledger lies in.
 
 use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use ledgera_engine_profiles::{ProfileError, ProfileStore};
+use ledgera_engine_profiles::{Draft, Profile, ProfileError, ProfileStore};
+use ledgera_engine_storage::{
+    LedgerCompatibility, LedgerFileState, complete_initial_setup, describe_new_ledger,
+    device_identity, initial_setup_pending, initialize_database, ledger_compatibility,
+    ledger_file_state, ledger_name, lock_ledger, set_ledger_name,
+};
+use ledgera_engine_vault::seal::random_bytes;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ProfileDto {
@@ -69,29 +76,85 @@ impl From<ProfileError> for ProfileListError {
     }
 }
 
-/// Changes nothing on the disk, whatever state the list is in.
+fn failed(detail: String) -> ProfileListError {
+    ProfileListError::Failed { detail }
+}
+
+fn profile_dto(profile: Profile) -> ProfileDto {
+    ProfileDto {
+        ledger: ledger_of(&profile),
+        id: profile.id,
+        name: profile.name,
+        colour: profile.colour,
+        archived_at_s: profile.archived_at,
+    }
+}
+
+fn ledger_of(profile: &Profile) -> String {
+    profile.ledger.to_string_lossy().into_owned()
+}
+
+/// The ledger can be read and written right now: it is there, this build knows
+/// its version, and it is not locked.
+fn usable(ledger: &str) -> bool {
+    let there = ledger_file_state(ledger)
+        .is_ok_and(|state| matches!(state, LedgerFileState::Plain | LedgerFileState::Encrypted));
+    there && ledger_compatibility(ledger) == Ok(LedgerCompatibility::Supported)
+}
+
+/// Changes nothing on the disk, whatever state the list is in. A name that was
+/// lost with the list is read from the ledger, when that can be done.
 #[uniffi::export]
 pub fn profile_list(folder: String) -> Result<ProfileListDto, ProfileListError> {
-    let profiles = ProfileStore::new(folder).read()?;
+    let mut profiles = ProfileStore::new(folder).read()?;
+    // A profile alone is shown without its name: do not open its ledger for that.
+    if profiles.all.len() > 1 {
+        for profile in &mut profiles.all {
+            let ledger = ledger_of(profile);
+            if profile.name.is_empty()
+                && usable(&ledger)
+                && let Ok(Some(name)) = ledger_name(&ledger)
+            {
+                profile.name = name;
+            }
+        }
+    }
     Ok(ProfileListDto {
-        profiles: profiles
-            .all
-            .into_iter()
-            .map(|profile| ProfileDto {
-                id: profile.id,
-                name: profile.name,
-                colour: profile.colour,
-                archived_at_s: profile.archived_at,
-                ledger: profile.ledger.to_string_lossy().into_owned(),
-            })
-            .collect(),
+        profiles: profiles.all.into_iter().map(profile_dto).collect(),
         last_id: profiles.last,
     })
 }
 
+/// The name goes into the ledger too. A locked one gets it when it opens.
 #[uniffi::export]
 pub fn profile_rename(folder: String, id: String, name: String) -> Result<(), ProfileListError> {
-    Ok(ProfileStore::new(folder).rename(&id, &name)?)
+    let store = ProfileStore::new(folder);
+    store.rename(&id, &name)?;
+    keep_name(&store, &id);
+    Ok(())
+}
+
+/// The list and the ledger remember the same name; the list decides, unless it
+/// was lost. Not worth failing for: the next opening does it again.
+fn keep_name(store: &ProfileStore, id: &str) {
+    let Ok(profiles) = store.read() else { return };
+    let Some(profile) = profiles.all.iter().find(|profile| profile.id == id) else {
+        return;
+    };
+    let ledger = ledger_of(profile);
+    if !usable(&ledger) {
+        return;
+    }
+    let Ok(known) = ledger_name(&ledger) else {
+        return;
+    };
+    let _ = match known {
+        Some(known) if profile.name.is_empty() => store.rename(id, &known).is_ok(),
+        known if !profile.name.is_empty() && known.as_ref() != Some(&profile.name) => {
+            set_ledger_name(&ledger, &profile.name).is_ok()
+        }
+        _ => true,
+    };
 }
 
 #[uniffi::export]
@@ -113,8 +176,306 @@ pub fn profile_restore(folder: String, id: String) -> Result<(), ProfileListErro
     Ok(ProfileStore::new(folder).restore(&id)?)
 }
 
-/// Remember it as the one to open at the next start.
+/// The ledger of the profile is open: remember it as the one to open at the
+/// next start.
 #[uniffi::export]
 pub fn profile_opened(folder: String, id: String) -> Result<(), ProfileListError> {
-    Ok(ProfileStore::new(folder).opened(&id)?)
+    let store = ProfileStore::new(folder);
+    store.opened(&id)?;
+    keep_name(&store, &id);
+    Ok(())
+}
+
+/// At the start of the app: take away profiles whose creation was cut short.
+#[uniffi::export]
+pub fn profile_clear_drafts(folder: String) -> Result<(), ProfileListError> {
+    Ok(ProfileStore::new(folder).clear_drafts()?)
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NewProfileDto {
+    pub name: String,
+    pub colour: String,
+    pub base_currency: String,
+    pub wallet_name: String,
+    /// In the base currency.
+    pub initial_balance: String,
+    /// The open ledger, whose device the new one belongs to as well.
+    pub beside: String,
+    pub install_id: String,
+}
+
+/// A profile that is not there yet. Its ledger can be encrypted before
+/// `finish`; let go of without that, it leaves nothing behind.
+#[derive(uniffi::Object)]
+pub struct ProfileDraft {
+    draft: Mutex<Option<Draft>>,
+    ledger: String,
+}
+
+/// Build the ledger of an empty profile.
+#[uniffi::export]
+pub fn profile_draft(
+    folder: String,
+    request: NewProfileDto,
+) -> Result<Arc<ProfileDraft>, ProfileListError> {
+    let id: String = random_bytes::<16>()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let draft = ProfileStore::new(folder).draft(&id, &request.name, &request.colour)?;
+    let ledger = draft.ledger().to_string_lossy().into_owned();
+    let made = ProfileDraft {
+        draft: Mutex::new(Some(draft)),
+        ledger,
+    };
+    made.build(&request).map_err(failed)?;
+    Ok(Arc::new(made))
+}
+
+impl ProfileDraft {
+    fn build(&self, request: &NewProfileDto) -> Result<(), String> {
+        let name = self.draft().as_ref().map(|draft| draft.name().to_owned());
+        initialize_database(&self.ledger)?;
+        complete_initial_setup(
+            &self.ledger,
+            &request.base_currency,
+            &request.wallet_name,
+            &request.initial_balance,
+        )?;
+        let identity = device_identity(&request.beside, &request.install_id)?;
+        describe_new_ledger(&self.ledger, &name.unwrap_or_default(), &identity)
+    }
+
+    fn draft(&self) -> std::sync::MutexGuard<'_, Option<Draft>> {
+        self.draft.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[uniffi::export]
+impl ProfileDraft {
+    pub fn ledger(&self) -> String {
+        self.ledger.clone()
+    }
+
+    /// The profile takes its place in the list. It is not open, and an
+    /// encrypted one is locked.
+    pub fn finish(&self) -> Result<ProfileDto, ProfileListError> {
+        let draft = self.draft().take().ok_or(ProfileListError::Unknown)?;
+        let ready = initial_setup_pending(&self.ledger).map(|pending| !pending);
+        // The folder moves: Windows does not allow that while a file in it is open.
+        lock_ledger(&self.ledger);
+        if !ready.map_err(failed)? {
+            return Err(failed("the new ledger is not complete".to_owned()));
+        }
+        Ok(profile_dto(draft.finish()?))
+    }
+
+    /// Give the profile up.
+    pub fn discard(&self) {
+        lock_ledger(&self.ledger);
+        self.draft().take();
+    }
+}
+
+impl Drop for ProfileDraft {
+    fn drop(&mut self) {
+        self.discard();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ledger_lock_ffi::{
+        LedgerNewKeys, ledger_follow, ledger_followers, ledger_lock_state, ledger_recover,
+        ledger_unlock,
+    };
+    use ledgera_engine_storage::{
+        export_full_backup_json, ledger_number, open_ledger, storage_release_ledger,
+    };
+    use ledgera_engine_vault::recovery;
+    use std::fs;
+    use std::path::PathBuf;
+
+    struct Installation(PathBuf);
+
+    impl Installation {
+        /// With the ledger it had before profiles.
+        fn new(name: &str) -> Self {
+            let folder = std::env::temp_dir().join(format!(
+                "ledgera-profiles-ffi-{name}-{}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&folder);
+            fs::create_dir_all(&folder).unwrap();
+            let installation = Self(folder);
+            initialize_database(&installation.first()).unwrap();
+            complete_initial_setup(&installation.first(), "KZT", "Cash", "100").unwrap();
+            installation
+        }
+
+        fn folder(&self) -> String {
+            self.0.to_str().unwrap().to_owned()
+        }
+
+        fn first(&self) -> String {
+            self.0.join("ledgera.db").to_str().unwrap().to_owned()
+        }
+
+        fn draft(&self, name: &str, currency: &str) -> Result<Arc<ProfileDraft>, ProfileListError> {
+            profile_draft(
+                self.folder(),
+                NewProfileDto {
+                    name: name.to_owned(),
+                    colour: String::new(),
+                    base_currency: currency.to_owned(),
+                    wallet_name: "Efectivo".to_owned(),
+                    initial_balance: "50".to_owned(),
+                    beside: self.first(),
+                    install_id: "install".to_owned(),
+                },
+            )
+        }
+
+        fn names(&self) -> Vec<String> {
+            let list = profile_list(self.folder()).unwrap();
+            list.profiles
+                .into_iter()
+                .map(|profile| profile.name)
+                .collect()
+        }
+    }
+
+    impl Drop for Installation {
+        fn drop(&mut self) {
+            for profile in profile_list(self.folder()).unwrap().profiles {
+                lock_ledger(&profile.ledger);
+            }
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn base_currency(ledger: &str) -> String {
+        open_ledger(ledger)
+            .unwrap()
+            .query_row(
+                "SELECT value FROM schema_meta WHERE key = 'base_currency'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_new_profile_has_its_own_currency_and_leaves_the_first_as_it_was() {
+        let installation = Installation::new("create");
+        let entries = |ledger: &str| {
+            let copy = installation.0.join("copy.json");
+            export_full_backup_json(ledger, copy.to_str().unwrap()).unwrap();
+            let mut copy: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(copy).unwrap()).unwrap();
+            copy.as_object_mut().unwrap().remove("meta");
+            copy
+        };
+        let before = entries(&installation.first());
+        let made = installation
+            .draft("Spain", "EUR")
+            .unwrap()
+            .finish()
+            .unwrap();
+        assert_eq!(installation.names(), ["", "Spain"]);
+        assert_eq!(base_currency(&made.ledger), "EUR");
+        assert_eq!(base_currency(&installation.first()), "KZT");
+        assert_eq!(entries(&installation.first()), before);
+        assert!(!initial_setup_pending(&made.ledger).unwrap());
+        let number = |ledger: &str| ledger_number(&open_ledger(ledger).unwrap()).unwrap();
+        assert_eq!(number(&installation.first()), "");
+        assert!(!number(&made.ledger).is_empty());
+        profile_opened(installation.folder(), made.id.clone()).unwrap();
+        assert_eq!(
+            profile_list(installation.folder()).unwrap().last_id,
+            made.id
+        );
+    }
+
+    #[test]
+    fn a_profile_that_cannot_be_built_leaves_nothing() {
+        let installation = Installation::new("failure");
+        assert!(installation.draft("Spain", "EURO").is_err());
+        installation.draft("Spain", "EUR").unwrap().discard();
+        drop(installation.draft("Spain", "EUR").unwrap());
+        assert_eq!(installation.names(), [""]);
+        let left = fs::read_dir(installation.0.join("profiles"))
+            .unwrap()
+            .count();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn a_name_lost_with_the_list_comes_from_the_ledger() {
+        let installation = Installation::new("names");
+        let made = installation
+            .draft("Spain", "EUR")
+            .unwrap()
+            .finish()
+            .unwrap();
+        profile_rename(installation.folder(), "main".to_owned(), "Home".to_owned()).unwrap();
+        profile_rename(
+            installation.folder(),
+            made.id.clone(),
+            "Valencia".to_owned(),
+        )
+        .unwrap();
+        let list = installation.0.join("profiles.json");
+        fs::remove_file(&list).unwrap();
+        assert_eq!(installation.names(), ["Home", "Valencia"]);
+        assert!(!list.exists());
+        profile_opened(installation.folder(), made.id).unwrap();
+        assert!(fs::read_to_string(&list).unwrap().contains("Valencia"));
+    }
+
+    #[test]
+    fn a_new_recovery_key_opens_every_profile_and_the_old_one_none() {
+        let installation = Installation::new("renew");
+        let first = installation.first();
+        storage_release_ledger(&first);
+        let old_key = recovery::generate();
+        let old = LedgerNewKeys::new(old_key.clone()).unwrap();
+        old.encrypt(first.clone()).unwrap();
+        let old_person = old.keys().person_key;
+
+        // Encrypted like the first one, without its recovery key.
+        let draft = installation.draft("Spain", "EUR").unwrap();
+        let keys = LedgerNewKeys::of_person(first.clone(), old_person.clone()).unwrap();
+        keys.encrypt(draft.ledger()).unwrap();
+        let closed = draft.finish().unwrap().ledger;
+        let state = || ledger_lock_state(closed.clone()).unwrap();
+        assert_eq!(state().names[0].person_id, old.keys().names.person_id);
+        assert!(!usable(&closed));
+
+        // The first is open and gets new keys; the other is closed.
+        let new_key = recovery::generate();
+        let new = LedgerNewKeys::new(new_key.clone()).unwrap();
+        new.change(first.clone()).unwrap();
+        let ledgers = vec![first.clone(), closed.clone()];
+        let followers = ledger_followers(ledgers.clone());
+        assert_eq!(followers.len(), 1);
+        assert_eq!(followers[0].ledger, closed);
+        ledger_follow(followers[0].clone(), old_person, new.keys().person_key).unwrap();
+        assert_eq!(ledger_followers(ledgers), []);
+        assert!(state().ledger_key_due);
+        assert!(ledger_recover(closed.clone(), old_key).is_err());
+        let opened = ledger_recover(closed.clone(), new_key.clone()).unwrap();
+        assert_eq!(base_currency(&closed), "EUR");
+
+        // Open now: its own key changes too.
+        let own = LedgerNewKeys::of_person(closed.clone(), new.keys().person_key).unwrap();
+        own.change(closed.clone()).unwrap();
+        assert!(!state().ledger_key_due);
+        lock_ledger(&closed);
+        assert_eq!(ledger_unlock(closed.clone(), opened.ledger_key), Ok(false));
+        ledger_recover(closed.clone(), new_key).unwrap();
+        assert_eq!(base_currency(&closed), "EUR");
+    }
 }

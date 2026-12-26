@@ -43,6 +43,10 @@ pub enum ErrorCode {
     Unreachable,
     /// The other device is just turning sync off.
     PeerStopping,
+    /// The other device has another of its ledgers open.
+    OtherLedger,
+    /// The cloud does not keep ledgers with a number yet.
+    CloudOneLedger,
     /// Devices on this network are not found by themselves.
     NoDiscovery,
     PortBusy,
@@ -132,6 +136,9 @@ impl SyncError {
         // Its own state means something else seen from here, and what is none
         // of a peer's business says nothing.
         let code = match code {
+            _ if answer.get("ledger").and_then(Value::as_str) == Some("other") => {
+                ErrorCode::OtherLedger
+            }
             ErrorCode::Stopped => ErrorCode::PeerStopping,
             ErrorCode::NotPaired => ErrorCode::PeerLeft,
             ErrorCode::UpdateApp => ErrorCode::PeerOutdated,
@@ -148,6 +155,13 @@ impl SyncError {
         };
         code.because(format!("{request} -> {status}: {text}"))
     }
+}
+
+/// A device that has another ledger open cannot answer, and nothing is wrong
+/// with the group. A build from before profiles reads the same answer as "sync
+/// is being turned off there, try later".
+pub(crate) fn other_ledger_open() -> Value {
+    json!({"error": "sync is stopped", "code": ErrorCode::Stopped, "ledger": "other"})
 }
 
 /// The code of an answer from a build that sent only the text. Those texts
@@ -205,6 +219,14 @@ mod tests {
         // A code of a newer build.
         answer["code"] = json!("invented_later");
         assert_eq!(said(500, &answer), ErrorCode::Other);
+    }
+
+    #[test]
+    fn another_open_ledger_reads_as_a_pause_where_it_is_not_known() {
+        let mut answer = other_ledger_open();
+        assert_eq!(said(503, &answer), ErrorCode::OtherLedger);
+        answer.as_object_mut().unwrap().remove("ledger");
+        assert_eq!(said(503, &answer), ErrorCode::PeerStopping);
     }
 
     #[test]

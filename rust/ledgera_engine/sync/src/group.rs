@@ -12,7 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use ledgera_engine_storage::{
     AUTOMATIC_PREFIX, adopt_group_base_currency, automatic_backup_folder, export_automatic_backup,
-    ledger_has_user_data,
+    ledger_has_user_data, ledger_number, set_ledger_number,
 };
 use rusqlite::OptionalExtension;
 
@@ -45,6 +45,8 @@ pub(crate) struct Entry<'a> {
     pub past: &'a [String],
     /// The device that gave the key, if one did.
     pub host: Option<&'a str>,
+    /// The number of the group's ledger: every ledger in a group has the same.
+    pub ledger: &'a str,
 }
 
 /// What entering a group did.
@@ -61,6 +63,8 @@ pub(crate) struct Entered {
 pub(crate) struct Group {
     db_path: String,
     key: Mutex<Option<Vec<u8>>>,
+    /// The number of this ledger, empty for one from before profiles.
+    ledger: Mutex<String>,
     left_out: AtomicBool,
 }
 
@@ -69,6 +73,7 @@ impl Group {
         Ok(Self {
             db_path: db_path.to_owned(),
             key: Mutex::new(key),
+            ledger: Mutex::new(ledger_number(engine.connection())?),
             left_out: AtomicBool::new(get(engine, LEFT_OUT_KEY)?.as_deref() == Some("1")),
         })
     }
@@ -79,6 +84,13 @@ impl Group {
 
     pub fn key(&self) -> Option<Vec<u8>> {
         self.lock_key().clone()
+    }
+
+    pub fn ledger(&self) -> String {
+        self.ledger
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub fn keys(&self) -> Option<GroupKeys> {
@@ -191,6 +203,10 @@ impl Group {
             position::drop_key_moves(&engine)?;
         }
         set_past_keys(&engine, &past)?;
+        set_ledger_number(engine.connection(), entry.ledger)?;
+        entry
+            .ledger
+            .clone_into(&mut self.ledger.lock().unwrap_or_else(PoisonError::into_inner));
         *self.lock_key() = Some(entry.key.to_vec());
         self.set_left_out(&engine, held, false)?;
         if let Some(base) = entry.base {
@@ -403,6 +419,7 @@ mod tests {
                     replace: false,
                     past,
                     host: None,
+                    ledger: "",
                 },
             )
             .unwrap()

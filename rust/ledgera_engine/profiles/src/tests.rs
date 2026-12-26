@@ -197,3 +197,64 @@ fn what_another_build_wrote_is_kept() {
     assert_eq!(folder.ids(), [FIRST_ID, A]);
     assert_eq!(folder.store().opened(A), Err(ProfileError::Newer));
 }
+
+#[test]
+fn a_new_profile_appears_whole_and_after_the_others() {
+    let folder = Folder::new(&[A]);
+    folder.store().rename(A, "Work").unwrap();
+    let draft = folder.store().draft(B, " Spain ", "teal").unwrap();
+    fs::write(draft.ledger(), b"ledger").unwrap();
+    assert_eq!(folder.ids(), [FIRST_ID, A]);
+    let made = draft.finish().unwrap();
+    assert_eq!(
+        (made.name.as_str(), made.colour.as_str()),
+        ("Spain", "teal")
+    );
+    assert_eq!(fs::read(&made.ledger).unwrap(), b"ledger");
+    assert_eq!(folder.ids(), [FIRST_ID, A, B]);
+    let folders = fs::read_dir(folder.0.join("profiles")).unwrap().count();
+    assert_eq!(folders, 2);
+}
+
+#[test]
+fn whatever_stops_the_creation_leaves_no_profile() {
+    let folder = Folder::new(&[]);
+    let store = folder.store();
+    store.rename(FIRST_ID, "Home").unwrap();
+    let before = folder.text();
+    // Given up half way.
+    let draft = store.draft(A, "Spain", "").unwrap();
+    fs::write(draft.ledger(), b"half").unwrap();
+    drop(draft);
+    // No ledger was built.
+    assert!(store.draft(A, "Spain", "").unwrap().finish().is_err());
+    assert_eq!(folder.text(), before);
+    assert_eq!(folder.ids(), [FIRST_ID]);
+    // The app was killed: before the entry was written, and after it.
+    for killed_late in [false, true] {
+        let draft = store.draft(A, "Spain", "").unwrap();
+        fs::write(draft.ledger(), b"half").unwrap();
+        if killed_late {
+            draft.describe(true).unwrap();
+        }
+        std::mem::forget(draft);
+        assert_eq!(folder.ids(), [FIRST_ID]);
+        store.clear_drafts().unwrap();
+        assert_eq!(fs::read_dir(folder.0.join("profiles")).unwrap().count(), 0);
+        assert_eq!(folder.ids(), [FIRST_ID]);
+    }
+}
+
+#[test]
+fn a_profile_that_cannot_be_described_is_refused_before_its_ledger_is_built() {
+    let folder = Folder::new(&[A]);
+    let store = folder.store();
+    let refused = |id, name, colour| store.draft(id, name, colour).unwrap_err();
+    assert_eq!(refused(B, "  ", ""), ProfileError::NameInvalid);
+    assert_eq!(refused(B, "Spain", "#fff"), ProfileError::ColourInvalid);
+    assert_eq!(refused("../x", "Spain", ""), ProfileError::Unknown);
+    assert!(matches!(refused(A, "Spain", ""), ProfileError::Failed(_)));
+    folder.put(r#"{"v": 2}"#);
+    assert_eq!(refused(B, "Spain", ""), ProfileError::Newer);
+    assert_eq!(fs::read_dir(folder.0.join("profiles")).unwrap().count(), 1);
+}

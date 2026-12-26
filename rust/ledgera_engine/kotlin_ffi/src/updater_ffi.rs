@@ -265,34 +265,49 @@ impl UpdateService {
     }
 }
 
-/// (original, copy) of every file. Numbers keep files of the same name apart.
+/// (original, copy) of every file, the open ledger first. Numbers keep files of the same name apart.
 fn copy_data(
     folder: &Path,
     ledgers: &[String],
     others: &[String],
 ) -> Result<Vec<(PathBuf, PathBuf)>, LedgeraEngineError> {
     let mut copies = Vec::new();
+    let mut journals = Vec::new();
     for ledger in ledgers {
         let copy = folder.join(format!("{}-ledger.db", copies.len()));
-        copy_ledger(ledger, &copy).map_err(crate::storage_error)?;
+        if copies.is_empty() {
+            copy_ledger(ledger, &copy).map_err(crate::storage_error)?;
+        } else {
+            // Nothing uses the others. They are copied as they lie, so one that is
+            // locked or damaged does not hold the update up.
+            copy_file(Path::new(ledger), &copy)?;
+            journals.push(PathBuf::from(format!("{ledger}-wal")));
+        }
         copies.push((PathBuf::from(ledger), copy));
     }
     // An encrypted ledger comes back together with its key file.
-    let key_files = ledgers.iter().map(|ledger| key_file::path_for(Path::new(ledger)));
+    let key_files = ledgers
+        .iter()
+        .map(|ledger| key_file::path_for(Path::new(ledger)));
     for other in others
         .iter()
         .map(PathBuf::from)
         .chain(key_files)
+        .chain(journals)
         .filter(|path| path.exists())
     {
         let name = other.file_name().unwrap_or_default().to_string_lossy();
         let copy = folder.join(format!("{}-{name}", copies.len()));
-        std::fs::copy(&other, &copy).map_err(|error| {
-            crate::storage_error(format!("copying the data failed: {}", error.kind()))
-        })?;
+        copy_file(&other, &copy)?;
         copies.push((other, copy));
     }
     Ok(copies)
+}
+
+fn copy_file(from: &Path, to: &Path) -> Result<(), LedgeraEngineError> {
+    std::fs::copy(from, to)
+        .map(|_| ())
+        .map_err(|error| crate::storage_error(format!("copying the data failed: {}", error.kind())))
 }
 
 fn update_error(error: updater::Error) -> LedgeraEngineError {
@@ -332,12 +347,17 @@ mod tests {
         std::fs::create_dir_all(&copies).unwrap();
         let others = [path("profiles.json"), path("missing.json")];
         let done = copy_data(&copies, &ledgers, &others).unwrap();
-        assert_eq!(done.len(), 4);
+        assert!(done.len() >= 4);
         assert!(done.iter().all(|(_, copy)| copy.exists()));
         // Another test may have turned the connection pool on, which keeps the ledgers open.
         ledgera_engine_storage::storage_close_idle_connections();
         std::fs::write(path("b.db"), "damaged").unwrap();
-        assert!(copy_data(&copies, &ledgers, &[]).is_err());
+        std::fs::write(path("b.db-wal"), "journal").unwrap();
+        let done = copy_data(&copies, &ledgers, &[]).unwrap();
+        let read = |index: usize| std::fs::read_to_string(&done[index].1).unwrap();
+        assert_eq!((read(1), read(3)), ("damaged".into(), "journal".into()));
+        let open_one_is_damaged = [path("b.db"), path("a.db")];
+        assert!(copy_data(&copies, &open_one_is_damaged, &[]).is_err());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

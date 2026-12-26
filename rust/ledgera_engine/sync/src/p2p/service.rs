@@ -524,6 +524,11 @@ impl Shared {
     /// otherwise the 401 answer. A correctly signed request from a device whose
     /// clock is off says so, because "unauthorized" alone gives no hint.
     fn authorized(&self, request: &http::Request) -> Result<(String, GroupKeys), (u16, Value)> {
+        // Asked about another ledger of this installation: the group there has
+        // not changed, so the group hint below would mislead the peer.
+        if request.header(transport::LEDGER_HEADER) != self.group.ledger() {
+            return Err((503, crate::error::other_ledger_open()));
+        }
         let keys = self.keys();
         // The group hint is in every announcement anyway. A paired device
         // whose requests fail here learns from it that this device changed
@@ -870,6 +875,17 @@ impl Shared {
         if guest_cert.is_empty() {
             return (400, json!({"error": "cert is required"}));
         }
+        // A build from before profiles would exchange this ledger as its first
+        // one. The words it knows for this ask to update both devices.
+        let ledger = self.group.ledger();
+        if !ledger.is_empty() && body.get("ledgers") != Some(&Value::Bool(true)) {
+            return (
+                409,
+                ErrorCode::Insecure
+                    .because("this ledger needs a newer Ledgera: update it on both devices")
+                    .body(),
+            );
+        }
         // A ledger in another base currency cannot join: its amounts would be
         // read in this one. Refused before the guess spends an attempt.
         let guest_base = body.get("base_currency").and_then(Value::as_str);
@@ -898,6 +914,13 @@ impl Shared {
         let Ok(wrapped) = crypto::wrap_group_key(&key, &group_key) else {
             return (500, json!({"error": "pairing failed"}));
         };
+        let wrapped_ledger = if ledger.is_empty() {
+            None
+        } else if let Ok(wrapped) = crypto::wrap_ledger_number(&key, &ledger) {
+            Some(wrapped)
+        } else {
+            return (500, json!({"error": "pairing failed"}));
+        };
         *pairing = None; // one device per code
         drop(pairing);
         let name = body.get("name").and_then(Value::as_str).unwrap_or("");
@@ -907,7 +930,8 @@ impl Shared {
         }
         (
             200,
-            json!({"wrapped_key": wrapped, "device_id": self.device_id, "name": self.name,
+            json!({"wrapped_key": wrapped, "wrapped_ledger": wrapped_ledger,
+                "device_id": self.device_id, "name": self.name,
                 "past": self.group.past_keys()}),
         )
     }
@@ -1206,6 +1230,7 @@ impl Shared {
             .keys()
             .ok_or_else(|| ErrorCode::NotPaired.because("this device is not paired yet"))?;
         let client = PeerClient::new(address, &self.device_id, Some(keys.clone()))
+            .for_ledger(self.group.ledger())
             .with_cert(self.pin(device_id));
         // The sync lock covers only work on this ledger, never a request to
         // the peer: two devices exchanging with each other at the same time
@@ -1618,6 +1643,10 @@ impl P2pService {
             // refused by the host for its current one.
             adopt.as_deref().or(local_base.as_deref()),
         )?;
+        // The cloud does not tell ledgers apart yet: it must not get this one.
+        if !answer.ledger.is_empty() {
+            crate::relay::stop();
+        }
         let entered;
         {
             let held = lock(&self.shared.sync_lock);
@@ -1629,6 +1658,7 @@ impl P2pService {
                     replace,
                     past: &answer.past,
                     host: Some(&answer.device_id),
+                    ledger: &answer.ledger,
                 },
             )?;
             let engine = SyncEngine::attach(&self.shared.db_path)?;
@@ -1960,6 +1990,10 @@ impl HostLink {
         self.0.group.key()
     }
 
+    pub fn ledger_number(&self) -> String {
+        self.0.group.ledger()
+    }
+
     /// The code of this device's open local-network pairing window: a device
     /// of the same account may bring it to the relay instead.
     pub fn lan_pairing_code(&self) -> Option<String> {
@@ -2063,6 +2097,8 @@ impl HostLink {
                     replace,
                     past,
                     host,
+                    // The cloud has only ledgers without a number yet.
+                    ledger: "",
                 },
             )
         })

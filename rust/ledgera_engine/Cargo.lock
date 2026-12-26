@@ -2381,6 +2381,7 @@ dependencies = [
  "ledgera_engine_updater",
  "ledgera_engine_vault",
  "rusqlite",
+ "serde_json",
  "uniffi",
 ]
 
