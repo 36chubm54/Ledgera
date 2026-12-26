@@ -111,6 +111,13 @@ object DesktopCredentialStore {
     fun savePersonKey(personId: String, key: String) =
         saveTarget(DesktopProfile.target("$PERSON_KEY_PREFIX$personId"), key)
 
+    fun deleteLedgerKey(ledgerId: String) = deleteTarget(DesktopProfile.target("$LEDGER_KEY_PREFIX$ledgerId"))
+
+    fun deletePersonKey(personId: String) = deleteTarget(DesktopProfile.target("$PERSON_KEY_PREFIX$personId"))
+
+    /** Whether there is a store at all; a locked one counts. */
+    fun isAvailable(): Boolean = isWindows() || commandLineStore?.isAvailable == true
+
     private fun readTarget(target: String): String? = when {
         isWindows() -> readWindowsTarget(target)
         // An error, not "nothing stored": the caller then warns that the key is not kept.

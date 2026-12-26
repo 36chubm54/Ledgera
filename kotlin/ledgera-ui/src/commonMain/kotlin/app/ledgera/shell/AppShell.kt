@@ -152,6 +152,8 @@ fun AppShell(
     shortcutRuntime: ShortcutRuntime? = null,
     trayModel: WindowTrayModel? = null,
     updateViewModel: UpdateViewModel? = null,
+    startupNotice: String? = null,
+    onStartupNoticeShown: () -> Unit = {},
 ) {
     val viewModel = ledger.shell
     val operationsViewModel = ledger.operations
@@ -550,7 +552,7 @@ fun AppShell(
 
     ProvideShortcutController(shortcutController) {
         ToastHost(
-        message = shortcutFeedback ?: pendingState.notice ?: when (state.selectedSection) {
+        message = startupNotice ?: shortcutFeedback ?: pendingState.notice ?: when (state.selectedSection) {
             DesktopSection.Operations -> operationsState.notice ?: operationsState.error
             DesktopSection.Debts -> debtsState.notice ?: debtsState.error
             DesktopSection.Mandatory -> mandatoryState.notice ?: mandatoryState.error
@@ -562,7 +564,9 @@ fun AppShell(
         },
         modifier = modifier.fillMaxSize(),
         onDismiss = {
-            if (shortcutFeedback != null) {
+            if (startupNotice != null) {
+                onStartupNoticeShown()
+            } else if (shortcutFeedback != null) {
                 shortcutController.clearShortcutFeedback()
             } else if (pendingState.notice != null) {
                 pendingPayments.clearFeedback()
@@ -695,6 +699,7 @@ fun AppShell(
                             updateViewModel = updateViewModel,
                             onInstallUpdate = installUpdate,
                             accountViewModel = accountViewModel,
+                            protectionViewModel = ledger.protection,
                         )
                     }
                 }

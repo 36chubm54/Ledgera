@@ -2,7 +2,9 @@ package app.ledgera.settings
 
 import app.ledgera.bridge.SettingsEngine
 import app.ledgera.model.money
+import app.ledgera.lock.BackupSecretException
 import app.ledgera.model.AuditFinding
+import app.ledgera.model.FullBackupResult
 import app.ledgera.model.CreateWalletRequest
 import app.ledgera.model.CurrencyProviderDefinitionRequest
 import app.ledgera.model.CurrencyProviderSetting
@@ -52,6 +54,26 @@ class SettingsViewModelTest {
             ProviderDefinitionCheck(request, listOf("Provider endpoint cannot target a private or loopback address")),
             viewModel.state.value.providerDefinitionCheck,
         )
+    }
+
+    @Test
+    fun aProtectedBackupAsksForItsPasswordOnceForPreviewAndRestore() {
+        val engine = FakeSettingsEngine()
+        val viewModel = SettingsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.previewBackup("copy.ledgera")
+        assertEquals("copy.ledgera", viewModel.state.value.protectedBackup)
+        assertEquals(null, viewModel.state.value.backupSecretError)
+        viewModel.previewBackup("copy.ledgera", "guess")
+        assertEquals("Wrong password or recovery key", viewModel.state.value.backupSecretError)
+        assertEquals(null, viewModel.state.value.backupPreview)
+        viewModel.previewBackup("copy.ledgera", "password")
+        assertEquals(null, viewModel.state.value.protectedBackup)
+        assertEquals("copy.ledgera", viewModel.state.value.backupPath)
+        viewModel.restoreBackup()
+        assertEquals("copy.ledgera" to "password", engine.restored)
+
+        viewModel.exportBackup("copy.ledgera", "password")
+        assertEquals("copy.ledgera" to "password", engine.exported)
     }
 
     @Test
@@ -299,6 +321,26 @@ private class FakeSettingsEngine(
     private val credentialError: Throwable? = null,
     private val providerDiagnostic: String = "",
 ) : SettingsEngine {
+    var restored: Pair<String, String?>? = null
+    var exported: Pair<String, String?>? = null
+
+    override suspend fun previewFullBackup(path: String, secret: String?): FullBackupResult {
+        if (secret != "password") throw BackupSecretException(wrong = secret != null)
+        return backup(path)
+    }
+
+    override suspend fun importFullBackup(path: String, secret: String?): FullBackupResult {
+        restored = path to secret
+        return backup(path)
+    }
+
+    override suspend fun exportFullBackup(path: String, password: String?): FullBackupResult {
+        exported = path to password
+        return backup(path)
+    }
+
+    private fun backup(path: String) = FullBackupResult(path, 1, 0, 0, 0, 0, 0, 0, "sum", 0)
+
     override suspend fun resolveCurrencyProviderCredential(providerId: String): String {
         credentialError?.let { throw it }
         return "secret of $providerId"

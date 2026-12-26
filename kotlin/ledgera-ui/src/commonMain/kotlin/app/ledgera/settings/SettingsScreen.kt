@@ -7,6 +7,7 @@ import app.ledgera.localization.regionNumber
 import app.ledgera.distribution.DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS
 import app.ledgera.distribution.MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS
 import app.ledgera.localization.LText
+import app.ledgera.lock.ProtectionViewModel
 import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
@@ -101,16 +102,23 @@ import app.ledgera.validation.currentLedgerDate
 
 interface SettingsFileActions {
     fun openBackupPath(): String?
-    fun saveBackupPath(): String?
-    /** Asks where to save the recovery key and writes [text] there: the path, or null when cancelled. Throws when writing fails. */
+    /** [protectedCopy] decides the extension: `.ledgera` or `.json`. */
+    fun saveBackupPath(protectedCopy: Boolean): String?
+    /**
+     * Asks where to save the recovery key and writes [text] there: the path, or null when
+     * cancelled. Throws [RecoveryKeyPlaceException] for a folder of Ledgera itself, and when writing fails.
+     */
     fun saveRecoveryKey(text: String): String? = null
     /** Puts [text] on the clipboard; false when there is none. */
     fun copyText(text: String): Boolean = false
 }
 
+/** Next to the ledger the key would protect nothing. */
+class RecoveryKeyPlaceException : Exception("This folder holds Ledgera's own data. Save the key somewhere else, best not on this computer")
+
 object NoSettingsFileActions : SettingsFileActions {
     override fun openBackupPath(): String? = null
-    override fun saveBackupPath(): String? = null
+    override fun saveBackupPath(protectedCopy: Boolean): String? = null
 }
 
 @Composable
@@ -135,6 +143,7 @@ fun SettingsScreen(
     updateViewModel: UpdateViewModel? = null,
     onInstallUpdate: () -> Unit = {},
     accountViewModel: AccountViewModel? = null,
+    protectionViewModel: ProtectionViewModel? = null,
 ) {
     val state by viewModel.state.collectAsState()
     val localization = LocalAppLocalization.current
@@ -145,6 +154,7 @@ fun SettingsScreen(
     var walletPendingDelete by remember { mutableStateOf<WalletSettingsItem?>(null) }
     var walletPendingEdit by remember { mutableStateOf<WalletSettingsItem?>(null) }
     var showAuditReport by remember { mutableStateOf(false) }
+    var showBackupExport by remember { mutableStateOf(false) }
     var showProviderDialog by remember { mutableStateOf(false) }
     var editingProvider by remember { mutableStateOf<CurrencyProviderDefinition?>(null) }
     var showExchangeRateCredentialDialog by remember { mutableStateOf(false) }
@@ -152,7 +162,8 @@ fun SettingsScreen(
     val shortcutController = app.ledgera.shortcuts.LocalShortcutController.current
     val dialogOpen = showCreateWalletDialog || showCurrencyRateDialog || showCurrencyRateHistory || editingCurrencyRate != null ||
         walletPendingDelete != null || walletPendingEdit != null || showAuditReport || showProviderDialog || editingProvider != null ||
-        showExchangeRateCredentialDialog || credentialProvider != null || state.backupPreview != null
+        showExchangeRateCredentialDialog || credentialProvider != null || state.backupPreview != null ||
+        state.protectedBackup != null || showBackupExport
     DisposableEffect(dialogOpen) {
         if (dialogOpen) shortcutController.openModal()
         onDispose { if (dialogOpen) shortcutController.closeModal() }
@@ -199,11 +210,17 @@ fun SettingsScreen(
     }
 
     val syncBadge = syncViewModel?.let { syncPageBadge(it.state.collectAsState().value) }
+    val protection = protectionViewModel?.state?.collectAsState()?.value
+    // Also for the mark on the page list: the reminder is there before the page is open.
+    protectionViewModel?.let { LaunchedEffect(it) { it.look() } }
     SettingsPagesLayout(
         page = page,
         onPageChange = onPageChange,
         scroll = pageScroll,
-        badges = syncBadge?.let { mapOf(SettingsPage.Sync to it) }.orEmpty(),
+        badges = buildMap {
+            syncBadge?.let { put(SettingsPage.Sync, it) }
+            if (protection?.reminder == true) put(SettingsPage.Data, "!")
+        },
         modifier = modifier,
     ) { shown ->
         when (shown) {
@@ -319,10 +336,11 @@ fun SettingsScreen(
                 syncViewModel?.let { SyncSection(it) }
             }
             SettingsPage.Data -> {
+                protectionViewModel?.let { ProtectionSection(it, fileActions) }
                 BackupSection(
                     loading = state.loading,
                     onRestore = { viewModel.previewBackup(fileActions.openBackupPath()) },
-                    onExport = { viewModel.exportBackup(fileActions.saveBackupPath()) },
+                    onExport = { viewModel.clearFeedback(); showBackupExport = true },
                 )
                 AuditSection(
                     running = state.auditRunning,
@@ -433,6 +451,26 @@ fun SettingsScreen(
         AuditReportDialog(
             findings = state.auditFindings,
             onClose = { showAuditReport = false },
+        )
+    }
+    if (showBackupExport) {
+        BackupExportDialog(
+            encrypted = protection?.encrypted == true,
+            onExport = { password ->
+                fileActions.saveBackupPath(protectedCopy = password != null)?.let { path ->
+                    showBackupExport = false
+                    viewModel.exportBackup(path, password)
+                }
+            },
+            onCancel = { showBackupExport = false },
+        )
+    }
+    state.protectedBackup?.let { path ->
+        BackupSecretDialog(
+            busy = state.loading,
+            error = state.backupSecretError ?: state.error,
+            onSubmit = { viewModel.previewBackup(path, it) },
+            onCancel = viewModel::cancelBackupPreview,
         )
     }
     state.backupPreview?.let { preview ->
@@ -637,10 +675,10 @@ private fun BackupSection(loading: Boolean, onRestore: () -> Unit, onExport: () 
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Full backup", style = MaterialTheme.typography.titleMedium)
-            LText("Export or restore the complete JSON database snapshot, including budgets")
+            LText("Save the whole ledger to a file, or restore it from one")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onExport, enabled = !loading) { LText("Export JSON") }
-                TextButton(onClick = onRestore, enabled = !loading) { LText("Restore JSON") }
+                Button(onClick = onExport, enabled = !loading) { LText("Save a copy") }
+                TextButton(onClick = onRestore, enabled = !loading) { LText("Restore from backup") }
             }
         }
     }

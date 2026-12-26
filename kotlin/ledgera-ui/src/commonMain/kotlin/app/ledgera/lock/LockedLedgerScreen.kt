@@ -29,8 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import app.ledgera.localization.LText
+import app.ledgera.settings.BackupSecretDialog
 import app.ledgera.settings.RECOVERY_KEY_LENGTH
 import app.ledgera.settings.recoveryKeyInput
+import app.ledgera.shortcuts.ProvideShortcutController
+import app.ledgera.shortcuts.rememberShortcutController
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
@@ -39,9 +42,15 @@ import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
 
 /** Takes the place of the app while the ledger is encrypted and its key is not at hand. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LockedLedgerScreen(viewModel: LockedLedgerViewModel, pickBackup: () -> String?) {
+    // This screen stands outside the app shell, whose controller the form fields rely on.
+    ProvideShortcutController(rememberShortcutController()) { LockedLedgerContent(viewModel, pickBackup) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, pickBackup: () -> String?) {
     val state by viewModel.state.collectAsState()
     var recoveryKey by remember { mutableStateOf("") }
     var confirmNew by remember { mutableStateOf(false) }
@@ -104,6 +113,14 @@ fun LockedLedgerScreen(viewModel: LockedLedgerViewModel, pickBackup: () -> Strin
                 }
             }
         }
+    }
+    state.protectedBackup?.let { backup ->
+        BackupSecretDialog(
+            busy = state.busy,
+            error = state.backupError,
+            onSubmit = { viewModel.restore(backup, it) },
+            onCancel = viewModel::cancelRestore,
+        )
     }
     if (confirmNew) {
         AlertDialog(

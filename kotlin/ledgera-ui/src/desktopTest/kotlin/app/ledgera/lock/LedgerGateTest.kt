@@ -1,5 +1,7 @@
 package app.ledgera.lock
 
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.use
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -9,41 +11,71 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
 private const val PATH = "ledgera.db"
-private val NAMES = LedgerKeyNames(ledger = "ledger-1", person = "person-1")
+internal val NAMES = LedgerKeyNames(ledger = "ledger-1", person = "person-1")
 
-private class FakeLock(var lock: LedgerLock) : LedgerLockEngine {
+internal class FakeLock(var lock: LedgerLock) : LedgerLockEngine {
     var replacedWith: String? = "nothing"
     var refusal: Exception? = null
+    var ledgerKey = "ledger-key"
+    var backupsLeft = 0
+    var conversionFails = false
 
     override fun lock(ledger: String) = lock
-    override fun unlock(ledger: String, key: String) = key == "ledger-key"
-    override fun unlockAsPerson(ledger: String, personKey: String) = "ledger-key".takeIf { personKey == "person-key" }
+    override fun unlock(ledger: String, key: String) = key == ledgerKey
+    override fun unlockAsPerson(ledger: String, personKey: String) =
+        LedgerKeys(NAMES, "ledger-key", "person-key").takeIf { personKey == "person-key" }
     override fun recover(ledger: String, recoveryKey: String): LedgerKeys {
         if (recoveryKey != "recovery") throw LedgerRecoveryException("Wrong recovery key")
         return LedgerKeys(NAMES, "ledger-key", "person-key")
     }
-    override fun replaceLocked(ledger: String, backup: String?) {
+    override fun replaceLocked(ledger: String, backup: String?, secret: String?) {
         refusal?.let { throw it }
+        if (backup == "copy.ledgera" && secret != "password") throw BackupSecretException(wrong = secret != null)
         replacedWith = backup
     }
+
+    override fun newRecoveryKey() = "AAAA-BBBB-CCCC-DDDD-0000-1111"
+    override fun newKeys(recoveryKey: String) = object : LedgerNewKeys {
+        override val keys = LedgerKeys(LedgerKeyNames("ledger-2", "person-2"), "key of $recoveryKey", "person of $recoveryKey")
+        override fun encrypt(ledger: String) = put(LedgerFileKind.Plain)
+        override fun change(ledger: String) = put(LedgerFileKind.Encrypted)
+        private fun put(expected: LedgerFileKind) {
+            check(lock.kind == expected && !conversionFails)
+            lock = LedgerLock(LedgerFileKind.Encrypted, listOf(keys.names))
+            ledgerKey = keys.ledgerKey
+        }
+    }
+    override fun decrypt(ledger: String) {
+        check(!conversionFails)
+        lock = LedgerLock(LedgerFileKind.Plain)
+    }
+    override fun protectBackups(ledger: String) = backupsLeft
 }
 
-private class FakeStore(var available: Boolean = true) : LedgerKeyStore {
+internal class FakeStore(var available: Boolean = true) : LedgerKeyStore {
+    /** Takes a key and does not have it afterwards. */
+    var forgetful = false
     val ledgers = mutableMapOf<String, String>()
     val people = mutableMapOf<String, String>()
     val paths = mutableMapOf<String, String>()
 
     private fun <T> asked(answer: () -> T): T = if (available) answer() else error("Secure storage unavailable")
     override fun ledgerKey(id: String) = asked { ledgers[id] }
-    override fun saveLedgerKey(id: String, key: String) = asked { ledgers[id] = key }
+    override fun saveLedgerKey(id: String, key: String) = asked { if (!forgetful) ledgers[id] = key }
     override fun personKey(id: String) = asked { people[id] }
     override fun savePersonKey(id: String, key: String) = asked { people[id] = key }
     override fun rememberedLedger(ledger: String) = paths[ledger]
-    override fun rememberLedger(ledger: String, id: String) { paths[ledger] = id }
+    override fun rememberLedger(ledger: String, id: String?) { if (id == null) paths.remove(ledger) else paths[ledger] = id }
+    override fun deleteLedgerKey(id: String) = asked { ledgers.remove(id); Unit }
+    override fun deletePersonKey(id: String) = asked { people.remove(id); Unit }
+    override fun isAvailable() = available
+    var remindAt: Long? = null
+    override fun reminder(ledger: String) = remindAt
+    override fun setReminder(ledger: String, at: Long?) { remindAt = at }
 }
 
 class LedgerGateTest {
-    private val engine = FakeLock(LedgerLock(LedgerFileKind.Encrypted, NAMES))
+    private val engine = FakeLock(LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES)))
     private val store = FakeStore()
     private val gate = LedgerGate(PATH, engine, store)
 
@@ -62,7 +94,7 @@ class LedgerGateTest {
     fun theStoredKeyOpensTheLedgerAlsoWithoutItsKeyFile() {
         store.ledgers["ledger-1"] = "ledger-key"
         assertEquals(LedgerDoor.Open, gate.open())
-        engine.lock = LedgerLock(LedgerFileKind.Encrypted, names = null)
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted)
         assertEquals(LedgerDoor.Open, gate.open())
         store.paths.clear()
         assertEquals(LedgerDoor.Locked(recoverable = false, storeFailed = false), gate.open())
@@ -74,6 +106,15 @@ class LedgerGateTest {
         store.people["person-1"] = "person-key"
         assertEquals(LedgerDoor.Open, gate.open())
         assertEquals("ledger-key", store.ledgers["ledger-1"])
+    }
+
+    @Test
+    fun afterAnUnfinishedChangeOfKeysTheOneThatFitsIsFound() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(LedgerKeyNames("ledger-2", "person-2"), NAMES))
+        store.ledgers["ledger-2"] = "a key for a file that was never put in place"
+        store.ledgers["ledger-1"] = "ledger-key"
+        assertEquals(LedgerDoor.Open, gate.open())
+        assertEquals("ledger-1", store.paths[PATH])
     }
 
     @Test
@@ -96,7 +137,7 @@ class LedgerGateTest {
 }
 
 class LockedLedgerViewModelTest {
-    private val engine = FakeLock(LedgerLock(LedgerFileKind.Encrypted, NAMES))
+    private val engine = FakeLock(LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES)))
     private val store = FakeStore()
     private val opened = mutableListOf<String?>()
     private var syncLeft = 0
@@ -141,6 +182,28 @@ class LockedLedgerViewModelTest {
         store.ledgers["ledger-1"] = "ledger-key"
         viewModel.tryAgain()
         assertEquals(listOf<String?>(null), opened)
+    }
+
+    @Test
+    fun aProtectedBackupAsksForItsPasswordAndLeavesTheLedgerUntilItIsRight() {
+        val viewModel = viewModel()
+        viewModel.restore("copy.ledgera")
+        assertEquals("copy.ledgera", viewModel.state.value.protectedBackup)
+        assertEquals(null, viewModel.state.value.backupError)
+        viewModel.restore("copy.ledgera", "guess")
+        assertEquals("Wrong password or recovery key", viewModel.state.value.backupError)
+        assertTrue(opened.isEmpty())
+        viewModel.restore("copy.ledgera", "password")
+        assertEquals("copy.ledgera", engine.replacedWith)
+        assertEquals(1, opened.size)
+    }
+
+    @Test
+    fun thePasswordDialogOpensOnTheLockedScreen() {
+        val viewModel = viewModel()
+        viewModel.restore("copy.ledgera")
+        // The first composition throws what a later one would only report to the window.
+        ImageComposeScene(900, 700) { LockedLedgerScreen(viewModel) { null } }.use { it.render(0) }
     }
 
     @Test

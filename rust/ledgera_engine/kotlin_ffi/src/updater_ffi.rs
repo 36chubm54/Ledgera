@@ -134,6 +134,12 @@ pub fn update_report_failed_start(folder: String) -> bool {
     updater::report_failed_start(Path::new(&folder))
 }
 
+/// Remove the ledger copies of earlier updates: they are plain, the ledger no longer is.
+#[uniffi::export]
+pub fn update_forget_copies(folder: String) -> Result<(), LedgeraEngineError> {
+    updater::forget_copies(Path::new(&folder)).map_err(update_error)
+}
+
 #[uniffi::export]
 impl UpdateService {
     pub fn status(&self) -> UpdateStatusDto {

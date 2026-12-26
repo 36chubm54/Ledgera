@@ -46,6 +46,11 @@ pub fn stretch(secret: &str, salt: &[u8], fast: bool) -> VaultResult<[u8; KEY_BY
 /// Encrypt `secret`; the nonce travels in front of it. `purpose` must be the
 /// same to open it, so a copy made for one thing cannot stand in for another.
 pub fn wrap(key: &[u8; KEY_BYTES], secret: &[u8], purpose: &[u8]) -> VaultResult<String> {
+    seal_bytes(key, secret, purpose).map(|blob| b64e(&blob))
+}
+
+/// [`wrap`] for content that goes into a file as it is.
+pub fn seal_bytes(key: &[u8; KEY_BYTES], secret: &[u8], purpose: &[u8]) -> VaultResult<Vec<u8>> {
     let nonce = random_bytes::<NONCE_BYTES>();
     let sealed = XChaCha20Poly1305::new(key.into())
         .encrypt(
@@ -58,12 +63,15 @@ pub fn wrap(key: &[u8; KEY_BYTES], secret: &[u8], purpose: &[u8]) -> VaultResult
         .map_err(|_| VaultError::Failed("encryption failed".to_owned()))?;
     let mut blob = nonce.to_vec();
     blob.extend(sealed);
-    Ok(b64e(&blob))
+    Ok(blob)
 }
 
 /// `None` when the key, the purpose or the blob is not the right one.
 pub fn unwrap(key: &[u8; KEY_BYTES], blob: &str, purpose: &[u8]) -> Option<Vec<u8>> {
-    let raw = b64d(blob).ok()?;
+    open_bytes(key, &b64d(blob).ok()?, purpose)
+}
+
+pub fn open_bytes(key: &[u8; KEY_BYTES], raw: &[u8], purpose: &[u8]) -> Option<Vec<u8>> {
     if raw.len() < NONCE_BYTES {
         return None;
     }

@@ -1254,21 +1254,43 @@ impl RelayService {
     /// the relay, in place of an earlier copy. The key itself is returned
     /// once and kept nowhere.
     pub fn create_recovery_key(&self) -> P2pResult<String> {
+        let recovery_key = recovery::generate();
+        self.save_recovery_key(&recovery_key)?;
+        Ok(recovery_key)
+    }
+
+    /// The same with a key the person has already: the one of their encrypted
+    /// ledger, so that there is only one to keep.
+    pub fn save_recovery_key(&self, recovery_key: &str) -> P2pResult<()> {
         let shared = &self.shared;
         let group_key = shared
             .link
             .group_key()
             .ok_or_else(|| ErrorCode::NotPaired.because("this device is not paired yet"))?;
-        let recovery_key = recovery::generate();
         let blob = recovery::seal(
-            &recovery_key,
+            recovery_key,
             &group_key,
             shared.link.base_currency().as_deref(),
             &key_fingerprint(&group_key),
             shared.link.fast_kdf(),
         )?;
-        shared.client.set_key_backup(&blob)?;
-        Ok(recovery_key)
+        shared.client.set_key_backup(&blob)
+    }
+
+    /// Fails when `recovery_key` does not open the copy the account keeps.
+    pub fn check_recovery_key(&self, recovery_key: &str) -> P2pResult<()> {
+        self.open_recovery(recovery_key).map(|_| ())
+    }
+
+    fn open_recovery(&self, recovery_key: &str) -> P2pResult<recovery::Opened> {
+        // A typo is told apart before the slow key stretching and the request.
+        ledgera_engine_vault::recovery::normalize(recovery_key)?;
+        let blob = self
+            .shared
+            .client
+            .key_backup()?
+            .ok_or_else(recovery::missing)?;
+        recovery::open(recovery_key, &blob, self.shared.link.fast_kdf())
     }
 
     pub fn delete_recovery_key(&self) -> P2pResult<()> {
@@ -1297,14 +1319,7 @@ impl RelayService {
     /// Joins the account's group with the recovery key instead of a pairing
     /// code: no other device needs to be at hand. `replace` as in [`Self::join`].
     pub fn restore(&self, recovery_key: &str, replace: bool) -> P2pResult<RelayJoin> {
-        // A typo is told apart before the slow key stretching and the request.
-        ledgera_engine_vault::recovery::normalize(recovery_key)?;
-        let blob = self
-            .shared
-            .client
-            .key_backup()?
-            .ok_or_else(recovery::missing)?;
-        let opened = recovery::open(recovery_key, &blob, self.shared.link.fast_kdf())?;
+        let opened = self.open_recovery(recovery_key)?;
         let given = GivenKey {
             key: opened.group_key,
             base: opened.base,
@@ -1506,6 +1521,14 @@ pub fn join(code: &str, replace: bool) -> P2pResult<RelayJoin> {
 
 pub fn create_recovery_key() -> P2pResult<String> {
     with_service(RelayService::create_recovery_key)
+}
+
+pub fn save_recovery_key(recovery_key: &str) -> P2pResult<()> {
+    with_service(|service| service.save_recovery_key(recovery_key))
+}
+
+pub fn check_recovery_key(recovery_key: &str) -> P2pResult<()> {
+    with_service(|service| service.check_recovery_key(recovery_key))
 }
 
 pub fn delete_recovery_key() -> P2pResult<()> {

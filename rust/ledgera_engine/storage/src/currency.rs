@@ -225,6 +225,16 @@ pub(crate) fn mark_initial_setup_pending(conn: &Connection) -> StorageResult<()>
     Ok(())
 }
 
+/// The ledger's contents came from elsewhere: there is nothing left to ask at the first launch.
+pub(crate) fn clear_initial_setup_pending(conn: &Connection) -> StorageResult<()> {
+    conn.execute(
+        "DELETE FROM schema_meta WHERE key = ?1",
+        [INITIAL_SETUP_META_KEY],
+    )
+    .map_err(sqlite_err)?;
+    Ok(())
+}
+
 /// True while a ledger created by this engine has not been through first-launch setup. A ledger
 /// that already holds user data (restored from a backup, received by sync) never asks.
 pub fn initial_setup_pending(db_path: &str) -> StorageResult<bool> {

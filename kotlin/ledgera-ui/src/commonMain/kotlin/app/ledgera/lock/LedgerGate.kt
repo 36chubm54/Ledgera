@@ -5,8 +5,11 @@ enum class LedgerFileKind { Missing, Plain, Encrypted, Damaged }
 /** What the keys of a ledger are called in the password store. */
 data class LedgerKeyNames(val ledger: String, val person: String)
 
-/** [names] is null when the key file is missing or unreadable: no recovery key helps then. */
-data class LedgerLock(val kind: LedgerFileKind, val names: LedgerKeyNames? = null)
+/**
+ * [names] is empty when the key file is missing or unreadable: no recovery key helps then. After a
+ * change of the keys that did not end there are more than one, and any of them may be the right one.
+ */
+data class LedgerLock(val kind: LedgerFileKind, val names: List<LedgerKeyNames> = emptyList())
 
 /** Not a data class: its text must never show a key. */
 class LedgerKeys(val names: LedgerKeyNames, val ledgerKey: String, val personKey: String)
@@ -19,13 +22,40 @@ interface LedgerLockEngine {
     fun lock(ledger: String): LedgerLock
     /** False when [key] does not fit. */
     fun unlock(ledger: String, key: String): Boolean
-    /** The key of the ledger, or null when [personKey] does not fit. */
-    fun unlockAsPerson(ledger: String, personKey: String): String?
-    /** Throws [LedgerRecoveryException] when the recovery key does not open the ledger. Slow on purpose. */
+    /** The keys of the ledger, or null when [personKey] does not fit. */
+    fun unlockAsPerson(ledger: String, personKey: String): LedgerKeys?
+    /**
+     * Throws [LedgerRecoveryException] when the recovery key does not open the ledger. Slow on
+     * purpose. An open ledger stays open: this checks the key too.
+     */
     fun recover(ledger: String, recoveryKey: String): LedgerKeys
-    /** Sets the locked ledger aside for a new one, or for the one in [backup]. A failure changes nothing. */
-    fun replaceLocked(ledger: String, backup: String?)
+    /**
+     * Sets the locked ledger aside for a new one, or for the one in [backup]; [secret] opens a
+     * protected one, without it [BackupSecretException] is thrown. A failure changes nothing.
+     */
+    fun replaceLocked(ledger: String, backup: String?, secret: String?)
+
+    fun newRecoveryKey(): String
+    /** Keys for a ledger that can be opened with [recoveryKey]. Slow on purpose. */
+    fun newKeys(recoveryKey: String): LedgerNewKeys
+    /** Makes an unlocked ledger that nothing uses plain. A failure leaves it encrypted. */
+    fun decrypt(ledger: String)
+    /** Protects the plain copies the app made next to a ledger before it was encrypted: how many it could not. */
+    fun protectBackups(ledger: String): Int
 }
+
+/** Keys no ledger has yet: they go to the password store first. */
+interface LedgerNewKeys {
+    val keys: LedgerKeys
+    /** Encrypts a plain ledger that nothing uses. A failure leaves it plain. */
+    fun encrypt(ledger: String)
+    /** Gives an unlocked encrypted ledger these keys instead of its own. A failure leaves the old ones. */
+    fun change(ledger: String)
+}
+
+/** The backup is protected: it needs its password or its recovery key, and [wrong] is neither. */
+class BackupSecretException(val wrong: Boolean) :
+    Exception(if (wrong) "Wrong password or recovery key" else "This backup is protected")
 
 /** The system's password store. Reading and saving throw when it is unavailable. */
 interface LedgerKeyStore {
@@ -33,10 +63,19 @@ interface LedgerKeyStore {
     fun saveLedgerKey(id: String, key: String)
     fun personKey(id: String): String?
     fun savePersonKey(id: String, key: String)
+    fun deleteLedgerKey(id: String)
+    fun deletePersonKey(id: String)
+
+    /** False when this system has no password store Ledgera can use. */
+    fun isAvailable(): Boolean
 
     /** Which ledger was last opened at this path: finds its key when the key file is lost. */
     fun rememberedLedger(ledger: String): String?
-    fun rememberLedger(ledger: String, id: String)
+    fun rememberLedger(ledger: String, id: String?)
+
+    /** When to remind of the recovery key of this ledger (Unix seconds); null: never. */
+    fun reminder(ledger: String): Long?
+    fun setReminder(ledger: String, at: Long?)
 }
 
 /** What [LedgerGate.open] found. */
@@ -64,22 +103,21 @@ class LedgerGate(
         var storeFailed = false
         fun stored(read: () -> String?): String? = runCatching(read).onFailure { storeFailed = true }.getOrNull()
 
-        val id = lock.names?.ledger ?: store.rememberedLedger(ledger)
-        val ledgerKey = id?.let { stored { store.ledgerKey(it) } }
-        if (ledgerKey != null && engine.unlock(ledger, ledgerKey)) {
-            store.rememberLedger(ledger, id)
-            return LedgerDoor.Open
-        }
-        // A ledger that came with another profile of the same person: their key opens it.
-        lock.names?.let { names ->
-            val found = stored { store.personKey(names.person) }?.let { engine.unlockAsPerson(ledger, it) }
-            if (found != null) {
-                runCatching { store.saveLedgerKey(names.ledger, found) }
-                store.rememberLedger(ledger, names.ledger)
+        for (id in lock.names.map { it.ledger }.ifEmpty { listOfNotNull(store.rememberedLedger(ledger)) }) {
+            val key = stored { store.ledgerKey(id) } ?: continue
+            if (engine.unlock(ledger, key)) {
+                store.rememberLedger(ledger, id)
                 return LedgerDoor.Open
             }
         }
-        return LedgerDoor.Locked(recoverable = lock.names != null, storeFailed = storeFailed)
+        // A ledger that came with another profile of the same person: their key opens it.
+        for (person in lock.names.map { it.person }.distinct()) {
+            val found = stored { store.personKey(person) }?.let { engine.unlockAsPerson(ledger, it) } ?: continue
+            runCatching { store.saveLedgerKey(found.names.ledger, found.ledgerKey) }
+            store.rememberLedger(ledger, found.names.ledger)
+            return LedgerDoor.Open
+        }
+        return LedgerDoor.Locked(recoverable = lock.names.isNotEmpty(), storeFailed = storeFailed)
     }
 
     /** Opens with the recovery key. False: it is open, but the store did not take the keys and will not have them next time. */
@@ -92,5 +130,5 @@ class LedgerGate(
         }.isSuccess
     }
 
-    fun startNew(backup: String?) = engine.replaceLocked(ledger, backup)
+    fun startNew(backup: String?, secret: String? = null) = engine.replaceLocked(ledger, backup, secret)
 }

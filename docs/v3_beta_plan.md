@@ -164,6 +164,11 @@ Out of scope:
 
 ## Beta.2 - Android Client
 
+Desktop work carried by the same branch: an encrypted ledger
+(`docs/adr/0013-encrypted-ledger.md`). Done: opening one, the switch that
+encrypts it, protected copies and new keys. Beta.1 cannot open an encrypted
+ledger; the release notes of beta.2 have to say so.
+
 Goal: bring the shared Kotlin UI and Rust engine to Android.
 
 Scope:

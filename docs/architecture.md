@@ -403,7 +403,7 @@ Important details:
 Current practical security model:
 
 - runtime data lives in a user-scoped platform data directory, separate from the installed binaries
-- SQLite data, JSON backups, and exported reports remain plaintext files at rest in the Tkinter app; the Kotlin client also opens a ledger encrypted with SQLCipher (`rust/ledgera_engine/vault`, `storage/src/ledger_access.rs`, Kotlin `lock/`): see `docs/adr/0013-encrypted-ledger.md`
+- SQLite data, JSON backups, and exported reports remain plaintext files at rest in the Tkinter app; the Kotlin client can encrypt the ledger with SQLCipher and protect its JSON backups (`rust/ledgera_engine/vault`, `storage/src/{ledger_access,ledger_encryption,protected_backup}.rs`, Kotlin `lock/`): see `docs/adr/0013-encrypted-ledger.md`
 - uninstall removes installed files or bundles, but not user data in the platform data directory
 - recommended host protections are OS-level (full-disk encryption, account password, trusted-machine-only use), not custom application crypto (Tkinter app)
 

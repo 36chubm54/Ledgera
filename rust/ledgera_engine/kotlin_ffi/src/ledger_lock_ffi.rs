@@ -8,9 +8,12 @@ use std::fmt;
 use std::path::Path;
 
 use ledgera_engine_storage::{
-    LedgerFileState, ledger_file_state, replace_locked_ledger, unlock_ledger,
+    BackupError, LedgerFileState, change_ledger_key, decrypt_ledger, encrypt_ledger,
+    ledger_file_state, protect_automatic_backups, replace_locked_ledger, unlock_ledger,
 };
-use ledgera_engine_vault::{KeyFile, SecretKey, VaultError};
+use ledgera_engine_vault::{KeyFile, SecretKey, VaultError, recovery};
+
+use crate::backup_ffi::BackupFailure;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum LedgerFileKind {
@@ -25,8 +28,9 @@ pub enum LedgerFileKind {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct LedgerLockDto {
     pub kind: LedgerFileKind,
-    /// `None` when there is no readable key file, and then no recovery key helps.
-    pub names: Option<LedgerKeyNamesDto>,
+    /// Empty when there is no readable key file, and then no recovery key helps.
+    /// More than one after a change of the keys that did not end: try them all.
+    pub names: Vec<LedgerKeyNamesDto>,
 }
 
 /// From the key file: what the keys are called in the password store.
@@ -64,7 +68,9 @@ pub enum LedgerLockError {
     RecoveryWrong,
     /// The key file is missing, unreadable or belongs to another ledger.
     NoKeyFile,
-    Failed { detail: String },
+    Failed {
+        detail: String,
+    },
 }
 
 impl fmt::Display for LedgerLockError {
@@ -86,7 +92,9 @@ impl From<VaultError> for LedgerLockError {
             VaultError::RecoveryInvalid => Self::RecoveryInvalid,
             VaultError::RecoveryWrong => Self::RecoveryWrong,
             VaultError::Damaged => Self::NoKeyFile,
-            VaultError::Failed(detail) => Self::Failed { detail },
+            VaultError::CopyWrong | VaultError::Failed(_) => Self::Failed {
+                detail: error.to_string(),
+            },
         }
     }
 }
@@ -106,12 +114,16 @@ pub fn ledger_lock_state(db_path: String) -> Result<LedgerLockDto, LedgerLockErr
     };
     let names = if kind == LedgerFileKind::Encrypted {
         match KeyFile::read(Path::new(&db_path)) {
-            Ok(file) => file.as_ref().map(names),
-            Err(VaultError::Damaged) => None,
+            Ok(file) => file
+                .iter()
+                .flat_map(KeyFile::candidates)
+                .map(names)
+                .collect(),
+            Err(VaultError::Damaged) => Vec::new(),
             Err(error) => return Err(error.into()),
         }
     } else {
-        None
+        Vec::new()
     };
     Ok(LedgerLockDto { kind, names })
 }
@@ -126,22 +138,29 @@ pub fn ledger_unlock(db_path: String, key: String) -> Result<bool, LedgerLockErr
 }
 
 /// Unlock with the person key, when the password store has only that one.
-/// Returns the key of the ledger, or `None` when the person key does not fit.
+/// Returns the keys of the ledger, or `None` when the person key does not fit.
 #[uniffi::export]
 pub fn ledger_unlock_as_person(
     db_path: String,
     person_key: String,
-) -> Result<Option<String>, LedgerLockError> {
+) -> Result<Option<LedgerKeysDto>, LedgerLockError> {
     let file = KeyFile::read(Path::new(&db_path))?.ok_or(LedgerLockError::NoKeyFile)?;
-    let Ok(key) = SecretKey::from_hex(&person_key).and_then(|person| file.ledger_key(&person))
-    else {
+    let Ok(person) = SecretKey::from_hex(&person_key) else {
         return Ok(None);
     };
-    let unlocked = unlock_ledger(&db_path, &key).map_err(failed)?;
-    Ok(unlocked.then(|| key.to_hex().as_str().to_owned()))
+    for file in file.candidates() {
+        let Ok(ledger) = file.ledger_key(&person) else {
+            continue;
+        };
+        if unlock_ledger(&db_path, &ledger).map_err(failed)? {
+            return Ok(Some(keys_dto(file, &ledger, &person)));
+        }
+    }
+    Ok(None)
 }
 
-/// Unlock with the recovery key. Returns the keys for the password store. Takes
+/// Unlock with the recovery key, or check it when the ledger is open already.
+/// Returns the keys for the password store. Takes
 /// a moment on purpose: guessing has to be slow.
 #[uniffi::export]
 pub fn ledger_recover(
@@ -157,26 +176,105 @@ fn recover(
     fast: bool,
 ) -> Result<LedgerKeysDto, LedgerLockError> {
     let file = KeyFile::read(Path::new(db_path))?.ok_or(LedgerLockError::NoKeyFile)?;
-    let opened = file.open(recovery_key, fast)?;
-    if !unlock_ledger(db_path, &opened.ledger).map_err(failed)? {
-        return Err(LedgerLockError::NoKeyFile);
+    let mut reason = LedgerLockError::RecoveryWrong;
+    for file in file.candidates() {
+        match file.open(recovery_key, fast) {
+            Err(VaultError::RecoveryWrong) => {}
+            Err(error) => return Err(error.into()),
+            Ok(opened) => {
+                if unlock_ledger(db_path, &opened.ledger).map_err(failed)? {
+                    return Ok(keys_dto(file, &opened.ledger, &opened.person));
+                }
+                reason = LedgerLockError::NoKeyFile;
+            }
+        }
     }
-    Ok(LedgerKeysDto {
-        names: names(&file),
-        ledger_key: opened.ledger.to_hex().as_str().to_owned(),
-        person_key: opened.person.to_hex().as_str().to_owned(),
-    })
+    Err(reason)
+}
+
+fn keys_dto(file: &KeyFile, ledger: &SecretKey, person: &SecretKey) -> LedgerKeysDto {
+    LedgerKeysDto {
+        names: names(file),
+        ledger_key: ledger.to_hex().as_str().to_owned(),
+        person_key: person.to_hex().as_str().to_owned(),
+    }
 }
 
 /// Put the locked ledger aside, next to where it was, for a new one or for the
-/// one in `backup`. A backup that cannot be read changes nothing.
+/// one in `backup`. A backup that cannot be read changes nothing. `secret` is
+/// the password or the recovery key of a protected one.
 #[uniffi::export]
 pub fn ledger_replace_locked(
     db_path: String,
     backup: Option<String>,
-) -> Result<(), LedgerLockError> {
-    replace_locked_ledger(&db_path, backup.as_deref())
+    secret: Option<String>,
+) -> Result<(), BackupFailure> {
+    replace_locked_ledger(&db_path, backup.as_deref(), secret.as_deref())
         .map(|_| ())
+        .map_err(|error: BackupError| error.into())
+}
+
+/// A new recovery key, for the person to write down before anything depends on it.
+#[uniffi::export]
+pub fn ledger_new_recovery_key() -> String {
+    recovery::generate()
+}
+
+/// New keys for a ledger, behind a recovery key. They go to the password store
+/// before the ledger is touched: an encrypted ledger whose key is nowhere is lost.
+#[derive(uniffi::Object)]
+pub struct LedgerNewKeys {
+    ledger: SecretKey,
+    person: SecretKey,
+    file: KeyFile,
+}
+
+impl LedgerNewKeys {
+    fn make(recovery_key: &str, fast: bool) -> Result<Self, LedgerLockError> {
+        let ledger = SecretKey::random();
+        let (file, person) = KeyFile::first(&ledger, recovery_key, fast)?;
+        Ok(Self {
+            ledger,
+            person,
+            file,
+        })
+    }
+}
+
+#[uniffi::export]
+impl LedgerNewKeys {
+    #[uniffi::constructor]
+    pub fn new(recovery_key: String) -> Result<Self, LedgerLockError> {
+        Self::make(&recovery_key, false)
+    }
+
+    pub fn keys(&self) -> LedgerKeysDto {
+        keys_dto(&self.file, &self.ledger, &self.person)
+    }
+
+    /// Encrypt a plain ledger that nothing holds open. A failure leaves it plain.
+    pub fn encrypt(&self, db_path: String) -> Result<(), LedgerLockError> {
+        encrypt_ledger(&db_path, &self.ledger, &self.file).map_err(failed)
+    }
+
+    /// Give an unlocked encrypted ledger these keys. A failure leaves the old ones.
+    pub fn change(&self, db_path: String) -> Result<(), LedgerLockError> {
+        change_ledger_key(&db_path, &self.ledger, &self.file).map_err(failed)
+    }
+}
+
+/// Make an unlocked encrypted ledger plain. A failure leaves it encrypted.
+#[uniffi::export]
+pub fn ledger_decrypt(db_path: String) -> Result<(), LedgerLockError> {
+    decrypt_ledger(&db_path).map_err(failed)
+}
+
+/// After encrypting: protect the plain copies the app made next to the ledger.
+/// Returns how many are still plain.
+#[uniffi::export]
+pub fn ledger_protect_backups(db_path: String) -> Result<u32, LedgerLockError> {
+    protect_automatic_backups(&db_path)
+        .map(|left| u32::try_from(left).unwrap_or(u32::MAX))
         .map_err(failed)
 }
 
@@ -184,8 +282,8 @@ pub fn ledger_replace_locked(
 mod tests {
     use super::*;
     use crate::LedgeraEngine;
-    use ledgera_engine_storage::{encrypt_ledger, initialize_database, storage_release_ledger};
-    use ledgera_engine_vault::{key_file, recovery};
+    use ledgera_engine_storage::{initialize_database, storage_release_ledger};
+    use ledgera_engine_vault::key_file;
     use std::fs;
 
     #[test]
@@ -209,7 +307,7 @@ mod tests {
         fs::rename(key_name(&made), key_name(&path)).unwrap();
 
         assert_eq!(state().kind, LedgerFileKind::Encrypted);
-        assert_eq!(state().names, Some(names(&file)));
+        assert_eq!(state().names, [names(&file)]);
         let raw = fs::read(&path).unwrap();
         assert!(LedgeraEngine::open(path.clone()).is_err());
         for wrong in ["", "not a key", &SecretKey::random().to_hex()] {
@@ -236,16 +334,74 @@ mod tests {
         assert!(LedgeraEngine::open(path.clone()).is_err());
         let as_person = |key: &str| ledger_unlock_as_person(path.clone(), key.to_owned());
         assert_eq!(as_person(&keys.ledger_key), Ok(None));
-        assert_eq!(as_person(&keys.person_key), Ok(Some(keys.ledger_key.clone())));
+        assert_eq!(as_person(&keys.person_key), Ok(Some(keys.clone())));
         engine.release_file();
         assert_eq!(ledger_unlock(path.clone(), keys.ledger_key), Ok(true));
 
         fs::write(key_name(&path), "{}").unwrap();
-        assert_eq!(state().names, None);
+        assert_eq!(state().names, []);
         assert_eq!(
             recover(&path, &recovery_key, true),
             Err(LedgerLockError::NoKeyFile)
         );
+        storage_release_ledger(&path);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_ledger_gets_keys_other_keys_and_none() {
+        let folder = std::env::temp_dir().join(format!("ledgera-new-keys-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("ledgera.db").to_str().unwrap().to_owned();
+        initialize_database(&path).unwrap();
+        let lock = || LedgeraEngine::open(path.clone()).unwrap().release_file();
+        assert!(LedgerNewKeys::new("ABCD".to_owned()).is_err());
+
+        let first_recovery = ledger_new_recovery_key();
+        let first = LedgerNewKeys::make(&first_recovery, true).unwrap();
+        assert!(first.change(path.clone()).is_err());
+        first.encrypt(path.clone()).unwrap();
+        assert!(first.encrypt(path.clone()).is_err());
+        assert_eq!(ledger_protect_backups(path.clone()), Ok(0));
+        lock();
+        assert_eq!(
+            ledger_unlock(path.clone(), first.keys().ledger_key),
+            Ok(true)
+        );
+
+        let second_recovery = ledger_new_recovery_key();
+        let second = LedgerNewKeys::make(&second_recovery, true).unwrap();
+        second.change(path.clone()).unwrap();
+        lock();
+        assert_eq!(
+            ledger_unlock(path.clone(), first.keys().ledger_key),
+            Ok(false)
+        );
+        assert_eq!(
+            recover(&path, &first_recovery, true),
+            Err(LedgerLockError::RecoveryWrong)
+        );
+        // As left by a change that ended half way: either key is found.
+        first
+            .file
+            .replacing(Some(second.file.clone()))
+            .write(Path::new(&path))
+            .unwrap();
+        let state = ledger_lock_state(path.clone()).unwrap();
+        assert_eq!(state.names, [first.keys().names, second.keys().names]);
+        assert_eq!(recover(&path, &second_recovery, true), Ok(second.keys()));
+        lock();
+        assert_eq!(
+            ledger_unlock_as_person(path.clone(), second.keys().person_key),
+            Ok(Some(second.keys()))
+        );
+
+        ledger_decrypt(path.clone()).unwrap();
+        lock();
+        let state = ledger_lock_state(path.clone()).unwrap();
+        assert_eq!(state.kind, LedgerFileKind::Plain);
+        assert!(LedgeraEngine::open(path.clone()).is_ok());
         storage_release_ledger(&path);
         fs::remove_dir_all(&folder).unwrap();
     }

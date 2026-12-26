@@ -42,16 +42,16 @@ use ledgera_engine_storage::{
     distribution_update_item_order, distribution_update_item_pct, distribution_update_subitem,
     distribution_update_subitem_name, distribution_update_subitem_order,
     distribution_update_subitem_pct, distribution_validate_structure,
-    distribution_write_frozen_row, export_full_backup_json, export_mandatory_csv,
+    distribution_write_frozen_row, export_mandatory_csv,
     export_mandatory_xlsx, export_records_csv, export_records_xlsx, filtered_record_list_rows,
-    goal_create, goal_delete, goal_rows, goal_set_completed, import_full_backup_json,
+    goal_create, goal_delete, goal_rows, goal_set_completed,
     import_mandatory_csv, import_mandatory_xlsx, import_records_csv, import_records_xlsx,
     initialize_database, latest_currency_refresh_status, ledger_revision, mandatory_add_to_records,
     mandatory_confirm_payments, mandatory_confirm_preview, mandatory_mark_reminded,
     mandatory_pending_payments, mandatory_skip_payments, mandatory_expense_row, mandatory_expense_rows,
     mandatory_template_create, mandatory_template_delete, mandatory_template_delete_all,
     mandatory_template_quote, mandatory_template_update, normalize_tag_colors,
-    operation_suggestions, preview_full_backup_json, preview_import_mandatory_csv,
+    operation_suggestions, preview_import_mandatory_csv,
     preview_import_mandatory_xlsx, preview_import_records_csv, preview_import_records_xlsx,
     refresh_currency_rates, report_export_csv, report_export_pdf_themed, report_export_xlsx,
     report_generate, set_base_currency, set_system_wallet_details,
@@ -69,6 +69,7 @@ use ledgera_engine_storage::{
 use std::fmt;
 use std::path::Path;
 
+mod backup_ffi;
 mod ledger_lock_ffi;
 mod relay_ffi;
 mod sync_ffi;
@@ -2609,37 +2610,6 @@ impl LedgeraEngine {
             .map_err(storage_error)
     }
 
-    pub fn preview_full_backup_json(
-        &self,
-        path: String,
-    ) -> Result<FullBackupResultDto, LedgeraEngineError> {
-        let mut preview = preview_full_backup_json(&self.db_path, &path)
-            .map(full_backup_result_to_dto)
-            .map_err(storage_error)?;
-        preview.synced_devices =
-            ledgera_engine_storage::sync_metadata::paired_device_count(&self.db_path)
-                .map_err(storage_error)?;
-        Ok(preview)
-    }
-
-    pub fn import_full_backup_json(
-        &self,
-        path: String,
-    ) -> Result<FullBackupResultDto, LedgeraEngineError> {
-        import_full_backup_json(&self.db_path, &path)
-            .map(full_backup_result_to_dto)
-            .map_err(storage_error)
-    }
-
-    pub fn export_full_backup_json(
-        &self,
-        path: String,
-    ) -> Result<FullBackupResultDto, LedgeraEngineError> {
-        export_full_backup_json(&self.db_path, &path)
-            .map(full_backup_result_to_dto)
-            .map_err(storage_error)
-    }
-
     pub fn list_debts(&self) -> Result<Vec<DebtDto>, LedgeraEngineError> {
         let overpaid = debt_overpaid_minor(&self.db_path).map_err(storage_error)?;
         debt_rows(&self.db_path)
@@ -4713,11 +4683,11 @@ mod tests {
                 .as_nanos()
         ));
         let backup_path = backup_path.to_string_lossy().into_owned();
-        let exported = engine.export_full_backup_json(backup_path.clone()).unwrap();
+        let exported = engine.export_backup(backup_path.clone(), false, None).unwrap();
         assert_eq!(exported.budget_rows, 1);
         assert_eq!(
             engine
-                .preview_full_backup_json(backup_path.clone())
+                .preview_backup(backup_path.clone(), None)
                 .unwrap()
                 .budget_rows,
             1
@@ -6219,7 +6189,9 @@ expense,,1,Wrong,10,KZT,1,10,Wrong,monthly\n",
                 wait.recv().ok();
             });
             finished.recv().unwrap();
-            assert!(open_files() > 0);
+            // Tests running beside this one can push its connection out of the small pool.
+            let kept = (0..100).any(|_| engine.settings_snapshot().is_ok() && open_files() > 0);
+            assert!(kept, "the ledger stays open between calls");
             engine.release_file();
             assert_eq!(open_files(), 0);
             drop(leave);

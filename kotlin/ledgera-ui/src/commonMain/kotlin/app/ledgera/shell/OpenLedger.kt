@@ -6,12 +6,15 @@ import app.ledgera.budget.BudgetViewModel
 import app.ledgera.dashboard.DashboardViewModel
 import app.ledgera.debts.DebtsViewModel
 import app.ledgera.distribution.DistributionViewModel
+import app.ledgera.lock.LedgerProtection
+import app.ledgera.lock.ProtectionViewModel
 import app.ledgera.mandatory.MandatoryViewModel
 import app.ledgera.operations.ImportFileSnapshotProvider
 import app.ledgera.operations.OperationsViewModel
 import app.ledgera.reports.ReportsViewModel
 import app.ledgera.settings.AccountViewModel
 import app.ledgera.settings.CloudSettingsStore
+import app.ledgera.settings.SettingsPage
 import app.ledgera.settings.SettingsViewModel
 import app.ledgera.settings.SyncSettingsStore
 import app.ledgera.settings.SyncViewModel
@@ -42,6 +45,10 @@ class LedgerSurroundings(
     val distributionReserveDays: Int,
     /** A locked keyring may hold a thread for as long as its password dialog is open. */
     val storeDispatcher: CoroutineDispatcher,
+    /** Null where the ledger cannot be encrypted (tests). */
+    val protection: LedgerProtection? = null,
+    /** How the change of the protection that closed this ledger before failed. */
+    val protectionFailure: String? = null,
 )
 
 /**
@@ -99,7 +106,11 @@ class OpenLedger(
         host = sync,
         scope = workScope,
         storeDispatcher = surroundings.storeDispatcher,
+        protection = surroundings.protection,
     )
+    val protection: ProtectionViewModel? = surroundings.protection?.let {
+        ProtectionViewModel(it, cloud = account, workScope, surroundings.storeDispatcher, surroundings.protectionFailure)
+    }
 
     private val refresh = LedgerRefresh(
         revision = engine.ledgerRevision,
@@ -168,6 +179,12 @@ class OpenLedger(
         settings.startCurrencyRefresh(autoUpdate = true, intervalMinutes = RATES_INTERVAL_MINUTES)
     }
 
+    /** The settings page with the protection card. */
+    fun showProtection() {
+        shell.selectSettingsPage(SettingsPage.Data)
+        shell.select(DesktopSection.Settings)
+    }
+
     /** F5: also picks up what another program wrote into the ledger file. */
     fun refreshAll() = refresh.refreshAll()
 
@@ -207,16 +224,18 @@ class OpenLedger(
     }
 
     /** Before the app exits: lets a save or an import that has begun come to its end, for a while. */
-    suspend fun finishWork() {
-        mutableActivity.value = LedgerActivity.Closing
+    suspend fun finishWork() = finishWork(LedgerActivity.Closing)
+
+    private suspend fun finishWork(activity: LedgerActivity) {
+        mutableActivity.value = activity
         holdBackground()
         // A stopped status poll may hang in the network for longer than anyone wants to wait.
         begunWorkEnds(EXIT_WAIT_MILLIS, stoppedToo = false)
     }
 
     /** Ends everything that runs on this ledger and lets go of its file. It cannot be used after. */
-    suspend fun close() = withContext(NonCancellable) {
-        finishWork()
+    suspend fun close(activity: LedgerActivity = LedgerActivity.Closing) = withContext(NonCancellable) {
+        finishWork(activity)
         background.cancelAndJoin()
         stopServices()
         work.cancelAndJoin()
@@ -267,7 +286,13 @@ class OpenLedger(
 }
 
 /** What the open ledger is busy with as a whole. */
-enum class LedgerActivity { Open, PreparingUpdate, Closing }
+enum class LedgerActivity {
+    Open,
+    PreparingUpdate,
+    Closing,
+    /** The file is being encrypted, decrypted or given another key; the ledger opens again after it. */
+    ChangingProtection,
+}
 
 /** How handing the ledger over to an update ended. */
 enum class HandOver {

@@ -212,7 +212,7 @@ class LocalizationCoverageTest {
             "bin/javaw.exe", "-cp", "app.ledgera.MainKt",
             // Secure-storage service label and per-user lock directories
             "Ledgera {x}", "Ledgera", "Library", "Application Support", "AppData", "Local", "ledgera-{x}", "{x}.new", "--label", "secret-tool: ",
-            "SHA-256",
+            "SHA-256", "ledgera-backup.{x}",
             // Regex and date patterns
             "\\{([A-Za-z_][A-Za-z0-9_]*)}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]",
             "^\\[transfer:\\d+]\$", "[A-Za-z]{3}", "[A-Za-z0-9_. -]+", "custom:[a-z0-9][a-z0-9_-]{1,63}",

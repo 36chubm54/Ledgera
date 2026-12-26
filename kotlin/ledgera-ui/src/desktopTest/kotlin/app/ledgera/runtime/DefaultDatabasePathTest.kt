@@ -1,11 +1,33 @@
 package app.ledgera.runtime
 
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class DefaultDatabasePathTest {
     private val noEnv: (String) -> String? = { null }
+
+    @Test
+    fun aRecoveryKeyIsKeptAwayFromTheLedgerHoweverTheFolderIsSpelled() {
+        val root = Files.createTempDirectory("ledgera-place")
+        try {
+            val data = Files.createDirectories(root.resolve("data/v3")).parent
+            val other = Files.createDirectory(root.resolve("elsewhere"))
+            // Windows lets only some accounts make links.
+            val link = runCatching { Files.createSymbolicLink(root.resolve("link"), data) }.getOrDefault(data)
+            val ledger = other.resolve("ledger.db")
+            fun own(file: Path) = DefaultDatabasePath.isLedgeraFolder(file, ledger, data)
+            assertTrue(own(data.resolve("v3/key.txt")))
+            assertTrue(own(link.resolve("key.txt")))
+            assertTrue(own(root.resolve("elsewhere/../elsewhere/key.txt")))
+            assertFalse(own(root.resolve("key.txt")))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
 
     @Test
     fun windowsUsesLocalAppData() {

@@ -22,6 +22,7 @@ mod records;
 mod currency;
 mod tags;
 mod tkinter_backup;
+mod protected_backup;
 mod renumber;
 mod dates;
 mod money;
@@ -43,13 +44,17 @@ pub use ledger_access::{
 };
 pub use ledger_encryption::replace_locked_ledger;
 #[cfg(feature = "encryption")]
-pub use ledger_encryption::{decrypt_ledger, encrypt_ledger};
+pub use ledger_encryption::{change_ledger_key, decrypt_ledger, encrypt_ledger};
 pub use ledger_revision::{advance_ledger_revision, ledger_revision};
 
 use write_unit::{IdSequence, Setup};
 
 pub use backup::{
     FullBackupResult, export_full_backup_json, import_full_backup_json, preview_full_backup_json,
+};
+pub use protected_backup::{
+    AUTOMATIC_PREFIX, BackupError, automatic_backup_folder, export_automatic_backup, export_protected_backup, import_backup, preview_backup,
+    protect_automatic_backups,
 };
 #[cfg(test)]
 use calamine::open_workbook_auto;

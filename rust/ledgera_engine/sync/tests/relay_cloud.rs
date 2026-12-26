@@ -736,6 +736,13 @@ fn a_new_device_restores_the_group_with_the_recovery_key() {
     assert_eq!(cloud_a.recovery_state().unwrap(), RecoveryState::None);
     let recovery_key = cloud_a.create_recovery_key().unwrap();
     assert_eq!(recovery_key.len(), 29);
+    // The key of an encrypted ledger takes its place, and only that one opens the copy.
+    let replaced = recovery_key;
+    let recovery_key = relay::recovery::generate();
+    cloud_a.save_recovery_key(&recovery_key).unwrap();
+    cloud_a.check_recovery_key(&recovery_key).unwrap();
+    let old = cloud_a.check_recovery_key(&replaced).unwrap_err();
+    assert_eq!(old.code, ErrorCode::RecoveryWrong, "{old}");
     assert_eq!(cloud_a.recovery_state().unwrap(), RecoveryState::Saved);
     assert!(cloud_a.account().unwrap().has_key_backup);
 
