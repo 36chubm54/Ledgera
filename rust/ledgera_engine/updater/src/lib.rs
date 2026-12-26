@@ -21,7 +21,7 @@ mod service;
 
 pub use service::{
     CheckOutcome, Offer, Phase, PrepareRequest, Settings, Status, UpdateResult, Updater,
-    report_failed_start,
+    forget_copies, report_failed_start,
 };
 
 /// Errors are short English messages without paths; the UI maps `[update:code]`.

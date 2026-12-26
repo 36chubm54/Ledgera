@@ -361,14 +361,6 @@ impl Updater {
         Ok(folder)
     }
 
-    /// Remove the copies of earlier updates: the ledger is encrypted now, and
-    /// they are not. None is needed while the app runs well.
-    pub fn forget_copies(&self) -> Result<()> {
-        copy_folders(&self.settings.folder.join("data"))
-            .and_then(|sets| sets.iter().try_for_each(fs::remove_dir_all))
-            .map_err(|error| Error::io("removing old copies", &error))
-    }
-
     /// Hand over to the helper. The app has to quit right after this.
     pub fn install(&self, request: PrepareRequest) -> Result<()> {
         let folder = &self.settings.folder;
@@ -605,6 +597,15 @@ impl Updater {
             _ => Ok(()),
         }
     }
+}
+
+/// Remove the ledger copies of earlier updates: the ledger is encrypted now, and
+/// they are not. None is needed while the app runs well. `updates` is
+/// [`Settings::folder`].
+pub fn forget_copies(updates: &Path) -> Result<()> {
+    copy_folders(&updates.join("data"))
+        .and_then(|sets| sets.iter().try_for_each(fs::remove_dir_all))
+        .map_err(|error| Error::io("removing old copies", &error))
 }
 
 fn copy_folders(all: &Path) -> std::io::Result<Vec<PathBuf>> {
