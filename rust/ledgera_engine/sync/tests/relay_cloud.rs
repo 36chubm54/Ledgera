@@ -6,7 +6,7 @@ use ledgera_engine_storage::{
     StandaloneRecordCreatePayload, create_standalone_record, initialize_database,
 };
 use ledgera_engine_sync::ErrorCode;
-use ledgera_engine_sync::p2p::{P2pConfig, P2pService};
+use ledgera_engine_sync::p2p::{P2pConfig, P2pService, SyncEngine};
 use ledgera_engine_sync::relay::{self, RecoveryState, RelayService};
 use ledgera_relay::{AppState, Config, MailConfig};
 use rusqlite::Connection;
@@ -461,6 +461,39 @@ fn a_device_revoked_offline_is_signed_out_later() {
     wait_for("the relay to sign B out", || {
         cloud_a.account().unwrap().devices.len() == 1
     });
+}
+
+/// The others must hear of a new key before anything sealed with it: otherwise
+/// they take the device that moved on for one that was left behind.
+#[test]
+fn a_key_changed_during_a_push_is_announced_before_its_changes() {
+    let relay = Relay::start();
+    let (path_a, a, _, b) = grouped_and_new("key-first");
+    let client = |service: &P2pService| {
+        relay::RelayClient::signed_in(&relay.url, &relay.sign_in(service)).unwrap()
+    };
+    let (cloud_a, cloud_b) = (client(&a), client(&b));
+    let (link, engine) = (a.host_link(), SyncEngine::attach(&path_a).unwrap());
+    relay::push_pending(&link, &engine, &cloud_a, &|| false).unwrap();
+    let before = cloud_b.pull(0, 100, 0).unwrap().next;
+
+    // Asked before each page: the key moves once the push is under way.
+    let moved = AtomicBool::new(false);
+    relay::push_pending(&link, &engine, &cloud_a, &|| {
+        if !moved.swap(true, SeqCst) {
+            a.revoke_device("lost-device").unwrap();
+            add_record(&path_a, "Taxi");
+        }
+        false
+    })
+    .unwrap();
+
+    let sent = cloud_b.pull(before, 100, 0).unwrap().changes;
+    let is_mark = |entity: &str| entity.starts_with("key:");
+    let marks = sent.iter().take_while(|item| is_mark(&item.entity)).count();
+    assert_eq!(marks, 2, "{sent:?}");
+    assert!(sent.len() > marks, "the record went up as well");
+    assert!(sent[marks..].iter().all(|item| !is_mark(&item.entity)));
 }
 
 #[test]
