@@ -8,6 +8,7 @@ import java.util.prefs.Preferences
  * ledger, user preferences and every stored secret live under that name, and the run does not
  * count as a second launch of the real app. So a test run never touches the user's own ledger,
  * sync group, sign-in or appearance. Unset in normal runs; `--db-path` still wins over it.
+ * Not a profile of the user ([LedgerProfileId]): those lie inside it.
  */
 object DesktopProfile {
     val name: String? = parse(System.getProperty("ledgera.profile"))

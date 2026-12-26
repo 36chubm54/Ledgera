@@ -82,15 +82,17 @@ object DesktopCredentialStore {
         }
     }
 
-    /** The local-sync group key, or null when this device is in no group. */
-    private val syncGroupKeyTarget = DesktopProfile.target(SYNC_GROUP_KEY_TARGET)
     private val cloudDeviceTokenTarget = DesktopProfile.target(CLOUD_DEVICE_TOKEN_TARGET)
 
-    fun readSyncGroupKey(): String? = readTarget(syncGroupKeyTarget)
+    /** The local-sync group key of a profile, or null when this device is in no group with it. */
+    fun readSyncGroupKey(profile: LedgerProfileId): String? = readTarget(syncGroupKeyTarget(profile))
 
-    fun saveSyncGroupKey(key: String) = saveTarget(syncGroupKeyTarget, key)
+    fun saveSyncGroupKey(profile: LedgerProfileId, key: String) = saveTarget(syncGroupKeyTarget(profile), key)
 
-    fun deleteSyncGroupKey() = deleteTarget(syncGroupKeyTarget)
+    fun deleteSyncGroupKey(profile: LedgerProfileId) = deleteTarget(syncGroupKeyTarget(profile))
+
+    internal fun syncGroupKeyTarget(profile: LedgerProfileId): String =
+        DesktopProfile.target(profile.target(SYNC_GROUP_KEY_TARGET))
 
     /** This device's token for the cloud sync server. */
     fun readCloudDeviceToken(): String? = readTarget(cloudDeviceTokenTarget)

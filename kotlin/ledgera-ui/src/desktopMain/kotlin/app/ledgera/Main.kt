@@ -40,7 +40,6 @@ import app.ledgera.lock.LockedLedgerScreen
 import app.ledgera.lock.LockedLedgerViewModel
 import app.ledgera.model.UpdateMessages
 import app.ledgera.settings.InitialSetupWizard
-import app.ledgera.distribution.DesktopDistributionPreferences
 import app.ledgera.mandatory.MandatoryFileActions
 import app.ledgera.operations.ImportFileSnapshotProvider
 import app.ledgera.operations.OperationsFileActions
@@ -86,6 +85,8 @@ import app.ledgera.runtime.DesktopShortcutTrace
 import app.ledgera.runtime.DesktopCloudSettingsStore
 import app.ledgera.runtime.DesktopLedgerKeyStore
 import app.ledgera.runtime.DesktopSyncSettingsStore
+import app.ledgera.runtime.LedgerProfileId
+import app.ledgera.runtime.ProfileSettings
 import app.ledgera.runtime.DesktopTray
 import app.ledgera.runtime.DesktopTraySettingsStore
 import app.ledgera.runtime.TrayActions
@@ -154,6 +155,8 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
         ?.last()
         // Installer shortcuts pass no arguments: fall back to the per-user data directory.
         ?: DefaultDatabasePath.resolve().toString()
+    // A ledger given by --db-path is outside the list of profiles and has the settings of the first one.
+    val profile = remember { ProfileSettings(LedgerProfileId.First) }
     // Start with the bounds the maximized window will have: Compose draws its first frame at the
     // window's initial size, and a smaller one left the rest of the maximized window white.
     val workArea = remember { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
@@ -229,7 +232,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
         LaunchedEffect(window) { window.minimumSize = Dimension(MinWindowWidth, MinWindowHeight) }
         var appearance by remember { mutableStateOf(DesktopThemePreferences.load()) }
         var distributionReserveDays by remember {
-            mutableStateOf(DesktopDistributionPreferences.loadAutoFreezeGraceDays())
+            mutableStateOf(profile.distribution.loadAutoFreezeGraceDays())
         }
         var localizationPreferences by remember {
             mutableStateOf(
@@ -291,7 +294,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                                 scope = scope,
                                 dispatcher = Dispatchers.IO,
                                 leaveSync = {
-                                    DesktopSyncSettingsStore.setEnabled(false)
+                                    profile.sync.setEnabled(false)
                                     runCatching { DesktopCloudSettingsStore.clearDeviceToken() }
                                 },
                                 onOpen = { notice -> entry = LedgerEntry(unlocked = true, notice = notice) },
@@ -315,7 +318,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                             opening.engine,
                             setupPending = opening.initialSetupPending,
                             LedgerSurroundings(
-                                syncStore = DesktopSyncSettingsStore,
+                                syncStore = profile.sync,
                                 cloudStore = DesktopCloudSettingsStore,
                                 deviceName = DesktopSyncSettingsStore.deviceName(),
                                 importFiles = DesktopImportFileSnapshotProvider,
@@ -405,7 +408,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         distributionReserveDays = distributionReserveDays,
                         onDistributionReserveDaysChange = { days ->
                             distributionReserveDays = days
-                            DesktopDistributionPreferences.saveAutoFreezeGraceDays(days)
+                            profile.distribution.saveAutoFreezeGraceDays(days)
                             ledger.distribution.updateAutoFreezeGraceDays(days)
                         },
                         operationsFileActions = DesktopOperationsFileActions(window, appLocalization),

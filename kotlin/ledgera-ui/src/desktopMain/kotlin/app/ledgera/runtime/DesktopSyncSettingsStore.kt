@@ -6,23 +6,21 @@ import java.util.UUID
 import java.util.prefs.Preferences
 
 /**
- * Desktop sync settings: the group key in the OS secure storage (Windows Credential
- * Manager, libsecret, Keychain), the on/off choice in user preferences.
+ * Sync settings of one [profile]: the group key in the OS secure storage (Windows Credential
+ * Manager, libsecret, Keychain), the on/off choices in user preferences. The id of the
+ * installation is the only one that all profiles share.
  */
-object DesktopSyncSettingsStore : SyncSettingsStore {
-    private const val ENABLED_KEY = "sync_enabled"
-    private const val AUTO_KEY = "sync_auto"
-    private const val KEY_DISCARDED_KEY = "sync_key_discarded"
-    private const val INSTALL_KEY = "sync_install_id"
-    private val preferences: Preferences by lazy {
-        app.ledgera.runtime.DesktopProfile.preferences(DesktopSyncSettingsStore::class.java)
-    }
+class DesktopSyncSettingsStore internal constructor(
+    private val profile: LedgerProfileId,
+) : SyncSettingsStore {
+    private val shared: Preferences by lazy { DesktopProfile.preferences(DesktopSyncSettingsStore::class.java) }
+    private val preferences: Preferences by lazy { profile.preferences(shared) }
 
-    override fun loadGroupKey(): String? = DesktopCredentialStore.readSyncGroupKey()
+    override fun loadGroupKey(): String? = DesktopCredentialStore.readSyncGroupKey(profile)
 
-    override fun saveGroupKey(key: String) = DesktopCredentialStore.saveSyncGroupKey(key)
+    override fun saveGroupKey(key: String) = DesktopCredentialStore.saveSyncGroupKey(profile, key)
 
-    override fun clearGroupKey() = DesktopCredentialStore.deleteSyncGroupKey()
+    override fun clearGroupKey() = DesktopCredentialStore.deleteSyncGroupKey(profile)
 
     override fun isGroupKeyDiscarded(): Boolean =
         runCatching { preferences.getBoolean(KEY_DISCARDED_KEY, false) }.getOrDefault(false)
@@ -46,10 +44,10 @@ object DesktopSyncSettingsStore : SyncSettingsStore {
     }
 
     override fun installId(): String? = runCatching {
-        preferences.get(INSTALL_KEY, null)?.takeIf { it.isNotBlank() }
+        shared.get(INSTALL_KEY, null)?.takeIf { it.isNotBlank() }
             ?: UUID.randomUUID().toString().also { created ->
-                preferences.put(INSTALL_KEY, created)
-                preferences.flush()
+                shared.put(INSTALL_KEY, created)
+                shared.flush()
             }
     }.getOrNull()
 
@@ -60,16 +58,23 @@ object DesktopSyncSettingsStore : SyncSettingsStore {
         }
     }
 
-    /**
-     * The name other devices see: the computer's host name. The DNS lookup is the last resort
-     * and runs only when the environment names no host: the app asks for this on the UI thread
-     * at startup, and `getLocalHost` can take seconds on a slow or missing DNS.
-     */
-    fun deviceName(): String =
-        sequenceOf(
-            { System.getenv("COMPUTERNAME") },
-            { System.getenv("HOSTNAME") },
-            { runCatching { InetAddress.getLocalHost().hostName }.getOrNull() },
-        ).map { it() }.firstOrNull { !it.isNullOrBlank() && it != "localhost" }?.trim()
-            ?: "Ledgera"
+    companion object {
+        private const val ENABLED_KEY = "sync_enabled"
+        private const val AUTO_KEY = "sync_auto"
+        private const val KEY_DISCARDED_KEY = "sync_key_discarded"
+        private const val INSTALL_KEY = "sync_install_id"
+
+        /**
+         * The name other devices see: the computer's host name. The DNS lookup is the last resort
+         * and runs only when the environment names no host: the app asks for this on the UI thread
+         * at startup, and `getLocalHost` can take seconds on a slow or missing DNS.
+         */
+        fun deviceName(): String =
+            sequenceOf(
+                { System.getenv("COMPUTERNAME") },
+                { System.getenv("HOSTNAME") },
+                { runCatching { InetAddress.getLocalHost().hostName }.getOrNull() },
+            ).map { it() }.firstOrNull { !it.isNullOrBlank() && it != "localhost" }?.trim()
+                ?: "Ledgera"
+    }
 }

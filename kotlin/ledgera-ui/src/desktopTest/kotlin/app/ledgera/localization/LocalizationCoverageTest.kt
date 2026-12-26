@@ -194,6 +194,9 @@ class LocalizationCoverageTest {
     private companion object {
         /** Literals that look like English text but never reach the screen untranslated. */
         val NON_UI_LITERALS = setOf(
+            // Ids of profiles, refused before anything is shown.
+            "Invalid profile id",
+            "profiles/{x}",
             // Compose animation / lazy-list keys and engine identifiers
             "pie-sweep-{x}", "donut-offset-{x}", "income-bar-{x}", "expense-bar-{x}",
             "item-{x}", "group-{x}", "sub-{x}", "item_{x}", "sub_{x}", "record:{x}", "transfer:{x}",

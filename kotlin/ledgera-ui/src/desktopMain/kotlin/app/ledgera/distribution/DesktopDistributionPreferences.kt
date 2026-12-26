@@ -2,26 +2,22 @@ package app.ledgera.distribution
 
 import java.util.prefs.Preferences
 
-object DesktopDistributionPreferences {
-    private const val AUTO_FREEZE_GRACE_DAYS_KEY = "distribution_auto_freeze_grace_days"
-    private val preferences: Preferences by lazy {
-        app.ledgera.runtime.DesktopProfile.preferences(DesktopDistributionPreferences::class.java)
-    }
+/** Distribution settings of one profile, kept in its preferences node. */
+class DesktopDistributionPreferences(node: () -> Preferences) {
+    private val store: Preferences by lazy(node)
 
-    fun loadAutoFreezeGraceDays(): Int = loadAutoFreezeGraceDays(preferences)
-
-    fun saveAutoFreezeGraceDays(days: Int) {
-        saveAutoFreezeGraceDays(days, preferences)
-    }
-
-    internal fun loadAutoFreezeGraceDays(store: Preferences): Int =
+    fun loadAutoFreezeGraceDays(): Int =
         coerceDistributionAutoFreezeGraceDays(
             runCatching {
                 store.getInt(AUTO_FREEZE_GRACE_DAYS_KEY, DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS)
             }.getOrDefault(DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS),
         )
 
-    internal fun saveAutoFreezeGraceDays(days: Int, store: Preferences) {
+    fun saveAutoFreezeGraceDays(days: Int) {
         runCatching { store.putInt(AUTO_FREEZE_GRACE_DAYS_KEY, coerceDistributionAutoFreezeGraceDays(days)) }
+    }
+
+    private companion object {
+        const val AUTO_FREEZE_GRACE_DAYS_KEY = "distribution_auto_freeze_grace_days"
     }
 }

@@ -71,6 +71,7 @@ use std::path::Path;
 
 mod backup_ffi;
 mod ledger_lock_ffi;
+mod profiles_ffi;
 mod relay_ffi;
 mod sync_ffi;
 mod updater_ffi;

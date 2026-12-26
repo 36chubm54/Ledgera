@@ -1,0 +1,199 @@
+use super::*;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+const A: &str = "0123456789abcdef0123456789abcdef";
+const B: &str = "fedcba9876543210fedcba9876543210";
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(profiles: &[&str]) -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("ledgera-profiles-{}-{number}", std::process::id()));
+        fs::create_dir_all(&path).unwrap();
+        let folder = Self(path);
+        for id in profiles {
+            folder.add(id);
+        }
+        folder
+    }
+
+    fn add(&self, name: &str) {
+        let folder = self.0.join("profiles").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(LEDGER_FILE), b"").unwrap();
+    }
+
+    fn store(&self) -> ProfileStore {
+        ProfileStore::new(&self.0)
+    }
+
+    fn ids(&self) -> Vec<String> {
+        let profiles = self.store().read().unwrap();
+        profiles.all.into_iter().map(|profile| profile.id).collect()
+    }
+
+    fn text(&self) -> String {
+        fs::read_to_string(list_path(&self.0)).unwrap()
+    }
+
+    fn put(&self, text: &str) {
+        fs::write(list_path(&self.0), text).unwrap();
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn an_installation_without_a_list_has_the_ledger_it_always_had() {
+    let folder = Folder::new(&[]);
+    let profiles = folder.store().read().unwrap();
+    assert_eq!(profiles.last, FIRST_ID);
+    assert_eq!(
+        profiles.all,
+        [Profile {
+            id: FIRST_ID.into(),
+            name: String::new(),
+            colour: String::new(),
+            archived_at: None,
+            ledger: folder.0.join("ledgera.db"),
+        }]
+    );
+    assert!(!list_path(&folder.0).exists(), "reading writes nothing");
+}
+
+#[test]
+fn a_change_is_there_after_a_restart() {
+    let folder = Folder::new(&[A]);
+    let store = folder.store();
+    store.rename(A, "  Германия ").unwrap();
+    store.set_colour(A, "teal").unwrap();
+    store.archive(FIRST_ID, 1_790_000_000).unwrap();
+    store.opened(A).unwrap();
+
+    let profiles = folder.store().read().unwrap();
+    assert_eq!(profiles.last, A);
+    let get = |id| find(&profiles, id).unwrap();
+    assert_eq!((&*get(A).name, &*get(A).colour), ("Германия", "teal"));
+    assert_eq!(
+        get(A).ledger,
+        folder.0.join("profiles").join(A).join("ledgera.db")
+    );
+    assert_eq!(get(FIRST_ID).archived_at, Some(1_790_000_000));
+
+    store.restore(FIRST_ID).unwrap();
+    let profiles = folder.store().read().unwrap();
+    assert_eq!(find(&profiles, FIRST_ID).unwrap().archived_at, None);
+    assert!(!folder.0.join("profiles.json.new").exists());
+}
+
+#[test]
+fn a_lost_or_damaged_list_is_put_together_from_the_folders() {
+    let folder = Folder::new(&[B, A]);
+    assert_eq!(folder.ids(), [FIRST_ID, A, B]);
+
+    for damaged in [
+        "",
+        "{\"v\":1,\"profiles\":[{\"id\"",
+        "[]",
+        "{\"v\":1,\"profiles\":7}",
+    ] {
+        folder.put(damaged);
+        assert_eq!(folder.ids(), [FIRST_ID, A, B], "{damaged}");
+        folder.store().rename(B, "Второй").unwrap();
+        assert!(folder.text().contains("Второй"));
+        let kept = fs::read_to_string(folder.0.join("profiles.json.damaged")).unwrap();
+        assert_eq!(kept, damaged);
+    }
+}
+
+#[test]
+fn only_folders_with_a_ledger_are_profiles() {
+    let folder = Folder::new(&[A]);
+    folder.add(&format!(".new-{B}"));
+    folder.add("main");
+    folder.add(&B.to_uppercase());
+    fs::create_dir_all(folder.0.join("profiles").join(B)).unwrap();
+    assert_eq!(folder.ids(), [FIRST_ID, A]);
+}
+
+#[test]
+fn an_entry_without_a_ledger_waits_for_it_unseen() {
+    let folder = Folder::new(&[A, B]);
+    folder.store().rename(A, "Поездка").unwrap();
+    folder.store().opened(A).unwrap();
+    let (ledger, away) = (folder.0.join("profiles").join(A), folder.0.join("away"));
+    fs::rename(&ledger, &away).unwrap();
+    let profiles = folder.store().read().unwrap();
+    assert_eq!(profiles.last, FIRST_ID);
+    assert_eq!(folder.store().rename(A, "x"), Err(ProfileError::Unknown));
+
+    folder.store().rename(B, "Другой").unwrap();
+    fs::rename(&away, &ledger).unwrap();
+    let profiles = folder.store().read().unwrap();
+    assert_eq!(find(&profiles, A).unwrap().name, "Поездка");
+    assert_eq!(profiles.last, A);
+}
+
+#[test]
+fn a_list_cannot_lead_outside_the_folder_or_show_a_ledger_twice() {
+    let folder = Folder::new(&[A]);
+    folder.put(&format!(
+        r#"{{"v":1,"last":"../x","profiles":[{{"id":"../x"}},{{"id":"{A}","name":"1"}},{{"id":"{A}","name":"2"}}]}}"#
+    ));
+    assert_eq!(folder.ids(), [FIRST_ID, A]);
+    assert_eq!(folder.store().read().unwrap().last, FIRST_ID);
+}
+
+#[test]
+fn one_profile_stays_out_of_the_archive() {
+    let folder = Folder::new(&[A]);
+    let store = folder.store();
+    store.archive(A, 5).unwrap();
+    assert_eq!(store.archive(FIRST_ID, 6), Err(ProfileError::LastActive));
+    store.archive(A, 7).unwrap();
+    let profiles = store.read().unwrap();
+    assert_eq!(find(&profiles, A).unwrap().archived_at, Some(5));
+}
+
+#[test]
+fn names_and_colours_are_checked() {
+    let folder = Folder::new(&[]);
+    let store = folder.store();
+    for name in ["", "  ", "a\nb", &"я".repeat(41)] {
+        assert_eq!(store.rename(FIRST_ID, name), Err(ProfileError::NameInvalid));
+    }
+    store.rename(FIRST_ID, &"я".repeat(40)).unwrap();
+    for colour in ["Teal", "#fff", "a-very-long-colour"] {
+        assert_eq!(
+            store.set_colour(FIRST_ID, colour),
+            Err(ProfileError::ColourInvalid)
+        );
+    }
+    assert_eq!(store.opened(A), Err(ProfileError::Unknown));
+}
+
+#[test]
+fn what_another_build_wrote_is_kept() {
+    let folder = Folder::new(&[A]);
+    folder.put(&format!(
+        r#"{{"v":1,"last":"{A}","sort":"name","profiles":[{{"id":"{A}","name":"1","icon":"plane"}}]}}"#
+    ));
+    folder.store().rename(A, "2").unwrap();
+    assert!(folder.text().contains("\"sort\": \"name\""));
+    assert!(folder.text().contains("\"icon\": \"plane\""));
+
+    let newer = format!(r#"{{"v":2,"last":"{A}","profiles":[{{"id":"{A}","name":"1"}}]}}"#);
+    folder.put(&newer);
+    assert_eq!(folder.store().read().unwrap().last, A);
+    assert_eq!(folder.store().rename(A, "3"), Err(ProfileError::Newer));
+    folder.put(r#"{"v":2,"profiles":{}}"#);
+    assert_eq!(folder.ids(), [FIRST_ID, A]);
+    assert_eq!(folder.store().opened(A), Err(ProfileError::Newer));
+}

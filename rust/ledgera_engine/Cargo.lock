@@ -2375,12 +2375,21 @@ name = "ledgera_engine_kotlin_ffi"
 version = "0.7.0"
 dependencies = [
  "ledgera_engine_core",
+ "ledgera_engine_profiles",
  "ledgera_engine_storage",
  "ledgera_engine_sync",
  "ledgera_engine_updater",
  "ledgera_engine_vault",
  "rusqlite",
  "uniffi",
+]
+
+[[package]]
+name = "ledgera_engine_profiles"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -17,6 +17,9 @@ _Avoid_: "changes counter", "dirty flag", "data version" (the file's own version
 **Open ledger** (открытый учёт): one ledger while the app has it open: the models of its screens, the order they start in, its sync, cloud and rates, the pause before an update and the closing (`shell/OpenLedger.kt`, ADR 0012). The window, the tray and the updater use it and know nothing about the order.
 _Avoid_: "session", "engine" for the whole of it (the engine is what it works on), "profile" (a profile is a ledger the app can open).
 
+**Profile** (профиль): a ledger the app can open, with what belongs to it outside the file: its name, colour and place in the archive (`profiles/src`, the list in `profiles.json`), its sync settings and group key (`runtime/ProfileSettings.kt`). One is open at a time. The **first profile** is the ledger from before profiles: it keeps its place and the old names of its settings (ADR 0014).
+_Avoid_: "account" (that is the cloud), "user", "workspace"; `DesktopProfile` / `-Dledgera.profile` is not one (it is a copy of all the app's data for tests).
+
 ## Sync
 
 **Sync group** (группа синхронизации): the devices that hold one **group key** and so exchange one ledger, over the local network, through the cloud, or both. `sync/src/group.rs` is the only place that decides membership: starting a group, entering one, entering again after the key changed, revoking a device, leaving. The network and the relay ask it; the app only stores the key it returns (ADR 0011). The cloud account is not the group: signing in gives no key.

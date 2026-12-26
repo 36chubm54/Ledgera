@@ -9,14 +9,15 @@ class DesktopDistributionPreferencesTest {
     @Test
     fun reserveDefaultsToThreeDaysAndPersistsWithinLimit() {
         val node = Preferences.userRoot().node("ledgera-distribution-test-${UUID.randomUUID()}")
+        val preferences = DesktopDistributionPreferences { node }
         try {
-            assertEquals(3, DesktopDistributionPreferences.loadAutoFreezeGraceDays(node))
+            assertEquals(3, preferences.loadAutoFreezeGraceDays())
 
-            DesktopDistributionPreferences.saveAutoFreezeGraceDays(5, node)
-            assertEquals(5, DesktopDistributionPreferences.loadAutoFreezeGraceDays(node))
+            preferences.saveAutoFreezeGraceDays(5)
+            assertEquals(5, preferences.loadAutoFreezeGraceDays())
 
-            DesktopDistributionPreferences.saveAutoFreezeGraceDays(0, node)
-            assertEquals(0, DesktopDistributionPreferences.loadAutoFreezeGraceDays(node))
+            preferences.saveAutoFreezeGraceDays(0)
+            assertEquals(0, preferences.loadAutoFreezeGraceDays())
         } finally {
             node.removeNode()
         }
@@ -25,18 +26,19 @@ class DesktopDistributionPreferencesTest {
     @Test
     fun outOfRangeStoredReserveIsClampedToLimit() {
         val node = Preferences.userRoot().node("ledgera-distribution-test-${UUID.randomUUID()}")
+        val preferences = DesktopDistributionPreferences { node }
         try {
             node.putInt("distribution_auto_freeze_grace_days", 40)
             assertEquals(
                 MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
-                DesktopDistributionPreferences.loadAutoFreezeGraceDays(node),
+                preferences.loadAutoFreezeGraceDays(),
             )
 
             node.putInt("distribution_auto_freeze_grace_days", -2)
-            assertEquals(0, DesktopDistributionPreferences.loadAutoFreezeGraceDays(node))
+            assertEquals(0, preferences.loadAutoFreezeGraceDays())
 
             node.put("distribution_auto_freeze_grace_days", "not a number")
-            assertEquals(3, DesktopDistributionPreferences.loadAutoFreezeGraceDays(node))
+            assertEquals(3, preferences.loadAutoFreezeGraceDays())
         } finally {
             node.removeNode()
         }

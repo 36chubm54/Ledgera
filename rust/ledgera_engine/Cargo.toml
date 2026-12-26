@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "vault", "storage", "sync", "ffi", "kotlin_ffi", "updater", "relay"]
+members = ["core", "vault", "storage", "sync", "ffi", "kotlin_ffi", "updater", "relay", "profiles"]
 resolver = "3"
 
 [workspace.package]
@@ -29,3 +29,4 @@ ledgera_engine_storage = { path = "storage" }
 ledgera_engine_vault = { path = "vault" }
 ledgera_engine_sync = { path = "sync" }
 ledgera_engine_updater = { path = "updater" }
+ledgera_engine_profiles = { path = "profiles" }
