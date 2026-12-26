@@ -5,6 +5,7 @@ import app.ledgera.engine.UpdateInstallDto
 import app.ledgera.engine.UpdateService
 import app.ledgera.engine.UpdateSettingsDto
 import app.ledgera.engine.ledgerSupported
+import app.ledgera.engine.updateForgetCopies
 import app.ledgera.engine.updateReportFailedStart
 import app.ledgera.engine.updateServiceOpen
 import app.ledgera.model.AppBuild
@@ -134,6 +135,12 @@ internal class RustUpdaterEngine(
         fun canOpenLedger(path: String): Boolean {
             NativeLibraryLoader.ensureAvailable()
             return ledgerSupported(path)
+        }
+
+        /** Deletes the ledger copies of earlier updates, which are plain while the ledger no longer is. */
+        fun forgetCopies() {
+            NativeLibraryLoader.ensureAvailable()
+            updateForgetCopies(DefaultDatabasePath.updatesFolder().toString())
         }
 
         /** True when this was the first start after an update: quit, the previous version comes back. */

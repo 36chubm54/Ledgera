@@ -7,6 +7,12 @@ import app.ledgera.model.CloudDevice
 import app.ledgera.model.CloudPairing
 import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
+import app.ledgera.lock.FakeLock
+import app.ledgera.lock.FakeStore
+import app.ledgera.lock.LedgerFileKind
+import app.ledgera.lock.LedgerLock
+import app.ledgera.lock.LedgerProtection
+import app.ledgera.lock.NAMES
 import app.ledgera.model.RecoveryKeyState
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
@@ -26,6 +32,7 @@ class AccountViewModelTest {
         engine: FakeCloudEngine,
         store: CloudSettingsStore = InMemoryCloudSettingsStore(),
         host: FakeHost = FakeHost(),
+        protection: LedgerProtection? = null,
     ) = AccountViewModel(
         engine = engine,
         store = store,
@@ -34,6 +41,7 @@ class AccountViewModelTest {
         pollIntervalMillis = null,
         storeDispatcher = Dispatchers.Unconfined,
         receiveRetryMillis = 0,
+        protection = protection,
     )
 
     @Test
@@ -275,6 +283,26 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun anEncryptedLedgerSharesItsRecoveryKeyWithTheCloud() {
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true)))
+        val lock = FakeLock(LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES)))
+        val protection = LedgerProtection("ledgera.db", lock, FakeStore(), forgetUpdateCopies = {}, nowSeconds = { 0 })
+        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example", token = "token"), protection = protection)
+        vm.start()
+        vm.createRecoveryKey()
+        assertNull(vm.state.value.newRecoveryKey)
+        assertTrue(vm.state.value.askLedgerKey)
+        vm.useLedgerKey("other")
+        assertEquals("Wrong recovery key", vm.state.value.error)
+        assertNull(engine.savedKey)
+        vm.useLedgerKey("recovery")
+        assertEquals("recovery", engine.savedKey)
+        assertFalse(vm.state.value.askLedgerKey)
+        assertEquals(RecoveryKeyState.SAVED, vm.state.value.recoveryKeyState)
+        vm.hold()
+    }
+
+    @Test
     fun aNewDeviceRestoresTheGroupWithTheRecoveryKey() {
         val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
         engine.backup = "saved"
@@ -485,6 +513,8 @@ class AccountViewModelTest {
         override suspend fun cloudAccount() =
             CloudAccount("acc", "me@example.com", devices, 5, 0, 100L * 1024 * 1024, hasKeyBackup = backup != null)
         override suspend fun createRecoveryKey(): String { backup = "copy"; return KEY }
+        var savedKey: String? = null
+        override suspend fun saveRecoveryKey(recoveryKey: String) { backup = "copy"; savedKey = recoveryKey }
         override suspend fun deleteRecoveryKey() { backup = null }
         override suspend fun recoveryKeyState(): RecoveryKeyState {
             recoveryStateCalls++

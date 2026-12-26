@@ -27,6 +27,19 @@ object DefaultDatabasePath {
     /** The unpacked Rust library: code, so only in a folder other users of the computer cannot write to. */
     fun nativeFolder(): Path = dataFolder().resolve("native")
 
+    /** Whether [file] would lie with the data of Ledgera or next to [ledger]. */
+    fun isLedgeraFolder(file: Path, ledger: Path, data: Path = dataFolder()): Boolean {
+        val folder = file.real().parent ?: return false
+        return folder.startsWith(data.real()) || folder == ledger.real().parent
+    }
+
+    /** Links resolved as far as the path exists, so another spelling of a folder is still the same. */
+    private fun Path.real(): Path {
+        val absolute = toAbsolutePath().normalize()
+        val parent = absolute.parent ?: return absolute
+        return runCatching { absolute.toRealPath() }.getOrElse { parent.real().resolve(absolute.fileName) }
+    }
+
     private fun dataFolder(
         osName: String = System.getProperty("os.name").orEmpty(),
         env: (String) -> String? = System::getenv,

@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -56,6 +58,7 @@ import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.RegionOption
 import app.ledgera.localization.regionNumber
+import app.ledgera.lock.BackupSecretException
 import app.ledgera.shortcuts.ProvideShortcutController
 import app.ledgera.shortcuts.rememberShortcutController
 import app.ledgera.theme.AppearanceSettings
@@ -133,14 +136,17 @@ fun InitialSetupWizard(
     syncViewModel: SyncViewModel?,
     fileActions: SettingsFileActions,
     accountViewModel: AccountViewModel? = null,
-    onCompleted: () -> Unit,
+    /** The ledger can be encrypted here: the last page offers it. */
+    canProtect: Boolean = false,
+    /** True: go on to protecting the ledger. */
+    onCompleted: (Boolean) -> Unit,
 ) {
     // The wizard opens over the app shell, outside its shortcut scope; the Settings sections it
     // reuses (sync dialogs, the region search field) need a controller of their own here.
     ProvideShortcutController(rememberShortcutController()) {
         WizardDialog(
             engine, suggestedCurrency, language, region, regionOptions, onLanguageChange, onRegionChange,
-            appearance, onAppearanceChange, syncViewModel, fileActions, accountViewModel, onCompleted,
+            appearance, onAppearanceChange, syncViewModel, fileActions, accountViewModel, canProtect, onCompleted,
         )
     }
 }
@@ -159,7 +165,8 @@ private fun WizardDialog(
     syncViewModel: SyncViewModel?,
     fileActions: SettingsFileActions,
     accountViewModel: AccountViewModel?,
-    onCompleted: () -> Unit,
+    canProtect: Boolean,
+    onCompleted: (Boolean) -> Unit,
 ) {
     val localization = LocalAppLocalization.current
     var step by remember { mutableStateOf(InitialSetupStep.WELCOME) }
@@ -180,6 +187,10 @@ private fun WizardDialog(
     var busy by remember { mutableStateOf(false) }
     // The account page: stay without an account (default) or sign in to sync through the cloud.
     var useCloud by remember { mutableStateOf(false) }
+    var protect by remember { mutableStateOf(false) }
+    // A protected backup was chosen: its password is being asked for.
+    var protectedBackup by remember { mutableStateOf<String?>(null) }
+    var backupSecretError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     // 0 = hidden, 1 = shown: the dialog and its scrim fade in on open and out after Finish.
     val visibility = remember { Animatable(0f) }
@@ -204,7 +215,7 @@ private fun WizardDialog(
                 }
             }.onSuccess {
                 visibility.animateTo(0f, tween(WIZARD_CLOSE_MILLIS, easing = LedgeraMotion.easing))
-                onCompleted()
+                onCompleted(protect)
             }.onFailure { failure ->
                 busy = false
                 error = failure.message ?: "Unable to save balance"
@@ -263,23 +274,43 @@ private fun WizardDialog(
         InitialSetupFlow.next(step, ledgerReady)?.let { step = it }
     }
 
-    fun restoreBackup() {
-        val path = fileActions.openBackupPath()?.trim().orEmpty()
-        if (path.isEmpty()) return
+    fun restoreBackup(path: String, secret: String?) {
         busy = true
         error = null
         scope.launch {
-            runCatching { engine.importFullBackup(path) }
+            runCatching { engine.importFullBackup(path, secret) }
                 .onSuccess {
                     busy = false
+                    protectedBackup = null
+                    backupSecretError = null
                     ledgerSource = LedgerSource.BACKUP
                     InitialSetupFlow.next(InitialSetupStep.LEDGER, ledgerReady = true)?.let { step = it }
                 }
                 .onFailure { failure ->
                     busy = false
-                    error = failure.message ?: "Unable to restore backup"
+                    if (failure is BackupSecretException) {
+                        protectedBackup = path
+                        backupSecretError = if (failure.wrong) failure.message else null
+                    } else {
+                        protectedBackup = null
+                        error = failure.message ?: "Unable to restore backup"
+                    }
                 }
         }
+    }
+
+    fun chooseBackup() {
+        val path = fileActions.openBackupPath()?.trim().orEmpty()
+        if (path.isNotEmpty()) restoreBackup(path, secret = null)
+    }
+
+    protectedBackup?.let { path ->
+        BackupSecretDialog(
+            busy = busy,
+            error = backupSecretError,
+            onSubmit = { restoreBackup(path, it) },
+            onCancel = { protectedBackup = null; backupSecretError = null },
+        )
     }
 
     val defaultScrim = remember { DialogProperties().scrimColor }
@@ -363,7 +394,7 @@ private fun WizardDialog(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Ledgera.colors.muted,
                                 )
-                                OutlinedButton(onClick = ::restoreBackup, enabled = !busy) { LText("Restore from backup") }
+                                OutlinedButton(onClick = ::chooseBackup, enabled = !busy) { LText("Restore from backup") }
                             }
                             InitialSetupStep.SYNC -> {
                                 LText("Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.")
@@ -379,6 +410,8 @@ private fun WizardDialog(
                                 walletName = walletName,
                                 balance = balance,
                                 syncViewModel = syncViewModel,
+                                protect = protect.takeIf { canProtect },
+                                onProtectChange = { protect = it },
                             )
                         }
                     }
@@ -584,6 +617,9 @@ private fun DonePage(
     walletName: String,
     balance: String,
     syncViewModel: SyncViewModel?,
+    /** Null where the ledger cannot be encrypted. */
+    protect: Boolean?,
+    onProtectChange: (Boolean) -> Unit,
 ) {
     LText("Everything is ready. Here is what will be saved:")
     when (ledgerSource) {
@@ -604,4 +640,26 @@ private fun DonePage(
             else -> "Sync is on. No paired devices yet"
         },
     )
+    if (protect != null) {
+        LedgeraCard(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = protect, role = Role.Checkbox, onValueChange = onProtectChange)
+                    .padding(LedgeraSpacing.card),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+            ) {
+                Checkbox(checked = protect, onCheckedChange = null)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    LText("Protect the ledger", style = MaterialTheme.typography.titleSmall)
+                    LText(
+                        "Encrypt the ledger file and get a recovery key right after this. You can also do it later in Settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ledgera.colors.muted,
+                    )
+                }
+            }
+        }
+    }
 }

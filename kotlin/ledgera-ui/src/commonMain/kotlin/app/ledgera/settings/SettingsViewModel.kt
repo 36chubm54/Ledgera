@@ -2,6 +2,7 @@ package app.ledgera.settings
 
 import app.ledgera.bridge.SettingsEngine
 import app.ledgera.bridge.currentVersion
+import app.ledgera.lock.BackupSecretException
 import app.ledgera.model.AuditFinding
 import app.ledgera.model.AuditSummary
 import app.ledgera.model.CreateWalletRequest
@@ -63,6 +64,9 @@ data class SettingsUiState(
     val notice: String? = null,
     val backupPreview: FullBackupResult? = null,
     val backupPath: String? = null,
+    /** A protected backup was chosen: its password is being asked for. */
+    val protectedBackup: String? = null,
+    val backupSecretError: String? = null,
     val providerDefinitionCheck: ProviderDefinitionCheck? = null,
 )
 
@@ -74,6 +78,8 @@ class SettingsViewModel(
     private val refreshLoads = LatestLoad(scope, engine::currentVersion)
     override val ledgerLoads get() = refreshLoads
     private val providerChecks = LatestLoad(scope)
+    /** Kept out of the state: it is typed once and used for the restore after the preview. */
+    private var backupSecret: String? = null
     val state: StateFlow<SettingsUiState> = mutableState.asStateFlow()
     private val currencyRefreshCoordinator = CurrencyRefreshCoordinator(
         engine = engine,
@@ -280,24 +286,46 @@ class SettingsViewModel(
         }
     }
 
-    fun previewBackup(path: String?) {
+    /** [secret]: the password or the recovery key of a protected backup, once it was asked for. */
+    fun previewBackup(path: String?, secret: String? = null) {
         val normalized = path?.trim().orEmpty()
         if (normalized.isEmpty()) return showError(IllegalArgumentException("Backup file is required"))
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
-            runCatching { engine.previewFullBackup(normalized) }
+            runCatching { engine.previewFullBackup(normalized, secret) }
                 .onSuccess { result ->
+                    backupSecret = secret
                     mutableState.value = mutableState.value.copy(
                         loading = false,
                         backupPreview = result,
                         backupPath = normalized,
+                        protectedBackup = null,
+                        backupSecretError = null,
                     )
-                }.onFailure(::showError)
+                }.onFailure { error ->
+                    if (error is BackupSecretException) {
+                        mutableState.value = mutableState.value.copy(
+                            loading = false,
+                            protectedBackup = normalized,
+                            backupSecretError = if (error.wrong) error.message else null,
+                        )
+                    } else {
+                        cancelBackupPreview()
+                        showError(error)
+                    }
+                }
         }
     }
 
     fun cancelBackupPreview() {
-        mutableState.value = mutableState.value.copy(backupPreview = null, backupPath = null, error = null)
+        backupSecret = null
+        mutableState.value = mutableState.value.copy(
+            backupPreview = null,
+            backupPath = null,
+            protectedBackup = null,
+            backupSecretError = null,
+            error = null,
+        )
     }
 
     fun restoreBackup() {
@@ -305,11 +333,12 @@ class SettingsViewModel(
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                val result = engine.importFullBackup(path)
+                val result = engine.importFullBackup(path, backupSecret)
                 val baseCurrency = engine.baseCurrency()
                 val wallets = engine.listWalletsForSettings()
                 result to (baseCurrency to wallets)
             }.onSuccess { (result, data) ->
+                backupSecret = null
                 mutableState.value = mutableState.value.copy(
                     loading = false,
                     wallets = data.second,
@@ -322,12 +351,13 @@ class SettingsViewModel(
         }
     }
 
-    fun exportBackup(path: String?) {
+    /** With a [password] the copy is protected, otherwise anyone can read it. */
+    fun exportBackup(path: String?, password: String? = null) {
         val normalized = path?.trim().orEmpty()
         if (normalized.isEmpty()) return showError(IllegalArgumentException("Backup file is required"))
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
-            runCatching { engine.exportFullBackup(normalized) }
+            runCatching { engine.exportFullBackup(normalized, password) }
                 .onSuccess { result ->
                     mutableState.value = mutableState.value.copy(
                         loading = false,

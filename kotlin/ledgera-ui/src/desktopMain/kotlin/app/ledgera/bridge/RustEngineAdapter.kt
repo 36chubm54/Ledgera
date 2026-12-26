@@ -446,6 +446,8 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         engine.relayJoin(code, replace).toModel()
     }
     override suspend fun createRecoveryKey(): String = onEngine { engine.relayCreateRecoveryKey() }
+    override suspend fun saveRecoveryKey(recoveryKey: String) = onEngine { engine.relaySaveRecoveryKey(recoveryKey) }
+    override suspend fun checkRecoveryKey(recoveryKey: String) = onEngine { engine.relayCheckRecoveryKey(recoveryKey) }
     override suspend fun deleteRecoveryKey() = onEngine { engine.relayDeleteRecoveryKey() }
     override suspend fun recoveryKeyState(): RecoveryKeyState = onEngine {
         RecoveryKeyState.fromEngine(engine.relayRecoveryState())
@@ -1311,16 +1313,16 @@ class RustEngineAdapter(dbPath: String) : EngineAdapter {
         }
     }
 
-    override suspend fun previewFullBackup(path: String): FullBackupResult = onEngine {
-        engine.previewFullBackupJson(path).toModel()
+    override suspend fun previewFullBackup(path: String, secret: String?): FullBackupResult = onEngine {
+        withBackupSecret { engine.previewBackup(path, secret) }.toModel()
     }
 
-    override suspend fun importFullBackup(path: String): FullBackupResult = onEngine {
-        engine.importFullBackupJson(path).toModel()
+    override suspend fun importFullBackup(path: String, secret: String?): FullBackupResult = onEngine {
+        withBackupSecret { engine.importBackup(path, secret) }.toModel()
     }
 
-    override suspend fun exportFullBackup(path: String): FullBackupResult = onEngine {
-        engine.exportFullBackupJson(path).toModel()
+    override suspend fun exportFullBackup(path: String, password: String?): FullBackupResult = onEngine {
+        engine.exportBackup(path, protect = password != null, password = password).toModel()
     }
 
     private fun CreateOperationRequest.toNative() = NativeCreateRecordRequest(

@@ -1,0 +1,186 @@
+package app.ledgera.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import app.ledgera.localization.LText
+import app.ledgera.shortcuts.focusOnOpen
+import app.ledgera.shortcuts.formKeyboardNavigation
+import app.ledgera.shortcuts.rememberInitialFocusRequester
+import app.ledgera.shortcuts.shortcutTextInput
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.FormErrors
+import app.ledgera.ui.dialogWidth
+
+/** The rules for the password of a protected copy. */
+internal object BackupPassword {
+    const val MIN_LENGTH = 8
+
+    /** Null when the password can be used. */
+    fun problem(password: String, repeated: String): String? = when {
+        password.length < MIN_LENGTH -> "The password needs at least 8 characters"
+        password != repeated -> "The passwords are not the same"
+        else -> null
+    }
+
+    /** A hint, not a rule: length counts most, a few repeated characters count little. */
+    fun strength(password: String): String {
+        val kinds = password.groupBy {
+            when {
+                it.isLowerCase() -> 0
+                it.isDigit() -> 1
+                it.isLetter() -> 2
+                else -> 3
+            }
+        }.size
+        val score = minOf(password.length, password.toSet().size * 2) + 2 * (kinds - 1)
+        return when {
+            score < 12 -> "Weak password: easy to guess"
+            score < 18 -> "Fair password: a longer one is safer"
+            else -> "Strong password"
+        }
+    }
+}
+
+/**
+ * What the copy is to be: for an encrypted ledger protected unless the person chooses otherwise,
+ * for a plain one the other way round. [onExport] gets the password, or null for an open copy.
+ */
+@Composable
+internal fun BackupExportDialog(encrypted: Boolean, onExport: (String?) -> Unit, onCancel: () -> Unit) {
+    var protect by remember { mutableStateOf(encrypted) }
+    var password by remember { mutableStateOf("") }
+    var repeated by remember { mutableStateOf("") }
+    val problem = if (protect) BackupPassword.problem(password, repeated) else null
+    val export = { if (problem == null) onExport(password.takeIf { protect }) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { LText("Save a copy of the ledger") },
+        text = {
+            Column(
+                Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(onCancel, export),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+            ) {
+                if (encrypted) {
+                    BackupChoice("Protected copy (.ledgera)", "Opens with the password below or with your recovery key.", protect) { protect = true }
+                    BackupChoice("Open copy (JSON)", "For other programs. Not encrypted.", !protect) { protect = false }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(protect, role = Role.Checkbox, onValueChange = { protect = it }),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                    ) {
+                        Checkbox(checked = protect, onCheckedChange = null)
+                        LText("Protect with a password")
+                    }
+                }
+                if (protect) {
+                    PasswordField("Password", password) { password = it }
+                    PasswordField("Repeat the password", repeated) { repeated = it }
+                    if (password.length >= BackupPassword.MIN_LENGTH) {
+                        LText(BackupPassword.strength(password), style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+                    }
+                    FormErrors(problem.takeIf { password.isNotEmpty() && (password.length < BackupPassword.MIN_LENGTH || repeated.isNotEmpty()) })
+                    if (!encrypted) {
+                        LText(
+                            "Without the password this copy cannot be opened: Ledgera does not keep it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Ledgera.colors.muted,
+                        )
+                    }
+                } else {
+                    LText(
+                        "Anyone who gets this file can read the whole ledger.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (encrypted) Ledgera.colors.warning else Ledgera.colors.muted,
+                    )
+                }
+            }
+        },
+        confirmButton = { Button(onClick = export, enabled = problem == null) { LText("Save a copy") } },
+        dismissButton = { TextButton(onClick = onCancel) { LText("Cancel") } },
+    )
+}
+
+/** Opens a protected copy that this ledger's own key does not. */
+@Composable
+internal fun BackupSecretDialog(busy: Boolean, error: String?, onSubmit: (String) -> Unit, onCancel: () -> Unit) {
+    var secret by remember { mutableStateOf("") }
+    val initialFocus = rememberInitialFocusRequester()
+    val submit = { if (!busy && secret.isNotBlank()) onSubmit(secret) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onCancel() },
+        title = { LText("This backup is protected") },
+        text = {
+            Column(
+                Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation({ if (!busy) onCancel() }, submit),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+            ) {
+                LText("Enter its password, or the recovery key the ledger had when the copy was made.")
+                PasswordField("Password or recovery key", secret, readOnly = busy, modifier = Modifier.focusOnOpen(initialFocus)) { secret = it }
+                FormErrors(error)
+            }
+        },
+        confirmButton = {
+            Button(onClick = submit, enabled = !busy && secret.isNotBlank()) { LText(if (busy) "Checking…" else "Open the copy") }
+        },
+        dismissButton = { TextButton(onClick = onCancel, enabled = !busy) { LText("Cancel") } },
+    )
+}
+
+@Composable
+private fun PasswordField(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    readOnly: Boolean = false,
+    onChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value,
+        onChange,
+        label = { LText(label) },
+        singleLine = true,
+        // Not disabled: that would take the focus away before the next try.
+        readOnly = readOnly,
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = modifier.fillMaxWidth().shortcutTextInput(),
+    )
+}
+
+@Composable
+private fun BackupChoice(title: String, description: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onSelect),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+    ) {
+        RadioButton(selected, onClick = null)
+        Column(Modifier.weight(1f)) {
+            LText(title)
+            LText(description, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+        }
+    }
+}

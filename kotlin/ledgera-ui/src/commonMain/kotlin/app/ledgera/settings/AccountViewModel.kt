@@ -1,6 +1,9 @@
 package app.ledgera.settings
 
 import app.ledgera.bridge.CloudSyncEngine
+import app.ledgera.lock.CloudRecovery
+import app.ledgera.lock.LedgerProtection
+import app.ledgera.lock.LedgerRecoveryException
 import app.ledgera.model.CloudAccount
 import app.ledgera.model.CloudPairing
 import app.ledgera.model.CloudSignIn
@@ -110,6 +113,10 @@ data class AccountUiState(
     val recoveryKeyState: RecoveryKeyState? = null,
     /** A recovery key just made: shown once, until the user says it is saved. */
     val newRecoveryKey: String? = null,
+    /** The ledger is encrypted: its recovery key serves the cloud too, a second one is not made. */
+    val ledgerProtected: Boolean = false,
+    /** The recovery key of the ledger is being asked for. */
+    val askLedgerKey: Boolean = false,
     /** The ledger of the group is coming down after a join. */
     val receiving: Boolean = false,
     /** True when the token could not be kept in secure storage: the next launch asks to sign in again. */
@@ -137,8 +144,9 @@ class AccountViewModel(
     private val storeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /** Pause between pulls while the group's ledger comes down after a join. */
     private val receiveRetryMillis: Long = 1_000,
-) {
-    private val mutableState = MutableStateFlow(AccountUiState())
+    private val protection: LedgerProtection? = null,
+) : CloudRecovery {
+    private val mutableState = MutableStateFlow(AccountUiState(ledgerProtected = protection?.encrypted == true))
     val state: StateFlow<AccountUiState> = mutableState.asStateFlow()
 
     private var token: String? = null
@@ -393,8 +401,42 @@ class AccountViewModel(
         refreshNow()
     }
 
-    /** Makes a new recovery key, in place of an earlier one; it is shown once. */
-    fun createRecoveryKey() = launchSafely(busy = true) {
+    /** Makes a new recovery key, in place of an earlier one; it is shown once. For an encrypted ledger its own is asked for. */
+    fun createRecoveryKey() = if (state.value.ledgerProtected) {
+        mutableState.update { it.copy(askLedgerKey = true, error = null, notice = null) }
+    } else {
+        makeRecoveryKey()
+    }
+
+    fun cancelLedgerKey() = mutableState.update { it.copy(askLedgerKey = false, error = null) }
+
+    /** Keeps the group key on the server under the recovery key of the encrypted ledger. */
+    fun useLedgerKey(recoveryKey: String) = launchSafely(busy = true) {
+        try {
+            withContext(storeDispatcher) { protection?.checkRecoveryKey(recoveryKey) }
+        } catch (wrong: LedgerRecoveryException) {
+            mutableState.update { it.copy(error = wrong.message) }
+            return@launchSafely
+        }
+        saveCloudRecovery(recoveryKey)
+        mutableState.update { it.copy(askLedgerKey = false, notice = "The recovery key of the ledger now opens the cloud copy too") }
+        refreshNow()
+    }
+
+    override suspend fun cloudRecoveryState(): RecoveryKeyState? {
+        val running = state.value.stage == AccountStage.SIGNED_IN && state.value.status?.running == true
+        return if (running && !state.value.needsPairing) engine.recoveryKeyState() else null
+    }
+
+    override suspend fun checkCloudRecovery(recoveryKey: String) = engine.checkRecoveryKey(recoveryKey)
+
+    override suspend fun saveCloudRecovery(recoveryKey: String) {
+        engine.saveRecoveryKey(recoveryKey)
+        recoveryKeyVoid = false
+        mutableState.update { it.copy(recoveryKeyState = RecoveryKeyState.SAVED) }
+    }
+
+    private fun makeRecoveryKey() = launchSafely(busy = true) {
         val key = engine.createRecoveryKey()
         recoveryKeyVoid = false
         mutableState.update { it.copy(newRecoveryKey = key, recoveryKeyState = RecoveryKeyState.SAVED) }
@@ -405,9 +447,9 @@ class AccountViewModel(
     fun dismissRecoveryKey() = mutableState.update { it.copy(newRecoveryKey = null) }
 
     /** After "Save to file": where it went, or null when the user cancelled or saving failed. */
-    fun recoveryKeySaved(path: String?, failed: Boolean = false) = mutableState.update {
+    fun recoveryKeySaved(path: String?, error: String? = null) = mutableState.update {
         when {
-            failed -> it.copy(error = "The recovery key could not be saved to the file", notice = null)
+            error != null -> it.copy(error = error, notice = null)
             path != null -> it.copy(notice = "The recovery key was saved to $path", error = null)
             else -> it
         }
@@ -519,6 +561,7 @@ class AccountViewModel(
                 defaultServer = it.defaultServer,
                 server = it.server,
                 email = it.email,
+                ledgerProtected = it.ledgerProtected,
                 notice = notice,
             )
         }

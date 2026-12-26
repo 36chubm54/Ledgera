@@ -254,9 +254,11 @@ interface SettingsEngine : LedgerSource {
     suspend fun completeInitialSetup(input: app.ledgera.settings.InitialSetupInput): WalletSettingsItem = error("Initial setup is unavailable")
     suspend fun deleteWallet(walletId: Long): WalletDeleteResult
     suspend fun runAudit(): List<AuditFinding>
-    suspend fun previewFullBackup(path: String): FullBackupResult = error("Full backup preview is unavailable")
-    suspend fun importFullBackup(path: String): FullBackupResult = error("Full backup restore is unavailable")
-    suspend fun exportFullBackup(path: String): FullBackupResult = error("Full backup export is unavailable")
+    /** [secret]: the password or the recovery key of a protected backup, asked for by BackupSecretException. */
+    suspend fun previewFullBackup(path: String, secret: String? = null): FullBackupResult = error("Full backup preview is unavailable")
+    suspend fun importFullBackup(path: String, secret: String? = null): FullBackupResult = error("Full backup restore is unavailable")
+    /** With a [password] the copy is protected; one of an encrypted ledger opens with its recovery key too. */
+    suspend fun exportFullBackup(path: String, password: String? = null): FullBackupResult = error("Full backup export is unavailable")
 
     /**
      * Everything the Settings screen reads. The Rust adapter reads the engine part in one
@@ -464,6 +466,10 @@ interface CloudSyncEngine {
     suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult = error("Cloud sync is unavailable")
     /** Makes a new recovery key (replacing an earlier one): shown once, kept nowhere. */
     suspend fun createRecoveryKey(): String = error("Cloud sync is unavailable")
+    /** The same with a key the person has already: the one of the encrypted ledger. */
+    suspend fun saveRecoveryKey(recoveryKey: String): Unit = error("Cloud sync is unavailable")
+    /** Throws when [recoveryKey] does not open the copy on the server. */
+    suspend fun checkRecoveryKey(recoveryKey: String): Unit = error("Cloud sync is unavailable")
     suspend fun deleteRecoveryKey() = Unit
     suspend fun recoveryKeyState(): RecoveryKeyState = RecoveryKeyState.NONE
     /** Joins the account's group with the recovery key instead of a pairing code. */

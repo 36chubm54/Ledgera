@@ -307,10 +307,8 @@ Export	Экспорт
 Export creates a readable file with financial data. Save it only to a trusted location.	Экспорт создаёт файл с финансовыми данными. Сохраняйте его только в надёжном месте.
 Export CSV	Экспорт CSV
 Export full backup	Экспорт полной резервной копии
-Export JSON	Экспорт JSON
 Export mandatory templates	Экспорт обязательных шаблонов
 Export operations	Экспорт операций
-Export or restore the complete JSON database snapshot, including budgets	Экспорт или восстановление полного снимка базы данных JSON
 Export PDF	Экспорт PDF
 Export report	Экспорт отчёта
 Export XLSX	Экспорт XLSX
@@ -534,7 +532,6 @@ Response format: json or xml	Формат ответа: JSON или XML
 Restore	Восстановить
 Restore backup?	Восстановить резервную копию?
 Restore full backup	Восстановление полной резервной копии
-Restore JSON	Восстановить JSON
 Retries (0-3)	Повторные попытки (0–3)
 Review current values, status, and snapshot details for tracked assets	Просматривайте текущие значения, состояние и сведения о снимках отслеживаемых активов
 Rows skipped: {count}	Пропущено строк: {count}
@@ -1098,3 +1095,80 @@ The key could not be saved in the system password store. Next time Ledgera will 
 The backup could not be restored. The locked ledger was not changed	Не удалось восстановить резервную копию. Запертая база не изменилась
 A new ledger could not be started. The locked ledger was not changed	Не удалось начать новую базу. Запертая база не изменилась
 The key file next to the ledger is missing or belongs to another ledger	Файл ключа рядом с базой пропал или относится к другой базе
+Wrong password or recovery key	Неверный пароль или ключ восстановления
+This backup is protected	Эта копия защищена
+The system password store did not keep the key. The ledger was not changed	Системное хранилище паролей не сохранило ключ. База не изменилась
+The ledger could not be encrypted. It was not changed	Не удалось зашифровать базу. Она не изменилась
+The key could not be replaced. The old recovery key still works	Не удалось сменить ключ. Прежний ключ восстановления действует
+Encryption could not be turned off. The ledger is still encrypted	Не удалось выключить шифрование. База по-прежнему зашифрована
+The ledger is encrypted, but some of its older automatic copies could not be protected	База зашифрована, но часть её прежних автоматических копий защитить не удалось
+The ledger is encrypted	База зашифрована
+The ledger has a new recovery key. The old one opens only older copies	У базы новый ключ восстановления. Прежний открывает только старые копии
+Encryption is off	Шифрование выключено
+The recovery key could not be made	Не удалось создать ключ восстановления
+The cloud did not take the new key. Nothing was changed	Облако не приняло новый ключ. Ничего не изменилось
+These are not the characters of the key. Look at what you saved	Это не те символы ключа. Посмотрите в сохранённый ключ
+The recovery key could not be checked	Не удалось проверить ключ восстановления
+The recovery key is right: it opens this ledger	Ключ восстановления верный: он открывает эту базу
+This folder holds Ledgera's own data. Save the key somewhere else, best not on this computer	В этой папке лежат данные самой Ledgera. Сохраните ключ в другом месте, лучше не на этом компьютере
+Save the whole ledger to a file, or restore it from one	Сохранить всю базу в файл или восстановить её из файла
+Save a copy	Сохранить копию
+Protect the ledger	Защитить базу
+Encrypt the ledger file and get a recovery key right after this. You can also do it later in Settings.	Зашифровать файл базы и получить ключ восстановления сразу после этого. Это можно сделать и позже в Настройках.
+The recovery key of the ledger now opens the cloud copy too	Ключ восстановления базы теперь открывает и копию в облаке
+The recovery key of the ledger	Ключ восстановления базы
+Your ledger is encrypted, so the cloud copy opens with the same recovery key: there is only one to keep. Enter it here.	Ваша база зашифрована, поэтому копия в облаке открывается тем же ключом восстановления: хранить нужно только один. Введите его здесь.
+A recovery key is saved: with it a new device joins without another device at hand. A new key is made on the Data page, for the ledger and the cloud at once.	Ключ восстановления сохранён: с ним новое устройство подключится без другого устройства под рукой. Новый ключ создаётся на странице «Данные», сразу для базы и облака.
+Enter the key again	Ввести ключ снова
+The group has a new key, and the copy in the cloud no longer works. Enter your recovery key to save it again.	У группы новый ключ, и копия в облаке больше не действует. Введите ваш ключ восстановления, чтобы сохранить её заново.
+Enter the recovery key	Ввести ключ восстановления
+Changing the protection of the ledger. Do not turn off the computer…	Меняется защита базы. Не выключайте компьютер…
+The password needs at least 8 characters	В пароле должно быть не меньше 8 символов
+The passwords are not the same	Пароли не совпадают
+Weak password: easy to guess	Слабый пароль: его легко подобрать
+Fair password: a longer one is safer	Средний пароль: длиннее надёжнее
+Strong password	Надёжный пароль
+Save a copy of the ledger	Сохранить копию базы
+Protected copy (.ledgera)	Защищённая копия (.ledgera)
+Opens with the password below or with your recovery key.	Открывается паролем ниже или вашим ключом восстановления.
+Open copy (JSON)	Открытая копия (JSON)
+For other programs. Not encrypted.	Для других программ. Не зашифрована.
+Protect with a password	Защитить паролем
+Password	Пароль
+Repeat the password	Повторите пароль
+Without the password this copy cannot be opened: Ledgera does not keep it.	Без пароля эту копию не открыть: Ledgera его не хранит.
+Anyone who gets this file can read the whole ledger.	Любой, кто получит этот файл, прочитает всю базу.
+Enter its password, or the recovery key the ledger had when the copy was made.	Введите её пароль или ключ восстановления, который был у базы, когда делалась копия.
+Password or recovery key	Пароль или ключ восстановления
+Ledger protection	Защита базы
+The ledger file is encrypted. It opens by itself on this computer, and anywhere else with your recovery key.	Файл базы зашифрован. На этом компьютере он открывается сам, а в любом другом месте вашим ключом восстановления.
+Do you still have the recovery key? Without it the ledger is lost together with this computer.	Ключ восстановления всё ещё у вас? Без него база пропадёт вместе с этим компьютером.
+Check the recovery key	Проверить ключ восстановления
+Do not remind	Не напоминать
+Turn off encryption	Выключить шифрование
+The ledger file is not encrypted: anyone who copies it can read it.	Файл базы не зашифрован: любой, кто его скопирует, сможет его прочитать.
+Encryption needs a system password store to keep the key, and this system has none. On Linux install the secret-tool program (package libsecret-tools) and a keyring, then restart Ledgera.	Для шифрования нужно системное хранилище паролей, где лежит ключ, а в этой системе его нет. В Linux установите программу secret-tool (пакет libsecret-tools) и связку ключей, затем перезапустите Ledgera.
+Enter your recovery key	Введите ключ восстановления
+Your account already has a recovery key. The ledger will open with the same one, so there is only one to keep. Enter it whole.	У вашего аккаунта уже есть ключ восстановления. База будет открываться им же, поэтому хранить нужно только один. Введите его целиком.
+Encrypt	Зашифровать
+Enter the key you saved. Nothing changes: Ledgera only tells you whether it opens this ledger.	Введите сохранённый ключ. Ничего не изменится: Ledgera только скажет, открывает ли он эту базу.
+Check	Проверить
+Turn off encryption?	Выключить шифрование?
+Anyone who copies the ledger file will be able to read it. Protected copies made so far stay protected and open with the recovery key, so keep it.	Любой, кто скопирует файл базы, сможет его прочитать. Уже сделанные защищённые копии останутся защищёнными и открываются ключом восстановления, поэтому сохраните его.
+Make a new recovery key?	Создать новый ключ восстановления?
+Do this when someone else may have seen the key. The ledger is encrypted anew, and the old key no longer opens it.	Сделайте это, если ключ мог увидеть кто-то другой. База шифруется заново, и прежний ключ её больше не откроет.
+Copies made before still open with the old key: keep it for them, or delete them.	Копии, сделанные раньше, по-прежнему открываются старым ключом: сохраните его для них или удалите их.
+The ledger file will be encrypted. Someone who takes the computer, the disk or a copy of the file cannot read it.	Файл базы будет зашифрован. Тот, кто заберёт компьютер, диск или копию файла, не сможет его прочитать.
+Keep in mind	Имейте в виду
+• This does not protect from someone at your unlocked computer or a harmful program running under your account.	• Это не защищает от человека за вашим незаблокированным компьютером и от вредоносной программы под вашей учётной записью.
+• The old open file: on an SSD its traces may be recoverable for a while.	• Прежний открытый файл: на SSD его следы какое-то время можно восстановить.
+• Other devices of your sync group: protect the ledger on each of them.	• Другие устройства вашей группы синхронизации: защитите базу на каждом из них.
+• Copies you saved to other folders before: delete them yourself.	• Копии, которые вы раньше сохранили в другие папки: удалите их сами.
+You will get a recovery key. If you lose both it and this computer, nobody can open the ledger.	Вы получите ключ восстановления. Если потерять и его, и этот компьютер, базу не откроет никто.
+Anyone with this key and a copy of the ledger can read it.	Любой, у кого есть этот ключ и копия базы, сможет её прочитать.
+This key opens your encrypted Ledgera ledger and its protected copies when the computer that made them is not at hand. Anyone with this key and a copy of the ledger can read it: keep it safe.	Этот ключ открывает вашу зашифрованную базу Ledgera и её защищённые копии, когда компьютера, на котором они сделаны, нет под рукой. Любой, у кого есть этот ключ и копия базы, сможет её прочитать: храните его в надёжном месте.
+To make sure you have it, type group {group} of the key.	Чтобы убедиться, что ключ у вас, введите его группу № {group}.
+Four characters	Четыре символа
+Replace the key	Сменить ключ
+Do you still have the recovery key of the ledger? Check it in Settings, on the Data page	Ключ восстановления базы всё ещё у вас? Проверьте его в Настройках на странице «Данные»
+Open the copy	Открыть копию

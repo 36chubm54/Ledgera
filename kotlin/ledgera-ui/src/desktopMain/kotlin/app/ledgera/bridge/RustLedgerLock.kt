@@ -1,19 +1,27 @@
 package app.ledgera.bridge
 
+import app.ledgera.engine.BackupFailure
+import app.ledgera.engine.LedgerKeysDto
 import app.ledgera.engine.LedgerLockException
+import app.ledgera.engine.ledgerDecrypt
 import app.ledgera.engine.ledgerLockState
+import app.ledgera.engine.ledgerNewRecoveryKey
+import app.ledgera.engine.ledgerProtectBackups
 import app.ledgera.engine.ledgerRecover
 import app.ledgera.engine.ledgerReplaceLocked
 import app.ledgera.engine.ledgerUnlock
 import app.ledgera.engine.ledgerUnlockAsPerson
+import app.ledgera.lock.BackupSecretException
 import app.ledgera.lock.LedgerFileKind
 import app.ledgera.lock.LedgerKeyNames
 import app.ledgera.lock.LedgerKeys
 import app.ledgera.lock.LedgerLock
 import app.ledgera.lock.LedgerLockEngine
+import app.ledgera.lock.LedgerNewKeys
 import app.ledgera.lock.LedgerRecoveryException
 import app.ledgera.engine.LedgerFileKind as NativeLedgerFileKind
 import app.ledgera.engine.LedgerKeyNamesDto
+import app.ledgera.engine.LedgerNewKeys as NativeNewKeys
 
 /** Used before [RustEngineAdapter] exists, so the first call loads the native library. */
 internal object RustLedgerLock : LedgerLockEngine {
@@ -27,17 +35,17 @@ internal object RustLedgerLock : LedgerLockEngine {
                 NativeLedgerFileKind.ENCRYPTED -> LedgerFileKind.Encrypted
                 NativeLedgerFileKind.DAMAGED -> LedgerFileKind.Damaged
             },
-            names = state.names?.toModel(),
+            names = state.names.map { it.toModel() },
         )
     }
 
     override fun unlock(ledger: String, key: String): Boolean = ledgerUnlock(ledger, key)
 
-    override fun unlockAsPerson(ledger: String, personKey: String): String? = ledgerUnlockAsPerson(ledger, personKey)
+    override fun unlockAsPerson(ledger: String, personKey: String): LedgerKeys? =
+        ledgerUnlockAsPerson(ledger, personKey)?.toModel()
 
     override fun recover(ledger: String, recoveryKey: String): LedgerKeys = try {
-        val keys = ledgerRecover(ledger, recoveryKey)
-        LedgerKeys(keys.names.toModel(), keys.ledgerKey, keys.personKey)
+        ledgerRecover(ledger, recoveryKey).toModel()
     } catch (_: LedgerLockException.RecoveryInvalid) {
         throw LedgerRecoveryException("A recovery key has 24 letters and digits: check it for typos")
     } catch (_: LedgerLockException.RecoveryWrong) {
@@ -46,7 +54,33 @@ internal object RustLedgerLock : LedgerLockEngine {
         throw LedgerRecoveryException("The key file next to the ledger is missing or belongs to another ledger")
     }
 
-    override fun replaceLocked(ledger: String, backup: String?) = ledgerReplaceLocked(ledger, backup)
+    override fun replaceLocked(ledger: String, backup: String?, secret: String?) =
+        withBackupSecret { ledgerReplaceLocked(ledger, backup, secret) }
+
+    override fun newRecoveryKey(): String = ledgerNewRecoveryKey()
+
+    override fun newKeys(recoveryKey: String): LedgerNewKeys = RustNewKeys(NativeNewKeys(recoveryKey))
+
+    override fun decrypt(ledger: String) = ledgerDecrypt(ledger)
+
+    override fun protectBackups(ledger: String): Int = ledgerProtectBackups(ledger).toInt()
+
+    private class RustNewKeys(private val native: NativeNewKeys) : LedgerNewKeys {
+        override val keys = native.keys().toModel()
+        override fun encrypt(ledger: String) = native.encrypt(ledger)
+        override fun change(ledger: String) = native.change(ledger)
+    }
+
+    private fun LedgerKeysDto.toModel() = LedgerKeys(names.toModel(), ledgerKey, personKey)
 
     private fun LedgerKeyNamesDto.toModel() = LedgerKeyNames(ledger = ledgerId, person = personId)
+}
+
+/** A protected backup asks for its password in the terms of the screens. */
+internal fun <T> withBackupSecret(call: () -> T): T = try {
+    call()
+} catch (_: BackupFailure.Locked) {
+    throw BackupSecretException(wrong = false)
+} catch (_: BackupFailure.WrongKey) {
+    throw BackupSecretException(wrong = true)
 }

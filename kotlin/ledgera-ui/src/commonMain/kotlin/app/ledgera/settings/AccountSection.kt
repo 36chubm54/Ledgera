@@ -41,11 +41,16 @@ import app.ledgera.localization.regionNumber
 import app.ledgera.model.CloudDevice
 import app.ledgera.model.RecoveryKeyState
 import app.ledgera.shortcuts.LocalShortcutController
+import app.ledgera.shortcuts.focusOnOpen
+import app.ledgera.shortcuts.formKeyboardNavigation
+import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.ConfirmDeleteDialog
+import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LedgeraCard
+import app.ledgera.ui.dialogWidth
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentEpochSeconds
 
@@ -62,7 +67,7 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
     var deviceToRevoke by remember { mutableStateOf<CloudDevice?>(null) }
     val shortcutController = LocalShortcutController.current
     val dialogOpen = confirmSignOut || confirmDelete || confirmDeleteRecovery || deviceToRevoke != null ||
-        state.pendingJoinCode != null || state.newRecoveryKey != null
+        state.pendingJoinCode != null || state.newRecoveryKey != null || state.askLedgerKey
     DisposableEffect(dialogOpen) {
         if (dialogOpen) shortcutController.openModal()
         onDispose { if (dialogOpen) shortcutController.closeModal() }
@@ -99,6 +104,17 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
 
     CloudJoinChoiceDialog(state, viewModel)
     RecoveryKeyDialog(state, viewModel, fileActions)
+    if (state.askLedgerKey) {
+        RecoveryKeyPrompt(
+            title = "The recovery key of the ledger",
+            message = "Your ledger is encrypted, so the cloud copy opens with the same recovery key: there is only one to keep. Enter it here.",
+            action = "Save",
+            busy = state.busy,
+            error = state.error,
+            onSubmit = viewModel::useLedgerKey,
+            onCancel = viewModel::cancelLedgerKey,
+        )
+    }
     if (confirmDeleteRecovery) {
         ConfirmDeleteDialog(
             title = "Delete the recovery key?",
@@ -372,12 +388,18 @@ fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDel
         when (state.recoveryKeyState) {
             RecoveryKeyState.SAVED -> {
                 LText(
-                    "A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.",
+                    if (state.ledgerProtected) {
+                        "A recovery key is saved: with it a new device joins without another device at hand. A new key is made on the Data page, for the ledger and the cloud at once."
+                    } else {
+                        "A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.muted,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = viewModel::createRecoveryKey, enabled = !state.busy) { LText("Make a new key") }
+                    TextButton(onClick = viewModel::createRecoveryKey, enabled = !state.busy) {
+                        LText(if (state.ledgerProtected) "Enter the key again" else "Make a new key")
+                    }
                     if (onDelete != null) {
                         TextButton(onClick = onDelete, enabled = !state.busy) {
                             LText("Delete the key", color = MaterialTheme.colorScheme.error)
@@ -387,11 +409,17 @@ fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDel
             }
             RecoveryKeyState.STALE -> {
                 LText(
-                    "The recovery key belongs to an older group key and no longer works: make a new one.",
+                    if (state.ledgerProtected) {
+                        "The group has a new key, and the copy in the cloud no longer works. Enter your recovery key to save it again."
+                    } else {
+                        "The recovery key belongs to an older group key and no longer works: make a new one."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.warning,
                 )
-                Button(onClick = viewModel::createRecoveryKey, enabled = !state.busy) { LText("Make a new key") }
+                Button(onClick = viewModel::createRecoveryKey, enabled = !state.busy) {
+                    LText(if (state.ledgerProtected) "Enter the recovery key" else "Make a new key")
+                }
             }
             else -> {
                 LText(
@@ -399,7 +427,9 @@ fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDel
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.muted,
                 )
-                OutlinedButton(onClick = viewModel::createRecoveryKey, enabled = !state.busy) { LText("Create a recovery key") }
+                OutlinedButton(onClick = viewModel::createRecoveryKey, enabled = !state.busy) {
+                    LText(if (state.ledgerProtected) "Enter the recovery key" else "Create a recovery key")
+                }
             }
         }
     }
@@ -409,42 +439,23 @@ fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDel
 @Composable
 fun RecoveryKeyDialog(state: AccountUiState, viewModel: AccountViewModel, fileActions: SettingsFileActions) {
     val key = state.newRecoveryKey ?: return
-    val localization = LocalAppLocalization.current
-    var copied by remember(key) { mutableStateOf(false) }
     AlertDialog(
         // Closing by a click outside would lose a key that is never shown again.
         onDismissRequest = {},
         title = { LText("Your recovery key") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SelectionContainer {
-                    Text(key, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 22.sp)
-                }
-                LText(
-                    "Write it down or save it to a file, and keep it safe. It is shown only once: Ledgera does not keep it.",
-                    style = MaterialTheme.typography.bodyMedium,
+                RecoveryKeyContent(
+                    key = key,
+                    warning = "Anyone with this key and access to your account can read your data.",
+                    fileLines = listOf(
+                        "Account: ${state.email}",
+                        key,
+                        "With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe.",
+                    ),
+                    fileActions = fileActions,
+                    onSaved = viewModel::recoveryKeySaved,
                 )
-                LText(
-                    "Anyone with this key and access to your account can read your data.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ledgera.colors.muted,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { copied = fileActions.copyText(key) }) {
-                        LText(if (copied) "Copied" else "Copy")
-                    }
-                    OutlinedButton(onClick = {
-                        val text = listOf(
-                            localization.text("Ledgera recovery key"),
-                            localization.text("Account: ${state.email}"),
-                            key,
-                            localization.text("With this key a new device joins your account when no other device is at hand. Anyone with this key and access to your account can read your data: keep it safe."),
-                        ).joinToString("\n\n", postfix = "\n")
-                        runCatching { fileActions.saveRecoveryKey(text) }
-                            .onSuccess { viewModel.recoveryKeySaved(it) }
-                            .onFailure { viewModel.recoveryKeySaved(null, failed = true) }
-                    }) { LText("Save to file") }
-                }
                 state.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
                 state.error?.let {
                     LErrorText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -452,6 +463,83 @@ fun RecoveryKeyDialog(state: AccountUiState, viewModel: AccountViewModel, fileAc
             }
         },
         confirmButton = { Button(onClick = viewModel::dismissRecoveryKey) { LText("I saved it") } },
+    )
+}
+
+/** A key on screen for the only time, with the ways to keep it. [fileLines]: what the file says under its title. */
+@Composable
+internal fun RecoveryKeyContent(
+    key: String,
+    warning: String,
+    fileLines: List<String>,
+    fileActions: SettingsFileActions,
+    onSaved: (path: String?, error: String?) -> Unit,
+) {
+    val localization = LocalAppLocalization.current
+    var copied by remember(key) { mutableStateOf(false) }
+    SelectionContainer {
+        Text(key, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 22.sp)
+    }
+    LText(
+        "Write it down or save it to a file, and keep it safe. It is shown only once: Ledgera does not keep it.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    LText(warning, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { copied = fileActions.copyText(key) }) { LText(if (copied) "Copied" else "Copy") }
+        OutlinedButton(onClick = {
+            val text = (listOf("Ledgera recovery key") + fileLines)
+                .joinToString("\n\n", postfix = "\n") { if (it == key) it else localization.text(it) }
+            runCatching { fileActions.saveRecoveryKey(text) }
+                .onSuccess { onSaved(it, null) }
+                .onFailure {
+                    onSaved(null, (it as? RecoveryKeyPlaceException)?.message ?: "The recovery key could not be saved to the file")
+                }
+        }) { LText("Save to file") }
+    }
+}
+
+/** Asks for a whole recovery key. */
+@Composable
+internal fun RecoveryKeyPrompt(
+    title: String,
+    message: String,
+    action: String,
+    busy: Boolean,
+    error: String?,
+    onSubmit: (String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var typed by remember { mutableStateOf("") }
+    val initialFocus = rememberInitialFocusRequester()
+    val submit = { if (!busy && typed.count { it.isLetterOrDigit() } == RECOVERY_KEY_LENGTH) onSubmit(typed) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onCancel() },
+        title = { LText(title) },
+        text = {
+            Column(
+                Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation({ if (!busy) onCancel() }, submit),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+            ) {
+                LText(message)
+                OutlinedTextField(
+                    typed,
+                    { typed = recoveryKeyInput(it) },
+                    label = { LText("Recovery key") },
+                    singleLine = true,
+                    // Not disabled: that would take the focus away before the next try.
+                    readOnly = busy,
+                    modifier = Modifier.focusOnOpen(initialFocus).fillMaxWidth().shortcutTextInput(),
+                )
+                FormErrors(error)
+            }
+        },
+        confirmButton = {
+            Button(onClick = submit, enabled = !busy && typed.count { it.isLetterOrDigit() } == RECOVERY_KEY_LENGTH) {
+                LText(if (busy) "Checking…" else action)
+            }
+        },
+        dismissButton = { TextButton(onClick = onCancel, enabled = !busy) { LText("Cancel") } },
     )
 }
 

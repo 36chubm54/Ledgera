@@ -24,13 +24,13 @@ import kotlinx.coroutines.delay
 private const val CLOSING_DIALOG_DELAY_MILLIS = 300L
 
 /**
- * Covers the window, with any form open in it, while the ledger is handed to an update or the
- * app waits for a save to end. Forms stay as they are underneath.
+ * Covers the window, with any form open in it, while the ledger is handed to an update, gets other
+ * protection or the app waits for a save to end. Forms stay as they are underneath.
  */
 @Composable
 fun LedgerBusyDialog(activity: LedgerActivity) {
     if (activity == LedgerActivity.Open) return
-    var shown by remember(activity) { mutableStateOf(activity == LedgerActivity.PreparingUpdate) }
+    var shown by remember(activity) { mutableStateOf(activity != LedgerActivity.Closing) }
     LaunchedEffect(activity) {
         delay(CLOSING_DIALOG_DELAY_MILLIS)
         shown = true
@@ -46,7 +46,11 @@ fun LedgerBusyDialog(activity: LedgerActivity) {
             ) {
                 CircularProgressIndicator(Modifier.size(24.dp))
                 LText(
-                    if (activity == LedgerActivity.PreparingUpdate) "Preparing the update…" else "Finishing what was started…",
+                    when (activity) {
+                        LedgerActivity.PreparingUpdate -> "Preparing the update…"
+                        LedgerActivity.ChangingProtection -> "Changing the protection of the ledger. Do not turn off the computer…"
+                        else -> "Finishing what was started…"
+                    },
                 )
             }
         },

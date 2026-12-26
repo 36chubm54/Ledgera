@@ -15,6 +15,9 @@ data class LockedLedgerUiState(
     val unlocking: Boolean = false,
     val busy: Boolean = false,
     val error: String? = null,
+    /** The chosen backup is protected: its password is being asked for. */
+    val protectedBackup: String? = null,
+    val backupError: String? = null,
 )
 
 /** The three ways out of a locked ledger, and another try when the password store did not answer. */
@@ -49,14 +52,24 @@ class LockedLedgerViewModel(
         )
     }
 
-    fun restore(backup: String) = run("The backup could not be restored. The locked ledger was not changed") {
-        startNew(backup)
-    }
+    /** [secret]: the password or the recovery key of a protected backup, once it was asked for. */
+    fun restore(backup: String, secret: String? = null) =
+        run("The backup could not be restored. The locked ledger was not changed") {
+            try {
+                startNew(backup, secret)
+            } catch (locked: BackupSecretException) {
+                mutableState.update {
+                    it.copy(protectedBackup = backup, backupError = if (locked.wrong) locked.message else null)
+                }
+            }
+        }
 
-    fun startNew() = run("A new ledger could not be started. The locked ledger was not changed") { startNew(null) }
+    fun cancelRestore() = mutableState.update { it.copy(protectedBackup = null, backupError = null) }
 
-    private fun startNew(backup: String?) {
-        gate.startNew(backup)
+    fun startNew() = run("A new ledger could not be started. The locked ledger was not changed") { startNew(null, null) }
+
+    private fun startNew(backup: String?, secret: String?) {
+        gate.startNew(backup, secret)
         leaveSync()
         onOpen(null)
     }
@@ -70,6 +83,7 @@ class LockedLedgerViewModel(
                 it.copy(
                     busy = false,
                     unlocking = false,
+                    protectedBackup = it.protectedBackup.takeIf { error == null },
                     error = error?.let { cause -> (cause as? LedgerRecoveryException)?.message ?: failure },
                 )
             }

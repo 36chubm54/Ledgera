@@ -20,17 +20,31 @@ object DesktopLedgerKeyStore : LedgerKeyStore {
     override fun rememberedLedger(ledger: String): String? =
         runCatching { preferences.get(preferenceName(ledger), null) }.getOrNull()?.takeIf { it.isNotBlank() }
 
-    override fun rememberLedger(ledger: String, id: String) {
-        if (rememberedLedger(ledger) == id) return
+    override fun rememberLedger(ledger: String, id: String?) {
+        if (rememberedLedger(ledger) != id) put(preferenceName(ledger), id)
+    }
+
+    override fun deleteLedgerKey(id: String) = DesktopCredentialStore.deleteLedgerKey(id)
+
+    override fun deletePersonKey(id: String) = DesktopCredentialStore.deletePersonKey(id)
+
+    override fun isAvailable(): Boolean = DesktopCredentialStore.isAvailable()
+
+    override fun reminder(ledger: String): Long? =
+        runCatching { preferences.get(preferenceName(ledger, "reminder_at_"), null) }.getOrNull()?.toLongOrNull()
+
+    override fun setReminder(ledger: String, at: Long?) = put(preferenceName(ledger, "reminder_at_"), at?.toString())
+
+    private fun put(name: String, value: String?) {
         runCatching {
-            preferences.put(preferenceName(ledger), id)
+            if (value == null) preferences.remove(name) else preferences.put(name, value)
             preferences.flush()
         }
     }
 
     /** A digest: preference names are short, and a path says more than it needs to. */
-    internal fun preferenceName(ledger: String): String =
-        "ledger_at_" + MessageDigest.getInstance("SHA-256")
+    internal fun preferenceName(ledger: String, prefix: String = "ledger_at_"): String =
+        prefix + MessageDigest.getInstance("SHA-256")
             .digest(File(ledger).absoluteFile.normalize().path.toByteArray())
             .take(16)
             .joinToString("") { "%02x".format(it) }

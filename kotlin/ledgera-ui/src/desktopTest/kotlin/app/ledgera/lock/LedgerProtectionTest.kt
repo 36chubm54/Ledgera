@@ -1,0 +1,216 @@
+package app.ledgera.lock
+
+import app.ledgera.model.RecoveryKeyState
+import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncException
+import app.ledgera.settings.BackupPassword
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+
+private const val LEDGER = "ledgera.db"
+private const val KEY = "AAAA-BBBB-CCCC-DDDD-0000-1111"
+
+class LedgerProtectionTest {
+    private val engine = FakeLock(LedgerLock(LedgerFileKind.Plain))
+    private val store = FakeStore()
+    private var now = 1_000L
+    private var updateCopies = 1
+    private var updateCopiesStay = false
+
+    private fun protection() = LedgerProtection(
+        LEDGER,
+        engine,
+        store,
+        forgetUpdateCopies = { if (updateCopiesStay) error("in use") else updateCopies = 0 },
+        nowSeconds = { now },
+    )
+
+    private fun opens() = LedgerGate(LEDGER, engine, store).open() == LedgerDoor.Open
+
+    @Test
+    fun anEncryptedLedgerOpensByItselfAndItsOldCopiesAreGone() {
+        val outcome = protection().apply(ProtectionChange.Encrypt(KEY))
+        assertEquals(ProtectionOutcome("The ledger is encrypted"), outcome)
+        assertTrue(opens())
+        assertEquals(0, updateCopies)
+        assertTrue(protection().encrypted)
+    }
+
+    @Test
+    fun copiesThatStayedOpenAreMentioned() {
+        updateCopiesStay = true
+        val outcome = protection().apply(ProtectionChange.Encrypt(KEY))
+        assertFalse(outcome.failed)
+        assertTrue("could not be protected" in outcome.message)
+    }
+
+    @Test
+    fun aStoreThatDoesNotKeepTheKeyLeavesTheLedgerPlain() {
+        store.forgetful = true
+        assertTrue(protection().apply(ProtectionChange.Encrypt(KEY)).failed)
+        store.available = false
+        assertTrue(protection().apply(ProtectionChange.Encrypt(KEY)).failed)
+        assertEquals(LedgerFileKind.Plain, engine.lock.kind)
+        assertEquals(1, updateCopies)
+        assertTrue(store.people.isEmpty())
+    }
+
+    @Test
+    fun aFailedConversionTakesItsKeysBack() {
+        engine.conversionFails = true
+        assertTrue(protection().apply(ProtectionChange.Encrypt(KEY)).failed)
+        assertTrue(store.ledgers.isEmpty() && store.people.isEmpty())
+        assertNull(store.remindAt)
+    }
+
+    @Test
+    fun aNewKeyReplacesTheOldOneAndAFailureKeepsIt() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
+        store.ledgers["ledger-1"] = "ledger-key"
+        store.people["person-1"] = "person-key"
+        engine.conversionFails = true
+        assertTrue(protection().apply(ProtectionChange.Renew(KEY)).failed)
+        assertEquals(setOf("ledger-1"), store.ledgers.keys)
+        assertTrue(opens())
+
+        engine.conversionFails = false
+        assertFalse(protection().apply(ProtectionChange.Renew(KEY)).failed)
+        assertEquals(setOf("ledger-2"), store.ledgers.keys)
+        assertEquals(setOf("person-2"), store.people.keys)
+        assertTrue(opens())
+    }
+
+    @Test
+    fun decryptingForgetsTheKeys() {
+        protection().apply(ProtectionChange.Encrypt(KEY))
+        assertFalse(protection().apply(ProtectionChange.Decrypt).failed)
+        assertEquals(LedgerFileKind.Plain, engine.lock.kind)
+        assertTrue(store.ledgers.isEmpty() && store.people.isEmpty() && store.paths.isEmpty())
+        assertNull(store.remindAt)
+    }
+
+    @Test
+    fun aLockedStoreDoesNotDecryptAnything() {
+        protection().apply(ProtectionChange.Encrypt(KEY))
+        store.available = false
+        assertTrue(protection().apply(ProtectionChange.Decrypt).failed)
+        assertEquals(LedgerFileKind.Encrypted, engine.lock.kind)
+    }
+
+    @Test
+    fun theReminderComesOnceAfterAMonthAndStaysOnTheCardUntilTheCheck() {
+        protection().apply(ProtectionChange.Encrypt(KEY))
+        assertFalse(protection().reminderDue())
+        now += LedgerProtection.REMIND_AFTER_SECONDS
+        assertTrue(protection().takeReminder())
+        assertFalse(protection().takeReminder())
+        assertTrue(protection().reminderDue())
+        protection().checkRecoveryKey("recovery")
+        assertFalse(protection().reminderDue())
+    }
+}
+
+class ProtectionViewModelTest {
+    private val engine = FakeLock(LedgerLock(LedgerFileKind.Plain))
+    private val cloud = FakeCloud()
+
+    private class FakeCloud(var state: RecoveryKeyState? = null, var offline: Boolean = false) : CloudRecovery {
+        var saved: String? = null
+        private fun reach() { if (offline) throw SyncException(SyncErrorCode.SERVER_UNREACHABLE) }
+        override suspend fun cloudRecoveryState() = reach().let { state }
+        override suspend fun checkCloudRecovery(recoveryKey: String) {
+            reach()
+            if (recoveryKey != "cloud key") throw SyncException(SyncErrorCode.RECOVERY_WRONG)
+        }
+        override suspend fun saveCloudRecovery(recoveryKey: String) {
+            reach()
+            saved = recoveryKey
+        }
+    }
+
+    private fun viewModel() = ProtectionViewModel(
+        LedgerProtection(LEDGER, engine, FakeStore(), forgetUpdateCopies = {}, nowSeconds = { 0 }),
+        cloud,
+        CoroutineScope(Dispatchers.Unconfined),
+        Dispatchers.Unconfined,
+    )
+
+    private fun ProtectionViewModel.newKey() = assertIs<ProtectionDialog.NewKey>(state.value.dialog)
+
+    private fun ProtectionDialog.NewKey.answer() = key.split('-')[group - 1]
+
+    @Test
+    fun nothingIsEncryptedUntilTheKeyIsTypedBack() {
+        val viewModel = viewModel()
+        viewModel.enable()
+        viewModel.next()
+        val dialog = viewModel.newKey()
+        viewModel.confirmNewKey("ZZZZ")
+        assertTrue(viewModel.state.value.error != null)
+        assertNull(viewModel.change.value)
+        viewModel.confirmNewKey(dialog.answer().lowercase().replace('0', 'o').replace('1', 'l'))
+        assertEquals(KEY, assertIs<ProtectionChange.Encrypt>(viewModel.change.value).recoveryKey)
+        assertNull(viewModel.state.value.dialog)
+    }
+
+    @Test
+    fun theRecoveryKeyOfTheCloudServesTheLedgerToo() {
+        cloud.state = RecoveryKeyState.SAVED
+        val viewModel = viewModel()
+        viewModel.enable()
+        viewModel.next()
+        assertEquals(ProtectionDialog.CloudKey, viewModel.state.value.dialog)
+        viewModel.useCloudKey("another key")
+        assertEquals("Wrong recovery key", viewModel.state.value.error)
+        assertNull(viewModel.change.value)
+        viewModel.useCloudKey("cloud key")
+        assertEquals("cloud key", assertIs<ProtectionChange.Encrypt>(viewModel.change.value).recoveryKey)
+    }
+
+    @Test
+    fun aNewKeyGoesToTheCloudFirst() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
+        cloud.state = RecoveryKeyState.SAVED
+        val viewModel = viewModel()
+        viewModel.renew()
+        viewModel.next()
+        val answer = viewModel.newKey().answer()
+        cloud.offline = true
+        viewModel.confirmNewKey(answer)
+        assertTrue(viewModel.state.value.error != null)
+        assertNull(viewModel.change.value)
+        cloud.offline = false
+        viewModel.confirmNewKey(answer)
+        assertEquals(KEY, cloud.saved)
+        assertIs<ProtectionChange.Renew>(viewModel.change.value)
+    }
+
+    @Test
+    fun checkingTellsWhetherTheKeyIsRight() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
+        val viewModel = viewModel()
+        viewModel.check()
+        viewModel.checkKey("other")
+        assertEquals("Wrong recovery key", viewModel.state.value.error)
+        viewModel.checkKey("recovery")
+        assertNull(viewModel.state.value.dialog)
+        assertTrue(viewModel.state.value.notice != null)
+        assertFalse(runBlocking { viewModel.takeReminder() })
+    }
+
+    @Test
+    fun aPasswordHasEightCharactersAndIsTypedTwice() {
+        assertEquals("The password needs at least 8 characters", BackupPassword.problem("short", "short"))
+        assertEquals("The passwords are not the same", BackupPassword.problem("long enough", "long enoug"))
+        assertNull(BackupPassword.problem("aaaaaaaa", "aaaaaaaa"))
+        assertTrue(BackupPassword.strength("aaaaaaaa").startsWith("Weak"))
+        assertEquals("Strong password", BackupPassword.strength("correct horse battery"))
+    }
+}

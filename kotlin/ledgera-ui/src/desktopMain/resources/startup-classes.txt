@@ -111,11 +111,11 @@ androidx.compose.runtime.DerivedSnapshotState
 androidx.compose.runtime.DerivedState$Record
 androidx.compose.runtime.DerivedSnapshotState$ResultRecord
 androidx.compose.runtime.DerivedSnapshotState$ResultRecord$Companion
-app.ledgera.shell.AppShellKt$AppShell$6$1
 app.ledgera.shell.AppShellKt$AppShell$7$1
 app.ledgera.shell.AppShellKt$AppShell$8$1
 app.ledgera.shell.AppShellKt$AppShell$9$1
 app.ledgera.shell.AppShellKt$AppShell$10$1
+app.ledgera.shell.AppShellKt$AppShell$11$1
 app.ledgera.shell.AppShellKt$AppShell$currentPreviewKeyHandler$2$1
 app.ledgera.shortcuts.ShortcutFocusTrackerKt
 app.ledgera.shell.AppShellKt$WhenMappings
