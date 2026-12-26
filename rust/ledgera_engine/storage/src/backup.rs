@@ -1227,6 +1227,7 @@ pub(crate) fn import_content(
         }
         if table_exists(tx, "schema_meta")? {
             crate::clear_initial_setup_pending(tx)?;
+            crate::carry_over::forget_carried_tags(tx)?;
         }
         if let Some(base_currency) = object.get("base_currency").and_then(JsonValue::as_str) {
             let normalized = base_currency.trim().to_uppercase();

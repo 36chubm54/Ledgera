@@ -1205,3 +1205,23 @@ Pink	Pink
 Violet	Violet
 Slate	Slate
 Switch	Switch
+Empty profile	Empty profile
+One wallet with the balance you enter.	One wallet with the balance you enter.
+Carry over wallets	Carry over wallets
+Wallets of the open profile with the balances they have now.	Wallets of the open profile with the balances they have now.
+From a backup	From a backup
+A whole ledger from its copy, next to the open one.	A whole ledger from its copy, next to the open one.
+Entries, debts and auto payments stay in the open profile. It does not change.	Entries, debts and auto payments stay in the open profile. It does not change.
+Carry over the tags too	Carry over the tags too
+≈ Has entries in other currencies, counted at the current rates	≈ Has entries in other currencies, counted at the current rates
+The balance is below zero ({amount}). Enter this debt by hand in the new profile	The balance is below zero ({amount}). Enter this debt by hand in the new profile
+A rate is missing, so the balance is not known. Enter it	A rate is missing, so the balance is not known. Enter it
+Enter the current rate: the open profile does not have it.	Enter the current rate: the open profile does not have it.
+Choose at least one wallet	Choose at least one wallet
+Enter the balance of every chosen wallet	Enter the balance of every chosen wallet
+The wallets could not be read	The wallets could not be read
+Choose a backup file	Choose a backup file
+Choose a backup first	Choose a backup first
+The copy could not be read	The copy could not be read
+Rows in the copy: {count}	Rows in the copy: {count}
+The copy gets its own profile and does not sync with other devices. The open profile does not change.	The copy gets its own profile and does not sync with other devices. The open profile does not change.

@@ -96,7 +96,17 @@ pub fn import_backup(
     path: &str,
     secret: Option<&str>,
 ) -> Result<FullBackupResult, BackupError> {
-    let content = read_content(db_path, path, secret)?;
+    import_backup_of(db_path, db_path, path, secret)
+}
+
+/// Restore into `db_path` a backup that the key of another ledger, `owner`, may open.
+pub fn import_backup_of(
+    owner: &str,
+    db_path: &str,
+    path: &str,
+    secret: Option<&str>,
+) -> Result<FullBackupResult, BackupError> {
+    let content = read_content(owner, path, secret)?;
     Ok(import_content(db_path, path, &content)?)
 }
 

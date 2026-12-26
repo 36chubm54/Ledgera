@@ -1205,3 +1205,23 @@ Pink	Қызғылт
 Violet	Күлгін
 Slate	Сұр көк
 Switch	Ашу
+Empty profile	Бос профиль
+One wallet with the balance you enter.	Сіз енгізетін қалдығы бар бір әмиян.
+Carry over wallets	Әмияндарды көшіру
+Wallets of the open profile with the balances they have now.	Ашық профильдің әмияндары қазіргі қалдықтарымен.
+From a backup	Сақтық көшірмеден
+A whole ledger from its copy, next to the open one.	Көшірмедегі бүкіл есеп, ашық тұрғанымен қатар.
+Entries, debts and auto payments stay in the open profile. It does not change.	Операциялар, қарыздар және автотөлемдер ашық профильде қалады. Ол өзгермейді.
+Carry over the tags too	Тегтерді де көшіру
+≈ Has entries in other currencies, counted at the current rates	≈ Басқа валютадағы операциялар бар, ағымдағы бағаммен есептелді
+The balance is below zero ({amount}). Enter this debt by hand in the new profile	Қалдық нөлден төмен ({amount}). Бұл қарызды жаңа профильге қолмен енгізіңіз
+A rate is missing, so the balance is not known. Enter it	Бағам жоқ, сондықтан қалдық белгісіз. Оны енгізіңіз
+Enter the current rate: the open profile does not have it.	Ағымдағы бағамды енгізіңіз: ашық профильде ол жоқ.
+Choose at least one wallet	Кемінде бір әмиянды таңдаңыз
+Enter the balance of every chosen wallet	Әрбір таңдалған әмиянның қалдығын енгізіңіз
+The wallets could not be read	Әмияндарды оқу мүмкін болмады
+Choose a backup file	Көшірме файлын таңдау
+Choose a backup first	Алдымен көшірме файлын таңдаңыз
+The copy could not be read	Көшірмені оқу мүмкін болмады
+Rows in the copy: {count}	Көшірмедегі жолдар: {count}
+The copy gets its own profile and does not sync with other devices. The open profile does not change.	Көшірме бөлек профиль болады және басқа құрылғылармен синхрондалмайды. Ашық профиль өзгермейді.

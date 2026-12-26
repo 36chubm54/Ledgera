@@ -379,8 +379,8 @@ pub(crate) fn refresh_tag_metrics_in_tx(tx: &rusqlite::Transaction<'_>) -> Stora
 
 pub(crate) fn prune_orphan_tags_in_tx(tx: &rusqlite::Transaction<'_>) -> StorageResult<()> {
     tx.execute(
-        "DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM record_tags)",
-        [],
+        "DELETE FROM tags WHERE id > ?1 AND id NOT IN (SELECT DISTINCT tag_id FROM record_tags)",
+        [crate::carry_over::last_carried_tag(tx)?],
     )
     .map_err(sqlite_err)?;
     Ok(())

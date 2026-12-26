@@ -1205,3 +1205,23 @@ Pink	Розовый
 Violet	Фиолетовый
 Slate	Серо-синий
 Switch	Открыть
+Empty profile	Пустой профиль
+One wallet with the balance you enter.	Один кошелёк с остатком, который вы введёте.
+Carry over wallets	Перенести кошельки
+Wallets of the open profile with the balances they have now.	Кошельки открытого профиля с их нынешними остатками.
+From a backup	Из резервной копии
+A whole ledger from its copy, next to the open one.	Весь учёт из копии, рядом с открытым.
+Entries, debts and auto payments stay in the open profile. It does not change.	Операции, долги и автоплатежи остаются в открытом профиле. Он не меняется.
+Carry over the tags too	Перенести и теги
+≈ Has entries in other currencies, counted at the current rates	≈ Есть операции в других валютах, пересчитаны по текущим курсам
+The balance is below zero ({amount}). Enter this debt by hand in the new profile	Остаток ниже нуля ({amount}). Внесите этот долг в новом профиле вручную
+A rate is missing, so the balance is not known. Enter it	Нет курса, поэтому остаток неизвестен. Введите его
+Enter the current rate: the open profile does not have it.	Введите текущий курс: в открытом профиле его нет.
+Choose at least one wallet	Выберите хотя бы один кошелёк
+Enter the balance of every chosen wallet	Введите остаток каждого выбранного кошелька
+The wallets could not be read	Не удалось прочитать кошельки
+Choose a backup file	Выбрать файл копии
+Choose a backup first	Сначала выберите файл копии
+The copy could not be read	Не удалось прочитать копию
+Rows in the copy: {count}	Строк в копии: {count}
+The copy gets its own profile and does not sync with other devices. The open profile does not change.	Копия станет отдельным профилем и не будет синхронизироваться с другими устройствами. Открытый профиль не изменится.

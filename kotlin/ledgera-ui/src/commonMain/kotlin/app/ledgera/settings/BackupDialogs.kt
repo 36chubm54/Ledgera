@@ -84,17 +84,10 @@ internal fun BackupExportDialog(encrypted: Boolean, onExport: (String?) -> Unit,
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 if (encrypted) {
-                    BackupChoice("Protected copy (.ledgera)", "Opens with the password below or with your recovery key.", protect) { protect = true }
-                    BackupChoice("Open copy (JSON)", "For other programs. Not encrypted.", !protect) { protect = false }
+                    ChoiceRow("Protected copy (.ledgera)", "Opens with the password below or with your recovery key.", protect) { protect = true }
+                    ChoiceRow("Open copy (JSON)", "For other programs. Not encrypted.", !protect) { protect = false }
                 } else {
-                    Row(
-                        Modifier.fillMaxWidth().toggleable(protect, role = Role.Checkbox, onValueChange = { protect = it }),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                    ) {
-                        Checkbox(checked = protect, onCheckedChange = null)
-                        LText("Protect with a password")
-                    }
+                    CheckRow("Protect with a password", protect) { protect = it }
                 }
                 if (protect) {
                     PasswordField("Password", password) { password = it }
@@ -151,7 +144,7 @@ internal fun BackupSecretDialog(busy: Boolean, error: String?, onSubmit: (String
 }
 
 @Composable
-private fun PasswordField(
+internal fun PasswordField(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
@@ -171,7 +164,20 @@ private fun PasswordField(
 }
 
 @Composable
-private fun BackupChoice(title: String, description: String, selected: Boolean, onSelect: () -> Unit) {
+internal fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        LText(label)
+    }
+}
+
+/** One of several ways to go on, with a line on what it means. */
+@Composable
+internal fun ChoiceRow(title: String, description: String, selected: Boolean, onSelect: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onSelect),
         verticalAlignment = Alignment.CenterVertically,

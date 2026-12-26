@@ -1,4 +1,5 @@
 mod backup;
+mod carry_over;
 mod connection_pool;
 mod csv;
 mod currency_refresh;
@@ -40,6 +41,10 @@ pub use tags::*;
 use renumber::*;
 pub use data_version::{LedgerCompatibility, copy_ledger, ledger_compatibility};
 pub use dates::*;
+pub use carry_over::{
+    CarriedRate, CarriedWallet, CarryOver, MissingRate, WalletOffer, begin_with_carry_over,
+    missing_rates, wallet_offers,
+};
 pub use ledger_identity::{
     DeviceIdentity, describe_new_ledger, device_identity, ledger_name, ledger_number,
     set_ledger_name, set_ledger_number,
@@ -58,7 +63,8 @@ pub use backup::{
     FullBackupResult, export_full_backup_json, import_full_backup_json, preview_full_backup_json,
 };
 pub use protected_backup::{
-    AUTOMATIC_PREFIX, BackupError, automatic_backup_folder, export_automatic_backup, export_protected_backup, import_backup, preview_backup,
+    AUTOMATIC_PREFIX, BackupError, automatic_backup_folder, export_automatic_backup, export_protected_backup, import_backup,
+    import_backup_of, preview_backup,
     protect_automatic_backups,
 };
 #[cfg(test)]

@@ -1,0 +1,245 @@
+package app.ledgera.profiles
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.ledgera.localization.LText
+import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.localization.regionAmount
+import app.ledgera.settings.BaseCurrencyFields
+import app.ledgera.settings.CheckRow
+import app.ledgera.settings.ChoiceRow
+import app.ledgera.settings.InitialSetupInput
+import app.ledgera.settings.InitialSetupValidation
+import app.ledgera.settings.LedgerSetupFields
+import app.ledgera.settings.PasswordField
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.validation.MoneyValidation
+
+private enum class Beginning(val title: String, val description: String) {
+    Empty("Empty profile", "One wallet with the balance you enter."),
+    Carried("Carry over wallets", "Wallets of the open profile with the balances they have now."),
+    Backup("From a backup", "A whole ledger from its copy, next to the open one."),
+}
+
+@Composable
+internal fun NewProfileDialog(
+    state: ProfilesUiState,
+    viewModel: ProfilesViewModel,
+    suggestedCurrency: String?,
+    pickBackup: () -> String?,
+) {
+    val localization = LocalAppLocalization.current
+    var name by remember { mutableStateOf("") }
+    var colour by remember { mutableStateOf(viewModel.freeColour()) }
+    var beginning by remember { mutableStateOf(Beginning.Empty) }
+    var currency by remember { mutableStateOf(InitialSetupValidation.defaultCurrency(suggestedCurrency)) }
+    var walletName by remember { mutableStateOf(localization.text("Main Wallet")) }
+    var balance by remember { mutableStateOf("") }
+    val carried = remember { CarriedForm() }
+    var secret by remember { mutableStateOf("") }
+    val quickCurrencies = remember(suggestedCurrency) { InitialSetupValidation.quickCurrencies(suggestedCurrency) }
+
+    LaunchedEffect(state.offers) { state.offers?.let(carried::fill) }
+    LaunchedEffect(currency) { viewModel.chooseBaseCurrency(currency) }
+
+    val locked = beginning == Beginning.Backup && state.backup?.needsSecret == true
+    val submit = {
+        when {
+            state.busy -> Unit
+            locked -> viewModel.openBackup(secret)
+            else -> when (beginning) {
+                Beginning.Empty -> viewModel.createEmpty(name, colour, InitialSetupInput(currency, walletName, balance))
+                Beginning.Carried -> viewModel.createCarried(name, colour, carried.content(currency, state))
+                Beginning.Backup -> viewModel.createFromBackup(name, colour)
+            }
+        }
+    }
+    ProfileForm(
+        title = "New profile",
+        name = name,
+        onNameChange = { name = it },
+        colour = colour,
+        onColourChange = { colour = it },
+        state = state,
+        action = when {
+            locked -> if (state.busy) "Checking…" else "Open the copy"
+            state.busy -> "Creating the profile…"
+            else -> "Create and open"
+        },
+        onSubmit = submit,
+        onCancel = viewModel::closeDialog,
+    ) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+            Beginning.entries.forEach { ChoiceRow(it.title, it.description, beginning == it) { beginning = it } }
+        }
+        HorizontalDivider()
+        when (beginning) {
+            Beginning.Empty -> LedgerSetupFields(
+                quickCurrencies = quickCurrencies,
+                currency = currency,
+                onCurrencyChange = { currency = it },
+                walletName = walletName,
+                onWalletNameChange = { walletName = it },
+                balance = balance,
+                onBalanceChange = { balance = it },
+                showErrors = state.error != null,
+            )
+            Beginning.Carried -> {
+                BaseCurrencyFields(quickCurrencies, currency, { currency = it }, showErrors = state.error != null)
+                CarriedFields(carried, state)
+            }
+            Beginning.Backup -> {
+                OutlinedButton(onClick = { viewModel.chooseBackup(pickBackup()) }, enabled = !state.busy) {
+                    LText("Choose a backup file")
+                }
+                state.backup?.let { backup ->
+                    Text(backup.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    backup.rows?.let { Hint("Rows in the copy: $it") }
+                }
+                if (locked) {
+                    Hint("Enter its password, or the recovery key the ledger had when the copy was made.")
+                    PasswordField("Password or recovery key", secret, readOnly = state.busy) { secret = it }
+                }
+                Hint("The copy gets its own profile and does not sync with other devices. The open profile does not change.")
+            }
+        }
+    }
+}
+
+/** What the person typed about the wallets to carry over. */
+private class CarriedForm {
+    val chosen = mutableStateMapOf<Long, Boolean>()
+    val balances = mutableStateMapOf<Long, String>()
+    /** By currency: so many units of the base currency, so many of this one. */
+    val rates = mutableStateMapOf<String, Pair<String, String>>()
+    var tags by mutableStateOf(true)
+
+    fun fill(offers: List<WalletOffer>) = offers.forEach { offer ->
+        chosen[offer.id] = true
+        balances[offer.id] = when {
+            offer.balance == null -> ""
+            offer.balance.isNegative -> "0"
+            else -> offer.balance.toDecimalText()
+        }
+    }
+
+    fun rate(currency: String) = rates[currency] ?: ("1" to "")
+
+    /** The rates the chosen wallets need and the open ledger does not have. */
+    fun asked(state: ProfilesUiState): List<String> =
+        state.rates?.ask(state.offers.orEmpty().filter { chosen[it.id] == true }.map { it.currency }).orEmpty()
+
+    fun content(currency: String, state: ProfilesUiState) = ProfileContent.Carried(
+        baseCurrency = currency,
+        wallets = state.offers.orEmpty().filter { chosen[it.id] == true }.map { CarriedWallet(it.id, balances[it.id].orEmpty()) },
+        rates = asked(state).map { CarriedRate(it, rate(it).first, rate(it).second) },
+        tags = tags,
+    )
+}
+
+@Composable
+private fun CarriedFields(form: CarriedForm, state: ProfilesUiState) {
+    val showErrors = state.error != null
+    LText("Wallets", style = MaterialTheme.typography.labelLarge)
+    state.offers.orEmpty().forEach { offer -> OfferRow(offer, form, showErrors) }
+    val asked = form.asked(state)
+    if (asked.isNotEmpty()) {
+        LText("Rate", style = MaterialTheme.typography.labelLarge)
+        Hint("Enter the current rate: the open profile does not have it.")
+        asked.forEach { currency ->
+            val (base, other) = form.rate(currency)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RateField(base, state.rates!!.baseCurrency, showErrors, Modifier.weight(1f)) { form.rates[currency] = it to other }
+                Text("=")
+                RateField(other, currency, showErrors, Modifier.weight(1f)) { form.rates[currency] = base to it }
+            }
+        }
+    }
+    CheckRow("Carry over the tags too", form.tags) { form.tags = it }
+    Hint("Entries, debts and auto payments stay in the open profile. It does not change.")
+}
+
+@Composable
+private fun OfferRow(offer: WalletOffer, form: CarriedForm, showErrors: Boolean) {
+    val chosen = form.chosen[offer.id] == true
+    val balance = form.balances[offer.id].orEmpty()
+    Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                chosen,
+                { form.chosen[offer.id] = it },
+                Modifier.semantics { contentDescription = offer.name },
+            )
+            Text(offer.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            OutlinedTextField(
+                value = balance,
+                onValueChange = { form.balances[offer.id] = it },
+                enabled = chosen,
+                label = { LText("Balance") },
+                suffix = { Text(offer.currency) },
+                singleLine = true,
+                modifier = Modifier.width(190.dp),
+                isError = showErrors && chosen && !MoneyValidation.isNonNegativeMoneyAmount(balance),
+            )
+        }
+        if (chosen) {
+            when {
+                offer.balance == null -> Hint("A rate is missing, so the balance is not known. Enter it", warning = true)
+                offer.balance.isNegative -> Hint(
+                    "The balance is below zero (${offer.balance.regionAmount()} ${offer.currency}). Enter this debt by hand in the new profile",
+                    warning = true,
+                )
+                offer.approximate -> Hint("≈ Has entries in other currencies, counted at the current rates")
+            }
+        }
+    }
+}
+
+@Composable
+private fun RateField(value: String, currency: String, showErrors: Boolean, modifier: Modifier, onChange: (String) -> Unit) =
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        suffix = { Text(currency) },
+        singleLine = true,
+        modifier = modifier,
+        isError = showErrors && (MoneyValidation.parseFiniteDecimal(value) ?: 0.0) <= 0.0,
+    )
+
+@Composable
+private fun Hint(text: String, warning: Boolean = false) = LText(
+    text,
+    style = MaterialTheme.typography.bodySmall,
+    color = if (warning) Ledgera.colors.warning else Ledgera.colors.muted,
+)

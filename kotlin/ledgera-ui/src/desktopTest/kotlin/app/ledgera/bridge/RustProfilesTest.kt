@@ -7,8 +7,12 @@ import app.ledgera.lock.LedgerGate
 import app.ledgera.lock.LedgerProtection
 import app.ledgera.lock.LedgerRecoveryException
 import app.ledgera.lock.ProtectionChange
+import app.ledgera.model.Money
+import app.ledgera.profiles.CarriedRate
+import app.ledgera.profiles.CarriedWallet
 import app.ledgera.profiles.LedgerProfile
 import app.ledgera.profiles.NewProfile
+import app.ledgera.profiles.ProfileContent
 import app.ledgera.settings.InitialSetupInput
 import java.nio.file.Files
 import java.nio.file.Path
@@ -49,8 +53,11 @@ class RustProfilesTest {
         try { use(engine) } finally { engine.close() }
     }
 
-    private fun create(name: String, currency: String): LedgerProfile = opened(first) {
-        val draft = profiles.draft(NewProfile(name, "teal", InitialSetupInput(currency, "Cash", "10")), first)
+    private fun create(name: String, currency: String): LedgerProfile =
+        create(name, ProfileContent.Empty(InitialSetupInput(currency, "Cash", "10")))
+
+    private fun create(name: String, content: ProfileContent): LedgerProfile = opened(first) {
+        val draft = profiles.draft(NewProfile(name, "teal", content), first)
         protection(first).encryptLikeThis(draft.ledger)
         draft.finish()
     }
@@ -76,6 +83,32 @@ class RustProfilesTest {
         val (ledgers, others) = profiles.files(spain.ledger)
         assertEquals(listOf(spain.ledger, first), ledgers.map { it.toString() })
         assertTrue(others.single().exists())
+    }
+
+    @Test
+    fun anEncryptedLedgerPassesItsWalletsAndItsCopyOn() {
+        opened(first) { it.completeInitialSetup(InitialSetupInput("KZT", "Cash", "1000")) }
+        change(first, ProtectionChange.Encrypt(RustLedgerLock.newRecoveryKey()))
+        val copy = folder.resolve("copy.ledgera").toString()
+        val carried = opened(first) {
+            it.exportFullBackup(copy, "a password")
+            val offer = profiles.walletOffers(first).single()
+            assertEquals(Money(100_000, "KZT"), offer.balance)
+            assertEquals(mapOf("KZT" to "KZT"), profiles.missingRates(first, "EUR"))
+            assertTrue(profiles.checkBackup(first, copy, secret = null) > 0)
+            ProfileContent.Carried(
+                "EUR", listOf(CarriedWallet(offer.id, "1000")), listOf(CarriedRate("KZT", "1", "500")), tags = true,
+            )
+        }
+        val spain = create("Spain", carried)
+        assertEquals(LedgerFileKind.Encrypted, RustLedgerLock.lock(spain.ledger).kind)
+        opened(spain.ledger) {
+            assertEquals("EUR", it.baseCurrency())
+            assertEquals(Money(100_000, "KZT"), profiles.walletOffers(spain.ledger).single().balance)
+        }
+        val restored = create("Copy", ProfileContent.Backup(copy, secret = null))
+        assertEquals("KZT", opened(restored.ledger) { it.baseCurrency() })
+        assertEquals(3, profiles.list().profiles.size)
     }
 
     @Test

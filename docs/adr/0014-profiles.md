@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted. Done: the list of profiles, the settings of each, creating an empty one and switching.
-Carrying wallets over, the archive, deleting and the cloud for other profiles than the first follow.
+Accepted. Done: the list of profiles, the settings of each, creating one
+(empty, with the wallets of the open one, or from a backup) and switching. The archive, deleting and the cloud for other profiles than the first follow.
 
 ## Context
 
@@ -38,6 +38,19 @@ currency, a shared group key would have mixed them.
 - **A new profile is built aside**, in `profiles/.new-<id>`, set up and encrypted there. Renaming the
   folder is the moment it exists; what a crash leaves behind is removed at the next start. It is
   encrypted when the open one is, with a ledger key of its own behind the same person key.
+- **Carrying wallets over takes balances, not history** (`storage::begin_with_carry_over`). The old
+  ledger is only read. A wallet begins with its balance now, in its own currency; the person can
+  correct it first, and a balance below zero becomes zero, because an opening balance cannot be
+  negative. The first chosen wallet becomes the system one. Rates are worked out from those of the
+  old ledger, and one it lacks is asked for: when only the new base currency is unknown to it, one
+  rate is enough for all. They are kept as a refresh (`carried_over`), not as rates set by hand, so
+  the next refresh replaces them. Debts and auto payments are not carried.
+- **Carried tags stay without operations**: tags that no operation has are removed after each
+  change, except those up to the id in `schema_meta.carried_tags`. Restoring a backup replaces the
+  tags and clears the mark.
+- **A backup can become a profile**: it is read with the key of the open ledger, or a password or
+  recovery key, and gets a ledger number of its own, so it does not sync with the devices of the
+  ledger it was made from.
 - **A ledger has a number** (`schema_meta.ledger_id`): none for ledgers from before profiles, for
   good, and a random one for the ledger of a new profile. A device that joins a group takes the
   number with the group key. Requests carry it (`X-Ledgera-Ledger`), and a device with another ledger

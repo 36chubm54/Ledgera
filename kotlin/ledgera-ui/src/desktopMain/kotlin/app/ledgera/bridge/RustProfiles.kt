@@ -1,18 +1,27 @@
 package app.ledgera.bridge
 
+import app.ledgera.engine.CarriedRateDto
+import app.ledgera.engine.CarriedWalletDto
+import app.ledgera.engine.NewProfileContent
 import app.ledgera.engine.NewProfileDto
 import app.ledgera.engine.ProfileDto
+import app.ledgera.engine.profileCheckBackup
 import app.ledgera.engine.profileClearDrafts
 import app.ledgera.engine.profileDraft
 import app.ledgera.engine.profileList
+import app.ledgera.engine.profileMissingRates
 import app.ledgera.engine.profileOpened
 import app.ledgera.engine.profileRename
 import app.ledgera.engine.profileSetColour
+import app.ledgera.engine.profileWalletOffers
+import app.ledgera.model.Money
 import app.ledgera.profiles.LedgerProfile
 import app.ledgera.profiles.NewProfile
+import app.ledgera.profiles.ProfileContent
 import app.ledgera.profiles.ProfileDraft
 import app.ledgera.profiles.ProfileEngine
 import app.ledgera.profiles.ProfileList
+import app.ledgera.profiles.WalletOffer
 import java.nio.file.Path
 
 /** The list of profiles in the folder of the first ledger. Used before [RustEngineAdapter] exists. */
@@ -42,15 +51,25 @@ internal class RustProfiles(
     override fun opened(id: String) = profileOpened(path, id)
     override fun clearDrafts() = profileClearDrafts(path)
 
+    override fun walletOffers(ledger: String): List<WalletOffer> = profileWalletOffers(ledger).map { offer ->
+        WalletOffer(
+            offer.id, offer.name, offer.currency, offer.balanceMinor?.let { Money(it, offer.currency) }, offer.approximate,
+        )
+    }
+
+    override fun missingRates(ledger: String, baseCurrency: String): Map<String, String> =
+        profileMissingRates(ledger, baseCurrency).associate { it.currency to it.ask }
+
+    override fun checkBackup(beside: String, path: String, secret: String?): Long =
+        withBackupSecret { profileCheckBackup(beside, path, secret) }
+
     override fun draft(profile: NewProfile, beside: String): ProfileDraft {
         val draft = profileDraft(
             path,
             NewProfileDto(
                 name = profile.name,
                 colour = profile.colour,
-                baseCurrency = profile.setup.baseCurrency,
-                walletName = profile.setup.walletName,
-                initialBalance = profile.setup.initialBalance,
+                content = profile.content.toNative(),
                 beside = beside,
                 installId = installId().orEmpty(),
             ),
@@ -63,6 +82,17 @@ internal class RustProfiles(
                 draft.close()
             }
         }
+    }
+
+    private fun ProfileContent.toNative(): NewProfileContent = when (this) {
+        is ProfileContent.Empty -> NewProfileContent.Empty(setup.baseCurrency, setup.walletName, setup.initialBalance)
+        is ProfileContent.Carried -> NewProfileContent.CarryOver(
+            baseCurrency,
+            wallets.map { CarriedWalletDto(it.id, it.balance) },
+            rates.map { CarriedRateDto(it.currency, it.baseUnits, it.currencyUnits) },
+            tags,
+        )
+        is ProfileContent.Backup -> NewProfileContent.Backup(path, secret)
     }
 
     private fun ProfileDto.toModel() = LedgerProfile(id, name, colour, ledger)

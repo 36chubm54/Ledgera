@@ -136,7 +136,7 @@ pub(crate) fn read(conn: &Connection, key: &str) -> StorageResult<Option<String>
     .map_err(sqlite_err)
 }
 
-fn write(conn: &Connection, key: &str, value: &str) -> StorageResult<()> {
+pub(crate) fn write(conn: &Connection, key: &str, value: &str) -> StorageResult<()> {
     conn.execute(
         "INSERT INTO schema_meta (key, value) VALUES (?1, ?2)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",

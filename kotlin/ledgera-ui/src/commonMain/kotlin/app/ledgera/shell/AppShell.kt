@@ -733,7 +733,7 @@ fun AppShell(
                 },
             )
         }
-        profiles?.let { ProfileDialogs(it, suggestedCurrency) }
+        profiles?.let { ProfileDialogs(it, suggestedCurrency, settingsFileActions::openBackupPath) }
         if (showShortcutHelp) {
             ShortcutHelpDialog(
                 registry = registry,

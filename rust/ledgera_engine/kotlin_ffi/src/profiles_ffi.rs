@@ -8,11 +8,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ledgera_engine_profiles::{Draft, Profile, ProfileError, ProfileStore};
 use ledgera_engine_storage::{
-    LedgerCompatibility, LedgerFileState, complete_initial_setup, describe_new_ledger,
-    device_identity, initial_setup_pending, initialize_database, ledger_compatibility,
-    ledger_file_state, ledger_name, lock_ledger, set_ledger_name,
+    CarriedRate, CarriedWallet, CarryOver, LedgerCompatibility, LedgerFileState,
+    begin_with_carry_over, complete_initial_setup, describe_new_ledger,
+    device_identity, import_backup_of, initial_setup_pending, initialize_database,
+    ledger_compatibility, ledger_file_state, ledger_name, lock_ledger, missing_rates, preview_backup,
+    set_ledger_name, wallet_offers,
 };
 use ledgera_engine_vault::seal::random_bytes;
+
+use crate::backup_ffi::BackupFailure;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ProfileDto {
@@ -192,14 +196,114 @@ pub fn profile_clear_drafts(folder: String) -> Result<(), ProfileListError> {
     Ok(ProfileStore::new(folder).clear_drafts()?)
 }
 
+/// An active wallet of the open ledger, to begin a new one with.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WalletOfferDto {
+    pub id: i64,
+    pub name: String,
+    pub currency: String,
+    /// In minor units of `currency`, below zero too; `None` when a rate to count
+    /// it is missing.
+    pub balance_minor: Option<i64>,
+    /// Counted at the current rates: it has operations in other currencies.
+    pub approximate: bool,
+}
+
+#[uniffi::export]
+pub fn profile_wallet_offers(ledger: String) -> Result<Vec<WalletOfferDto>, ProfileListError> {
+    let offers = wallet_offers(&ledger).map_err(failed)?;
+    Ok(offers
+        .into_iter()
+        .map(|offer| WalletOfferDto {
+            id: offer.wallet.id,
+            name: offer.wallet.name,
+            currency: offer.wallet.currency.trim().to_uppercase(),
+            balance_minor: offer.balance,
+            approximate: offer.approximate,
+        })
+        .collect())
+}
+
+/// `currency`, that of a wallet, has no rate; the one of `ask` gives it. One
+/// answer can serve several currencies.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MissingRateDto {
+    pub currency: String,
+    pub ask: String,
+}
+
+/// What a person has to say to count the wallets of `ledger` in `base_currency`.
+#[uniffi::export]
+pub fn profile_missing_rates(
+    ledger: String,
+    base_currency: String,
+) -> Result<Vec<MissingRateDto>, ProfileListError> {
+    let rates = missing_rates(&ledger, &base_currency).map_err(failed)?;
+    Ok(rates
+        .into_iter()
+        .map(|rate| MissingRateDto {
+            currency: rate.currency,
+            ask: rate.ask,
+        })
+        .collect())
+}
+
+/// The number of rows in a backup, read as `LedgeraEngine::preview_backup`
+/// of the open ledger `beside` does.
+#[uniffi::export]
+pub fn profile_check_backup(
+    beside: String,
+    path: String,
+    secret: Option<String>,
+) -> Result<i64, BackupFailure> {
+    Ok(preview_backup(&beside, &path, secret.as_deref())?.imported_rows)
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CarriedWalletDto {
+    pub wallet_id: i64,
+    /// In the currency of the wallet, zero or more.
+    pub balance: String,
+}
+
+/// `base_units` of the new base currency are worth `currency_units` of `currency`.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CarriedRateDto {
+    pub currency: String,
+    pub base_units: String,
+    pub currency_units: String,
+}
+
+/// What the ledger of a new profile begins with.
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum NewProfileContent {
+    Empty {
+        base_currency: String,
+        wallet_name: String,
+        /// In the base currency.
+        initial_balance: String,
+    },
+    /// Wallets of the open ledger, which itself is only read.
+    CarryOver {
+        base_currency: String,
+        /// The first one becomes the system wallet.
+        wallets: Vec<CarriedWalletDto>,
+        /// What `profile_missing_rates` asks for.
+        rates: Vec<CarriedRateDto>,
+        tags: bool,
+    },
+    /// `secret` as for `LedgeraEngine::import_backup`.
+    Backup {
+        path: String,
+        secret: Option<String>,
+    },
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct NewProfileDto {
     pub name: String,
     pub colour: String,
-    pub base_currency: String,
-    pub wallet_name: String,
-    /// In the base currency.
-    pub initial_balance: String,
+    pub content: NewProfileContent,
     /// The open ledger, whose device the new one belongs to as well.
     pub beside: String,
     pub install_id: String,
@@ -213,7 +317,7 @@ pub struct ProfileDraft {
     ledger: String,
 }
 
-/// Build the ledger of an empty profile.
+/// Build the ledger of a new profile.
 #[uniffi::export]
 pub fn profile_draft(
     folder: String,
@@ -237,14 +341,52 @@ impl ProfileDraft {
     fn build(&self, request: &NewProfileDto) -> Result<(), String> {
         let name = self.draft().as_ref().map(|draft| draft.name().to_owned());
         initialize_database(&self.ledger)?;
-        complete_initial_setup(
-            &self.ledger,
-            &request.base_currency,
-            &request.wallet_name,
-            &request.initial_balance,
-        )?;
+        self.fill(&request.beside, &request.content)?;
         let identity = device_identity(&request.beside, &request.install_id)?;
         describe_new_ledger(&self.ledger, &name.unwrap_or_default(), &identity)
+    }
+
+    fn fill(&self, beside: &str, content: &NewProfileContent) -> Result<(), String> {
+        match content {
+            NewProfileContent::Empty {
+                base_currency,
+                wallet_name,
+                initial_balance,
+            } => complete_initial_setup(&self.ledger, base_currency, wallet_name, initial_balance)
+                .map(drop),
+            NewProfileContent::CarryOver {
+                base_currency,
+                wallets,
+                rates,
+                tags,
+            } => {
+                let request = CarryOver {
+                    base_currency: base_currency.clone(),
+                    wallets: wallets
+                        .iter()
+                        .map(|wallet| CarriedWallet {
+                            wallet_id: wallet.wallet_id,
+                            balance: wallet.balance.clone(),
+                        })
+                        .collect(),
+                    rates: rates
+                        .iter()
+                        .map(|rate| CarriedRate {
+                            currency: rate.currency.clone(),
+                            base_units: rate.base_units.clone(),
+                            currency_units: rate.currency_units.clone(),
+                        })
+                        .collect(),
+                    tags: *tags,
+                };
+                begin_with_carry_over(beside, &self.ledger, &request)
+            }
+            NewProfileContent::Backup { path, secret } => {
+                import_backup_of(beside, &self.ledger, path, secret.as_deref())
+                    .map(drop)
+                    .map_err(|error| error.to_string())
+            }
+        }
     }
 
     fn draft(&self) -> std::sync::MutexGuard<'_, Option<Draft>> {
@@ -333,14 +475,25 @@ mod tests {
             currency: &str,
             balance: &str,
         ) -> Result<Arc<ProfileDraft>, ProfileListError> {
+            let content = NewProfileContent::Empty {
+                base_currency: currency.to_owned(),
+                wallet_name: "Efectivo".to_owned(),
+                initial_balance: balance.to_owned(),
+            };
+            self.draft_of(name, content)
+        }
+
+        fn draft_of(
+            &self,
+            name: &str,
+            content: NewProfileContent,
+        ) -> Result<Arc<ProfileDraft>, ProfileListError> {
             profile_draft(
                 self.folder(),
                 NewProfileDto {
                     name: name.to_owned(),
                     colour: String::new(),
-                    base_currency: currency.to_owned(),
-                    wallet_name: "Efectivo".to_owned(),
-                    initial_balance: balance.to_owned(),
+                    content,
                     beside: self.first(),
                     install_id: "install".to_owned(),
                 },
@@ -419,6 +572,83 @@ mod tests {
             .unwrap()
             .count();
         assert_eq!(left, 0);
+    }
+
+    /// Encrypts the first ledger, for tests of what an encrypted one passes on.
+    fn encrypted(installation: &Installation) -> String {
+        let key = recovery::generate();
+        storage_release_ledger(&installation.first());
+        let new = LedgerNewKeys::new(key.clone()).unwrap();
+        new.encrypt(installation.first()).unwrap();
+        key
+    }
+
+    #[test]
+    fn wallets_are_carried_out_of_an_encrypted_ledger() {
+        let installation = Installation::new("carry");
+        encrypted(&installation);
+        let offers = profile_wallet_offers(installation.first()).unwrap();
+        assert_eq!(offers.len(), 1);
+        assert_eq!(offers[0].balance_minor, Some(10_000));
+        let unknown = |currency: &str| {
+            profile_missing_rates(installation.first(), currency.to_owned()).unwrap()
+        };
+        assert_eq!(unknown("EUR")[0].ask, "KZT");
+        assert!(unknown("KZT").is_empty());
+
+        let content = |rates| NewProfileContent::CarryOver {
+            base_currency: "EUR".to_owned(),
+            wallets: vec![CarriedWalletDto {
+                wallet_id: offers[0].id,
+                balance: "100".to_owned(),
+            }],
+            rates,
+            tags: true,
+        };
+        assert!(installation.draft_of("Spain", content(vec![])).is_err());
+        assert_eq!(installation.names(), [""]);
+        let rate = CarriedRateDto {
+            currency: "KZT".to_owned(),
+            base_units: "1".to_owned(),
+            currency_units: "500".to_owned(),
+        };
+        let made = installation.draft_of("Spain", content(vec![rate])).unwrap();
+        let ledger = made.finish().unwrap().ledger;
+        assert_eq!(profile_wallet_offers(ledger).unwrap()[0].balance_minor, Some(10_000));
+    }
+
+    #[test]
+    fn a_backup_becomes_a_profile_of_its_own() {
+        let installation = Installation::new("backup");
+        let key = encrypted(&installation);
+        let first = installation.first();
+        let copy = installation.0.join("copy.ledgera").to_str().unwrap().to_owned();
+        ledgera_engine_storage::export_protected_backup(&first, &copy, None).unwrap();
+        // Its own copy opens by itself.
+        assert_eq!(profile_check_backup(first.clone(), copy.clone(), None), Ok(1));
+        let backup = |secret| NewProfileContent::Backup {
+            path: copy.clone(),
+            secret,
+        };
+        let made = installation.draft_of("Copy", backup(None)).unwrap();
+        let ledger = made.finish().unwrap().ledger;
+        assert_eq!(base_currency(&ledger), "KZT");
+        assert_eq!(profile_wallet_offers(ledger.clone()).unwrap()[0].name, "Cash");
+        let number = |ledger: &str| ledger_number(&open_ledger(ledger).unwrap()).unwrap();
+        assert_eq!(number(&first), "");
+        assert!(!number(&ledger).is_empty());
+
+        // Elsewhere it needs the recovery key.
+        let other = Installation::new("backup-elsewhere");
+        let check = |secret: &str| {
+            profile_check_backup(other.first(), copy.clone(), Some(secret.to_owned()))
+        };
+        assert_eq!(check("something"), Err(BackupFailure::WrongKey));
+        assert_eq!(check(&key), Ok(1));
+        assert!(other.draft_of("Copy", backup(None)).is_err());
+        assert_eq!(other.names(), [""]);
+        other.draft_of("Copy", backup(Some(key))).unwrap().finish().unwrap();
+        assert_eq!(other.names(), ["", "Copy"]);
     }
 
     #[test]

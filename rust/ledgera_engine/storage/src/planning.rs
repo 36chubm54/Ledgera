@@ -2915,7 +2915,7 @@ pub fn debt_delete_payment(
                     ));
                 }
                 refresh_tag_metrics_in_tx(tx)?;
-                prune_orphan_tags_in_tx(tx)?;
+                crate::prune_orphan_tags_in_tx(tx)?;
                 tx.renumber_now(IdSequence::Records)?;
             }
         tx.execute("DELETE FROM debt_payments WHERE id = ?", [payment_id])
@@ -3043,15 +3043,6 @@ fn refresh_tag_metrics_in_tx(tx: &rusqlite::Transaction<'_>) -> StorageResult<()
              JOIN records ON records.id = record_tags.record_id
              WHERE record_tags.tag_id = tags.id
          ), '')",
-        [],
-    )
-    .map_err(sqlite_err)?;
-    Ok(())
-}
-
-fn prune_orphan_tags_in_tx(tx: &rusqlite::Transaction<'_>) -> StorageResult<()> {
-    tx.execute(
-        "DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM record_tags)",
         [],
     )
     .map_err(sqlite_err)?;

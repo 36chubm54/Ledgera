@@ -171,8 +171,8 @@ ledger; the release notes of beta.2 have to say so.
 
 Also on this branch: profiles, several ledgers in one installation
 (`docs/adr/0014-profiles.md`). Done: the list and the settings of each,
-an empty profile and switching. Next: carrying wallets over, the archive and
-deleting; the cloud for new profiles comes one version later.
+a new profile (empty, with carried wallets, or from a backup) and switching.
+Next: the archive and deleting; the cloud for new profiles comes one version later.
 
 Goal: bring the shared Kotlin UI and Rust engine to Android.
 

@@ -1,7 +1,10 @@
 package app.ledgera.profiles
 
+import app.ledgera.lock.BackupSecretException
 import app.ledgera.settings.InitialSetupInput
 import app.ledgera.settings.InitialSetupValidation
+import app.ledgera.validation.CurrencyValidation
+import app.ledgera.validation.MoneyValidation
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,8 +22,30 @@ sealed interface ProfileDialog {
     data class UnsavedInput(val profile: LedgerProfile) : ProfileDialog
 }
 
+/** [byCurrency] is what [ProfileEngine.missingRates] says about [baseCurrency]; null until then. */
+data class MissingRates(val baseCurrency: String, val byCurrency: Map<String, String>? = null) {
+    /** The rates to ask for, for wallets in [currencies]. */
+    fun ask(currencies: List<String>): List<String> = currencies.mapNotNull { byCurrency.orEmpty()[it] }.distinct()
+}
+
+/** The backup a new profile is made from. */
+data class ChosenBackup(
+    val path: String,
+    val secret: String? = null,
+    /** Null until the copy could be read. */
+    val rows: Long? = null,
+    /** It is protected, and the open ledger's key does not open it. */
+    val needsSecret: Boolean = false,
+) {
+    val fileName: String get() = path.substringAfterLast('/').substringAfterLast('\\')
+}
+
 data class ProfilesUiState(
     val dialog: ProfileDialog? = null,
+    /** The wallets of the open ledger for a new profile; null until they are read. */
+    val offers: List<WalletOffer>? = null,
+    val rates: MissingRates? = null,
+    val backup: ChosenBackup? = null,
     val busy: Boolean = false,
     /** A catalog text. */
     val error: String? = null,
@@ -36,14 +61,25 @@ class ProfilesViewModel(
     private val mutableState = MutableStateFlow(ProfilesUiState())
     val state: StateFlow<ProfilesUiState> = mutableState.asStateFlow()
 
-    fun showNew() = show(ProfileDialog.New)
+    fun showNew() {
+        show(ProfileDialog.New)
+        mutableState.update { it.copy(offers = null, rates = null) }
+        scope.launch {
+            val ledger = host.state.value.current.ledger
+            val offers = withContext(dispatcher) { runCatching { engine.walletOffers(ledger) } }
+            mutableState.update {
+                it.copy(offers = offers.getOrNull(), error = if (offers.isFailure) "The wallets could not be read" else it.error)
+            }
+        }
+    }
+
     fun showEdit(profile: LedgerProfile) = show(ProfileDialog.Edit(profile))
 
     fun closeDialog() {
         if (!state.value.busy) show(null)
     }
 
-    private fun show(dialog: ProfileDialog?) = mutableState.update { it.copy(dialog = dialog, error = null) }
+    private fun show(dialog: ProfileDialog?) = mutableState.update { it.copy(dialog = dialog, error = null, backup = null) }
 
     /** [unsavedInput]: a form is open, so the person is asked first. */
     fun open(profile: LedgerProfile, unsavedInput: Boolean) {
@@ -63,14 +99,100 @@ class ProfilesViewModel(
         return ProfileColour.entries.map { it.id }.let { all -> all.find { it !in taken } ?: all.first() }
     }
 
-    /** Makes an empty profile, encrypted when the open one is, and opens it. */
-    fun create(name: String, colour: String, setup: InitialSetupInput) {
-        val problem = nameProblem(name) ?: InitialSetupValidation.validate(setup)
-        if (problem != null) {
-            mutableState.update { it.copy(error = problem) }
+    /** The base currency of a profile with carried wallets: which rates does the open ledger lack? */
+    fun chooseBaseCurrency(typed: String) {
+        val currency = CurrencyValidation.normalizeCurrencyCode(typed)
+        val valid = CurrencyValidation.isValidCurrencyCode(typed)
+        mutableState.update { it.copy(rates = if (valid) MissingRates(currency) else null) }
+        if (!valid) return
+        scope.launch {
+            val ledger = host.state.value.current.ledger
+            val missing = withContext(dispatcher) { runCatching { engine.missingRates(ledger, currency) } }
+            mutableState.update {
+                if (it.rates?.baseCurrency != currency) return@update it // another one was chosen since
+                // Could not be found out: ask for all of them, the engine still prefers its own.
+                val rates = missing.getOrElse { _ ->
+                    it.offers.orEmpty().map(WalletOffer::currency).filter { own -> own != currency }.associateWith { own -> own }
+                }
+                it.copy(rates = MissingRates(currency, rates))
+            }
+        }
+    }
+
+    fun chooseBackup(path: String?) {
+        if (!path.isNullOrBlank()) check(ChosenBackup(path.trim()))
+    }
+
+    /** [secret]: the password or the recovery key of the chosen copy. */
+    fun openBackup(secret: String) {
+        val chosen = state.value.backup ?: return
+        if (secret.isNotBlank()) check(chosen.copy(secret = secret))
+    }
+
+    private fun check(backup: ChosenBackup) {
+        mutableState.update { it.copy(backup = backup) }
+        run("The copy could not be read") {
+            val beside = host.state.value.current.ledger
+            try {
+                val rows = withContext(dispatcher) { engine.checkBackup(beside, backup.path, backup.secret) }
+                mutableState.update { it.copy(backup = backup.copy(rows = rows, needsSecret = false)) }
+            } catch (closed: BackupSecretException) {
+                mutableState.update {
+                    it.copy(backup = backup.copy(needsSecret = true), error = if (closed.wrong) closed.message else null)
+                }
+            }
+        }
+    }
+
+    fun createEmpty(name: String, colour: String, setup: InitialSetupInput) = create(
+        name, colour, InitialSetupValidation.validate(setup),
+    ) { ProfileContent.Empty(InitialSetupValidation.canonical(setup)) }
+
+    /** [content] as typed; rates that turn out not to be needed are left out. */
+    fun createCarried(name: String, colour: String, content: ProfileContent.Carried) {
+        val known = state.value
+        val currencies = known.offers.orEmpty().filter { offer -> content.wallets.any { it.id == offer.id } }.map { it.currency }
+        if (known.rates?.byCurrency == null && CurrencyValidation.isValidCurrencyCode(content.baseCurrency)) return // being read
+        val needed = known.rates?.ask(currencies).orEmpty()
+        val rates = content.rates.filter { it.currency in needed }
+        val problem = when {
+            !CurrencyValidation.isValidCurrencyCode(content.baseCurrency) -> "Currency code must contain 3 letters"
+            content.wallets.isEmpty() -> "Choose at least one wallet"
+            content.wallets.any { it.balance.isBlank() } -> "Enter the balance of every chosen wallet"
+            !content.wallets.all { MoneyValidation.isNonNegativeMoneyAmount(it.balance) } -> "Enter a valid non-negative number"
+            rates.size < needed.size || !rates.all { isRate(it.baseUnits) && isRate(it.currencyUnits) } ->
+                "Rate must be a positive number"
+            else -> null
+        }
+        create(name, colour, problem) {
+            ProfileContent.Carried(
+                CurrencyValidation.normalizeCurrencyCode(content.baseCurrency),
+                content.wallets.map { it.copy(balance = plain(it.balance)) },
+                rates.map { it.copy(baseUnits = plain(it.baseUnits), currencyUnits = plain(it.currencyUnits)) },
+                content.tags,
+            )
+        }
+    }
+
+    fun createFromBackup(name: String, colour: String) {
+        val backup = state.value.backup
+        create(name, colour, if (backup?.rows == null) "Choose a backup first" else null) {
+            ProfileContent.Backup(backup!!.path, backup.secret)
+        }
+    }
+
+    private fun isRate(text: String) = MoneyValidation.parseFiniteDecimal(text).let { it != null && it > 0 }
+
+    private fun plain(number: String) = MoneyValidation.normalizeDecimalText(number).removePrefix("+")
+
+    /** Makes the profile, encrypted when the open one is, and opens it. */
+    private fun create(name: String, colour: String, problem: String?, content: () -> ProfileContent) {
+        val found = nameProblem(name) ?: problem
+        if (found != null) {
+            mutableState.update { it.copy(error = found) }
             return
         }
-        val request = NewProfile(name.trim(), colour, InitialSetupValidation.canonical(setup))
+        val request = NewProfile(name.trim(), colour, content())
         run("The profile could not be created") {
             val beside = host.state.value.current.ledger
             val protection = host.open?.protection
@@ -91,7 +213,7 @@ class ProfilesViewModel(
                 }
             }
             host.reload()
-            mutableState.update { it.copy(dialog = null) }
+            mutableState.update { it.copy(dialog = null, backup = null) }
             host.switchTo(made.id)
         }
     }
@@ -127,7 +249,7 @@ class ProfilesViewModel(
         mutableState.update { it.copy(busy = true, error = null) }
         scope.launch {
             val failed = runCatching { work() }.isFailure
-            mutableState.update { it.copy(busy = false, error = if (failed) failure else null) }
+            mutableState.update { it.copy(busy = false, error = if (failed) failure else it.error) }
         }
     }
 }

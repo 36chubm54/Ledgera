@@ -48,9 +48,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
-import app.ledgera.settings.InitialSetupInput
-import app.ledgera.settings.InitialSetupValidation
-import app.ledgera.settings.LedgerSetupFields
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.confirmationKeyboardNavigation
 import app.ledgera.shortcuts.focusOnOpen
@@ -201,9 +198,9 @@ fun OtherProfiles(viewModel: ProfilesViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-/** [suggestedCurrency]: the region's, offered first. */
+/** [suggestedCurrency]: the region's, offered first. [pickBackup] asks for a file. */
 @Composable
-fun ProfileDialogs(viewModel: ProfilesViewModel, suggestedCurrency: String?) {
+fun ProfileDialogs(viewModel: ProfilesViewModel, suggestedCurrency: String?, pickBackup: () -> String?) {
     val state by viewModel.state.collectAsState()
     val shortcutController = LocalShortcutController.current
     val open = state.dialog != null
@@ -213,7 +210,7 @@ fun ProfileDialogs(viewModel: ProfilesViewModel, suggestedCurrency: String?) {
     }
     when (val dialog = state.dialog) {
         null -> Unit
-        ProfileDialog.New -> NewProfileDialog(state, viewModel, suggestedCurrency)
+        ProfileDialog.New -> NewProfileDialog(state, viewModel, suggestedCurrency, pickBackup)
         is ProfileDialog.Edit -> EditProfileDialog(dialog.profile, state, viewModel)
         is ProfileDialog.UnsavedInput -> AlertDialog(
             onDismissRequest = viewModel::closeDialog,
@@ -229,43 +226,6 @@ fun ProfileDialogs(viewModel: ProfilesViewModel, suggestedCurrency: String?) {
             },
             confirmButton = { DestructiveButton(onClick = viewModel::confirmOpen, label = "Open the profile") },
             dismissButton = { TextButton(onClick = viewModel::closeDialog) { LText("Back to the form") } },
-        )
-    }
-}
-
-@Composable
-private fun NewProfileDialog(state: ProfilesUiState, viewModel: ProfilesViewModel, suggestedCurrency: String?) {
-    val localization = LocalAppLocalization.current
-    var name by remember { mutableStateOf("") }
-    var colour by remember { mutableStateOf(viewModel.freeColour()) }
-    var currency by remember { mutableStateOf(InitialSetupValidation.defaultCurrency(suggestedCurrency)) }
-    var walletName by remember { mutableStateOf(localization.text("Main Wallet")) }
-    var balance by remember { mutableStateOf("") }
-    val quickCurrencies = remember(suggestedCurrency) { InitialSetupValidation.quickCurrencies(suggestedCurrency) }
-    val create = {
-        if (!state.busy) viewModel.create(name, colour, InitialSetupInput(currency, walletName, balance))
-    }
-    ProfileForm(
-        title = "New profile",
-        name = name,
-        onNameChange = { name = it },
-        colour = colour,
-        onColourChange = { colour = it },
-        state = state,
-        action = if (state.busy) "Creating the profile…" else "Create and open",
-        onSubmit = create,
-        onCancel = viewModel::closeDialog,
-    ) {
-        HorizontalDivider()
-        LedgerSetupFields(
-            quickCurrencies = quickCurrencies,
-            currency = currency,
-            onCurrencyChange = { currency = it },
-            walletName = walletName,
-            onWalletNameChange = { walletName = it },
-            balance = balance,
-            onBalanceChange = { balance = it },
-            showErrors = state.error != null,
         )
     }
 }
@@ -289,7 +249,7 @@ private fun EditProfileDialog(profile: LedgerProfile, state: ProfilesUiState, vi
 }
 
 @Composable
-private fun ProfileForm(
+internal fun ProfileForm(
     title: String,
     name: String,
     onNameChange: (String) -> Unit,
@@ -308,22 +268,26 @@ private fun ProfileForm(
         title = { LText(title) },
         text = {
             Column(
-                Modifier.dialogWidth().heightIn(max = 560.dp)
-                    .verticalScroll(rememberScrollState())
-                    .formKeyboardNavigation(onCancel, onSubmit),
+                Modifier.dialogWidth().heightIn(max = 560.dp).formKeyboardNavigation(onCancel, onSubmit),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
-                OutlinedTextField(
-                    name,
-                    { onNameChange(it.take(LedgerProfile.NAME_LIMIT)) },
-                    label = { LText("Profile name") },
-                    placeholder = namePlaceholder?.let { { Text(it) } },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
-                    isError = state.error != null && name.isBlank() && namePlaceholder == null,
-                )
-                ColourPicker(colour, onColourChange)
-                more()
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+                ) {
+                    OutlinedTextField(
+                        name,
+                        { onNameChange(it.take(LedgerProfile.NAME_LIMIT)) },
+                        label = { LText("Profile name") },
+                        placeholder = namePlaceholder?.let { { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
+                        isError = state.error != null && name.isBlank() && namePlaceholder == null,
+                    )
+                    ColourPicker(colour, onColourChange)
+                    more()
+                }
+                // Not in the scrolled part: there it could be out of sight.
                 FormErrors(state.error)
             }
         },

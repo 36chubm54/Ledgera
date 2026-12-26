@@ -951,7 +951,7 @@ fn decimal_parts(value: &str) -> StorageResult<(u128, u32)> {
     Ok((digits, scale))
 }
 
-fn divide_decimal_text(numerator: &str, denominator: &str) -> StorageResult<String> {
+pub(crate) fn divide_decimal_text(numerator: &str, denominator: &str) -> StorageResult<String> {
     let (numerator, numerator_scale) = decimal_parts(numerator)?;
     let (denominator, denominator_scale) = decimal_parts(denominator)?;
     if denominator == 0 {

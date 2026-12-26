@@ -1,5 +1,6 @@
 package app.ledgera.profiles
 
+import app.ledgera.model.Money
 import app.ledgera.settings.InitialSetupInput
 
 /** A ledger the app can open. [name] is empty when the person gave none: the first profile then has the app's own. */
@@ -16,7 +17,41 @@ data class LedgerProfile(val id: String, val name: String, val colour: String, v
 /** [last]: the one to open at the start. */
 data class ProfileList(val profiles: List<LedgerProfile>, val last: String)
 
-data class NewProfile(val name: String, val colour: String, val setup: InitialSetupInput)
+data class NewProfile(val name: String, val colour: String, val content: ProfileContent)
+
+/** What a new profile begins with. */
+sealed interface ProfileContent {
+    data class Empty(val setup: InitialSetupInput) : ProfileContent
+
+    /** Wallets of the open ledger, which does not change. The first of [wallets] becomes the system wallet. */
+    data class Carried(
+        val baseCurrency: String,
+        val wallets: List<CarriedWallet>,
+        /** What [ProfileEngine.missingRates] asks for. */
+        val rates: List<CarriedRate>,
+        val tags: Boolean,
+    ) : ProfileContent
+
+    /** [secret] opens a protected copy that the open ledger's key does not. */
+    data class Backup(val path: String, val secret: String?) : ProfileContent
+}
+
+/** [balance] is in the wallet's own currency, zero or more. */
+data class CarriedWallet(val id: Long, val balance: String)
+
+/** [baseUnits] of the new base currency are worth [currencyUnits] of [currency]. */
+data class CarriedRate(val currency: String, val baseUnits: String, val currencyUnits: String)
+
+/** An active wallet of the open ledger. */
+data class WalletOffer(
+    val id: Long,
+    val name: String,
+    val currency: String,
+    /** Now, below zero too; null when a rate to count it is missing. */
+    val balance: Money?,
+    /** Counted at the current rates: the wallet has operations in other currencies. */
+    val approximate: Boolean,
+)
 
 /** The list of profiles on this device. Every call reads or writes files. */
 interface ProfileEngine {
@@ -27,7 +62,18 @@ interface ProfileEngine {
     fun opened(id: String)
     /** At the start: takes away profiles whose creation was cut short. */
     fun clearDrafts()
-    /** Builds the ledger of an empty profile, on the same device as the open ledger [beside]. */
+    fun walletOffers(ledger: String): List<WalletOffer>
+    /**
+     * The currencies of the wallets of [ledger] without a rate in [baseCurrency], each with the currency
+     * whose rate the person has to give. One rate can serve several.
+     */
+    fun missingRates(ledger: String, baseCurrency: String): Map<String, String>
+    /**
+     * The number of rows in a backup. Throws [app.ledgera.lock.BackupSecretException] when the key
+     * of the open ledger [beside] does not open it and [secret] is missing or wrong.
+     */
+    fun checkBackup(beside: String, path: String, secret: String?): Long
+    /** Builds the ledger of a new profile, on the same device as the open ledger [beside]. */
     fun draft(profile: NewProfile, beside: String): ProfileDraft
 }
 

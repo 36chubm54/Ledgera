@@ -67,7 +67,6 @@ internal object InitialSetupValidation {
  * exists), then the system wallet's name and starting balance in that currency. Stateless: the
  * wizard keeps the values so they survive moving back and forth between pages.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LedgerSetupFields(
     quickCurrencies: List<String>,
@@ -80,24 +79,7 @@ internal fun LedgerSetupFields(
     showErrors: Boolean,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
-        LText("Choose the base currency of this ledger. All totals are kept in it, and it cannot be changed after the first entry.")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-            quickCurrencies.forEach { code ->
-                FilterChip(
-                    selected = CurrencyValidation.normalizeCurrencyCode(currency) == code,
-                    onClick = { onCurrencyChange(code) },
-                    label = { Text(code) },
-                )
-            }
-        }
-        OutlinedTextField(
-            value = currency,
-            onValueChange = { onCurrencyChange(it.filter(Char::isLetter).uppercase().take(3)) },
-            label = { LText("Base currency") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            isError = showErrors && !CurrencyValidation.isValidCurrencyCode(currency),
-        )
+        BaseCurrencyFields(quickCurrencies, currency, onCurrencyChange, showErrors)
         LText(
             "Enter the starting balance for the system wallet",
             style = MaterialTheme.typography.bodySmall,
@@ -119,6 +101,37 @@ internal fun LedgerSetupFields(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             isError = showErrors && !MoneyValidation.isNonNegativeMoneyAmount(balance.ifBlank { "0" }),
+        )
+    }
+}
+
+/** The currency of a new ledger, picked or typed. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BaseCurrencyFields(
+    quickCurrencies: List<String>,
+    currency: String,
+    onCurrencyChange: (String) -> Unit,
+    showErrors: Boolean,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
+        LText("Choose the base currency of this ledger. All totals are kept in it, and it cannot be changed after the first entry.")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+            quickCurrencies.forEach { code ->
+                FilterChip(
+                    selected = CurrencyValidation.normalizeCurrencyCode(currency) == code,
+                    onClick = { onCurrencyChange(code) },
+                    label = { Text(code) },
+                )
+            }
+        }
+        OutlinedTextField(
+            value = currency,
+            onValueChange = { onCurrencyChange(it.filter(Char::isLetter).uppercase().take(3)) },
+            label = { LText("Base currency") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            isError = showErrors && !CurrencyValidation.isValidCurrencyCode(currency),
         )
     }
 }

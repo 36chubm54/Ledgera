@@ -1,7 +1,9 @@
 package app.ledgera.profiles
 
+import app.ledgera.lock.BackupSecretException
 import app.ledgera.lock.LedgerDoor
 import app.ledgera.lock.ProtectionOutcome
+import app.ledgera.model.Money
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
 import app.ledgera.operations.FakeEngineAdapter
@@ -41,6 +43,18 @@ class LedgerHostTest {
         var last = "main"
         var readable = true
         var draftFails = false
+        var made: NewProfile? = null
+        val offers = listOf(
+            WalletOffer(1, "Cash", "KZT", Money(12_345, "KZT"), approximate = false),
+            WalletOffer(2, "Card", "USD", Money(-500, "USD"), approximate = false),
+        )
+        override fun walletOffers(ledger: String) = offers.also { assertEquals("main.db", ledger) }
+        override fun missingRates(ledger: String, baseCurrency: String) = mapOf("KZT" to "KZT", "USD" to "KZT", "GEL" to "GEL")
+        override fun checkBackup(beside: String, path: String, secret: String?): Long = when {
+            path == "torn" -> error("not a backup")
+            secret != "right" -> throw BackupSecretException(wrong = secret != null)
+            else -> 7
+        }
         override fun list() = if (readable) ProfileList(all.toList(), last) else error("unreadable")
         override fun rename(id: String, name: String) = put(id) { it.copy(name = name) }
         override fun setColour(id: String, colour: String) = put(id) { it.copy(colour = colour) }
@@ -48,7 +62,7 @@ class LedgerHostTest {
         override fun opened(id: String) { last = id }
         override fun clearDrafts() { log += "drafts" }
         override fun draft(profile: NewProfile, beside: String) = object : ProfileDraft {
-            override val ledger = "draft.db"
+            override val ledger = "draft.db".also { made = profile }
             override fun finish(): LedgerProfile {
                 if (draftFails) error("disk full")
                 return LedgerProfile("new", profile.name, profile.colour, "new.db").also { all += it }
@@ -239,9 +253,9 @@ class LedgerHostTest {
     fun aNewProfileOpensAtOnce() {
         started()
         profiles.showNew()
-        profiles.create(" ", "teal", InitialSetupInput("EUR", "Cash", ""))
+        profiles.createEmpty(" ", "teal", InitialSetupInput("EUR", "Cash", ""))
         assertEquals("Enter a profile name", profiles.state.value.error)
-        profiles.create(" Portugal ", "teal", InitialSetupInput("EUR", "Cash", ""))
+        profiles.createEmpty(" Portugal ", "teal", InitialSetupInput("EUR", "Cash", ""))
         settle()
         assertEquals(LedgerProfile("new", "Portugal", "teal", "new.db"), shown.current)
         assertNull(profiles.state.value.dialog)
@@ -253,11 +267,77 @@ class LedgerHostTest {
         started()
         list.draftFails = true
         profiles.showNew()
-        profiles.create("Portugal", "teal", InitialSetupInput("EUR", "Cash", ""))
+        profiles.createEmpty("Portugal", "teal", InitialSetupInput("EUR", "Cash", ""))
         settle()
         assertEquals("The profile could not be created", profiles.state.value.error)
         assertEquals(ProfileDialog.New, profiles.state.value.dialog)
         assertEquals(listOf("discarded"), log)
+    }
+
+    @Test
+    fun walletsAreCarriedWithTheBalancesAndRatesThePersonConfirmed() {
+        started()
+        profiles.showNew()
+        profiles.chooseBaseCurrency("EUR")
+        settle()
+        assertEquals(list.offers, profiles.state.value.offers)
+        assertEquals(MissingRates("EUR", mapOf("KZT" to "KZT", "USD" to "KZT", "GEL" to "GEL")), profiles.state.value.rates)
+
+        fun attempt(wallets: List<CarriedWallet>, rate: String): String? {
+            // The lari is of no wallet: its rate is not needed.
+            val rates = listOf(CarriedRate("KZT", "1", rate), CarriedRate("GEL", "1", ""))
+            profiles.createCarried("Spain", "teal", ProfileContent.Carried("eur", wallets, rates, tags = true))
+            return profiles.state.value.error
+        }
+        val both = listOf(CarriedWallet(1, "1 200,50"), CarriedWallet(2, "0"))
+        assertEquals("Choose at least one wallet", attempt(emptyList(), "2"))
+        assertEquals("Enter the balance of every chosen wallet", attempt(listOf(CarriedWallet(1, " ")), "2"))
+        assertEquals("Enter a valid non-negative number", attempt(listOf(CarriedWallet(1, "-5")), "2"))
+        assertEquals("Rate must be a positive number", attempt(both, "0"))
+        assertNull(list.made)
+
+        attempt(both, "550,5")
+        settle()
+        assertEquals("new", shown.current.id)
+        assertEquals(
+            ProfileContent.Carried(
+                "EUR",
+                listOf(CarriedWallet(1, "1200.50"), CarriedWallet(2, "0")),
+                listOf(CarriedRate("KZT", "1", "550.5")),
+                tags = true,
+            ),
+            list.made!!.content,
+        )
+    }
+
+    @Test
+    fun aBackupIsOpenedBeforeItBecomesAProfile() {
+        started()
+        profiles.showNew()
+        profiles.createFromBackup("Copy", "teal")
+        assertEquals("Choose a backup first", profiles.state.value.error)
+        profiles.chooseBackup("torn")
+        settle()
+        assertEquals("The copy could not be read", profiles.state.value.error)
+
+        profiles.chooseBackup("/home/me/copy.ledgera")
+        settle()
+        assertEquals("copy.ledgera", profiles.state.value.backup!!.fileName)
+        assertTrue(profiles.state.value.backup!!.needsSecret)
+        assertNull(profiles.state.value.error)
+        profiles.openBackup("guess")
+        settle()
+        assertEquals("Wrong password or recovery key", profiles.state.value.error)
+        profiles.openBackup("right")
+        settle()
+        assertEquals(7, profiles.state.value.backup!!.rows)
+        assertNull(profiles.state.value.error)
+
+        profiles.createFromBackup("Copy", "teal")
+        settle()
+        assertEquals(ProfileContent.Backup("/home/me/copy.ledgera", "right"), list.made!!.content)
+        assertEquals("new", shown.current.id)
+        assertNull(profiles.state.value.backup, "the password is not kept")
     }
 
     @Test
