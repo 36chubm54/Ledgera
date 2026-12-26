@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted. The first build reads encrypted ledgers; the button that encrypts one comes in the
-next build, so that nobody has a ledger their previous build cannot open.
+Accepted. The first build reads encrypted ledgers. The second one encrypts them, and is published
+only after the first, so that nobody has a ledger their previous build cannot open.
 
 ## Context
 
@@ -39,6 +39,25 @@ profile, a reinstalled Linux, a keyring that does not answer.
   new ledger. A locked ledger is never deleted: it becomes `ledgera.db.locked-<time>` with its key
   file and its journal. The new ledger starts with sync off and signed out of the cloud, or it would
   at once exchange with the group of the locked one.
+- **Turning it on and off** (`LedgerProtection`, `ProtectionViewModel` in `lock/`, the card on the
+  Data page). The window closes the ledger, the change is made, and the ledger opens again, as after
+  a restart. The key is put in the password store and read back before anything is written; then
+  come `.key`, the encrypted copy, its check and the rename. Without a working password store the
+  ledger cannot be encrypted: it would ask for the recovery key at every start. Turning it off
+  needs only a confirmation, because the ledger is open already.
+- **The recovery key is shown once** and confirmed by typing one of its groups. It is not saved into
+  a folder of Ledgera, where it would lie beside the ledger it opens. If the cloud account has a
+  recovery key already, the ledger takes the same one. After 30 days the app asks once whether it
+  is still at hand; the card can check it at any time.
+- **A new key** replaces all three keys. `.key` holds the old and the new wrapping until the renamed
+  file is in place, and the gate tries both, so a crash in between locks nobody out. Copies made
+  before keep the old key.
+- **Protected copies** (`storage/src/protected_backup.rs`, extension `.ledgera`) are the JSON backup,
+  compressed and sealed with a random key. That key is wrapped under a password (Argon2id), under
+  the ledger key, or both; with the ledger key goes the `.key` file of that moment, so the recovery
+  key opens the copy on any computer. Restore looks at the contents, not at the extension.
+  Automatic copies of an encrypted ledger are protected without a password, the ones already in
+  `backups/` are encrypted in place, and the plain ones the updater kept are deleted.
 - **A locked ledger does not fail an update.** The locked screen confirms the new version and never
   calls `reportFailedStart`: the previous version would not have the key either.
 
@@ -51,8 +70,11 @@ profile, a reinstalled Linux, a keyring that does not answer.
   and NASM in `PATH`: without NASM, AES runs without the processor's instructions.
 - Encryption protects the file, not a running session: whoever is signed in to the system account
   gets the key from the password store.
-- Backups and exports are still plain files. Protected copies come with the encryption button.
-- "Create a new key" will have to reissue the `.key` file of every ledger of the person. It is not
-  designed yet.
+- Exports (CSV, XLSX, PDF) and a copy saved as JSON are plain files; the dialog says so.
+- The old plain file is deleted, not overwritten: on an SSD its traces may be recoverable for a
+  while. The dialog says that too.
+- A device of the same sync group is encrypted on its own; sync does not carry the setting.
+- "Create a new key" reissues the `.key` file of the open ledger only. With profiles it will have to
+  reach every ledger of the person; that belongs to their design.
 - To try the locked screen: `cargo run -p ledgera_engine_storage --features encryption --example
   encrypt_copy -- <ledger.db> <copy.db>`, then start the app with `--db-path <copy.db>`.
