@@ -170,8 +170,8 @@ encrypts it, protected copies and new keys. Beta.1 cannot open an encrypted
 ledger; the release notes of beta.2 have to say so.
 
 Also on this branch: profiles, several ledgers in one installation
-(`docs/adr/0014-profiles.md`). Done: the list and the settings of each. Next:
-switching and an empty profile, carrying wallets over, the archive and
+(`docs/adr/0014-profiles.md`). Done: the list and the settings of each,
+an empty profile and switching. Next: carrying wallets over, the archive and
 deleting; the cloud for new profiles comes one version later.
 
 Goal: bring the shared Kotlin UI and Rust engine to Android.

@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted. This version has the list of profiles and the settings of each. Switching, creating,
-carrying wallets over, the archive and the cloud follow; until then the app opens the first profile.
+Accepted. Done: the list of profiles, the settings of each, creating an empty one and switching.
+Carrying wallets over, the archive, deleting and the cloud for other profiles than the first follow.
 
 ## Context
 
@@ -30,6 +30,25 @@ currency, a shared group key would have mixed them.
   automatic sync, a discarded group key, the group key itself, the days before a distribution is
   frozen. The first profile reads the names from before profiles, so its sync group survives the
   update; the others have a preferences node `profiles/<id>` and `Ledgera.Sync.GroupKey.<id>`.
+- **`LedgerHost`** (Kotlin) keeps one ledger open and puts another in its place: the old one stops
+  its sync and rates, waits for begun writes and closes its file before the next one goes through
+  `LedgerGate`. It outlives the ledger, as do `ProfilesViewModel` and the tray. When the next one
+  does not open, the previous one comes back and the update is not blamed: only the first opening
+  after the start may bring the previous version back. At the start no other profile opens by itself.
+- **A new profile is built aside**, in `profiles/.new-<id>`, set up and encrypted there. Renaming the
+  folder is the moment it exists; what a crash leaves behind is removed at the next start. It is
+  encrypted when the open one is, with a ledger key of its own behind the same person key.
+- **A ledger has a number** (`schema_meta.ledger_id`): none for ledgers from before profiles, for
+  good, and a random one for the ledger of a new profile. A device that joins a group takes the
+  number with the group key. Requests carry it (`X-Ledgera-Ledger`), and a device with another ledger
+  open answers `503` with `"ledger":"other"`, which earlier builds read as "being turned off". A
+  build that does not send `"ledgers": true` at pairing cannot join a numbered group.
+- **The name is in the ledger too** (`schema_meta.profile_name`), so a lost list gets it back.
+- **One recovery key per person**. A new one is given to the open ledger; its `.key` notes which
+  person key it replaced, so the `.key` files of the closed ones follow without opening them, now or
+  at a later start. Each closed ledger gets a new key of its own when it is opened next. The old
+  person key stays in the password store until no profile needs it.
+- **An update copies every ledger**, the open one checked, the others as they lie, and `profiles.json`.
 - **Shared by all profiles**: the theme, language, region, tray, keys of rate providers, the cloud
   sign-in, and the id of the installation.
 - `--db-path` opens a ledger outside the list, with the settings of the first profile, as before.
@@ -40,6 +59,10 @@ currency, a shared group key would have mixed them.
 
 - One profile is open at a time. A closed one does not sync or remind of payments.
 - Names, colours and the archive are of this computer and do not sync.
-- After the list is lost, profiles have no names until they are read from the ledgers, which will
-  hold them too once profiles can be created.
+- After the list is lost, the name of an encrypted profile comes back when it is opened next.
+- The cloud keeps one ledger per account, the one without a number. In another profile the Account
+  card says so, and a new recovery key is made in the first profile while the account is signed in,
+  because the cloud copy of the group key opens with it.
+- All profiles of an installation have one device id. A data folder copied whole to another computer
+  gives each of its ledgers a different new one.
 - Every new setting needs a decision: the user's, or the profile's and then in `ProfileSettings`.

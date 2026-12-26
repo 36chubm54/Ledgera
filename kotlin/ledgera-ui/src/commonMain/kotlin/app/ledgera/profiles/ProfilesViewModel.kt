@@ -59,7 +59,7 @@ class ProfilesViewModel(
 
     /** The colour of a new profile: the first one no other profile has. */
     fun freeColour(): String {
-        val taken = host.state.value.profiles.map { it.colour }
+        val taken = host.state.value.profiles.map { ProfileColour.of(it.colour).id }
         return ProfileColour.entries.map { it.id }.let { all -> all.find { it !in taken } ?: all.first() }
     }
 

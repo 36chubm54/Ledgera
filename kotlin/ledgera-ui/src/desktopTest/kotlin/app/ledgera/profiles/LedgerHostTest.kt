@@ -289,6 +289,6 @@ class LedgerHostTest {
         settle()
         assertEquals("Kazakhstan", shown.current.name)
         assertEquals(emptyList(), log)
-        assertEquals("blue", profiles.freeColour())
+        assertEquals("teal", profiles.freeColour())
     }
 }

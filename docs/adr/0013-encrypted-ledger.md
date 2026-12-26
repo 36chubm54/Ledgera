@@ -76,7 +76,6 @@ profile, a reinstalled Linux, a keyring that does not answer.
 - The old plain file is deleted, not overwritten: on an SSD its traces may be recoverable for a
   while. The dialog says that too.
 - A device of the same sync group is encrypted on its own; sync does not carry the setting.
-- "Create a new key" reissues the `.key` file of the open ledger only. With profiles it will have to
-  reach every ledger of the person; that belongs to their design.
+- "Make a new key" reaches the ledgers of all profiles: see ADR 0014.
 - To try the locked screen: `cargo run -p ledgera_engine_storage --features encryption --example
   encrypt_copy -- <ledger.db> <copy.db>`, then start the app with `--db-path <copy.db>`.

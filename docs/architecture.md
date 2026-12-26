@@ -79,7 +79,8 @@ Current Kotlin/Rust contract:
 - handwritten Kotlin adapter code lives under `app.ledgera.bridge` to avoid
   namespace collisions with generated UniFFI code
 - the crate `profiles` keeps the list of ledgers the app can open, and Kotlin
-  `runtime/ProfileSettings.kt` the settings of each: see
+  `runtime/ProfileSettings.kt` the settings of each; `profiles/LedgerHost.kt`
+  keeps one of them open and switches: see
   `docs/adr/0014-profiles.md`
 - Kotlin calls Rust through `RustEngineAdapter`; ViewModels depend on grouped
   capability interfaces such as runtime status and operations instead of the

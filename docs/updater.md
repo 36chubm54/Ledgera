@@ -67,6 +67,10 @@ Measured by `tools/updater/probe-msi.ps1`:
 `LEDGER_VERSION` (`storage/src/data_version.rs`, SQLite `user_version`) must be raised when an older build
 could misread or damage the ledger. An older build then refuses to open the file.
 
+With several profiles every ledger and `profiles.json` are copied. The open ledger is copied through
+SQLite and checked; the others are not in use and are copied as they lie, so a locked or damaged one does
+not hold an update up.
+
 An encrypted ledger is copied encrypted, with its `.key` file. A ledger that is locked because its key is
 missing does not take the update back: the locked screen confirms the new version (ADR 0013).
 

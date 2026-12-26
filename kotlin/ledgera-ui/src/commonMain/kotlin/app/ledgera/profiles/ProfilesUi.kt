@@ -101,16 +101,16 @@ fun ProfileMenu(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean, onMan
     val hint = LocalAppLocalization.current.text("Open another profile")
     Box {
         Row(
-            Modifier.fillMaxWidth()
+            Modifier
                 .clickable(role = Role.DropdownList) { expanded = true }
                 .semantics { contentDescription = hint },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ColourDot(host.current.colour)
+            ColourDot(host.current.colour, 8.dp)
             Text(
                 host.current.shownName(),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

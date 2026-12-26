@@ -164,6 +164,16 @@ row except the system wallet and forgets the journal with change capture
 off, so no deletion reaches the group. Its base currency does not hold the
 join back: the emptied ledger takes the group's.
 
+## Ledgers with a number
+
+The ledger of a profile made after the first one has a number (`schema_meta.ledger_id`,
+`docs/adr/0014-profiles.md`); older ledgers have none and never get one. Every request to a peer
+carries it in `X-Ledgera-Ledger`. A device that has another ledger open answers `503` with
+`{"code":"stopped","ledger":"other"}`: this build says that another profile is open there, an earlier
+one that sync is being turned off. `POST /v1/pair` with `"ledgers": true` gets the number wrapped
+like the group key (`wrapped_ledger`), and the joining ledger takes it. Without that field a numbered
+group refuses with `409 insecure`, before a pairing attempt is spent. Tests: `sync/tests/p2p_ledgers.rs`.
+
 ## A copied ledger file
 
 The app keeps an installation id in its user settings (not in the ledger)

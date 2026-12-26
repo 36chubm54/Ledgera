@@ -198,9 +198,10 @@ body of `POST /v1/changes`, `POST /v1/changes/ack` and `PUT
 is what today's app uses. Cursors (`ledger_cursors`) and purging of confirmed
 changes are per device and ledger; a device that confirmed nothing of a ledger
 counts from where it joined the account. Quotas, devices and messages stay per
-account: pairing does not know the ledger in advance. How the app picks and
-shares a stable ledger id (across key changes, and for groups paired on the
-local network) is decided with the profiles.
+account: pairing does not know the ledger in advance. The ledger of a new
+profile has a number that goes with the group key (`docs/adr/0014-profiles.md`);
+until the app sends it here, only a ledger without one can use the cloud, and
+joining a numbered group on the local network stops the relay.
 
 ### Sign in with Google
 
