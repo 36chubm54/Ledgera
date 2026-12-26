@@ -12,6 +12,10 @@ class OperationConditionsTest {
         recordType = "expense",
         category = "Food",
         tag = "home",
+        tagAnyCase = true,
+        withoutTransfers = true,
+        withoutTransferCategory = true,
+        withoutMandatory = true,
     )
 
     @Test

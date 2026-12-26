@@ -34,7 +34,14 @@ data class ShortcutStroke(
 
 enum class ShortcutScope { GLOBAL, TAB, DIALOG }
 
-enum class ShortcutInputKind { NONE, TEXT, DATE }
+enum class ShortcutInputKind {
+    NONE,
+    TEXT,
+    DATE,
+
+    /** A figure that opens its records: it takes Enter and the arrows itself. */
+    LINK,
+}
 
 enum class ShortcutId {
     HELP, REFRESH_ALL, SWITCH_TAB, GO_BACK, GO_FORWARD, CYCLE_THEME, CYCLE_LANGUAGE,
@@ -425,6 +432,7 @@ private val AllInputKinds = setOf(
     ShortcutInputKind.NONE,
     ShortcutInputKind.TEXT,
     ShortcutInputKind.DATE,
+    ShortcutInputKind.LINK,
 )
 
 private fun defaultShortcutBindings(): List<ShortcutBinding> = buildList {

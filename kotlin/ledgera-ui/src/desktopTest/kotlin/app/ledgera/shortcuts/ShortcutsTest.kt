@@ -31,6 +31,15 @@ class ShortcutsTest {
     }
 
     @Test
+    fun `enter on a figure is not a command of the tab`() {
+        val enter = ShortcutStroke(ShortcutKey.ENTER)
+        assertNotNull(registry.resolve(enter, ShortcutContext(DesktopSection.Budget)))
+        assertNull(registry.resolve(enter, ShortcutContext(DesktopSection.Budget, inputKind = ShortcutInputKind.LINK)))
+        val back = ShortcutStroke(ShortcutKey.LEFT, alt = true)
+        assertNotNull(registry.resolve(back, ShortcutContext(DesktopSection.Budget, inputKind = ShortcutInputKind.LINK)))
+    }
+
+    @Test
     fun `help rows match the active tab scope`() {
         val rows = registry.activeHelpRows(ShortcutContext(DesktopSection.Operations))
 

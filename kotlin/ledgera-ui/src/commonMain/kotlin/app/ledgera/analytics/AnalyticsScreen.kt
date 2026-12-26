@@ -73,7 +73,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateFloatAsState
 import app.ledgera.model.AnalyticsBreakdownRow
 import app.ledgera.model.AnalyticsMonthlyRow
+import app.ledgera.model.Money
+import app.ledgera.model.OperationFilter
+import app.ledgera.shortcuts.ShortcutInputKind
 import app.ledgera.shortcuts.formKeyboardNavigation
+import app.ledgera.shortcuts.shortcutInput
+import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.ui.FigureText
+import app.ledgera.ui.SHOW_OPERATIONS
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.launch
 import app.ledgera.ui.LedgerDateField
 import kotlin.math.max
 
@@ -81,6 +104,7 @@ import kotlin.math.max
 fun AnalyticsScreen(
     viewModel: AnalyticsViewModel,
     scrollState: ScrollState,
+    onOpenRecords: (OperationFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
@@ -130,12 +154,18 @@ fun AnalyticsScreen(
                 title = if (state.groupByCategory) "Grouped category breakdown"
                 else if (state.breakdownMode == "tag") "Tag breakdown" else "Category breakdown",
                 rows = breakdown,
+                onOpenRecords = onOpenRecords,
             )
-            MonthlyCard(snapshot.monthly)
+            MonthlyCard(snapshot.monthly, onOpenRecords)
             InfographicsSection(
                 breakdown = snapshot.infographicCategories,
-                daily = snapshot.infographicDaily.map { it.day to (it.incomeBase.toDouble() to it.expensesBase.toDouble()) },
-                monthly = snapshot.infographicMonthly.map { DateValidation.formatYearMonthForDisplay(it.month) to (it.incomeBase.toDouble() to it.expensesBase.toDouble()) },
+                daily = snapshot.infographicDaily.map {
+                    CashflowBar(it.day, it.incomeBase, it.expensesBase, it.incomeFilter, it.expensesFilter)
+                },
+                monthly = snapshot.infographicMonthly.map {
+                    val month = DateValidation.formatYearMonthForDisplay(it.month)
+                    CashflowBar(month, it.incomeBase, it.expensesBase, it.incomeFilter, it.expensesFilter)
+                },
                 piePeriod = state.piePeriod,
                 dailyMonth = state.dailyMonth,
                 monthlyYear = state.monthlyYear,
@@ -145,6 +175,7 @@ fun AnalyticsScreen(
                 onDailyMonthChange = viewModel::updateDailyMonth,
                 onMonthlyYearChange = viewModel::updateMonthlyYear,
                 onRefresh = viewModel::generate,
+                onOpenRecords = onOpenRecords,
             )
             if (snapshot.capital.isEmpty() && snapshot.categories.isEmpty() && snapshot.monthly.isEmpty()) {
                 SectionCard(null) { EmptyState("No analytics data for the selected period") }
@@ -154,7 +185,11 @@ fun AnalyticsScreen(
 }
 
 @Composable
-private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow>) {
+private fun BreakdownSummaryCard(
+    title: String,
+    rows: List<AnalyticsBreakdownRow>,
+    onOpenRecords: (OperationFilter) -> Unit,
+) {
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             LText(title, style = MaterialTheme.typography.titleMedium)
@@ -173,8 +208,10 @@ private fun BreakdownSummaryCard(title: String, rows: List<AnalyticsBreakdownRow
                                 rowGroup.forEach { row ->
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(row.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
+                                        FigureText(
                                             "${row.amountBase.regionAmount()} (${row.recordCount})",
+                                            row.filter,
+                                            onOpenRecords,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Ledgera.colors.muted,
                                         )
@@ -233,7 +270,7 @@ private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
 private val MonthlyTableMinWidth = 520.dp
 
 @Composable
-private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
+private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>, onOpenRecords: (OperationFilter) -> Unit) {
     LedgeraCard(Modifier.fillMaxWidth().height(400.dp)) { Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         LText("Monthly report", style = MaterialTheme.typography.titleMedium)
         // Below MonthlyTableMinWidth the table keeps that width and scrolls sideways, so headers and
@@ -264,9 +301,11 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>) {
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     Text(DateValidation.formatYearMonthForDisplay(row.month), Modifier.weight(1f))
-                    Text(row.incomeBase.regionAmount(), Modifier.weight(1f), textAlign = TextAlign.End)
-                    Text(row.expensesBase.regionAmount(), Modifier.weight(1f), textAlign = TextAlign.End)
-                    Text(row.cashflowBase.regionAmount(), Modifier.weight(1f), color = cashflowColor, textAlign = TextAlign.End)
+                    val figure = Modifier.weight(1f)
+                    val end = Alignment.CenterEnd
+                    FigureText(row.incomeBase.regionAmount(), row.incomeFilter, onOpenRecords, figure, alignment = end)
+                    FigureText(row.expensesBase.regionAmount(), row.expensesFilter, onOpenRecords, figure, alignment = end)
+                    FigureText(row.cashflowBase.regionAmount(), row.cashflowFilter, onOpenRecords, figure, cashflowColor, alignment = end)
                     Text("${row.savingsRate.regionDecimal(1)}%", Modifier.weight(1f), textAlign = TextAlign.End)
                 }
             }
@@ -287,8 +326,8 @@ private fun ChartCard(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun InfographicsSection(
     breakdown: List<AnalyticsBreakdownRow>,
-    daily: List<Pair<String, Pair<Double, Double>>>,
-    monthly: List<Pair<String, Pair<Double, Double>>>,
+    daily: List<CashflowBar>,
+    monthly: List<CashflowBar>,
     piePeriod: String,
     dailyMonth: String,
     monthlyYear: String,
@@ -298,6 +337,7 @@ private fun InfographicsSection(
     onDailyMonthChange: (String) -> Unit,
     onMonthlyYearChange: (String) -> Unit,
     onRefresh: () -> Unit,
+    onOpenRecords: (OperationFilter) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         LText("Infographics", style = MaterialTheme.typography.titleLarge)
@@ -306,11 +346,11 @@ private fun InfographicsSection(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     InfographicCard("Expenses by category") {
                         SelectorRow("Period", if (piePeriod == "all_time") "All time" else piePeriod, listOf("all_time") + months, onPiePeriodChange, onRefresh)
-                        CategoryChart(breakdown)
+                        CategoryChart(breakdown, onOpenRecords)
                     }
                     InfographicCard("Daily cashflow") {
                         SelectorRow("Month", dailyMonth.ifEmpty { months.lastOrNull().orEmpty() }, months, onDailyMonthChange, onRefresh)
-                        CashflowChart(daily, labelStep = 3, chartHeight = 320.dp)
+                        CashflowChart(daily, onOpenRecords, labelStep = 3, chartHeight = 320.dp)
                     }
                 }
             } else {
@@ -320,18 +360,18 @@ private fun InfographicsSection(
                 ) {
                     InfographicCard("Expenses by category", Modifier.weight(1f).fillMaxHeight()) {
                         SelectorRow("Period", if (piePeriod == "all_time") "All time" else piePeriod, listOf("all_time") + months, onPiePeriodChange, onRefresh)
-                        CategoryChart(breakdown)
+                        CategoryChart(breakdown, onOpenRecords)
                     }
                     InfographicCard("Daily cashflow", Modifier.weight(1f).fillMaxHeight()) {
                         SelectorRow("Month", dailyMonth.ifEmpty { months.lastOrNull().orEmpty() }, months, onDailyMonthChange, onRefresh)
-                        CashflowChart(daily, labelStep = 3, chartHeight = 260.dp)
+                        CashflowChart(daily, onOpenRecords, labelStep = 3, chartHeight = 260.dp)
                     }
                 }
             }
         }
         InfographicCard("Monthly cashflow", Modifier.fillMaxWidth()) {
             SelectorRow("Year", monthlyYear.ifEmpty { years.lastOrNull().orEmpty() }, years, onMonthlyYearChange, onRefresh)
-            CashflowChart(monthly, labelStep = 1, stretchToWidth = true)
+            CashflowChart(monthly, onOpenRecords, labelStep = 1, stretchToWidth = true)
         }
     }
 }
@@ -385,7 +425,7 @@ private fun InfographicCard(
 }
 
 @Composable
-private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
+internal fun CategoryChart(rows: List<AnalyticsBreakdownRow>, onOpenRecords: (OperationFilter) -> Unit) {
     val total = rows.sumOf { it.amountBase.toDouble() }
     if (rows.isEmpty() || total <= 0.0) {
         LText("No category data", color = Ledgera.colors.muted)
@@ -411,6 +451,12 @@ private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
                     if (row.isOther && row.details.isNotEmpty()) {
                         Button(onClick = { showOtherDialog = true }) { LText("More...") }
                     }
+                    row.filter?.let { filter ->
+                        TextButton(
+                            onClick = { onOpenRecords(filter) },
+                            modifier = Modifier.shortcutInput(ShortcutInputKind.LINK),
+                        ) { LText(SHOW_OPERATIONS) }
+                    }
                 }
             }
         }
@@ -429,7 +475,15 @@ private fun CategoryChart(rows: List<AnalyticsBreakdownRow>) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     selected?.details?.forEach { detail ->
-                        LText("${detail.label}: ${detail.amountBase.regionAmount()} (${detail.recordCount})")
+                        FigureText(
+                            "${detail.label}: ${detail.amountBase.regionAmount()} (${detail.recordCount})",
+                            detail.filter,
+                            onOpen = { filter ->
+                                // The dialog goes first: nothing opens under it.
+                                showOtherDialog = false
+                                onOpenRecords(filter)
+                            },
+                        )
                     }
                 }
             },
@@ -512,6 +566,34 @@ private fun LineChart(
     }
 }
 
+/**
+ * Share of the diameter, from the center, where the pointer selects no slice: the button in the
+ * middle can be reached without another slice taking its place on the way.
+ */
+private const val DONUT_HOLE_RADIUS = .36f
+
+/** Tab reaches the chart, Left and Right walk its parts; the selected one shows its links. */
+@Composable
+private fun Modifier.chartKeyboard(count: Int, selected: Int?, onSelect: (Int) -> Unit): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val outline = MaterialTheme.colorScheme.primary
+    return this
+        .then(if (focused) Modifier.border(1.dp, outline, MaterialTheme.shapes.small) else Modifier)
+        .shortcutInput(ShortcutInputKind.LINK)
+        .onFocusChanged { focused = it.isFocused }
+        .onKeyEvent { event ->
+            val step = when (event.key) {
+                Key.DirectionLeft -> -1
+                Key.DirectionRight -> 1
+                else -> 0
+            }
+            if (step == 0 || event.isAltPressed || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+            onSelect(if (selected == null) 0 else (selected + step).coerceIn(0, count - 1))
+            true
+        }
+        .focusable()
+}
+
 @Composable
 private fun InteractiveDonutChart(
     rows: List<AnalyticsBreakdownRow>,
@@ -535,7 +617,11 @@ private fun InteractiveDonutChart(
         ).value
     }
     Canvas(
-        modifier.pointerInput(rows) {
+        modifier.chartKeyboard(
+            count = rows.size,
+            selected = rows.indexOfFirst { it.label == selectedLabel }.takeIf { it >= 0 },
+            onSelect = { onSelected(rows[it]) },
+        ).pointerInput(rows) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
@@ -545,7 +631,7 @@ private fun InteractiveDonutChart(
                     val dy = position.y - center.y
                     val radius = kotlin.math.sqrt(dx * dx + dy * dy)
                     val diameter = minOf(size.width, size.height)
-                    if (radius > diameter / 2f || radius < diameter * .18f) continue
+                    if (radius > diameter / 2f || radius < diameter * DONUT_HOLE_RADIUS) continue
                     val angle = (Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())) + 450.0) % 360.0
                     var cursor = 0.0
                     rows.firstOrNull { row ->
@@ -558,8 +644,9 @@ private fun InteractiveDonutChart(
             }
         },
     ) {
-        val diameter = minOf(size.width, size.height)
         val strokeWidth = 16.dp.toPx()
+        // The whole width of the ring is inside the canvas, where the pointer reaches it.
+        val diameter = minOf(size.width, size.height) - strokeWidth
         var start = -90f
         rows.forEachIndexed { index, row ->
             val targetSweep = (row.amountBase.toDouble() / total * 360.0).toFloat()
@@ -587,9 +674,21 @@ private fun InteractiveDonutChart(
 
 
 
+/** A day or a month of a cashflow chart. */
+internal class CashflowBar(
+    val label: String,
+    val income: Money,
+    val expenses: Money,
+    val incomeFilter: OperationFilter?,
+    val expensesFilter: OperationFilter?,
+)
+
+private fun barIndex(x: Float, width: Int, count: Int): Int = (x / width * count).toInt().coerceIn(0, count - 1)
+
 @Composable
-private fun CashflowChart(
-    rows: List<Pair<String, Pair<Double, Double>>>,
+internal fun CashflowChart(
+    rows: List<CashflowBar>,
+    onOpenRecords: (OperationFilter) -> Unit,
     labelStep: Int,
     stretchToWidth: Boolean = false,
     chartHeight: Dp = 190.dp,
@@ -599,7 +698,7 @@ private fun CashflowChart(
         return
     }
     val maxValue = rows.maxOf {
-        max(kotlin.math.abs(it.second.first), kotlin.math.abs(it.second.second))
+        max(kotlin.math.abs(it.income.toDouble()), kotlin.math.abs(it.expenses.toDouble()))
     }.coerceAtLeast(1.0)
     val axisColor = MaterialTheme.colorScheme.outlineVariant
     val incomeColor = ledgerIncomeColor()
@@ -607,14 +706,14 @@ private fun CashflowChart(
     var selectedIndex by remember(rows) { mutableStateOf<Int?>(null) }
     val incomeHeights = rows.mapIndexed { index, row ->
         animateFloatAsState(
-            (kotlin.math.abs(row.second.first) / maxValue).toFloat(),
+            (kotlin.math.abs(row.income.toDouble()) / maxValue).toFloat(),
             LedgeraMotion.enter(),
             label = "income-bar-$index",
         ).value
     }
     val expenseHeights = rows.mapIndexed { index, row ->
         animateFloatAsState(
-            (kotlin.math.abs(row.second.second) / maxValue).toFloat(),
+            (kotlin.math.abs(row.expenses.toDouble()) / maxValue).toFloat(),
             LedgeraMotion.enter(),
             label = "expense-bar-$index",
         ).value
@@ -630,18 +729,32 @@ private fun CashflowChart(
             } else {
                 maxOf(560.dp, (rows.size * 48).dp)
             }
-            Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            val scroll = rememberScrollState()
+            val scope = rememberCoroutineScope()
+            // The upper half of a column is its income, the lower one its expenses.
+            fun filterAt(position: Offset, size: IntSize): OperationFilter? {
+                val bar = rows[barIndex(position.x, size.width, rows.size)]
+                return if (position.y < size.height / 2f) bar.incomeFilter else bar.expensesFilter
+            }
+            var overLink by remember(rows) { mutableStateOf(false) }
+            Box(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
                 Column(Modifier.width(chartWidth)) {
                 Canvas(
-                    Modifier.fillMaxWidth().height(chartHeight).pointerInput(rows) {
+                    Modifier.fillMaxWidth().height(chartHeight).chartKeyboard(rows.size, selectedIndex) { index ->
+                        selectedIndex = index
+                        val barStart = (scroll.maxValue + scroll.viewportSize) * index / rows.size
+                        scope.launch { scroll.animateScrollTo(barStart - scroll.viewportSize / 2) }
+                    }.pointerHoverIcon(if (overLink) PointerIcon.Hand else PointerIcon.Default).pointerInput(rows) {
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent()
-                                val x = event.changes.firstOrNull()?.position?.x ?: continue
-                                val group = size.width / rows.size
-                                selectedIndex = (x / group).toInt().coerceIn(0, rows.lastIndex)
+                                val position = event.changes.firstOrNull()?.position ?: continue
+                                selectedIndex = barIndex(position.x, size.width, rows.size)
+                                overLink = filterAt(position, size) != null
                             }
                         }
+                    }.pointerInput(rows) {
+                        detectTapGestures { position -> filterAt(position, size)?.let(onOpenRecords) }
                     },
                 ) {
                     val baseline = size.height / 2f
@@ -661,7 +774,7 @@ private fun CashflowChart(
                     }
                 }
                 ChartLabels(
-                    labels = rows.map { it.first.takeLast(5) },
+                    labels = rows.map { it.label.takeLast(5) },
                     show = { index -> index % labelStep == 0 || index == rows.lastIndex },
                     centerInGroups = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -670,11 +783,26 @@ private fun CashflowChart(
             }
             selectedIndex?.let { index ->
                 rows.getOrNull(index)?.let { row ->
-                    LText(
-                        "${row.first}: income ${row.second.first.regionDecimal()}, expenses ${row.second.second.regionDecimal()}",
+                    val localization = LocalAppLocalization.current
+                    val style = MaterialTheme.typography.bodySmall
+                    FlowRow(
                         Modifier.fillMaxWidth().padding(top = LedgeraSpacing.sm),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+                    ) {
+                        Text(row.label, style = style)
+                        FigureText(
+                            "${localization.text("Income")}: ${row.income.regionAmount()}",
+                            row.incomeFilter,
+                            onOpenRecords,
+                            style = style,
+                        )
+                        FigureText(
+                            "${localization.text("Expenses")}: ${row.expenses.regionAmount()}",
+                            row.expensesFilter,
+                            onOpenRecords,
+                            style = style,
+                        )
+                    }
                 }
             }
         }

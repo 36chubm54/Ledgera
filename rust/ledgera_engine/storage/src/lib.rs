@@ -258,17 +258,6 @@ pub struct RecordRow {
     pub tags: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct RecordFilterPayload {
-    pub start_date: Option<String>,
-    pub end_date: Option<String>,
-    pub wallet_id: Option<i64>,
-    /// `expense` covers mandatory payments too, as Analytics counts them.
-    pub record_type: Option<String>,
-    pub category: Option<String>,
-    pub tag: Option<String>,
-}
-
 /// What a list of records adds up to in the base currency, from the stored amounts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RecordTotals {
@@ -535,6 +524,9 @@ pub struct AnalyticsBreakdownRow {
     pub label: String,
     pub amount_base: i64,
     pub record_count: i64,
+    /// The records this figure adds up, as in every `*filter` below. `None` when no filter
+    /// gives exactly this sum (zero, "Other", current rates), so there is nothing to open.
+    pub filter: Option<RecordFilterPayload>,
     pub color: String,
     pub is_other: bool,
     pub details: Vec<AnalyticsBreakdownDetail>,
@@ -545,6 +537,7 @@ pub struct AnalyticsBreakdownDetail {
     pub label: String,
     pub amount_base: i64,
     pub record_count: i64,
+    pub filter: Option<RecordFilterPayload>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -554,6 +547,9 @@ pub struct AnalyticsMonthlyRow {
     pub expenses_base: i64,
     pub cashflow_base: i64,
     pub savings_rate: f64,
+    pub income_filter: Option<RecordFilterPayload>,
+    pub expenses_filter: Option<RecordFilterPayload>,
+    pub cashflow_filter: Option<RecordFilterPayload>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -561,6 +557,8 @@ pub struct AnalyticsDailyRow {
     pub day: String,
     pub income_base: i64,
     pub expenses_base: i64,
+    pub income_filter: Option<RecordFilterPayload>,
+    pub expenses_filter: Option<RecordFilterPayload>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -585,6 +583,7 @@ mod analytics;
 mod audit;
 mod metrics;
 mod planning;
+mod record_filter;
 mod reporting;
 mod timeline;
 
@@ -592,6 +591,7 @@ pub use analytics::{
     analytics_generate, analytics_list_categories, analytics_list_months, analytics_list_tags,
     analytics_list_years,
 };
+pub use record_filter::RecordFilterPayload;
 pub use audit::{AuditFindingRow, audit_run, audit_run_for_date};
 pub use dashboard::{
     AssetBreakdownPayload, AssetPayload, AssetSnapshotUpdatePayload, CapitalPointPayload,

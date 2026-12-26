@@ -86,8 +86,11 @@ Current Kotlin/Rust contract:
 - Kotlin calls Rust through `RustEngineAdapter`; ViewModels depend on grouped
   capability interfaces such as runtime status and operations instead of the
   full native adapter
-- `AppShellViewModel` owns beta.1 section selection and engine status/error
-  state for the Kotlin Desktop shell
+- `AppShellViewModel` owns the open Settings page and engine status/error state
+  for the Kotlin Desktop shell; `LedgerNavigation` owns the open section, the way
+  from a figure to its records and the Back/Forward history. Which records a
+  figure adds up is one filter from the engine (`storage/src/record_filter.rs`):
+  see `docs/adr/0015-places-and-record-filter.md`
 - the current Kotlin shell exposes all 9 roadmap sections, while Operations
   supports standalone `income` and `expense` record listing, creation, update,
   delete, tag replacement, basic wallet/date/type filters, and base-currency

@@ -15,6 +15,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.ledgera.model.BudgetResultItem
+import app.ledgera.model.OperationFilter
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
@@ -51,6 +53,7 @@ import app.ledgera.ui.Caption
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.DestructiveOutlinedButton
 import app.ledgera.ui.EmptyState
+import app.ledgera.ui.FigureText
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
@@ -63,7 +66,11 @@ import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.focusOnOpen
 
 @Composable
-fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
+fun BudgetScreen(
+    viewModel: BudgetViewModel,
+    onOpenRecords: (OperationFilter) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val state by viewModel.state.collectAsState()
     val shortcutController = LocalShortcutController.current
     val pendingShortcut by shortcutController.pendingCommand
@@ -88,7 +95,7 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
         }
         TextButton(onClick = viewModel::refresh) { LText("Refresh") }
     }) {
-        BudgetList(state, viewModel, Modifier.weight(1f))
+        BudgetList(state, viewModel, onOpenRecords, Modifier.weight(1f))
     }
     state.createDraft?.let { draft ->
         BudgetCreateDialog(state, draft, viewModel)
@@ -128,20 +135,30 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun BudgetList(state: BudgetUiState, viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
+private fun BudgetList(
+    state: BudgetUiState,
+    viewModel: BudgetViewModel,
+    onOpenRecords: (OperationFilter) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     SectionCard("Budgets", modifier) {
         if (state.loading && state.results.isEmpty()) CircularProgressIndicator()
         else if (state.results.isEmpty()) EmptyState("No budgets found")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             items(state.results, key = { it.budget.id }) { result ->
-                BudgetRow(result, state.selectedBudgetId == result.budget.id) { viewModel.selectBudget(result.budget.id) }
+                BudgetRow(result, state.selectedBudgetId == result.budget.id, onOpenRecords) { viewModel.selectBudget(result.budget.id) }
             }
         }
     }
 }
 
 @Composable
-private fun BudgetRow(result: BudgetResultItem, selected: Boolean, onClick: () -> Unit) {
+private fun BudgetRow(
+    result: BudgetResultItem,
+    selected: Boolean,
+    onOpenRecords: (OperationFilter) -> Unit,
+    onClick: () -> Unit,
+) {
     val localization = LocalAppLocalization.current
     val visualState = budgetVisualState(result.status, result.paceStatus)
     val tone = when (visualState) {
@@ -166,7 +183,14 @@ private fun BudgetRow(result: BudgetResultItem, selected: Boolean, onClick: () -
                 color = Ledgera.colors.muted,
                 style = MaterialTheme.typography.bodySmall,
             )
-            LText("Spent ${result.spentBase.regionAmount()} · Remaining ${result.remainingBase.regionAmount()}")
+            FlowRow {
+                FigureText(
+                    localization.text("Spent ${result.spentBase.regionAmount()}"),
+                    result.spentFilter,
+                    onOpenRecords,
+                )
+                Text(" · ${localization.text("Remaining ${result.remainingBase.regionAmount()}")}")
+            }
             LinearProgressIndicator(
                 { (result.usagePct / 100.0).coerceIn(0.0, 1.0).toFloat() },
                 Modifier.fillMaxWidth(),

@@ -338,10 +338,25 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     private fun app.ledgera.engine.MoneyDto.toMoney(): Money = Money(minor = minor, currency = currency)
 
     private fun app.ledgera.engine.AnalyticsMonthlyRowDto.toAnalyticsMonthlyRow(): AnalyticsMonthlyRow =
-        AnalyticsMonthlyRow(month, incomeBase.toMoney(), expensesBase.toMoney(), cashflowBase.toMoney(), savingsRate)
+        AnalyticsMonthlyRow(
+            month,
+            incomeBase.toMoney(),
+            expensesBase.toMoney(),
+            cashflowBase.toMoney(),
+            savingsRate,
+            incomeFilter = incomeFilter?.toOperationFilter(),
+            expensesFilter = expensesFilter?.toOperationFilter(),
+            cashflowFilter = cashflowFilter?.toOperationFilter(),
+        )
 
     private fun app.ledgera.engine.AnalyticsDailyRowDto.toAnalyticsDailyRow(): AnalyticsDailyRow =
-        AnalyticsDailyRow(day, incomeBase.toMoney(), expensesBase.toMoney())
+        AnalyticsDailyRow(
+            day,
+            incomeBase.toMoney(),
+            expensesBase.toMoney(),
+            incomeFilter = incomeFilter?.toOperationFilter(),
+            expensesFilter = expensesFilter?.toOperationFilter(),
+        )
 
     private fun app.ledgera.engine.AnalyticsBreakdownRowDto.toAnalyticsBreakdownRow(): AnalyticsBreakdownRow =
         AnalyticsBreakdownRow(
@@ -350,7 +365,15 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
             recordCount = recordCount,
             color = color,
             isOther = isOther,
-            details = details.map { app.ledgera.model.AnalyticsBreakdownDetail(it.label, it.amountBase.toMoney(), it.recordCount) },
+            details = details.map {
+                app.ledgera.model.AnalyticsBreakdownDetail(
+                    it.label,
+                    it.amountBase.toMoney(),
+                    it.recordCount,
+                    it.filter?.toOperationFilter(),
+                )
+            },
+            filter = filter?.toOperationFilter(),
         )
 
     override suspend fun listAnalyticsCategories(periodStart: String, periodEnd: String): List<String> = onEngine {
@@ -994,6 +1017,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
             BudgetResultItem(
                 budget = toBudgetItem(result.budget),
                 spentBase = result.spentBase.toMoney(),
+                spentFilter = result.spentFilter?.toOperationFilter(),
                 remainingBase = result.remainingBase.toMoney(),
                 usagePct = result.usagePct,
                 timePct = result.timePct,
@@ -1418,6 +1442,23 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         recordType = recordType,
         category = category,
         tag = tag,
+        tagAnyCase = tagAnyCase,
+        withoutTransfers = withoutTransfers,
+        withoutTransferCategory = withoutTransferCategory,
+        withoutMandatory = withoutMandatory,
+    )
+
+    private fun RecordFilterDto.toOperationFilter(): OperationFilter = OperationFilter(
+        startDate = startDate,
+        endDate = endDate,
+        walletId = walletId,
+        recordType = recordType,
+        category = category,
+        tag = tag,
+        tagAnyCase = tagAnyCase,
+        withoutTransfers = withoutTransfers,
+        withoutTransferCategory = withoutTransferCategory,
+        withoutMandatory = withoutMandatory,
     )
 
     private fun app.ledgera.engine.OperationSuggestionsDto.toOperationSuggestions(): OperationSuggestions =

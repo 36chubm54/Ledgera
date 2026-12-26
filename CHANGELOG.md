@@ -99,6 +99,7 @@ This project adheres to Semantic Versioning.
 - Added SHA-256 checksum generation and verification for new full backups, strict Budget money-field validation, canonical tag-budget scopes, and cross-tab refresh after restore.
 - Added Rust-backed Reports CSV/XLSX/PDF export with atomic file replacement; the Transactions statement now uses a consistent five-column contract including Tags, XLSX exports include the Report, By Category, By Tag, Yearly Report, and Debts sheets, and Reports import remains intentionally out of scope.
 - Kotlin Desktop: the journal in Operations can be filtered by category and tag. A strip shows the conditions in effect, each removable on its own, how many operations are listed and what they add up to; a transfer counts as one operation and is neither income nor an expense. The filter dates may lie in the future. UniFFI: `RecordFilterDto.category`, `.tag`, `OperationsSnapshotDto.totals`, `.filter_categories`.
+- Kotlin Desktop: figures in Analytics and Budget open the operations they add up: a category or tag of the breakdown, a sector of the expense chart and each category under "More...", income, expenses and cashflow of a month, a column of the daily and monthly charts, and what a budget has spent. The journal opens with a filter that gives exactly that sum. Tab reaches every such figure and Enter opens it. Back returns to where you were and gives the journal its previous filter. New conditions: "Without transfers", also as a button of the filter, and "Without mandatory payments". See `docs/adr/0015-places-and-record-filter.md`. UniFFI: `RecordFilterDto.tag_any_case`, `.without_transfers`, `.without_transfer_category`, `.without_mandatory`, and a filter next to each figure of the analytics and budget snapshots.
 
 ### Changed
 
@@ -150,6 +151,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop: the outer half of the ring in "Expenses by category" now reacts to the pointer too.
 - Currency rates: a currency worth less than half a millionth of the base one (the rial in a ledger kept in dollars) made every balance unavailable and the operations impossible to load. It keeps its exact rate now.
 - Cloud sync: when another device was revoked while this one was sending, its next change could go up before the notice of the new key. The other devices then said "changes from a device with an old group key were skipped" about it, also after pairing again. The notice now always goes first.
 - Restoring a backup that holds only the main wallet and its starting balance no longer brings the first-launch wizard back, which could have replaced the restored currency and balance.

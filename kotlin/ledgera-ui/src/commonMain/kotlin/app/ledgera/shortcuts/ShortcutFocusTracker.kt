@@ -16,6 +16,7 @@ class ShortcutFocusTracker {
         get() = when {
             focusedOwners.values.any { it == ShortcutInputKind.DATE } -> ShortcutInputKind.DATE
             focusedOwners.values.any { it == ShortcutInputKind.TEXT } -> ShortcutInputKind.TEXT
+            focusedOwners.values.any { it == ShortcutInputKind.LINK } -> ShortcutInputKind.LINK
             else -> ShortcutInputKind.NONE
         }
 

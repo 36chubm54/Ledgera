@@ -39,6 +39,12 @@ data class OperationFilter(
     val recordType: String? = null,
     val category: String? = null,
     val tag: String? = null,
+    /** Budgets match a tag in any case; a tag chosen by hand matches exactly. */
+    val tagAnyCase: Boolean = false,
+    val withoutTransfers: Boolean = false,
+    /** Together with [withoutTransfers]: also records of the old service category for transfers. */
+    val withoutTransferCategory: Boolean = false,
+    val withoutMandatory: Boolean = false,
 )
 
 /**
@@ -753,6 +759,8 @@ data class BudgetItem(
 data class BudgetResultItem(
     val budget: BudgetItem,
     val spentBase: Money,
+    /** Lists the records that make up [spentBase]; see [AnalyticsBreakdownRow.filter]. */
+    val spentFilter: OperationFilter? = null,
     val remainingBase: Money,
     val usagePct: Double,
     val timePct: Double,
@@ -917,12 +925,18 @@ data class AnalyticsBreakdownRow(
     val color: String,
     val isOther: Boolean,
     val details: List<AnalyticsBreakdownDetail> = emptyList(),
+    /**
+     * Lists exactly the records this figure adds up, with dates as the engine writes them. Null
+     * when there is no such list. The same goes for every filter that comes with a figure.
+     */
+    val filter: OperationFilter? = null,
 )
 
 data class AnalyticsBreakdownDetail(
     val label: String,
     val amountBase: Money,
     val recordCount: Long,
+    val filter: OperationFilter? = null,
 )
 
 data class AnalyticsMonthlyRow(
@@ -931,12 +945,17 @@ data class AnalyticsMonthlyRow(
     val expensesBase: Money,
     val cashflowBase: Money,
     val savingsRate: Double,
+    val incomeFilter: OperationFilter? = null,
+    val expensesFilter: OperationFilter? = null,
+    val cashflowFilter: OperationFilter? = null,
 )
 
 data class AnalyticsDailyRow(
     val day: String,
     val incomeBase: Money,
     val expensesBase: Money,
+    val incomeFilter: OperationFilter? = null,
+    val expensesFilter: OperationFilter? = null,
 )
 
 data class AnalyticsSnapshot(

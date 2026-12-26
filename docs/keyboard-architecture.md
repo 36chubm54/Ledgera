@@ -6,7 +6,7 @@ The Kotlin Desktop UI resolves shortcuts in one place and treats focused inputs 
 
 1. Active dialog/form key handler stack (`Escape`, `Enter`), most recently pushed handler first.
 2. Dialog-local form navigation (`Escape`, `Enter`, `Delete`).
-3. Input policy for the focused field: `NONE`, `TEXT`, or `DATE`.
+3. Input policy for the focused field: `NONE`, `TEXT`, `DATE`, or `LINK`.
 4. Active tab bindings.
 5. Global bindings.
 
@@ -24,6 +24,8 @@ data class ShortcutContext(
 ```
 
 `ShortcutInputKind.DATE` wins when a date field and another text field both report focus. `ShortcutFocusTracker` removes disposed owners so focus cannot become stale after a dialog or screen change. `AppShell` clears only pending commands when the window loses focus; focus owners are kept because the OS deactivation does not move Compose focus, and dropping them would make the next keypress look idle while a field still owns the caret. When the window regains focus, the shell takes focus back only if no dialog is open and no text/date field is tracked.
+
+`ShortcutInputKind.LINK` is a focused figure or chart that opens operations (`ui/FigureText.kt`). `Enter` belongs to it, and a chart also takes `Left` / `Right` to choose a column or a sector, so commands of the tab that need `NONE` (for example `Enter` = "New budget") do not run. A form under it does not take the `Enter` either.
 
 ## Binding policy
 
@@ -50,7 +52,7 @@ Policy matrix:
 - `Ctrl+R` / `Ctrl+T`: Analytics, in text and date fields, but not in modals.
 - `Ctrl+P` / `Ctrl+W`, `Ctrl+Shift+C/X/P`, `Delete`, `Enter`, `Ctrl+Enter`, `Home`, `End`, `F2`: only with no input focused and no modal open.
 - `Up` / `Down` / `Left` / `Right`: Budget and Distribution list navigation when no input is focused.
-- `F1`, `F5`, `Ctrl+Shift+D`, `Ctrl+Shift+L`, `Alt+1..9`, and `Alt+Left`/`Alt+Right` (tab history): available in text and date fields.
+- `F1`, `F5`, `Ctrl+Shift+D`, `Ctrl+Shift+L`, `Alt+1..9`, and `Alt+Left`/`Alt+Right` (history of places): available in text and date fields.
 - `?` (`Shift+/`, `Shift+7` on a Russian layout) opens help only when no input is focused: it is a printable character, so in a text field it is typed instead.
 - `Ctrl+Shift+L` cycles the interface language (`AppLanguage.next()`: ru → en → kk → ru) through the same `onLanguageChange` callback as the Settings selector, so the choice is applied and persisted identically. On a Cyrillic layout `Ctrl+Shift+Д` resolves to it.
 - Any command that does not opt in with `allowInModal` is blocked while a dialog is open.
@@ -81,4 +83,4 @@ Distribution navigation uses the same visible-node order in the view model and t
 
 ## Tracing
 
-`tools/trace-hotkeys.bat` runs the registry self-check and the interactive trace. Each trace line includes `input=NONE|TEXT|DATE`, `modal=...`, the active scope, the resolved binding, `handled=...`, `handledBy=dispatcher|modal-stack|unmapped`, and an optional failure reason. Keys consumed by the dialog handler stack intentionally have no registry binding, so `binding=unresolved` with `handled=true` and `handledBy=modal-stack` means the dialog handled them. The registry report is written to `kotlin/ledgera-ui/build/reports/hotkeys/registry-trace.txt`.
+`tools/trace-hotkeys.bat` runs the registry self-check and the interactive trace. Each trace line includes `input=NONE|TEXT|DATE|LINK`, `modal=...`, the active scope, the resolved binding, `handled=...`, `handledBy=dispatcher|modal-stack|unmapped`, and an optional failure reason. Keys consumed by the dialog handler stack intentionally have no registry binding, so `binding=unresolved` with `handled=true` and `handledBy=modal-stack` means the dialog handled them. The registry report is written to `kotlin/ledgera-ui/build/reports/hotkeys/registry-trace.txt`.

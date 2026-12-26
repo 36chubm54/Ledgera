@@ -1,0 +1,120 @@
+package app.ledgera.shell
+
+import app.ledgera.model.OperationFilter
+import app.ledgera.operations.OperationsViewModel
+import app.ledgera.operations.fromEngineDates
+import app.ledgera.validation.DateValidation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Where a person is in the open ledger. [journal] is the filter to come back to: always set for
+ * the journal itself, and for another tab only when a figure opened from it replaced the filter,
+ * so going back to that tab also gives back the journal as it was.
+ */
+data class LedgerPlace(val section: DesktopSection, val journal: OperationFilter? = null)
+
+data class LedgerNavigationState(
+    val place: LedgerPlace = LedgerPlace(DesktopSection.Operations),
+    /** Places visited before and after this one, nearest last. They live until the ledger closes. */
+    val backStack: List<LedgerPlace> = emptyList(),
+    val forwardStack: List<LedgerPlace> = emptyList(),
+) {
+    val section: DesktopSection get() = place.section
+    val canGoBack: Boolean get() = backStack.isNotEmpty()
+    val canGoForward: Boolean get() = forwardStack.isNotEmpty()
+}
+
+/** Oldest entries are dropped beyond this, so a long session does not grow the history forever. */
+internal const val MAX_HISTORY = 50
+
+/**
+ * Opens places of one ledger and walks back and forward between them. Screens ask it for a place
+ * and do not know each other. A step is made by opening a place; editing the filter changes the
+ * step a person is on.
+ */
+class LedgerNavigation(private val journal: OperationsViewModel) {
+    private val mutableState = MutableStateFlow(LedgerNavigationState())
+    val state: StateFlow<LedgerNavigationState> = mutableState.asStateFlow()
+
+    /** Opens a tab as it was left. */
+    fun open(section: DesktopSection) {
+        if (section != state.value.section) step(LedgerPlace(section), replacesFilter = false)
+    }
+
+    /** Lists the records a figure adds up; [filter] is the one that came with it from the engine. */
+    fun openRecords(filter: OperationFilter) {
+        val wanted = filter.fromEngineDates()
+        val current = state.value
+        if (current.section != DesktopSection.Operations || journal.settledFilter() != wanted) {
+            step(LedgerPlace(DesktopSection.Operations), replacesFilter = true)
+        }
+        journal.show(wanted)
+    }
+
+    /** Brings one record into view, without a filter if it is hidden by one. */
+    fun openRecord(recordId: Long) {
+        if (state.value.section != DesktopSection.Operations) {
+            step(LedgerPlace(DesktopSection.Operations), replacesFilter = true)
+        }
+        journal.reveal(recordId)
+    }
+
+    /** Returns to the place opened before this one; does nothing at the start of the history. */
+    fun goBack() {
+        val current = state.value
+        val previous = current.backStack.lastOrNull() ?: return
+        mutableState.value = LedgerNavigationState(
+            place = previous,
+            backStack = current.backStack.dropLast(1),
+            forwardStack = current.forwardStack + leaving(replacesFilter = previous.journal != null),
+        )
+        restore(previous)
+    }
+
+    /** Undoes [goBack]; does nothing when no place was left by going back. */
+    fun goForward() {
+        val current = state.value
+        val next = current.forwardStack.lastOrNull() ?: return
+        mutableState.value = LedgerNavigationState(
+            place = next,
+            backStack = current.backStack + leaving(replacesFilter = next.journal != null),
+            forwardStack = current.forwardStack.dropLast(1),
+        )
+        restore(next)
+    }
+
+    /** Keeps the dates in the history meaning the same days after the format region changes. */
+    fun onRegionChanged(previousRegion: String) {
+        fun String.reformat() = DateValidation.reformatDisplayDate(this, previousRegion)
+        fun LedgerPlace.reformat() = copy(
+            journal = journal?.let { it.copy(startDate = it.startDate?.reformat(), endDate = it.endDate?.reformat()) },
+        )
+        val current = state.value
+        mutableState.value = LedgerNavigationState(
+            current.place.reformat(),
+            current.backStack.map { it.reformat() },
+            current.forwardStack.map { it.reformat() },
+        )
+    }
+
+    private fun step(place: LedgerPlace, replacesFilter: Boolean) {
+        val current = state.value
+        mutableState.value = LedgerNavigationState(
+            place = place,
+            backStack = (current.backStack + leaving(replacesFilter)).takeLast(MAX_HISTORY),
+        )
+    }
+
+    /** The current place as the history keeps it. */
+    private fun leaving(replacesFilter: Boolean): LedgerPlace {
+        val section = state.value.section
+        val keepsFilter = replacesFilter || section == DesktopSection.Operations
+        return LedgerPlace(section, if (keepsFilter) journal.settledFilter() else null)
+    }
+
+    private fun restore(place: LedgerPlace) {
+        place.journal?.takeIf { it != journal.settledFilter() }?.let(journal::show)
+    }
+}

@@ -577,7 +577,6 @@ Show keyboard shortcuts	Пернелер тіркесімдерін көрсет
 Simple	Қарапайым
 Snapshot date	Кесінді күні
 Source wallet is required	Бастапқы әмиянды таңдаңыз
-Spent {spent} · Remaining {remaining}	Жұмсалды {spent} · Қалды {remaining}
 Start date is required when an end date is set	Аяқталу күні берілсе, басталу күнін енгізіңіз
 Start date must be before end date	Басталу күні аяқталу күнінен бұрын болуы керек
 Start date must not be after end date	Басталу күні аяқталу күнінен кейін болмауы тиіс
@@ -697,7 +696,6 @@ yearly	Жыл сайын
 {date} · {type} · {wallet}	{date} · {type} · {wallet}
 {kind} · {status} · created {date}	{kind} · {status} · жасалған күні {date}
 {label}: {amount} ({count})	{label}: {amount} ({count})
-{month}: income {income}, expenses {expenses}	{month}: кіріс {income}, шығыс {expenses}
 {name} · {remaining} / {total} {currency}	{name} · {total} ішінен {remaining} {currency} қалды
 {name} · {remaining} {currency} remaining	{name} · {remaining} {currency} қалды
 {percent}% used · {status}	Пайдаланылды {percent}% · {status}
@@ -1260,3 +1258,8 @@ Difference	Айырма
 Since {date}	{date} бастап
 Until {date}	{date} дейін
 Reset the filter to delete all operations	Барлық операцияны жою үшін сүзгіні тазартыңыз
+Show operations	Операцияларды көрсету
+Without transfers	Аударымдарсыз
+Without mandatory payments	Міндетті төлемдерсіз
+Spent {amount}	Жұмсалды {amount}
+Remaining {amount}	Қалды {amount}

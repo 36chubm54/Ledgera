@@ -68,62 +68,11 @@ pub fn filtered_record_list_rows(
     db_path: &str,
     filter: &RecordFilterPayload,
 ) -> StorageResult<Vec<RecordRow>> {
-    let mut sql = String::from(RECORD_SELECT);
-    let mut clauses: Vec<String> = Vec::new();
-    let mut params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
-
-    if let Some(start_date) = filter
-        .start_date
-        .as_deref()
-        .filter(|value| !value.is_empty())
-    {
-        clauses.push("date >= ?".to_owned());
-        params.push(Box::new(start_date.to_owned()));
-    }
-    if let Some(end_date) = filter.end_date.as_deref().filter(|value| !value.is_empty()) {
-        clauses.push("date <= ?".to_owned());
-        params.push(Box::new(end_date.to_owned()));
-    }
-    if let Some(wallet_id) = filter.wallet_id {
-        clauses.push("wallet_id = ?".to_owned());
-        params.push(Box::new(wallet_id));
-    }
-    if let Some(record_type) = filter
-        .record_type
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        if record_type == "expense" {
-            clauses.push("type IN ('expense', 'mandatory_expense')".to_owned());
-        } else {
-            clauses.push("type = ?".to_owned());
-            params.push(Box::new(record_type.to_owned()));
-        }
-    }
-    if let Some(category) = filter.category.as_deref().filter(|value| !value.is_empty()) {
-        clauses.push("category = ?".to_owned());
-        params.push(Box::new(category.to_owned()));
-    }
-    if let Some(tag) = filter.tag.as_deref().filter(|value| !value.is_empty()) {
-        clauses.push(
-            "EXISTS (SELECT 1 FROM record_tags AS filter_rt
-                     JOIN tags AS filter_t ON filter_t.id = filter_rt.tag_id
-                     WHERE filter_rt.record_id = records.id AND filter_t.name = ?)"
-                .to_owned(),
-        );
-        params.push(Box::new(tag.to_owned()));
-    }
-
-    if !clauses.is_empty() {
-        sql.push_str(" WHERE ");
-        sql.push_str(&clauses.join(" AND "));
-    }
-    sql.push_str(" ORDER BY date DESC, id DESC");
-
+    let (predicate, params) = filter.predicate("");
+    let sql = format!("{RECORD_SELECT} WHERE {predicate} ORDER BY date DESC, id DESC");
     let param_refs: Vec<&dyn rusqlite::ToSql> = params
         .iter()
-        .map(|param| param.as_ref() as &dyn rusqlite::ToSql)
+        .map(|param| param as &dyn rusqlite::ToSql)
         .collect();
     with_cached_read_connection(db_path, |conn| record_row_dicts(conn, &sql, &param_refs))
 }
