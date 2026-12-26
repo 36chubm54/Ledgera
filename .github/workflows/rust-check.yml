@@ -25,14 +25,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Windows runs the same tests in three jobs: one after another they take three times as long.
+  # Every part names "--workspace", so that all of them build the same thing and share one cache.
   rust:
-    name: rust-${{ matrix.os }}
+    name: rust-${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest]
+        include:
+          - name: ubuntu
+            os: ubuntu-22.04
+            part: all
+          - name: windows-units
+            os: windows-latest
+            part: units
+          - name: windows-network
+            os: windows-latest
+            part: network
+          - name: windows-rest
+            os: windows-latest
+            part: rest
     defaults:
       run:
         working-directory: rust/ledgera_engine
@@ -57,6 +71,10 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust/ledgera_engine
+          # A failed test must not cost the next run its cache.
+          cache-on-failure: true
+          # The only parts that build everything.
+          save-if: ${{ matrix.part == 'all' || matrix.part == 'rest' }}
 
       # OpenSSL of the encrypted ledger. Git Bash puts its own Perl first, which cannot build it, and
       # without NASM the cipher would run without the processor's AES instructions.
@@ -74,8 +92,34 @@ jobs:
             & 'C:\Program Files\NASM\nasm.exe' -v
           }
 
+      # The tests write hundreds of ledgers. The usual temporary folder of a Windows runner is on its
+      # slow system disk.
+      - name: Ledgers of the tests on the fast disk
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+
       - name: Cargo clippy
+        if: matrix.part == 'all' || matrix.part == 'rest'
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Cargo test
-        run: cargo test
+        shell: bash
+        run: |
+          case "${{ matrix.part }}" in
+            all) cargo test ;;
+            units) cargo test --workspace --lib --bins ;;
+            network) cargo test --workspace --test p2p_network --test relay_cloud ;;
+            rest)
+              cargo test --workspace --no-run
+              # Whatever "network" does not name, so that a new file is not left out.
+              tests=()
+              for file in */tests/*.rs; do
+                name=$(basename "$file" .rs)
+                [[ "$name" == p2p_network || "$name" == relay_cloud ]] || tests+=(--test "$name")
+              done
+              cargo test --workspace "${tests[@]}"
+              ;;
+          esac

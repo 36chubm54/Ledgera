@@ -184,6 +184,15 @@ fn announce_key(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P
     Ok(())
 }
 
+/// Whether the feed does not know the key this device uses now. Call it under
+/// the ledger lock.
+fn key_unannounced(link: &HostLink, engine: &SyncEngine) -> P2pResult<bool> {
+    let Some(key) = link.group_key() else {
+        return Ok(false);
+    };
+    Ok(position::key_news(engine, &key_fingerprint(&key))?.is_some())
+}
+
 /// The request for everybody's ledger. The nonce keeps requests of two devices
 /// apart: made in the same second, they would carry the same signature, and each
 /// would take the other's for its own and not answer.
@@ -259,7 +268,7 @@ pub fn push_pending(
     while !cancelled() {
         // The key and the turn belong to the page: if the group moves to a new
         // key or a newcomer needs everything meanwhile, it does not count.
-        let (changes, cursor, group_key, turn) = link.with_db_lock(|| -> P2pResult<_> {
+        let (changes, cursor, group_key, turn, news) = link.with_db_lock(|| -> P2pResult<_> {
             engine.ingest()?;
             let cursor = position::sent_through(engine)?;
             Ok((
@@ -267,8 +276,16 @@ pub fn push_pending(
                 cursor,
                 link.group_key(),
                 position::turn(engine)?,
+                key_unannounced(link, engine)?,
             ))
         })?;
+        // A key that changed since the last look: the others hear of it before
+        // anything sealed with it, or they would take this device for one that
+        // was left behind.
+        if news {
+            announce_key(link, engine, client)?;
+            continue;
+        }
         let Some(group_key) = group_key else {
             return Ok(sent);
         };
