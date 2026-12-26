@@ -2412,6 +2412,43 @@ mod tests {
     }
 
     #[test]
+    fn a_currency_too_weak_for_the_scale_leaves_the_other_rates_and_balances() {
+        let path = crate::test_support::temp_test_path("weak_currency", "db");
+        let path_text = path.to_string_lossy().into_owned();
+        crate::initialize_database(&path_text).unwrap();
+        crate::complete_initial_setup(&path_text, "USD", "Cash", "0").unwrap();
+        let result = refresh_currency_rates(
+            &path_text,
+            &CurrencyRefreshRequestPayload {
+                refresh_id: "weak-currency".to_owned(),
+                backend: "rust".to_owned(),
+                base_currency: "USD".to_owned(),
+                primary_provider: "exchange_rate".to_owned(),
+                fallback_provider: "static".to_owned(),
+                effective_date: "2026-10-12".to_owned(),
+                fetched_at: "2026-10-12T10:00:00Z".to_owned(),
+                provider_payload:
+                    r#"{"result":"success","conversion_rates":{"USD":1,"KZT":500,"IRR":2500000}}"#
+                        .to_owned(),
+                payload_format: "json".to_owned(),
+                api_key: String::new(),
+                fallback_api_key: String::new(),
+                credential_ref: String::new(),
+                timeout_seconds: 10,
+                dry_run: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(result.status, "success");
+
+        let rates = crate::current_currency_rates(&path_text).unwrap();
+        assert_eq!(rates.get("KZT"), Some(&0.002));
+        assert_eq!(rates.get("IRR"), Some(&0.0000004));
+        assert_eq!(crate::wallet_current_balance_rows(&path_text).unwrap().len(), 1);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn custom_json_provider_normalizes_cross_rate_without_floating_point_storage() {
         let definition = CurrencyProviderDefinitionRow {
             provider_id: "custom:fixture".to_owned(),

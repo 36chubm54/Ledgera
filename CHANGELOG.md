@@ -145,6 +145,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Currency rates: a currency worth less than half a millionth of the base one (the rial in a ledger kept in dollars) made every balance unavailable and the operations impossible to load. It keeps its exact rate now.
 - Cloud sync: when another device was revoked while this one was sending, its next change could go up before the notice of the new key. The other devices then said "changes from a device with an old group key were skipped" about it, also after pairing again. The notice now always goes first.
 - Restoring a backup that holds only the main wallet and its starting balance no longer brings the first-launch wizard back, which could have replaced the restored currency and balance.
 - Cloud sync: when two devices asked each other for the whole ledger in the same second, one took the other's request for its own and did not answer, so a device restored with the recovery key could stay without the older entries.

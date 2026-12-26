@@ -324,6 +324,15 @@ mod tests {
         }
 
         fn draft(&self, name: &str, currency: &str) -> Result<Arc<ProfileDraft>, ProfileListError> {
+            self.draft_with(name, currency, "50")
+        }
+
+        fn draft_with(
+            &self,
+            name: &str,
+            currency: &str,
+            balance: &str,
+        ) -> Result<Arc<ProfileDraft>, ProfileListError> {
             profile_draft(
                 self.folder(),
                 NewProfileDto {
@@ -331,7 +340,7 @@ mod tests {
                     colour: String::new(),
                     base_currency: currency.to_owned(),
                     wallet_name: "Efectivo".to_owned(),
-                    initial_balance: "50".to_owned(),
+                    initial_balance: balance.to_owned(),
                     beside: self.first(),
                     install_id: "install".to_owned(),
                 },
@@ -433,6 +442,63 @@ mod tests {
         assert!(!list.exists());
         profile_opened(installation.folder(), made.id).unwrap();
         assert!(fs::read_to_string(&list).unwrap().contains("Valencia"));
+    }
+
+    #[test]
+    fn an_encrypted_profile_without_an_opening_balance_takes_entries() {
+        let installation = Installation::new("no-balance");
+        let first = installation.first();
+        storage_release_ledger(&first);
+        let new = LedgerNewKeys::new(recovery::generate()).unwrap();
+        new.encrypt(first.clone()).unwrap();
+        let draft = installation.draft_with("States", "USD", "0").unwrap();
+        let keys = LedgerNewKeys::of_person(first, new.keys().person_key).unwrap();
+        keys.encrypt(draft.ledger()).unwrap();
+        let ledger = draft.finish().unwrap().ledger;
+        assert_eq!(ledger_unlock(ledger.clone(), keys.keys().ledger_key), Ok(true));
+
+        let engine = crate::LedgeraEngine::open(ledger).unwrap();
+        // The dollar is dear enough for one rial to round to zero in it.
+        engine
+            .refresh_currency_rates(crate::CurrencyRefreshRequest {
+                refresh_id: "rates".to_owned(),
+                backend: "rust".to_owned(),
+                base_currency: "USD".to_owned(),
+                primary_provider: "nbk".to_owned(),
+                fallback_provider: "exchange_rate".to_owned(),
+                effective_date: "2026-10-12".to_owned(),
+                fetched_at: "2026-10-12T10:00:00Z".to_owned(),
+                provider_payload:
+                    r#"{"result":"success","conversion_rates":{"USD":1,"KZT":500,"IRR":2500000}}"#
+                        .to_owned(),
+                payload_format: "json".to_owned(),
+                api_key: String::new(),
+                fallback_api_key: String::new(),
+                credential_ref: String::new(),
+                timeout_seconds: 10,
+                dry_run: false,
+            })
+            .unwrap();
+        let wallet = engine.list_wallets().unwrap()[0].id;
+        engine
+            .create_record(crate::CreateRecordRequest {
+                record_type: "income".to_owned(),
+                date: "2026-10-12".to_owned(),
+                wallet_id: wallet,
+                amount_original: "100".to_owned(),
+                currency: "USD".to_owned(),
+                rate_at_operation: "1".to_owned(),
+                amount_base: "100".to_owned(),
+                category: "Salary".to_owned(),
+                note: String::new(),
+                tags: Vec::new(),
+            })
+            .unwrap();
+        let shown = engine
+            .operations_snapshot(crate::RecordFilterDto::default(), 7)
+            .unwrap();
+        assert_eq!(shown.records.len(), 1);
+        assert_eq!(shown.wallet_balances.len(), 1);
     }
 
     #[test]

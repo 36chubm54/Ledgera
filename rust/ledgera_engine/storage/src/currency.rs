@@ -440,6 +440,20 @@ pub(crate) fn resolve_currency_rate_in_tx(
     Err(format!("No currency rate for {currency} on {date}"))
 }
 
+/// A rate with the usual six decimals. A currency too weak for them (the rial in dollars)
+/// keeps its exact rate: rounded to zero, it would make every balance unavailable.
+fn current_rate_from_text(text: &str) -> StorageResult<f64> {
+    let text = text.trim();
+    let mut rate = rate_float_from_text(text)?;
+    if rate == 0.0 {
+        rate = text.parse().map_err(|_| "not a number".to_owned())?;
+    }
+    if !rate.is_finite() || rate <= 0.0 {
+        return Err("not a positive number".to_owned());
+    }
+    Ok(rate)
+}
+
 /// Returns the latest configured rate for each currency from the SQLite rate table.
 /// The base currency is always present with a rate of one.
 pub fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f64>> {
@@ -452,11 +466,8 @@ pub fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f6
     rates.insert(base.clone(), 1.0);
     for row in currency_rate_rows(db_path)? {
         if row.base_currency.eq_ignore_ascii_case(&base) && row.effective_date <= current_date {
-            let rate = rate_float_from_text(row.rate_text.trim())
+            let rate = current_rate_from_text(&row.rate_text)
                 .map_err(|error| format!("Invalid stored currency rate: {error}"))?;
-            if !rate.is_finite() || rate <= 0.0 {
-                return Err("Invalid stored currency rate".to_owned());
-            }
             rates
                 .entry(row.currency.trim().to_uppercase())
                 .or_insert(rate);
@@ -493,11 +504,8 @@ pub fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f6
         if rates.contains_key(&currency) {
             continue;
         }
-        let rate = rate_float_from_text(rate_text.trim())
+        let rate = current_rate_from_text(&rate_text)
             .map_err(|error| format!("Invalid stored currency snapshot rate: {error}"))?;
-        if !rate.is_finite() || rate <= 0.0 {
-            return Err("Invalid stored currency snapshot rate".to_owned());
-        }
         rates.insert(currency, rate);
     }
     Ok(rates)
