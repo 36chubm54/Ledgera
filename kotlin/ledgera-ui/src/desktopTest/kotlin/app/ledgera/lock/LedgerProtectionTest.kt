@@ -135,8 +135,10 @@ class ProtectionViewModelTest {
         }
     }
 
+    private val store = FakeStore()
+
     private fun viewModel() = ProtectionViewModel(
-        LedgerProtection(LEDGER, engine, FakeStore(), forgetUpdateCopies = {}, nowSeconds = { 0 }),
+        LedgerProtection(LEDGER, engine, store, forgetUpdateCopies = {}, nowSeconds = { 0 }),
         cloud,
         CoroutineScope(Dispatchers.Unconfined),
         Dispatchers.Unconfined,
@@ -203,6 +205,23 @@ class ProtectionViewModelTest {
         assertNull(viewModel.state.value.dialog)
         assertTrue(viewModel.state.value.notice != null)
         assertFalse(runBlocking { viewModel.takeReminder() })
+    }
+
+    @Test
+    fun theCardKeepsTheReminderUntilTheKeyIsChecked() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
+        store.setReminder(LEDGER, 0L - 1)
+        assertTrue(runBlocking { viewModel().takeReminder() })
+        // Later starts: no notice any more, but the card still asks.
+        val viewModel = viewModel()
+        assertFalse(runBlocking { viewModel.takeReminder() })
+        viewModel.look()
+        assertTrue(viewModel.state.value.reminder)
+        viewModel.checkKey("other")
+        assertTrue(viewModel.state.value.reminder)
+        viewModel.checkKey("recovery")
+        viewModel.look()
+        assertFalse(viewModel.state.value.reminder)
     }
 
     @Test

@@ -47,8 +47,9 @@ profile, a reinstalled Linux, a keyring that does not answer.
   needs only a confirmation, because the ledger is open already.
 - **The recovery key is shown once** and confirmed by typing one of its groups. It is not saved into
   a folder of Ledgera, where it would lie beside the ledger it opens. If the cloud account has a
-  recovery key already, the ledger takes the same one. After 30 days the app asks once whether it
-  is still at hand; the card can check it at any time.
+  recovery key already, the ledger takes the same one. After 30 days a notice asks once whether it
+  is still at hand, and the card keeps asking until the key is checked or the reminder is turned
+  off; the card can check the key at any time.
 - **A new key** replaces all three keys. `.key` holds the old and the new wrapping until the renamed
   file is in place, and the gate tries both, so a crash in between locks nobody out. Copies made
   before keep the old key.
