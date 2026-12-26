@@ -1045,6 +1045,8 @@ The server forgets its copy of the group key, and the key you saved stops workin
 Delete the key	Delete the key
 No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.	No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.
 Recovery key	Recovery key
+Show what is typed	Show what is typed
+Hide what is typed	Hide what is typed
 Restore with the key	Restore with the key
 A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.	A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.
 Make a new key	Make a new key

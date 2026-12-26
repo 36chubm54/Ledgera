@@ -1045,6 +1045,8 @@ The server forgets its copy of the group key, and the key you saved stops workin
 Delete the key	Удалить ключ
 No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.	Другого устройства нет под рукой? Введите ключ восстановления. Учёт придёт, когда другое устройство аккаунта будет в сети.
 Recovery key	Ключ восстановления
+Show what is typed	Показать введённое
+Hide what is typed	Скрыть введённое
 Restore with the key	Восстановить по ключу
 A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.	Ключ восстановления сохранён: с ним новое устройство подключится без другого устройства под рукой. Новый ключ заменит его.
 Make a new key	Создать новый ключ

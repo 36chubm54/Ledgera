@@ -1045,6 +1045,8 @@ The server forgets its copy of the group key, and the key you saved stops workin
 Delete the key	Кілтті жою
 No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.	Басқа құрылғы қолыңызда жоқ па? Қалпына келтіру кілтін енгізіңіз. Есеп аккаунттың басқа құрылғысы желіге қосылғанда келеді.
 Recovery key	Қалпына келтіру кілті
+Show what is typed	Енгізілгенді көрсету
+Hide what is typed	Енгізілгенді жасыру
 Restore with the key	Кілтпен қалпына келтіру
 A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it.	Қалпына келтіру кілті сақталған: онымен жаңа құрылғы басқа құрылғысыз қосылады. Жаңа кілт оны алмастырады.
 Make a new key	Жаңа кілт жасау
