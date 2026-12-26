@@ -352,22 +352,21 @@ impl Updater {
         // Fixed width: names sort by time.
         let folder = all.join(format!("before-update-{:015}", unique()));
         fs::create_dir_all(&folder).map_err(io)?;
-        let mut sets: Vec<PathBuf> = fs::read_dir(&all)
-            .map_err(io)?
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("before-update-"))
-            })
-            .collect();
+        let mut sets = copy_folders(&all).map_err(io)?;
         sets.sort();
         let excess = sets.len().saturating_sub(KEPT_COPIES);
         for old in sets.drain(..excess) {
             let _ = fs::remove_dir_all(old);
         }
         Ok(folder)
+    }
+
+    /// Remove the copies of earlier updates: the ledger is encrypted now, and
+    /// they are not. None is needed while the app runs well.
+    pub fn forget_copies(&self) -> Result<()> {
+        copy_folders(&self.settings.folder.join("data"))
+            .and_then(|sets| sets.iter().try_for_each(fs::remove_dir_all))
+            .map_err(|error| Error::io("removing old copies", &error))
     }
 
     /// Hand over to the helper. The app has to quit right after this.
@@ -606,6 +605,22 @@ impl Updater {
             _ => Ok(()),
         }
     }
+}
+
+fn copy_folders(all: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(all) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
+    Ok(entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("before-update-"))
+        })
+        .collect())
 }
 
 /// Called by a new version that cannot open the ledger: the helper brings the

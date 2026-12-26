@@ -31,6 +31,11 @@ pub struct KeyFile {
     v: u32,
     person: Person,
     ledger: Ledger,
+    /// While a ledger gets new keys: the file for the keys it had. The ledger and
+    /// its key file cannot be replaced at one moment, and a crash in between must
+    /// not leave a ledger without the file that opens it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous: Option<Box<KeyFile>>,
 }
 
 /// The person key behind the recovery key. Every ledger of a person has the same.
@@ -102,6 +107,7 @@ impl KeyFile {
             v: VERSION,
             person: Person::new(&person, recovery_key, fast)?,
             ledger: Ledger::new(ledger, &person)?,
+            previous: None,
         };
         Ok((file, person))
     }
@@ -115,7 +121,21 @@ impl KeyFile {
             v: VERSION,
             person: self.person.clone(),
             ledger: Ledger::new(ledger, person)?,
+            previous: None,
         })
+    }
+
+    /// This file with the one it is about to replace.
+    pub fn replacing(&self, old: Option<Self>) -> Self {
+        Self {
+            previous: old.map(Box::new),
+            ..self.clone()
+        }
+    }
+
+    /// This file, then the ones it was to replace: usually there are none.
+    pub fn candidates(&self) -> impl Iterator<Item = &Self> {
+        std::iter::successors(Some(self), |file| file.previous.as_deref())
     }
 
     pub fn ledger_id(&self) -> &str {
@@ -153,8 +173,9 @@ impl KeyFile {
         };
         let file: Self = serde_json::from_str(&text).map_err(|_| VaultError::Damaged)?;
         // The ids name entries of the password store: nothing else may get in there.
-        let ids = [&file.person.id, &file.ledger.id];
-        if file.v != VERSION || !ids.into_iter().all(|id| is_id(id)) {
+        let good =
+            |file: &Self| file.v == VERSION && is_id(&file.person.id) && is_id(&file.ledger.id);
+        if !file.candidates().all(good) {
             return Err(VaultError::Damaged);
         }
         Ok(Some(file))
@@ -272,8 +293,7 @@ mod tests {
     fn a_damaged_file_is_told_from_a_missing_one() {
         let folder = folder("damaged");
         let ledger = folder.join("ledgera.db");
-        let (file, _) =
-            KeyFile::first(&SecretKey::random(), &recovery::generate(), true).unwrap();
+        let (file, _) = KeyFile::first(&SecretKey::random(), &recovery::generate(), true).unwrap();
         let good = serde_json::to_value(file).unwrap();
         let mut newer = good.clone();
         newer["v"] = 2.into();

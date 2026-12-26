@@ -13,7 +13,7 @@ use std::path::Path;
 
 const BACKUP_FORMAT: &str = "ledgera.full_backup";
 const BACKUP_VERSION: i64 = 7;
-const MAX_BACKUP_BYTES: u64 = 50 * 1024 * 1024;
+pub(crate) const MAX_BACKUP_BYTES: u64 = 50 * 1024 * 1024;
 
 const BACKUP_TABLES: &[&str] = &[
     "wallets",
@@ -182,13 +182,8 @@ fn read_table(conn: &Connection, table: &str) -> StorageResult<Vec<JsonValue>> {
     rows.collect::<Result<Vec<_>, _>>().map_err(sqlite_err)
 }
 
-fn load_json(path: &str) -> StorageResult<JsonValue> {
-    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
-    if metadata.len() > MAX_BACKUP_BYTES {
-        return Err(format!("Backup file exceeds {MAX_BACKUP_BYTES} bytes"));
-    }
-    let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    serde_json::from_slice(&bytes).map_err(|error| format!("Invalid backup JSON: {error}"))
+fn load_json(content: &[u8]) -> StorageResult<JsonValue> {
+    serde_json::from_slice(content).map_err(|error| format!("Invalid backup JSON: {error}"))
 }
 
 fn sections(payload: &JsonValue) -> StorageResult<&Map<String, JsonValue>> {
@@ -253,8 +248,8 @@ struct LoadedBackup {
     from_tkinter: bool,
 }
 
-fn load_backup(path: &str) -> StorageResult<LoadedBackup> {
-    let payload = load_json(path)?;
+fn load_backup(content: &[u8]) -> StorageResult<LoadedBackup> {
+    let payload = load_json(content)?;
     if let Some(TkinterBackup { sections, checksum }) = tkinter_backup::read(&payload)? {
         let mut object = Map::new();
         object.insert("format".to_owned(), JsonValue::String(BACKUP_FORMAT.to_owned()));
@@ -910,6 +905,15 @@ fn validate_payload(conn: &Connection, payload: &JsonValue) -> StorageResult<Vec
 }
 
 pub fn export_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullBackupResult> {
+    export_backup(db_path, path, Ok)
+}
+
+/// `seal` turns the JSON into what the file holds.
+pub(crate) fn export_backup(
+    db_path: &str,
+    path: &str,
+    seal: impl FnOnce(Vec<u8>) -> StorageResult<Vec<u8>>,
+) -> StorageResult<FullBackupResult> {
     let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     let mut object = Map::new();
     object.insert(
@@ -950,7 +954,8 @@ pub fn export_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullB
     );
     let temp_path = export_temp_path(path)?;
     let bytes = serde_json::to_vec_pretty(&JsonValue::Object(object.clone()))
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())
+        .and_then(seal)?;
     if let Err(error) = fs::write(&temp_path, bytes) {
         let _ = fs::remove_file(&temp_path);
         return Err(error.to_string());
@@ -1050,8 +1055,25 @@ fn insert_table_rows(tx: &Transaction<'_>, table: &str, rows: &[JsonValue]) -> S
 }
 
 pub fn preview_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullBackupResult> {
+    preview_content(db_path, path, &read_file(path)?)
+}
+
+/// The file whole, unless it is too big to be a backup.
+pub(crate) fn read_file(path: &str) -> StorageResult<Vec<u8>> {
+    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
+    if metadata.len() > MAX_BACKUP_BYTES {
+        return Err(format!("Backup file exceeds {MAX_BACKUP_BYTES} bytes"));
+    }
+    fs::read(path).map_err(|error| error.to_string())
+}
+
+pub(crate) fn preview_content(
+    db_path: &str,
+    path: &str,
+    content: &[u8],
+) -> StorageResult<FullBackupResult> {
     let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
-    let LoadedBackup { payload, checksum, .. } = load_backup(path)?;
+    let LoadedBackup { payload, checksum, .. } = load_backup(content)?;
     let budgets = validate_payload(&conn, &payload)?;
     let object = sections(&payload)?;
     let imported_rows = BACKUP_TABLES
@@ -1086,11 +1108,19 @@ pub fn preview_full_backup_json(db_path: &str, path: &str) -> StorageResult<Full
 }
 
 pub fn import_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullBackupResult> {
+    import_content(db_path, path, &read_file(path)?)
+}
+
+pub(crate) fn import_content(
+    db_path: &str,
+    path: &str,
+    content: &[u8],
+) -> StorageResult<FullBackupResult> {
     let LoadedBackup {
         payload,
         checksum,
         from_tkinter,
-    } = load_backup(path)?;
+    } = load_backup(content)?;
     let read_conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     read_conn
         .pragma_update(None, "foreign_keys", "ON")
@@ -1339,7 +1369,7 @@ mod custom_provider_tests {
         let source = ledger_with_active_provider("provider-old-source.db");
         let backup = temp("provider-old-backup.json");
         export_full_backup_json(&source, &backup).unwrap();
-        let mut payload = load_json(&backup).unwrap();
+        let mut payload = load_json(&fs::read(&backup).unwrap()).unwrap();
         payload["currency_provider_definitions"][0]
             .as_object_mut()
             .unwrap()

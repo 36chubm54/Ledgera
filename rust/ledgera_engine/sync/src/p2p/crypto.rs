@@ -36,7 +36,9 @@ impl From<VaultError> for crate::SyncError {
         let code = match error {
             VaultError::RecoveryInvalid => ErrorCode::RecoveryInvalid,
             VaultError::RecoveryWrong => ErrorCode::RecoveryWrong,
-            VaultError::Damaged | VaultError::Failed(_) => ErrorCode::Other,
+            VaultError::Damaged | VaultError::CopyWrong | VaultError::Failed(_) => {
+                ErrorCode::Other
+            },
         };
         code.because(error.to_string())
     }

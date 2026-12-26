@@ -465,6 +465,9 @@ fn installing_hands_a_complete_job_to_the_helper() {
     }
     let sets = std::fs::read_dir(settings_folder.join("data")).unwrap();
     assert_eq!(sets.count(), 3);
+    updater.forget_copies().unwrap();
+    let sets = std::fs::read_dir(settings_folder.join("data")).unwrap();
+    assert_eq!(sets.count(), 0);
     let ran = settings_folder.join("ran");
     for _ in 0..100 {
         if ran.exists() {

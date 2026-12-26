@@ -5,6 +5,7 @@
 //! depends on neither. Nothing here logs, and errors never hold a key.
 
 pub mod key_file;
+pub mod protected_copy;
 pub mod recovery;
 pub mod seal;
 mod secret_key;
@@ -23,6 +24,8 @@ pub enum VaultError {
     RecoveryInvalid,
     /// A well-formed recovery key of something else.
     RecoveryWrong,
+    /// Neither the password nor a recovery key of this protected copy.
+    CopyWrong,
     /// The key file or a wrapped copy cannot be read.
     Damaged,
     Failed(String),
@@ -33,6 +36,7 @@ impl fmt::Display for VaultError {
         formatter.write_str(match self {
             Self::RecoveryInvalid => "the recovery key is not valid",
             Self::RecoveryWrong => "wrong recovery key",
+            Self::CopyWrong => "wrong password or recovery key",
             Self::Damaged => "the saved copy of the key is damaged",
             Self::Failed(detail) => detail,
         })

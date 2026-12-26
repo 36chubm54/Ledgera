@@ -2390,6 +2390,7 @@ dependencies = [
  "calamine",
  "criterion",
  "csv",
+ "flate2",
  "ledgera_engine_core",
  "ledgera_engine_vault",
  "libc",

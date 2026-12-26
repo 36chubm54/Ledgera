@@ -27,6 +27,7 @@ typst-pdf = { workspace = true, optional = true }
 quick-xml.workspace = true
 sha2.workspace = true
 zeroize = "1"
+flate2 = "1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]

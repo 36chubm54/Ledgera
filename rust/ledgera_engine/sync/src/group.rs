@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use ledgera_engine_storage::{
-    adopt_group_base_currency, export_full_backup_json, ledger_has_user_data,
+    AUTOMATIC_PREFIX, adopt_group_base_currency, automatic_backup_folder, export_automatic_backup,
+    ledger_has_user_data,
 };
 use rusqlite::OptionalExtension;
 
@@ -174,8 +175,7 @@ impl Group {
         };
         let mut backup = None;
         if entry.replace {
-            let path = backup_path(&self.db_path)?;
-            export_full_backup_json(&self.db_path, &path)?;
+            let path = export_automatic_backup(&self.db_path, &backup_stem(&self.db_path)?)?;
             engine.clear_for_replace()?;
             backup = Some(path);
         }
@@ -353,16 +353,14 @@ fn set(engine: &SyncEngine, key: &str, value: &str) -> P2pResult<()> {
         .map_err(|error| error.to_string().into())
 }
 
-/// `backups/ledgera-before-sync-<unix s>.json` next to the ledger file.
-fn backup_path(db_path: &str) -> P2pResult<String> {
-    let dir = std::path::Path::new(db_path)
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("."))
-        .join("backups");
+/// `backups/ledgera-before-sync-<unix s>` next to the ledger file; the
+/// extension says whether the copy is protected.
+fn backup_stem(db_path: &str) -> P2pResult<String> {
+    let dir = automatic_backup_folder(db_path);
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
     Ok(dir
-        .join(format!("ledgera-before-sync-{}.json", transport::now_s()))
+        .join(format!("{AUTOMATIC_PREFIX}{}", transport::now_s()))
         .to_string_lossy()
         .into_owned())
 }
@@ -375,11 +373,11 @@ mod tests {
     fn the_backup_before_replacing_goes_next_to_the_ledger() {
         let dir = std::env::temp_dir().join(format!("ledgera-backup-path-{}", std::process::id()));
         let db = dir.join("finance-test.db");
-        let path = backup_path(&db.to_string_lossy()).unwrap();
+        let path = backup_stem(&db.to_string_lossy()).unwrap();
         let path = std::path::Path::new(&path);
         assert_eq!(path.parent().unwrap(), dir.join("backups"));
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with("ledgera-before-sync-") && name.ends_with(".json"));
+        assert!(name.starts_with("ledgera-before-sync-"));
     }
 
     fn group(name: &str, key: &[u8]) -> (Group, SyncEngine) {

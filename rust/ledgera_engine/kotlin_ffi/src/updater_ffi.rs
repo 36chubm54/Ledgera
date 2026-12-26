@@ -136,6 +136,11 @@ pub fn update_report_failed_start(folder: String) -> bool {
 
 #[uniffi::export]
 impl UpdateService {
+    /// Remove the copies of earlier updates: they are plain, the ledger no longer is.
+    pub fn forget_copies(&self) -> Result<(), LedgeraEngineError> {
+        self.updater.forget_copies().map_err(update_error)
+    }
+
     pub fn status(&self) -> UpdateStatusDto {
         let status = self.updater.status();
         UpdateStatusDto {

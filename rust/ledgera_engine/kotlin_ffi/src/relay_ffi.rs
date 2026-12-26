@@ -255,6 +255,16 @@ impl LedgeraEngine {
         relay::create_recovery_key().map_err(SyncFailure::from)
     }
 
+    /// The same with the recovery key of the encrypted ledger.
+    pub fn relay_save_recovery_key(&self, recovery_key: String) -> Result<(), SyncFailure> {
+        relay::save_recovery_key(&recovery_key).map_err(SyncFailure::from)
+    }
+
+    /// Fails when the key does not open the copy on the server.
+    pub fn relay_check_recovery_key(&self, recovery_key: String) -> Result<(), SyncFailure> {
+        relay::check_recovery_key(&recovery_key).map_err(SyncFailure::from)
+    }
+
     pub fn relay_delete_recovery_key(&self) -> Result<(), SyncFailure> {
         relay::delete_recovery_key().map_err(SyncFailure::from)
     }

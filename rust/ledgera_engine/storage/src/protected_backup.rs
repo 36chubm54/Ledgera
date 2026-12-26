@@ -1,0 +1,365 @@
+//! Backups that need a key to be read: `.ledgera` files.
+//!
+//! Inside is the same JSON as in a plain backup, compressed and sealed (see
+//! `vault::protected_copy`). An encrypted ledger locks its copies with its own
+//! key, so on this computer they open by themselves and elsewhere with the
+//! recovery key; a password can be added, and is the only lock for a copy of a
+//! plain ledger. What a file is, plain or protected, is read from its content.
+
+use std::fmt;
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use flate2::Compression;
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
+use ledgera_engine_vault::protected_copy::{self, Locks, Unlock};
+use ledgera_engine_vault::{KeyFile, VaultError};
+use zeroize::Zeroizing;
+
+use crate::backup::{MAX_BACKUP_BYTES, export_backup, import_content, preview_content, read_file};
+use crate::ledger_access::{LedgerFileState, key_of, ledger_file_state};
+use crate::tabular_io::{export_temp_path, replace_export_file};
+use crate::{FullBackupResult, StorageResult};
+
+/// Tests do not wait for the slow key stretching.
+const FAST: bool = cfg!(test);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackupError {
+    /// Protected: it needs its password or its recovery key.
+    Locked,
+    /// Neither the password nor the recovery key of this copy.
+    WrongKey,
+    Failed(String),
+}
+
+impl fmt::Display for BackupError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Locked => "the backup is protected",
+            Self::WrongKey => "wrong password or recovery key",
+            Self::Failed(detail) => detail,
+        })
+    }
+}
+
+impl std::error::Error for BackupError {}
+
+impl From<String> for BackupError {
+    fn from(detail: String) -> Self {
+        Self::Failed(detail)
+    }
+}
+
+fn vault_err(error: VaultError) -> String {
+    error.to_string()
+}
+
+/// A backup that opens with `password` and, when the ledger is encrypted, with
+/// its recovery key as well.
+pub fn export_protected_backup(
+    db_path: &str,
+    path: &str,
+    password: Option<&str>,
+) -> StorageResult<FullBackupResult> {
+    export_backup(db_path, path, |content| seal(db_path, &content, password))
+}
+
+/// A backup the app makes by itself: protected when the ledger is. `stem` is
+/// the path without the extension; returns the path of the file.
+pub fn export_automatic_backup(db_path: &str, stem: &str) -> StorageResult<String> {
+    if ledger_file_state(db_path)? == LedgerFileState::Encrypted {
+        let path = format!("{stem}.ledgera");
+        export_protected_backup(db_path, &path, None)?;
+        Ok(path)
+    } else {
+        let path = format!("{stem}.json");
+        crate::export_full_backup_json(db_path, &path)?;
+        Ok(path)
+    }
+}
+
+/// `secret`: the password or the recovery key, when the person was asked for it.
+pub fn preview_backup(
+    db_path: &str,
+    path: &str,
+    secret: Option<&str>,
+) -> Result<FullBackupResult, BackupError> {
+    let content = read_content(db_path, path, secret)?;
+    Ok(preview_content(db_path, path, &content)?)
+}
+
+pub fn import_backup(
+    db_path: &str,
+    path: &str,
+    secret: Option<&str>,
+) -> Result<FullBackupResult, BackupError> {
+    let content = read_content(db_path, path, secret)?;
+    Ok(import_content(db_path, path, &content)?)
+}
+
+/// After a ledger was encrypted: the plain copies the app made next to it before
+/// become protected ones. Files of other names are not touched. Returns how many
+/// are still plain because something failed.
+pub fn protect_automatic_backups(db_path: &str) -> StorageResult<usize> {
+    let folder = automatic_backup_folder(db_path);
+    let entries = match fs::read_dir(&folder) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        entries => {
+            entries.map_err(|error| format!("reading the backups failed: {}", error.kind()))?
+        }
+    };
+    let plain = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            name.starts_with(AUTOMATIC_PREFIX) && name.ends_with(".json")
+        })
+        .collect::<Vec<_>>();
+    Ok(plain
+        .iter()
+        .filter(|path| protect_file(db_path, path).is_err())
+        .count())
+}
+
+pub const AUTOMATIC_PREFIX: &str = "ledgera-before-sync-";
+
+/// `backups/` next to the ledger.
+pub fn automatic_backup_folder(db_path: &str) -> PathBuf {
+    Path::new(db_path)
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("backups")
+}
+
+fn protect_file(db_path: &str, plain: &Path) -> StorageResult<()> {
+    let text = |path: &Path| {
+        path.to_str()
+            .map(str::to_owned)
+            .ok_or("not valid text".to_owned())
+    };
+    let content = Zeroizing::new(read_file(&text(plain)?)?);
+    let target = text(&plain.with_extension("ledgera"))?;
+    let partial = export_temp_path(&target)?;
+    let written = seal(db_path, &content, None)
+        .and_then(|copy| {
+            fs::File::create(&partial)
+                .and_then(|mut file| file.write_all(&copy).and_then(|()| file.sync_all()))
+                .map_err(|error| error.to_string())
+        })
+        .and_then(|()| {
+            // The plain file goes only when the new one is known to open.
+            let back =
+                read_content(db_path, &text(&partial)?, None).map_err(|error| error.to_string())?;
+            if *back == *content {
+                replace_export_file(&partial, Path::new(&target))
+            } else {
+                Err("the protected copy is not the same".to_owned())
+            }
+        });
+    if written.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    written?;
+    fs::remove_file(plain).map_err(|error| error.to_string())
+}
+
+fn seal(db_path: &str, content: &[u8], password: Option<&str>) -> StorageResult<Vec<u8>> {
+    let mut packed = ZlibEncoder::new(Vec::new(), Compression::default());
+    let packed = packed
+        .write_all(content)
+        .and_then(|()| packed.finish())
+        .map(Zeroizing::new)
+        .map_err(|error| error.to_string())?;
+    let encrypted = ledger_file_state(db_path)? == LedgerFileState::Encrypted;
+    let ledger_key = key_of(Path::new(db_path)).filter(|_| encrypted);
+    let key_file = match KeyFile::read(Path::new(db_path)) {
+        Err(VaultError::Damaged) => None,
+        read => read.map_err(vault_err)?,
+    };
+    let locks = Locks {
+        password,
+        ledger: ledger_key.as_ref().map(|key| (key, key_file.as_ref())),
+    };
+    protected_copy::seal(&packed, locks, FAST).map_err(vault_err)
+}
+
+/// The JSON inside, whether the file is protected or not.
+fn read_content(
+    db_path: &str,
+    path: &str,
+    secret: Option<&str>,
+) -> Result<Zeroizing<Vec<u8>>, BackupError> {
+    let bytes = read_file(path)?;
+    if !protected_copy::is_protected(&bytes) {
+        return Ok(Zeroizing::new(bytes));
+    }
+    let own_key = key_of(Path::new(db_path));
+    let open = |unlock| protected_copy::open(&bytes, unlock, FAST);
+    let own = match &own_key {
+        Some(key) => open(Unlock::Ledger(key)),
+        None => Err(VaultError::CopyWrong),
+    };
+    let packed = match (own, secret) {
+        (Err(VaultError::CopyWrong), None) => return Err(BackupError::Locked),
+        (Err(VaultError::CopyWrong), Some(secret)) => open(Unlock::Typed(secret)),
+        (own, _) => own,
+    }
+    .map_err(|error| match error {
+        VaultError::CopyWrong => BackupError::WrongKey,
+        error => BackupError::Failed(vault_err(error)),
+    })?;
+    let mut content = Zeroizing::new(Vec::new());
+    ZlibDecoder::new(packed.as_slice())
+        .take(MAX_BACKUP_BYTES + 1)
+        .read_to_end(&mut content)
+        .map_err(|error| format!("Invalid backup: {error}"))?;
+    if content.len() as u64 > MAX_BACKUP_BYTES {
+        return Err(format!("Backup file exceeds {MAX_BACKUP_BYTES} bytes").into());
+    }
+    Ok(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{export_full_backup_json, initialize_database, open_ledger};
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("ledgera-protected-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self, name: &str) -> String {
+            self.0.join(name).to_str().unwrap().to_owned()
+        }
+
+        fn ledger(&self, name: &str, wallet: &str) -> String {
+            let path = self.path(name);
+            initialize_database(&path).unwrap();
+            open_ledger(&path)
+                .unwrap()
+                .execute("UPDATE wallets SET name = ?1", [wallet])
+                .unwrap();
+            path
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn wallet(path: &str) -> String {
+        open_ledger(path)
+            .unwrap()
+            .query_row("SELECT name FROM wallets", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_plain_ledger_gives_a_copy_for_a_password() {
+        let folder = Folder::new("password");
+        let ledger = folder.ledger("ledgera.db", "Savings");
+        let copy = folder.path("copy.ledgera");
+        assert!(export_protected_backup(&ledger, &copy, None).is_err());
+        assert!(export_protected_backup(&ledger, &copy, Some("short")).is_err());
+        assert!(!Path::new(&copy).exists());
+        let made = export_protected_backup(&ledger, &copy, Some("long enough")).unwrap();
+        let raw = fs::read(&copy).unwrap();
+        assert!(!raw.windows(7).any(|part| part == b"Savings"));
+
+        let other = folder.ledger("other.db", "Other");
+        assert_eq!(
+            preview_backup(&other, &copy, None),
+            Err(BackupError::Locked)
+        );
+        assert_eq!(
+            import_backup(&other, &copy, Some("long enoug")),
+            Err(BackupError::WrongKey)
+        );
+        assert_eq!(wallet(&other), "Other");
+        let seen = preview_backup(&other, &copy, Some("long enough")).unwrap();
+        assert_eq!(seen.checksum, made.checksum);
+        import_backup(&other, &copy, Some("long enough")).unwrap();
+        assert_eq!(wallet(&other), "Savings");
+
+        // A plain backup needs nothing, and what is typed for it is ignored.
+        let plain = folder.path("plain.json");
+        export_full_backup_json(&ledger, &plain).unwrap();
+        assert!(preview_backup(&other, &plain, Some("anything")).is_ok());
+        // The app's own copy of a plain ledger is plain.
+        let stem = folder.path("auto");
+        assert!(
+            export_automatic_backup(&ledger, &stem)
+                .unwrap()
+                .ends_with("auto.json")
+        );
+    }
+
+    #[cfg(feature = "encryption")]
+    #[test]
+    fn copies_of_an_encrypted_ledger_open_here_by_themselves_and_elsewhere_with_its_recovery_key() {
+        use ledgera_engine_vault::{SecretKey, recovery};
+        let folder = Folder::new("ledger");
+        let ledger = folder.ledger("ledgera.db", "Savings");
+        let backups = folder.0.join("backups");
+        fs::create_dir(&backups).unwrap();
+        let old = backups.join("ledgera-before-sync-1.json");
+        export_full_backup_json(&ledger, old.to_str().unwrap()).unwrap();
+        let broken = backups.join("ledgera-before-sync-2.json");
+        fs::create_dir(&broken).unwrap();
+        let foreign = backups.join("my own.json");
+        fs::copy(&old, &foreign).unwrap();
+
+        let key = SecretKey::random();
+        let recovery_key = recovery::generate();
+        let (file, _) = KeyFile::first(&key, &recovery_key, true).unwrap();
+        crate::encrypt_ledger(&ledger, &key, &file).unwrap();
+        assert_eq!(protect_automatic_backups(&ledger), Ok(1));
+        assert!(!old.exists());
+        assert!(foreign.exists());
+        assert_eq!(fs::read_dir(&backups).unwrap().count(), 3);
+
+        let old = old.with_extension("ledgera").to_str().unwrap().to_owned();
+        let new = export_automatic_backup(&ledger, &folder.path("auto")).unwrap();
+        assert!(new.ends_with("auto.ledgera"));
+        let manual = folder.path("manual.ledgera");
+        export_protected_backup(&ledger, &manual, Some("long enough")).unwrap();
+        let other = folder.ledger("other.db", "Other");
+        for copy in [&old, &new, &manual] {
+            assert!(preview_backup(&ledger, copy, None).is_ok());
+            assert_eq!(preview_backup(&other, copy, None), Err(BackupError::Locked));
+            import_backup(&other, copy, Some(&recovery_key)).unwrap();
+            assert_eq!(wallet(&other), "Savings");
+        }
+        assert!(preview_backup(&other, &manual, Some("long enough")).is_ok());
+
+        // New keys: the old copies keep theirs, the new ones have the new.
+        let key = SecretKey::random();
+        let new_recovery = recovery::generate();
+        let (file, _) = KeyFile::first(&key, &new_recovery, true).unwrap();
+        crate::change_ledger_key(&ledger, &key, &file).unwrap();
+        assert_eq!(
+            preview_backup(&ledger, &old, None),
+            Err(BackupError::Locked)
+        );
+        assert!(preview_backup(&ledger, &old, Some(&recovery_key)).is_ok());
+        let newest = export_automatic_backup(&ledger, &folder.path("newest")).unwrap();
+        assert_eq!(
+            preview_backup(&other, &newest, Some(&recovery_key)),
+            Err(BackupError::WrongKey)
+        );
+        assert!(preview_backup(&other, &newest, Some(&new_recovery)).is_ok());
+    }
+}
