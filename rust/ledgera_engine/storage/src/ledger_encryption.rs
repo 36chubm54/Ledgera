@@ -17,7 +17,7 @@ use ledgera_engine_vault::key_file::path_for as key_path;
 
 use crate::connection_pool::storage_release_ledger;
 use crate::ledger_access::{LedgerFileState, forget_key, ledger_file_state};
-use crate::{BackupError, StorageResult, import_backup, initialize_database};
+use crate::{BackupError, import_backup, initialize_database};
 
 fn beside(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
@@ -129,7 +129,7 @@ pub use convert::{change_ledger_key, decrypt_ledger, encrypt_ledger};
 mod convert {
     use super::*;
     use crate::ledger_access::{open_existing, open_ledger, open_with, remember_key};
-    use crate::sqlite_err;
+    use crate::{StorageResult, sqlite_err};
     use ledgera_engine_vault::{KeyFile, SecretKey, VaultError};
     use rusqlite::{Connection, OpenFlags};
     use std::fs::File;
