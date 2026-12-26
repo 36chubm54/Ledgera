@@ -1225,6 +1225,9 @@ pub(crate) fn import_content(
                 .map_err(sqlite_err)?;
             }
         }
+        if table_exists(tx, "schema_meta")? {
+            crate::clear_initial_setup_pending(tx)?;
+        }
         if let Some(base_currency) = object.get("base_currency").and_then(JsonValue::as_str) {
             let normalized = base_currency.trim().to_uppercase();
             if normalized.len() != 3 || !normalized.chars().all(|value| value.is_ascii_uppercase()) {
@@ -1359,6 +1362,26 @@ mod custom_provider_tests {
         assert_eq!(provider.tested_at, "");
         let setting = currency_provider_setting_rows(&target).unwrap();
         assert!(setting.iter().any(|row| row.provider_id == "custom:rates" && row.mode == "fallback"));
+        for path in [source, backup, target] {
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    #[test]
+    fn a_restored_ledger_does_not_ask_for_its_first_setup() {
+        let source = temp("setup-source.db");
+        let backup = temp("setup-backup.json");
+        let target = temp("setup-target.db");
+        crate::initialize_database(&source).unwrap();
+        // Only the system wallet and its balance: nothing that counts as entered data.
+        crate::complete_initial_setup(&source, "USD", "Cash", "12.34").unwrap();
+        export_full_backup_json(&source, &backup).unwrap();
+        crate::initialize_database(&target).unwrap();
+        assert!(crate::initial_setup_pending(&target).unwrap());
+
+        import_full_backup_json(&target, &backup).unwrap();
+
+        assert!(!crate::initial_setup_pending(&target).unwrap());
         for path in [source, backup, target] {
             let _ = fs::remove_file(path);
         }
