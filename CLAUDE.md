@@ -26,7 +26,7 @@ maturin build --out dist/wheels \
   && python -m pip install --ignore-installed --no-deps dist/wheels/*.whl
                                              # прогоняй перед push: в CI ветки v3 Python не проверяется
 
-# Kotlin (из корня; Gradle 9.5.1, JDK 21)
+# Kotlin (из корня; Gradle 9.9.4, JDK 21)
 ./gradlew :ledgera-ui:desktopTest            # сам собирает Rust kotlin_ffi и UniFFI-биндинги
 ./gradlew :ledgera-ui:desktopRun
 ./gradlew :ledgera-ui:check                  # включает verifyLocalizationCatalogs
