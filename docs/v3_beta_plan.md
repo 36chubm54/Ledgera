@@ -175,6 +175,12 @@ a new profile (empty, with carried wallets, or from a backup), switching,
 the archive (viewing only) and deleting after a copy.
 The cloud for new profiles comes one version later.
 
+Also on this branch: going from a figure to the operations behind it. Four steps:
+the journal filter (category, tag, conditions with their totals), links from
+Analytics and Budget, links with debts and mandatory templates, and "Back" to
+the selected row. Done: the filter. It intentionally differs from Python in one
+way: "Expense" includes mandatory payments, as Analytics counts them.
+
 Goal: bring the shared Kotlin UI and Rust engine to Android.
 
 Scope:

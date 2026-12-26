@@ -12,6 +12,7 @@ import app.ledgera.model.OperationFilter
 import app.ledgera.model.OperationImportResult
 import app.ledgera.model.OperationRecord
 import app.ledgera.model.OperationSuggestions
+import app.ledgera.model.OperationTotals
 import app.ledgera.model.TransferDraft
 import app.ledgera.model.UpdateOperationRequest
 import app.ledgera.model.UpdateTransferRequest
@@ -47,6 +48,7 @@ data class OperationsUiState(
     val tags: List<String> = emptyList(),
     val tagColors: Map<String, String> = emptyMap(),
     val tagPalette: List<String> = emptyList(),
+    /** The categories the journal can be filtered by; suggestions for a new entry are apart. */
     val categories: List<String> = emptyList(),
     val noteSuggestions: List<String> = emptyList(),
     val incomeCategories: List<String> = emptyList(),
@@ -54,6 +56,8 @@ data class OperationsUiState(
     val incomeNoteSuggestions: List<String> = emptyList(),
     val expenseNoteSuggestions: List<String> = emptyList(),
     val filter: OperationFilter = OperationFilter(),
+    /** What [records] add up to, from the engine. */
+    val totals: OperationTotals? = null,
     val selectedRecordId: Long? = null,
     val selectiveDeleteMode: Boolean = false,
     val selectedBulkRecordIds: Set<Long> = emptySet(),
@@ -74,7 +78,7 @@ data class OperationsUiState(
      */
     val changedElsewhere: Boolean = false,
 ) {
-    /** True while a filter narrows the list; "Delete all" still deletes the whole ledger. */
+    /** True while a filter narrows the list; the whole ledger cannot be deleted from it. */
     val filterActive: Boolean
         get() = filter != OperationFilter()
 
@@ -97,6 +101,7 @@ data class JournalHighlight(val key: String, val seq: Long)
 
 internal const val OPERATION_ADDED_NOTICE = "Operation added"
 internal const val OPERATION_ADDED_HIDDEN_NOTICE = "Operation added, but hidden by the current filter"
+internal const val DELETE_ALL_FILTERED_NOTICE = "Reset the filter to delete all operations"
 internal const val SAVED_HIDDEN_NOTICE = "Saved, but hidden by the current filter"
 
 internal const val CHANGED_ELSEWHERE_GONE_NOTICE =
@@ -261,10 +266,12 @@ class OperationsViewModel(
                     ?: loadedState.tagColors.entries.map { app.ledgera.model.TagColor(it.key, it.value) }
                 ).associate { it.name.lowercase() to it.color }
             val tagPalette = snapshot.tagPalette ?: loadedState.tagPalette
-            val categories = when (engineFilter.recordType) {
-                "income" -> suggestions.incomeCategories
-                "expense" -> suggestions.expenseCategories
-                else -> (suggestions.incomeCategories + suggestions.expenseCategories).distinct()
+            val filterCategories = snapshot.filterCategories
+            val categories = when {
+                filterCategories == null -> loadedState.categories
+                engineFilter.recordType == "income" -> filterCategories.income
+                engineFilter.recordType == "expense" -> filterCategories.expense
+                else -> (filterCategories.income + filterCategories.expense).distinct().sortedBy { it.lowercase() }
             }
             if (!isCurrent()) return@launch
             // The rows depend only on what this load read, so they are built before the
@@ -309,6 +316,7 @@ class OperationsViewModel(
                 loading = refreshLoads.loadingAfter(currentState.loading),
                 error = refreshLoads.errorAfter(currentState.error),
                 records = records,
+                totals = snapshot.totals,
                 journal = journal,
                 wallets = wallets,
                 walletSeries = walletSeries,
@@ -959,8 +967,11 @@ class OperationsViewModel(
     }
 
     fun deleteAllOperations() {
-        // The list may be filtered: only an unfiltered empty list proves there is nothing to delete.
-        if (!mutableState.value.hasBulkDeleteCandidates && !mutableState.value.filterActive) {
+        if (mutableState.value.filterActive) {
+            mutableState.value = mutableState.value.copy(error = null, notice = DELETE_ALL_FILTERED_NOTICE)
+            return
+        }
+        if (!mutableState.value.hasBulkDeleteCandidates) {
             mutableState.value = mutableState.value.copy(
                 error = null,
                 notice = "No operations, transfers, mandatory, or debt-linked rows to delete",

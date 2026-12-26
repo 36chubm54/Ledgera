@@ -53,8 +53,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -87,7 +85,6 @@ import app.ledgera.model.CreateOperationRequest
 import app.ledgera.model.CurrencyTransferRequest
 import app.ledgera.model.CurrencyTransferQuote
 import app.ledgera.model.OperationDraft
-import app.ledgera.model.OperationFilter
 import app.ledgera.model.OperationImportResult
 import app.ledgera.model.TransferDraft
 import app.ledgera.model.WalletOption
@@ -186,7 +183,8 @@ fun OperationsScreen(
             }
             ShortcutCommand.OperationDeleteAll -> {
                 shortcutController.consume(ShortcutCommand.OperationDeleteAll)
-                confirmDeleteAll = true
+                // A filtered journal is not deleted whole: the view model says why.
+                if (state.filterActive) viewModel.deleteAllOperations() else confirmDeleteAll = true
             }
             else -> Unit
         }
@@ -262,7 +260,7 @@ fun OperationsScreen(
                         "Export" to { confirmExport = true },
                         ("Selective delete" to viewModel::startSelectiveDelete).takeIf { !viewOnly && state.hasBulkDeleteCandidates },
                         ("Delete all" to { confirmDeleteAll = true })
-                            .takeIf { !viewOnly && (state.hasBulkDeleteCandidates || state.filterActive) },
+                            .takeIf { !viewOnly && state.hasBulkDeleteCandidates && !state.filterActive },
                     ),
                 )
             }
@@ -272,6 +270,8 @@ fun OperationsScreen(
                     filter = state.filter,
                     wallets = state.wallets,
                     categories = state.categories,
+                    tags = state.tags,
+                    totals = state.totals,
                     onFilterChanged = { filter -> viewModel.changeFilter(filter) },
                 )
             }
@@ -451,7 +451,6 @@ fun OperationsScreen(
     }
     if (confirmDeleteAll) {
         DeleteAllConfirmDialog(
-            filterActive = state.filterActive,
             onConfirm = {
                 confirmDeleteAll = false
                 viewModel.deleteAllOperations()
@@ -538,78 +537,6 @@ private fun WalletBalancesCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OperationFilters(
-    filter: OperationFilter,
-    wallets: List<WalletOption>,
-    categories: List<String>,
-    onFilterChanged: (OperationFilter) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = filter.recordType == null,
-                onClick = { onFilterChanged(filter.copy(recordType = null)) },
-                label = { LText("All") },
-            )
-            FilterChip(
-                selected = filter.recordType == "income",
-                onClick = { onFilterChanged(filter.copy(recordType = "income")) },
-                label = { LText("Income") },
-            )
-            FilterChip(
-                selected = filter.recordType == "expense",
-                onClick = { onFilterChanged(filter.copy(recordType = "expense")) },
-                label = { LText("Expense") },
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LedgerDateField(
-                modifier = Modifier.weight(1f),
-                value = filter.startDate.orEmpty(),
-                onValueChange = { onFilterChanged(filter.copy(startDate = it.ifBlank { null })) },
-                label = "From",
-                required = false,
-                allowFuture = false,
-            )
-            LedgerDateField(
-                modifier = Modifier.weight(1f),
-                value = filter.endDate.orEmpty(),
-                onValueChange = { onFilterChanged(filter.copy(endDate = it.ifBlank { null })) },
-                label = "To",
-                required = false,
-                allowFuture = false,
-            )
-        }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = filter.walletId == null,
-                onClick = { onFilterChanged(filter.copy(walletId = null)) },
-                label = { LText("All wallets") },
-            )
-            wallets.forEach { wallet ->
-                FilterChip(
-                    selected = filter.walletId == wallet.id,
-                    onClick = { onFilterChanged(filter.copy(walletId = wallet.id)) },
-                    label = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            WalletBadge(wallet, 20.dp)
-                            Text(wallet.name.systemDisplayName())
-                        }
-                    },
-                )
-            }
-        }
-        if (categories.isNotEmpty()) {
-            LText("Categories: ${categories.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -1422,14 +1349,10 @@ private fun DeleteTransferConfirmDialog(onConfirm: () -> Unit, onCancel: () -> U
 }
 
 @Composable
-private fun DeleteAllConfirmDialog(filterActive: Boolean, onConfirm: () -> Unit, onCancel: () -> Unit) {
+private fun DeleteAllConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     ConfirmDeleteDialog(
         title = "Delete all operations",
-        message = if (filterActive) {
-            "The current filter is ignored: every operation in the ledger is deleted, not only the rows shown. Matching debt payment history rows will be removed too. Unsupported rows will be kept."
-        } else {
-            "Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept."
-        },
+        message = "Delete all standalone operations, generated mandatory rows, transfers, and debt-linked operation rows? Matching debt payment history rows will be removed too. Unsupported rows will be kept.",
         confirmLabel = "Delete all",
         onConfirm = onConfirm,
         onDismiss = onCancel,

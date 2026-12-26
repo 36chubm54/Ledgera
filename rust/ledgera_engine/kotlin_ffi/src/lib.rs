@@ -44,6 +44,7 @@ use ledgera_engine_storage::{
     distribution_update_subitem_pct, distribution_validate_structure,
     distribution_write_frozen_row, export_mandatory_csv,
     export_mandatory_xlsx, export_records_csv, export_records_xlsx, filtered_record_list_rows,
+    record_filter_categories, record_totals,
     goal_create, goal_delete, goal_rows, goal_set_completed,
     import_mandatory_csv, import_mandatory_xlsx, import_records_csv, import_records_xlsx,
     initialize_database, latest_currency_refresh_status, ledger_revision, mandatory_add_to_records,
@@ -89,7 +90,27 @@ pub struct RecordFilterDto {
     pub start_date: Option<String>,
     pub end_date: Option<String>,
     pub wallet_id: Option<i64>,
+    /// `expense` covers mandatory payments too.
     pub record_type: Option<String>,
+    pub category: Option<String>,
+    pub tag: Option<String>,
+}
+
+/// What the listed records add up to; see `ledgera_engine_storage::RecordTotals`.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RecordTotalsDto {
+    pub count: i64,
+    pub income_base: MoneyDto,
+    pub expense_base: MoneyDto,
+    /// Income less expenses.
+    pub net_base: MoneyDto,
+}
+
+/// The categories the journal can be filtered by, by the type of their records.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RecordFilterCategoriesDto {
+    pub income: Vec<String>,
+    pub expense: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -1162,6 +1183,9 @@ pub struct DashboardDto {
 pub struct OperationsSnapshotDto {
     pub base_currency: String,
     pub records: Vec<RecordDto>,
+    /// What `records` add up to.
+    pub totals: RecordTotalsDto,
+    pub filter_categories: Option<RecordFilterCategoriesDto>,
     pub wallets: Vec<WalletDto>,
     /// Balances at the current rate, in the order wallets are listed.
     pub wallet_balances: Vec<WalletBalanceDto>,
@@ -1212,6 +1236,20 @@ impl std::error::Error for LedgeraEngineError {}
 #[derive(uniffi::Object)]
 pub struct LedgeraEngine {
     db_path: String,
+}
+
+impl LedgeraEngine {
+    fn filtered_rows(&self, filter: RecordFilterDto) -> Result<Vec<RecordRow>, LedgeraEngineError> {
+        let payload = RecordFilterPayload {
+            start_date: filter.start_date,
+            end_date: filter.end_date,
+            wallet_id: filter.wallet_id,
+            record_type: filter.record_type,
+            category: filter.category,
+            tag: filter.tag,
+        };
+        filtered_record_list_rows(&self.db_path, &payload).map_err(storage_error)
+    }
 }
 
 #[uniffi::export]
@@ -1324,9 +1362,27 @@ impl LedgeraEngine {
         filter: RecordFilterDto,
         sparkline_days: i64,
     ) -> Result<OperationsSnapshotDto, LedgeraEngineError> {
+        let base = base_currency_code(&self.db_path).map_err(storage_error)?;
+        let rows = self.filtered_rows(filter)?;
+        let totals = record_totals(&rows).map_err(storage_error)?;
         Ok(OperationsSnapshotDto {
             base_currency: self.base_currency()?,
-            records: self.list_records(filter)?,
+            totals: RecordTotalsDto {
+                count: totals.count,
+                income_base: minor_money(totals.income_base, &base),
+                expense_base: minor_money(totals.expense_base, &base),
+                net_base: minor_money(totals.income_base - totals.expense_base, &base),
+            },
+            records: rows
+                .into_iter()
+                .map(|row| record_to_dto(row, &base))
+                .collect(),
+            filter_categories: record_filter_categories(&self.db_path).ok().map(|categories| {
+                RecordFilterCategoriesDto {
+                    income: categories.income,
+                    expense: categories.expense,
+                }
+            }),
             wallets: self.list_wallets()?,
             wallet_balances: self.wallet_current_balances()?,
             wallet_series: self
@@ -1808,20 +1864,12 @@ impl LedgeraEngine {
         &self,
         filter: RecordFilterDto,
     ) -> Result<Vec<RecordDto>, LedgeraEngineError> {
-        let payload = RecordFilterPayload {
-            start_date: filter.start_date,
-            end_date: filter.end_date,
-            wallet_id: filter.wallet_id,
-            record_type: filter.record_type,
-        };
         let base = base_currency_code(&self.db_path).map_err(storage_error)?;
-        filtered_record_list_rows(&self.db_path, &payload)
-            .map(|rows| {
-                rows.into_iter()
-                    .map(|row| record_to_dto(row, &base))
-                    .collect()
-            })
-            .map_err(storage_error)
+        Ok(self
+            .filtered_rows(filter)?
+            .into_iter()
+            .map(|row| record_to_dto(row, &base))
+            .collect())
     }
 
     pub fn get_record(&self, record_id: i64) -> Result<Option<RecordDto>, LedgeraEngineError> {
@@ -4635,9 +4683,21 @@ mod tests {
                 end_date: None,
                 wallet_id: Some(1),
                 record_type: Some("income".to_owned()),
+                category: Some("Salary".to_owned()),
+                tag: Some("work".to_owned()),
             })
             .unwrap();
         assert_eq!(rows, vec![created]);
+        let snapshot = engine
+            .operations_snapshot(RecordFilterDto::default(), 30)
+            .unwrap();
+        assert_eq!(snapshot.records.len() as i64, snapshot.totals.count);
+        assert_eq!(money_text(&snapshot.totals.income_base), "10.01");
+        assert_eq!(money_text(&snapshot.totals.net_base), "10.01");
+        assert_eq!(
+            snapshot.filter_categories.unwrap().income,
+            vec!["Salary".to_owned()]
+        );
         assert_eq!(
             money_text(&engine.wallet_balance(1).unwrap().unwrap().balance),
             "110.01"

@@ -1,0 +1,322 @@
+package app.ledgera.operations
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.ledgera.localization.LText
+import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.localization.regionAmount
+import app.ledgera.localization.systemDisplayName
+import app.ledgera.model.Money
+import app.ledgera.model.OperationFilter
+import app.ledgera.model.OperationTotals
+import app.ledgera.model.WalletOption
+import app.ledgera.shortcuts.shortcutTextInput
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.LedgerDateField
+import app.ledgera.ui.WalletBadge
+import app.ledgera.ui.ledgerExpenseColor
+import app.ledgera.ui.ledgerIncomeColor
+
+/** From this many choices on, a filter menu has a search field. */
+private const val SEARCHABLE_MENU_SIZE = 8
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun OperationFilters(
+    filter: OperationFilter,
+    wallets: List<WalletOption>,
+    categories: List<String>,
+    tags: List<String>,
+    totals: OperationTotals?,
+    onFilterChanged: (OperationFilter) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = filter.recordType == null,
+                onClick = { onFilterChanged(filter.copy(recordType = null)) },
+                label = { LText("All") },
+            )
+            FilterChip(
+                selected = filter.recordType == "income",
+                onClick = { onFilterChanged(filter.copy(recordType = "income")) },
+                label = { LText("Income") },
+            )
+            FilterChip(
+                selected = filter.recordType == "expense",
+                onClick = { onFilterChanged(filter.copy(recordType = "expense")) },
+                label = { LText("Expense") },
+            )
+            FilterMenu(
+                name = "Category",
+                anyLabel = "Any category",
+                selected = filter.category,
+                options = categories,
+                optionLabel = { it.systemDisplayName() },
+                onSelect = { onFilterChanged(filter.copy(category = it)) },
+            )
+            FilterMenu(
+                name = "Tag",
+                anyLabel = "Any tag",
+                selected = filter.tag,
+                options = tags,
+                optionLabel = { "#$it" },
+                onSelect = { onFilterChanged(filter.copy(tag = it)) },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A budget may end after today, and its operations are listed for its whole term.
+            LedgerDateField(
+                modifier = Modifier.weight(1f),
+                value = filter.startDate.orEmpty(),
+                onValueChange = { onFilterChanged(filter.copy(startDate = it.ifBlank { null })) },
+                label = "From",
+                required = false,
+                allowFuture = true,
+            )
+            LedgerDateField(
+                modifier = Modifier.weight(1f),
+                value = filter.endDate.orEmpty(),
+                onValueChange = { onFilterChanged(filter.copy(endDate = it.ifBlank { null })) },
+                label = "To",
+                required = false,
+                allowFuture = true,
+            )
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = filter.walletId == null,
+                onClick = { onFilterChanged(filter.copy(walletId = null)) },
+                label = { LText("All wallets") },
+            )
+            wallets.forEach { wallet ->
+                FilterChip(
+                    selected = filter.walletId == wallet.id,
+                    onClick = { onFilterChanged(filter.copy(walletId = wallet.id)) },
+                    label = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            WalletBadge(wallet, 20.dp)
+                            Text(wallet.name.systemDisplayName())
+                        }
+                    },
+                )
+            }
+        }
+        if (filter != OperationFilter()) {
+            FilterStrip(filter, wallets, totals, onFilterChanged)
+        }
+    }
+}
+
+/** A chip that opens the list of values for one condition. */
+@Composable
+private fun FilterMenu(
+    name: String,
+    anyLabel: String,
+    selected: String?,
+    options: List<String>,
+    optionLabel: @Composable (String) -> String,
+    onSelect: (String?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    Box {
+        FilterChip(
+            selected = selected != null,
+            onClick = {
+                query = ""
+                expanded = true
+            },
+            enabled = options.isNotEmpty() || selected != null,
+            label = {
+                if (selected == null) {
+                    LText(name)
+                } else {
+                    Text(
+                        optionLabel(selected),
+                        modifier = Modifier.widthInChip(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            trailingIcon = { Text("▾", style = MaterialTheme.typography.bodySmall) },
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.heightIn(max = 360.dp),
+        ) {
+            if (options.size >= SEARCHABLE_MENU_SIZE) {
+                val searchFocus = remember { FocusRequester() }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { LText("Search") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .width(280.dp)
+                        .padding(horizontal = 8.dp)
+                        .focusRequester(searchFocus)
+                        .shortcutTextInput(),
+                )
+                // The menu composes in its own popup: ask for the focus once the field is there.
+                LaunchedEffect(Unit) { searchFocus.requestFocus() }
+            }
+            if (selected != null) {
+                DropdownMenuItem(
+                    text = { LText(anyLabel) },
+                    onClick = {
+                        expanded = false
+                        onSelect(null)
+                    },
+                )
+            }
+            val shown = options
+                .map { option -> option to optionLabel(option) }
+                .filter { (_, label) -> label.contains(query.trim(), ignoreCase = true) }
+            if (shown.isEmpty()) {
+                DropdownMenuItem(text = { LText("Nothing found") }, onClick = {}, enabled = false)
+            }
+            shown.forEach { (option, label) ->
+                DropdownMenuItem(
+                    text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * What the journal is narrowed to and what the listed operations add up to, so a part of
+ * the journal is not taken for the whole of it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterStrip(
+    filter: OperationFilter,
+    wallets: List<WalletOption>,
+    totals: OperationTotals?,
+    onFilterChanged: (OperationFilter) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        val removeLabel = LocalAppLocalization.current.text("Remove condition")
+        filter.conditions().forEach { condition ->
+            InputChip(
+                selected = false,
+                onClick = { onFilterChanged(filter.without(condition)) },
+                label = {
+                    Text(
+                        conditionLabel(condition, filter, wallets),
+                        modifier = Modifier.widthInChip(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                trailingIcon = {
+                    Text("×", modifier = Modifier.semantics { contentDescription = removeLabel })
+                },
+            )
+        }
+        TextButton(onClick = { onFilterChanged(OperationFilter()) }) { LText("Reset filter") }
+        if (totals != null) {
+            LText("Operations: ${totals.count}", color = Ledgera.colors.muted)
+            val income = !totals.income.isZero
+            val expense = !totals.expense.isZero
+            if (income) TotalAmount("Income", totals.income, ledgerIncomeColor())
+            if (expense) TotalAmount("Expenses", totals.expense, ledgerExpenseColor())
+            if (income && expense) {
+                TotalAmount(
+                    "Difference",
+                    totals.net,
+                    if (totals.net.isNegative) ledgerExpenseColor() else ledgerIncomeColor(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TotalAmount(name: String, amount: Money, color: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+        LText(name, color = Ledgera.colors.muted)
+        Text(
+            "${amount.regionAmount()} ${amount.currency}",
+            color = color,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun conditionLabel(
+    condition: OperationCondition,
+    filter: OperationFilter,
+    wallets: List<WalletOption>,
+): String {
+    val localization = LocalAppLocalization.current
+    return when (condition) {
+        OperationCondition.Period -> when {
+            filter.endDate == null -> localization.text("Since ${filter.startDate}")
+            filter.startDate == null -> localization.text("Until ${filter.endDate}")
+            else -> "${filter.startDate} – ${filter.endDate}"
+        }
+        OperationCondition.Type -> localization.text(if (filter.recordType == "income") "Income" else "Expenses")
+        OperationCondition.Wallet ->
+            wallets.firstOrNull { it.id == filter.walletId }?.name?.systemDisplayName() ?: localization.text("Wallet")
+        OperationCondition.Category -> filter.category.orEmpty().systemDisplayName()
+        OperationCondition.Tag -> "#${filter.tag}"
+    }
+}
+
+/** A long name ends with an ellipsis instead of pushing the other chips away. */
+private fun Modifier.widthInChip(): Modifier = this.widthIn(max = 220.dp)

@@ -147,6 +147,8 @@ import app.ledgera.model.DashboardGoal
 import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.ReportFilters
 import app.ledgera.model.WalletBalanceSeries
+import app.ledgera.model.OperationFilterCategories
+import app.ledgera.model.OperationTotals
 import app.ledgera.model.OperationsSnapshot
 import app.ledgera.model.Money
 import app.ledgera.model.MandatoryTemplateQuote
@@ -873,6 +875,10 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
             OperationsSnapshot(
                 baseCurrency = snapshot.baseCurrency,
                 records = snapshot.records.map(::toOperationRecord),
+                totals = snapshot.totals.let {
+                    OperationTotals(it.count, it.incomeBase.toMoney(), it.expenseBase.toMoney(), it.netBase.toMoney())
+                },
+                filterCategories = snapshot.filterCategories?.let { OperationFilterCategories(it.income, it.expense) },
                 // Same fallback as the composed default: without current-rate balances
                 // the screen still lists wallets, but without sparklines.
                 wallets = currentWallets.ifEmpty { walletBalances().ifEmpty { listWallets() } },
@@ -1410,6 +1416,8 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         endDate = endDate,
         walletId = walletId,
         recordType = recordType,
+        category = category,
+        tag = tag,
     )
 
     private fun app.ledgera.engine.OperationSuggestionsDto.toOperationSuggestions(): OperationSuggestions =

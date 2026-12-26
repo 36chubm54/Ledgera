@@ -98,6 +98,7 @@ This project adheres to Semantic Versioning.
 - Added beta.1 full JSON backup/restore through Rust/Kotlin UniFFI; budgets are included in atomic full-database snapshots with legacy category-scope compatibility and preview-before-restore confirmation in Settings.
 - Added SHA-256 checksum generation and verification for new full backups, strict Budget money-field validation, canonical tag-budget scopes, and cross-tab refresh after restore.
 - Added Rust-backed Reports CSV/XLSX/PDF export with atomic file replacement; the Transactions statement now uses a consistent five-column contract including Tags, XLSX exports include the Report, By Category, By Tag, Yearly Report, and Debts sheets, and Reports import remains intentionally out of scope.
+- Kotlin Desktop: the journal in Operations can be filtered by category and tag. A strip shows the conditions in effect, each removable on its own, how many operations are listed and what they add up to; a transfer counts as one operation and is neither income nor an expense. The filter dates may lie in the future. UniFFI: `RecordFilterDto.category`, `.tag`, `OperationsSnapshotDto.totals`, `.filter_categories`.
 
 ### Changed
 
@@ -141,6 +142,7 @@ This project adheres to Semantic Versioning.
 - Extended the Kotlin adapter contract with a Mandatory capability group for template list/create/update/delete/delete-all, generated record creation, auto-pay application, and previewed CSV/XLSX replace-import/export; `.xls`, JSON backup/export, current-rate import, and wallet creation from import remain pending beta.1 slices.
 - Extended the Kotlin adapter contract with a Settings capability group for wallet list/create/delete and read-only audit flows; wallet edit and broader Settings surfaces remain pending beta.1 slices.
 - Extracted reusable Rust storage CSV helpers alongside the Excel utility so later tabs can share bounded tabular import/export infrastructure instead of duplicating Operations-specific CSV I/O.
+- Kotlin Desktop: "Expense" in the Operations filter lists mandatory payments too, as Analytics counts them (Tkinter lists them apart). "Delete all" is not offered while a filter is on, and its shortcut says to reset the filter first: it used to delete the whole ledger, not the rows shown.
 
 ### Removed
 

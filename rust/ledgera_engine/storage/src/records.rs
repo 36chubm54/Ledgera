@@ -94,8 +94,25 @@ pub fn filtered_record_list_rows(
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        clauses.push("type = ?".to_owned());
-        params.push(Box::new(record_type.to_owned()));
+        if record_type == "expense" {
+            clauses.push("type IN ('expense', 'mandatory_expense')".to_owned());
+        } else {
+            clauses.push("type = ?".to_owned());
+            params.push(Box::new(record_type.to_owned()));
+        }
+    }
+    if let Some(category) = filter.category.as_deref().filter(|value| !value.is_empty()) {
+        clauses.push("category = ?".to_owned());
+        params.push(Box::new(category.to_owned()));
+    }
+    if let Some(tag) = filter.tag.as_deref().filter(|value| !value.is_empty()) {
+        clauses.push(
+            "EXISTS (SELECT 1 FROM record_tags AS filter_rt
+                     JOIN tags AS filter_t ON filter_t.id = filter_rt.tag_id
+                     WHERE filter_rt.record_id = records.id AND filter_t.name = ?)"
+                .to_owned(),
+        );
+        params.push(Box::new(tag.to_owned()));
     }
 
     if !clauses.is_empty() {
@@ -109,6 +126,59 @@ pub fn filtered_record_list_rows(
         .map(|param| param.as_ref() as &dyn rusqlite::ToSql)
         .collect();
     with_cached_read_connection(db_path, |conn| record_row_dicts(conn, &sql, &param_refs))
+}
+
+/// Adds up `rows`, normally what [`filtered_record_list_rows`] returned, so the sums
+/// always describe the very rows the journal shows.
+pub fn record_totals(rows: &[RecordRow]) -> StorageResult<RecordTotals> {
+    let mut totals = RecordTotals::default();
+    let mut transfers = HashSet::new();
+    for row in rows {
+        if let Some(transfer_id) = row.transfer_id {
+            if transfers.insert(transfer_id) {
+                totals.count += 1;
+            }
+            continue;
+        }
+        totals.count += 1;
+        let sum = if row.record_type == "income" {
+            &mut totals.income_base
+        } else {
+            &mut totals.expense_base
+        };
+        *sum = sum
+            .checked_add(row.amount_base)
+            .ok_or_else(|| "The total of the operations is too large".to_owned())?;
+    }
+    Ok(totals)
+}
+
+/// Every category of the journal exactly as stored, debts and mandatory payments
+/// included. Suggestions for a new operation leave those out.
+pub fn record_filter_categories(db_path: &str) -> StorageResult<RecordFilterCategories> {
+    with_cached_read_connection(db_path, |conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT DISTINCT type = 'income', category
+                 FROM records
+                 WHERE transfer_id IS NULL AND TRIM(category) <> ''
+                 ORDER BY category COLLATE NOCASE, category",
+            )
+            .map_err(sqlite_err)?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get::<_, bool>(0)?, row.get::<_, String>(1)?)))
+            .map_err(sqlite_err)?;
+        let mut categories = RecordFilterCategories::default();
+        for row in rows {
+            let (income, category) = row.map_err(sqlite_err)?;
+            if income {
+                categories.income.push(category);
+            } else {
+                categories.expense.push(category);
+            }
+        }
+        Ok(categories)
+    })
 }
 
 pub fn record_get_row(db_path: &str, record_id: i64) -> StorageResult<Option<RecordRow>> {
@@ -1313,6 +1383,159 @@ mod tests {
             rows.iter()
                 .filter(|row| row.id != 2)
                 .all(|row| row.tags.is_empty())
+        );
+        storage_clear_read_connection_cache();
+        remove_test_db(&db_path);
+    }
+
+    /// Income, expense, mandatory payment, debt operation, a transfer with a commission
+    /// and a second currency, on one ledger.
+    fn create_filter_test_db() -> String {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch("DELETE FROM record_tags; DELETE FROM records; DELETE FROM tags;")
+            .unwrap();
+        type Row = (i64, &'static str, &'static str, Option<i64>, Option<i64>, i64, &'static str, &'static str);
+        let rows: [Row; 9] = [
+            (1, "income", "2026-01-05", None, None, 100_000, "Salary", ""),
+            (2, "expense", "2026-01-10", None, None, 1_250, "Food", ""),
+            (3, "expense", "2026-02-10", None, None, 2_001, "Food", ""),
+            (4, "mandatory_expense", "2026-01-15", None, None, 30_000, "Rent", ""),
+            (5, "income", "2026-01-16", None, Some(1), 5_000, "Debt", ""),
+            (6, "expense", "2026-01-20", Some(7), None, 9_000, "Transfer", ""),
+            (7, "income", "2026-01-20", Some(7), None, 9_000, "Transfer", ""),
+            (8, "expense", "2026-01-20", None, None, 99, "Commission", "[transfer:7]"),
+            (9, "mandatory_expense", "2026-01-25", None, None, 700, "Food", ""),
+        ];
+        for (id, kind, date, transfer_id, debt_id, minor, category, note) in rows {
+            conn.execute(
+                "INSERT INTO records
+                    (id, type, date, wallet_id, transfer_id, related_debt_id, amount_original,
+                     amount_original_minor, currency, rate_at_operation, rate_at_operation_text,
+                     amount_base, amount_base_minor, category, note)
+                 VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, 'KZT', 1, '1', ?6, ?7, ?8, ?9)",
+                rusqlite::params![
+                    id,
+                    kind,
+                    date,
+                    transfer_id,
+                    debt_id,
+                    minor as f64 / 100.0,
+                    minor,
+                    category,
+                    note
+                ],
+            )
+            .unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO tags (id, name) VALUES (1, 'дом'), (2, 'отпуск');
+             INSERT INTO record_tags (record_id, tag_id) VALUES (2, 1), (2, 2), (4, 1), (1, 2);",
+        )
+        .unwrap();
+        db_path
+    }
+
+    fn filtered(db_path: &str, filter: RecordFilterPayload) -> (Vec<i64>, RecordTotals) {
+        let rows = filtered_record_list_rows(db_path, &filter).unwrap();
+        let mut ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+        ids.sort_unstable();
+        (ids, record_totals(&rows).unwrap())
+    }
+
+    #[test]
+    fn expense_filter_includes_mandatory_payments() {
+        let db_path = create_filter_test_db();
+        let (ids, totals) = filtered(
+            &db_path,
+            RecordFilterPayload {
+                record_type: Some("expense".to_owned()),
+                ..RecordFilterPayload::default()
+            },
+        );
+        assert_eq!(ids, [2, 3, 4, 6, 8, 9]);
+        // The transfer is counted as an operation, but its amount is not an expense.
+        assert_eq!(
+            totals,
+            RecordTotals {
+                count: 6,
+                income_base: 0,
+                expense_base: 1_250 + 2_001 + 30_000 + 99 + 700,
+            }
+        );
+        storage_clear_read_connection_cache();
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn category_and_tag_filters_combine_with_the_other_conditions() {
+        let db_path = create_filter_test_db();
+        let food = RecordFilterPayload {
+            category: Some("Food".to_owned()),
+            ..RecordFilterPayload::default()
+        };
+        assert_eq!(filtered(&db_path, food.clone()).0, [2, 3, 9]);
+        let january_food = RecordFilterPayload {
+            start_date: Some("2026-01-01".to_owned()),
+            end_date: Some("2026-01-31".to_owned()),
+            ..food.clone()
+        };
+        let (ids, totals) = filtered(&db_path, january_food);
+        assert_eq!(ids, [2, 9]);
+        assert_eq!((totals.count, totals.expense_base), (2, 1_950));
+
+        let home = RecordFilterPayload {
+            tag: Some("дом".to_owned()),
+            ..RecordFilterPayload::default()
+        };
+        // A record with several tags is listed and added up once.
+        let (ids, totals) = filtered(&db_path, home.clone());
+        assert_eq!(ids, [2, 4]);
+        assert_eq!((totals.count, totals.expense_base), (2, 31_250));
+        let rows = filtered_record_list_rows(&db_path, &home).unwrap();
+        let both = rows.iter().find(|row| row.id == 2).unwrap();
+        assert_eq!(both.tags, ["дом", "отпуск"]);
+
+        let home_food = RecordFilterPayload {
+            tag: Some("дом".to_owned()),
+            ..food
+        };
+        assert_eq!(filtered(&db_path, home_food).0, [2]);
+        storage_clear_read_connection_cache();
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn totals_count_a_transfer_once_and_leave_its_amount_out() {
+        let db_path = create_filter_test_db();
+        let (ids, totals) = filtered(&db_path, RecordFilterPayload::default());
+        assert_eq!(ids.len(), 9);
+        assert_eq!(
+            totals,
+            RecordTotals {
+                count: 8,
+                income_base: 105_000,
+                expense_base: 34_050,
+            }
+        );
+        let nothing = RecordFilterPayload {
+            category: Some("No such category".to_owned()),
+            ..RecordFilterPayload::default()
+        };
+        assert_eq!(filtered(&db_path, nothing), (vec![], RecordTotals::default()));
+        storage_clear_read_connection_cache();
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn filter_categories_include_debts_and_mandatory_payments_but_not_transfers() {
+        let db_path = create_filter_test_db();
+        assert_eq!(
+            record_filter_categories(&db_path).unwrap(),
+            RecordFilterCategories {
+                income: vec!["Debt".to_owned(), "Salary".to_owned()],
+                expense: vec!["Commission".to_owned(), "Food".to_owned(), "Rent".to_owned()],
+            }
         );
         storage_clear_read_connection_cache();
         remove_test_db(&db_path);

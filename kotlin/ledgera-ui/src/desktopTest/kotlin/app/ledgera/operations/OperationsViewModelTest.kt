@@ -17,6 +17,8 @@ import app.ledgera.model.DebtItem
 import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.EngineStatus
 import app.ledgera.model.OperationFilter
+import app.ledgera.model.OperationFilterCategories
+import app.ledgera.model.OperationTotals
 import app.ledgera.model.OperationDeleteResult
 import app.ledgera.model.OperationExportResult
 import app.ledgera.model.OperationImportResult
@@ -1104,15 +1106,49 @@ class OperationsViewModelTest {
     }
 
     @Test
-    fun deleteAllStillWorksWhenTheFilterHidesEveryRow() {
-        val adapter = FakeEngineAdapter(records = mutableListOf())
+    fun aFilteredJournalIsNotDeletedWhole() {
+        val adapter = FakeEngineAdapter()
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
-        viewModel.changeFilter(OperationFilter(walletId = 5))
+        viewModel.changeFilter(OperationFilter(category = "Food"))
 
-        assertEquals(true, viewModel.state.value.filterActive)
         viewModel.deleteAllOperations()
 
+        assertEquals(0, adapter.deleteAllOperationsCalls)
+        assertEquals("Reset the filter to delete all operations", viewModel.state.value.notice)
+
+        // A date still being typed counts too: the user means to narrow the list.
+        viewModel.changeFilter(OperationFilter(startDate = "01.0"))
+        viewModel.deleteAllOperations()
+        assertEquals(0, adapter.deleteAllOperationsCalls)
+
+        viewModel.changeFilter(OperationFilter())
+        viewModel.deleteAllOperations()
         assertEquals(1, adapter.deleteAllOperationsCalls)
+    }
+
+    @Test
+    fun theFilterReachesTheEngineAndItsTotalsReachTheScreen() {
+        val asked = mutableListOf<OperationFilter>()
+        val totals = OperationTotals(3, money("0.00"), money("19.50"), money("-19.50"))
+        val adapter = object : FakeEngineAdapter() {
+            override suspend fun operationsSnapshot(filter: OperationFilter, sparklineDays: Int) =
+                super.operationsSnapshot(filter, sparklineDays).copy(
+                    totals = totals,
+                    filterCategories = OperationFilterCategories(
+                        income = listOf("Debt", "Salary"),
+                        expense = listOf("Debt", "Rent"),
+                    ),
+                ).also { asked += filter }
+        }
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+
+        viewModel.changeFilter(OperationFilter(endDate = "31.12.2999", category = "Rent", tag = "home"))
+        assertEquals(OperationFilter(endDate = "2999-12-31", category = "Rent", tag = "home"), asked.last())
+        assertEquals(totals, viewModel.state.value.totals)
+        assertEquals(listOf("Debt", "Rent", "Salary"), viewModel.state.value.categories)
+
+        viewModel.changeFilter(OperationFilter(recordType = "expense"))
+        assertEquals(listOf("Debt", "Rent"), viewModel.state.value.categories)
     }
 
     @Test
@@ -1539,7 +1575,8 @@ class OperationsViewModelTest {
         viewModel.refresh()
 
         assertEquals(listOf("home"), viewModel.state.value.tags)
-        assertEquals(listOf("Salary", "Food"), viewModel.state.value.categories)
+        assertEquals(listOf("Salary"), viewModel.state.value.incomeCategories)
+        assertEquals(listOf("Food"), viewModel.state.value.expenseCategories)
         assertEquals(listOf("Lunch", "Salary"), viewModel.state.value.noteSuggestions)
     }
 

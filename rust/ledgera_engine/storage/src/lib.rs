@@ -263,7 +263,27 @@ pub struct RecordFilterPayload {
     pub start_date: Option<String>,
     pub end_date: Option<String>,
     pub wallet_id: Option<i64>,
+    /// `expense` covers mandatory payments too, as Analytics counts them.
     pub record_type: Option<String>,
+    pub category: Option<String>,
+    pub tag: Option<String>,
+}
+
+/// What a list of records adds up to in the base currency, from the stored amounts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RecordTotals {
+    /// Operations, with both legs of a transfer counted as one.
+    pub count: i64,
+    /// Transfers move money between wallets, so neither sum includes them.
+    pub income_base: i64,
+    pub expense_base: i64,
+}
+
+/// The categories a record filter can offer, by the type of their records.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RecordFilterCategories {
+    pub income: Vec<String>,
+    pub expense: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

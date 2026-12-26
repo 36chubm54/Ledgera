@@ -35,8 +35,20 @@ data class OperationFilter(
     val startDate: String? = null,
     val endDate: String? = null,
     val walletId: Long? = null,
+    /** `expense` covers mandatory payments too, as Analytics counts them. */
     val recordType: String? = null,
+    val category: String? = null,
+    val tag: String? = null,
 )
+
+/**
+ * What the listed operations add up to in the base currency. A transfer counts as one
+ * operation, and its amount is neither income nor an expense.
+ */
+data class OperationTotals(val count: Long, val income: Money, val expense: Money, val net: Money)
+
+/** The categories the journal can be filtered by, by the type of their operations. */
+data class OperationFilterCategories(val income: List<String>, val expense: List<String>)
 
 data class CreateOperationRequest(
     val type: String,
@@ -978,6 +990,8 @@ data class DashboardGoal(
 data class OperationsSnapshot(
     val baseCurrency: String,
     val records: List<OperationRecord>,
+    val totals: OperationTotals? = null,
+    val filterCategories: OperationFilterCategories? = null,
     val wallets: List<WalletOption>,
     /** Sparkline series; empty unless [wallets] carry balances at the current rate. */
     val walletSeries: List<WalletBalanceSeries> = emptyList(),
