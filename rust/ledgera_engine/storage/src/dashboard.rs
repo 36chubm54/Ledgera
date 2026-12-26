@@ -598,21 +598,16 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::temp_test_path;
     use crate::{
         AssetSnapshotUpdatePayload, CurrencyRatePayload, StandaloneRecordCreatePayload,
         WalletCreatePayload, asset_add_snapshot, asset_add_snapshots_bulk, asset_create,
         create_standalone_record, create_wallet, dashboard_payload, goal_create, goal_delete,
         goal_set_completed, initialize_database, set_system_wallet_details, upsert_currency_rate,
     };
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn test_db_path() -> String {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system clock")
-            .as_nanos();
-        std::env::temp_dir()
-            .join(format!("ledgera_dashboard_{unique}.db"))
+        temp_test_path("ledgera_dashboard", "db")
             .to_string_lossy()
             .into_owned()
     }

@@ -228,14 +228,7 @@ mod tests {
     }
 
     fn temp_db() -> String {
-        let path = std::env::temp_dir().join(format!(
-            "ledgera-write-unit-{}-{}.db",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let path = crate::test_support::temp_test_path("ledgera-write-unit", "db");
         let path = path.to_string_lossy().into_owned();
         crate::initialize_database(&path).unwrap();
         path
