@@ -74,6 +74,15 @@ jobs:
             & 'C:\Program Files\NASM\nasm.exe' -v
           }
 
+      # The tests write hundreds of ledgers. The usual temporary folder of a Windows runner is on its
+      # slow system disk.
+      - name: Ledgers of the tests on the fast disk
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+
       - name: Cargo clippy
         run: cargo clippy --all-targets -- -D warnings
 
