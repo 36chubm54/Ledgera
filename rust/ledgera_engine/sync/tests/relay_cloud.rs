@@ -660,7 +660,22 @@ fn markers_from_outside_the_group_are_ignored() {
     // A real request, answered once by A.
     let recovery = cloud_a.create_recovery_key().unwrap();
     cloud_b.restore(&recovery, false).unwrap();
-    std::thread::sleep(Duration::from_secs(5));
+    wait_for("B's request", || {
+        let feed = outside.pull(0, 500, 0).unwrap().changes;
+        feed.iter().any(|item| item.entity.starts_with("resync:"))
+    });
+    // How long the answer takes depends on the computer. An exchange may only
+    // take the request in and leave the answer to the next one: two still
+    // rounds in a row mean that nothing is on its way.
+    let mut still = 0;
+    wait_for("the answer to go up", || {
+        let moved = [&cloud_a, &cloud_b].iter().any(|cloud| {
+            let done = cloud.sync_now().unwrap();
+            (done.sent, done.received) != (0, 0)
+        });
+        still = if moved { 0 } else { still + 1 };
+        still == 2
+    });
     let quiet = |cloud: &RelayService| {
         let done = cloud.sync_now().unwrap();
         assert_eq!((done.sent, done.received), (0, 0), "{done:?}");
