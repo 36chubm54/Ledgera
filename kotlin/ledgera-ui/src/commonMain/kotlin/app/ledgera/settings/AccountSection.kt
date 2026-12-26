@@ -50,6 +50,8 @@ import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LedgeraCard
+import app.ledgera.ui.RECOVERY_KEY_LENGTH
+import app.ledgera.ui.RecoveryKeyField
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
 import app.ledgera.validation.DateValidation
@@ -366,17 +368,10 @@ fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
                 "No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            OutlinedTextField(
-                recoveryKey,
-                { recoveryKey = recoveryKeyInput(it) },
-                label = { LText("Recovery key") },
-                singleLine = true,
-                enabled = !state.busy,
-                modifier = Modifier.fillMaxWidth().shortcutTextInput(),
-            )
+            RecoveryKeyField(recoveryKey, busy = state.busy) { recoveryKey = it }
             OutlinedButton(
                 onClick = { viewModel.restore(recoveryKey) },
-                enabled = recoveryKey.count { it.isLetterOrDigit() } == RECOVERY_KEY_LENGTH && !state.busy,
+                enabled = recoveryKey.length == RECOVERY_KEY_LENGTH && !state.busy,
             ) { LText("Restore with the key") }
         }
         TextButton(onClick = { confirmNewGroup = true }, enabled = !state.busy) { LText("Start a new group") }
@@ -519,7 +514,7 @@ internal fun RecoveryKeyPrompt(
 ) {
     var typed by remember { mutableStateOf("") }
     val initialFocus = rememberInitialFocusRequester()
-    val submit = { if (!busy && typed.count { it.isLetterOrDigit() } == RECOVERY_KEY_LENGTH) onSubmit(typed) }
+    val submit = { if (!busy && typed.length == RECOVERY_KEY_LENGTH) onSubmit(typed) }
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
         title = { LText(title) },
@@ -529,20 +524,12 @@ internal fun RecoveryKeyPrompt(
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 LText(message)
-                OutlinedTextField(
-                    typed,
-                    { typed = recoveryKeyInput(it) },
-                    label = { LText("Recovery key") },
-                    singleLine = true,
-                    // Not disabled: that would take the focus away before the next try.
-                    readOnly = busy,
-                    modifier = Modifier.focusOnOpen(initialFocus).fillMaxWidth().shortcutTextInput(),
-                )
+                RecoveryKeyField(typed, busy, Modifier.focusOnOpen(initialFocus)) { typed = it }
                 FormErrors(error)
             }
         },
         confirmButton = {
-            Button(onClick = submit, enabled = !busy && typed.count { it.isLetterOrDigit() } == RECOVERY_KEY_LENGTH) {
+            Button(onClick = submit, enabled = !busy && typed.length == RECOVERY_KEY_LENGTH) {
                 LText(if (busy) "Checking…" else action)
             }
         },
@@ -592,11 +579,6 @@ fun CloudJoinChoiceDialog(state: AccountUiState, viewModel: AccountViewModel) {
 }
 
 private const val CLOUD_PAIRING_CODE_LENGTH = 10
-internal const val RECOVERY_KEY_LENGTH = 24
-
-/** What a recovery key field keeps of the typed or pasted text. */
-internal fun recoveryKeyInput(text: String): String =
-    text.uppercase().filter { it.isLetterOrDigit() || it == '-' || it == ' ' }.take(36)
 
 internal fun megabytes(bytes: Long): String {
     val tenths = (bytes * 10 + 524_288) / 1_048_576

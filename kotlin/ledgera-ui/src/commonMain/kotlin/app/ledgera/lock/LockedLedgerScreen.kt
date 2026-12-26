@@ -6,18 +6,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -27,17 +23,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.ImeAction
 import app.ledgera.localization.LText
 import app.ledgera.settings.BackupSecretDialog
-import app.ledgera.settings.RECOVERY_KEY_LENGTH
-import app.ledgera.settings.recoveryKeyInput
 import app.ledgera.shortcuts.ProvideShortcutController
 import app.ledgera.shortcuts.rememberShortcutController
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.FormErrors
+import app.ledgera.ui.RECOVERY_KEY_LENGTH
+import app.ledgera.ui.RecoveryKeyField
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
 
@@ -59,7 +54,7 @@ private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, others: @Compo
     val state by viewModel.state.collectAsState()
     var recoveryKey by remember { mutableStateOf("") }
     var confirmNew by remember { mutableStateOf(false) }
-    val complete = recoveryKey.count { it.isLetterOrDigit() } == RECOVERY_KEY_LENGTH
+    val complete = recoveryKey.length == RECOVERY_KEY_LENGTH
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -84,16 +79,7 @@ private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, others: @Compo
             SectionCard("Unlock with the recovery key") {
                 if (state.recoverable) {
                     val unlock = { if (complete && !state.busy) viewModel.recover(recoveryKey) }
-                    OutlinedTextField(
-                        recoveryKey,
-                        { recoveryKey = recoveryKeyInput(it) },
-                        label = { LText("Recovery key") },
-                        singleLine = true,
-                        enabled = !state.busy,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { unlock() }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    RecoveryKeyField(recoveryKey, state.busy, onDone = unlock) { recoveryKey = it }
                     Button(onClick = unlock, enabled = complete && !state.busy) {
                         LText(if (state.unlocking) "Unlocking…" else "Unlock")
                     }

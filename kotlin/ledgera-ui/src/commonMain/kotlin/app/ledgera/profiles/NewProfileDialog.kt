@@ -34,9 +34,9 @@ import app.ledgera.settings.ChoiceRow
 import app.ledgera.settings.InitialSetupInput
 import app.ledgera.settings.InitialSetupValidation
 import app.ledgera.settings.LedgerSetupFields
-import app.ledgera.settings.PasswordField
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.PasswordField
 import app.ledgera.validation.MoneyValidation
 
 private enum class Beginning(val title: String, val description: String) {

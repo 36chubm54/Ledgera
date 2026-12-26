@@ -12,7 +12,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,15 +22,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.ledgera.localization.LText
 import app.ledgera.shortcuts.focusOnOpen
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
-import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.FormErrors
+import app.ledgera.ui.PasswordField
 import app.ledgera.ui.dialogWidth
 
 /** The rules for the password of a protected copy. */
@@ -140,26 +138,6 @@ internal fun BackupSecretDialog(busy: Boolean, error: String?, onSubmit: (String
             Button(onClick = submit, enabled = !busy && secret.isNotBlank()) { LText(if (busy) "Checking…" else "Open the copy") }
         },
         dismissButton = { TextButton(onClick = onCancel, enabled = !busy) { LText("Cancel") } },
-    )
-}
-
-@Composable
-internal fun PasswordField(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    readOnly: Boolean = false,
-    onChange: (String) -> Unit,
-) {
-    OutlinedTextField(
-        value,
-        onChange,
-        label = { LText(label) },
-        singleLine = true,
-        // Not disabled: that would take the focus away before the next try.
-        readOnly = readOnly,
-        visualTransformation = PasswordVisualTransformation(),
-        modifier = modifier.fillMaxWidth().shortcutTextInput(),
     )
 }
 
