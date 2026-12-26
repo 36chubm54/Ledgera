@@ -21,7 +21,7 @@ class LedgerProtection(
     private val ledger: String,
     private val engine: LedgerLockEngine,
     private val store: LedgerKeyStore,
-    /** Deletes the plain copies kept from earlier updates. */
+    /** Deletes the copies of the ledgers kept from earlier updates. */
     private val forgetUpdateCopies: () -> Unit,
     private val nowSeconds: () -> Long,
     /** The ledgers of the other profiles: a person has one recovery key for all of them. */
@@ -128,6 +128,22 @@ class LedgerProtection(
                 engine.follow(follower, old, new)
                 forgetPerson(follower.person)
             }
+        }
+    }
+
+    /**
+     * For a profile that is about to be deleted. What this returns forgets everything kept for its
+     * ledger outside the folder, once that is gone; false when some of it stayed.
+     */
+    fun forgetDeleted(): () -> Boolean {
+        val names = runCatching { engine.lock(ledger).names }.getOrDefault(emptyList())
+        val keys = (names.map { it.ledger } + listOfNotNull(store.rememberedLedger(ledger))).distinct()
+        return {
+            val results = keys.map { runCatching { store.deleteLedgerKey(it) } } + runCatching(forgetUpdateCopies)
+            names.map { it.person }.distinct().forEach(::forgetPerson)
+            store.rememberLedger(ledger, null)
+            store.setReminder(ledger, null)
+            results.all { it.isSuccess }
         }
     }
 

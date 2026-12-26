@@ -115,8 +115,11 @@ pub fn import_backup_of(
 /// are still plain because something failed.
 pub fn protect_automatic_backups(db_path: &str) -> StorageResult<usize> {
     let folder = automatic_backup_folder(db_path);
+    // A copy of the ledger as it was in the archive, from before it was encrypted.
+    let archived = crate::view_only::copy_before_update(db_path);
+    let left = usize::from(archived.exists() && fs::remove_file(&archived).is_err());
     let entries = match fs::read_dir(&folder) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(left),
         entries => {
             entries.map_err(|error| format!("reading the backups failed: {}", error.kind()))?
         }
@@ -129,10 +132,11 @@ pub fn protect_automatic_backups(db_path: &str) -> StorageResult<usize> {
             name.starts_with(AUTOMATIC_PREFIX) && name.ends_with(".json")
         })
         .collect::<Vec<_>>();
-    Ok(plain
+    let failed = plain
         .iter()
         .filter(|path| protect_file(db_path, path).is_err())
-        .count())
+        .count();
+    Ok(left + failed)
 }
 
 pub const AUTOMATIC_PREFIX: &str = "ledgera-before-sync-";

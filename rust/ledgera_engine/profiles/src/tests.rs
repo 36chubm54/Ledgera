@@ -212,6 +212,8 @@ fn a_new_profile_appears_whole_and_after_the_others() {
     );
     assert_eq!(fs::read(&made.ledger).unwrap(), b"ledger");
     assert_eq!(folder.ids(), [FIRST_ID, A, B]);
+    folder.store().rename(FIRST_ID, "Home").unwrap();
+    assert_eq!(folder.ids(), [FIRST_ID, A, B], "a name moves nothing");
     let folders = fs::read_dir(folder.0.join("profiles")).unwrap().count();
     assert_eq!(folders, 2);
 }
@@ -257,4 +259,37 @@ fn a_profile_that_cannot_be_described_is_refused_before_its_ledger_is_built() {
     folder.put(r#"{"v": 2}"#);
     assert_eq!(refused(B, "Spain", ""), ProfileError::Newer);
     assert_eq!(fs::read_dir(folder.0.join("profiles")).unwrap().count(), 1);
+}
+
+#[test]
+fn a_deleted_profile_goes_with_its_folder() {
+    let folder = Folder::new(&[A, B]);
+    let store = folder.store();
+    store.rename(A, "Old").unwrap();
+    store.opened(A).unwrap();
+    store.delete(A).unwrap();
+    assert_eq!(folder.ids(), [FIRST_ID, B]);
+    assert!(!folder.text().contains(A));
+    assert_eq!(store.read().unwrap().last, FIRST_ID);
+    assert_eq!(fs::read_dir(folder.0.join("profiles")).unwrap().count(), 1);
+    assert_eq!(store.delete(A), Err(ProfileError::Unknown));
+
+    // Cut short after the profile was gone: the next start clears the rest.
+    let gone = folder.0.join("profiles").join(format!(".old-{A}"));
+    fs::create_dir_all(gone.join("backups")).unwrap();
+    assert_eq!(folder.ids(), [FIRST_ID, B]);
+    store.clear_drafts().unwrap();
+    assert!(!gone.exists());
+}
+
+#[test]
+fn the_first_and_the_last_active_profile_stay() {
+    let folder = Folder::new(&[A]);
+    let store = folder.store();
+    assert_eq!(store.delete(FIRST_ID), Err(ProfileError::First));
+    store.archive(FIRST_ID, 5).unwrap();
+    assert_eq!(store.delete(A), Err(ProfileError::LastActive));
+    folder.put(r#"{"v": 2}"#);
+    assert_eq!(store.delete(A), Err(ProfileError::Newer));
+    assert_eq!(folder.ids(), [FIRST_ID, A]);
 }

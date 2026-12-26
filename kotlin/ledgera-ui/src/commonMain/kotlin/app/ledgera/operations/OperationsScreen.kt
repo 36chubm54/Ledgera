@@ -18,6 +18,8 @@ import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.DestructiveButton
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.FormErrors
+import app.ledgera.ui.LocalViewOnly
+import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.MoreActionsButton
@@ -227,6 +229,7 @@ fun OperationsScreen(
             journalFlash.playJournalFlash()
             flashKey = null
         }
+        val viewOnly = LocalViewOnly.current
         PageScaffold(loading = state.loading, scrollState = if (narrow) pageScrollState else null, toolbar = {
             if (state.selectiveDeleteMode) {
                 LText("$bulkSelectedCount selected", style = MaterialTheme.typography.titleSmall)
@@ -237,26 +240,29 @@ fun OperationsScreen(
                 )
                 TextButton(onClick = viewModel::cancelSelectiveDelete) { LText("Cancel") }
             } else {
-                Button(
-                    onClick = {
-                        viewModel.clearFeedback()
-                        showCreateDialog = true
-                    },
-                    enabled = state.wallets.isNotEmpty(),
-                ) { LText("Add operation") }
-                OutlinedButton(
-                    onClick = {
-                        viewModel.clearFeedback()
-                        showTransferDialog = true
-                    },
-                    enabled = state.wallets.size >= 2,
-                ) { LText("Add transfer") }
+                WhenEditable {
+                    Button(
+                        onClick = {
+                            viewModel.clearFeedback()
+                            showCreateDialog = true
+                        },
+                        enabled = state.wallets.isNotEmpty(),
+                    ) { LText("Add operation") }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.clearFeedback()
+                            showTransferDialog = true
+                        },
+                        enabled = state.wallets.size >= 2,
+                    ) { LText("Add transfer") }
+                }
                 MoreActionsButton(
                     listOfNotNull(
-                        "Import" to { viewModel.previewImportRecords(fileActions.openImportPath()) },
+                        ("Import" to { viewModel.previewImportRecords(fileActions.openImportPath()) }).takeUnless { viewOnly },
                         "Export" to { confirmExport = true },
-                        ("Selective delete" to viewModel::startSelectiveDelete).takeIf { state.hasBulkDeleteCandidates },
-                        ("Delete all" to { confirmDeleteAll = true }).takeIf { state.hasBulkDeleteCandidates || state.filterActive },
+                        ("Selective delete" to viewModel::startSelectiveDelete).takeIf { !viewOnly && state.hasBulkDeleteCandidates },
+                        ("Delete all" to { confirmDeleteAll = true })
+                            .takeIf { !viewOnly && (state.hasBulkDeleteCandidates || state.filterActive) },
                     ),
                 )
             }
@@ -1134,7 +1140,7 @@ private fun EditOperationDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { LText("Edit operation") },
+        title = { LText(if (LocalViewOnly.current) "View only" else "Edit operation") },
         text = {
             Column(
                 modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
@@ -1168,9 +1174,11 @@ private fun EditOperationDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onDelete) { LText("Delete") }
-                Button(onClick = onSave, enabled = validationError == null) { LText("Save") }
+            WhenEditable {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onDelete) { LText("Delete") }
+                    Button(onClick = onSave, enabled = validationError == null) { LText("Save") }
+                }
             }
         },
         dismissButton = {
@@ -1300,7 +1308,7 @@ private fun EditTransferDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { LText("Edit transfer #${draft.id}") },
+        title = { LText(if (LocalViewOnly.current) "View only" else "Edit transfer #${draft.id}") },
         text = {
             Column(
                 modifier = dialogFormModifier().formKeyboardNavigation(onCancel, {
@@ -1367,10 +1375,12 @@ private fun EditTransferDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onDelete, enabled = !submitting) { LText("Delete") }
-                Button(onClick = onSave, enabled = validationError == null && !submitting) {
-                    LText(if (submitting) "Saving..." else "Save")
+            WhenEditable {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onDelete, enabled = !submitting) { LText("Delete") }
+                    Button(onClick = onSave, enabled = validationError == null && !submitting) {
+                        LText(if (submitting) "Saving..." else "Save")
+                    }
                 }
             }
         },

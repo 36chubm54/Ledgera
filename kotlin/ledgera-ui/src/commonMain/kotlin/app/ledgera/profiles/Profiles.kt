@@ -4,8 +4,18 @@ import app.ledgera.model.Money
 import app.ledgera.settings.InitialSetupInput
 
 /** A ledger the app can open. [name] is empty when the person gave none: the first profile then has the app's own. */
-data class LedgerProfile(val id: String, val name: String, val colour: String, val ledger: String) {
-    /** The ledger from before profiles. The cloud works with this one only. */
+data class LedgerProfile(
+    val id: String,
+    val name: String,
+    val colour: String,
+    val ledger: String,
+    /** Unix time (s) of the moment it was put into the archive; null outside it. */
+    val archivedAt: Long? = null,
+) {
+    /** It opens for viewing only. */
+    val isArchived: Boolean get() = archivedAt != null
+
+    /** The ledger from before profiles. The cloud works with this one only, and it cannot be deleted. */
     val isFirst: Boolean get() = id == FIRST_ID
 
     companion object {
@@ -58,6 +68,11 @@ interface ProfileEngine {
     fun list(): ProfileList
     fun rename(id: String, name: String)
     fun setColour(id: String, colour: String)
+    /** [at]: Unix time in seconds. One profile always stays outside the archive. */
+    fun archive(id: String, at: Long)
+    fun restore(id: String)
+    /** Deletes the profile with everything in its folder; its ledger must be closed. */
+    fun delete(id: String)
     /** The ledger of the profile is open: the next start opens it. */
     fun opened(id: String)
     /** At the start: takes away profiles whose creation was cut short. */

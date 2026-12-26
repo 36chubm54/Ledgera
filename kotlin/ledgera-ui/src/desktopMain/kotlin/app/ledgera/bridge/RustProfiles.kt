@@ -5,13 +5,16 @@ import app.ledgera.engine.CarriedWalletDto
 import app.ledgera.engine.NewProfileContent
 import app.ledgera.engine.NewProfileDto
 import app.ledgera.engine.ProfileDto
+import app.ledgera.engine.profileArchive
 import app.ledgera.engine.profileCheckBackup
 import app.ledgera.engine.profileClearDrafts
+import app.ledgera.engine.profileDelete
 import app.ledgera.engine.profileDraft
 import app.ledgera.engine.profileList
 import app.ledgera.engine.profileMissingRates
 import app.ledgera.engine.profileOpened
 import app.ledgera.engine.profileRename
+import app.ledgera.engine.profileRestore
 import app.ledgera.engine.profileSetColour
 import app.ledgera.engine.profileWalletOffers
 import app.ledgera.model.Money
@@ -36,7 +39,7 @@ internal class RustProfiles(
     }
 
     override fun list(): ProfileList = profileList(path).let { list ->
-        ProfileList(list.profiles.filter { it.archivedAtS == null }.map { it.toModel() }, last = list.lastId)
+        ProfileList(list.profiles.map { it.toModel() }, last = list.lastId)
     }
 
     /** What an update copies: every ledger, [first] before the others, and the list. */
@@ -48,6 +51,9 @@ internal class RustProfiles(
 
     override fun rename(id: String, name: String) = profileRename(path, id, name)
     override fun setColour(id: String, colour: String) = profileSetColour(path, id, colour)
+    override fun archive(id: String, at: Long) = profileArchive(path, id, at)
+    override fun restore(id: String) = profileRestore(path, id)
+    override fun delete(id: String) = profileDelete(path, id)
     override fun opened(id: String) = profileOpened(path, id)
     override fun clearDrafts() = profileClearDrafts(path)
 
@@ -95,5 +101,5 @@ internal class RustProfiles(
         is ProfileContent.Backup -> NewProfileContent.Backup(path, secret)
     }
 
-    private fun ProfileDto.toModel() = LedgerProfile(id, name, colour, ledger)
+    private fun ProfileDto.toModel() = LedgerProfile(id, name, colour, ledger, archivedAtS)
 }

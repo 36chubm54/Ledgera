@@ -39,6 +39,7 @@ import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.SectionCard
+import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.dialogWidth
 
 /** Takes the place of the app while the ledger is encrypted and its key is not at hand. */
@@ -105,17 +106,20 @@ private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, others: @Compo
                 }
             }
             others()
-            SectionCard("Continue without the key") {
-                LText("The locked ledger is not deleted: it stays in the same folder under another name. Sync is turned off for the new one, and you will have to sign in to your account again.")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                ) {
-                    OutlinedButton(
-                        onClick = { pickBackup()?.trim()?.takeIf { it.isNotEmpty() }?.let(viewModel::restore) },
-                        enabled = !state.busy,
-                    ) { LText("Restore from backup") }
-                    OutlinedButton(onClick = { confirmNew = true }, enabled = !state.busy) { LText("Start a new ledger") }
+            // A ledger of the archive is not replaced by another one.
+            WhenEditable {
+                SectionCard("Continue without the key") {
+                    LText("The locked ledger is not deleted: it stays in the same folder under another name. Sync is turned off for the new one, and you will have to sign in to your account again.")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                    ) {
+                        OutlinedButton(
+                            onClick = { pickBackup()?.trim()?.takeIf { it.isNotEmpty() }?.let(viewModel::restore) },
+                            enabled = !state.busy,
+                        ) { LText("Restore from backup") }
+                        OutlinedButton(onClick = { confirmNew = true }, enabled = !state.busy) { LText("Start a new ledger") }
+                    }
                 }
             }
         }

@@ -56,6 +56,18 @@ pub struct Profiles {
     pub last: String,
 }
 
+impl Profiles {
+    /// Without the profile `id` there has to be one left to work in.
+    fn another_active(&self, id: &str) -> ProfileResult<()> {
+        let another = |other: &Profile| other.id != id && other.archived_at.is_none();
+        if self.all.iter().any(another) {
+            Ok(())
+        } else {
+            Err(ProfileError::LastActive)
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProfileError {
     Unknown,
@@ -63,6 +75,8 @@ pub enum ProfileError {
     ColourInvalid,
     /// The only profile outside the archive has to stay there.
     LastActive,
+    /// The first profile cannot be deleted.
+    First,
     /// The list was written by a newer version of the app; it can be read only.
     Newer,
     Failed(String),
@@ -74,7 +88,8 @@ impl fmt::Display for ProfileError {
             Self::Unknown => "there is no such profile",
             Self::NameInvalid => "the name of a profile has 1 to 40 characters",
             Self::ColourInvalid => "this is not a colour name",
-            Self::LastActive => "the last active profile cannot be archived",
+            Self::LastActive => "the last active profile cannot be archived or deleted",
+            Self::First => "the first profile cannot be deleted",
             Self::Newer => "the list of profiles was written by a newer version",
             Self::Failed(detail) => detail,
         })
@@ -130,10 +145,7 @@ impl ProfileStore {
             if entry.archived_at.is_some() {
                 return Ok(());
             }
-            let another = |other: &Profile| other.id != entry.id && other.archived_at.is_none();
-            if !profiles.all.iter().any(another) {
-                return Err(ProfileError::LastActive);
-            }
+            profiles.another_active(&entry.id)?;
             entry.archived_at = Some(at);
             Ok(())
         })

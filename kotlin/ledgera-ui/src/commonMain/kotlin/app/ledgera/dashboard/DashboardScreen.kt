@@ -13,6 +13,7 @@ import app.ledgera.ui.Caption
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
+import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.parseHexColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -157,9 +158,11 @@ fun DashboardScreen(
             notice = state.notice,
             scrollState = scrollState,
             toolbar = {
-                Button(onClick = { dialog = DashboardDialog.CreateGoal }) { LText("Create goal") }
-                OutlinedButton(onClick = { dialog = DashboardDialog.CreateAsset }) { LText("Create asset") }
-                TextButton(onClick = { dialog = DashboardDialog.RefreshAssets }, enabled = state.snapshot != null) { LText("Refresh assets") }
+                WhenEditable {
+                    Button(onClick = { dialog = DashboardDialog.CreateGoal }) { LText("Create goal") }
+                    OutlinedButton(onClick = { dialog = DashboardDialog.CreateAsset }) { LText("Create asset") }
+                    TextButton(onClick = { dialog = DashboardDialog.RefreshAssets }, enabled = state.snapshot != null) { LText("Refresh assets") }
+                }
             },
         ) {
             state.snapshot?.let { snapshot ->
@@ -452,15 +455,17 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
                             )
                             // Row actions show on the selected goal only; their space stays reserved so the row does not shift.
                             val actionsShown = selectedId == goal.id
-                            Row(Modifier.alpha(if (actionsShown) 1f else 0f)) {
-                                if (!goal.isCompleted) {
-                                    TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }, enabled = actionsShown) { LText("Complete") }
+                            WhenEditable {
+                                Row(Modifier.alpha(if (actionsShown) 1f else 0f)) {
+                                    if (!goal.isCompleted) {
+                                        TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }, enabled = actionsShown) { LText("Complete") }
+                                    }
+                                    TextButton(
+                                        onClick = { viewModel.deleteGoal(goal.id) },
+                                        enabled = actionsShown,
+                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                    ) { LText("Delete") }
                                 }
-                                TextButton(
-                                    onClick = { viewModel.deleteGoal(goal.id) },
-                                    enabled = actionsShown,
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                ) { LText("Delete") }
                             }
                         }
                     },
@@ -482,9 +487,11 @@ private fun AssetsCard(
     val localization = LocalAppLocalization.current
     val selected = assets.firstOrNull { it.id == selectedId }
     SectionCard("Assets", contentSpacing = LedgeraSpacing.xs, actions = {
-        OutlinedButton(onClick = { selected?.let(onEdit) }, enabled = selected != null) { LText("Edit") }
-        OutlinedButton(onClick = { selected?.let { viewModel.setAssetActive(it.id, !it.isActive) } }, enabled = selected != null) {
-            LText(if (selected?.isActive == true) "Deactivate" else "Activate")
+        WhenEditable {
+            OutlinedButton(onClick = { selected?.let(onEdit) }, enabled = selected != null) { LText("Edit") }
+            OutlinedButton(onClick = { selected?.let { viewModel.setAssetActive(it.id, !it.isActive) } }, enabled = selected != null) {
+                LText(if (selected?.isActive == true) "Deactivate" else "Activate")
+            }
         }
     }) {
             Caption("Review current values, status, and snapshot details for tracked assets")

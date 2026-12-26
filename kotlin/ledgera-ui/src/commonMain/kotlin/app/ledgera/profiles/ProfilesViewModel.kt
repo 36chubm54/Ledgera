@@ -5,6 +5,7 @@ import app.ledgera.settings.InitialSetupInput
 import app.ledgera.settings.InitialSetupValidation
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.MoneyValidation
+import app.ledgera.validation.currentEpochSeconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +18,11 @@ import kotlinx.coroutines.withContext
 sealed interface ProfileDialog {
     data object New : ProfileDialog
     data class Edit(val profile: LedgerProfile) : ProfileDialog
+
+    data class Archive(val profile: LedgerProfile) : ProfileDialog
+
+    /** [encrypted]: null until it is known. */
+    data class Delete(val profile: LedgerProfile, val encrypted: Boolean? = null) : ProfileDialog
 
     /** A form has input that opening [profile] would lose. */
     data class UnsavedInput(val profile: LedgerProfile) : ProfileDialog
@@ -49,6 +55,8 @@ data class ProfilesUiState(
     val busy: Boolean = false,
     /** A catalog text. */
     val error: String? = null,
+    /** What was done, for the card in Settings; a catalog text. */
+    val notice: String? = null,
 )
 
 /** The profile menu, the card in Settings and their dialogs. Outlives the open ledger, like [host]. */
@@ -57,6 +65,7 @@ class ProfilesViewModel(
     private val engine: ProfileEngine,
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher,
+    private val nowSeconds: () -> Long = ::currentEpochSeconds,
 ) {
     private val mutableState = MutableStateFlow(ProfilesUiState())
     val state: StateFlow<ProfilesUiState> = mutableState.asStateFlow()
@@ -75,11 +84,72 @@ class ProfilesViewModel(
 
     fun showEdit(profile: LedgerProfile) = show(ProfileDialog.Edit(profile))
 
+    fun showArchive(profile: LedgerProfile) = show(ProfileDialog.Archive(profile))
+
+    fun showDelete(profile: LedgerProfile) {
+        show(ProfileDialog.Delete(profile))
+        scope.launch {
+            val encrypted = host.isEncrypted(profile)
+            mutableState.update {
+                val asked = it.dialog as? ProfileDialog.Delete
+                if (asked?.profile == profile) it.copy(dialog = asked.copy(encrypted = encrypted)) else it
+            }
+        }
+    }
+
+    fun archive() {
+        val profile = (state.value.dialog as? ProfileDialog.Archive)?.profile ?: return
+        run("The profile could not be moved to the archive") {
+            putAway(profile)
+            mutableState.update { it.copy(dialog = null) }
+        }
+    }
+
+    private suspend fun putAway(profile: LedgerProfile) {
+        withContext(dispatcher) { engine.archive(profile.id, nowSeconds()) }
+        listed(profile)
+    }
+
+    /** Out of the archive: it can be changed again and catches up with the other devices when it is open. */
+    fun restore(profile: LedgerProfile) = run("The profile could not be returned from the archive") {
+        withContext(dispatcher) { engine.restore(profile.id) }
+        listed(profile)
+    }
+
+    private suspend fun listed(profile: LedgerProfile) {
+        if (profile.id == host.state.value.current.id && host.open != null) host.reopen() else host.reload()
+    }
+
+    /** [pickPath] is asked for the file of the copy; without one nothing is deleted. */
+    fun delete(password: String?, pickPath: (protectedCopy: Boolean) -> String?) {
+        val profile = (state.value.dialog as? ProfileDialog.Delete)?.profile ?: return
+        if (state.value.busy) return
+        val path = pickPath(password != null) ?: return
+        run("The profile could not be deleted") {
+            val clean = try {
+                host.delete(profile, path, password)
+            } catch (refused: ProfileCopyException) {
+                mutableState.update { it.copy(error = refused.message) }
+                return@run
+            }
+            mutableState.update {
+                it.copy(
+                    dialog = null,
+                    notice = if (clean) {
+                        "The profile was deleted. Its copy is in the file you chose"
+                    } else {
+                        "The profile was deleted, but some of its keys or settings stayed on this device"
+                    },
+                )
+            }
+        }
+    }
+
     fun closeDialog() {
         if (!state.value.busy) show(null)
     }
 
-    private fun show(dialog: ProfileDialog?) = mutableState.update { it.copy(dialog = dialog, error = null, backup = null) }
+    private fun show(dialog: ProfileDialog?) = mutableState.update { it.copy(dialog = dialog, error = null, notice = null, backup = null) }
 
     /** [unsavedInput]: a form is open, so the person is asked first. */
     fun open(profile: LedgerProfile, unsavedInput: Boolean) {
@@ -148,8 +218,11 @@ class ProfilesViewModel(
         name, colour, InitialSetupValidation.validate(setup),
     ) { ProfileContent.Empty(InitialSetupValidation.canonical(setup)) }
 
-    /** [content] as typed; rates that turn out not to be needed are left out. */
-    fun createCarried(name: String, colour: String, content: ProfileContent.Carried) {
+    /**
+     * [content] as typed; rates that turn out not to be needed are left out. [archiveOpen]: the
+     * profile the wallets come from goes to the archive once the new one is open.
+     */
+    fun createCarried(name: String, colour: String, content: ProfileContent.Carried, archiveOpen: Boolean = false) {
         val known = state.value
         val currencies = known.offers.orEmpty().filter { offer -> content.wallets.any { it.id == offer.id } }.map { it.currency }
         if (known.rates?.byCurrency == null && CurrencyValidation.isValidCurrencyCode(content.baseCurrency)) return // being read
@@ -164,7 +237,7 @@ class ProfilesViewModel(
                 "Rate must be a positive number"
             else -> null
         }
-        create(name, colour, problem) {
+        create(name, colour, problem, archiveOpen) {
             ProfileContent.Carried(
                 CurrencyValidation.normalizeCurrencyCode(content.baseCurrency),
                 content.wallets.map { it.copy(balance = plain(it.balance)) },
@@ -186,7 +259,13 @@ class ProfilesViewModel(
     private fun plain(number: String) = MoneyValidation.normalizeDecimalText(number).removePrefix("+")
 
     /** Makes the profile, encrypted when the open one is, and opens it. */
-    private fun create(name: String, colour: String, problem: String?, content: () -> ProfileContent) {
+    private fun create(
+        name: String,
+        colour: String,
+        problem: String?,
+        archiveOpen: Boolean = false,
+        content: () -> ProfileContent,
+    ) {
         val found = nameProblem(name) ?: problem
         if (found != null) {
             mutableState.update { it.copy(error = found) }
@@ -194,7 +273,8 @@ class ProfilesViewModel(
         }
         val request = NewProfile(name.trim(), colour, content())
         run("The profile could not be created") {
-            val beside = host.state.value.current.ledger
+            val previous = host.state.value.current
+            val beside = previous.ledger
             val protection = host.open?.protection
             val made = withContext(dispatcher) {
                 val draft = engine.draft(request, beside)
@@ -215,6 +295,14 @@ class ProfilesViewModel(
             host.reload()
             mutableState.update { it.copy(dialog = null, backup = null) }
             host.switchTo(made.id)
+            if (!archiveOpen) return@run
+            host.idle()
+            // Not when the new one did not open: the person is back in the old one and needs it.
+            if (host.open != null && host.state.value.current.id == made.id) {
+                runCatching { putAway(previous) }.onFailure { _ ->
+                    mutableState.update { it.copy(error = "The profile could not be moved to the archive") }
+                }
+            }
         }
     }
 
@@ -246,7 +334,7 @@ class ProfilesViewModel(
 
     private fun run(failure: String, work: suspend () -> Unit) {
         if (state.value.busy) return
-        mutableState.update { it.copy(busy = true, error = null) }
+        mutableState.update { it.copy(busy = true, error = null, notice = null) }
         scope.launch {
             val failed = runCatching { work() }.isFailure
             mutableState.update { it.copy(busy = false, error = if (failed) failure else it.error) }

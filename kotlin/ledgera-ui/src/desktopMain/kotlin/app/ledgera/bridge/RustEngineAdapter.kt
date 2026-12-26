@@ -160,15 +160,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
-class RustEngineAdapter(dbPath: String) : EngineAdapter {
+/** [viewOnly]: a ledger of the archive, which the engine lets nothing change. */
+class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapter {
     init {
         NativeLibraryLoader.ensureAvailable()
     }
 
-    private val engine = LedgeraEngine(dbPath)
+    private val engine = if (viewOnly) LedgeraEngine.openForViewing(dbPath) else LedgeraEngine(dbPath)
 
     init {
-        engine.normalizeTagColors()
+        if (!viewOnly) engine.normalizeTagColors()
     }
 
     private val mutableRevision = MutableStateFlow(engine.ledgerRevision())

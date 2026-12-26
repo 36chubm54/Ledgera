@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +49,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.settings.BackupExportFields
+import app.ledgera.settings.BackupExportForm
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.confirmationKeyboardNavigation
 import app.ledgera.shortcuts.focusOnOpen
@@ -58,8 +61,12 @@ import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.DestructiveButton
 import app.ledgera.ui.FormErrors
+import app.ledgera.ui.MoreActionsButton
 import app.ledgera.ui.SectionCard
+import app.ledgera.ui.StatusLine
 import app.ledgera.ui.dialogWidth
+import app.ledgera.validation.DateValidation
+import app.ledgera.validation.localMoment
 
 /** The colours a profile can have; the list keeps the [id]. They read on light and dark surfaces. */
 enum class ProfileColour(val id: String, val label: String, val color: Color) {
@@ -115,7 +122,8 @@ fun ProfileMenu(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean, onMan
             Text("▾", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            host.profiles.forEach { profile ->
+            // One of the archive is here only while it is open.
+            host.profiles.filter { !it.isArchived || it.id == host.current.id }.forEach { profile ->
                 val current = profile.id == host.current.id
                 DropdownMenuItem(
                     leadingIcon = { ColourDot(profile.colour) },
@@ -152,14 +160,17 @@ fun ProfileMenu(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean, onMan
 @Composable
 fun ProfilesSection(viewModel: ProfilesViewModel) {
     val host by viewModel.host.state.collectAsState()
+    val state by viewModel.state.collectAsState()
     SectionCard("Profiles", actions = { OutlinedButton(onClick = viewModel::showNew) { LText("New profile") } }) {
         LText(
             "A profile is a separate ledger with its own base currency, wallets and sync group. Use one for a new country or a shared budget. The theme and the language are the same in all of them.",
             style = MaterialTheme.typography.bodySmall,
             color = Ledgera.colors.muted,
         )
+        // An error of a dialog shows in it.
+        StatusLine(state.error.takeIf { state.dialog == null }, state.notice)
         if (!host.several) return@SectionCard
-        host.profiles.forEach { profile ->
+        host.active.forEach { profile ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 40.dp),
                 horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
@@ -173,8 +184,66 @@ fun ProfilesSection(viewModel: ProfilesViewModel) {
                     TextButton(onClick = { viewModel.open(profile, unsavedInput = false) }) { LText("Switch") }
                 }
                 TextButton(onClick = { viewModel.showEdit(profile) }) { LText("Edit") }
+                if (host.canLeave(profile)) {
+                    MoreActionsButton(
+                        listOfNotNull(
+                            "Move to the archive" to { viewModel.showArchive(profile) },
+                            ("Delete" to { viewModel.showDelete(profile) }).takeIf { host.canDelete(profile) },
+                        ),
+                        enabled = !state.busy,
+                    )
+                }
             }
         }
+        if (host.archived.isEmpty()) return@SectionCard
+        HorizontalDivider()
+        LText("Archive", style = MaterialTheme.typography.titleSmall)
+        host.archived.forEach { ArchivedRow(it, host, state, viewModel) }
+    }
+}
+
+@Composable
+private fun ArchivedRow(profile: LedgerProfile, host: LedgerHostState, state: ProfilesUiState, viewModel: ProfilesViewModel) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ColourDot(profile.colour, 12.dp)
+        Column(Modifier.weight(1f)) {
+            Text(profile.shownName(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LText(profile.archivedSince(), style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+        }
+        if (profile.id == host.current.id) {
+            LText("Open now", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+        } else {
+            TextButton(onClick = { viewModel.open(profile, unsavedInput = false) }) { LText("View") }
+        }
+        TextButton(onClick = { viewModel.restore(profile) }, enabled = !state.busy) { LText("Return") }
+        if (host.canDelete(profile)) {
+            TextButton(onClick = { viewModel.showDelete(profile) }, enabled = !state.busy) { LText("Delete") }
+        }
+    }
+}
+
+private fun LedgerProfile.archivedSince(): String =
+    "In the archive since ${DateValidation.formatDmy(localMoment(archivedAt ?: 0).date)}"
+
+/** Above the screens of a profile from the archive. */
+@Composable
+fun ArchiveStrip(viewModel: ProfilesViewModel) {
+    val host by viewModel.host.state.collectAsState()
+    val state by viewModel.state.collectAsState()
+    if (!host.current.isArchived) return
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = LedgeraSpacing.xl, vertical = LedgeraSpacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LText("View only", style = MaterialTheme.typography.titleSmall)
+        LText(host.current.archivedSince(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = { viewModel.restore(host.current) }, enabled = !state.busy) { LText("Return from the archive") }
     }
 }
 
@@ -198,9 +267,14 @@ fun OtherProfiles(viewModel: ProfilesViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-/** [suggestedCurrency]: the region's, offered first. [pickBackup] asks for a file. */
+/** [suggestedCurrency]: the region's, offered first. [pickBackup] asks for a file, [pickCopy] for the place of a new one. */
 @Composable
-fun ProfileDialogs(viewModel: ProfilesViewModel, suggestedCurrency: String?, pickBackup: () -> String?) {
+fun ProfileDialogs(
+    viewModel: ProfilesViewModel,
+    suggestedCurrency: String?,
+    pickBackup: () -> String?,
+    pickCopy: (protectedCopy: Boolean) -> String?,
+) {
     val state by viewModel.state.collectAsState()
     val shortcutController = LocalShortcutController.current
     val open = state.dialog != null
@@ -212,6 +286,10 @@ fun ProfileDialogs(viewModel: ProfilesViewModel, suggestedCurrency: String?, pic
         null -> Unit
         ProfileDialog.New -> NewProfileDialog(state, viewModel, suggestedCurrency, pickBackup)
         is ProfileDialog.Edit -> EditProfileDialog(dialog.profile, state, viewModel)
+        is ProfileDialog.Archive -> ArchiveProfileDialog(dialog.profile, state, viewModel)
+        is ProfileDialog.Delete -> dialog.encrypted?.let { encrypted ->
+            DeleteProfileDialog(dialog.profile, encrypted, state, viewModel, pickCopy)
+        }
         is ProfileDialog.UnsavedInput -> AlertDialog(
             onDismissRequest = viewModel::closeDialog,
             title = { LText("Open another profile?") },
@@ -228,6 +306,60 @@ fun ProfileDialogs(viewModel: ProfilesViewModel, suggestedCurrency: String?, pic
             dismissButton = { TextButton(onClick = viewModel::closeDialog) { LText("Back to the form") } },
         )
     }
+}
+
+@Composable
+private fun ArchiveProfileDialog(profile: LedgerProfile, state: ProfilesUiState, viewModel: ProfilesViewModel) = AlertDialog(
+    onDismissRequest = viewModel::closeDialog,
+    title = { LText("Move the profile to the archive?") },
+    text = {
+        Column(
+            Modifier.dialogWidth(LedgeraDialogWidth.confirm)
+                .confirmationKeyboardNavigation(viewModel::closeDialog, viewModel::archive),
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+        ) {
+            Text(profile.shownName(), style = MaterialTheme.typography.titleMedium)
+            LText("It leaves the list of profiles, does not sync and opens for viewing and export only. You can return it at any time, here in Settings.")
+            FormErrors(state.error)
+        }
+    },
+    confirmButton = { Button(onClick = viewModel::archive, enabled = !state.busy) { LText("Move to the archive") } },
+    dismissButton = { TextButton(onClick = viewModel::closeDialog, enabled = !state.busy) { LText("Cancel") } },
+)
+
+@Composable
+private fun DeleteProfileDialog(
+    profile: LedgerProfile,
+    encrypted: Boolean,
+    state: ProfilesUiState,
+    viewModel: ProfilesViewModel,
+    pickCopy: (Boolean) -> String?,
+) {
+    val copy = remember(profile.id) { BackupExportForm(encrypted) }
+    AlertDialog(
+        onDismissRequest = viewModel::closeDialog,
+        title = { LText("Delete the profile?") },
+        text = {
+            Column(
+                // Enter does not delete: only a click does.
+                Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(viewModel::closeDialog) {},
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+            ) {
+                Text(profile.shownName(), style = MaterialTheme.typography.titleMedium)
+                LText("The ledger, its keys and its settings are deleted from this device. Other devices keep theirs. First Ledgera saves a copy where you choose, and without it nothing is deleted.")
+                BackupExportFields(copy)
+                FormErrors(state.error)
+            }
+        },
+        confirmButton = {
+            DestructiveButton(
+                onClick = { viewModel.delete(copy.passwordToUse, pickCopy) },
+                label = if (state.busy) "Deleting the profile…" else "Save a copy and delete",
+                enabled = !state.busy && copy.problem == null,
+            )
+        },
+        dismissButton = { TextButton(onClick = viewModel::closeDialog, enabled = !state.busy) { LText("Cancel") } },
+    )
 }
 
 @Composable

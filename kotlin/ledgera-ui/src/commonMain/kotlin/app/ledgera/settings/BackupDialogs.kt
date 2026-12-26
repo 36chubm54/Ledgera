@@ -64,17 +64,24 @@ internal object BackupPassword {
     }
 }
 
-/**
- * What the copy is to be: for an encrypted ledger protected unless the person chooses otherwise,
- * for a plain one the other way round. [onExport] gets the password, or null for an open copy.
- */
+/** What a new copy is to be: for an encrypted ledger protected unless the person chooses otherwise, for a plain one the other way round. */
+internal class BackupExportForm(val encrypted: Boolean) {
+    var protect by mutableStateOf(encrypted)
+    var password by mutableStateOf("")
+    var repeated by mutableStateOf("")
+
+    /** Null when the copy can be made. */
+    val problem: String? get() = if (protect) BackupPassword.problem(password, repeated) else null
+
+    /** Null for an open copy. */
+    val passwordToUse: String? get() = password.takeIf { protect }
+}
+
+/** [onExport] gets the password, or null for an open copy. */
 @Composable
 internal fun BackupExportDialog(encrypted: Boolean, onExport: (String?) -> Unit, onCancel: () -> Unit) {
-    var protect by remember { mutableStateOf(encrypted) }
-    var password by remember { mutableStateOf("") }
-    var repeated by remember { mutableStateOf("") }
-    val problem = if (protect) BackupPassword.problem(password, repeated) else null
-    val export = { if (problem == null) onExport(password.takeIf { protect }) }
+    val form = remember { BackupExportForm(encrypted) }
+    val export = { if (form.problem == null) onExport(form.passwordToUse) }
     AlertDialog(
         onDismissRequest = onCancel,
         title = { LText("Save a copy of the ledger") },
@@ -82,39 +89,43 @@ internal fun BackupExportDialog(encrypted: Boolean, onExport: (String?) -> Unit,
             Column(
                 Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(onCancel, export),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
-            ) {
-                if (encrypted) {
-                    ChoiceRow("Protected copy (.ledgera)", "Opens with the password below or with your recovery key.", protect) { protect = true }
-                    ChoiceRow("Open copy (JSON)", "For other programs. Not encrypted.", !protect) { protect = false }
-                } else {
-                    CheckRow("Protect with a password", protect) { protect = it }
-                }
-                if (protect) {
-                    PasswordField("Password", password) { password = it }
-                    PasswordField("Repeat the password", repeated) { repeated = it }
-                    if (password.length >= BackupPassword.MIN_LENGTH) {
-                        LText(BackupPassword.strength(password), style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
-                    }
-                    FormErrors(problem.takeIf { password.isNotEmpty() && (password.length < BackupPassword.MIN_LENGTH || repeated.isNotEmpty()) })
-                    if (!encrypted) {
-                        LText(
-                            "Without the password this copy cannot be opened: Ledgera does not keep it.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ledgera.colors.muted,
-                        )
-                    }
-                } else {
-                    LText(
-                        "Anyone who gets this file can read the whole ledger.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (encrypted) Ledgera.colors.warning else Ledgera.colors.muted,
-                    )
-                }
-            }
+            ) { BackupExportFields(form) }
         },
-        confirmButton = { Button(onClick = export, enabled = problem == null) { LText("Save a copy") } },
+        confirmButton = { Button(onClick = export, enabled = form.problem == null) { LText("Save a copy") } },
         dismissButton = { TextButton(onClick = onCancel) { LText("Cancel") } },
     )
+}
+
+@Composable
+internal fun BackupExportFields(form: BackupExportForm) {
+    if (form.encrypted) {
+        ChoiceRow("Protected copy (.ledgera)", "Opens with the password below or with your recovery key.", form.protect) { form.protect = true }
+        ChoiceRow("Open copy (JSON)", "For other programs. Not encrypted.", !form.protect) { form.protect = false }
+    } else {
+        CheckRow("Protect with a password", form.protect) { form.protect = it }
+    }
+    if (form.protect) {
+        PasswordField("Password", form.password) { form.password = it }
+        PasswordField("Repeat the password", form.repeated) { form.repeated = it }
+        if (form.password.length >= BackupPassword.MIN_LENGTH) {
+            LText(BackupPassword.strength(form.password), style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+        }
+        val said = form.password.isNotEmpty() && (form.password.length < BackupPassword.MIN_LENGTH || form.repeated.isNotEmpty())
+        FormErrors(form.problem.takeIf { said })
+        if (!form.encrypted) {
+            LText(
+                "Without the password this copy cannot be opened: Ledgera does not keep it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ledgera.colors.muted,
+            )
+        }
+    } else {
+        LText(
+            "Anyone who gets this file can read the whole ledger.",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (form.encrypted) Ledgera.colors.warning else Ledgera.colors.muted,
+        )
+    }
 }
 
 /** Opens a protected copy that this ledger's own key does not. */

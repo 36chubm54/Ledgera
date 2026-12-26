@@ -36,7 +36,7 @@ class LedgerHostTest {
     private val host = LedgerHost(
         opener, list, profile("main"), scope, time, windowHidden = MutableStateFlow(false), quit = { quit++ },
     )
-    private val profiles = ProfilesViewModel(host, list, scope, time)
+    private val profiles = ProfilesViewModel(host, list, scope, time, nowSeconds = { 1_790_000_000 })
 
     private inner class FakeList : ProfileEngine {
         val all = mutableListOf(profile("main"), profile("spain"))
@@ -59,6 +59,13 @@ class LedgerHostTest {
         override fun rename(id: String, name: String) = put(id) { it.copy(name = name) }
         override fun setColour(id: String, colour: String) = put(id) { it.copy(colour = colour) }
         private fun put(id: String, change: (LedgerProfile) -> LedgerProfile) = all.replaceAll { if (it.id == id) change(it) else it }
+        var changeFails = false
+        override fun archive(id: String, at: Long) = if (changeFails) error("read only") else put(id) { it.copy(archivedAt = at) }
+        override fun restore(id: String) = put(id) { it.copy(archivedAt = null) }
+        override fun delete(id: String) {
+            check(all.removeAll { it.id == id })
+            log += "delete $id"
+        }
         override fun opened(id: String) { last = id }
         override fun clearDrafts() { log += "drafts" }
         override fun draft(profile: NewProfile, beside: String) = object : ProfileDraft {
@@ -94,10 +101,23 @@ class LedgerHostTest {
                 importFiles = { null },
                 distributionReserveDays = 5,
                 storeDispatcher = time,
+                viewOnly = profile.isArchived,
             ),
             context = time,
             journalContext = EmptyCoroutineContext,
         )
+
+        var copyProblem: String? = null
+        var secretsStay = false
+        override fun isEncrypted(profile: LedgerProfile) = true
+        override suspend fun saveCopy(profile: LedgerProfile, path: String, password: String?) {
+            copyProblem?.let { throw ProfileCopyException(it) }
+            log += "copy ${profile.id} $path $password"
+        }
+        override fun forgetDeleted(profile: LedgerProfile): () -> Boolean {
+            check(list.all.any { it.id == profile.id }) { "the keys are read before the ledger goes" }
+            return { log += "forget ${profile.id}"; !secretsStay }
+        }
 
         override fun reportFailedStart() = afterUpdate.also { log += "failed start" }
     }
@@ -338,6 +358,133 @@ class LedgerHostTest {
         assertEquals(ProfileContent.Backup("/home/me/copy.ledgera", "right"), list.made!!.content)
         assertEquals("new", shown.current.id)
         assertNull(profiles.state.value.backup, "the password is not kept")
+    }
+
+    private fun archive(id: String) {
+        profiles.showArchive(shown.profiles.single { it.id == id })
+        profiles.archive()
+        settle()
+    }
+
+    @Test
+    fun aProfileInTheArchiveOnlyShowsItsLedger() {
+        started()
+        archive("main")
+        // The open one is opened again, and nothing works on it.
+        assertEquals(listOf("sync- main", "close main", "open main"), log)
+        assertTrue(host.open!!.ledger.viewOnly)
+        assertEquals(1_790_000_000, shown.current.archivedAt)
+        assertEquals(listOf("spain"), shown.active.map { it.id })
+        assertTrue(!shown.canLeave(shown.active.single()), "one stays to work in")
+        log.clear()
+        time.advance(3 * 60 * 60_000L)
+        assertEquals(emptyList(), log)
+
+        profiles.restore(shown.current)
+        settle()
+        assertEquals(listOf("close main", "open main", "sync+ main"), log)
+        assertTrue(!host.open!!.ledger.viewOnly)
+    }
+
+    @Test
+    fun theArchiveIsViewedButDoesNotOpenByItself() {
+        started()
+        archive("spain")
+        assertEquals(emptyList(), log, "it was closed and stays closed")
+        profiles.open(shown.archived.single(), unsavedInput = false)
+        settle()
+        assertEquals("spain", shown.current.id)
+        assertEquals(listOf("main"), shown.others.map { it.id })
+        assertEquals("main", list.last)
+
+        list.last = "spain"
+        host.start()
+        settle()
+        assertEquals("main", shown.current.id)
+    }
+
+    @Test
+    fun aListThatDoesNotChangeSaysSo() {
+        started()
+        list.changeFails = true
+        archive("spain")
+        assertEquals("The profile could not be moved to the archive", profiles.state.value.error)
+        assertEquals(emptyList(), shown.archived)
+    }
+
+    private fun carryOverAndArchive() {
+        profiles.showNew()
+        profiles.chooseBaseCurrency("EUR")
+        settle()
+        val content = ProfileContent.Carried("EUR", listOf(CarriedWallet(1, "5")), listOf(CarriedRate("KZT", "1", "2")), tags = true)
+        profiles.createCarried("Georgia", "teal", content, archiveOpen = true)
+        settle()
+    }
+
+    @Test
+    fun theOldProfileGoesToTheArchiveOnceTheNewOneIsOpen() {
+        started()
+        carryOverAndArchive()
+        assertEquals("new", shown.current.id)
+        assertEquals(listOf("main"), shown.archived.map { it.id })
+        assertTrue(!host.open!!.ledger.viewOnly)
+    }
+
+    @Test
+    fun theOldProfileStaysWhenTheNewOneDoesNotOpen() {
+        opener.results["new"] = LedgerOpening.Failed
+        started()
+        carryOverAndArchive()
+        assertEquals("main", shown.current.id)
+        assertEquals(emptyList(), shown.archived)
+    }
+
+    @Test
+    fun aProfileIsDeletedAfterItsCopy() {
+        started()
+        val spain = shown.others.single()
+        assertTrue(shown.canDelete(spain))
+        assertTrue(!shown.canDelete(shown.current))
+        profiles.showDelete(spain)
+        settle()
+        assertEquals(ProfileDialog.Delete(spain, encrypted = true), profiles.state.value.dialog)
+        profiles.delete("password") { null }
+        settle()
+        assertEquals(emptyList(), log, "no place for the copy was chosen")
+
+        opener.copyProblem = "locked"
+        profiles.delete("password") { "/copy" }
+        settle()
+        assertEquals("locked", profiles.state.value.error)
+        assertEquals(2, shown.profiles.size)
+
+        opener.copyProblem = null
+        profiles.delete("password") { protected -> "/copy".also { assertTrue(protected) } }
+        settle()
+        assertEquals(listOf("copy spain /copy password", "delete spain", "forget spain"), log)
+        assertEquals(listOf("main"), shown.profiles.map { it.id })
+        assertNull(profiles.state.value.dialog)
+        assertEquals("The profile was deleted. Its copy is in the file you chose", profiles.state.value.notice)
+        assertEquals(false, host.busy.value)
+    }
+
+    @Test
+    fun keysThatStayedAreMentioned() {
+        started()
+        opener.secretsStay = true
+        profiles.showDelete(shown.others.single())
+        settle()
+        profiles.delete(null) { "/copy" }
+        settle()
+        assertTrue("stayed" in profiles.state.value.notice!!)
+    }
+
+    @Test
+    fun theFirstProfileCannotBeDeleted() {
+        list.last = "spain"
+        started()
+        assertTrue(shown.canLeave(shown.others.single()))
+        assertTrue(!shown.canDelete(shown.others.single()))
     }
 
     @Test

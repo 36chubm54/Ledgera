@@ -1,11 +1,14 @@
 package app.ledgera.shell
 
+import androidx.compose.runtime.CompositionLocalProvider
 import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.profiles.ArchiveStrip
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraMotion
 
+import app.ledgera.ui.LocalViewOnly
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.rememberCoroutineScope
@@ -213,6 +216,7 @@ fun AppShell(
     val installUpdate: () -> Unit = { trayModel?.let { updateViewModel?.requestInstall(it::requestExit) } }
     if (updateViewModel != null && trayState != null) UpdateDeclinedEffect(updateViewModel, trayState)
     LaunchedEffect(pendingPayments, shellModalOpen, trayState?.shownVersion) {
+        if (ledger.viewOnly) return@LaunchedEffect
         // The first screen comes first. After that a new day is noticed within a minute,
         // also when it began while the computer slept, and right after a dialog closes.
         operationsViewModel.state.first { !it.loading }
@@ -299,7 +303,7 @@ fun AppShell(
             trace = shortcutTrace,
             onFailure = shortcutController::recoverFromFailure,
         ) { binding, resolvedStroke ->
-            when (binding.id) {
+            if (ledger.viewOnly && binding.id.changesLedger) true else when (binding.id) {
                 ShortcutId.HELP -> {
                     if (!showShortcutHelp) showShortcutHelp = true
                     true
@@ -558,6 +562,7 @@ fun AppShell(
     }
 
     ProvideShortcutController(shortcutController) {
+        CompositionLocalProvider(LocalViewOnly provides ledger.viewOnly) {
         ToastHost(
         message = startupNotice ?: shortcutFeedback ?: pendingState.notice ?: when (state.selectedSection) {
             DesktopSection.Operations -> operationsState.notice ?: operationsState.error
@@ -662,7 +667,7 @@ fun AppShell(
                             selected = selected,
                             onClick = { viewModel.select(section) },
                             icon = {
-                                val waiting = if (section == DesktopSection.Mandatory) pendingState.waitingCount else 0
+                                val waiting = if (section == DesktopSection.Mandatory && !ledger.viewOnly) pendingState.waitingCount else 0
                                 BadgedBox(badge = { if (waiting > 0) Badge { Text(badgeText(waiting)) } }) {
                                     NavigationIcon(
                                         icons = section.iconResources(),
@@ -678,6 +683,7 @@ fun AppShell(
             }
 
             Column(Modifier.fillMaxSize()) {
+                profiles?.let { ArchiveStrip(it) }
                 if (state.error != null || state.engineMessage.isMeaningfulStatus()) {
                     StatusBanner(state.engineMessage, state.error)
                 }
@@ -733,7 +739,7 @@ fun AppShell(
                 },
             )
         }
-        profiles?.let { ProfileDialogs(it, suggestedCurrency, settingsFileActions::openBackupPath) }
+        profiles?.let { ProfileDialogs(it, suggestedCurrency, settingsFileActions::openBackupPath, settingsFileActions::saveBackupPath) }
         if (showShortcutHelp) {
             ShortcutHelpDialog(
                 registry = registry,
@@ -745,6 +751,7 @@ fun AppShell(
             updateViewModel?.let { ImportantUpdateDialog(it, onInstall = installUpdate) }
         }
         trayModel?.let { model -> trayState?.question?.let { CloseQuestionDialog(it, model) } }
+        }
     }
 }
 

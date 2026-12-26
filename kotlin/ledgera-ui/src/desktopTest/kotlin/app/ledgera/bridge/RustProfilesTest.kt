@@ -7,21 +7,30 @@ import app.ledgera.lock.LedgerGate
 import app.ledgera.lock.LedgerProtection
 import app.ledgera.lock.LedgerRecoveryException
 import app.ledgera.lock.ProtectionChange
+import app.ledgera.model.CreateOperationRequest
 import app.ledgera.model.Money
+import app.ledgera.model.SyncStartRequest
 import app.ledgera.profiles.CarriedRate
 import app.ledgera.profiles.CarriedWallet
 import app.ledgera.profiles.LedgerProfile
 import app.ledgera.profiles.NewProfile
 import app.ledgera.profiles.ProfileContent
+import app.ledgera.settings.InMemoryCloudSettingsStore
+import app.ledgera.settings.InMemorySyncSettingsStore
 import app.ledgera.settings.InitialSetupInput
+import app.ledgera.shell.LedgerSurroundings
+import app.ledgera.shell.OpenLedger
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
 /** Several profiles on real files, with the password store of the tests. */
@@ -144,5 +153,95 @@ class RustProfilesTest {
         change(spain.ledger, ProtectionChange.Decrypt)
         change(plain.ledger, ProtectionChange.Decrypt)
         assertTrue(store.people.isEmpty() && store.ledgers.isEmpty())
+    }
+
+    private fun income(amount: String) = CreateOperationRequest(
+        type = "income", date = "2026-01-05", walletId = 1, amountOriginal = amount, currency = "KZT",
+        rateAtOperation = "1", amountBase = amount, category = "Salary", note = "",
+    )
+
+    /** Every screen reads the ledger, and nothing gets into it. */
+    @Test
+    fun aLedgerOfTheArchiveShowsEverythingAndTakesNothing() {
+        val journal = folder.resolve("journal.csv").toString()
+        val copy = folder.resolve("copy.json").toString()
+        opened(first) {
+            it.completeInitialSetup(InitialSetupInput("KZT", "Cash", "1000"))
+            it.createRecord(income("50"))
+            it.exportRecordsCsv(journal)
+            it.exportFullBackup(copy)
+        }
+        val before = Files.readAllBytes(Path.of(first))
+        runBlocking {
+            val engine = RustEngineAdapter(first, viewOnly = true)
+            val ledger = OpenLedger(
+                engine,
+                setupPending = false,
+                LedgerSurroundings(
+                    syncStore = InMemorySyncSettingsStore(key = "key", enabled = true),
+                    cloudStore = InMemoryCloudSettingsStore(),
+                    deviceName = "Desk",
+                    importFiles = { null },
+                    distributionReserveDays = 3,
+                    storeDispatcher = Dispatchers.IO,
+                    viewOnly = true,
+                ),
+                context = Dispatchers.Default,
+            )
+            val failures = with(ledger) {
+                listOf(operations, debts, mandatory, reports, budget, analytics, distribution, dashboard, settings)
+                    .forEach { it.refresh() }
+                mapOf(
+                    "operations" to operations.state.first { !it.loading && it.records.isNotEmpty() }.error,
+                    "debts" to debts.state.first { !it.loading }.error,
+                    "mandatory" to mandatory.state.first { !it.loading }.error,
+                    "reports" to reports.state.first { !it.loading }.error,
+                    "budget" to budget.state.first { !it.loading }.error,
+                    "analytics" to analytics.state.first { !it.loading }.error,
+                    "distribution" to distribution.state.first { !it.loading }.error,
+                    "dashboard" to dashboard.state.first { !it.loading }.error,
+                    "settings" to settings.state.first { !it.loading }.error,
+                )
+            }
+            assertEquals(emptyMap(), failures.filterValues { it != null })
+            engine.runAudit()
+
+            val refused = "This profile is in the archive. It can only be viewed"
+            for (change in listOf<suspend () -> Any?>(
+                { engine.createRecord(income("1")) },
+                { engine.importRecordsCsv(journal) },
+                { engine.importFullBackup(copy) },
+                { engine.setBaseCurrency("EUR") },
+            )) {
+                assertTrue(refused in runCatching { change() }.exceptionOrNull()?.message.orEmpty())
+            }
+            assertTrue(runCatching { engine.startSync(SyncStartRequest("Desk", groupKey = null, discovery = false)) }.isFailure)
+            assertTrue(engine.exportFullBackup(copy).importedRows > 0)
+            ledger.close()
+        }
+        assertContentEquals(before, Files.readAllBytes(Path.of(first)))
+        opened(first) { it.createRecord(income("1")) }
+    }
+
+    @Test
+    fun aDeletedProfileTakesItsFolderAndItsKeysWithIt() {
+        opened(first) { }
+        change(first, ProtectionChange.Encrypt(RustLedgerLock.newRecoveryKey()))
+        val spain = create("Spain", "EUR")
+        assertEquals(2, store.ledgers.size)
+        profiles.archive(LedgerProfile.FIRST_ID, at = 5)
+        assertEquals(5, profiles.list().profiles.first().archivedAt)
+        assertTrue(runCatching { profiles.delete(spain.id) }.isFailure, "the last one to work in")
+        profiles.restore(LedgerProfile.FIRST_ID)
+
+        opened(spain.ledger) { }
+        val forget = protection(spain.ledger).forgetDeleted()
+        profiles.delete(spain.id)
+        assertTrue(forget())
+        assertFalse(Path.of(spain.ledger).parent.exists())
+        assertEquals(listOf(LedgerProfile.FIRST_ID), profiles.list().profiles.map { it.id })
+        assertEquals(1, store.ledgers.size)
+        assertEquals(1, store.people.size, "the other profile opens with it")
+        assertEquals("KZT", opened(first) { it.baseCurrency() })
     }
 }

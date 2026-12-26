@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{ProfileResult, failed, list_path};
+use crate::{FIRST_ID, ProfileResult, failed, list_path};
 
 const VERSION: u64 = 1;
 
@@ -64,8 +64,14 @@ impl ListFile {
             .iter()
             .position(|entry| entry.id == id)
             .unwrap_or_else(|| {
-                self.profiles.push(Entry::new(id));
-                self.profiles.len() - 1
+                // Without an entry the first profile is shown before the others.
+                let place = if id == FIRST_ID {
+                    0
+                } else {
+                    self.profiles.len()
+                };
+                self.profiles.insert(place, Entry::new(id));
+                place
             });
         &mut self.profiles[place]
     }

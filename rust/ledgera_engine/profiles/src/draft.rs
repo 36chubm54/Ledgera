@@ -1,4 +1,4 @@
-//! A profile being made.
+//! A profile being made, or deleted.
 //!
 //! Its ledger is built in `profiles/.new-<id>`, a name that is not a profile.
 //! Renaming the folder is the one moment the profile begins to exist: whatever
@@ -9,11 +9,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::{
-    LEDGER_FILE, PROFILES_FOLDER, Profile, ProfileError, ProfileResult, ProfileStore, failed, find,
+    FIRST_ID, LEDGER_FILE, PROFILES_FOLDER, Profile, ProfileError, ProfileResult, ProfileStore, failed, find,
     is_id, valid_colour, valid_name,
 };
 
 const DRAFT_PREFIX: &str = ".new-";
+/// A profile that was deleted and whose files are not all gone yet.
+const DELETED_PREFIX: &str = ".old-";
 
 /// Dropped without [`Draft::finish`], it takes its folder away.
 #[derive(Debug)]
@@ -54,7 +56,38 @@ impl ProfileStore {
         })
     }
 
-    /// Take away what an interrupted creation left behind. Only at the start of
+    /// Delete a profile with everything in its folder. Nothing may hold its ledger
+    /// open. The first profile stays: its ledger lies in the common folder, and
+    /// the app opens it when there is no list.
+    pub fn delete(&self, id: &str) -> ProfileResult<()> {
+        // Refuses before anything is touched, also when a newer app owns the list.
+        self.write(|_, profiles| {
+            find(profiles, id)?;
+            if id == FIRST_ID {
+                return Err(ProfileError::First);
+            }
+            profiles.another_active(id)
+        })?;
+        let folders = self.folder.join(PROFILES_FOLDER);
+        let deleted = folders.join(format!("{DELETED_PREFIX}{id}"));
+        // Renaming is the one moment it stops to exist, whole.
+        fs::rename(folders.join(id), &deleted)
+            .map_err(|error| failed("deleting the profile", &error))?;
+        sync_folder(&folders);
+        // What fails from here on is only litter: an entry without a ledger is not
+        // shown, and the next start clears the folder.
+        let _ = self.write(|list, _| {
+            list.profiles.retain(|entry| entry.id != id);
+            if list.last == id {
+                list.last.clear();
+            }
+            Ok(())
+        });
+        let _ = fs::remove_dir_all(deleted);
+        Ok(())
+    }
+
+    /// Take away what an interrupted creation or deletion left behind. Only at the start of
     /// the app: nothing is being made then.
     pub fn clear_drafts(&self) -> ProfileResult<()> {
         let folders = match fs::read_dir(self.folder.join(PROFILES_FOLDER)) {
@@ -67,7 +100,10 @@ impl ProfileStore {
             let name = folder.file_name();
             let draft = name
                 .to_str()
-                .and_then(|name| name.strip_prefix(DRAFT_PREFIX))
+                .and_then(|name| {
+                    name.strip_prefix(DRAFT_PREFIX)
+                        .or_else(|| name.strip_prefix(DELETED_PREFIX))
+                })
                 .is_some_and(is_id);
             if draft && let Err(error) = fs::remove_dir_all(folder.path()) {
                 result = Err(failed("removing an unfinished profile", &error));

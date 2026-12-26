@@ -41,9 +41,26 @@ interface LedgerOpener {
     /** The models of an open ledger. [change]: how the change of its protection that closed it ended. */
     fun load(profile: LedgerProfile, ready: LedgerOpening.Ready, change: ProtectionOutcome?): OpenLedger
 
+    fun isEncrypted(profile: LedgerProfile): Boolean
+
+    /**
+     * Writes a backup of a profile that is not open to [path] and reads it back. Throws
+     * [ProfileCopyException] when the person can do something about it.
+     */
+    suspend fun saveCopy(profile: LedgerProfile, path: String, password: String?)
+
+    /**
+     * Before the profile is deleted: what this returns forgets its keys and settings on this device
+     * afterwards; false when some of them stayed.
+     */
+    fun forgetDeleted(profile: LedgerProfile): () -> Boolean
+
     /** True when this was the first start after an update: quit, the previous version comes back. */
     fun reportFailedStart(): Boolean
 }
+
+/** [message] is a catalog text. */
+class ProfileCopyException(message: String) : Exception(message)
 
 /** What the window shows. */
 sealed interface LedgerView {
@@ -58,12 +75,22 @@ sealed interface LedgerView {
 data class LedgerHostState(
     /** The one in the window; while another opens, still the one before. */
     val current: LedgerProfile,
+    /** With those in the archive. */
     val profiles: List<LedgerProfile> = listOf(current),
     val view: LedgerView = LedgerView.Opening,
 ) {
     /** With one profile the window says nothing about profiles. */
     val several: Boolean get() = profiles.size > 1
-    val others: List<LedgerProfile> get() = profiles.filter { it.id != current.id }
+    /** To work in: without the archive. */
+    val active: List<LedgerProfile> get() = profiles.filter { !it.isArchived }
+    val archived: List<LedgerProfile> get() = profiles.filter { it.isArchived }
+    val others: List<LedgerProfile> get() = active.filter { it.id != current.id }
+
+    /** Not the open one, whose file is in use, and not the first one, which belongs to the installation. */
+    fun canDelete(profile: LedgerProfile): Boolean = !profile.isFirst && profile.id != current.id && canLeave(profile)
+
+    /** One profile always stays to work in. */
+    fun canLeave(profile: LedgerProfile): Boolean = active.any { it.id != profile.id }
 }
 
 /**
@@ -107,7 +134,8 @@ class LedgerHost(
         }
         if (known != null && known.profiles.isNotEmpty()) {
             mutableState.update { state ->
-                val last = known.profiles.find { it.id == known.last } ?: known.profiles.first()
+                val active = known.profiles.filter { !it.isArchived }
+                val last = active.find { it.id == known.last } ?: active.firstOrNull() ?: known.profiles.first()
                 state.copy(current = last, profiles = known.profiles)
             }
         }
@@ -134,7 +162,7 @@ class LedgerHost(
      * closed in order, and an update is not blamed for a profile that fails later than the start.
      */
     fun switchTo(id: String) = work {
-        val next = state.value.others.find { it.id == id } ?: return@work
+        val next = state.value.profiles.find { it.id == id && it.id != state.value.current.id } ?: return@work
         val previous = state.value.current
         close(LedgerActivity.Switching)
         mutableState.update { it.copy(view = LedgerView.Opening) }
@@ -150,6 +178,37 @@ class LedgerHost(
             show(previous, attempt(previous, unlocked = false), notice)
         }
     }
+
+    /** Closes the open profile and opens it again as the list has it now: for viewing only, or to work in. */
+    fun reopen() = work {
+        val id = state.value.current.id
+        close(LedgerActivity.Switching)
+        mutableState.update { it.copy(view = LedgerView.Opening) }
+        reload()
+        open(state.value.profiles.find { it.id == id } ?: state.value.current)
+    }
+
+    /**
+     * Deletes a profile that is not open, once its copy is at [copyPath]. Returns false when some of
+     * its keys or settings stayed on this device. Throws when the profile is still there.
+     */
+    suspend fun delete(profile: LedgerProfile, copyPath: String, password: String?): Boolean {
+        check(!mutableBusy.value && profile.id != state.value.current.id)
+        mutableBusy.value = true
+        try {
+            return withContext(dispatcher) {
+                opener.saveCopy(profile, copyPath, password)
+                val forget = opener.forgetDeleted(profile)
+                checkNotNull(list).delete(profile.id)
+                forget()
+            }.also { reload() }
+        } finally {
+            mutableBusy.value = false
+        }
+    }
+
+    suspend fun isEncrypted(profile: LedgerProfile): Boolean =
+        withContext(dispatcher) { runCatching { opener.isEncrypted(profile) }.getOrDefault(false) }
 
     /** Reads the list again after it was changed. */
     suspend fun reload() {
@@ -202,8 +261,8 @@ class LedgerHost(
             }
         }
         mutableState.update { it.copy(current = profile, view = view) }
-        // The next start opens another one then; not worth failing for.
-        if (view is LedgerView.Open) withContext(dispatcher) { runCatching { list?.opened(profile.id) } }
+        // The next start opens another one then; not worth failing for. From the archive nothing opens by itself.
+        if (view is LedgerView.Open && !profile.isArchived) withContext(dispatcher) { runCatching { list?.opened(profile.id) } }
     }
 
     private fun work(action: suspend () -> Unit) {

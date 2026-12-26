@@ -47,6 +47,20 @@ enum class ShortcutId {
     MANDATORY_CREATE, MANDATORY_EDIT, MANDATORY_DELETE, MANDATORY_ADD_TO_RECORDS,
     DEBT_CREATE, DEBT_PAY, DEBT_WRITE_OFF, DEBT_DELETE,
     DISTRIBUTION_CREATE, DISTRIBUTION_EDIT, DISTRIBUTION_DELETE, DISTRIBUTION_PREVIOUS, DISTRIBUTION_NEXT,
+    ;
+
+    /** Leads to a change of the ledger: does nothing while it is only viewed. Editing an operation also shows it. */
+    val changesLedger: Boolean
+        get() = when (this) {
+            OPERATION_INCOME, OPERATION_EXPENSE, OPERATION_TRANSFER, OPERATION_DELETE, OPERATION_DELETE_ALL,
+            DASHBOARD_CREATE, DASHBOARD_EDIT, DASHBOARD_DELETE,
+            BUDGET_CREATE, BUDGET_EDIT, BUDGET_DELETE,
+            MANDATORY_CREATE, MANDATORY_DELETE, MANDATORY_ADD_TO_RECORDS,
+            DEBT_CREATE, DEBT_PAY, DEBT_WRITE_OFF, DEBT_DELETE,
+            DISTRIBUTION_CREATE, DISTRIBUTION_EDIT, DISTRIBUTION_DELETE,
+            -> true
+            else -> false
+        }
 }
 
 data class ShortcutBinding(

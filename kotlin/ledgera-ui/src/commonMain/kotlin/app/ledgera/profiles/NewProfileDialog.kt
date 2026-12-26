@@ -73,7 +73,7 @@ internal fun NewProfileDialog(
             locked -> viewModel.openBackup(secret)
             else -> when (beginning) {
                 Beginning.Empty -> viewModel.createEmpty(name, colour, InitialSetupInput(currency, walletName, balance))
-                Beginning.Carried -> viewModel.createCarried(name, colour, carried.content(currency, state))
+                Beginning.Carried -> viewModel.createCarried(name, colour, carried.content(currency, state), carried.archiveOpen)
                 Beginning.Backup -> viewModel.createFromBackup(name, colour)
             }
         }
@@ -110,7 +110,7 @@ internal fun NewProfileDialog(
             )
             Beginning.Carried -> {
                 BaseCurrencyFields(quickCurrencies, currency, { currency = it }, showErrors = state.error != null)
-                CarriedFields(carried, state)
+                CarriedFields(carried, state, canArchive = !viewModel.host.state.value.current.isArchived)
             }
             Beginning.Backup -> {
                 OutlinedButton(onClick = { viewModel.chooseBackup(pickBackup()) }, enabled = !state.busy) {
@@ -137,6 +137,7 @@ private class CarriedForm {
     /** By currency: so many units of the base currency, so many of this one. */
     val rates = mutableStateMapOf<String, Pair<String, String>>()
     var tags by mutableStateOf(true)
+    var archiveOpen by mutableStateOf(false)
 
     fun fill(offers: List<WalletOffer>) = offers.forEach { offer ->
         chosen[offer.id] = true
@@ -162,7 +163,7 @@ private class CarriedForm {
 }
 
 @Composable
-private fun CarriedFields(form: CarriedForm, state: ProfilesUiState) {
+private fun CarriedFields(form: CarriedForm, state: ProfilesUiState, canArchive: Boolean) {
     val showErrors = state.error != null
     LText("Wallets", style = MaterialTheme.typography.labelLarge)
     state.offers.orEmpty().forEach { offer -> OfferRow(offer, form, showErrors) }
@@ -183,6 +184,7 @@ private fun CarriedFields(form: CarriedForm, state: ProfilesUiState) {
         }
     }
     CheckRow("Carry over the tags too", form.tags) { form.tags = it }
+    if (canArchive) CheckRow("Move the open profile to the archive", form.archiveOpen) { form.archiveOpen = it }
     Hint("Entries, debts and auto payments stay in the open profile. It does not change.")
 }
 

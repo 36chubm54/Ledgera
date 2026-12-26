@@ -30,9 +30,18 @@ data class LedgerProfileId(val value: String) {
  * What belongs to one profile and lies outside its ledger. The theme, the language, the tray,
  * the cloud sign-in and the keys of rate providers are the user's, not the profile's.
  */
-class ProfileSettings(profile: LedgerProfileId) {
+class ProfileSettings(private val profile: LedgerProfileId) {
     val sync: SyncSettingsStore = DesktopSyncSettingsStore(profile)
     val distribution = DesktopDistributionPreferences {
         profile.preferences(DesktopProfile.preferences(DesktopDistributionPreferences::class.java))
+    }
+
+    /** The profile was deleted. Those of the first one belong to the installation and stay. */
+    fun forget() {
+        check(profile != LedgerProfileId.First)
+        for (owner in listOf(DesktopSyncSettingsStore::class.java, DesktopDistributionPreferences::class.java)) {
+            profile.preferences(DesktopProfile.preferences(owner)).removeNode()
+        }
+        sync.clearGroupKey()
     }
 }

@@ -9,6 +9,7 @@ import app.ledgera.localization.LErrorText
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.EmptyState
+import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.PageScaffold
@@ -239,34 +240,36 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
             }
             val selectedItem = state.items.firstOrNull { it.id == state.selectedItemId }
             val selectedSubitem = selectedItem?.subitems?.firstOrNull { it.id == state.selectedSubitemId }
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-            ) {
-                Button(onClick = { openDialog(DistributionDialog.NewItem) }) { LText("+ Item", maxLines = 1) }
-                OutlinedButton(
-                    onClick = { state.selectedItemId?.let { openDialog(DistributionDialog.NewSubitem(it)) } },
-                    enabled = state.selectedItemId != null,
-                ) { LText("+ Subitem", maxLines = 1) }
-                OutlinedButton(
-                    onClick = {
-                        selectedSubitem?.let { openDialog(DistributionDialog.EditNode(it.id, true, it.name, it.pct.toString())) }
-                            ?: selectedItem?.let { openDialog(DistributionDialog.EditNode(it.id, false, it.name, it.pct.toString())) }
-                    },
-                    enabled = selectedItem != null,
-                ) { LText("Edit", maxLines = 1) }
-                DestructiveOutlinedButton(
-                    onClick = {
-                        if (selectedSubitem != null) {
-                            viewModel.deleteSubitem(selectedSubitem.id)
-                        } else if (selectedItem != null) {
-                            viewModel.deleteItem(selectedItem.id)
-                        }
-                    },
-                    label = "Delete",
-                    enabled = selectedItem != null,
-                )
+            WhenEditable {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                ) {
+                    Button(onClick = { openDialog(DistributionDialog.NewItem) }) { LText("+ Item", maxLines = 1) }
+                    OutlinedButton(
+                        onClick = { state.selectedItemId?.let { openDialog(DistributionDialog.NewSubitem(it)) } },
+                        enabled = state.selectedItemId != null,
+                    ) { LText("+ Subitem", maxLines = 1) }
+                    OutlinedButton(
+                        onClick = {
+                            selectedSubitem?.let { openDialog(DistributionDialog.EditNode(it.id, true, it.name, it.pct.toString())) }
+                                ?: selectedItem?.let { openDialog(DistributionDialog.EditNode(it.id, false, it.name, it.pct.toString())) }
+                        },
+                        enabled = selectedItem != null,
+                    ) { LText("Edit", maxLines = 1) }
+                    DestructiveOutlinedButton(
+                        onClick = {
+                            if (selectedSubitem != null) {
+                                viewModel.deleteSubitem(selectedSubitem.id)
+                            } else if (selectedItem != null) {
+                                viewModel.deleteItem(selectedItem.id)
+                            }
+                        },
+                        label = "Delete",
+                        enabled = selectedItem != null,
+                    )
+                }
             }
         }
     }
@@ -413,10 +416,12 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                 val selectedAuto = selectedFrozen?.autoFixed == true
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     LText(selectedMonth?.let { "Selected month: ${DateValidation.formatYearMonthForDisplay(it)}" } ?: "Select a month", Modifier.weight(1f))
-                    Button(
-                        onClick = { selectedMonth?.let(viewModel::toggleFixed) },
-                        enabled = selectedMonth != null && !selectedAuto,
-                    ) { LText(if (selectedFrozen == null) "Fix row" else "Unfix row") }
+                    WhenEditable {
+                        Button(
+                            onClick = { selectedMonth?.let(viewModel::toggleFixed) },
+                            enabled = selectedMonth != null && !selectedAuto,
+                        ) { LText(if (selectedFrozen == null) "Fix row" else "Unfix row") }
+                    }
                 }
             }
         }

@@ -3,7 +3,8 @@
 ## Status
 
 Accepted. Done: the list of profiles, the settings of each, creating one
-(empty, with the wallets of the open one, or from a backup) and switching. The archive, deleting and the cloud for other profiles than the first follow.
+(empty, with the wallets of the open one, or from a backup), switching, the archive and deleting.
+The cloud for other profiles than the first follows.
 
 ## Context
 
@@ -51,6 +52,23 @@ currency, a shared group key would have mixed them.
 - **A backup can become a profile**: it is read with the key of the open ledger, or a password or
   recovery key, and gets a ledger number of its own, so it does not sync with the devices of the
   ledger it was made from.
+- **An archived profile is only for viewing**, and the engine sees to it, not the buttons
+  (`storage::view_ledger`). While such a ledger is open, `write_unit` refuses every change and each
+  connection has `PRAGMA query_only`, which also stops what does not go through it, such as sync.
+  The window hides the buttons that change something. An archived ledger does not sync, refresh
+  rates, freeze months or ask about payments, and is never opened by itself, at the start either.
+- **The schema of an archived ledger is still brought up to date** when it is opened, or a later
+  version could not read it. When that is due, a copy goes first to
+  `backups/ledgera-archive-before-update.db` beside it. Encrypting the ledger deletes that copy.
+- **The archive is a date in the list**, so putting a profile there and back changes nothing in its
+  ledger. At least one profile stays outside.
+- **Deleting needs a copy first**: it is written to a file the person chooses, outside the data of
+  the app, and read back; without it nothing is deleted. Renaming the folder to `profiles/.old-<id>`
+  is the moment the profile is gone, and what a crash leaves is removed at the next start. Then go
+  its keys, its settings and the person key when no other profile needs it. Other devices of its
+  sync group keep their ledgers.
+- **The first profile cannot be deleted**, only archived: earlier versions and the updater look for
+  its file, and the cloud works with it alone.
 - **A ledger has a number** (`schema_meta.ledger_id`): none for ledgers from before profiles, for
   good, and a random one for the ledger of a new profile. A device that joins a group takes the
   number with the group key. Requests carry it (`X-Ledgera-Ledger`), and a device with another ledger

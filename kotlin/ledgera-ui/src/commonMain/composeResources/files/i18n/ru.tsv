@@ -1225,3 +1225,27 @@ Choose a backup first	Сначала выберите файл копии
 The copy could not be read	Не удалось прочитать копию
 Rows in the copy: {count}	Строк в копии: {count}
 The copy gets its own profile and does not sync with other devices. The open profile does not change.	Копия станет отдельным профилем и не будет синхронизироваться с другими устройствами. Открытый профиль не изменится.
+Archive	Архив
+View	Посмотреть
+Return	Вернуть
+View only	Только просмотр
+In the archive since {date}	В архиве с {date}
+Return from the archive	Вернуть из архива
+Move to the archive	Убрать в архив
+Move the profile to the archive?	Убрать профиль в архив?
+It leaves the list of profiles, does not sync and opens for viewing and export only. You can return it at any time, here in Settings.	Он уйдёт из списка профилей, перестанет синхронизироваться и будет открываться только для просмотра и экспорта. Вернуть его можно в любой момент здесь же, в настройках.
+Move the open profile to the archive	Убрать открытый профиль в архив
+This profile is in the archive. It can only be viewed	Этот профиль в архиве. Его можно только просматривать
+A profile in the archive does not sync. When it returns, it catches up with the other devices.	Профиль в архиве не синхронизируется. Когда вы его вернёте, он догонит другие устройства.
+The profile could not be moved to the archive	Не удалось убрать профиль в архив
+The profile could not be returned from the archive	Не удалось вернуть профиль из архива
+Delete the profile?	Удалить профиль?
+The ledger, its keys and its settings are deleted from this device. Other devices keep theirs. First Ledgera saves a copy where you choose, and without it nothing is deleted.	Учёт, его ключи и настройки удалятся с этого устройства. На других устройствах они останутся. Сначала Ledgera сохранит копию там, где вы укажете: без неё ничего не удалится.
+Save a copy and delete	Сохранить копию и удалить
+Deleting the profile…	Удаляем профиль…
+The profile could not be deleted	Не удалось удалить профиль
+The profile was deleted. Its copy is in the file you chose	Профиль удалён. Его копия лежит в выбранном файле
+The profile was deleted, but some of its keys or settings stayed on this device	Профиль удалён, но часть его ключей или настроек осталась на этом устройстве
+Choose a folder outside the data of Ledgera: the copy would be deleted with the profile	Выберите папку вне данных Ledgera: иначе копия удалится вместе с профилем
+The profile is locked. Open it with the recovery key first	Профиль заперт. Сначала откройте его ключом восстановления
+The profile could not be opened, so no copy was made. It was not deleted	Профиль не открылся, поэтому копии нет. Он не удалён

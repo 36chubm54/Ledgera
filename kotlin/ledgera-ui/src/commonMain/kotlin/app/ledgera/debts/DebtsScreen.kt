@@ -7,6 +7,7 @@ import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LocalAppLocalization
 
+import app.ledgera.ui.WhenEditable
 import app.ledgera.validation.DateValidation
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
@@ -105,8 +106,10 @@ fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
 
     Box(modifier = modifier.fillMaxSize()) {
         PageScaffold(loading = state.loading, toolbar = {
-            Button(onClick = { viewModel.openCreateDialog("debt") }) { LText("Add debt") }
-            OutlinedButton(onClick = { viewModel.openCreateDialog("loan") }) { LText("Add loan") }
+            WhenEditable {
+                Button(onClick = { viewModel.openCreateDialog("debt") }) { LText("Add debt") }
+                OutlinedButton(onClick = { viewModel.openCreateDialog("loan") }) { LText("Add loan") }
+            }
         }) {
           Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
             DebtsListCard(
@@ -279,11 +282,13 @@ private fun DebtHistoryCard(
 ) {
     val actionsEnabled = selectedDebt != null && selectedDebt.status != "closed"
     SectionCard("History", modifier, actions = {
-        Button(onClick = onPay, enabled = actionsEnabled) { LText("Pay") }
-        OutlinedButton(onClick = onWriteOff, enabled = actionsEnabled) { LText("Write off") }
-        OutlinedButton(onClick = onClose, enabled = actionsEnabled) { LText("Close") }
-        OutlinedButton(onClick = onEdit, enabled = selectedDebt != null) { LText("Edit") }
-        DestructiveOutlinedButton(onClick = onDeleteDebt, label = "Delete debt", enabled = selectedDebt != null)
+        WhenEditable {
+            Button(onClick = onPay, enabled = actionsEnabled) { LText("Pay") }
+            OutlinedButton(onClick = onWriteOff, enabled = actionsEnabled) { LText("Write off") }
+            OutlinedButton(onClick = onClose, enabled = actionsEnabled) { LText("Close") }
+            OutlinedButton(onClick = onEdit, enabled = selectedDebt != null) { LText("Edit") }
+            DestructiveOutlinedButton(onClick = onDeleteDebt, label = "Delete debt", enabled = selectedDebt != null)
+        }
     }) {
         if (selectedDebt == null) {
             EmptyState("Select a debt or loan to view history")
@@ -329,11 +334,13 @@ private fun PaymentRow(payment: DebtPaymentItem, currency: String, onDelete: () 
             trailing = {
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md), verticalAlignment = Alignment.CenterVertically) {
                     Text("${payment.principalPaid.regionAmount()} $currency", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                    TextButton(
-                        onClick = onDelete,
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    ) {
-                        LText("Delete", maxLines = 1)
+                    WhenEditable {
+                        TextButton(
+                            onClick = onDelete,
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) {
+                            LText("Delete", maxLines = 1)
+                        }
                     }
                 }
             },

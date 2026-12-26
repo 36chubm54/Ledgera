@@ -8,6 +8,7 @@ import app.ledgera.localization.regionDecimal
 import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
 
+import app.ledgera.ui.WhenEditable
 import app.ledgera.validation.DateValidation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -80,9 +81,11 @@ fun BudgetScreen(viewModel: BudgetViewModel, modifier: Modifier = Modifier) {
         }
     }
     PageScaffold(modifier = modifier, loading = state.loading, toolbar = {
-        Button(onClick = viewModel::openCreateDialog) { LText("New budget") }
-        OutlinedButton(onClick = viewModel::openEditLimit, enabled = state.selectedBudgetId != null) { LText("Edit limit") }
-        DestructiveOutlinedButton(onClick = viewModel::requestDelete, label = "Delete", enabled = state.selectedBudgetId != null)
+        WhenEditable {
+            Button(onClick = viewModel::openCreateDialog) { LText("New budget") }
+            OutlinedButton(onClick = viewModel::openEditLimit, enabled = state.selectedBudgetId != null) { LText("Edit limit") }
+            DestructiveOutlinedButton(onClick = viewModel::requestDelete, label = "Delete", enabled = state.selectedBudgetId != null)
+        }
         TextButton(onClick = viewModel::refresh) { LText("Refresh") }
     }) {
         BudgetList(state, viewModel, Modifier.weight(1f))

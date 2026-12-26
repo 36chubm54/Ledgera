@@ -143,6 +143,10 @@ pub(crate) fn write_with<T>(
     setup: Setup,
     body: impl FnOnce(&mut WriteTx<'_>) -> StorageResult<T>,
 ) -> StorageResult<Committed<T>> {
+    // SQLite refuses it as well; this says why.
+    if crate::is_view_only(db_path) {
+        return Err(crate::VIEW_ONLY.to_owned());
+    }
     let mut conn = open_sqlite_connection(db_path)?;
     for step in &setup.prepare {
         step(&conn)?;

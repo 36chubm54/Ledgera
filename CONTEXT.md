@@ -19,6 +19,7 @@ _Avoid_: "session", "engine" for the whole of it (the engine is what it works on
 
 **Profile** (профиль): a ledger the app can open, with what belongs to it outside the file: its name, colour and place in the archive (`profiles/src`, the list in `profiles.json`), its sync settings and group key (`runtime/ProfileSettings.kt`). One is open at a time. The **first profile** is the ledger from before profiles: it keeps its place and the old names of its settings (ADR 0014).
 **Carrying over** (перенос) starts a new profile with the balances of the open one's wallets, without its history (`storage/src/carry_over.rs`).
+The **archive** (архив) holds profiles that are only for viewing: the engine refuses to change their ledgers (`storage/src/view_only.rs`). Nothing in it opens by itself.
 The **ledger host** (`profiles/LedgerHost.kt`) puts one in the place of another.
 _Avoid_: "account" (that is the cloud), "user", "workspace"; `DesktopProfile` / `-Dledgera.profile` is not one (it is a copy of all the app's data for tests).
 

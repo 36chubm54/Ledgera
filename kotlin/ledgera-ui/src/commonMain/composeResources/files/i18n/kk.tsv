@@ -1225,3 +1225,27 @@ Choose a backup first	Алдымен көшірме файлын таңдаңы�
 The copy could not be read	Көшірмені оқу мүмкін болмады
 Rows in the copy: {count}	Көшірмедегі жолдар: {count}
 The copy gets its own profile and does not sync with other devices. The open profile does not change.	Көшірме бөлек профиль болады және басқа құрылғылармен синхрондалмайды. Ашық профиль өзгермейді.
+Archive	Мұрағат
+View	Қарау
+Return	Қайтару
+View only	Тек қарау
+In the archive since {date}	Мұрағатта {date} бастап
+Return from the archive	Мұрағаттан қайтару
+Move to the archive	Мұрағатқа жіберу
+Move the profile to the archive?	Профильді мұрағатқа жіберу керек пе?
+It leaves the list of profiles, does not sync and opens for viewing and export only. You can return it at any time, here in Settings.	Ол профильдер тізімінен шығады, синхрондалмайды және тек қарау мен экспорттау үшін ашылады. Оны кез келген уақытта осы жерден, баптаулардан қайтаруға болады.
+Move the open profile to the archive	Ашық профильді мұрағатқа жіберу
+This profile is in the archive. It can only be viewed	Бұл профиль мұрағатта. Оны тек қарауға болады
+A profile in the archive does not sync. When it returns, it catches up with the other devices.	Мұрағаттағы профиль синхрондалмайды. Қайтарылғанда ол басқа құрылғыларды қуып жетеді.
+The profile could not be moved to the archive	Профильді мұрағатқа жіберу мүмкін болмады
+The profile could not be returned from the archive	Профильді мұрағаттан қайтару мүмкін болмады
+Delete the profile?	Профильді жою керек пе?
+The ledger, its keys and its settings are deleted from this device. Other devices keep theirs. First Ledgera saves a copy where you choose, and without it nothing is deleted.	Есеп, оның кілттері мен баптаулары осы құрылғыдан жойылады. Басқа құрылғыларда олар қалады. Алдымен Ledgera көшірмені сіз таңдаған жерге сақтайды, онсыз ештеңе жойылмайды.
+Save a copy and delete	Көшірмені сақтап, жою
+Deleting the profile…	Профиль жойылуда…
+The profile could not be deleted	Профильді жою мүмкін болмады
+The profile was deleted. Its copy is in the file you chose	Профиль жойылды. Оның көшірмесі сіз таңдаған файлда
+The profile was deleted, but some of its keys or settings stayed on this device	Профиль жойылды, бірақ оның кейбір кілттері немесе баптаулары осы құрылғыда қалды
+Choose a folder outside the data of Ledgera: the copy would be deleted with the profile	Ledgera деректерінен тыс қалтаны таңдаңыз: әйтпесе көшірме профильмен бірге жойылады
+The profile is locked. Open it with the recovery key first	Профиль құлыпталған. Алдымен оны қалпына келтіру кілтімен ашыңыз
+The profile could not be opened, so no copy was made. It was not deleted	Профиль ашылмады, сондықтан көшірме жасалмады. Ол жойылған жоқ

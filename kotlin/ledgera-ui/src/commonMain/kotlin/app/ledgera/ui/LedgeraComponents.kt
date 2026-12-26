@@ -244,7 +244,7 @@ fun AdaptiveRow(
     }
 }
 
-/** Placeholder for an empty list or chart, with an optional call to action. */
+/** Placeholder for an empty list or chart, with an optional call to add something. */
 @Composable
 fun EmptyState(
     text: String,
@@ -263,7 +263,7 @@ fun EmptyState(
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )
-        if (actionLabel != null && onAction != null) {
+        if (actionLabel != null && onAction != null && !LocalViewOnly.current) {
             OutlinedButton(onClick = onAction) { LText(actionLabel) }
         }
     }

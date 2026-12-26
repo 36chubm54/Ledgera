@@ -42,8 +42,10 @@ pub enum ProfileListError {
     Unknown,
     NameInvalid,
     ColourInvalid,
-    /// The only profile outside the archive cannot go there.
+    /// The only profile outside the archive can neither go there nor be deleted.
     LastActive,
+    /// The first profile cannot be deleted.
+    First,
     /// A newer version of the app wrote the list.
     Newer,
     Failed {
@@ -58,6 +60,7 @@ impl fmt::Display for ProfileListError {
             Self::NameInvalid => ProfileError::NameInvalid,
             Self::ColourInvalid => ProfileError::ColourInvalid,
             Self::LastActive => ProfileError::LastActive,
+            Self::First => ProfileError::First,
             Self::Newer => ProfileError::Newer,
             Self::Failed { detail } => return formatter.write_str(detail),
         };
@@ -74,6 +77,7 @@ impl From<ProfileError> for ProfileListError {
             ProfileError::NameInvalid => Self::NameInvalid,
             ProfileError::ColourInvalid => Self::ColourInvalid,
             ProfileError::LastActive => Self::LastActive,
+            ProfileError::First => Self::First,
             ProfileError::Newer => Self::Newer,
             ProfileError::Failed(detail) => Self::Failed { detail },
         }
@@ -146,7 +150,8 @@ fn keep_name(store: &ProfileStore, id: &str) {
         return;
     };
     let ledger = ledger_of(profile);
-    if !usable(&ledger) {
+    // One in the archive does not change; it learns its name when it comes back.
+    if profile.archived_at.is_some() || !usable(&ledger) {
         return;
     }
     let Ok(known) = ledger_name(&ledger) else {
@@ -178,6 +183,17 @@ pub fn profile_archive(folder: String, id: String, at_s: i64) -> Result<(), Prof
 #[uniffi::export]
 pub fn profile_restore(folder: String, id: String) -> Result<(), ProfileListError> {
     Ok(ProfileStore::new(folder).restore(&id)?)
+}
+
+/// Delete the profile with everything in its folder. Its ledger must be closed.
+#[uniffi::export]
+pub fn profile_delete(folder: String, id: String) -> Result<(), ProfileListError> {
+    let store = ProfileStore::new(folder);
+    // Windows does not let a folder go while a file in it is open.
+    if let Some(profile) = store.read()?.all.iter().find(|profile| profile.id == id) {
+        lock_ledger(&ledger_of(profile));
+    }
+    Ok(store.delete(&id)?)
 }
 
 /// The ledger of the profile is open: remember it as the one to open at the

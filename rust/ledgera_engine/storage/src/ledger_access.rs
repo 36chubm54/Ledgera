@@ -24,6 +24,18 @@ const CIPHER_CACHE: &str = "PRAGMA cache_size = -65536;";
 
 static KEYS: Mutex<Vec<(PathBuf, SecretKey)>> = Mutex::new(Vec::new());
 
+/// What every write to a ledger of the archive ends with. The app shows it as it is.
+pub const VIEW_ONLY: &str = "This profile is in the archive. It can only be viewed";
+
+/// Ledgers of the archive that are open: nothing may change them.
+static VIEW_ONLY_LEDGERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn view_only_ledgers() -> MutexGuard<'static, Vec<PathBuf>> {
+    VIEW_ONLY_LEDGERS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn keys() -> MutexGuard<'static, Vec<(PathBuf, SecretKey)>> {
     KEYS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -52,16 +64,41 @@ pub(crate) fn forget_key(path: &Path) {
     keys().retain(|(known, _)| *known != name);
 }
 
+pub fn is_view_only(path: impl AsRef<Path>) -> bool {
+    view_only_ledgers().contains(&name_of(path.as_ref()))
+}
+
+/// While it is on, whatever tries to change the ledger fails, on every way in:
+/// screens, import, a restored backup, sync. Nothing may use the ledger now.
+pub(crate) fn set_view_only(db_path: &str, on: bool) {
+    let name = name_of(Path::new(db_path));
+    let mut ledgers = view_only_ledgers();
+    ledgers.retain(|known| *known != name);
+    if on {
+        ledgers.push(name);
+    }
+    drop(ledgers);
+    // Idle connections were opened under the rule from before.
+    crate::storage_release_ledger(db_path);
+}
+
+fn open_guarded(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connection> {
+    let conn = open_with(path, key_of(path).as_ref(), flags)?;
+    if is_view_only(path) {
+        conn.pragma_update(None, "query_only", true)?;
+    }
+    Ok(conn)
+}
+
 /// Open a ledger, or create it when there is no file.
 pub fn open_ledger(path: impl AsRef<Path>) -> rusqlite::Result<Connection> {
-    let path = path.as_ref();
-    open_with(path, key_of(path).as_ref(), OpenFlags::default())
+    open_guarded(path.as_ref(), OpenFlags::default())
 }
 
 /// Open a ledger that must be there already.
 pub(crate) fn open_existing(path: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    open_with(path, key_of(path).as_ref(), flags)
+    open_guarded(path, flags)
 }
 
 pub(crate) fn open_with(
@@ -142,7 +179,7 @@ pub fn unlock_ledger(db_path: &str, key: &SecretKey) -> StorageResult<bool> {
 /// Close the ledger's idle connections and forget its key: an encrypted ledger
 /// has to be unlocked again before the next use. Other ledgers stay open.
 pub fn lock_ledger(db_path: &str) {
-    crate::storage_release_ledger(db_path);
+    set_view_only(db_path, false);
     forget_key(Path::new(db_path));
 }
 

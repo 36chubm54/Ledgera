@@ -14,9 +14,11 @@ import app.ledgera.ui.Caption
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.FormErrors
+import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.MoreActionsButton
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
+import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.wideDialogWidth
 import androidx.compose.foundation.clickable
@@ -114,12 +116,14 @@ fun MandatoryScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         PageScaffold(loading = state.loading, toolbar = {
-            Button(onClick = viewModel::openCreateDialog) { LText("Add mandatory template") }
-            OutlinedButton(onClick = viewModel.pendingPayments::open, enabled = !state.inProgress) {
-                LText("Waiting auto-payments: ${pendingState.waitingCount}")
+            WhenEditable {
+                Button(onClick = viewModel::openCreateDialog) { LText("Add mandatory template") }
+                OutlinedButton(onClick = viewModel.pendingPayments::open, enabled = !state.inProgress) {
+                    LText("Waiting auto-payments: ${pendingState.waitingCount}")
+                }
             }
             MoreActionsButton(
-                items = listOf(
+                items = if (LocalViewOnly.current) listOf("Export" to { confirmExport = true }) else listOf(
                     "Import" to { viewModel.previewImportMandatory(fileActions.openImportPath()) },
                     "Export" to { confirmExport = true },
                     "Delete all" to viewModel::requestDeleteAllTemplates,
@@ -301,7 +305,15 @@ private fun MandatoryTemplateDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
-        title = { LText(if (draft.id == null) "Add mandatory template" else "Edit mandatory template") },
+        title = {
+            LText(
+                when {
+                    LocalViewOnly.current -> "View only"
+                    draft.id == null -> "Add mandatory template"
+                    else -> "Edit mandatory template"
+                },
+            )
+        },
         text = {
             Column(
                 Modifier.wideDialogWidth()
@@ -370,20 +382,24 @@ private fun MandatoryTemplateDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onSubmit, enabled = !submitting && validationError == null) {
-                LText(if (draft.id == null) "Create" else "Save")
+            WhenEditable {
+                Button(onClick = onSubmit, enabled = !submitting && validationError == null) {
+                    LText(if (draft.id == null) "Create" else "Save")
+                }
             }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                onAddToRecords?.let { addToRecords ->
-                    OutlinedButton(onClick = addToRecords, enabled = !submitting) {
-                        LText("Add to records")
+                WhenEditable {
+                    onAddToRecords?.let { addToRecords ->
+                        OutlinedButton(onClick = addToRecords, enabled = !submitting) {
+                            LText("Add to records")
+                        }
                     }
-                }
-                onDelete?.let { delete ->
-                    OutlinedButton(onClick = delete, enabled = !submitting) {
-                        LText("Delete")
+                    onDelete?.let { delete ->
+                        OutlinedButton(onClick = delete, enabled = !submitting) {
+                            LText("Delete")
+                        }
                     }
                 }
                 TextButton(onClick = onCancel, enabled = !submitting) {

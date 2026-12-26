@@ -66,6 +66,19 @@ class ProfileSettingsTest {
     }
 
     @Test
+    fun nothingIsKeptForADeletedProfile() {
+        for (profile in listOf(one, two)) ProfileSettings(profile).apply {
+            sync.setEnabled(true)
+            distribution.saveAutoFreezeGraceDays(5)
+        }
+        ProfileSettings(one).forget()
+        assertFalse(ProfileSettings(one).sync.isEnabled())
+        assertEquals(3, ProfileSettings(one).distribution.loadAutoFreezeGraceDays())
+        assertTrue(ProfileSettings(two).sync.isEnabled())
+        assertFailsWith<IllegalStateException> { ProfileSettings(LedgerProfileId.First).forget() }
+    }
+
+    @Test
     fun allProfilesAreOneInstallation() {
         val install = assertNotNull(ProfileSettings(one).sync.installId())
         assertEquals(install, ProfileSettings(two).sync.installId())

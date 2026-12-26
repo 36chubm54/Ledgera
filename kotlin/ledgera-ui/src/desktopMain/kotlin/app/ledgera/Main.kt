@@ -14,6 +14,7 @@ import app.ledgera.profiles.ProfilesViewModel
 import app.ledgera.runtime.DesktopLedgerOpener
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.LocalViewOnly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import androidx.compose.foundation.layout.Box
@@ -293,8 +294,10 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         }
                         // The version works, only the key is missing: the previous one could not open the ledger either.
                         updateViewModel?.let { LaunchedEffect(it) { it.start() } }
-                        LockedLedgerScreen(locked, others = { running.profiles?.let { OtherProfiles(it) } }) {
-                            DesktopSettingsFileActions(window, appLocalization, current.ledger).openBackupPath()
+                        CompositionLocalProvider(LocalViewOnly provides current.isArchived) {
+                            LockedLedgerScreen(locked, others = { running.profiles?.let { OtherProfiles(it) } }) {
+                                DesktopSettingsFileActions(window, appLocalization, current.ledger).openBackupPath()
+                            }
                         }
                     } else if (view !is LedgerView.Open) {
                         val failed = view as? LedgerView.Failed
@@ -445,6 +448,7 @@ private fun TrayPresence(
 ) {
     val profiles by host.state.collectAsState()
     val payments by content.ledger.mandatory.pendingPayments.state.collectAsState()
+    val waitingPayments = if (content.ledger.viewOnly) 0 else payments.waitingCount
     val sync by content.ledger.sync.state.collectAsState()
     val notices = remember { TrayNotices() }
     val currentContent by rememberUpdatedState(content)
@@ -460,7 +464,8 @@ private fun TrayPresence(
                 }
                 override fun exit() = model.requestExit()
 
-                private fun add(command: TrayCommand) = model.show(command.takeIf { takesInput() })
+                private fun add(command: TrayCommand) =
+                    model.show(command.takeIf { takesInput() && !currentContent.ledger.viewOnly })
 
                 private fun takesInput() = currentContent.ledger.activity.value == LedgerActivity.Open
             },
@@ -474,7 +479,7 @@ private fun TrayPresence(
     }
     val text = content.localization::text
     val name = profiles.current.name.ifEmpty { text(DEFAULT_PROFILE_NAME) }.takeIf { profiles.several }
-    val tooltip = (listOfNotNull(DesktopTray.APP_NAME, name) + trayTooltipLines(payments.waitingCount, sync.trayError()).map(text))
+    val tooltip = (listOfNotNull(DesktopTray.APP_NAME, name) + trayTooltipLines(waitingPayments, sync.trayError()).map(text))
         .joinToString("\n")
     SideEffect {
         tray.update(
@@ -500,7 +505,7 @@ private fun TrayPresence(
         hidden = state.hidden,
         today = now.toLocalDate().toString(),
         hour = now.hour,
-        waitingPayments = payments.waitingCount,
+        waitingPayments = waitingPayments,
         paymentsRemindedOn = payments.remindedOn,
         replacedEdits = sync.conflictTotal,
         groupKeyChanged = sync.groupKeyChanged(),

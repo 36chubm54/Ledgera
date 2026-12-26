@@ -94,8 +94,10 @@ import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.profiles.ProfilesSection
 import app.ledgera.profiles.ProfilesViewModel
+import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.WalletIconKeys
+import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.toComposeTagColor
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
@@ -238,10 +240,12 @@ fun SettingsScreen(
                 )
                 profiles?.let { ProfilesSection(it) }
                 hideOnClose?.let { TraySection(hideOnClose = it, onHideOnCloseChange = onHideOnCloseChange) }
-                DistributionReserveSection(
-                    reserveDays = distributionReserveDays,
-                    onReserveDaysChange = onDistributionReserveDaysChange,
-                )
+                WhenEditable {
+                    DistributionReserveSection(
+                        reserveDays = distributionReserveDays,
+                        onReserveDaysChange = onDistributionReserveDaysChange,
+                    )
+                }
             }
             SettingsPage.Appearance -> {
                 AppearanceSection(appearance = appearance, onAppearanceChange = onAppearanceChange)
@@ -284,63 +288,74 @@ fun SettingsScreen(
                     onRefresh = viewModel::refreshCurrencyRates,
                     onShowHistory = { showCurrencyRateHistory = true },
                 )
-                OnlineProvidersSection(
-                    definitions = state.currencyProviderDefinitions,
-                    statuses = state.currencyProviderStatuses,
-                    settings = state.currencyProviderSettings,
-                    credentialStatuses = state.currencyProviderCredentialStatuses,
-                    exchangeRateCredentialStatus = state.exchangeRateCredentialStatus,
-                    loading = state.loading || state.currencyProviderUpdating,
-                    onAdd = { viewModel.clearFeedback(); editingProvider = null; showProviderDialog = true },
-                    onEdit = { provider -> viewModel.clearFeedback(); editingProvider = provider; showProviderDialog = true },
-                    onDelete = viewModel::deleteCurrencyProvider,
-                    onConfigureExchangeRate = { viewModel.clearFeedback(); showExchangeRateCredentialDialog = true },
-                    onConfigureCredential = { provider ->
-                        viewModel.clearFeedback()
-                        credentialProvider = provider
-                    },
-                    onSetMode = { provider, mode ->
-                        viewModel.setCurrencyProviderMode(
-                            CurrencyProviderSettingRequest(
-                                providerId = provider.providerId,
-                                mode = mode,
-                                primaryEnabled = mode == "primary",
-                                fallbackEnabled = mode == "fallback",
-                                credentialStatus = state.currencyProviderCredentialStatuses[provider.providerId]
-                                    .toProviderCredentialStatus(),
+                WhenEditable {
+                    OnlineProvidersSection(
+                        definitions = state.currencyProviderDefinitions,
+                        statuses = state.currencyProviderStatuses,
+                        settings = state.currencyProviderSettings,
+                        credentialStatuses = state.currencyProviderCredentialStatuses,
+                        exchangeRateCredentialStatus = state.exchangeRateCredentialStatus,
+                        loading = state.loading || state.currencyProviderUpdating,
+                        onAdd = { viewModel.clearFeedback(); editingProvider = null; showProviderDialog = true },
+                        onEdit = { provider -> viewModel.clearFeedback(); editingProvider = provider; showProviderDialog = true },
+                        onDelete = viewModel::deleteCurrencyProvider,
+                        onConfigureExchangeRate = { viewModel.clearFeedback(); showExchangeRateCredentialDialog = true },
+                        onConfigureCredential = { provider ->
+                            viewModel.clearFeedback()
+                            credentialProvider = provider
+                        },
+                        onSetMode = { provider, mode ->
+                            viewModel.setCurrencyProviderMode(
+                                CurrencyProviderSettingRequest(
+                                    providerId = provider.providerId,
+                                    mode = mode,
+                                    primaryEnabled = mode == "primary",
+                                    fallbackEnabled = mode == "fallback",
+                                    credentialStatus = state.currencyProviderCredentialStatuses[provider.providerId]
+                                        .toProviderCredentialStatus(),
+                                )
                             )
-                        )
-                    },
-                    onSetBuiltinMode = { providerId, mode ->
-                        viewModel.setCurrencyProviderMode(
-                            CurrencyProviderSettingRequest(
-                                providerId = providerId,
-                                mode = mode,
-                                primaryEnabled = mode == "primary",
-                                fallbackEnabled = mode == "fallback",
-                                credentialStatus = state.currencyProviderCredentialStatuses[providerId]
-                                    .toProviderCredentialStatus(),
+                        },
+                        onSetBuiltinMode = { providerId, mode ->
+                            viewModel.setCurrencyProviderMode(
+                                CurrencyProviderSettingRequest(
+                                    providerId = providerId,
+                                    mode = mode,
+                                    primaryEnabled = mode == "primary",
+                                    fallbackEnabled = mode == "fallback",
+                                    credentialStatus = state.currencyProviderCredentialStatuses[providerId]
+                                        .toProviderCredentialStatus(),
+                                )
                             )
-                        )
-                    },
-                    onTest = { provider ->
-                        viewModel.testCurrencyProvider(
-                            CurrencyProviderTestRequest(
-                                providerId = provider.providerId,
-                                baseCurrency = state.baseCurrency,
-                                effectiveDate = currentSettingsDate(),
-                                testedAt = currentSettingsDate(),
+                        },
+                        onTest = { provider ->
+                            viewModel.testCurrencyProvider(
+                                CurrencyProviderTestRequest(
+                                    providerId = provider.providerId,
+                                    baseCurrency = state.baseCurrency,
+                                    effectiveDate = currentSettingsDate(),
+                                    testedAt = currentSettingsDate(),
+                                )
                             )
-                        )
-                    },
-                )
+                        },
+                    )
+                }
             }
             SettingsPage.Sync -> {
-                accountViewModel?.let { AccountSection(it, fileActions) }
-                syncViewModel?.let { SyncSection(it) }
+                if (LocalViewOnly.current) {
+                    LText(
+                        "A profile in the archive does not sync. When it returns, it catches up with the other devices.",
+                        color = Ledgera.colors.muted,
+                    )
+                } else {
+                    accountViewModel?.let { AccountSection(it, fileActions) }
+                    syncViewModel?.let { SyncSection(it) }
+                }
             }
             SettingsPage.Data -> {
-                protectionViewModel?.let { ProtectionSection(it, fileActions) }
+                WhenEditable {
+                    protectionViewModel?.let { ProtectionSection(it, fileActions) }
+                }
                 BackupSection(
                     loading = state.loading,
                     onRestore = { viewModel.previewBackup(fileActions.openBackupPath()) },
@@ -682,7 +697,9 @@ private fun BackupSection(loading: Boolean, onRestore: () -> Unit, onExport: () 
             LText("Save the whole ledger to a file, or restore it from one")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onExport, enabled = !loading) { LText("Save a copy") }
-                TextButton(onClick = onRestore, enabled = !loading) { LText("Restore from backup") }
+                WhenEditable {
+                    TextButton(onClick = onRestore, enabled = !loading) { LText("Restore from backup") }
+                }
             }
         }
     }
@@ -709,11 +726,14 @@ private fun CurrencySection(
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Currencies", style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(requestedBase, { requestedBase = it.uppercase().take(3) }, label = { LText("Base currency") }, modifier = Modifier.weight(1f).shortcutTextInput(), singleLine = true)
-                Button(onClick = { onSetBase(requestedBase) }, enabled = !loading && requestedBase.length == 3) { LText("Set") }
-                Button(onClick = onAddRate, enabled = !loading) { LText("Add rate") }
+            WhenEditable {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(requestedBase, { requestedBase = it.uppercase().take(3) }, label = { LText("Base currency") }, modifier = Modifier.weight(1f).shortcutTextInput(), singleLine = true)
+                    Button(onClick = { onSetBase(requestedBase) }, enabled = !loading && requestedBase.length == 3) { LText("Set") }
+                    Button(onClick = onAddRate, enabled = !loading) { LText("Add rate") }
+                }
             }
+            if (LocalViewOnly.current) LText("Base currency: $baseCurrency")
             AdaptiveRow(
                 Modifier.fillMaxWidth(),
                 minLeadingWidth = 120.dp,
@@ -721,7 +741,9 @@ private fun CurrencySection(
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = onShowHistory, enabled = !loading && rates.size > 1) { LText("Rate history", maxLines = 1) }
-                        TextButton(onClick = onRefresh, enabled = !loading) { LText("Refresh now", maxLines = 1) }
+                        WhenEditable {
+                            TextButton(onClick = onRefresh, enabled = !loading) { LText("Refresh now", maxLines = 1) }
+                        }
                     }
                 },
             )
@@ -753,9 +775,11 @@ private fun CurrencySection(
                 visibleRates.forEach { rate ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("${rate.currency}/${rate.baseCurrency} = ${rate.rate.regionNumber()} · ${DateValidation.formatForDisplay(rate.effectiveDate)}")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            TextButton(onClick = { onUpdateRate(rate) }, enabled = !loading) { LText("Update") }
-                            TextButton(onClick = { onDeleteRate(rate.id) }, enabled = !loading) { LText("Delete") }
+                        WhenEditable {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                TextButton(onClick = { onUpdateRate(rate) }, enabled = !loading) { LText("Update") }
+                                TextButton(onClick = { onDeleteRate(rate.id) }, enabled = !loading) { LText("Delete") }
+                            }
                         }
                     }
                 }
@@ -1160,9 +1184,11 @@ private fun CurrencyRateHistoryDialog(
                                         }
                                     },
                                     trailing = {
-                                        Row {
-                                            TextButton(onClick = { onUpdate(rate) }, enabled = !loading) { LText("Update") }
-                                            TextButton(onClick = { onDelete(rate.id) }, enabled = !loading) { LText("Delete") }
+                                        WhenEditable {
+                                            Row {
+                                                TextButton(onClick = { onUpdate(rate) }, enabled = !loading) { LText("Update") }
+                                                TextButton(onClick = { onDelete(rate.id) }, enabled = !loading) { LText("Delete") }
+                                            }
                                         }
                                     },
                                 )
@@ -1268,7 +1294,9 @@ private fun WalletsSection(
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 LText("Wallets", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = onAddWallet) { LText("Add wallet") }
+                WhenEditable {
+                    Button(onClick = onAddWallet) { LText("Add wallet") }
+                }
             }
             if (loading) {
                 CircularProgressIndicator()
@@ -1322,13 +1350,15 @@ private fun WalletRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = Ledgera.colors.muted,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { onEditWallet(wallet) }) {
-                    LText("Edit")
-                }
-                if (wallet.active && !wallet.system) {
-                    TextButton(onClick = { onDeleteWallet(wallet) }) {
-                        LText("Delete")
+            WhenEditable {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { onEditWallet(wallet) }) {
+                        LText("Edit")
+                    }
+                    if (wallet.active && !wallet.system) {
+                        TextButton(onClick = { onDeleteWallet(wallet) }) {
+                            LText("Delete")
+                        }
                     }
                 }
             }

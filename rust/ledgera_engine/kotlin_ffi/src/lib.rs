@@ -58,6 +58,7 @@ use ledgera_engine_storage::{
     complete_initial_setup, initial_setup_pending,
     set_system_wallet_initial_balance, standalone_record_get_row,
     LedgerCompatibility, ledger_compatibility, lock_ledger, storage_set_connection_pooling,
+    view_ledger,
     supported_currencies,
     tag_color_palette, tag_color_rows, tag_names, test_currency_provider_definition,
     transfer_get_row, update_standalone_record_with_tag_colors, update_transfer,
@@ -1230,6 +1231,16 @@ impl LedgeraEngine {
                 return Err(storage_error(reason));
             }
         }
+        Ok(Self { db_path })
+    }
+
+    /// A ledger of the archive: it can be read and exported, and every change is
+    /// refused until it is released. An old one is brought up to date first,
+    /// after a copy of it was made next to it.
+    #[uniffi::constructor]
+    pub fn open_for_viewing(db_path: String) -> Result<Self, LedgeraEngineError> {
+        storage_set_connection_pooling(true);
+        view_ledger(&db_path).map_err(storage_error)?;
         Ok(Self { db_path })
     }
 

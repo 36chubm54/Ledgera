@@ -11,6 +11,7 @@ mod ledger_encryption;
 mod ledger_identity;
 mod ledger_revision;
 pub mod sync_metadata;
+mod view_only;
 mod tag_palette;
 mod wallet_profile;
 mod write_unit;
@@ -50,8 +51,10 @@ pub use ledger_identity::{
     set_ledger_name, set_ledger_number,
 };
 pub use ledger_access::{
-    LedgerFileState, ledger_file_state, lock_ledger, open_ledger, unlock_ledger,
+    LedgerFileState, VIEW_ONLY, is_view_only, ledger_file_state, lock_ledger, open_ledger,
+    unlock_ledger,
 };
+pub use view_only::view_ledger;
 pub use ledger_encryption::replace_locked_ledger;
 #[cfg(feature = "encryption")]
 pub use ledger_encryption::{change_ledger_key, decrypt_ledger, encrypt_ledger};
@@ -651,11 +654,16 @@ pub fn initialize_database(db_path: &str) -> StorageResult<()> {
     let created = !Path::new(db_path).exists();
     let conn = open_sqlite_connection(db_path)?;
     data_version::refuse_newer(&conn)?;
+    bring_up_to_date(&conn, created)
+}
+
+/// The base schema of this build and the rows no ledger is without.
+fn bring_up_to_date(conn: &Connection, created: bool) -> StorageResult<()> {
     conn.execute_batch(INITIAL_SCHEMA).map_err(sqlite_err)?;
-    ensure_currency_refresh_schema(&conn)?;
-    ensure_transfer_currency_columns_on_conn(&conn)?;
-    ensure_wallet_profile_schema(&conn)?;
-    ensure_mandatory_confirm_schema(&conn)?;
+    ensure_currency_refresh_schema(conn)?;
+    ensure_transfer_currency_columns_on_conn(conn)?;
+    ensure_wallet_profile_schema(conn)?;
+    ensure_mandatory_confirm_schema(conn)?;
     conn.execute(
         "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('base_currency', 'KZT')",
         [],
@@ -677,9 +685,9 @@ pub fn initialize_database(db_path: &str) -> StorageResult<()> {
         .map_err(sqlite_err)?;
     }
     if created {
-        mark_initial_setup_pending(&conn)?;
+        mark_initial_setup_pending(conn)?;
     }
-    data_version::mark_current(&conn)
+    data_version::mark_current(conn)
 }
 
 thread_local! {

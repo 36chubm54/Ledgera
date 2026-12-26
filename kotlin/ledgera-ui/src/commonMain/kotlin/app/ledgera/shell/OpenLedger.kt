@@ -45,6 +45,8 @@ class LedgerSurroundings(
     val distributionReserveDays: Int,
     /** A locked keyring may hold a thread for as long as its password dialog is open. */
     val storeDispatcher: CoroutineDispatcher,
+    /** The profile is in the archive: nothing works on the ledger in the background. */
+    val viewOnly: Boolean = false,
     /** Null where the ledger cannot be encrypted (tests). */
     val protection: LedgerProtection? = null,
     /** How the change of the protection that closed this ledger before failed. */
@@ -64,6 +66,9 @@ class OpenLedger(
     /** Where the journal rows are built; tests stay on their own thread. */
     journalContext: CoroutineContext = Dispatchers.Default,
 ) {
+    /** The engine refuses every change: the screens show the ledger and nothing else runs. */
+    val viewOnly: Boolean = surroundings.viewOnly
+
     /** What a person or a screen began. It ends by itself, so closing can wait for it. */
     private val work = SupervisorJob()
     private val workScope = CoroutineScope(context + work)
@@ -88,7 +93,7 @@ class OpenLedger(
     val distribution = DistributionViewModel(
         engine,
         workScope,
-        autoFreezeGraceDays = surroundings.distributionReserveDays,
+        autoFreezeGraceDays = surroundings.distributionReserveDays.takeUnless { viewOnly },
         loadOnStart = false,
     )
     val dashboard = DashboardViewModel(engine, workScope, loadOnStart = false)
@@ -161,6 +166,7 @@ class OpenLedger(
                 DesktopSection.Analytics,
                 DesktopSection.Distribution,
             )
+            if (viewOnly) return@launch
             // The cloud runs on top of local-network sync.
             sync.start()
             account.start()
@@ -175,7 +181,7 @@ class OpenLedger(
     }
 
     private fun startRates() {
-        if (!settled.value || setupPending.value) return
+        if (viewOnly || !settled.value || setupPending.value) return
         settings.startCurrencyRefresh(autoUpdate = true, intervalMinutes = RATES_INTERVAL_MINUTES)
     }
 
@@ -250,8 +256,8 @@ class OpenLedger(
 
     private fun releaseBackground() {
         // Before the first screen is there these have not started; start does it then.
-        sync.release(resume = settled.value)
-        account.release(resume = settled.value)
+        sync.release(resume = settled.value && !viewOnly)
+        account.release(resume = settled.value && !viewOnly)
         startRates()
     }
 

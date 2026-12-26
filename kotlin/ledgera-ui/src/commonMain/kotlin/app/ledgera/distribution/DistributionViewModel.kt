@@ -76,11 +76,12 @@ fun distributionAutoFreezeCutoffMonth(
 class DistributionViewModel(
     private val engine: DistributionEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-    autoFreezeGraceDays: Int = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
+    /** Null: closed months are not fixed by themselves. */
+    autoFreezeGraceDays: Int? = DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS,
     private val today: () -> LedgerDate = ::currentLedgerDate,
     loadOnStart: Boolean = true,
 ) : LedgerScreen {
-    private var autoFreezeGraceDays = coerceDistributionAutoFreezeGraceDays(autoFreezeGraceDays)
+    private var autoFreezeGraceDays = autoFreezeGraceDays?.let(::coerceDistributionAutoFreezeGraceDays)
     private val mutableState = MutableStateFlow(DistributionUiState(loading = true))
     private val loads = LatestLoad(scope, engine::currentVersion)
     override val ledgerLoads get() = loads
@@ -101,7 +102,7 @@ class DistributionViewModel(
      */
     fun updateAutoFreezeGraceDays(days: Int) {
         val normalized = coerceDistributionAutoFreezeGraceDays(days)
-        if (normalized == autoFreezeGraceDays) return
+        if (autoFreezeGraceDays == null || normalized == autoFreezeGraceDays) return
         autoFreezeGraceDays = normalized
         automaticFreezeInitialized = false
         refresh()
@@ -227,10 +228,9 @@ class DistributionViewModel(
                 )
             },
         ) { isCurrent ->
-            if (!automaticFreezeInitialized) {
-                engine.freezeClosedDistributionMonths(
-                    distributionAutoFreezeCutoffMonth(today(), autoFreezeGraceDays),
-                )
+            val graceDays = autoFreezeGraceDays
+            if (graceDays != null && !automaticFreezeInitialized) {
+                engine.freezeClosedDistributionMonths(distributionAutoFreezeCutoffMonth(today(), graceDays))
                 automaticFreezeInitialized = true
             }
             val payload = RefreshPayload(

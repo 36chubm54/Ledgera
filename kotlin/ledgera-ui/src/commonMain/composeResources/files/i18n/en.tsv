@@ -1225,3 +1225,27 @@ Choose a backup first	Choose a backup first
 The copy could not be read	The copy could not be read
 Rows in the copy: {count}	Rows in the copy: {count}
 The copy gets its own profile and does not sync with other devices. The open profile does not change.	The copy gets its own profile and does not sync with other devices. The open profile does not change.
+Archive	Archive
+View	View
+Return	Return
+View only	View only
+In the archive since {date}	In the archive since {date}
+Return from the archive	Return from the archive
+Move to the archive	Move to the archive
+Move the profile to the archive?	Move the profile to the archive?
+It leaves the list of profiles, does not sync and opens for viewing and export only. You can return it at any time, here in Settings.	It leaves the list of profiles, does not sync and opens for viewing and export only. You can return it at any time, here in Settings.
+Move the open profile to the archive	Move the open profile to the archive
+This profile is in the archive. It can only be viewed	This profile is in the archive. It can only be viewed
+A profile in the archive does not sync. When it returns, it catches up with the other devices.	A profile in the archive does not sync. When it returns, it catches up with the other devices.
+The profile could not be moved to the archive	The profile could not be moved to the archive
+The profile could not be returned from the archive	The profile could not be returned from the archive
+Delete the profile?	Delete the profile?
+The ledger, its keys and its settings are deleted from this device. Other devices keep theirs. First Ledgera saves a copy where you choose, and without it nothing is deleted.	The ledger, its keys and its settings are deleted from this device. Other devices keep theirs. First Ledgera saves a copy where you choose, and without it nothing is deleted.
+Save a copy and delete	Save a copy and delete
+Deleting the profile…	Deleting the profile…
+The profile could not be deleted	The profile could not be deleted
+The profile was deleted. Its copy is in the file you chose	The profile was deleted. Its copy is in the file you chose
+The profile was deleted, but some of its keys or settings stayed on this device	The profile was deleted, but some of its keys or settings stayed on this device
+Choose a folder outside the data of Ledgera: the copy would be deleted with the profile	Choose a folder outside the data of Ledgera: the copy would be deleted with the profile
+The profile is locked. Open it with the recovery key first	The profile is locked. Open it with the recovery key first
+The profile could not be opened, so no copy was made. It was not deleted	The profile could not be opened, so no copy was made. It was not deleted
