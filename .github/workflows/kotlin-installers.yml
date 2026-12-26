@@ -91,7 +91,7 @@ jobs:
         with:
           # The default cache is a proprietary component with its own terms.
           cache-provider: basic
-          gradle-version: "9.5.1"
+          gradle-version: "9.9.4"
 
       # OpenSSL of the encrypted ledger. Git Bash puts its own Perl first, which cannot build it, and
       # without NASM the cipher would run without the processor's AES instructions.

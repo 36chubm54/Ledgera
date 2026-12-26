@@ -21,7 +21,7 @@ kotlin {
     jvm("desktop")
 
     sourceSets {
-        val commonMain by getting {
+        getByName("commonMain") {
             dependencies {
                 implementation(libs.compose.runtime)
                 implementation(libs.compose.foundation)
@@ -31,17 +31,17 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.core)
             }
         }
-        val commonTest by getting {
+        getByName("commonTest") {
             dependencies {
                 implementation(kotlin("test"))
             }
         }
-        val desktopTest by getting {
+        getByName("desktopTest") {
             dependencies {
                 implementation(kotlin("test-junit5"))
             }
         }
-        val desktopMain by getting {
+        getByName("desktopMain") {
             kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi/kotlin"))
             dependencies {
                 implementation(compose.desktop.currentOs)
@@ -81,7 +81,7 @@ val uniffiOutDir = layout.buildDirectory.dir("generated/uniffi/kotlin")
 val uniffiConfig = rootProject.layout.projectDirectory.file("rust/ledgera_engine/kotlin_ffi/uniffi.toml")
 val skikoDataDir = rootProject.layout.projectDirectory.dir(".gradle/skiko")
 
-val buildRustKotlinFfi by tasks.registering(Exec::class) {
+val buildRustKotlinFfi = tasks.register<Exec>("buildRustKotlinFfi") {
     workingDir = rootProject.layout.projectDirectory.asFile
     inputs.files(rustInputs)
     // Compiled into test installers only (tools/updater/try-update.ps1).
@@ -107,7 +107,7 @@ val buildRustKotlinFfi by tasks.registering(Exec::class) {
 // JRE is not found there, so it brings its own. Other flags than the engine: its own target folder.
 val updateHelperTargetDir = rootProject.layout.projectDirectory.dir("rust/ledgera_engine/target/update-helper")
 val updateHelperName = if (hostOs.contains("win")) "ledgera-update-helper.exe" else "ledgera-update-helper"
-val buildUpdateHelper by tasks.registering(Exec::class) {
+val buildUpdateHelper = tasks.register<Exec>("buildUpdateHelper") {
     workingDir = rootProject.layout.projectDirectory.asFile
     inputs.files(rustInputs)
     // On Linux the helper checks the signature of a package as root.
@@ -130,7 +130,7 @@ val buildUpdateHelper by tasks.registering(Exec::class) {
 }
 
 /** Files next to the installed program: the splash image and the update helper. */
-val stageAppResources by tasks.registering(Sync::class) {
+val stageAppResources = tasks.register<Sync>("stageAppResources") {
     from(layout.projectDirectory.dir("appResources"))
     into(layout.buildDirectory.dir("appResources"))
     // In-app updates work with the .msi and the .deb only.
@@ -147,7 +147,7 @@ val stageAppResources by tasks.registering(Sync::class) {
 
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(stageAppResources) }
 
-val generateUniffiKotlin by tasks.registering(Exec::class) {
+val generateUniffiKotlin = tasks.register<Exec>("generateUniffiKotlin") {
     dependsOn(buildRustKotlinFfi)
     // Library mode runs `cargo metadata`, so it must start inside the Cargo workspace.
     workingDir = rustWorkspaceDir.asFile
@@ -210,7 +210,7 @@ tasks.named<Test>("desktopTest") {
 
 val localizationDirectory = layout.projectDirectory.dir("src/commonMain/composeResources/files/i18n")
 val localizationFiles = listOf("en.tsv", "ru.tsv", "kk.tsv").map { localizationDirectory.file(it).asFile }
-val verifyLocalizationCatalogs by tasks.registering {
+val verifyLocalizationCatalogs = tasks.register("verifyLocalizationCatalogs") {
     group = "verification"
     description = "Verify that English, Russian, and Kazakh UI catalogs contain the same keys."
     inputs.files(localizationFiles)
@@ -454,7 +454,7 @@ tasks.withType<AbstractJLinkTask>().configureEach {
 // so every set of jars gets its own file name. Windows only: there the per-user install directory is
 // writable, while /opt is not and a macOS bundle would lose its signature.
 if (hostOs.contains("win")) {
-    val nameClassArchive by tasks.registering {
+    val nameClassArchive = tasks.register("nameClassArchive") {
         val nameFile = layout.buildDirectory.file("cds/archive-name.txt")
         inputs.files(tasks.named("desktopJar"), configurations.named("desktopRuntimeClasspath"))
         inputs.property("version", compose.desktop.application.nativeDistributions.packageVersion)
