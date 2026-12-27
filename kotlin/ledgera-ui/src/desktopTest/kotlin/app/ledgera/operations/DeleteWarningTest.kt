@@ -1,0 +1,69 @@
+package app.ledgera.operations
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.use
+import app.ledgera.localization.AppLanguage
+import app.ledgera.localization.AppLocalization
+import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.localization.buildLocalizationCatalogs
+import app.ledgera.localization.parseLocalizationCatalog
+import app.ledgera.model.Money
+import app.ledgera.model.WalletOverdraft
+import app.ledgera.shortcuts.ProvideShortcutController
+import app.ledgera.shortcuts.ShortcutController
+import app.ledgera.theme.LedgeraTheme
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The delete confirmation names the wallets that will go below zero. */
+@OptIn(ExperimentalComposeUiApi::class)
+class DeleteWarningTest {
+    @Test
+    fun aWalletGoingBelowZeroIsNamedWithItsBalance() {
+        val texts = shownFor(listOf(WalletOverdraft("Наличные", Money(-300_000, "KZT"))))
+        val warning = texts.single { "уйдёт в минус" in it }
+        assertTrue(warning.startsWith("Кошелёк «Наличные» уйдёт в минус: ") && warning.endsWith("KZT"), warning)
+        assertTrue("Удалить" in texts, "deleting stays possible")
+    }
+
+    @Test
+    fun withoutSuchWalletsNothingIsAdded() {
+        assertEquals(0, shownFor(emptyList()).count { "минус" in it })
+    }
+
+    private fun shownFor(overdrafts: List<WalletOverdraft>): List<String> =
+        ImageComposeScene(1200, 640, Density(2f)).use { scene ->
+            scene.setContent {
+                CompositionLocalProvider(LocalAppLocalization provides russian()) {
+                    LedgeraTheme {
+                        ProvideShortcutController(ShortcutController()) {
+                            DeleteConfirmDialog(overdrafts, onConfirm = {}, onCancel = {})
+                        }
+                    }
+                }
+            }
+            repeat(30) { scene.render(it * 20_000_000L) }
+            scene.semanticsOwners.flatMap { all(it.unmergedRootSemanticsNode) }
+                .mapNotNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } }
+        }
+
+    private fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
+
+    private fun russian(): AppLocalization {
+        val module = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { if (File(it, "src/commonMain").isDirectory) it else File(it, "kotlin/ledgera-ui") }
+            .first { File(it, "src/commonMain").isDirectory }
+        val (en, ru, kk) = listOf("en", "ru", "kk").map {
+            parseLocalizationCatalog(File(module, "src/commonMain/composeResources/files/i18n/$it.tsv").readBytes())
+        }
+        return AppLocalization(AppLanguage.RUSSIAN, "KZ", buildLocalizationCatalogs(en, ru, kk))
+    }
+}

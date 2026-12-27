@@ -114,6 +114,7 @@ import app.ledgera.model.UpdateTransferRequest
 import app.ledgera.model.UpdateTransferResult
 import app.ledgera.model.WalletDeleteResult
 import app.ledgera.model.WalletOption
+import app.ledgera.model.WalletOverdraft
 import app.ledgera.model.WalletSettingsItem
 import app.ledgera.model.CurrencyRate
 import app.ledgera.model.CurrencyRefreshRequest
@@ -821,6 +822,14 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
 
     override suspend fun deleteAllOperations(): OperationDeleteResult = onEngine {
         engine.deleteAllOperations().toModel()
+    }
+
+    override suspend fun overdraftsAfterDelete(
+        recordIds: List<Long>,
+        transferIds: List<Long>,
+    ): List<WalletOverdraft> = onEngine {
+        engine.overdraftsAfterDelete(recordIds, transferIds)
+            .map { WalletOverdraft(it.walletName, it.balanceAfter.toMoney()) }
     }
 
     override suspend fun deleteOperationsSelection(

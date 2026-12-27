@@ -18,6 +18,7 @@ import app.ledgera.model.UpdateOperationRequest
 import app.ledgera.model.UpdateTransferRequest
 import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.WalletOption
+import app.ledgera.model.WalletOverdraft
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.CurrencyValidation
@@ -25,6 +26,7 @@ import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -987,6 +989,19 @@ class OperationsViewModel(
             }
         }
     }
+
+    /**
+     * The wallets to warn about in a delete confirmation. Nothing when the balance cannot be
+     * told (a currency without a rate): the warning never stands in the way of deleting.
+     */
+    suspend fun overdraftsAfterDelete(recordIds: List<Long>, transferIds: List<Long>): List<WalletOverdraft> =
+        try {
+            engine.overdraftsAfterDelete(recordIds, transferIds)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            emptyList()
+        }
 
     fun deleteAllOperations() {
         if (mutableState.value.filterActive) {

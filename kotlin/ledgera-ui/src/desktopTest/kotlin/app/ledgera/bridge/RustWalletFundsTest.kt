@@ -5,13 +5,16 @@ import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.buildLocalizationCatalogs
 import app.ledgera.localization.parseLocalizationCatalog
 import app.ledgera.model.CreateOperationRequest
+import app.ledgera.model.Money
 import app.ledgera.model.UpdateOperationRequest
+import app.ledgera.model.WalletOverdraft
 import app.ledgera.settings.InitialSetupInput
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 /** The rule "no negative balance" on a real ledger, down to the words the form shows. */
@@ -41,6 +44,18 @@ class RustWalletFundsTest {
                 "В кошельке недостаточно средств, а отрицательный остаток для него запрещён",
                 russian().errorText(error.message.orEmpty()),
             )
+
+            engine.createRecord(
+                CreateOperationRequest(
+                    type = "expense", date = "2026-01-06", walletId = 1, amountOriginal = "30", currency = "KZT",
+                    rateAtOperation = "1", amountBase = "30", category = "Food", note = "",
+                ),
+            )
+            assertEquals(
+                listOf(WalletOverdraft("Cash", Money(-3_000, "KZT"))),
+                engine.overdraftsAfterDelete(listOf(income.id), emptyList()),
+            )
+            assertTrue(engine.deleteRecord(income.id), "a warning, not a ban")
         } finally {
             engine.close()
             folder.toFile().deleteRecursively()

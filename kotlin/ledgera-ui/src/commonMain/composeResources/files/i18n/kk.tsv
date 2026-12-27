@@ -249,6 +249,7 @@ Delete selected operation	Таңдалған операцияны жою
 Delete selected operations	Таңдалған операцияларды жою
 Delete selected payment? The debt or loan remaining amount will be recalculated.	Таңдалған төлем жойылсын ба? Қарыз несиесінің қалған сомасы қайта есептеледі.
 Delete selected standalone operation?	Таңдалған жеке операция жойылсын ба?
+Wallet "{wallet}" will go below zero: {amount}	«{wallet}» әмиянының қалдығы нөлден төмен түседі: {amount}
 Delete selected transfer and linked operation rows?	Таңдалған аударым мен байланысты операциялар жойылсын ба?
 Delete transfer	Аударымды жою
 Delete wallet	Әмиянды жою

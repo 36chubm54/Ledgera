@@ -153,7 +153,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
-- A wallet that may not go below zero no longer does so through its operations: a new expense, an income turned into an expense, a larger expense, a smaller income, or an operation moved to another wallet is refused when the money is not there. Edits that take nothing out still pass, also for a wallet already below zero. The reason is now shown ("Not enough money in the wallet, and it may not go below zero"), for transfers and debts too.
+- A wallet that may not go below zero no longer does so through its operations: a new expense, an income turned into an expense, a larger expense, a smaller income, or an operation moved to another wallet is refused when the money is not there. Edits that take nothing out still pass, also for a wallet already below zero. The reason is now shown ("Not enough money in the wallet, and it may not go below zero"), for transfers and debts too. Deleting an income or a transfer stays possible, but the confirmation names the wallet that will go below zero and its balance.
 - Kotlin Desktop: after joining a group in the first-launch wizard, it no longer asks for a base currency and a balance when the group has no entries yet and counts in the default currency. Another currency chosen there stopped the exchange. A device revoked while Ledgera was closed asks to sign in again instead of showing an account that no longer answers.
 - Kotlin Desktop: the outer half of the ring in "Expenses by category" now reacts to the pointer too.
 - Currency rates: a currency worth less than half a millionth of the base one (the rial in a ledger kept in dollars) made every balance unavailable and the operations impossible to load. It keeps its exact rate now.

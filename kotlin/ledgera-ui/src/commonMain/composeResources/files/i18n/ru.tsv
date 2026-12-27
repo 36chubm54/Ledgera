@@ -249,6 +249,7 @@ Delete selected operation	Удалить выбранную операцию
 Delete selected operations	Удалить выбранные операции
 Delete selected payment? The debt or loan remaining amount will be recalculated.	Удалить выбранный платеж? Остаток долга или займа будет пересчитан.
 Delete selected standalone operation?	Удалить выбранную отдельную операцию?
+Wallet "{wallet}" will go below zero: {amount}	Кошелёк «{wallet}» уйдёт в минус: {amount}
 Delete selected transfer and linked operation rows?	Удалить выбранный перевод и связанные операции?
 Delete transfer	Удалить перевод
 Delete wallet	Удалить кошелек

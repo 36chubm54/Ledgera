@@ -249,6 +249,7 @@ Delete selected operation	Delete selected operation
 Delete selected operations	Delete selected operations
 Delete selected payment? The debt or loan remaining amount will be recalculated.	Delete selected payment? The debt or loan remaining amount will be recalculated.
 Delete selected standalone operation?	Delete selected standalone operation?
+Wallet "{wallet}" will go below zero: {amount}	Wallet "{wallet}" will go below zero: {amount}
 Delete selected transfer and linked operation rows?	Delete selected transfer and linked operation rows?
 Delete transfer	Delete transfer
 Delete wallet	Delete wallet
