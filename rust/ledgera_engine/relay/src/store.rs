@@ -24,6 +24,8 @@ pub enum StoreError {
     TooManyMessages,
     /// The account already has [`MAX_LEDGERS`] ledgers.
     LedgerLimit,
+    /// The ledger was erased, and this device has not brought it back since.
+    LedgerErased,
     NotFound,
     Sql(String),
 }
@@ -31,6 +33,9 @@ pub enum StoreError {
 /// Ledgers (profiles) one account may have. Every id leaves small rows behind
 /// (cursors, expiry), which the byte quota does not count.
 pub const MAX_LEDGERS: i64 = 100;
+/// Devices of one account that still have to hear of an erased ledger; past
+/// this the oldest news go.
+pub const MAX_ERASED_NEWS: i64 = 1000;
 /// Device-to-device messages of one account waiting at once, and their size:
 /// pairing needs a few short ones, and all of them go out in one answer.
 pub const MAX_WAITING_MESSAGES: i64 = 100;
@@ -184,6 +189,16 @@ CREATE TABLE IF NOT EXISTS key_backups (
     ledger_id TEXT NOT NULL,
     blob TEXT NOT NULL,
     PRIMARY KEY (account_id, ledger_id)
+);
+-- A ledger was erased while these devices could still send it: each is refused
+-- until its person turns the cloud on for that ledger again.
+CREATE TABLE IF NOT EXISTS erased_ledgers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    ledger_id TEXT NOT NULL,
+    UNIQUE (account_id, device_id, ledger_id),
+    FOREIGN KEY (account_id, device_id) REFERENCES devices(account_id, id) ON DELETE CASCADE
 );
 ";
 
@@ -550,6 +565,57 @@ impl Store {
         )?)
     }
 
+    /// The key backups of all ledgers of the account: `(ledger, blob)`.
+    pub fn key_backups(&self, account_id: &str) -> StoreResult<Vec<(String, String)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT ledger_id, blob FROM key_backups WHERE account_id = ?1 ORDER BY ledger_id",
+        )?;
+        let rows = stmt.query_map([account_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    // ----- erasing one ledger --------------------------------------------
+
+    /// Drops everything of `ledger`. Every device of the account is refused
+    /// for it from now on, until [`Self::resume_ledger`].
+    pub fn erase_ledger(&self, account_id: &str, ledger: &str) -> StoreResult<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for table in ["changes", "key_backups", "ledger_cursors", "ledger_expiry"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE account_id = ?1 AND ledger_id = ?2"),
+                params![account_id, ledger],
+            )?;
+        }
+        tx.execute(
+            "INSERT OR IGNORE INTO erased_ledgers (account_id, device_id, ledger_id)
+             SELECT account_id, id, ?2 FROM devices WHERE account_id = ?1",
+            params![account_id, ledger],
+        )?;
+        tx.execute(
+            "DELETE FROM erased_ledgers WHERE account_id = ?1 AND id NOT IN (
+                 SELECT id FROM erased_ledgers WHERE account_id = ?1 ORDER BY id DESC LIMIT ?2)",
+            params![account_id, MAX_ERASED_NEWS],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The person wants `ledger` on this device in the cloud. Returns whether
+    /// it had been erased: then the device starts over.
+    pub fn resume_ledger(&self, session: &Session, ledger: &str) -> StoreResult<bool> {
+        let removed = self.conn().execute(
+            "DELETE FROM erased_ledgers WHERE account_id = ?1 AND device_id = ?2 AND ledger_id = ?3",
+            params![session.account_id, session.device_id, ledger],
+        )?;
+        Ok(removed > 0)
+    }
+
+    pub fn check_not_erased(&self, session: &Session, ledger: &str) -> StoreResult<()> {
+        not_erased(&self.conn(), &session.account_id, &session.device_id, ledger)
+    }
+
     /// Bytes counted against the quota: waiting changes and the key backups.
     pub fn used_bytes(&self, account_id: &str) -> StoreResult<i64> {
         used_bytes(&self.conn(), account_id)
@@ -573,6 +639,8 @@ impl Store {
         if used_bytes(&tx, account_id)? + incoming > quota {
             return Err(StoreError::QuotaExceeded);
         }
+        // Under the same lock as the write: an erase cannot slip in between.
+        not_erased(&tx, account_id, author, ledger)?;
         check_ledger(&tx, account_id, ledger)?;
         let mut last = 0;
         {
@@ -885,6 +953,25 @@ fn ledger_cursor(
         params![account_id, device_id, ledger],
         |r| r.get(0),
     )?)
+}
+
+fn not_erased(
+    conn: &Connection,
+    account_id: &str,
+    device_id: &str,
+    ledger: &str,
+) -> StoreResult<()> {
+    let erased: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM erased_ledgers
+             WHERE account_id = ?1 AND device_id = ?2 AND ledger_id = ?3)",
+        params![account_id, device_id, ledger],
+        |r| r.get(0),
+    )?;
+    if erased {
+        Err(StoreError::LedgerErased)
+    } else {
+        Ok(())
+    }
 }
 
 /// The last change of `ledger` dropped by age, 0 when none was.

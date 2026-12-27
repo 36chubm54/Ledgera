@@ -12,6 +12,8 @@
 //! | `GET /v1/account`, `DELETE /v1/account` | access | account, devices, usage; delete all |
 //! | `DELETE /v1/devices/{id}` | access | revoke another device |
 //! | `GET/PUT/DELETE /v1/account/key-backup` | access | wrapped group key (recovery key), per ledger |
+//! | `GET /v1/account/key-backups` | access | those of all ledgers |
+//! | `PUT/DELETE /v1/account/ledger` | access | bring an erased ledger back on this device; erase one ledger |
 //! | `POST /v1/changes`, `GET /v1/changes`, `POST /v1/changes/ack` | access | encrypted change feed, per ledger |
 //!
 //! An account may sync several ledgers (profiles), each with its own group
@@ -28,7 +30,7 @@ use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Query
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -95,6 +97,11 @@ pub fn router(state: AppState) -> Router {
             get(get_key_backup)
                 .put(put_key_backup)
                 .delete(delete_key_backup),
+        )
+        .route("/v1/account/key-backups", get(list_key_backups))
+        .route(
+            "/v1/account/ledger",
+            put(resume_ledger).delete(erase_ledger),
         )
         .route("/v1/devices/{id}", delete(revoke_device))
         .route("/v1/changes", post(push_changes).get(pull_changes))
@@ -179,6 +186,7 @@ impl From<StoreError> for ApiError {
             // The oldest messages expire within minutes.
             StoreError::TooManyMessages => Self::too_many(60),
             StoreError::LedgerLimit => Self::new(StatusCode::CONFLICT, "ledger_limit"),
+            StoreError::LedgerErased => Self::new(StatusCode::GONE, "ledger_erased"),
             StoreError::NotFound => Self::new(StatusCode::NOT_FOUND, "not_found"),
             StoreError::Sql(message) => {
                 tracing::error!("storage: {message}");
@@ -703,9 +711,11 @@ async fn put_key_backup(
     if body.blob.is_empty() || body.blob.len() > MAX_KEY_BACKUP_BYTES {
         return Err(ApiError::bad("blob_invalid"));
     }
+    let ledger = ledger_id(&body.ledger)?;
+    state.store.check_not_erased(&session, ledger)?;
     state.store.set_key_backup(
         &session.account_id,
-        ledger_id(&body.ledger)?,
+        ledger,
         Some(&body.blob),
         state.config.quota_bytes,
     )?;
@@ -724,6 +734,44 @@ async fn delete_key_backup(
         state.config.quota_bytes,
     )?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_key_backups(
+    State(state): State<AppState>,
+    Device(session): Device,
+) -> ApiResult<impl IntoResponse> {
+    let backups: Vec<_> = state
+        .store
+        .key_backups(&session.account_id)?
+        .into_iter()
+        .map(|(ledger, blob)| json!({ "ledger": ledger, "blob": blob }))
+        .collect();
+    Ok(Json(json!({ "backups": backups })))
+}
+
+// ----- one ledger -----------------------------------------------------------
+
+async fn erase_ledger(
+    State(state): State<AppState>,
+    Device(session): Device,
+    Query(query): Query<LedgerQuery>,
+) -> ApiResult<StatusCode> {
+    state
+        .store
+        .erase_ledger(&session.account_id, ledger_id(&query.ledger)?)?;
+    state.waiter(&session.account_id).notify_waiters();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn resume_ledger(
+    State(state): State<AppState>,
+    Device(session): Device,
+    Json(body): Json<LedgerQuery>,
+) -> ApiResult<impl IntoResponse> {
+    let erased = state
+        .store
+        .resume_ledger(&session, ledger_id(&body.ledger)?)?;
+    Ok(Json(json!({ "erased": erased })))
 }
 
 // ----- change feed ----------------------------------------------------------
@@ -779,6 +827,7 @@ async fn pull_changes(
 ) -> ApiResult<impl IntoResponse> {
     let limit = query.limit.unwrap_or(MAX_PAGE).clamp(1, MAX_PAGE);
     let ledger = ledger_id(&query.ledger)?;
+    state.store.check_not_erased(&session, ledger)?;
     let waiter = state.waiter(&session.account_id);
     let notified = waiter.notified();
     tokio::pin!(notified);
@@ -801,6 +850,7 @@ async fn pull_changes(
         let wait = Duration::from_secs(query.wait.min(MAX_WAIT_S));
         if tokio::time::timeout(wait, notified).await.is_ok() {
             still_signed_in(&state, &session)?;
+            state.store.check_not_erased(&session, ledger)?;
             page = state.store.changes_since(
                 &session.account_id,
                 &session.device_id,

@@ -655,3 +655,95 @@ async fn ledgers_are_named_in_the_body_or_the_query() {
         .await;
     assert_eq!(body["blob"], "wrapped");
 }
+
+#[tokio::test]
+async fn an_erased_ledger_is_refused_until_each_device_brings_it_back() {
+    let relay = Relay::private();
+    let (_, laptop) = relay.sign_in("laptop").await;
+    let (_, phone) = relay.sign_in("phone").await;
+    let push = |ledger: &str| Some(json!({ "ledger": ledger, "changes": [change("e1")] }));
+    for ledger in ["", "home-1"] {
+        let (status, _) = relay
+            .call("POST", "/v1/changes", Some(&laptop), push(ledger))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let backup = json!({ "ledger": ledger, "blob": format!("wrapped-{ledger}") });
+        relay
+            .call("PUT", "/v1/account/key-backup", Some(&laptop), Some(backup))
+            .await;
+    }
+    let (_, list) = relay
+        .call("GET", "/v1/account/key-backups", Some(&phone), None)
+        .await;
+    assert_eq!(
+        list["backups"],
+        json!([{ "ledger": "", "blob": "wrapped-" }, { "ledger": "home-1", "blob": "wrapped-home-1" }])
+    );
+
+    // The phone waits for news of the ledger while the laptop erases it.
+    let waiting = {
+        let (app, phone) = (relay.app.clone(), phone.clone());
+        tokio::spawn(async move {
+            let request = Request::get("/v1/changes?since=9&wait=10&ledger=home-1")
+                .header("authorization", format!("Bearer {phone}"))
+                .body(Body::empty())
+                .unwrap();
+            app.oneshot(request).await.unwrap().status()
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (status, _) = relay
+        .call(
+            "DELETE",
+            "/v1/account/ledger?ledger=home-1",
+            Some(&laptop),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(waiting.await.unwrap(), StatusCode::GONE);
+
+    // Nothing on its way brings it back, not even from the device that erased it.
+    for token in [&laptop, &phone] {
+        let (status, body) = relay
+            .call("POST", "/v1/changes", Some(token), push("home-1"))
+            .await;
+        assert_eq!((status, &body["error"]), (StatusCode::GONE, &json!("ledger_erased")));
+    }
+    let backup = json!({ "ledger": "home-1", "blob": "again" });
+    let (status, _) = relay
+        .call("PUT", "/v1/account/key-backup", Some(&phone), Some(backup))
+        .await;
+    assert_eq!(status, StatusCode::GONE);
+
+    // The other ledger is untouched.
+    let (_, page) = relay
+        .call("GET", "/v1/changes?since=0", Some(&phone), None)
+        .await;
+    assert_eq!(page["changes"].as_array().unwrap().len(), 1);
+    let (_, list) = relay
+        .call("GET", "/v1/account/key-backups", Some(&phone), None)
+        .await;
+    assert_eq!(list["backups"].as_array().unwrap().len(), 1);
+
+    // Turned on again by hand, on one device only.
+    for erased in [true, false] {
+        let (status, body) = relay
+            .call(
+                "PUT",
+                "/v1/account/ledger",
+                Some(&phone),
+                Some(json!({ "ledger": "home-1" })),
+            )
+            .await;
+        assert_eq!((status, body), (StatusCode::OK, json!({ "erased": erased })));
+    }
+    let (status, _) = relay
+        .call("POST", "/v1/changes", Some(&phone), push("home-1"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = relay
+        .call("GET", "/v1/changes?since=0&ledger=home-1", Some(&laptop), None)
+        .await;
+    assert_eq!(status, StatusCode::GONE);
+}
