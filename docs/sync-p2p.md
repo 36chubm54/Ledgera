@@ -239,7 +239,7 @@ in the cloud feed such a change is skipped (see `sync-relay.md`).
 - **A deleted asset** keeps its row and snapshots for the capital history, so its
   deletion travels as an edit (`assets.deleted_on`), not as a tombstone. A
   later edit of the asset on another device brings it back; a snapshot added
-  there stays with the deleted asset.
+  there stays with the deleted asset. `assets.deactivated_on` travels the same way.
 - **Replaced local edits** (a peer's later version or deletion of a row this
   device edited last, made without seeing that edit) are kept for 30 days
   in `sync_conflicts`. Each journal entry carries `base`, the version its

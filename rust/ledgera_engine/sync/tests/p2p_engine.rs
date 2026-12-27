@@ -262,7 +262,7 @@ fn delete_travels_through_the_deletion_journal() {
 
 fn asset_state(device: &Device) -> [Vec<Vec<String>>; 2] {
     [
-        device.rows("SELECT uuid, name, is_active, deleted_on FROM assets"),
+        device.rows("SELECT uuid, name, is_active, deactivated_on, deleted_on FROM assets"),
         device.rows(
             "SELECT s.uuid, a.uuid, s.snapshot_date, s.value_minor FROM asset_snapshots s \
              JOIN assets a ON a.id = s.asset_id",
@@ -325,6 +325,7 @@ fn a_later_edit_of_a_deleted_asset_brings_it_back_with_its_snapshots() {
     sync(&a, &b);
     assert_eq!((shown_assets(&a), shown_assets(&b)), (1, 1), "the later edit wins");
     assert_eq!(asset_state(&a)[1].len(), 4);
+    assert_ne!(asset_state(&a)[0][0][3], "NULL", "the day of the deactivation travels");
     assert_eq!(asset_state(&a), asset_state(&b));
 }
 

@@ -54,16 +54,6 @@ class DeleteAssetTest {
         }
     }
 
-    @Test
-    fun aDeactivatedAssetIsNotPromisedAPlaceInTheChart() {
-        open(LedgerWithAssets()) {
-            click("Старый вклад")
-            click("Удалить")
-            assertTrue(shown("Актив «Старый вклад» больше не будет учитываться"))
-            assertTrue(!shown("История снимков останется"))
-        }
-    }
-
     private class Screen(private val scene: ImageComposeScene) {
         private var time = 0L
 

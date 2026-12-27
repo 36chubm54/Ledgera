@@ -550,12 +550,7 @@ internal fun DeleteAssetDialog(asset: DashboardAsset, onConfirm: () -> Unit, onC
     ConfirmDeleteDialog(
         title = "Delete asset?",
         message = "\"${asset.name}\" will no longer count in net worth and goals, on synced devices too. This cannot be undone.",
-        // A deactivated asset is not in the chart, and its deletion does not bring it there.
-        extraContent = if (asset.isActive) {
-            { Caption("Its snapshots stay: the capital chart keeps the past months as they are.") }
-        } else {
-            null
-        },
+        extraContent = { Caption("Its snapshots stay: the capital chart keeps the past months as they are.") },
         onConfirm = onConfirm,
         onDismiss = onCancel,
     )

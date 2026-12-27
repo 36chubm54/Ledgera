@@ -108,6 +108,7 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Dashboard: a deactivated asset leaves the capital chart only from the month of its deactivation; it used to vanish from the past months too. Activated again, it counts in every month as before. Assets deactivated by earlier builds have no date and stay out of the chart. New column `assets.deactivated_on`.
 - Kotlin Desktop: while an update is being prepared the window takes no input and says "Preparing the update…"; forms left open are still there if the installation does not begin. An ordinary exit waits up to 5 seconds for a save or an import that is under way.
 - The open ledger is one module without Compose (`OpenLedger`, ADR 0012): its screens' models, the order of starting, the pause before an update and the closing are under test. UniFFI: `release_file` lets go of the ledger file.
 - Sync errors carry a code from one list for the local network and the cloud instead of a `[sync:…]` or `[relay:…]` mark at the end of a text. Devices send each other the code next to the text (`code` in error answers; earlier builds ignore it and are still understood). UniFFI: sync and relay calls throw `SyncFailure` with a `SyncErrorCode`, and the errors in the sync status, the relay status and a peer's result are codes.
