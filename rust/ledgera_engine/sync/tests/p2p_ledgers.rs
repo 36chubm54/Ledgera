@@ -73,7 +73,7 @@ fn add_record(path: &str, category: &str) {
     create_standalone_record(
         path,
         &StandaloneRecordCreatePayload {
-            record_type: "expense".to_owned(),
+            record_type: "income".to_owned(),
             date: "2026-12-01".to_owned(),
             wallet_id: 1,
             amount_original: "10".to_owned(),

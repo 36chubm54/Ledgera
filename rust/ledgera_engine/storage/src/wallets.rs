@@ -847,7 +847,7 @@ pub(crate) fn wallet_native_balance_minor_filtered_in_tx(
             "SELECT COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0),
                     UPPER(TRIM(currency))
              FROM wallets
-             WHERE id = ?1 AND is_active = 1",
+             WHERE id = ?1",
             [wallet_id],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
         )
