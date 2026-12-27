@@ -634,6 +634,9 @@ data class MandatoryTemplateDraft(
 ) {
     /** Its amount and its amount in the base currency are two numbers. */
     fun isForeign(baseCurrency: String): Boolean = !currency.trim().equals(baseCurrency.trim(), ignoreCase = true)
+
+    /** Without what the engine fills in for a new template: the rate and the base amount. */
+    val typed: MandatoryTemplateDraft get() = if (id == null) copy(rateAtOperation = "", amountBase = "") else this
 }
 
 data class MandatoryAddToRecordsDraft(

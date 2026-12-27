@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -11,6 +12,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
@@ -58,49 +61,65 @@ class FormPropertiesTest {
         assertEquals(1, closed())
     }
 
-    private class Form(private val scene: ImageComposeScene) {
-        private var time = 0L
-
-        fun settle() = repeat(30) { time += 20; scene.render(time * 1_000_000).close() }
-
-        fun type(text: String) {
-            val field = scene.semanticsOwners.flatMap { all(it.unmergedRootSemanticsNode) }
-                .first { SemanticsActions.SetText in it.config }
-            field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
-            settle()
-        }
-
-        fun clickBeside() {
-            scene.sendPointerEvent(PointerEventType.Press, Offset(5f, 5f))
-            scene.sendPointerEvent(PointerEventType.Release, Offset(5f, 5f))
-            settle()
-        }
-
-        fun pressEscape() {
-            scene.sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyDown))
-            scene.sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyUp))
-            settle()
-        }
-
-        private fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
-    }
-
-    private fun form(check: Form.(closed: () -> Int) -> Unit) {
+    private fun form(check: FormScene.(closed: () -> Int) -> Unit) {
         var closed = 0
-        ImageComposeScene(1200, 1200, Density(1f)).use { scene ->
-            scene.setContent {
-                CompositionLocalProvider(LocalAppLocalization provides AppLocalization(AppLanguage.ENGLISH, "KZ")) {
-                    LedgeraTheme {
-                        ProvideShortcutController(ShortcutController()) {
-                            WalletProfileDialog(
-                                wallet, listOf("#2acbb9"), listOf("wallet"), engineError = null,
-                                submitting = false, onSave = {}, onCancel = { closed++ },
-                            )
-                        }
-                    }
-                }
-            }
-            Form(scene).apply { settle(); check { closed } }
-        }
+        inFormScene({
+            WalletProfileDialog(
+                wallet, listOf("#2acbb9"), listOf("wallet"), engineError = null,
+                submitting = false, onSave = {}, onCancel = { closed++ },
+            )
+        }) { check { closed } }
     }
 }
+
+/** A dialog on screen, used by hand: typing, a click beside it and Escape. */
+@OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+internal class FormScene(private val scene: ImageComposeScene) {
+    private var time = 0L
+
+    fun settle() = repeat(30) { time += 20; scene.render(time * 1_000_000).close() }
+
+    /** What the text fields hold, in order. */
+    fun fields(): List<String> = textFields().map { it.config[SemanticsProperties.EditableText].text }
+
+    fun type(text: String, field: Int = 0) {
+        textFields()[field].config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
+        settle()
+    }
+
+    fun clickBeside() {
+        scene.sendPointerEvent(PointerEventType.Press, Offset(5f, 5f))
+        scene.sendPointerEvent(PointerEventType.Release, Offset(5f, 5f))
+        settle()
+    }
+
+    fun click(label: String) {
+        val text = nodes().first { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
+        generateSequence(text) { it.parent }.first { SemanticsActions.OnClick in it.config }
+            .config[SemanticsActions.OnClick].action!!.invoke()
+        settle()
+    }
+
+    fun pressEscape() {
+        scene.sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyDown))
+        scene.sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyUp))
+        settle()
+    }
+
+    private fun textFields() = nodes().filter { SemanticsActions.SetText in it.config }
+
+    private fun nodes() = scene.semanticsOwners.flatMap { all(it.unmergedRootSemanticsNode) }
+
+    private fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun inFormScene(content: @Composable () -> Unit, check: FormScene.() -> Unit): Unit =
+    ImageComposeScene(1200, 1200, Density(1f)).use { scene ->
+        scene.setContent {
+            CompositionLocalProvider(LocalAppLocalization provides AppLocalization(AppLanguage.ENGLISH, "KZ")) {
+                LedgeraTheme { ProvideShortcutController(ShortcutController(), content) }
+            }
+        }
+        FormScene(scene).run { settle(); check() }
+    }

@@ -284,6 +284,49 @@ class MandatoryViewModelTest {
     }
 
     @Test
+    fun theWindowsOverAnEditedTemplateKeepWhatWasTyped() {
+        val viewModel = MandatoryViewModel(FakeMandatoryEngine(), CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        viewModel.selectTemplate(1)
+        viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(period = "yearly"))
+        fun typed() = viewModel.state.value.editDraft?.period
+
+        viewModel.requestDeleteSelectedTemplate()
+        viewModel.closeDeleteTemplateDialog()
+        assertEquals("yearly", typed())
+        viewModel.openAddToRecordsDialog()
+        viewModel.closeAddToRecordsDialog()
+        assertEquals("yearly", typed())
+        viewModel.openAddToRecordsDialog()
+        viewModel.addToRecords()
+        assertEquals("yearly", typed())
+        viewModel.requestDeleteSelectedTemplate()
+        viewModel.deleteSelectedTemplate()
+        assertNull(typed())
+    }
+
+    @Test
+    fun anUntouchedTemplateFormClosesWhenItsPaymentIsAdded() {
+        val viewModel = MandatoryViewModel(FakeMandatoryEngine(), CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        viewModel.selectTemplate(1)
+        viewModel.openAddToRecordsDialog()
+        viewModel.addToRecords()
+        assertNull(viewModel.state.value.editDraft)
+    }
+
+    @Test
+    fun anAmountTypedAndClearedLeavesTheNewTemplateUntouched() {
+        val viewModel = MandatoryViewModel(FakeMandatoryEngine(), CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        viewModel.openCreateDialog()
+        val opened = viewModel.state.value.editDraft!!
+        viewModel.updateDraft(opened.copy(amountOriginal = "10"))
+        viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(amountOriginal = ""))
+        assertEquals(opened.typed, viewModel.state.value.editDraft!!.typed)
+    }
+
+    @Test
     fun deleteSelectedSuccessRefreshesAndShowsNotice() {
         val engine = FakeMandatoryEngine()
         val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))

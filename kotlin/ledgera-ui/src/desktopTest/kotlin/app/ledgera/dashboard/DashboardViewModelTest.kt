@@ -99,6 +99,10 @@ class DashboardViewModelTest {
 
 internal class FakeDashboardEngine(assets: List<DashboardAsset> = emptyList()) : DashboardEngine {
     private val assets = assets.toMutableList()
+
+    /** As a sync brings it. */
+    fun replaceAsset(asset: DashboardAsset) = assets.replaceAll { if (it.id == asset.id) asset else it }
+
     private val goals = mutableListOf<DashboardGoal>()
     var createdAssetValue: String? = null
     var updatedAssetValue: String? = null

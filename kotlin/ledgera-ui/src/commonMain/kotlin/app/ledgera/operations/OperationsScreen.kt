@@ -71,6 +71,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -383,27 +384,31 @@ fun OperationsScreen(
         )
     }
     state.editDraft?.let { draft ->
-        EditOperationDialog(
-            draft = draft,
-            wallets = state.wallets,
-            baseCurrency = state.baseCurrency,
-            incomeCategorySuggestions = state.incomeCategories,
-            expenseCategorySuggestions = state.expenseCategories,
-            incomeNoteSuggestions = state.incomeNoteSuggestions,
-            expenseNoteSuggestions = state.expenseNoteSuggestions,
-            tagSuggestions = state.tags,
-            tagColors = state.tagColors,
-            tagPalette = state.tagPalette,
-            changedElsewhere = state.changedElsewhere,
-            onTakeChangedVersion = viewModel::takeChangedVersion,
-            onDraftChanged = viewModel::updateDraft,
-            onSave = viewModel::updateSelected,
-            onCancel = {
-                confirmDelete = false
-                viewModel.closeEditDialog()
-            },
-            onDelete = { confirmDelete = true },
-        )
+        var version by remember { mutableStateOf(0) }
+        // The version of another device is a form of its own: nothing is typed in it yet.
+        key(version) {
+            EditOperationDialog(
+                draft = draft,
+                wallets = state.wallets,
+                baseCurrency = state.baseCurrency,
+                incomeCategorySuggestions = state.incomeCategories,
+                expenseCategorySuggestions = state.expenseCategories,
+                incomeNoteSuggestions = state.incomeNoteSuggestions,
+                expenseNoteSuggestions = state.expenseNoteSuggestions,
+                tagSuggestions = state.tags,
+                tagColors = state.tagColors,
+                tagPalette = state.tagPalette,
+                changedElsewhere = state.changedElsewhere,
+                onTakeChangedVersion = { viewModel.takeChangedVersion(); version++ },
+                onDraftChanged = viewModel::updateDraft,
+                onSave = viewModel::updateSelected,
+                onCancel = {
+                    confirmDelete = false
+                    viewModel.closeEditDialog()
+                },
+                onDelete = { confirmDelete = true },
+            )
+        }
     }
     state.transferDraft?.let { draft ->
         EditTransferDialog(
@@ -647,7 +652,7 @@ private fun CreateTransferDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        properties = formProperties(date, amount, commissionAmount, note),
+        properties = formProperties(fromWalletId, toWalletId, date, amount, commissionAmount, note),
         title = { LText("Add transfer") },
         text = {
             Column(
@@ -834,27 +839,24 @@ private fun CreateOperationDialog(
         baseCurrency = baseCurrency,
     )
 
-    fun submitOperation() {
-        onSubmit(
-            CreateOperationRequest(
-                type = type,
-                date = date,
-                walletId = walletId,
-                amountOriginal = amount,
-                currency = currency,
-                rateAtOperation = "1",
-                amountBase = amount,
-                category = category,
-                note = note,
-                tags = OperationValidation.parseTags(tags),
-                tagColors = selectedTagColors,
-            ),
-        )
-    }
+    val request = CreateOperationRequest(
+        type = type,
+        date = date,
+        walletId = walletId,
+        amountOriginal = amount,
+        currency = currency,
+        rateAtOperation = "1",
+        amountBase = amount,
+        category = category,
+        note = note,
+        tags = OperationValidation.parseTags(tags),
+        tagColors = selectedTagColors,
+    )
+    fun submitOperation() = onSubmit(request)
 
     AlertDialog(
         onDismissRequest = onCancel,
-        properties = formProperties(type, date, amount, category, note, tags),
+        properties = formProperties(request, tags),
         title = { LText("Add operation") },
         text = {
             CreateOperationForm(

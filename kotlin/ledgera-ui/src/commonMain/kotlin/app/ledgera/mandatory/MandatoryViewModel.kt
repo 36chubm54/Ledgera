@@ -352,6 +352,10 @@ class MandatoryViewModel(
         }
     }
 
+    private fun MandatoryTemplateDraft.isEdited(): Boolean =
+        mutableState.value.templates.firstOrNull { it.id == id }?.toDraft() != this
+
+    /** Over the open form of the template, if any: what was typed there stays. */
     fun openAddToRecordsDialog() {
         val state = mutableState.value
         val templateId = state.selectedTemplateId
@@ -365,7 +369,6 @@ class MandatoryViewModel(
                 walletId = state.wallets.firstOrNull()?.id ?: 0,
                 date = todayDisplayText(),
             ),
-            editDraft = null,
             error = null,
             notice = null,
         )
@@ -398,6 +401,7 @@ class MandatoryViewModel(
                 )
                 mutableState.value = mutableState.value.copy(
                     addToRecordsDraft = null,
+                    editDraft = mutableState.value.editDraft?.takeIf { it.isEdited() },
                     inProgress = false,
                     selectedTemplateId = draft.templateId,
                 )
@@ -412,6 +416,7 @@ class MandatoryViewModel(
         }
     }
 
+    /** Over the open form of the template, if any: it is there again when nothing is deleted. */
     fun requestDeleteSelectedTemplate() {
         val state = mutableState.value
         val templateId = state.selectedTemplateId
@@ -421,7 +426,6 @@ class MandatoryViewModel(
         }
         mutableState.value = state.copy(
             deleteTemplateId = templateId,
-            editDraft = null,
             error = null,
             notice = null,
         )
@@ -440,6 +444,7 @@ class MandatoryViewModel(
                 engine.deleteMandatoryTemplate(templateId)
                 mutableState.value = mutableState.value.copy(
                     deleteTemplateId = null,
+                    editDraft = null,
                     selectedTemplateId = null,
                     inProgress = false,
                 )

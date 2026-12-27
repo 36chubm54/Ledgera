@@ -341,6 +341,7 @@ fun RestoreOfferDialog(state: AccountUiState, viewModel: AccountViewModel) {
     val chosen = remember(offer) { mutableStateListOf<SavedLedger>().apply { addAll(offer.missing) } }
     AlertDialog(
         onDismissRequest = { if (!state.busy) viewModel.cancelRestore() },
+        properties = formProperties(chosen.toSet()),
         title = { LText("Profiles of the account") },
         text = {
             Column(

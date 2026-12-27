@@ -8,6 +8,8 @@ import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.RegisterDebtPaymentRequest
 import app.ledgera.model.UpdateDebtRequest
 import app.ledgera.model.WalletOption
+import app.ledgera.shell.PlaceScroll
+import app.ledgera.ui.inFormScene
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -177,6 +179,33 @@ class DebtsViewModelTest {
         assertEquals("50.00", draft.amount)
         assertEquals("01.03.2026", draft.createdAt)
         assertEquals(false, draft.closed)
+    }
+
+    @Test
+    fun theVersionOfAnotherDeviceIsAnUntouchedForm() {
+        val engine = FakeDebtsEngine()
+        val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        inFormScene({ DebtsScreen(viewModel, PlaceScroll(), onOpenRecord = {}) }) {
+            fun takeAlicia() {
+                engine.replaceDebt(debtItem())
+                viewModel.reloadQuietly(reportFailure = true)
+                viewModel.openEditDialog()
+                engine.replaceDebt(debtItem(contactName = "Alicia"))
+                viewModel.reloadQuietly(reportFailure = true)
+                settle()
+                click("Show the new version")
+                assertEquals("Alicia", viewModel.state.value.editDraft?.contactName)
+            }
+            takeAlicia()
+            clickBeside()
+            assertNull(viewModel.state.value.editDraft)
+
+            takeAlicia()
+            type("Alice")
+            clickBeside()
+            assertEquals("Alice", viewModel.state.value.editDraft?.contactName, "typed, though it is the first version")
+        }
     }
 
     @Test

@@ -68,6 +68,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -163,16 +164,20 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
         }
 
         state.editDraft?.let { draft ->
-            EditDebtDialog(
-                draft = draft,
-                engineError = state.error,
-                submitting = state.editInProgress,
-                changedElsewhere = state.changedElsewhere,
-                onTakeChangedVersion = viewModel::takeChangedVersion,
-                onDraftChange = viewModel::updateEditDraft,
-                onSubmit = viewModel::saveDebtEdit,
-                onCancel = viewModel::closeEditDialog,
-            )
+            var version by remember { mutableStateOf(0) }
+            // The version of another device is a form of its own: nothing is typed in it yet.
+            key(version) {
+                EditDebtDialog(
+                    draft = draft,
+                    engineError = state.error,
+                    submitting = state.editInProgress,
+                    changedElsewhere = state.changedElsewhere,
+                    onTakeChangedVersion = { viewModel.takeChangedVersion(); version++ },
+                    onDraftChange = viewModel::updateEditDraft,
+                    onSubmit = viewModel::saveDebtEdit,
+                    onCancel = viewModel::closeEditDialog,
+                )
+            }
         }
 
         state.actionDraft?.let { draft ->
@@ -424,6 +429,7 @@ private fun DeletePaymentConfirmDialog(
         onDismiss = onCancel,
         submitting = submitting,
         error = engineError,
+        input = deleteLinkedRecord,
     ) {
         Text("${DateValidation.formatForDisplay(payment.paymentDate)} · ${payment.principalPaid.regionAmount()}")
         if (payment.recordId != null) {

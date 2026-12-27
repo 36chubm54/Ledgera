@@ -346,7 +346,7 @@ private fun MandatoryTemplateDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
-        properties = formProperties(draft),
+        properties = formProperties(draft.typed),
         title = {
             LText(
                 when {

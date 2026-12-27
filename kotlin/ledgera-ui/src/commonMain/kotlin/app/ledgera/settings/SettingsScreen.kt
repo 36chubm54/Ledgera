@@ -1524,22 +1524,19 @@ private fun CreateWalletDialog(
         baseCurrency = baseCurrency,
     )
     val initialFocus = rememberInitialFocusRequester()
-    fun submit() {
-        onSubmit(
-            CreateWalletRequest(
-                name = name,
-                currency = currency,
-                initialBalance = initialBalance.ifBlank { "0" },
-                allowNegative = allowNegative,
-                color = color,
-                iconKey = iconKey,
-            ),
-        )
-    }
+    val request = CreateWalletRequest(
+        name = name,
+        currency = currency,
+        initialBalance = initialBalance.ifBlank { "0" },
+        allowNegative = allowNegative,
+        color = color,
+        iconKey = iconKey,
+    )
+    fun submit() = onSubmit(request)
 
     AlertDialog(
         onDismissRequest = onCancel,
-        properties = formProperties(name, initialBalance, allowNegative, currency, color, iconKey),
+        properties = formProperties(request),
         title = { LText("Add wallet") },
         text = {
             Column(

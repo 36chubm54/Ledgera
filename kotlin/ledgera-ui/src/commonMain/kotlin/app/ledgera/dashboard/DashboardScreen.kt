@@ -119,11 +119,14 @@ private sealed class DashboardDialog {
     data object CreateGoal : DashboardDialog()
 }
 
-private data class AssetRefreshRow(
-    val asset: DashboardAsset,
-    val value: String,
-    val note: String,
-)
+private data class TypedSnapshot(val value: String, val note: String)
+
+private class AssetRefreshRow(val asset: DashboardAsset, val snapshot: TypedSnapshot) {
+    val value get() = snapshot.value
+    val note get() = snapshot.note
+}
+
+private fun DashboardAsset.asShown() = TypedSnapshot(currentValue.toDecimalText(), "")
 
 @Composable
 fun DashboardScreen(
@@ -684,12 +687,16 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
 }
 
 @Composable
-private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit) {
+internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit) {
     val state by viewModel.state.collectAsState()
     val assets = state.snapshot?.assets.orEmpty().filter { it.isActive }
     var date by remember { mutableStateOf(DateValidation.formatYmd(currentLedgerDate())) }
-    var rows by remember(assets) {
-        mutableStateOf(assets.map { asset -> AssetRefreshRow(asset, asset.currentValue.toDecimalText(), "") })
+    // By asset, apart from the list: it is read again when a sync brings something, and what was
+    // typed must outlive that. A row nobody touched shows the new value.
+    var typed by remember { mutableStateOf(emptyMap<Long, TypedSnapshot>()) }
+    val rows = assets.map { asset -> AssetRefreshRow(asset, typed[asset.id] ?: asset.asShown()) }
+    fun type(asset: DashboardAsset, snapshot: TypedSnapshot) {
+        typed = if (snapshot == asset.asShown()) typed - asset.id else typed + (asset.id to snapshot)
     }
     val dateError = DateValidation.validateGuiNotFuture(date)
     val validDate = dateError == null
@@ -708,7 +715,7 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
     }
     AlertDialog(
         onDismissRequest = close,
-        properties = formProperties(date, rows),
+        properties = formProperties(date, typed),
         title = { LText("Refresh assets") },
         text = {
             Column(
@@ -736,20 +743,20 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
                     LText("New value", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
                     LText("Note", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
                 }
-                rows.forEachIndexed { index, row ->
+                rows.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                         Text(row.asset.name, Modifier.weight(1.1f))
                         Text(row.asset.currentValue.regionAmount(), Modifier.weight(.9f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(row.asset.currency, Modifier.weight(.55f))
                         OutlinedTextField(
                             value = row.value,
-                            onValueChange = { value -> rows = rows.updated(index, row.copy(value = value)) },
+                            onValueChange = { value -> type(row.asset, row.snapshot.copy(value = value)) },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                         )
                         OutlinedTextField(
                             value = row.note,
-                            onValueChange = { note -> rows = rows.updated(index, row.copy(note = note)) },
+                            onValueChange = { note -> type(row.asset, row.snapshot.copy(note = note)) },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                         )
@@ -773,9 +780,6 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
         dismissButton = { TextButton(onClick = close) { LText("Cancel") } },
     )
 }
-
-private fun <T> List<T>.updated(index: Int, value: T): List<T> =
-    toMutableList().also { it[index] = value }
 
 @Composable
 private fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
