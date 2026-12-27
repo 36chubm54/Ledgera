@@ -1495,15 +1495,24 @@ fn one_recovery_key_brings_back_every_ledger() {
 /// A server of version 0.1.1 has no requests for one ledger of an account.
 #[test]
 fn an_older_server_keeps_working() {
-    use std::io::{Read, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
-            let mut request = [0_u8; 4096];
-            let read = stream.read(&mut request).unwrap();
-            let asks = |what: &str| request[..read].starts_with(what.as_bytes());
+            // The whole request: closing with a part of it unread resets the connection.
+            let mut reader = BufReader::new(&stream);
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") && reader.read_until(b'\n', &mut head).unwrap() > 0 {}
+            let head = String::from_utf8(head).unwrap();
+            let length = head
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                .map_or(0, |(_, length)| length.trim().parse().unwrap());
+            reader.read_exact(&mut vec![0_u8; length]).unwrap();
+            let asks = |what: &str| head.starts_with(what);
             let (status, body) = if asks("GET /v1/account/key-backup?") {
                 ("200 OK", r#"{"blob":"copy"}"#)
             } else if asks("POST /v1/auth/refresh ") {
