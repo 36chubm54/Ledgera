@@ -294,6 +294,7 @@ impl RelayClient {
             "google_refused" | "google_request_invalid" => ErrorCode::GoogleRefused,
             "google_unavailable" => ErrorCode::GoogleUnavailable,
             "not_found" => ErrorCode::NotFound,
+            "ledger_erased" => ErrorCode::LedgerErased,
             _ => ErrorCode::Other,
         };
         Err(reason.because(format!("the cloud server refused: {code}")))
@@ -322,6 +323,21 @@ impl RelayClient {
 
     /// A request as this device: refreshes the access token when it expired.
     fn call(&self, method: &str, path: &str, body: Option<Value>) -> P2pResult<Value> {
+        let (status, value) = self.answer(method, path, body)?;
+        Self::check(status, value)
+    }
+
+    /// The same for a request an older relay does not know: `None` then.
+    fn call_new(&self, method: &str, path: &str, body: Option<Value>) -> P2pResult<Option<Value>> {
+        let (status, value) = self.answer(method, path, body)?;
+        // Its own refusals have a body, an unknown path has none.
+        if matches!(status, 404 | 405) && value.is_null() {
+            return Ok(None);
+        }
+        Self::check(status, value).map(Some)
+    }
+
+    fn answer(&self, method: &str, path: &str, body: Option<Value>) -> P2pResult<(u16, Value)> {
         let cached = self
             .access_token
             .lock()
@@ -334,10 +350,9 @@ impl RelayClient {
         let (status, value) = self.send(method, path, Some(&token), body.as_ref())?;
         if status == 401 {
             let token = self.refresh()?;
-            let (status, value) = self.send(method, path, Some(&token), body.as_ref())?;
-            return Self::check(status, value);
+            return self.send(method, path, Some(&token), body.as_ref());
         }
-        Self::check(status, value)
+        Ok((status, value))
     }
 
     // ----- sign-in ----------------------------------------------------------
@@ -423,47 +438,106 @@ impl RelayClient {
         self.call("DELETE", "/v1/account", None).map(|_| ())
     }
 
+    // ----- ledgers ------------------------------------------------------------
+    //
+    // `ledger` is the number of a ledger: letters, digits, `-` and `_`, or
+    // empty for the one from before profiles.
+
+    /// The person wants `ledger` in the cloud. Returns whether it had been
+    /// erased there: nothing this device sent is left then.
+    pub fn resume_ledger(&self, ledger: &str) -> P2pResult<bool> {
+        let body = Some(json!({ "ledger": ledger }));
+        let answer = self.call_new("PUT", "/v1/account/ledger", body)?;
+        Ok(answer.is_some_and(|answer| answer["erased"] == Value::Bool(true)))
+    }
+
+    /// Erases `ledger` for the whole account: the other devices are refused.
+    pub fn erase_ledger(&self, ledger: &str) -> P2pResult<()> {
+        let path = format!("/v1/account/ledger?ledger={ledger}");
+        // 204 has no body either, but its status is not one of an unknown path.
+        self.call_new("DELETE", &path, None)?
+            .map(drop)
+            .ok_or_else(|| ErrorCode::ServerOutdated.because("the server cannot erase one ledger"))
+    }
+
     // ----- recovery key -----------------------------------------------------
 
-    /// The wrapped group key the account keeps for the default ledger, if any.
-    pub fn key_backup(&self) -> P2pResult<Option<String>> {
-        let body = self.call("GET", "/v1/account/key-backup", None)?;
+    /// The wrapped group key the account keeps for `ledger`, if any.
+    pub fn key_backup(&self, ledger: &str) -> P2pResult<Option<String>> {
+        let path = format!("/v1/account/key-backup?ledger={ledger}");
+        let body = self.call("GET", &path, None)?;
         Ok(body.get("blob").and_then(Value::as_str).map(str::to_owned))
     }
 
-    pub fn set_key_backup(&self, blob: &str) -> P2pResult<()> {
+    /// Those of all ledgers: `(ledger, blob)`. An older relay tells only that
+    /// of the ledger from before profiles.
+    pub fn key_backups(&self) -> P2pResult<Vec<(String, String)>> {
+        let Some(body) = self.call_new("GET", "/v1/account/key-backups", None)? else {
+            let first = self.key_backup("")?;
+            return Ok(first.map(|blob| (String::new(), blob)).into_iter().collect());
+        };
+        let text = |item: &Value, name: &str| {
+            item.get(name)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        Ok(body
+            .get("backups")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|item| (text(item, "ledger"), text(item, "blob")))
+            .collect())
+    }
+
+    pub fn set_key_backup(&self, ledger: &str, blob: &str) -> P2pResult<()> {
         self.call(
             "PUT",
             "/v1/account/key-backup",
-            Some(json!({ "blob": blob })),
+            Some(json!({ "ledger": ledger, "blob": blob })),
         )
         .map(|_| ())
     }
 
-    pub fn delete_key_backup(&self) -> P2pResult<()> {
-        self.call("DELETE", "/v1/account/key-backup", None)
-            .map(|_| ())
+    pub fn delete_key_backup(&self, ledger: &str) -> P2pResult<()> {
+        let path = format!("/v1/account/key-backup?ledger={ledger}");
+        self.call("DELETE", &path, None).map(|_| ())
     }
 
     // ----- change feed ------------------------------------------------------
 
-    pub fn push(&self, changes: &[RelayChange]) -> P2pResult<i64> {
-        let body = self.call("POST", "/v1/changes", Some(json!({ "changes": changes })))?;
+    pub fn push(&self, ledger: &str, changes: &[RelayChange]) -> P2pResult<i64> {
+        let body = self.call(
+            "POST",
+            "/v1/changes",
+            Some(json!({ "ledger": ledger, "changes": changes })),
+        )?;
         Ok(body.get("seq").and_then(Value::as_i64).unwrap_or_default())
     }
 
-    pub fn pull(&self, since: i64, limit: usize, wait_s: u64) -> P2pResult<ChangesPage> {
+    pub fn pull(
+        &self,
+        ledger: &str,
+        since: i64,
+        limit: usize,
+        wait_s: u64,
+    ) -> P2pResult<ChangesPage> {
         let path = format!(
-            "/v1/changes?since={since}&limit={limit}&wait={}",
+            "/v1/changes?ledger={ledger}&since={since}&limit={limit}&wait={}",
             wait_s.min(MAX_WAIT_S)
         );
         serde_json::from_value(self.call("GET", &path, None)?)
             .map_err(|error| error.to_string().into())
     }
 
-    pub fn ack(&self, seq: i64) -> P2pResult<()> {
-        self.call("POST", "/v1/changes/ack", Some(json!({ "seq": seq })))
-            .map(|_| ())
+    pub fn ack(&self, ledger: &str, seq: i64) -> P2pResult<()> {
+        self.call(
+            "POST",
+            "/v1/changes/ack",
+            Some(json!({ "ledger": ledger, "seq": seq })),
+        )
+        .map(|_| ())
     }
 
     // ----- messages ---------------------------------------------------------

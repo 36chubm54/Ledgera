@@ -26,8 +26,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::group::{Entered, Entry, Group, Held};
+use crate::group::{Entered, Entry, Group, Held, OtherLedger};
 use crate::intake::{self, Page, Permit};
+use crate::relay::recovery::SavedLedger;
 use crate::{ErrorCode, SyncError};
 
 use super::P2pResult;
@@ -142,6 +143,9 @@ pub struct P2pStatus {
     pub changes_received: u64,
     /// SHA-256 of this device's TLS certificate (lower-case hex).
     pub cert_fingerprint: String,
+    /// The number of the ledger, empty for one from before profiles.
+    pub ledger: String,
+    pub base_currency: Option<String>,
     pub auto_sync: bool,
     /// An exchange with a peer is running right now.
     pub syncing: bool,
@@ -526,10 +530,20 @@ impl Shared {
     fn authorized(&self, request: &http::Request) -> Result<(String, GroupKeys), (u16, Value)> {
         // Asked about another ledger of this installation: the group there has
         // not changed, so the group hint below would mislead the peer.
-        if request.header(transport::LEDGER_HEADER) != self.group.ledger() {
-            return Err((503, crate::error::other_ledger_open()));
-        }
+        let asked = request.header(transport::LEDGER_HEADER);
+        let ledger = self.group.ledger();
         let keys = self.keys();
+        // The group's ledger got a number that this device did not hear of.
+        let renumbered = ledger.is_empty()
+            && keys
+                .as_ref()
+                .is_some_and(|keys| asked == keys.ledger_number());
+        if asked != ledger && !renumbered {
+            let tag = (asked.is_empty() && self.group.renumbered())
+                .then(|| keys.as_ref().map(GroupKeys::renumbered_tag))
+                .flatten();
+            return Err((503, crate::error::other_ledger_open(tag)));
+        }
         // The group hint is in every announcement anyway. A paired device
         // whose requests fail here learns from it that this device changed
         // the group's key (it revoked a device), not merely that it refuses.
@@ -562,6 +576,9 @@ impl Shared {
         }
         if !self.remember_nonce(nonce) {
             return Err(unauthorized());
+        }
+        if renumbered && let Err(error) = self.group.renumber(&lock(&self.sync_lock)) {
+            return Err(self.refusal(error));
         }
         Ok((peer.to_owned(), keys))
     }
@@ -617,6 +634,7 @@ impl Shared {
                     json!({
                         "salt": crypto::b64e(&window.salt),
                         "base_currency": self.base_currency(),
+                        "group": self.keys().map(|keys| keys.group_hint()),
                     }),
                 ),
                 None => (404, pairing_closed().body()),
@@ -1223,6 +1241,24 @@ impl Shared {
         name: Option<&str>,
         exchange: Exchange,
     ) -> P2pResult<Exchanged> {
+        let mut renumbered = false;
+        let first = self.exchange_as(device_id, address, name, exchange, &mut renumbered);
+        if first.is_err() && renumbered && self.group.ledger().is_empty() {
+            self.group.renumber(&lock(&self.sync_lock))?;
+            return self.exchange_as(device_id, address, name, exchange, &mut renumbered);
+        }
+        first
+    }
+
+    /// `renumbered`: the peer has the group's ledger under a number.
+    fn exchange_as(
+        &self,
+        device_id: &str,
+        address: &str,
+        name: Option<&str>,
+        exchange: Exchange,
+        renumbered: &mut bool,
+    ) -> P2pResult<Exchanged> {
         if self.stopping() {
             return Err(intake::stopped());
         }
@@ -1253,6 +1289,7 @@ impl Shared {
         );
         self.changes_received
             .fetch_add(total(&done.received), Ordering::SeqCst);
+        *renumbered = client.told_renumbered();
         pulled?;
         pass.step(|_| {
             // Only an address that answered with this group's signature is
@@ -1505,6 +1542,8 @@ impl P2pService {
             last_error: lock(&self.shared.last_error).clone(),
             changes_received: self.shared.changes_received.load(Ordering::SeqCst),
             cert_fingerprint: self.shared.identity.fingerprint().to_owned(),
+            ledger: self.shared.group.ledger(),
+            base_currency: self.shared.base_currency(),
             auto_sync: self.shared.auto.load(Ordering::SeqCst),
             syncing: self.shared.active.load(Ordering::SeqCst) > 0,
             last_sync_s: self.shared.last_sync_s.load(Ordering::SeqCst),
@@ -1591,6 +1630,27 @@ impl P2pService {
         *lock(&self.shared.pairing) = None;
     }
 
+    /// The other ledgers of this installation: joining a group one of them is
+    /// in fails with [`ErrorCode::LedgerElsewhere`].
+    pub fn know_others(&self, others: Vec<OtherLedger>) {
+        self.shared.group.know_others(others);
+    }
+
+    /// The id of the ledger that was in the way of the last join.
+    pub fn elsewhere(&self) -> Option<String> {
+        self.shared.group.elsewhere()
+    }
+
+    /// Enters the group of a copy the recovery key opened. The others are
+    /// asked for the ledger once it is in the cloud.
+    pub fn enter_saved(&self, saved: &SavedLedger) -> P2pResult<()> {
+        self.host_link()
+            .enter_group(&saved.group_key, saved.base.as_deref(), false, &[], None, &saved.ledger)?;
+        let engine = SyncEngine::attach(&self.shared.db_path)?;
+        let _held = lock(&self.shared.sync_lock);
+        crate::relay::position::ask_for_all(&engine)
+    }
+
     /// On the new device: join the group of the device at `address`.
     ///
     /// An empty code means the device at `address` is already paired: its
@@ -1627,6 +1687,9 @@ impl P2pService {
             return Err(own_address());
         }
         let opening = opening?;
+        if let Some(hint) = &opening.group {
+            self.shared.group.check_hint(hint)?;
+        }
         let local_base = self.shared.base_currency();
         let adopt = self.shared.group.check_base(
             local_base.as_deref(),
@@ -1643,10 +1706,6 @@ impl P2pService {
             // refused by the host for its current one.
             adopt.as_deref().or(local_base.as_deref()),
         )?;
-        // The cloud does not tell ledgers apart yet: it must not get this one.
-        if !answer.ledger.is_empty() {
-            crate::relay::stop();
-        }
         let entered;
         {
             let held = lock(&self.shared.sync_lock);
@@ -2085,6 +2144,7 @@ impl HostLink {
         replace: bool,
         past: &[String],
         host: Option<&str>,
+        ledger: &str,
     ) -> P2pResult<Entered> {
         let group = &self.0.group;
         let base = group.check_base(self.0.base_currency().as_deref(), group_base, replace)?;
@@ -2097,8 +2157,7 @@ impl HostLink {
                     replace,
                     past,
                     host,
-                    // The cloud has only ledgers without a number yet.
-                    ledger: "",
+                    ledger,
                 },
             )
         })

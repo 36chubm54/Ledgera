@@ -29,6 +29,7 @@ pub use service::{
     PeerInfo, PeerSyncResult, Reach,
 };
 
+use crate::group::{Group, OtherLedger};
 use crate::{ErrorCode, SyncError};
 
 pub type P2pResult<T> = Result<T, SyncError>;
@@ -104,7 +105,7 @@ pub fn leave_group(db_path: &str) -> P2pResult<()> {
         .clone();
     match running {
         Some(service) => service.leave_group(),
-        None => crate::group::leave_stored(&SyncEngine::attach(db_path)?),
+        None => crate::group::leave_stored(&SyncEngine::attach(db_path)?).map(drop),
     }
 }
 
@@ -217,6 +218,30 @@ pub fn nearby() -> P2pResult<Vec<NearbyDevice>> {
 
 pub fn peers() -> P2pResult<Vec<PeerInfo>> {
     with_service(P2pService::peers)
+}
+
+/// See [`P2pService::know_others`].
+pub fn know_others(others: Vec<OtherLedger>) -> P2pResult<()> {
+    with_service(|service| {
+        service.know_others(others);
+        Ok(())
+    })
+}
+
+/// Gives a ledger whose sync has not started yet a new group key (base64),
+/// because `device_ids` were revoked while another ledger was open: they never
+/// find it with the old key. `None` when it is in no group.
+pub fn follow_revokes(
+    db_path: &str,
+    group_key: &str,
+    device_ids: &[String],
+) -> P2pResult<Option<String>> {
+    let engine = SyncEngine::open(db_path)?;
+    let group = Group::open(db_path, &engine, Some(crypto::b64d(group_key)?))?;
+    let lock = Mutex::new(());
+    let held = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let key = group.follow_revokes(&held, device_ids)?;
+    Ok(key.as_deref().map(crypto::b64e))
 }
 
 /// See [`P2pService::revoke_device`]: returns the new group key (base64).

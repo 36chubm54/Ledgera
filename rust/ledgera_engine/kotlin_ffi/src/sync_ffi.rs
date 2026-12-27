@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use ledgera_engine_sync::{ErrorCode as SyncErrorCode, SyncError, p2p, relay};
+use ledgera_engine_sync::{ErrorCode as SyncErrorCode, OtherLedger, SyncError, p2p, relay};
 
 use crate::LedgeraEngine;
 
@@ -43,6 +43,9 @@ pub struct SyncStatusDto {
     pub syncing: bool,
     /// Unix time (s) of the last successful exchange; 0 = none yet.
     pub last_sync_s: i64,
+    /// The number of the ledger, empty for one from before profiles.
+    pub ledger: String,
+    pub base_currency: Option<String>,
     /// Received changes not applied yet.
     pub pending_changes: i64,
     /// Of those, held back because the sending device's clock is a day ahead.
@@ -142,6 +145,29 @@ pub struct SyncConflictDto {
     pub won_label: Option<String>,
 }
 
+/// Another ledger of this installation: joining the group it is in answers
+/// `LedgerElsewhere`.
+#[derive(uniffi::Record)]
+pub struct OtherLedgerDto {
+    pub profile_id: String,
+    pub ledger: String,
+    /// `None` when it is in no group.
+    pub group_key: Option<String>,
+}
+
+pub(crate) fn other_ledgers(others: Vec<OtherLedgerDto>) -> Vec<OtherLedger> {
+    others
+        .into_iter()
+        .map(|other| OtherLedger {
+            id: other.profile_id,
+            number: other.ledger,
+            group_key: other
+                .group_key
+                .and_then(|key| p2p::crypto::b64d(&key).ok()),
+        })
+        .collect()
+}
+
 fn count(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
@@ -196,6 +222,8 @@ fn status_dto(status: p2p::P2pStatus) -> SyncStatusDto {
         auto_sync: status.auto_sync,
         syncing: status.syncing,
         last_sync_s: status.last_sync_s,
+        ledger: status.ledger,
+        base_currency: status.base_currency,
         pending_changes: count(status.pending_changes),
         pending_clock_ahead: count(status.pending_clock_ahead),
     }
@@ -352,13 +380,11 @@ impl LedgeraEngine {
         p2p::start_group().map_err(SyncFailure::from)
     }
 
-    /// Leaves the sync group and the cloud account. The ledger stays, and
-    /// nothing changes for the other devices. Kotlin then deletes the stored
-    /// group key and device token.
+    /// Leaves the sync group, and the cloud with this ledger. The ledger
+    /// stays, and nothing changes for the other devices. Kotlin then deletes
+    /// the stored group key.
     pub fn sync_leave_group(&self) -> Result<(), SyncFailure> {
-        // Without a connection the relay keeps listing this device until
-        // another one revokes it; leaving does not wait for that.
-        let _ = relay::sign_out();
+        relay::stop();
         p2p::leave_group(&self.db_path).map_err(SyncFailure::from)
     }
 
@@ -367,6 +393,21 @@ impl LedgeraEngine {
     /// (base64) for secure storage; `None` when this device is in no group.
     pub fn sync_revoke_device(&self, device_id: String) -> Result<Option<String>, SyncFailure> {
         p2p::revoke_device(&device_id).map_err(SyncFailure::from)
+    }
+
+    /// Before `sync_start`: devices were revoked while another profile was
+    /// open. Returns the new group key (base64); they never see it.
+    pub fn sync_follow_revokes(
+        &self,
+        group_key: String,
+        device_ids: Vec<String>,
+    ) -> Result<Option<String>, SyncFailure> {
+        p2p::follow_revokes(&self.db_path, &group_key, &device_ids).map_err(SyncFailure::from)
+    }
+
+    /// Before a group is joined: the other profiles.
+    pub fn sync_know_others(&self, others: Vec<OtherLedgerDto>) -> Result<(), SyncFailure> {
+        p2p::know_others(other_ledgers(others)).map_err(SyncFailure::from)
     }
 
     pub fn sync_conflicts(&self) -> Result<Vec<SyncConflictDto>, SyncFailure> {
@@ -447,7 +488,7 @@ pub enum SyncErrorCode {
     Unreachable,
     PeerStopping,
     OtherLedger,
-    CloudOneLedger,
+    LedgerElsewhere,
     NoDiscovery,
     PortBusy,
     Stopped,
@@ -476,6 +517,8 @@ pub enum SyncErrorCode {
     RecoveryWrong,
     RecoveryInvalid,
     RecoveryMissing,
+    LedgerErased,
+    ServerOutdated,
     NoAnswer,
     CloudPairingClosed,
     OtherGroup,

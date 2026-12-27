@@ -44,6 +44,15 @@ pub fn set_ledger_number(conn: &Connection, number: &str) -> StorageResult<()> {
     write(conn, NUMBER_KEY, number)
 }
 
+/// The ledger left its group: a number of its own again, so that it is not
+/// taken for the one its former group shares. One without a number keeps none.
+pub fn renew_ledger_number(conn: &Connection) -> StorageResult<String> {
+    if !ledger_number(conn)?.is_empty() {
+        set_ledger_number(conn, &new_random_id(conn)?)?;
+    }
+    ledger_number(conn)
+}
+
 /// What the relay accepts as well.
 fn is_number(text: &str) -> bool {
     let known = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';

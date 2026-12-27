@@ -12,7 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use ledgera_engine_storage::{
     AUTOMATIC_PREFIX, adopt_group_base_currency, automatic_backup_folder, export_automatic_backup,
-    ledger_has_user_data, ledger_number, set_ledger_number,
+    ledger_has_user_data, ledger_number, renew_ledger_number, set_ledger_number,
 };
 use rusqlite::OptionalExtension;
 
@@ -49,6 +49,27 @@ pub(crate) struct Entry<'a> {
     pub ledger: &'a str,
 }
 
+/// Another ledger of this installation and the group it is in.
+#[derive(Debug, Clone)]
+pub struct OtherLedger {
+    /// How the app calls it.
+    pub id: String,
+    pub number: String,
+    /// `None` when it is in no group.
+    pub group_key: Option<Vec<u8>>,
+}
+
+impl OtherLedger {
+    /// Whether it is in the group `entry` leads to: two ledgers of one device
+    /// in one group would take each other's changes for their own.
+    fn is_of(&self, entry: &Entry<'_>) -> bool {
+        let same_key = self.group_key.as_deref().is_some_and(|key| {
+            key == entry.key || entry.past.contains(&crypto::key_fingerprint(key))
+        });
+        same_key || (!self.number.is_empty() && self.number == entry.ledger)
+    }
+}
+
 /// What entering a group did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Entered {
@@ -66,6 +87,9 @@ pub(crate) struct Group {
     /// The number of this ledger, empty for one from before profiles.
     ledger: Mutex<String>,
     left_out: AtomicBool,
+    others: Mutex<Vec<OtherLedger>>,
+    /// The one of `others` that kept this ledger out of a group last.
+    elsewhere: Mutex<Option<String>>,
 }
 
 impl Group {
@@ -75,6 +99,8 @@ impl Group {
             key: Mutex::new(key),
             ledger: Mutex::new(ledger_number(engine.connection())?),
             left_out: AtomicBool::new(get(engine, LEFT_OUT_KEY)?.as_deref() == Some("1")),
+            others: Mutex::new(Vec::new()),
+            elsewhere: Mutex::new(None),
         })
     }
 
@@ -88,6 +114,50 @@ impl Group {
 
     pub fn ledger(&self) -> String {
         self.ledger
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_ledger(&self, number: &str) {
+        number.clone_into(&mut self.ledger.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    /// The other ledgers of this installation, none of which may be in the
+    /// same group as this one.
+    pub fn know_others(&self, others: Vec<OtherLedger>) {
+        *self.others.lock().unwrap_or_else(PoisonError::into_inner) = others;
+    }
+
+    fn refuse_elsewhere(&self, is_in: impl Fn(&OtherLedger) -> bool) -> P2pResult<()> {
+        let others = self.others.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(other) = others.iter().find(|other| is_in(other)) else {
+            return Ok(());
+        };
+        *self
+            .elsewhere
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(other.id.clone());
+        Err(ErrorCode::LedgerElsewhere
+            .because("another ledger of this installation is in this group"))
+    }
+
+    /// The same check before a pairing code is spent, by the hint of the group
+    /// at the other end: pairing would make that device forget the certificate
+    /// of the ledger that is in the group.
+    pub fn check_hint(&self, hint: &str) -> P2pResult<()> {
+        self.refuse_elsewhere(|other| {
+            other
+                .group_key
+                .as_deref()
+                .and_then(|key| GroupKeys::from_group_key(key).ok())
+                .is_some_and(|keys| keys.group_hint() == hint)
+        })
+    }
+
+    /// Which ledger the last [`ErrorCode::LedgerElsewhere`] was about.
+    pub fn elsewhere(&self) -> Option<String> {
+        self.elsewhere
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -113,14 +183,18 @@ impl Group {
     }
 
     /// The group key, starting a group when this device is in none. Refused
-    /// while the cloud account has other devices: see [`Group::start_anew`].
+    /// while the cloud account has other devices whose group may have this very
+    /// ledger: see [`Group::start_anew`]. A ledger with a number of its own
+    /// that never was in the cloud cannot be there.
     pub fn start(&self) -> P2pResult<Vec<u8>> {
         let mut key = self.lock_key();
         if let Some(key) = key.as_ref() {
             return Ok(key.clone());
         }
         let engine = SyncEngine::attach(&self.db_path)?;
-        if get(&engine, ACCOUNT_SHARED_KEY)?.as_deref() == Some("1") {
+        if account_shared(&engine)?
+            && (self.ledger().is_empty() || position::has_announced(&engine)?)
+        {
             return Err(ErrorCode::GroupExists
                 .because("other devices of this account already sync: join their group"));
         }
@@ -130,20 +204,51 @@ impl Group {
     }
 
     /// Starts a group of this device's own: the person chose that because the
-    /// account's other devices are gone. A device the group moved on without
-    /// gets a new key too; one that is in its group keeps it.
+    /// account's other devices are gone or have another ledger. A device the
+    /// group moved on without gets a new key too; one that is in its group
+    /// keeps it. The ledger gets a number where another group may have its
+    /// place in the cloud.
     pub fn start_anew(&self, held: &Held<'_>) -> P2pResult<Vec<u8>> {
+        let engine = SyncEngine::attach(&self.db_path)?;
+        let shared = account_shared(&engine)?;
         if let Some(key) = self.key().filter(|_| !self.left_out()) {
+            if shared && self.ledger().is_empty() {
+                self.renumber(held)?;
+            }
             return Ok(key);
         }
-        let engine = SyncEngine::attach(&self.db_path)?;
         position::drop_key_moves(&engine)?;
         position::send_all_again(&engine)?;
         set_past_keys(&engine, &[])?;
         self.set_left_out(&engine, held, false)?;
         let key = crypto::new_group_key().to_vec();
         *self.lock_key() = Some(key.clone());
+        if shared || !self.ledger().is_empty() {
+            self.renumber(held)?;
+        }
         Ok(key)
+    }
+
+    /// The ledger takes the number that follows from the group key. The other
+    /// devices of the group work it out when they meet one that has it.
+    pub fn renumber(&self, _held: &Held<'_>) -> P2pResult<()> {
+        let Some(number) = self.keys().map(|keys| keys.ledger_number()) else {
+            return Ok(());
+        };
+        if number == self.ledger() {
+            return Ok(());
+        }
+        let engine = SyncEngine::attach(&self.db_path)?;
+        set_ledger_number(engine.connection(), &number)?;
+        position::feed_changed(&engine)?;
+        self.set_ledger(&number);
+        Ok(())
+    }
+
+    /// Whether this ledger has the number of [`Self::renumber`].
+    pub fn renumbered(&self) -> bool {
+        self.keys()
+            .is_some_and(|keys| keys.ledger_number() == self.ledger())
     }
 
     /// Whether a ledger in `local` base currency may enter a group in
@@ -181,6 +286,9 @@ impl Group {
                 || entry.past.contains(&crypto::key_fingerprint(current))
                 || (self.left_out() && entry.past.is_empty())
         });
+        if !same_group {
+            self.refuse_elsewhere(|other| other.is_of(entry))?;
+        }
         let known_host = match entry.host {
             Some(host) => engine.knows_peer(host)?,
             None => false,
@@ -203,10 +311,11 @@ impl Group {
             position::drop_key_moves(&engine)?;
         }
         set_past_keys(&engine, &past)?;
-        set_ledger_number(engine.connection(), entry.ledger)?;
-        entry
-            .ledger
-            .clone_into(&mut self.ledger.lock().unwrap_or_else(PoisonError::into_inner));
+        if entry.ledger != self.ledger() {
+            set_ledger_number(engine.connection(), entry.ledger)?;
+            position::feed_changed(&engine)?;
+            self.set_ledger(entry.ledger);
+        }
         *self.lock_key() = Some(entry.key.to_vec());
         self.set_left_out(&engine, held, false)?;
         if let Some(base) = entry.base {
@@ -231,26 +340,49 @@ impl Group {
         if device_id == engine.device_id() {
             return Err("a device cannot revoke itself".into());
         }
-        // The group has moved on: a new key from here would only split off a
-        // group of this device's own.
-        if self.left_out() {
-            return Err(crate::p2p::transport::key_changed());
-        }
-        engine.forget_peer(device_id)?;
+        let key = self.shut_out(held, &engine, &[device_id.to_owned()])?;
         let mut waiting = lines(&engine, SIGN_OUTS_KEY)?;
         if !waiting.iter().any(|id| id == device_id) {
             waiting.push(device_id.to_owned());
             set(&engine, SIGN_OUTS_KEY, &waiting.join("\n"))?;
         }
+        Ok(key)
+    }
+
+    /// The devices were revoked while another ledger was open: this one gets a
+    /// new key as well. Signing them out is left to that ledger, for they may
+    /// have been let in there again.
+    pub fn follow_revokes(
+        &self,
+        held: &Held<'_>,
+        device_ids: &[String],
+    ) -> P2pResult<Option<Vec<u8>>> {
+        self.shut_out(held, &SyncEngine::attach(&self.db_path)?, device_ids)
+    }
+
+    fn shut_out(
+        &self,
+        held: &Held<'_>,
+        engine: &SyncEngine,
+        device_ids: &[String],
+    ) -> P2pResult<Option<Vec<u8>>> {
+        // The group has moved on: a new key from here would only split off a
+        // group of this device's own.
+        if self.left_out() {
+            return Err(crate::p2p::transport::key_changed());
+        }
+        for device_id in device_ids {
+            engine.forget_peer(device_id)?;
+        }
         let Some(old) = self.key() else {
             return Ok(None);
         };
         let key = crypto::new_group_key().to_vec();
-        let mut past = past_keys(&engine)?;
-        self.move_key(&engine, held, &key, &mut past)?;
-        set_past_keys(&engine, &past)?;
+        let mut past = past_keys(engine)?;
+        self.move_key(engine, held, &key, &mut past)?;
+        set_past_keys(engine, &past)?;
         // Nobody can use a recovery copy of the old key any more.
-        crate::relay::note_dead_copy(&engine, &old)?;
+        crate::relay::note_dead_copy(engine, &old)?;
         *self.lock_key() = Some(key.clone());
         Ok(Some(key))
     }
@@ -258,7 +390,7 @@ impl Group {
     /// Leaves the group: forgets its devices and its key. The ledger stays,
     /// and nothing changes for the others.
     pub fn leave(&self, _held: &Held<'_>) -> P2pResult<()> {
-        leave_stored(&SyncEngine::attach(&self.db_path)?)?;
+        self.set_ledger(&leave_stored(&SyncEngine::attach(&self.db_path)?)?);
         *self.lock_key() = None;
         self.left_out.store(false, Ordering::SeqCst);
         Ok(())
@@ -295,8 +427,9 @@ impl Group {
     }
 }
 
-/// [`Group::leave`] for a ledger whose sync is off.
-pub(crate) fn leave_stored(engine: &SyncEngine) -> P2pResult<()> {
+/// [`Group::leave`] for a ledger whose sync is off. Returns the number the
+/// ledger has now.
+pub(crate) fn leave_stored(engine: &SyncEngine) -> P2pResult<String> {
     for peer in engine.peers()? {
         engine.forget_peer(&peer.device_id)?;
     }
@@ -304,7 +437,13 @@ pub(crate) fn leave_stored(engine: &SyncEngine) -> P2pResult<()> {
         set(engine, key, "")?;
     }
     set(engine, LEFT_OUT_KEY, "0")?;
-    position::group_left(engine)
+    position::group_left(engine)?;
+    let before = ledger_number(engine.connection())?;
+    let number = renew_ledger_number(engine.connection())?;
+    if number != before {
+        position::feed_changed(engine)?;
+    }
+    Ok(number)
 }
 
 /// The revoked devices the relay still has to sign out.
@@ -322,6 +461,10 @@ pub(crate) fn sign_out_done(engine: &SyncEngine, device_id: &str) -> P2pResult<(
 pub(crate) fn forget_account(engine: &SyncEngine) -> P2pResult<()> {
     set(engine, SIGN_OUTS_KEY, "")?;
     set(engine, ACCOUNT_SHARED_KEY, "0")
+}
+
+fn account_shared(engine: &SyncEngine) -> P2pResult<bool> {
+    Ok(get(engine, ACCOUNT_SHARED_KEY)?.as_deref() == Some("1"))
 }
 
 /// Whether the cloud account has devices besides this one.

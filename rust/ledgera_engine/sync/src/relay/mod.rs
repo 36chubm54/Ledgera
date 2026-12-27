@@ -36,6 +36,7 @@ use crate::p2p::transport::{
 use crate::p2p::{HostLink, P2pResult, SyncEngine, TableCounts};
 use crate::{ErrorCode, SyncError};
 pub use client::{Account, RelayClient, RelayDevice, SignIn};
+pub use recovery::SavedLedger;
 use client::{RelayChange, RelayMessage};
 
 const PULLER: &str = "ledgera-relay-pull";
@@ -150,9 +151,10 @@ fn announce_key(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P
             return Ok(None);
         };
         let fingerprint = key_fingerprint(&key);
-        Ok(position::key_news(engine, &fingerprint)?.map(|moves| (key, fingerprint, moves)))
+        Ok(position::key_news(engine, &fingerprint)?
+            .map(|moves| (key, fingerprint, moves, link.ledger_number())))
     })?;
-    let Some((key, fingerprint, moves)) = news else {
+    let Some((key, fingerprint, moves, ledger)) = news else {
         return Ok(());
     };
     let mut marks: Vec<Mark> = moves
@@ -169,15 +171,22 @@ fn announce_key(link: &HostLink, engine: &SyncEngine, client: &RelayClient) -> P
     // Last, so that it also stands for the devices on this key.
     marks.push(Mark::new(format!("{KEY_MARK}{fingerprint}"), &key)?);
     let page: Vec<RelayChange> = marks.into_iter().map(Mark::into_change).collect();
-    client.push(&page)?;
-    link.with_db_lock(|| position::key_announced(engine, &fingerprint, &moves))?;
+    client.push(&ledger, &page)?;
+    link.with_db_lock(|| {
+        // The ledger may have got another number, whose feed knows nothing yet.
+        if link.ledger_number() == ledger {
+            position::key_announced(engine, &fingerprint, &moves)
+        } else {
+            Ok(())
+        }
+    })?;
     // Only the device that revoked another one drops the recovery copy: one
     // that merely went to another group leaves the copy to those who stayed.
     if let Some(dead) = link.with_db_lock(|| position::dead_copy(engine))? {
-        if let Ok(Some(blob)) = client.key_backup()
+        if let Ok(Some(blob)) = client.key_backup(&ledger)
             && recovery::fingerprint(&blob).as_deref() == Some(dead.as_str())
         {
-            let _ = client.delete_key_backup();
+            let _ = client.delete_key_backup(&ledger);
         }
         link.with_db_lock(|| position::dead_copy_gone(engine))?;
     }
@@ -209,12 +218,13 @@ fn ask_resync(
     link: &HostLink,
     engine: &SyncEngine,
     client: &RelayClient,
+    ledger: &str,
     group_key: &[u8],
 ) -> P2pResult<()> {
     let mark = resync_mark(group_key)?;
     // This device's own request asks nothing of it, whoever sends it back.
     link.with_db_lock(|| position::note_requests(engine, std::slice::from_ref(&mark.signatures)))?;
-    client.push(&[mark.into_change()]).map(|_| ())
+    client.push(ledger, &[mark.into_change()]).map(|_| ())
 }
 
 /// Notes which account and registration the relay named: another one starts the
@@ -256,25 +266,28 @@ pub fn push_pending(
     announce_key(link, engine, client)?;
     let ask = link.with_db_lock(|| -> P2pResult<_> {
         Ok(match link.group_key() {
-            Some(key) if position::asks_for_all(engine)? => Some((key, position::turn(engine)?)),
+            Some(key) if position::asks_for_all(engine)? => {
+                Some((key, position::turn(engine)?, link.ledger_number()))
+            }
             _ => None,
         })
     })?;
-    if let Some((group_key, turn)) = ask {
-        ask_resync(link, engine, client, &group_key)?;
+    if let Some((group_key, turn, ledger)) = ask {
+        ask_resync(link, engine, client, &ledger, &group_key)?;
         link.with_db_lock(|| position::asked_for_all(engine, turn))?;
     }
     let mut sent = 0;
     while !cancelled() {
-        // The key and the turn belong to the page: if the group moves to a new
-        // key or a newcomer needs everything meanwhile, it does not count.
-        let (changes, cursor, group_key, turn, news) = link.with_db_lock(|| -> P2pResult<_> {
+        // The key, the number and the turn belong to the page: if the group moves
+        // to a new key or a newcomer needs everything meanwhile, it does not count.
+        let (changes, cursor, group_key, ledger, turn, news) = link.with_db_lock(|| -> P2pResult<_> {
             engine.ingest()?;
             let cursor = position::sent_through(engine)?;
             Ok((
                 engine.changes_since(cursor, PUSH_PAGE_LIMIT, None)?.0,
                 cursor,
                 link.group_key(),
+                link.ledger_number(),
                 position::turn(engine)?,
                 key_unannounced(link, engine)?,
             ))
@@ -317,7 +330,7 @@ pub fn push_pending(
             next = change.lseq;
             page.push(item);
         }
-        client.push(&page)?;
+        client.push(&ledger, &page)?;
         sent += page.len() as u64;
         link.with_db_lock(|| position::sent(engine, turn, next))?;
     }
@@ -348,6 +361,8 @@ struct RelayFeed<'a> {
     wait_s: u64,
     /// Fingerprint of the key the last page was read with.
     read_with: Option<String>,
+    /// The number of the ledger whose feed the last page is from.
+    ledger: String,
     asked: bool,
     /// What the markers of the last page say (see [`Mark`]).
     left_out: Option<bool>,
@@ -368,7 +383,9 @@ impl Permit for RelayFeed<'_> {
             return Err(intake::stopped());
         }
         let now = self.link.group_key().map(|key| key_fingerprint(&key));
-        if self.read_with.is_some() && now != self.read_with {
+        if self.read_with.is_some()
+            && (now != self.read_with || self.link.ledger_number() != self.ledger)
+        {
             return Err(intake::group_changed());
         }
         Ok(())
@@ -405,7 +422,16 @@ impl Place for RelayFeed<'_> {
 impl Delivery for RelayFeed<'_> {
     fn fetch(&mut self, engine: &SyncEngine, since: i64) -> P2pResult<Page> {
         let wait = std::mem::take(&mut self.wait_s);
-        let page = self.client.pull(since, PAGE_LIMIT, wait)?;
+        self.ledger = self.link.ledger_number();
+        // The number may have changed after the place was read, and the place is
+        // one in the feed of that number.
+        if position::read_through(engine)? != since {
+            return Err(intake::group_changed());
+        }
+        let page = self.client.pull(&self.ledger, since, PAGE_LIMIT, wait)?;
+        if self.link.ledger_number() != self.ledger {
+            return Err(intake::group_changed());
+        }
         // The long poll may have started before this device joined a group
         // (or a new key): read with the key it holds now, or the group's
         // fresh changes would be skipped as unreadable.
@@ -417,7 +443,7 @@ impl Delivery for RelayFeed<'_> {
         // Asked before the place moves on: if this fails, the next pull hears
         // of the missed changes again.
         if page.missed && !self.asked {
-            ask_resync(self.link, engine, self.client, &group_key)?;
+            ask_resync(self.link, engine, self.client, &self.ledger, &group_key)?;
             self.asked = true;
             // It may have missed such a request itself.
             self.link
@@ -489,7 +515,7 @@ impl Delivery for RelayFeed<'_> {
         self.outcome.stale_authors.extend(read.stale_authors);
         self.outcome.readable_authors.extend(read.readable_authors);
         if page.next > since {
-            self.client.ack(page.next)?;
+            self.client.ack(&self.ledger, page.next)?;
         }
         Ok(())
     }
@@ -512,6 +538,7 @@ pub fn pull_available(
         cancelled,
         wait_s,
         read_with: None,
+        ledger: String::new(),
         asked: false,
         left_out: None,
         requests: Vec::new(),
@@ -584,6 +611,9 @@ pub struct RelayStatus {
     pub online: bool,
     /// The relay no longer knows this device: the app signs out.
     pub signed_out: bool,
+    /// Another device erased this ledger from the cloud: the app turns the
+    /// cloud off for it.
+    pub erased: bool,
     /// This device has no group key yet: pair it first.
     pub needs_pairing: bool,
     pub syncing: bool,
@@ -616,6 +646,7 @@ struct GivenKey {
     key: Vec<u8>,
     base: Option<String>,
     past: Vec<String>,
+    ledger: String,
 }
 
 struct Shared {
@@ -626,6 +657,7 @@ struct Shared {
     stop: AtomicBool,
     online: AtomicBool,
     signed_out: AtomicBool,
+    erased: AtomicBool,
     syncing: AtomicBool,
     last_sync_s: AtomicI64,
     sent: AtomicU64,
@@ -650,6 +682,11 @@ struct Shared {
 impl Shared {
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::SeqCst) || self.link.stopped()
+    }
+
+    /// The relay has nothing more for this device.
+    fn refused(&self) -> bool {
+        self.signed_out.load(Ordering::SeqCst) || self.erased.load(Ordering::SeqCst)
     }
 
     fn record(&self, result: &P2pResult<RelayExchange>) {
@@ -707,6 +744,7 @@ impl Shared {
     fn fail(&self, error: &SyncError) {
         match error.code {
             ErrorCode::SignedOut => self.signed_out.store(true, Ordering::SeqCst),
+            ErrorCode::LedgerErased => self.erased.store(true, Ordering::SeqCst),
             ErrorCode::ServerUnreachable | ErrorCode::ServerCertificate => {
                 self.online.store(false, Ordering::SeqCst);
             }
@@ -755,7 +793,7 @@ impl Shared {
             Err(error) => return self.fail(&error),
         };
         let mut failures = 0;
-        while !self.stopped() && !self.signed_out.load(Ordering::SeqCst) {
+        while !self.stopped() && !self.refused() {
             if self.link.group_key().is_none() {
                 self.pause(Duration::from_secs(1));
                 continue;
@@ -795,7 +833,7 @@ impl Shared {
         };
         let mut failures = 0;
         let mut retry_at: Option<Instant> = None;
-        while !self.stopped() && !self.signed_out.load(Ordering::SeqCst) {
+        while !self.stopped() && !self.refused() {
             self.pause(Duration::from_millis(500));
             let nudged = self.nudge.swap(false, Ordering::SeqCst);
             if retry_at.is_some_and(|at| Instant::now() < at) && !nudged {
@@ -834,7 +872,7 @@ impl Shared {
     /// open (this one's or the local-network one's), otherwise with a word
     /// that it is closed, so the new device need not wait for nothing.
     fn run_pairing(self: Arc<Self>) {
-        while !self.stopped() && !self.signed_out.load(Ordering::SeqCst) {
+        while !self.stopped() && !self.refused() {
             match self
                 .client
                 .messages(self.broadcast_seen.load(Ordering::SeqCst), PAIRING_POLL_S)
@@ -928,10 +966,23 @@ impl Shared {
                 .send_message(&message.sender, &json!({ "t": "pair-reject" }).to_string());
             return;
         };
+        // A build from before profiles would sync this ledger as its first one.
+        let ledger = self.link.ledger_number();
+        if !ledger.is_empty() && body.get("ledgers") != Some(&Value::Bool(true)) {
+            let _ = self
+                .client
+                .send_message(&message.sender, &json!({ "t": "pair-reject" }).to_string());
+            self.fail(
+                &ErrorCode::Insecure
+                    .because("this ledger needs a newer Ledgera: update it on both devices"),
+            );
+            return;
+        }
         let secret = json!({
             "key": crypto::b64e(&group_key),
             "base": self.link.base_currency(),
             "past": self.link.past_keys(),
+            "ledger": ledger,
         })
         .to_string();
         let Ok(wrapped) = crypto::wrap_group_key(&pair_key, secret.as_bytes()) else {
@@ -968,12 +1019,25 @@ pub struct RelayService {
 impl RelayService {
     /// Starts relay sync for the running local-network service.
     pub fn start(link: HostLink, server: &str, device_token: &str) -> P2pResult<Self> {
-        if !link.ledger_number().is_empty() {
-            return Err(ErrorCode::CloudOneLedger
-                .because("the cloud keeps only the ledger from before profiles so far"));
-        }
+        Self::start_client(link, RelayClient::signed_in(server, device_token)?)
+    }
+
+    /// The same when a person has just turned the cloud on for this ledger: it
+    /// comes back even if it was erased.
+    pub fn resume(link: HostLink, server: &str, device_token: &str) -> P2pResult<Self> {
         let client = RelayClient::signed_in(server, device_token)?;
+        if client.resume_ledger(&link.ledger_number())? {
+            let engine = SyncEngine::attach(link.db_path())?;
+            link.with_db_lock(|| position::feed_erased(&engine))?;
+        }
+        Self::start_client(link, client)
+    }
+
+    fn start_client(link: HostLink, client: RelayClient) -> P2pResult<Self> {
         let account = client.account()?;
+        // What was sent before is not for this service: a request to pair waits
+        // on the relay for minutes and would count against the next code.
+        let seen = client.messages(0, 0)?.last().map_or(0, |last| last.id);
         let engine = SyncEngine::attach(link.db_path())?;
         link.with_held_lock(|held| bind_account(&link, &engine, held, &account))?;
         drop(engine);
@@ -985,6 +1049,7 @@ impl RelayService {
             stop: AtomicBool::new(false),
             online: AtomicBool::new(true),
             signed_out: AtomicBool::new(false),
+            erased: AtomicBool::new(false),
             syncing: AtomicBool::new(false),
             last_sync_s: AtomicI64::new(0),
             sent: AtomicU64::new(0),
@@ -992,7 +1057,7 @@ impl RelayService {
             nudge: AtomicBool::new(true),
             last_error: Mutex::new(None),
             pairing: Mutex::new(None),
-            broadcast_seen: AtomicI64::new(0),
+            broadcast_seen: AtomicI64::new(seen),
             answers: Mutex::new(Vec::new()),
             stale_authors: Mutex::new(BTreeSet::new()),
         });
@@ -1041,6 +1106,7 @@ impl RelayService {
             email: shared.email.clone(),
             online: shared.online.load(Ordering::SeqCst),
             signed_out: shared.signed_out.load(Ordering::SeqCst),
+            erased: shared.erased.load(Ordering::SeqCst),
             needs_pairing: shared.link.group_key().is_none() || shared.link.left_out(),
             syncing: shared.syncing.load(Ordering::SeqCst),
             last_sync_s: shared.last_sync_s.load(Ordering::SeqCst),
@@ -1083,6 +1149,15 @@ impl RelayService {
         self.stop();
         self.note_account(false)?;
         result
+    }
+
+    /// Erases this ledger from the cloud, for every device of the account; the
+    /// ledgers themselves stay.
+    pub fn erase_ledger(&self) -> P2pResult<()> {
+        let shared = &self.shared;
+        shared.client.erase_ledger(&shared.link.ledger_number())?;
+        self.stop();
+        self.note_account(false)
     }
 
     /// Exchange with the relay now: send this device's changes, then apply
@@ -1135,6 +1210,8 @@ impl RelayService {
             "t": "pair-request",
             "proof": pairing_proof(&pair_key, shared.link.device_id(), &shared.account_id),
             "name": shared.link.device_name(),
+            // This build understands the number of a ledger.
+            "ledgers": true,
         });
         // Answers to an earlier attempt must not be taken for this one.
         lock(&shared.answers).clear();
@@ -1188,6 +1265,11 @@ impl RelayService {
                                 .and_then(Value::as_str)
                                 .map(str::to_owned),
                             past: transport::text_list(secret.get("past")),
+                            ledger: secret
+                                .get("ledger")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_owned(),
                         };
                         let peer_name = body
                             .get("name")
@@ -1231,6 +1313,7 @@ impl RelayService {
                 replace,
                 &given.past,
                 host.as_ref().map(|(id, _)| id.as_str()),
+                &given.ledger,
             )?
             .backup;
         *lock(&shared.last_error) = None;
@@ -1254,57 +1337,14 @@ impl RelayService {
 
     // ----- recovery key --------------------------------------------------------
 
-    /// Makes a new recovery key and keeps the group key wrapped with it on
-    /// the relay, in place of an earlier copy. The key itself is returned
-    /// once and kept nowhere.
-    pub fn create_recovery_key(&self) -> P2pResult<String> {
-        let recovery_key = recovery::generate();
-        self.save_recovery_key(&recovery_key)?;
-        Ok(recovery_key)
-    }
-
-    /// The same with a key the person has already: the one of their encrypted
-    /// ledger, so that there is only one to keep.
-    pub fn save_recovery_key(&self, recovery_key: &str) -> P2pResult<()> {
-        let shared = &self.shared;
-        let group_key = shared
-            .link
-            .group_key()
-            .ok_or_else(|| ErrorCode::NotPaired.because("this device is not paired yet"))?;
-        let blob = recovery::seal(
-            recovery_key,
-            &group_key,
-            shared.link.base_currency().as_deref(),
-            &key_fingerprint(&group_key),
-            shared.link.fast_kdf(),
-        )?;
-        shared.client.set_key_backup(&blob)
-    }
-
-    /// Fails when `recovery_key` does not open the copy the account keeps.
-    pub fn check_recovery_key(&self, recovery_key: &str) -> P2pResult<()> {
-        self.open_recovery(recovery_key).map(|_| ())
-    }
-
-    fn open_recovery(&self, recovery_key: &str) -> P2pResult<recovery::Opened> {
-        // A typo is told apart before the slow key stretching and the request.
-        ledgera_engine_vault::recovery::normalize(recovery_key)?;
-        let blob = self
+    /// Whether the account keeps a recovery copy of this ledger, and whether it
+    /// holds this device's group key.
+    pub fn recovery_state(&self) -> P2pResult<RecoveryState> {
+        let Some(blob) = self
             .shared
             .client
-            .key_backup()?
-            .ok_or_else(recovery::missing)?;
-        recovery::open(recovery_key, &blob, self.shared.link.fast_kdf())
-    }
-
-    pub fn delete_recovery_key(&self) -> P2pResult<()> {
-        self.shared.client.delete_key_backup()
-    }
-
-    /// Whether the account keeps a recovery copy, and whether it holds this
-    /// device's group key.
-    pub fn recovery_state(&self) -> P2pResult<RecoveryState> {
-        let Some(blob) = self.shared.client.key_backup()? else {
+            .key_backup(&self.shared.link.ledger_number())?
+        else {
             return Ok(RecoveryState::None);
         };
         let Some(group_key) = self.shared.link.group_key() else {
@@ -1320,17 +1360,85 @@ impl RelayService {
         )
     }
 
-    /// Joins the account's group with the recovery key instead of a pairing
-    /// code: no other device needs to be at hand. `replace` as in [`Self::join`].
-    pub fn restore(&self, recovery_key: &str, replace: bool) -> P2pResult<RelayJoin> {
-        let opened = self.open_recovery(recovery_key)?;
+    /// Enters the group of a copy the recovery key opened ([`saved_ledgers`])
+    /// instead of pairing: no other device needs to be at hand. `replace` as in
+    /// [`Self::join`].
+    pub fn restore(&self, saved: &SavedLedger, replace: bool) -> P2pResult<RelayJoin> {
         let given = GivenKey {
-            key: opened.group_key,
-            base: opened.base,
+            key: saved.group_key.clone(),
+            base: saved.base.clone(),
             past: Vec::new(),
+            ledger: saved.ledger.clone(),
         };
         self.adopt(&given, replace, None)
     }
+}
+
+// ----- the recovery key of an account ------------------------------------------
+//
+// One key opens the copies of all ledgers. None of this needs a ledger to be
+// open: the app keeps the group keys.
+
+/// Keeps `ledgers` under `recovery_key`, in place of their earlier copies.
+/// Returns how many other ledgers of the account stay under the key they had:
+/// this installation has no group key of theirs. After a failure the earlier
+/// copies are put back, as far as the relay still answers.
+pub fn save_recovery_key(
+    client: &RelayClient,
+    recovery_key: &str,
+    ledgers: &[SavedLedger],
+    fast: bool,
+) -> P2pResult<usize> {
+    let copies = recovery::seal(recovery_key, ledgers, fast)?;
+    let before = client.key_backups()?;
+    for (done, (saved, copy)) in ledgers.iter().zip(&copies).enumerate() {
+        if let Err(error) = client.set_key_backup(&saved.ledger, copy) {
+            for saved in &ledgers[..done] {
+                let earlier = before.iter().find(|(ledger, _)| *ledger == saved.ledger);
+                let _ = match earlier {
+                    Some((ledger, blob)) => client.set_key_backup(ledger, blob),
+                    None => client.delete_key_backup(&saved.ledger),
+                };
+            }
+            return Err(error);
+        }
+    }
+    Ok(before
+        .iter()
+        .filter(|(ledger, _)| ledgers.iter().all(|saved| saved.ledger != *ledger))
+        .count())
+}
+
+/// The ledgers of the account `recovery_key` opens. Fails when there are none,
+/// saying whether the key is wrong or nothing is saved.
+pub fn saved_ledgers(
+    client: &RelayClient,
+    recovery_key: &str,
+    fast: bool,
+) -> P2pResult<Vec<SavedLedger>> {
+    // A typo is told apart before the request and the slow key stretching.
+    let mut opener = recovery::Opener::new(recovery_key, fast)?;
+    let mut failure = recovery::missing();
+    let mut opened = Vec::new();
+    for (ledger, blob) in client.key_backups()? {
+        match opener.open(&ledger, &blob) {
+            Ok(saved) => opened.push(saved),
+            // One damaged copy, or one under an earlier key, hides no other.
+            Err(error) => failure = error,
+        }
+    }
+    if opened.is_empty() {
+        return Err(failure);
+    }
+    Ok(opened)
+}
+
+/// The key opens nothing any more, of any ledger.
+pub fn delete_recovery_key(client: &RelayClient) -> P2pResult<()> {
+    for (ledger, _) in client.key_backups()? {
+        client.delete_key_backup(&ledger)?;
+    }
+    Ok(())
 }
 
 /// The account's recovery copy as this device sees it.
@@ -1467,10 +1575,15 @@ fn with_service<T>(f: impl FnOnce(&RelayService) -> P2pResult<T>) -> P2pResult<T
 }
 
 /// Starts (or restarts) cloud sync next to the running local-network sync.
-pub fn start(server: &str, device_token: &str) -> P2pResult<RelayStatus> {
+/// `resume`: a person has just turned it on for this ledger.
+pub fn start(server: &str, device_token: &str, resume: bool) -> P2pResult<RelayStatus> {
     let link = crate::p2p::host_link()?;
     stop();
-    let service = RelayService::start(link, server, device_token)?;
+    let service = if resume {
+        RelayService::resume(link, server, device_token)?
+    } else {
+        RelayService::start(link, server, device_token)?
+    };
     let status = service.status();
     *lock(slot()) = Some(Arc::new(service));
     Ok(status)
@@ -1486,22 +1599,42 @@ pub fn status() -> Option<RelayStatus> {
     lock(slot()).clone().map(|service| service.status())
 }
 
-pub fn account() -> P2pResult<Account> {
-    with_service(RelayService::account)
+/// The account of this device, whether or not the open ledger uses the cloud.
+pub fn account(server: &str, device_token: &str) -> P2pResult<Account> {
+    if status().is_some() {
+        with_service(RelayService::account)
+    } else {
+        RelayClient::signed_in(server, device_token)?.account()
+    }
 }
 
-pub fn sign_out() -> P2pResult<()> {
-    let service = lock(slot())
-        .take()
-        .ok_or_else(|| ErrorCode::CloudStopped.because("cloud sync is not running"))?;
-    service.sign_out()
+/// Signs this device out, whether or not the open ledger uses the cloud.
+pub fn sign_out(server: &str, device_token: &str) -> P2pResult<()> {
+    match lock(slot()).take() {
+        Some(service) => service.sign_out(),
+        None => RelayClient::signed_in(server, device_token)?.sign_out(),
+    }
 }
 
-pub fn delete_account() -> P2pResult<()> {
-    let service = lock(slot())
-        .take()
-        .ok_or_else(|| ErrorCode::CloudStopped.because("cloud sync is not running"))?;
-    service.delete_account()
+/// The open ledger does not use the cloud: what another device of the account
+/// has does not matter for its group.
+pub fn unused() -> P2pResult<()> {
+    let link = crate::p2p::host_link()?;
+    let engine = SyncEngine::attach(link.db_path())?;
+    link.with_db_lock(|| group::note_account(&engine, false))
+}
+
+pub fn erase_ledger() -> P2pResult<()> {
+    with_service(RelayService::erase_ledger)?;
+    stop();
+    Ok(())
+}
+
+pub fn delete_account(server: &str, device_token: &str) -> P2pResult<()> {
+    match lock(slot()).take() {
+        Some(service) => service.delete_account(),
+        None => RelayClient::signed_in(server, device_token)?.delete_account(),
+    }
 }
 
 pub fn sync_now() -> P2pResult<RelayExchange> {
@@ -1523,28 +1656,12 @@ pub fn join(code: &str, replace: bool) -> P2pResult<RelayJoin> {
     with_service(|service| service.join(code, replace))
 }
 
-pub fn create_recovery_key() -> P2pResult<String> {
-    with_service(RelayService::create_recovery_key)
-}
-
-pub fn save_recovery_key(recovery_key: &str) -> P2pResult<()> {
-    with_service(|service| service.save_recovery_key(recovery_key))
-}
-
-pub fn check_recovery_key(recovery_key: &str) -> P2pResult<()> {
-    with_service(|service| service.check_recovery_key(recovery_key))
-}
-
-pub fn delete_recovery_key() -> P2pResult<()> {
-    with_service(RelayService::delete_recovery_key)
-}
-
 pub fn recovery_state() -> P2pResult<RecoveryState> {
     with_service(RelayService::recovery_state)
 }
 
-pub fn restore(recovery_key: &str, replace: bool) -> P2pResult<RelayJoin> {
-    with_service(|service| service.restore(recovery_key, replace))
+pub fn restore(saved: &SavedLedger, replace: bool) -> P2pResult<RelayJoin> {
+    with_service(|service| service.restore(saved, replace))
 }
 
 #[cfg(test)]

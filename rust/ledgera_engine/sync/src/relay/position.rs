@@ -88,7 +88,7 @@ pub(crate) fn send_all_again(engine: &SyncEngine) -> P2pResult<()> {
 }
 
 /// The others are asked to send their whole ledgers with the next push.
-pub(super) fn ask_for_all(engine: &SyncEngine) -> P2pResult<()> {
+pub(crate) fn ask_for_all(engine: &SyncEngine) -> P2pResult<()> {
     end_turn(engine)?;
     set(engine, ASK_KEY, "1")
 }
@@ -124,6 +124,26 @@ pub(crate) fn group_left(engine: &SyncEngine) -> P2pResult<()> {
     }
     set(engine, ASK_KEY, "0")?;
     send_all_again(engine)
+}
+
+/// The ledger has another number: another feed, of which nothing is read yet
+/// and which knows nothing of this device.
+pub(crate) fn feed_changed(engine: &SyncEngine) -> P2pResult<()> {
+    set(engine, READ_KEY, "0")?;
+    feed_erased(engine)
+}
+
+/// Nothing this device ever said is in the feed any more. The others are asked
+/// too: they may have more than this device.
+pub(crate) fn feed_erased(engine: &SyncEngine) -> P2pResult<()> {
+    set(engine, ANNOUNCED_KEY, "")?;
+    send_all_again(engine)?;
+    ask_for_all(engine)
+}
+
+/// Whether the feed was told a group key of this ledger: a group exists there.
+pub(crate) fn has_announced(engine: &SyncEngine) -> P2pResult<bool> {
+    Ok(text(engine, ANNOUNCED_KEY)?.is_some_and(|key| !key.is_empty()))
 }
 
 /// This build reads what an earlier one skipped: the feed is read from the start.

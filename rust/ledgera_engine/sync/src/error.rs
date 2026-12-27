@@ -45,8 +45,8 @@ pub enum ErrorCode {
     PeerStopping,
     /// The other device has another of its ledgers open.
     OtherLedger,
-    /// The cloud does not keep ledgers with a number yet.
-    CloudOneLedger,
+    /// Another ledger of this installation is in this group already.
+    LedgerElsewhere,
     /// Devices on this network are not found by themselves.
     NoDiscovery,
     PortBusy,
@@ -78,6 +78,10 @@ pub enum ErrorCode {
     RecoveryWrong,
     RecoveryInvalid,
     RecoveryMissing,
+    /// Another device erased this ledger from the cloud.
+    LedgerErased,
+    /// The server is of a version that cannot do this yet.
+    ServerOutdated,
     /// No device of the account answered the pairing code.
     NoAnswer,
     /// No device of the account shows a pairing code.
@@ -159,9 +163,11 @@ impl SyncError {
 
 /// A device that has another ledger open cannot answer, and nothing is wrong
 /// with the group. A build from before profiles reads the same answer as "sync
-/// is being turned off there, try later".
-pub(crate) fn other_ledger_open() -> Value {
-    json!({"error": "sync is stopped", "code": ErrorCode::Stopped, "ledger": "other"})
+/// is being turned off there, try later". `renumbered` proves to a device of
+/// the same group that the ledger is the same one under a new number.
+pub(crate) fn other_ledger_open(renumbered: Option<String>) -> Value {
+    json!({"error": "sync is stopped", "code": ErrorCode::Stopped, "ledger": "other",
+        "renumbered": renumbered})
 }
 
 /// The code of an answer from a build that sent only the text. Those texts
@@ -223,7 +229,7 @@ mod tests {
 
     #[test]
     fn another_open_ledger_reads_as_a_pause_where_it_is_not_known() {
-        let mut answer = other_ledger_open();
+        let mut answer = other_ledger_open(None);
         assert_eq!(said(503, &answer), ErrorCode::OtherLedger);
         answer.as_object_mut().unwrap().remove("ledger");
         assert_eq!(said(503, &answer), ErrorCode::PeerStopping);

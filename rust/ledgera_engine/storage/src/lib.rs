@@ -48,7 +48,7 @@ pub use carry_over::{
 };
 pub use ledger_identity::{
     DeviceIdentity, describe_new_ledger, device_identity, ledger_name, ledger_number,
-    set_ledger_name, set_ledger_number,
+    renew_ledger_number, set_ledger_name, set_ledger_number,
 };
 pub use ledger_access::{
     LedgerFileState, VIEW_ONLY, is_view_only, ledger_file_state, lock_ledger, open_ledger,

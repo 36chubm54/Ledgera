@@ -3,11 +3,14 @@
 //! both ways with no local-network connection between the devices.
 
 use ledgera_engine_storage::{
-    StandaloneRecordCreatePayload, create_standalone_record, initialize_database,
+    StandaloneRecordCreatePayload, create_standalone_record, describe_new_ledger, device_identity,
+    initialize_database,
 };
 use ledgera_engine_sync::ErrorCode;
-use ledgera_engine_sync::p2p::{P2pConfig, P2pService, SyncEngine};
-use ledgera_engine_sync::relay::{self, RecoveryState, RelayService};
+use ledgera_engine_sync::p2p::{P2pConfig, P2pResult, P2pService, SyncEngine, crypto, follow_revokes};
+use ledgera_engine_sync::relay::{
+    self, RecoveryState, RelayClient, RelayJoin, RelayService, SavedLedger,
+};
 use ledgera_relay::{AppState, Config, MailConfig};
 use rusqlite::Connection;
 use std::sync::Arc;
@@ -157,6 +160,40 @@ impl Relay {
         assert_eq!(signed.email, EMAIL);
         signed.device_token
     }
+
+    /// A device of the account that has no ledger, for what the app does with
+    /// recovery copies beside its ledgers.
+    fn aside(&self) -> RelayClient {
+        relay::request_code(&self.url, EMAIL).unwrap();
+        let code = self.state.mailer.sent().last().unwrap().1.clone();
+        let signed = relay::sign_in(&self.url, EMAIL, &code, "dev-aside", "Aside").unwrap();
+        RelayClient::signed_in(&self.url, &signed.device_token).unwrap()
+    }
+}
+
+fn saved(service: &P2pService) -> SavedLedger {
+    let link = service.host_link();
+    SavedLedger {
+        ledger: link.ledger_number(),
+        group_key: link.group_key().unwrap(),
+        base: link.base_currency(),
+        name: String::new(),
+    }
+}
+
+/// Makes a recovery key for the ledgers of `services`.
+fn keep(client: &RelayClient, services: &[&P2pService]) -> String {
+    let key = relay::recovery::generate();
+    let ledgers: Vec<_> = services.iter().map(|service| saved(service)).collect();
+    relay::save_recovery_key(client, &key, &ledgers, true).unwrap();
+    key
+}
+
+/// Enters the group of the only ledger `key` opens.
+fn restore(client: &RelayClient, cloud: &RelayService, key: &str) -> P2pResult<RelayJoin> {
+    let ledgers = relay::saved_ledgers(client, key, true)?;
+    assert_eq!(ledgers.len(), 1);
+    cloud.restore(&ledgers[0], false)
 }
 
 fn ledger(name: &str) -> String {
@@ -475,7 +512,7 @@ fn a_key_changed_during_a_push_is_announced_before_its_changes() {
     let (cloud_a, cloud_b) = (client(&a), client(&b));
     let (link, engine) = (a.host_link(), SyncEngine::attach(&path_a).unwrap());
     relay::push_pending(&link, &engine, &cloud_a, &|| false).unwrap();
-    let before = cloud_b.pull(0, 100, 0).unwrap().next;
+    let before = cloud_b.pull("", 0, 100, 0).unwrap().next;
 
     // Asked before each page: the key moves once the push is under way.
     let moved = AtomicBool::new(false);
@@ -488,7 +525,7 @@ fn a_key_changed_during_a_push_is_announced_before_its_changes() {
     })
     .unwrap();
 
-    let sent = cloud_b.pull(before, 100, 0).unwrap().changes;
+    let sent = cloud_b.pull("", before, 100, 0).unwrap().changes;
     let is_mark = |entity: &str| entity.starts_with("key:");
     let marks = sent.iter().take_while(|item| is_mark(&item.entity)).count();
     assert_eq!(marks, 2, "{sent:?}");
@@ -576,8 +613,8 @@ fn a_second_group_in_the_account_does_not_start_by_itself() {
 
 #[test]
 fn leaving_changes_nothing_for_those_who_stay() {
-    let (_relay, _, [a, b], [cloud_a, cloud_b]) = synced("leave");
-    cloud_a.create_recovery_key().unwrap();
+    let (relay, _, [a, b], [cloud_a, cloud_b]) = synced("leave");
+    keep(&relay.aside(), &[&a]);
     b.leave_group().unwrap();
     assert!(cloud_b.status().needs_pairing);
 
@@ -658,10 +695,10 @@ fn markers_from_outside_the_group_are_ignored() {
     add_record(&path_a, "Groceries");
     wait_for("the record on B", || categories(&path_b) == ["Groceries"]);
     // A real request, answered once by A.
-    let recovery = cloud_a.create_recovery_key().unwrap();
-    cloud_b.restore(&recovery, false).unwrap();
+    let recovery = keep(&outside, &[&a]);
+    restore(&outside, &cloud_b, &recovery).unwrap();
     wait_for("B's request", || {
-        let feed = outside.pull(0, 500, 0).unwrap().changes;
+        let feed = outside.pull("", 0, 500, 0).unwrap().changes;
         feed.iter().any(|item| item.entity.starts_with("resync:"))
     });
     // How long the answer takes depends on the computer. An exchange may only
@@ -686,7 +723,7 @@ fn markers_from_outside_the_group_are_ignored() {
 
     // It can read the feed: it sends a made-up key marker, the real request
     // without its signature, and that request again as it was.
-    let feed = outside.pull(0, 500, 0).unwrap().changes;
+    let feed = outside.pull("", 0, 500, 0).unwrap().changes;
     let real = feed
         .iter()
         .find(|change| change.entity.starts_with("resync:"))
@@ -700,7 +737,7 @@ fn markers_from_outside_the_group_are_ignored() {
         blob: blob.to_owned(),
     };
     outside
-        .push(&[
+        .push("", &[
             forged("key:0123456789abcdef", ""),
             forged("key:0123456789abcdef", &real.blob),
             forged(&real.entity, ""),
@@ -713,7 +750,7 @@ fn markers_from_outside_the_group_are_ignored() {
         quiet(cloud);
         assert_eq!(cloud.status().last_error, None, "{account:?}");
     }
-    let after = outside.pull(0, 500, 0).unwrap().changes;
+    let after = outside.pull("", 0, 500, 0).unwrap().changes;
     assert_eq!(after.len(), feed.len(), "nobody sent the ledger again");
 
     // A real new key still tells the device left behind.
@@ -734,14 +771,12 @@ fn a_new_device_restores_the_group_with_the_recovery_key() {
         cloud_a.status().last_sync_s > 0
     });
     assert_eq!(cloud_a.recovery_state().unwrap(), RecoveryState::None);
-    let recovery_key = cloud_a.create_recovery_key().unwrap();
-    assert_eq!(recovery_key.len(), 29);
-    // The key of an encrypted ledger takes its place, and only that one opens the copy.
-    let replaced = recovery_key;
-    let recovery_key = relay::recovery::generate();
-    cloud_a.save_recovery_key(&recovery_key).unwrap();
-    cloud_a.check_recovery_key(&recovery_key).unwrap();
-    let old = cloud_a.check_recovery_key(&replaced).unwrap_err();
+    let aside = relay.aside();
+    let replaced = keep(&aside, &[&a]);
+    assert_eq!(replaced.len(), 29);
+    // A new key takes its place, and only that one opens the copy.
+    let recovery_key = keep(&aside, &[&a]);
+    let old = relay::saved_ledgers(&aside, &replaced, true).err().unwrap();
     assert_eq!(old.code, ErrorCode::RecoveryWrong, "{old}");
     assert_eq!(cloud_a.recovery_state().unwrap(), RecoveryState::Saved);
     assert!(cloud_a.account().unwrap().has_key_backup);
@@ -749,10 +784,9 @@ fn a_new_device_restores_the_group_with_the_recovery_key() {
     let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
     assert!(cloud_b.status().needs_pairing);
     assert_eq!(cloud_b.recovery_state().unwrap(), RecoveryState::Saved);
-    let typo = cloud_b.restore("ABCD-EFGH", false).err().unwrap();
+    let typo = restore(&aside, &cloud_b, "ABCD-EFGH").err().unwrap();
     assert_eq!(typo.code, ErrorCode::RecoveryInvalid, "{typo}");
-    let wrong = cloud_b
-        .restore(&relay::recovery::generate(), false)
+    let wrong = restore(&aside, &cloud_b, &relay::recovery::generate())
         .err()
         .unwrap();
     assert_eq!(wrong.code, ErrorCode::RecoveryWrong, "{wrong}");
@@ -760,7 +794,7 @@ fn a_new_device_restores_the_group_with_the_recovery_key() {
 
     // Typed by hand, in lower case and without dashes.
     let typed = recovery_key.replace('-', " ").to_lowercase();
-    cloud_b.restore(&typed, false).unwrap();
+    restore(&aside, &cloud_b, &typed).unwrap();
     assert_eq!(b.host_link().group_key(), a.host_link().group_key());
     assert!(!cloud_b.status().needs_pairing);
     // Nobody handed the ledger over: A sends it again when it sees the request.
@@ -893,7 +927,8 @@ fn a_restore_holds_when_the_relay_does_not_take_the_request() {
     let (path_a, a, path_b, b) = grouped_and_new("restore-broken");
     add_record(&path_a, "Groceries");
     let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
-    let recovery = cloud_a.create_recovery_key().unwrap();
+    let aside = relay.aside();
+    let recovery = keep(&aside, &[&a]);
     wait_for("A's record in the cloud", || {
         cloud_a.sync_now().unwrap().sent == 0
     });
@@ -920,7 +955,7 @@ fn a_restore_holds_when_the_relay_does_not_take_the_request() {
             QUOTA,
         )
         .unwrap();
-    let joined = cloud_b.restore(&recovery, false).unwrap();
+    let joined = restore(&aside, &cloud_b, &recovery).unwrap();
     assert!(!joined.group_key.is_empty());
     assert_eq!(a.host_link().group_key(), b.host_link().group_key());
 
@@ -958,23 +993,23 @@ fn a_new_group_key_drops_the_recovery_copy_of_the_old_one() {
     let (_, a, _, b) = grouped_and_new("recovery-rotate");
     let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
     let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
-    let missing = cloud_b
-        .restore(&relay::recovery::generate(), false)
+    let aside = relay.aside();
+    let missing = restore(&aside, &cloud_b, &relay::recovery::generate())
         .err()
         .unwrap();
     assert_eq!(missing.code, ErrorCode::RecoveryMissing, "{missing}");
 
-    let recovery_key = cloud_a.create_recovery_key().unwrap();
+    let recovery_key = keep(&aside, &[&a]);
     wait_for("A's key marker", || cloud_a.status().last_sync_s > 0);
     a.revoke_device("lost-device").unwrap();
     wait_for("the old copy to go", || {
         cloud_a.recovery_state().unwrap() == RecoveryState::None
     });
-    let gone = cloud_b.restore(&recovery_key, false).err().unwrap();
+    let gone = restore(&aside, &cloud_b, &recovery_key).err().unwrap();
     assert_eq!(gone.code, ErrorCode::RecoveryMissing, "{gone}");
 
     // A new key can be made for the new group key.
-    cloud_a.create_recovery_key().unwrap();
+    keep(&aside, &[&a]);
     assert_eq!(cloud_a.recovery_state().unwrap(), RecoveryState::Saved);
     cloud_a.stop();
     cloud_b.stop();
@@ -1107,4 +1142,374 @@ fn a_page_on_its_way_while_the_device_leaves_is_not_taken() {
     assert_eq!(categories(&path_b), ["Groceries"]);
     cloud_a.stop();
     cloud_b.stop();
+}
+
+// ----- several ledgers of one installation -----------------------------------
+
+/// The sync of a ledger of the installation `install`.
+fn service_of(path: &str, install: &str) -> P2pService {
+    P2pService::start(P2pConfig {
+        port: 0,
+        discovery: false,
+        fast_pairing_kdf: true,
+        auto_exchange_interval_ms: 0,
+        push_delay_ms: 0,
+        install_id: Some(install.to_owned()),
+        ..P2pConfig::new(path, install)
+    })
+    .unwrap()
+}
+
+/// A new ledger next to `first`, with a number of its own.
+fn beside(first: &str, install: &str) -> String {
+    let path = ledger(&format!("{install}-another"));
+    let identity = device_identity(first, install).unwrap();
+    describe_new_ledger(&path, "Another", &identity).unwrap();
+    path
+}
+
+/// Closes ledgers of several devices at once: a stop waits for the poll of the
+/// message box.
+fn close<const N: usize>(open: [(P2pService, RelayService); N]) {
+    std::thread::scope(|scope| {
+        for (_service, cloud) in &open {
+            scope.spawn(|| cloud.stop());
+        }
+    });
+}
+
+/// Both ledgers of two devices in the cloud, in one currency: those from
+/// before profiles, then those made later. Nothing runs any more.
+struct TwoLedgers {
+    relay: Relay,
+    first: [String; 2],
+    another: [String; 2],
+    keys: [Vec<u8>; 2],
+    tokens: [String; 2],
+}
+
+const INSTALLS: [&str; 2] = ["laptop", "phone"];
+
+impl TwoLedgers {
+    fn new(name: &str) -> Self {
+        let relay = Relay::start();
+        let first = INSTALLS.map(|install| ledger(&format!("{name}-{install}")));
+        let another = [0, 1].map(|at| beside(&first[at], INSTALLS[at]));
+        let tokens = [0, 1].map(|at| relay.sign_in(&service_of(&first[at], INSTALLS[at])));
+        let mut two = Self {
+            relay,
+            first,
+            another,
+            keys: [Vec::new(), Vec::new()],
+            tokens,
+        };
+        let entries = ["Old life", "New life"];
+        for (at, paths) in [two.first.clone(), two.another.clone()].iter().enumerate() {
+            add_record(&paths[0], entries[at]);
+            let (host, guest) = (two.open(&paths[0], 0), two.open(&paths[1], 1));
+            let code = host.1.open_pairing().unwrap().code;
+            guest.1.join(&code, false).unwrap();
+            wait_for("the ledger", || categories(&paths[1]) == [entries[at]]);
+            two.keys[at] = host.0.host_link().group_key().unwrap();
+            close([host, guest]);
+        }
+        two
+    }
+
+    /// Opens a ledger of device `at`, without the key of its group; the first
+    /// device starts one.
+    fn open(&self, path: &str, at: usize) -> (P2pService, RelayService) {
+        let service = service_of(path, INSTALLS[at]);
+        if at == 0 {
+            service.open_pairing().unwrap();
+        }
+        let cloud =
+            RelayService::start(service.host_link(), &self.relay.url, &self.tokens[at]).unwrap();
+        (service, cloud)
+    }
+
+    /// Opens one with its key.
+    fn reopen(&self, path: &str, at: usize, key: &[u8]) -> (P2pService, RelayService) {
+        let service = P2pService::start(P2pConfig {
+            port: 0,
+            discovery: false,
+            fast_pairing_kdf: true,
+            auto_exchange_interval_ms: 0,
+            push_delay_ms: 0,
+            install_id: Some(INSTALLS[at].to_owned()),
+            group_key: Some(crypto::b64e(key)),
+            ..P2pConfig::new(path, INSTALLS[at])
+        })
+        .unwrap();
+        let cloud =
+            RelayService::start(service.host_link(), &self.relay.url, &self.tokens[at]).unwrap();
+        (service, cloud)
+    }
+}
+
+#[test]
+fn ledgers_in_one_currency_never_mix_in_the_cloud() {
+    let two = TwoLedgers::new("apart");
+    // One device has the first ledger open, the other the later one.
+    let laptop = two.reopen(&two.first[0], 0, &two.keys[0]);
+    let phone = two.reopen(&two.another[1], 1, &two.keys[1]);
+    add_record(&two.first[0], "Bread");
+    add_record(&two.another[1], "Taxi");
+    wait_for("both to send", || {
+        laptop.1.sync_now().unwrap().sent == 0 && phone.1.sync_now().unwrap().sent == 0
+    });
+    assert_eq!(categories(&two.first[0]), ["Bread", "Old life"]);
+    assert_eq!(categories(&two.another[1]), ["New life", "Taxi"]);
+    close([laptop, phone]);
+
+    let laptop = two.reopen(&two.another[0], 0, &two.keys[1]);
+    let phone = two.reopen(&two.first[1], 1, &two.keys[0]);
+    wait_for("the edits made meanwhile", || {
+        categories(&two.another[0]) == ["New life", "Taxi"]
+            && categories(&two.first[1]) == ["Bread", "Old life"]
+    });
+    close([laptop, phone]);
+}
+
+/// What a build from before profiles sends: it would keep the ledger as its
+/// first one.
+#[test]
+fn an_old_build_pairs_only_with_the_ledger_from_before_profiles() {
+    use sha2::{Digest, Sha256};
+    let two = TwoLedgers::new("old-build");
+    let old = two.relay.aside();
+    let account = old.account().unwrap().account_id;
+    let salt = &Sha256::digest(format!("ledgera-relay-pair\0{account}").as_bytes())[..16];
+    let is_answered = |cloud: &RelayService, with: &str| {
+        let code = cloud.open_pairing().unwrap().code;
+        let key = crypto::pairing_key(&code, salt, true).unwrap();
+        let request = serde_json::json!({
+            "t": "pair-request",
+            "name": "Old",
+            "proof": crypto::pairing_proof_tls(&key, "dev-aside", "ledgera-relay", &account),
+        });
+        old.send_message("*", &request.to_string()).unwrap();
+        wait_for(with, || {
+            let messages = old.messages(0, 0).unwrap();
+            assert!(with != "pair-reject" || messages.iter().all(|m| !m.body.contains("accept")));
+            messages.iter().any(|message| message.body.contains(with))
+        });
+    };
+    let (_another, cloud) = two.reopen(&two.another[0], 0, &two.keys[1]);
+    is_answered(&cloud, "pair-reject");
+    let error = cloud.status().last_error.unwrap();
+    assert_eq!(error.code, ErrorCode::Insecure, "{error}");
+    cloud.stop();
+    let (_first, cloud) = two.reopen(&two.first[0], 0, &two.keys[0]);
+    is_answered(&cloud, "pair-accept");
+}
+
+#[test]
+fn a_revoked_device_loses_the_other_ledger_when_it_is_opened_next() {
+    let two = TwoLedgers::new("revoke-both");
+    let (first, cloud) = two.reopen(&two.first[0], 0, &two.keys[0]);
+    let phone = first.host_link();
+    let phone_id = cloud
+        .account()
+        .unwrap()
+        .devices
+        .iter()
+        .find(|device| !device.current)
+        .unwrap()
+        .id
+        .clone();
+    first.revoke_device(&phone_id).unwrap();
+    wait_for("the phone to be signed out", || {
+        cloud.account().unwrap().devices.len() == 1
+    });
+    drop((phone, first, cloud));
+
+    // The phone is let in again, into the first ledger only.
+    let token = two.relay.sign_in(&service_of(&two.first[1], INSTALLS[1]));
+    let old = crypto::b64e(&two.keys[1]);
+    let new = follow_revokes(&two.another[0], &old, &[phone_id])
+        .unwrap()
+        .unwrap();
+    assert_ne!(new, old);
+    let (_laptop, cloud) =
+        two.reopen(&two.another[0], 0, &crypto::b64d(&new).unwrap());
+    add_record(&two.another[0], "Secret");
+    wait_for("the edit in the cloud", || {
+        cloud.sync_now().unwrap().sent == 0
+    });
+    // It was not signed out once more.
+    assert_eq!(cloud.account().unwrap().devices.len(), 2);
+
+    let service = P2pService::start(P2pConfig {
+        port: 0,
+        discovery: false,
+        install_id: Some(INSTALLS[1].to_owned()),
+        group_key: Some(old),
+        ..P2pConfig::new(&two.another[1], INSTALLS[1])
+    })
+    .unwrap();
+    let phone = RelayService::start(service.host_link(), &two.relay.url, &token).unwrap();
+    wait_for("the phone to find itself left out", || {
+        phone.status().needs_pairing
+    });
+    assert_eq!(categories(&two.another[1]), ["New life"]);
+}
+
+#[test]
+fn an_erased_ledger_stops_everywhere_and_comes_back_by_hand() {
+    let two = TwoLedgers::new("erase");
+    let laptop = two.reopen(&two.another[0], 0, &two.keys[1]);
+    let phone = two.reopen(&two.another[1], 1, &two.keys[1]);
+    laptop.1.erase_ledger().unwrap();
+    wait_for("the phone to hear", || phone.1.status().erased);
+    assert!(!phone.1.status().signed_out);
+    assert_eq!(categories(&two.another[1]), ["New life"]);
+    close([phone]);
+    // The other ledger does not notice.
+    let first = two.reopen(&two.first[1], 1, &two.keys[0]);
+    first.1.sync_now().unwrap();
+    drop(first);
+
+    // Both sides go on alone, then turn the cloud on again.
+    add_record(&two.another[0], "Bread");
+    let phone = service_of(&two.another[1], INSTALLS[1]);
+    add_record(&two.another[1], "Taxi");
+    drop(phone);
+    drop(laptop.1);
+    let resume = |at: usize| {
+        let service = P2pService::start(P2pConfig {
+            port: 0,
+            discovery: false,
+            install_id: Some(INSTALLS[at].to_owned()),
+            group_key: Some(crypto::b64e(&two.keys[1])),
+            ..P2pConfig::new(&two.another[at], INSTALLS[at])
+        })
+        .unwrap();
+        let cloud =
+            RelayService::resume(service.host_link(), &two.relay.url, &two.tokens[at]).unwrap();
+        (service, cloud)
+    };
+    drop(laptop.0);
+    let services = [resume(0), resume(1)];
+    wait_for("the ledgers to meet", || {
+        let all = ["Bread", "New life", "Taxi"];
+        categories(&two.another[0]) == all && categories(&two.another[1]) == all
+    });
+    close(services);
+}
+
+/// The ledger of a new device and that of the account are different ones: the
+/// new one gets a number, and its neighbours on the network take it as well.
+#[test]
+fn a_second_ledger_from_before_profiles_gets_a_number() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("second-first");
+    add_record(&path_a, "Mine");
+    add_record(&path_b, "Theirs");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    wait_for("A in the cloud", || cloud_a.sync_now().unwrap().sent == 0);
+
+    // B already has a neighbour that never saw the cloud.
+    let path_c = ledger("second-first-c");
+    let c = service(&path_c, "Tablet");
+    let code = b.open_pairing().unwrap().code;
+    c.join(&format!("127.0.0.1:{}", b.port()), &code).unwrap();
+    let key = b.host_link().group_key();
+
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+    // The relay gives a new device only what is sent from now on.
+    add_record(&path_a, "Milk");
+    wait_for("B to find another group", || {
+        cloud_b
+            .status()
+            .last_error
+            .is_some_and(|error| error.code == ErrorCode::StaleDevice)
+    });
+    b.start_group().unwrap();
+    let number = b.host_link().ledger_number();
+    assert!(!number.is_empty());
+    wait_for("B's own feed", || cloud_b.sync_now().is_ok());
+    assert_eq!(categories(&path_a), ["Milk", "Mine"]);
+    assert_eq!(categories(&path_b), ["Theirs"]);
+
+    assert_eq!(c.host_link().ledger_number(), "");
+    add_record(&path_c, "Bread");
+    let results = c.sync_all().unwrap();
+    assert!(results[0].error.is_none(), "{:?}", results[0].error);
+    assert_eq!(c.host_link().ledger_number(), number);
+    assert_eq!(b.host_link().group_key(), key);
+    assert_eq!(categories(&path_b), ["Bread", "Theirs"]);
+}
+
+#[test]
+fn one_recovery_key_brings_back_every_ledger() {
+    let two = TwoLedgers::new("recover-all");
+    let aside = two.relay.aside();
+    let laptop = [
+        two.reopen(&two.first[0], 0, &two.keys[0]),
+        two.reopen(&two.another[0], 0, &two.keys[1]),
+    ];
+    let key = keep(&aside, &[&laptop[0].0, &laptop[1].0]);
+    let ledgers = relay::saved_ledgers(&aside, &key, true).unwrap();
+    assert_eq!(ledgers.len(), 2);
+
+    // A new key made where one of them is not known leaves that copy alone.
+    let other = relay::recovery::generate();
+    let only_first = [saved(&laptop[0].0)];
+    assert_eq!(
+        relay::save_recovery_key(&aside, &other, &only_first, true).unwrap(),
+        1
+    );
+    assert_eq!(relay::saved_ledgers(&aside, &key, true).unwrap().len(), 1);
+    assert_eq!(relay::saved_ledgers(&aside, &other, true).unwrap().len(), 1);
+
+    // The new computer takes the later ledger into a new file.
+    let path = ledger("recover-all-new");
+    let new = service(&path, "New");
+    let later = ledgers.iter().find(|saved| !saved.ledger.is_empty()).unwrap();
+    new.enter_saved(later).unwrap();
+    assert_eq!(new.host_link().ledger_number(), later.ledger);
+    let cloud = RelayService::start(new.host_link(), &two.relay.url, &two.relay.sign_in(&new));
+    let _cloud = cloud.unwrap();
+    wait_for("the entries", || categories(&path) == ["New life"]);
+
+    relay::delete_recovery_key(&aside).unwrap();
+    let gone = relay::saved_ledgers(&aside, &key, true).err().unwrap();
+    assert_eq!(gone.code, ErrorCode::RecoveryMissing, "{gone}");
+}
+
+/// A server of version 0.1.1 has no requests for one ledger of an account.
+#[test]
+fn an_older_server_keeps_working() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = [0_u8; 4096];
+            let read = stream.read(&mut request).unwrap();
+            let asks = |what: &str| request[..read].starts_with(what.as_bytes());
+            let (status, body) = if asks("GET /v1/account/key-backup?") {
+                ("200 OK", r#"{"blob":"copy"}"#)
+            } else if asks("POST /v1/auth/refresh ") {
+                ("200 OK", r#"{"access_token":"access"}"#)
+            } else {
+                ("404 Not Found", "")
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    let client = RelayClient::signed_in(&url, "token").unwrap();
+    assert!(!client.resume_ledger("n-1").unwrap());
+    assert_eq!(
+        client.key_backups().unwrap(),
+        [(String::new(), "copy".to_owned())]
+    );
+    let error = client.erase_ledger("n-1").unwrap_err();
+    assert_eq!(error.code, ErrorCode::ServerOutdated, "{error}");
 }

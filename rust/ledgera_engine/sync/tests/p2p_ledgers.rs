@@ -5,8 +5,8 @@ use ledgera_engine_storage::{
     StandaloneRecordCreatePayload, create_standalone_record, describe_new_ledger, device_identity,
     initialize_database, ledger_number,
 };
-use ledgera_engine_sync::ErrorCode;
-use ledgera_engine_sync::p2p::{P2pConfig, P2pService, http, tls};
+use ledgera_engine_sync::{ErrorCode, OtherLedger};
+use ledgera_engine_sync::p2p::{P2pConfig, P2pService, crypto, http, tls};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -225,4 +225,39 @@ fn an_old_build_joins_only_the_ledger_from_before_profiles() {
     // As before profiles: only the made-up proof is wrong.
     let (status, answer) = old_build_pairs(&address(&host));
     assert_eq!((status, &answer["code"]), (403, &json!("wrong_code")));
+}
+
+/// Two ledgers of one installation in one group would take each other's
+/// changes for their own.
+#[test]
+fn a_group_is_joined_by_one_ledger_of_an_installation() {
+    let (home, laptop) = (
+        Computer::new("elsewhere", "home"),
+        Computer::new("elsewhere", "laptop"),
+    );
+    let host = home.open(&home.another(&home.first()), 0, None);
+    let guest = laptop.open(&laptop.first(), 0, None);
+    let code = host.open_pairing().unwrap().code;
+    let key = guest.join(&address(&host), &code).unwrap().group_key;
+    let guest_first = laptop.path("first.db");
+    guest.stop();
+    drop(guest);
+
+    let guest = laptop.open(&laptop.another(&guest_first), 0, None);
+    guest.know_others(vec![OtherLedger {
+        id: "main".to_owned(),
+        number: number(&guest_first),
+        group_key: Some(crypto::b64d(&key).unwrap()),
+    }]);
+    let code = host.open_pairing().unwrap().code;
+    let error = guest.join(&address(&host), &code).err().unwrap();
+    assert_eq!(error.code, ErrorCode::LedgerElsewhere, "{error}");
+    assert_eq!(guest.elsewhere().as_deref(), Some("main"));
+    guest.stop();
+    drop(guest);
+
+    // The code was not spent, and the ledger in the group still gets in.
+    assert!(host.status().pairing_open);
+    let guest = laptop.open(&guest_first, 0, Some(&key));
+    guest.join(&address(&host), "").unwrap();
 }

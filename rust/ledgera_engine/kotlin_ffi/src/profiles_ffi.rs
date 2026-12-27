@@ -10,13 +10,17 @@ use ledgera_engine_profiles::{Draft, Profile, ProfileError, ProfileStore};
 use ledgera_engine_storage::{
     CarriedRate, CarriedWallet, CarryOver, LedgerCompatibility, LedgerFileState,
     begin_with_carry_over, complete_initial_setup, describe_new_ledger,
-    device_identity, import_backup_of, initial_setup_pending, initialize_database,
+    device_identity, expect_group_ledger, import_backup_of, initial_setup_pending, initialize_database,
     ledger_compatibility, ledger_file_state, ledger_name, lock_ledger, missing_rates, preview_backup,
     set_ledger_name, wallet_offers,
 };
+use ledgera_engine_sync::p2p::{P2pConfig, P2pService};
+use ledgera_engine_sync::{ErrorCode as SyncErrorCode, SyncError, relay};
 use ledgera_engine_vault::seal::random_bytes;
 
 use crate::backup_ffi::BackupFailure;
+use crate::relay_ffi::SavedLedgerDto;
+use crate::sync_ffi::{OtherLedgerDto, other_ledgers};
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ProfileDto {
@@ -325,6 +329,138 @@ pub struct NewProfileDto {
     pub install_id: String,
 }
 
+/// How a new profile gets into the group whose ledger it takes.
+#[derive(uniffi::Enum)]
+pub enum JoinSource {
+    /// A device on the local network that shows `code`.
+    Network { address: String, code: String },
+    /// One of the cloud account that does. `relay_stop` first, and start the
+    /// cloud again afterwards.
+    Cloud {
+        server: String,
+        device_token: String,
+        code: String,
+    },
+    /// One of `relay_saved_ledgers`.
+    Recovery { saved: SavedLedgerDto },
+}
+
+#[derive(uniffi::Record)]
+pub struct JoinedProfileDto {
+    pub name: String,
+    pub colour: String,
+    /// The open ledger, whose device the new one belongs to as well.
+    pub beside: String,
+    pub install_id: String,
+    pub device_name: String,
+    pub source: JoinSource,
+    /// Every profile there is, the open one too.
+    pub others: Vec<OtherLedgerDto>,
+}
+
+#[derive(Debug, uniffi::Error)]
+pub enum ProfileJoinError {
+    Sync { code: SyncErrorCode },
+    /// The ledger of the group is this profile already.
+    AlreadyHere { profile_id: String },
+    Profile { error: ProfileListError },
+}
+
+impl fmt::Display for ProfileJoinError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sync { code } => write!(formatter, "joining failed: {code:?}"),
+            Self::AlreadyHere { .. } => formatter.write_str("the ledger is here already"),
+            Self::Profile { error } => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for ProfileJoinError {}
+
+impl From<ProfileListError> for ProfileJoinError {
+    fn from(error: ProfileListError) -> Self {
+        Self::Profile { error }
+    }
+}
+
+/// The ledger of a group is on its way into this new profile.
+#[derive(uniffi::Record)]
+pub struct JoinedDraft {
+    pub draft: Arc<ProfileDraft>,
+    /// For secure storage, under the id of the profile.
+    pub group_key: String,
+    pub ledger: String,
+}
+
+/// Build a new profile out of the ledger of a sync group.
+#[uniffi::export]
+pub fn profile_draft_join(
+    folder: String,
+    request: JoinedProfileDto,
+) -> Result<JoinedDraft, ProfileJoinError> {
+    let made = new_draft(folder, &request.name, &request.colour)?;
+    let name = made.name();
+    initialize_database(&made.ledger)
+        .and_then(|()| expect_group_ledger(&made.ledger))
+        .and_then(|()| device_identity(&request.beside, &request.install_id))
+        .and_then(|identity| describe_new_ledger(&made.ledger, &name, &identity))
+        .map_err(failed)?;
+    // Only for this one exchange, next to the sync of the open ledger.
+    let service = P2pService::start(P2pConfig {
+        port: 0,
+        discovery: false,
+        auto_sync: false,
+        install_id: Some(request.install_id),
+        ..P2pConfig::new(&made.ledger, &request.device_name)
+    })
+    .map_err(|error| ProfileJoinError::Sync { code: error.code })?;
+    service.know_others(other_ledgers(request.others));
+    let joined = enter(&service, request.source);
+    let elsewhere = service.elsewhere();
+    let group_key = service.host_link().group_key();
+    let number = service.host_link().ledger_number();
+    service.stop();
+    drop(service);
+    joined.map_err(|error| match (error.code, elsewhere) {
+        (SyncErrorCode::LedgerElsewhere, Some(profile_id)) => {
+            ProfileJoinError::AlreadyHere { profile_id }
+        }
+        (code, _) => ProfileJoinError::Sync { code },
+    })?;
+    let group_key = group_key.ok_or(ProfileJoinError::Sync {
+        code: SyncErrorCode::Other,
+    })?;
+    Ok(JoinedDraft {
+        draft: made,
+        group_key: ledgera_engine_sync::p2p::crypto::b64e(&group_key),
+        ledger: number,
+    })
+}
+
+fn enter(service: &P2pService, source: JoinSource) -> Result<(), SyncError> {
+    match source {
+        JoinSource::Network { address, code } => {
+            if code.trim().is_empty() {
+                return Err(SyncErrorCode::NeedsCode.because("enter the pairing code"));
+            }
+            service.join(address.trim(), &code).map(drop)
+        }
+        JoinSource::Cloud {
+            server,
+            device_token,
+            code,
+        } => {
+            let cloud =
+                relay::RelayService::start(service.host_link(), &server, &device_token)?;
+            let joined = cloud.join(code.trim(), false);
+            cloud.stop();
+            joined.map(drop)
+        }
+        JoinSource::Recovery { saved } => service.enter_saved(&saved.try_into()?),
+    }
+}
+
 /// A profile that is not there yet. Its ledger can be encrypted before
 /// `finish`; let go of without that, it leaves nothing behind.
 #[derive(uniffi::Object)]
@@ -339,27 +475,41 @@ pub fn profile_draft(
     folder: String,
     request: NewProfileDto,
 ) -> Result<Arc<ProfileDraft>, ProfileListError> {
+    let made = new_draft(folder, &request.name, &request.colour)?;
+    made.build(&request).map_err(failed)?;
+    Ok(made)
+}
+
+fn new_draft(
+    folder: String,
+    name: &str,
+    colour: &str,
+) -> Result<Arc<ProfileDraft>, ProfileListError> {
     let id: String = random_bytes::<16>()
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    let draft = ProfileStore::new(folder).draft(&id, &request.name, &request.colour)?;
+    let draft = ProfileStore::new(folder).draft(&id, name, colour)?;
     let ledger = draft.ledger().to_string_lossy().into_owned();
-    let made = ProfileDraft {
+    Ok(Arc::new(ProfileDraft {
         draft: Mutex::new(Some(draft)),
         ledger,
-    };
-    made.build(&request).map_err(failed)?;
-    Ok(Arc::new(made))
+    }))
 }
 
 impl ProfileDraft {
+    fn name(&self) -> String {
+        self.draft()
+            .as_ref()
+            .map(|draft| draft.name().to_owned())
+            .unwrap_or_default()
+    }
+
     fn build(&self, request: &NewProfileDto) -> Result<(), String> {
-        let name = self.draft().as_ref().map(|draft| draft.name().to_owned());
         initialize_database(&self.ledger)?;
         self.fill(&request.beside, &request.content)?;
         let identity = device_identity(&request.beside, &request.install_id)?;
-        describe_new_ledger(&self.ledger, &name.unwrap_or_default(), &identity)
+        describe_new_ledger(&self.ledger, &self.name(), &identity)
     }
 
     fn fill(&self, beside: &str, content: &NewProfileContent) -> Result<(), String> {
@@ -665,6 +815,57 @@ mod tests {
         assert_eq!(other.names(), [""]);
         other.draft_of("Copy", backup(Some(key))).unwrap().finish().unwrap();
         assert_eq!(other.names(), ["", "Copy"]);
+    }
+
+    #[test]
+    fn a_group_becomes_a_profile_only_once() {
+        let home = Installation::new("join-home");
+        let host = P2pService::start(P2pConfig {
+            port: 0,
+            discovery: false,
+            ..P2pConfig::new(&home.draft("Spain", "EUR").unwrap().finish().unwrap().ledger, "Home")
+        })
+        .unwrap();
+        let away = Installation::new("join-away");
+        let join = |others| {
+            let code = host.open_pairing().unwrap().code;
+            let request = JoinedProfileDto {
+                name: "Spain here".to_owned(),
+                colour: String::new(),
+                beside: away.first(),
+                install_id: "install".to_owned(),
+                device_name: "Away".to_owned(),
+                source: JoinSource::Network {
+                    address: format!("127.0.0.1:{}", host.port()),
+                    code,
+                },
+                others,
+            };
+            profile_draft_join(away.folder(), request)
+        };
+        let joined = join(vec![]).unwrap();
+        let made = joined.draft.finish().unwrap();
+        assert_eq!(away.names(), ["", "Spain here"]);
+        assert_eq!(base_currency(&made.ledger), "EUR");
+        // The wallet of the group, not that of an empty ledger.
+        let wallets = profile_wallet_offers(made.ledger.clone()).unwrap();
+        assert_eq!(wallets.len(), 1);
+        assert_eq!((wallets[0].name.as_str(), wallets[0].balance_minor), ("Efectivo", Some(5_000)));
+        let number = ledger_number(&open_ledger(&made.ledger).unwrap()).unwrap();
+        assert_eq!(number, joined.ledger);
+        assert_eq!(number, host.status().ledger);
+
+        let here = OtherLedgerDto {
+            profile_id: made.id.clone(),
+            ledger: joined.ledger,
+            group_key: Some(joined.group_key),
+        };
+        match join(vec![here]).err().unwrap() {
+            ProfileJoinError::AlreadyHere { profile_id } => assert_eq!(profile_id, made.id),
+            other => panic!("{other}"),
+        }
+        assert_eq!(away.names(), ["", "Spain here"]);
+        host.stop();
     }
 
     #[test]

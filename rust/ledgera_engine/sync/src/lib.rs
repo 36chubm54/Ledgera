@@ -13,3 +13,4 @@ pub mod p2p;
 pub mod relay;
 
 pub use error::{ErrorCode, SyncError};
+pub use group::OtherLedger;

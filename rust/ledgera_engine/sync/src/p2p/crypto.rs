@@ -99,6 +99,21 @@ impl GroupKeys {
     }
 
     /// 8 characters that let devices of one group recognise each other.
+    /// The number a ledger without one takes when another group already uses
+    /// that place in the cloud. Every device of the group works out the same.
+    pub fn ledger_number(&self) -> String {
+        hmac(&self.auth, b"ledger-number")[..16]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// Tells the devices of the group, and nobody else, that it took
+    /// [`Self::ledger_number`].
+    pub fn renumbered_tag(&self) -> String {
+        b64e(&hmac(&self.auth, b"ledger-renumbered"))
+    }
+
     pub fn group_hint(&self) -> String {
         b64e(&hmac(&self.auth, b"group-hint"))[..8].to_owned()
     }

@@ -5,7 +5,8 @@
 //! kept by Kotlin in secure storage and passed to `relay_start`; Rust keeps
 //! no secrets on disk.
 
-use ledgera_engine_sync::{ErrorCode as SyncErrorCode, relay};
+use ledgera_engine_sync::p2p::crypto;
+use ledgera_engine_sync::{ErrorCode as SyncErrorCode, SyncError, relay};
 
 use crate::LedgeraEngine;
 use crate::sync_ffi::SyncFailure;
@@ -48,6 +49,8 @@ pub struct RelayStatusDto {
     pub online: bool,
     /// The relay no longer knows this device: forget its token, show sign-in.
     pub signed_out: bool,
+    /// Another device erased this ledger from the cloud: turn the cloud off for it.
+    pub erased: bool,
     /// No group key yet: pair through the cloud first.
     pub needs_pairing: bool,
     pub syncing: bool,
@@ -72,6 +75,34 @@ pub struct RelayExchangeDto {
     pub received: i64,
 }
 
+/// A ledger as its recovery copy on the server keeps it.
+#[derive(uniffi::Record)]
+pub struct SavedLedgerDto {
+    /// The number of the ledger, empty for one from before profiles.
+    pub ledger: String,
+    pub group_key: String,
+    pub base_currency: Option<String>,
+    /// The name of the profile.
+    pub name: String,
+}
+
+impl TryFrom<SavedLedgerDto> for relay::SavedLedger {
+    type Error = SyncError;
+
+    fn try_from(saved: SavedLedgerDto) -> Result<Self, SyncError> {
+        Ok(Self {
+            group_key: crypto::b64d(&saved.group_key)?,
+            ledger: saved.ledger,
+            base: saved.base_currency,
+            name: saved.name,
+        })
+    }
+}
+
+fn signed_in(server: &str, device_token: &str) -> Result<relay::RelayClient, SyncFailure> {
+    relay::RelayClient::signed_in(server, device_token).map_err(SyncFailure::from)
+}
+
 fn count(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
@@ -83,6 +114,7 @@ fn status_dto(status: relay::RelayStatus) -> RelayStatusDto {
         email: status.email,
         online: status.online,
         signed_out: status.signed_out,
+        erased: status.erased,
         needs_pairing: status.needs_pairing,
         syncing: status.syncing,
         last_sync_s: status.last_sync_s,
@@ -174,13 +206,15 @@ impl LedgeraEngine {
         relay::google_cancel();
     }
 
-    /// Starts cloud sync with the token from secure storage.
+    /// Starts cloud sync with the token from secure storage. `resume`: the
+    /// person has just turned it on, so a ledger erased from the cloud returns.
     pub fn relay_start(
         &self,
         server: String,
         device_token: String,
+        resume: bool,
     ) -> Result<RelayStatusDto, SyncFailure> {
-        relay::start(&server, &device_token)
+        relay::start(&server, &device_token, resume)
             .map(status_dto)
             .map_err(SyncFailure::from)
     }
@@ -189,22 +223,45 @@ impl LedgeraEngine {
         relay::stop();
     }
 
+    /// The open profile does not use the cloud: its group is not one of the account.
+    pub fn relay_unused(&self) -> Result<(), SyncFailure> {
+        relay::unused().map_err(SyncFailure::from)
+    }
+
+    /// Erases the open ledger from the cloud for every device and stops cloud
+    /// sync of it. The ledgers on the devices stay.
+    pub fn relay_erase_ledger(&self) -> Result<(), SyncFailure> {
+        relay::erase_ledger().map_err(SyncFailure::from)
+    }
+
     pub fn relay_status(&self) -> Option<RelayStatusDto> {
         relay::status().map(status_dto)
     }
 
-    pub fn relay_account(&self) -> Result<RelayAccountDto, SyncFailure> {
-        relay::account().map(account_dto).map_err(SyncFailure::from)
+    /// The account of this device, whether or not the open profile uses the cloud.
+    pub fn relay_account(
+        &self,
+        server: String,
+        device_token: String,
+    ) -> Result<RelayAccountDto, SyncFailure> {
+        relay::account(&server, &device_token)
+            .map(account_dto)
+            .map_err(SyncFailure::from)
     }
 
-    /// Signs this device out of the cloud; the ledger and local-network sync stay.
-    pub fn relay_sign_out(&self) -> Result<(), SyncFailure> {
-        relay::sign_out().map_err(SyncFailure::from)
+    /// Signs this device out of the cloud with every profile; the ledgers and
+    /// local-network sync stay.
+    pub fn relay_sign_out(&self, server: String, device_token: String) -> Result<(), SyncFailure> {
+        relay::sign_out(&server, &device_token).map_err(SyncFailure::from)
     }
 
     /// Deletes the account and everything the relay keeps for it.
-    pub fn relay_delete_account(&self) -> Result<(), SyncFailure> {
-        relay::delete_account().map_err(SyncFailure::from)
+    pub fn relay_delete_account(
+        &self,
+        server: String,
+        device_token: String,
+    ) -> Result<(), SyncFailure> {
+        relay::delete_account(&server, &device_token).map_err(SyncFailure::from)
     }
 
     pub fn relay_sync_now(&self) -> Result<RelayExchangeDto, SyncFailure> {
@@ -249,24 +306,53 @@ impl LedgeraEngine {
             .map_err(SyncFailure::from)
     }
 
-    /// Makes a new recovery key and keeps the group key wrapped with it on the
-    /// server (replacing an earlier copy). Shown to the user once, kept nowhere.
-    pub fn relay_create_recovery_key(&self) -> Result<String, SyncFailure> {
-        relay::create_recovery_key().map_err(SyncFailure::from)
+    /// Keeps the group keys of `ledgers` on the server under `recovery_key`,
+    /// in place of earlier copies. Returns how many other ledgers of the
+    /// account stay under the key they had.
+    pub fn relay_save_recovery_key(
+        &self,
+        server: String,
+        device_token: String,
+        recovery_key: String,
+        ledgers: Vec<SavedLedgerDto>,
+    ) -> Result<i64, SyncFailure> {
+        let ledgers = ledgers
+            .into_iter()
+            .map(relay::SavedLedger::try_from)
+            .collect::<Result<Vec<_>, _>>()?;
+        let client = signed_in(&server, &device_token)?;
+        relay::save_recovery_key(&client, &recovery_key, &ledgers, false)
+            .map(|left| i64::try_from(left).unwrap_or(i64::MAX))
+            .map_err(SyncFailure::from)
     }
 
-    /// The same with the recovery key of the encrypted ledger.
-    pub fn relay_save_recovery_key(&self, recovery_key: String) -> Result<(), SyncFailure> {
-        relay::save_recovery_key(&recovery_key).map_err(SyncFailure::from)
+    /// The ledgers of the account `recovery_key` opens; fails when there are none.
+    pub fn relay_saved_ledgers(
+        &self,
+        server: String,
+        device_token: String,
+        recovery_key: String,
+    ) -> Result<Vec<SavedLedgerDto>, SyncFailure> {
+        let client = signed_in(&server, &device_token)?;
+        let ledgers = relay::saved_ledgers(&client, &recovery_key, false)?;
+        Ok(ledgers
+            .into_iter()
+            .map(|saved| SavedLedgerDto {
+                ledger: saved.ledger,
+                group_key: crypto::b64e(&saved.group_key),
+                base_currency: saved.base,
+                name: saved.name,
+            })
+            .collect())
     }
 
-    /// Fails when the key does not open the copy on the server.
-    pub fn relay_check_recovery_key(&self, recovery_key: String) -> Result<(), SyncFailure> {
-        relay::check_recovery_key(&recovery_key).map_err(SyncFailure::from)
-    }
-
-    pub fn relay_delete_recovery_key(&self) -> Result<(), SyncFailure> {
-        relay::delete_recovery_key().map_err(SyncFailure::from)
+    /// The recovery key opens nothing on the server any more.
+    pub fn relay_delete_recovery_key(
+        &self,
+        server: String,
+        device_token: String,
+    ) -> Result<(), SyncFailure> {
+        relay::delete_recovery_key(&signed_in(&server, &device_token)?).map_err(SyncFailure::from)
     }
 
     /// `none`, `saved`, or `stale` (the copy holds an older group key).
@@ -276,14 +362,13 @@ impl LedgeraEngine {
             .map_err(SyncFailure::from)
     }
 
-    /// Joins the account's group with the recovery key instead of a pairing
-    /// code. The other devices send the ledger when they next go online.
+    /// Joins the group of one of `relay_saved_ledgers` instead of pairing. The other devices send the ledger when they next go online.
     pub fn relay_restore(
         &self,
-        recovery_key: String,
+        saved: SavedLedgerDto,
         replace: bool,
     ) -> Result<crate::sync_ffi::SyncJoinResultDto, SyncFailure> {
-        relay::restore(&recovery_key, replace)
+        relay::restore(&saved.try_into()?, replace)
             .map(|joined| crate::sync_ffi::SyncJoinResultDto {
                 group_key: joined.group_key,
                 peer_device_id: joined.peer_device_id,

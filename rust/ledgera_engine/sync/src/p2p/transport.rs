@@ -191,6 +191,8 @@ pub struct PeerClient {
     /// `cert` is confirmed for this session, so a mismatch is not a hint to
     /// ask the group again but a different machine.
     vouched: AtomicBool,
+    /// The peer refused because the group's ledger has a number now.
+    renumbered: AtomicBool,
 }
 
 /// What `GET /v1/pair` says while a device shows a pairing code.
@@ -199,6 +201,8 @@ pub struct PairingOpening {
     pub salt: Vec<u8>,
     /// The host's base currency; `None` from a build that does not send it.
     pub base_currency: Option<String>,
+    /// The hint of the host's group, as in its announcements; `None` likewise.
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -234,6 +238,7 @@ impl PeerClient {
             keys,
             cert: Mutex::new(None),
             vouched: AtomicBool::new(false),
+            renumbered: AtomicBool::new(false),
         }
     }
 
@@ -243,6 +248,10 @@ impl PeerClient {
     pub fn for_ledger(mut self, number: String) -> Self {
         self.ledger = number;
         self
+    }
+
+    pub(crate) fn told_renumbered(&self) -> bool {
+        self.renumbered.load(Ordering::SeqCst)
     }
 
     /// Talk to a peer whose fingerprint is pinned: TLS only. `None` keeps the
@@ -386,6 +395,12 @@ impl PeerClient {
     /// The error of a non-200 answer. Another group's hint means that the
     /// other device changed the key.
     fn refused(&self, request: &str, status: u16, answer: &Value) -> SyncError {
+        if let (Some(keys), Some(tag)) =
+            (&self.keys, answer.get("renumbered").and_then(Value::as_str))
+            && tag == keys.renumbered_tag()
+        {
+            self.renumbered.store(true, Ordering::SeqCst);
+        }
         if status == 401
             && let (Some(keys), Some(theirs)) =
                 (&self.keys, answer.get("group").and_then(Value::as_str))
@@ -525,6 +540,10 @@ impl PeerClient {
                 .get("base_currency")
                 .and_then(Value::as_str)
                 .map(|code| code.trim().to_uppercase()),
+            group: salt_info
+                .get("group")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         })
     }
 
