@@ -2151,7 +2151,7 @@ private fun validTransferRequest(
     commissionCurrency = commissionCurrency,
 )
 
-private fun operationRecord(
+internal fun operationRecord(
     id: Long,
     type: String = "expense",
     date: String = "2026-01-01",

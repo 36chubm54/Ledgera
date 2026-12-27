@@ -94,6 +94,10 @@ pub struct RecordFilterDto {
     pub record_type: Option<String>,
     pub category: Option<String>,
     pub tag: Option<String>,
+    pub tag_any_case: bool,
+    pub without_transfers: bool,
+    pub without_transfer_category: bool,
+    pub without_mandatory: bool,
 }
 
 /// What the listed records add up to; see `ledgera_engine_storage::RecordTotals`.
@@ -307,6 +311,8 @@ pub struct BudgetDto {
 pub struct BudgetResultDto {
     pub budget: BudgetDto,
     pub spent_base: MoneyDto,
+    /// Lists the records that make up `spent_base`.
+    pub spent_filter: Option<RecordFilterDto>,
     pub remaining_base: MoneyDto,
     pub usage_pct: f64,
     pub time_pct: f64,
@@ -847,6 +853,8 @@ pub struct AnalyticsBreakdownRowDto {
     pub label: String,
     pub amount_base: MoneyDto,
     pub record_count: i64,
+    /// Lists exactly the records of this figure; none when no filter can.
+    pub filter: Option<RecordFilterDto>,
     pub color: String,
     pub is_other: bool,
     pub details: Vec<AnalyticsBreakdownDetailDto>,
@@ -857,6 +865,7 @@ pub struct AnalyticsBreakdownDetailDto {
     pub label: String,
     pub amount_base: MoneyDto,
     pub record_count: i64,
+    pub filter: Option<RecordFilterDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -866,6 +875,9 @@ pub struct AnalyticsMonthlyRowDto {
     pub expenses_base: MoneyDto,
     pub cashflow_base: MoneyDto,
     pub savings_rate: f64,
+    pub income_filter: Option<RecordFilterDto>,
+    pub expenses_filter: Option<RecordFilterDto>,
+    pub cashflow_filter: Option<RecordFilterDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -873,6 +885,8 @@ pub struct AnalyticsDailyRowDto {
     pub day: String,
     pub income_base: MoneyDto,
     pub expenses_base: MoneyDto,
+    pub income_filter: Option<RecordFilterDto>,
+    pub expenses_filter: Option<RecordFilterDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -1240,14 +1254,7 @@ pub struct LedgeraEngine {
 
 impl LedgeraEngine {
     fn filtered_rows(&self, filter: RecordFilterDto) -> Result<Vec<RecordRow>, LedgeraEngineError> {
-        let payload = RecordFilterPayload {
-            start_date: filter.start_date,
-            end_date: filter.end_date,
-            wallet_id: filter.wallet_id,
-            record_type: filter.record_type,
-            category: filter.category,
-            tag: filter.tag,
-        };
+        let payload = record_filter_from_dto(filter);
         filtered_record_list_rows(&self.db_path, &payload).map_err(storage_error)
     }
 }
@@ -3271,6 +3278,36 @@ fn report_to_dto(result: ReportResult) -> ReportResultDto {
     }
 }
 
+fn record_filter_from_dto(filter: RecordFilterDto) -> RecordFilterPayload {
+    RecordFilterPayload {
+        start_date: filter.start_date,
+        end_date: filter.end_date,
+        wallet_id: filter.wallet_id,
+        record_type: filter.record_type,
+        category: filter.category,
+        tag: filter.tag,
+        tag_any_case: filter.tag_any_case,
+        without_transfers: filter.without_transfers,
+        without_transfer_category: filter.without_transfer_category,
+        without_mandatory: filter.without_mandatory,
+    }
+}
+
+fn record_filter_to_dto(filter: RecordFilterPayload) -> RecordFilterDto {
+    RecordFilterDto {
+        start_date: filter.start_date,
+        end_date: filter.end_date,
+        wallet_id: filter.wallet_id,
+        record_type: filter.record_type,
+        category: filter.category,
+        tag: filter.tag,
+        tag_any_case: filter.tag_any_case,
+        without_transfers: filter.without_transfers,
+        without_transfer_category: filter.without_transfer_category,
+        without_mandatory: filter.without_mandatory,
+    }
+}
+
 /// Analytics amounts are all in the base currency.
 fn analytics_to_dto(result: AnalyticsSnapshot, base: &str) -> AnalyticsSnapshotDto {
     AnalyticsSnapshotDto {
@@ -3319,11 +3356,7 @@ fn analytics_to_dto(result: AnalyticsSnapshot, base: &str) -> AnalyticsSnapshotD
         daily: result
             .daily
             .into_iter()
-            .map(|row| AnalyticsDailyRowDto {
-                day: row.day,
-                income_base: minor_money(row.income_base, base),
-                expenses_base: minor_money(row.expenses_base, base),
-            })
+            .map(|row| analytics_daily_to_dto(row, base))
             .collect(),
         infographic_monthly: result
             .infographic_monthly
@@ -3333,11 +3366,7 @@ fn analytics_to_dto(result: AnalyticsSnapshot, base: &str) -> AnalyticsSnapshotD
         infographic_daily: result
             .infographic_daily
             .into_iter()
-            .map(|row| AnalyticsDailyRowDto {
-                day: row.day,
-                income_base: minor_money(row.income_base, base),
-                expenses_base: minor_money(row.expenses_base, base),
-            })
+            .map(|row| analytics_daily_to_dto(row, base))
             .collect(),
         suggested_categories: result.suggested_categories,
         suggested_tags: result.suggested_tags,
@@ -3351,6 +3380,7 @@ fn analytics_breakdown_to_dto(row: AnalyticsBreakdownRow, base: &str) -> Analyti
         label: row.label,
         amount_base: minor_money(row.amount_base, base),
         record_count: row.record_count,
+        filter: row.filter.map(record_filter_to_dto),
         color: row.color,
         is_other: row.is_other,
         details: row
@@ -3360,8 +3390,22 @@ fn analytics_breakdown_to_dto(row: AnalyticsBreakdownRow, base: &str) -> Analyti
                 label: detail.label,
                 amount_base: minor_money(detail.amount_base, base),
                 record_count: detail.record_count,
+                filter: detail.filter.map(record_filter_to_dto),
             })
             .collect(),
+    }
+}
+
+fn analytics_daily_to_dto(
+    row: ledgera_engine_storage::AnalyticsDailyRow,
+    base: &str,
+) -> AnalyticsDailyRowDto {
+    AnalyticsDailyRowDto {
+        day: row.day,
+        income_base: minor_money(row.income_base, base),
+        expenses_base: minor_money(row.expenses_base, base),
+        income_filter: row.income_filter.map(record_filter_to_dto),
+        expenses_filter: row.expenses_filter.map(record_filter_to_dto),
     }
 }
 
@@ -3375,6 +3419,9 @@ fn analytics_monthly_to_dto(
         expenses_base: minor_money(row.expenses_base, base),
         cashflow_base: minor_money(row.cashflow_base, base),
         savings_rate: row.savings_rate,
+        income_filter: row.income_filter.map(record_filter_to_dto),
+        expenses_filter: row.expenses_filter.map(record_filter_to_dto),
+        cashflow_filter: row.cashflow_filter.map(record_filter_to_dto),
     }
 }
 
@@ -3873,6 +3920,7 @@ fn budget_result_to_dto(row: BudgetResultPayload, base: &str) -> BudgetResultDto
     BudgetResultDto {
         budget: budget_to_dto(row.budget, base),
         spent_base: minor_money(row.spent_minor, base),
+        spent_filter: row.spent_filter.map(record_filter_to_dto),
         remaining_base: minor_money(row.remaining_base, base),
         usage_pct: row.usage_pct,
         time_pct: row.time_pct,
@@ -4685,6 +4733,7 @@ mod tests {
                 record_type: Some("income".to_owned()),
                 category: Some("Salary".to_owned()),
                 tag: Some("work".to_owned()),
+                ..RecordFilterDto::default()
             })
             .unwrap();
         assert_eq!(rows, vec![created]);

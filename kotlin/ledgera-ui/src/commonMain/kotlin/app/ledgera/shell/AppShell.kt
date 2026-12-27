@@ -178,6 +178,9 @@ fun AppShell(
     val syncViewModel = ledger.sync
     val accountViewModel = ledger.account
     val state by viewModel.state.collectAsState()
+    val navigation = ledger.navigation
+    val navigationState by navigation.state.collectAsState()
+    val selectedSection = navigationState.section
     val currentLanguage = LocalAppLocalization.current.language
     val reportLanguage = currentLanguage.code
     val reportRegion = LocalAppLocalization.current.region
@@ -228,7 +231,7 @@ fun AppShell(
             delay(PENDING_PAYMENTS_CHECK_MILLIS)
         }
     }
-    LaunchedEffect(state.selectedSection) {
+    LaunchedEffect(selectedSection) {
         shortcutController.clearPending()
         shortcutController.focusTracker.clearAll()
         if (!shellModalOpen) {
@@ -236,13 +239,13 @@ fun AppShell(
             runCatching { shellFocusRequester.requestFocus() }
         }
     }
-    LaunchedEffect(trayState?.command, state.selectedSection) {
+    LaunchedEffect(trayState?.command, selectedSection) {
         // Runs after the effect above, which drops queued commands when the tab changes.
         val command = trayState?.command ?: return@LaunchedEffect
         when {
             // A form left open keeps its input; the window just comes back with it.
             shellModalOpen -> trayModel.commandHandled()
-            state.selectedSection != DesktopSection.Operations -> viewModel.select(DesktopSection.Operations)
+            selectedSection != DesktopSection.Operations -> navigation.open(DesktopSection.Operations)
             else -> {
                 trayModel.commandHandled()
                 shortcutController.request(
@@ -285,7 +288,7 @@ fun AppShell(
     }
 
     fun shortcutContext(): ShortcutContext = ShortcutContext(
-        section = state.selectedSection,
+        section = selectedSection,
         modalOpen = shortcutController.isModalOpen || showShortcutHelp || pendingState.open,
         inputKind = shortcutController.focusTracker.inputKind,
         activeScope = if (shortcutController.isModalOpen || showShortcutHelp || pendingState.open) {
@@ -335,16 +338,16 @@ fun AppShell(
                         app.ledgera.shortcuts.ShortcutKey.DIGIT9 -> DesktopSection.Settings
                         else -> null
                     }
-                    section?.let(viewModel::select)
+                    section?.let(navigation::open)
                     section != null
                 }
                 // The ends of the history are a no-op, not a failure: no recovery toast.
                 ShortcutId.GO_BACK -> {
-                    viewModel.goBack()
+                    navigation.goBack()
                     true
                 }
                 ShortcutId.GO_FORWARD -> {
-                    viewModel.goForward()
+                    navigation.goForward()
                     true
                 }
                 ShortcutId.OPERATION_INCOME -> {
@@ -564,7 +567,7 @@ fun AppShell(
     ProvideShortcutController(shortcutController) {
         CompositionLocalProvider(LocalViewOnly provides ledger.viewOnly) {
         ToastHost(
-        message = startupNotice ?: shortcutFeedback ?: pendingState.notice ?: when (state.selectedSection) {
+        message = startupNotice ?: shortcutFeedback ?: pendingState.notice ?: when (selectedSection) {
             DesktopSection.Operations -> operationsState.notice ?: operationsState.error
             DesktopSection.Debts -> debtsState.notice ?: debtsState.error
             DesktopSection.Mandatory -> mandatoryState.notice ?: mandatoryState.error
@@ -583,7 +586,7 @@ fun AppShell(
             } else if (pendingState.notice != null) {
                 pendingPayments.clearFeedback()
             } else {
-                when (state.selectedSection) {
+                when (selectedSection) {
                     DesktopSection.Operations -> operationsViewModel.clearFeedback()
                     DesktopSection.Debts -> debtsViewModel.clearFeedback()
                     DesktopSection.Mandatory -> mandatoryViewModel.clearFeedback()
@@ -602,8 +605,8 @@ fun AppShell(
                 .background(MaterialTheme.colorScheme.background)
                 .tabHistoryMouseButtons(
                     enabled = !shellModalOpen,
-                    onBack = viewModel::goBack,
-                    onForward = viewModel::goForward,
+                    onBack = navigation::goBack,
+                    onForward = navigation::goForward,
                 )
                 .focusRequester(shellFocusRequester)
                 .then(if (shellModalOpen) Modifier else Modifier.focusable())
@@ -628,14 +631,14 @@ fun AppShell(
                                 profiles,
                                 unsavedInput = { shortcutController.isModalOpen || pendingState.editedKey != null },
                                 onManage = {
-                                    viewModel.select(DesktopSection.Settings)
+                                    navigation.open(DesktopSection.Settings)
                                     viewModel.selectSettingsPage(SettingsPage.General)
                                 },
                             )
                         }
                         if (updateState?.labelVisible == true) {
                             UpdateAvailableLabel(settingsPageScroll) {
-                                viewModel.select(DesktopSection.Settings)
+                                navigation.open(DesktopSection.Settings)
                                 viewModel.selectSettingsPage(SettingsPage.General)
                             }
                         } else {
@@ -649,10 +652,10 @@ fun AppShell(
                 },
             ) {
                 TabHistoryButtons(
-                    canGoBack = state.canGoBack,
-                    canGoForward = state.canGoForward,
-                    onBack = viewModel::goBack,
-                    onForward = viewModel::goForward,
+                    canGoBack = navigationState.canGoBack,
+                    canGoForward = navigationState.canGoForward,
+                    onBack = navigation::goBack,
+                    onForward = navigation::goForward,
                 )
                 Column(
                     modifier = Modifier
@@ -662,10 +665,10 @@ fun AppShell(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     state.sections.forEach { section ->
-                        val selected = state.selectedSection == section
+                        val selected = selectedSection == section
                         NavigationRailItem(
                             selected = selected,
-                            onClick = { viewModel.select(section) },
+                            onClick = { navigation.open(section) },
                             icon = {
                                 val waiting = if (section == DesktopSection.Mandatory && !ledger.viewOnly) pendingState.waitingCount else 0
                                 BadgedBox(badge = { if (waiting > 0) Badge { Text(badgeText(waiting)) } }) {
@@ -688,15 +691,15 @@ fun AppShell(
                     StatusBanner(state.engineMessage, state.error)
                 }
                 Surface(Modifier.fillMaxSize()) {
-                    when (state.selectedSection) {
+                    when (selectedSection) {
                         DesktopSection.Operations -> OperationsScreen(
                             operationsViewModel,
                             fileActions = operationsFileActions,
                         )
                         DesktopSection.Reports -> ReportsScreen(reportsViewModel, reportsScrollState, reportsFileActions, reportPdfPalette)
-                        DesktopSection.Analytics -> AnalyticsScreen(analyticsViewModel, analyticsScrollState)
+                        DesktopSection.Analytics -> AnalyticsScreen(analyticsViewModel, analyticsScrollState, navigation::openRecords)
                         DesktopSection.Dashboard -> DashboardScreen(dashboardViewModel, dashboardScrollState)
-                        DesktopSection.Budget -> BudgetScreen(budgetViewModel)
+                        DesktopSection.Budget -> BudgetScreen(budgetViewModel, navigation::openRecords)
                         DesktopSection.Debts -> DebtsScreen(debtsViewModel)
                         DesktopSection.Distribution -> DistributionScreen(distributionViewModel, distributionScrollState)
                         DesktopSection.Mandatory -> MandatoryScreen(
@@ -734,8 +737,7 @@ fun AppShell(
                 viewModel = pendingPayments,
                 onShowRecord = { recordId ->
                     pendingPayments.close()
-                    viewModel.select(DesktopSection.Operations)
-                    operationsViewModel.reveal(recordId)
+                    navigation.openRecord(recordId)
                 },
             )
         }
@@ -743,7 +745,7 @@ fun AppShell(
         if (showShortcutHelp) {
             ShortcutHelpDialog(
                 registry = registry,
-                context = helpShortcutContext(state.selectedSection),
+                context = helpShortcutContext(selectedSection),
                 onDismiss = { showShortcutHelp = false },
             )
         }

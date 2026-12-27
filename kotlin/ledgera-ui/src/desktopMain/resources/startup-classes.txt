@@ -47,6 +47,9 @@ kotlin.jvm.internal.ArrayIterator
 app.ledgera.settings.SyncUiState
 app.ledgera.shell.AppShellViewModel
 app.ledgera.shell.AppShellUiState
+app.ledgera.shell.LedgerNavigation
+app.ledgera.shell.LedgerNavigationState
+app.ledgera.shell.LedgerPlace
 app.ledgera.shell.DesktopSection
 app.ledgera.localization.RegionOption
 kotlin.jvm.internal.StringCompanionObject

@@ -577,7 +577,6 @@ Show keyboard shortcuts	Show keyboard shortcuts
 Simple	Simple
 Snapshot date	Snapshot date
 Source wallet is required	Source wallet is required
-Spent {spent} · Remaining {remaining}	Spent {spent} · Remaining {remaining}
 Start date is required when an end date is set	Start date is required when an end date is set
 Start date must be before end date	Start date must be before end date
 Start date must not be after end date	Start date must not be after end date
@@ -697,7 +696,6 @@ yearly	yearly
 {date} · {type} · {wallet}	{date} · {type} · {wallet}
 {kind} · {status} · created {date}	{kind} · {status} · created {date}
 {label}: {amount} ({count})	{label}: {amount} ({count})
-{month}: income {income}, expenses {expenses}	{month}: income {income}, expenses {expenses}
 {name} · {remaining} / {total} {currency}	{name} · {remaining} / {total} {currency}
 {name} · {remaining} {currency} remaining	{name} · {remaining} {currency} remaining
 {percent}% used · {status}	{percent}% used · {status}
@@ -1307,3 +1305,8 @@ Creating the profiles…	Creating the profiles…
 Bring here	Bring here
 The recovery key of your account does not open this profile yet. Enter it, or make a new one for all profiles.	The recovery key of your account does not open this profile yet. Enter it, or make a new one for all profiles.
 The device could not be signed out of the account. Open a profile that uses the cloud and revoke it there	The device could not be signed out of the account. Open a profile that uses the cloud and revoke it there
+Show operations	Show operations
+Without transfers	Without transfers
+Without mandatory payments	Without mandatory payments
+Spent {amount}	Spent {amount}
+Remaining {amount}	Remaining {amount}

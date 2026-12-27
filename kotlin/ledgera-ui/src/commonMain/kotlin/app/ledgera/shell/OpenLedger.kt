@@ -87,6 +87,9 @@ class OpenLedger(
     // First of the screens: its load runs while the window composes its first frame.
     val operations = OperationsViewModel(engine, workScope, surroundings.importFiles, journalContext)
         .also { it.startStartupLoad() }
+
+    /** The open tab and the way back; empty for every ledger that opens. */
+    val navigation = LedgerNavigation(operations)
     val debts = DebtsViewModel(engine, workScope)
     val mandatory = MandatoryViewModel(engine, workScope, surroundings.importFiles)
     val reports = ReportsViewModel(engine, workScope)
@@ -159,7 +162,7 @@ class OpenLedger(
     fun start(windowHidden: Flow<Boolean>) {
         // Flows, not composition: a hidden window does not recompose.
         backgroundScope.launch {
-            refresh.run(combine(shell.state, windowHidden) { shell, hidden -> shell.selectedSection.takeUnless { hidden } })
+            refresh.run(combine(navigation.state, windowHidden) { place, hidden -> place.section.takeUnless { hidden } })
         }
         backgroundScope.launch {
             operations.state.first { !it.loading }
@@ -195,7 +198,7 @@ class OpenLedger(
     /** The settings page with the protection card. */
     fun showProtection() {
         shell.selectSettingsPage(SettingsPage.Data)
-        shell.select(DesktopSection.Settings)
+        navigation.open(DesktopSection.Settings)
     }
 
     /** F5: also picks up what another program wrote into the ledger file. */
@@ -204,6 +207,7 @@ class OpenLedger(
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
         operations.onRegionChanged(previousRegion)
+        navigation.onRegionChanged(previousRegion)
         debts.onRegionChanged(previousRegion)
         mandatory.onRegionChanged(previousRegion)
         reports.onRegionChanged(previousRegion)

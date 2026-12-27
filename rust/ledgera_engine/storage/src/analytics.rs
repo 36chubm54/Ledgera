@@ -6,7 +6,8 @@ use crate::money::{CurrentAmount, CurrentSum};
 use crate::{
     minor_amount_expr, round_money, sqlite_err, with_cached_read_connection,
     AnalyticsBreakdownDetail, AnalyticsBreakdownRow, AnalyticsCapitalPoint, AnalyticsDailyRow,
-    AnalyticsFilters, AnalyticsMonthlyRow, AnalyticsSnapshot, AnalyticsSummary, StorageResult,
+    AnalyticsFilters, AnalyticsMonthlyRow, AnalyticsSnapshot, AnalyticsSummary, RecordFilterPayload,
+    StorageResult,
 };
 use rusqlite::{params_from_iter, types::Value, Connection};
 
@@ -65,12 +66,14 @@ fn group_other(mut rows: Vec<AnalyticsBreakdownRow>) -> Vec<AnalyticsBreakdownRo
             label: row.label.clone(),
             amount_base: row.amount_base,
             record_count: row.record_count,
+            filter: row.filter.clone(),
         })
         .collect();
     rows.push(AnalyticsBreakdownRow {
         label: "Other".to_owned(),
         amount_base,
         record_count,
+        filter: None,
         color: String::new(),
         is_other: true,
         details,
@@ -138,9 +141,12 @@ fn signed_amount_expression(prefix: &str) -> String {
     format!("CASE WHEN {prefix}type = 'income' THEN {amount} ELSE -{amount} END")
 }
 
+const ALL_TIME_START: &str = "0000-01-01";
+const ALL_TIME_END: &str = "9999-12-31";
+
 fn period_for(value: &str) -> (String, String) {
     if value.is_empty() || value.eq_ignore_ascii_case("all_time") {
-        return ("0000-01-01".to_owned(), "9999-12-31".to_owned());
+        return (ALL_TIME_START.to_owned(), ALL_TIME_END.to_owned());
     }
     if value.len() == 7 {
         let year = value
@@ -260,47 +266,75 @@ fn load_current_rates(
     Ok(rates)
 }
 
-fn record_predicate(filters: &AnalyticsFilters, alias: &str) -> (String, Vec<Value>) {
-    let column = |name: &str| format!("{alias}{name}");
-    let mut values = vec![
-        Value::Text(filters.period_start.clone()),
-        Value::Text(filters.period_end.clone()),
-    ];
-    let mut predicate = format!("{}date >= ?1 AND {}date <= ?2", column(""), column(""));
-    if let Some(wallet_id) = filters.wallet_id {
-        values.push(Value::Integer(wallet_id));
-        predicate.push_str(&format!(" AND {}wallet_id = ?{}", column(""), values.len()));
-    }
-    if !filters.category.trim().is_empty() {
-        values.push(Value::Text(filters.category.trim().to_owned()));
-        predicate.push_str(&format!(" AND {}category = ?{}", column(""), values.len()));
-    }
-    let tags: Vec<String> = filters
+fn filter_tags(filters: &AnalyticsFilters) -> Vec<String> {
+    filters
         .tag
         .split(',')
         .map(str::trim)
         .filter(|tag| !tag.is_empty())
         .map(str::to_owned)
-        .collect();
-    if !tags.is_empty() {
-        let mut clauses = Vec::with_capacity(tags.len());
-        for tag in tags {
-            values.push(Value::Text(tag));
-            let placeholder = values.len();
-            clauses.push(format!(
-                "EXISTS (SELECT 1 FROM record_tags filter_rt JOIN tags filter_t ON filter_t.id = filter_rt.tag_id WHERE filter_rt.record_id = {}id AND filter_t.name = ?{})",
-                column(""),
-                placeholder
-            ));
-        }
-        let joiner = if filters.tag_mode == "and" {
-            " AND "
-        } else {
-            " OR "
-        };
-        predicate.push_str(" AND (");
-        predicate.push_str(&clauses.join(joiner));
-        predicate.push(')');
+        .collect()
+}
+
+/// The records Analytics counts for these filters, without a condition for several tags at
+/// once: [`RecordFilterPayload`] has none, [`record_predicate`] adds it.
+fn selection(filters: &AnalyticsFilters, record_type: Option<&str>) -> RecordFilterPayload {
+    let text = |value: &str| Some(value.to_owned()).filter(|value| !value.is_empty());
+    let mut tags = filter_tags(filters);
+    RecordFilterPayload {
+        start_date: text(&filters.period_start).filter(|date| date != ALL_TIME_START),
+        end_date: text(&filters.period_end).filter(|date| date != ALL_TIME_END),
+        wallet_id: filters.wallet_id,
+        record_type: record_type.map(str::to_owned),
+        category: text(filters.category.trim()),
+        tag: tags.pop().filter(|_| tags.is_empty()),
+        without_transfers: true,
+        without_transfer_category: true,
+        ..RecordFilterPayload::default()
+    }
+}
+
+/// The filter that lists the records of a figure, for the figures of these filters. `None`
+/// when the journal cannot show the same sum: it adds stored amounts, not current rates, and
+/// takes one tag.
+fn figure_filter(filters: &AnalyticsFilters, record_type: Option<&str>) -> Option<RecordFilterPayload> {
+    (filters.totals_mode != "current" && filter_tags(filters).len() <= 1)
+        .then(|| selection(filters, record_type))
+}
+
+/// [`figure_filter`] for the part of the period between two dates.
+fn figure_filter_within(
+    filters: &AnalyticsFilters,
+    record_type: Option<&str>,
+    (start, end): (String, String),
+) -> Option<RecordFilterPayload> {
+    let mut part = filters.clone();
+    part.period_start = start.max(part.period_start);
+    part.period_end = end.min(part.period_end);
+    figure_filter(&part, record_type)
+}
+
+fn record_predicate(
+    filters: &AnalyticsFilters,
+    record_type: Option<&str>,
+    alias: &str,
+) -> (String, Vec<Value>) {
+    let (mut predicate, mut values) = selection(filters, record_type).predicate(alias);
+    let tags = filter_tags(filters);
+    if tags.len() > 1 {
+        let joiner = if filters.tag_mode == "and" { " AND " } else { " OR " };
+        let clauses: Vec<String> = tags
+            .into_iter()
+            .map(|tag| {
+                values.push(Value::Text(tag));
+                format!(
+                    "EXISTS (SELECT 1 FROM record_tags filter_rt JOIN tags filter_t ON filter_t.id = filter_rt.tag_id WHERE filter_rt.record_id = {}id AND filter_t.name = ?{})",
+                    if alias.is_empty() { "records." } else { alias },
+                    values.len()
+                )
+            })
+            .collect();
+        predicate.push_str(&format!(" AND ({})", clauses.join(joiner)));
     }
     (predicate, values)
 }
@@ -308,14 +342,11 @@ fn record_predicate(filters: &AnalyticsFilters, alias: &str) -> (String, Vec<Val
 fn breakdown_rows(
     conn: &Connection,
     filters: &AnalyticsFilters,
-    record_type: &str,
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<Vec<AnalyticsBreakdownRow>> {
-    let (predicate, params) = record_predicate(filters, "");
-    let filter = format!(
-        "FROM records WHERE {record_type} AND transfer_id IS NULL \
-         AND category <> 'Transfer' AND {predicate}"
-    );
+    let (predicate, params) = record_predicate(filters, Some("expense"), "");
+    let filter = format!("FROM records WHERE {predicate}");
+    let figure = figure_filter(filters, Some("expense"));
     if let Some(rates) = current_rates {
         let original = original_amount("");
         let totals = current_totals(
@@ -333,6 +364,7 @@ fn breakdown_rows(
                 label,
                 amount_base: total.sum.minor(),
                 record_count: total.count,
+                filter: None,
                 color: String::new(),
                 is_other: false,
                 details: Vec::new(),
@@ -348,9 +380,15 @@ fn breakdown_rows(
     let mut statement = conn.prepare(&sql).map_err(sqlite_err)?;
     let rows = statement
         .query_map(params_from_iter(params.iter()), |row| {
+            let label: String = row.get(0)?;
+            let amount_base: i64 = row.get(1)?;
             Ok(AnalyticsBreakdownRow {
-                label: row.get(0)?,
-                amount_base: row.get(1)?,
+                filter: figure.clone().filter(|_| amount_base != 0).map(|figure| RecordFilterPayload {
+                    category: Some(label.clone()),
+                    ..figure
+                }),
+                label,
+                amount_base,
                 record_count: row.get(2)?,
                 color: String::new(),
                 is_other: false,
@@ -382,12 +420,12 @@ fn tag_rows(
     filters: &AnalyticsFilters,
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<Vec<AnalyticsBreakdownRow>> {
-    let (predicate, params) = record_predicate(filters, "r.");
+    let (predicate, params) = record_predicate(filters, Some("expense"), "r.");
     let filter = format!(
         "FROM records r JOIN record_tags rt ON rt.record_id = r.id JOIN tags t ON t.id = rt.tag_id \
-         WHERE r.type IN ('expense', 'mandatory_expense') AND r.transfer_id IS NULL \
-         AND r.category <> 'Transfer' AND {predicate}"
+         WHERE {predicate}"
     );
+    let figure = figure_filter(filters, Some("expense"));
     if let Some(rates) = current_rates {
         let original = original_amount("r.");
         let totals = current_totals(
@@ -408,6 +446,7 @@ fn tag_rows(
                     label: label.to_owned(),
                     amount_base: total.sum.minor(),
                     record_count: total.count,
+                    filter: None,
                     color: color.to_owned(),
                     is_other: false,
                     details: Vec::new(),
@@ -424,9 +463,18 @@ fn tag_rows(
     let mut statement = conn.prepare(&sql).map_err(sqlite_err)?;
     let rows = statement
         .query_map(params_from_iter(params.iter()), |row| {
+            let label: String = row.get(0)?;
+            let amount_base: i64 = row.get(2)?;
             Ok(AnalyticsBreakdownRow {
-                label: row.get(0)?,
-                amount_base: row.get(2)?,
+                // Under a filter by another tag this figure needs both of them.
+                filter: figure
+                    .clone()
+                    .filter(|figure| {
+                        amount_base != 0 && figure.tag.as_ref().is_none_or(|tag| *tag == label)
+                    })
+                    .map(|figure| RecordFilterPayload { tag: Some(label.clone()), ..figure }),
+                label,
+                amount_base,
                 record_count: row.get(3)?,
                 color: row.get(1)?,
                 is_other: false,
@@ -442,7 +490,7 @@ fn monthly_rows(
     filters: &AnalyticsFilters,
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<Vec<AnalyticsMonthlyRow>> {
-    let (predicate, params) = record_predicate(filters, "");
+    let (predicate, params) = record_predicate(filters, None, "");
     let months = calendar(
         conn,
         r#"WITH RECURSIVE months(month_start) AS (
@@ -458,14 +506,27 @@ fn monthly_rows(
         .into_iter()
         .map(|month| {
             let (income, expenses) = totals.get(&month).copied().unwrap_or_default();
-            monthly_row(month, income, expenses)
+            monthly_row(filters, month, income, expenses)
         })
         .collect())
 }
 
-fn monthly_row(month: String, income: i64, expenses: i64) -> AnalyticsMonthlyRow {
+fn monthly_row(
+    filters: &AnalyticsFilters,
+    month: String,
+    income: i64,
+    expenses: i64,
+) -> AnalyticsMonthlyRow {
     let cashflow = income - expenses;
+    let figure = |amount: i64, record_type: Option<&str>| {
+        (amount != 0)
+            .then(|| figure_filter_within(filters, record_type, period_for(&month)))
+            .flatten()
+    };
     AnalyticsMonthlyRow {
+        income_filter: figure(income, Some("income")),
+        expenses_filter: figure(expenses, Some("expense")),
+        cashflow_filter: figure(cashflow, None),
         month,
         income_base: income,
         expenses_base: expenses,
@@ -499,8 +560,7 @@ fn income_expense_by(
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<HashMap<String, (i64, i64)>> {
     let filter = format!(
-        "FROM records WHERE transfer_id IS NULL AND category <> 'Transfer' \
-         AND type IN ('income', 'expense', 'mandatory_expense') AND {predicate}"
+        "FROM records WHERE {predicate}"
     );
     let mut result = HashMap::<String, (i64, i64)>::new();
     if let Some(rates) = current_rates {
@@ -553,7 +613,7 @@ fn daily_rows(
     filters: &AnalyticsFilters,
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<Vec<AnalyticsDailyRow>> {
-    let (predicate, params) = record_predicate(filters, "");
+    let (predicate, params) = record_predicate(filters, None, "");
     let days = calendar(
         conn,
         r#"WITH RECURSIVE days(day) AS (
@@ -568,7 +628,14 @@ fn daily_rows(
         .into_iter()
         .map(|day| {
             let (income, expenses) = totals.get(&day).copied().unwrap_or_default();
+            let figure = |amount: i64, record_type: &str| {
+                (amount != 0)
+                    .then(|| figure_filter_within(filters, Some(record_type), (day.clone(), day.clone())))
+                    .flatten()
+            };
             AnalyticsDailyRow {
+                income_filter: figure(income, "income"),
+                expenses_filter: figure(expenses, "expense"),
                 day,
                 income_base: income,
                 expenses_base: expenses,
@@ -645,7 +712,7 @@ fn summary(
     initial_minor: i64,
     current_rates: Option<&HashMap<String, f64>>,
 ) -> StorageResult<AnalyticsSummary> {
-    let (predicate, params) = record_predicate(filters, "");
+    let (predicate, params) = record_predicate(filters, None, "");
     let (income, expenses) = income_expense_by(conn, "'all'", &predicate, &params, current_rates)?
         .remove("all")
         .unwrap_or_default();
@@ -664,14 +731,12 @@ fn summary(
         .map(|point| point.1)
         .unwrap_or(0);
     let year = filters.period_end.get(0..4).unwrap_or("");
-    let year_params = [
-        Value::Text(year.to_owned()),
-        Value::Text(filters.period_end.clone()),
-    ];
+    let year_filters = with_period(filters, format!("{year}-01-01"), filters.period_end.clone());
+    let (year_predicate, year_params) = record_predicate(&year_filters, None, "");
     let (year_income, year_expense) = income_expense_by(
         conn,
         "'year'",
-        "substr(date,1,4)=?1 AND date <= ?2",
+        &year_predicate,
         &year_params,
         current_rates,
     )?
@@ -726,7 +791,6 @@ pub fn analytics_generate(
         let category_rows = breakdown_rows(
             conn,
             filters,
-            "type IN ('expense', 'mandatory_expense')",
             rates,
         )?;
         let grouped_categories = group_other(category_rows.clone());
@@ -736,7 +800,6 @@ pub fn analytics_generate(
         let infographic_categories = group_other(breakdown_rows(
             conn,
             &pie_filters,
-            "type IN ('expense', 'mandatory_expense')",
             rates,
         )?);
         let daily_month = if filters.daily_month.trim().is_empty() {
@@ -839,6 +902,7 @@ mod tests {
                 label: format!("Category {index}"),
                 amount_base: 100,
                 record_count: 1,
+                filter: None,
                 color: String::new(),
                 is_other: false,
                 details: Vec::new(),

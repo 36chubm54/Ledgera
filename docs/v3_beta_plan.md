@@ -138,7 +138,7 @@ Scope:
   cross screens.
 - Kotlin Desktop uses native file dialogs, system tray behavior, and keyboard
   handling appropriate for repeated desktop use.
-  Done: tab history (`shell/AppShellViewModel`) and the tray
+  Done: history of places (`shell/LedgerNavigation`) and the tray
   (`shell/WindowTrayModel`, `runtime/DesktopTray`). A hidden Compose window does
   not recompose, so everything about the tray lives in the application scope of
   `Main.kt`. Later: autostart, a small quick-entry window, `ledgera://` links.
@@ -179,8 +179,9 @@ profile from the cloud need a new relay image (`relay-v*`).
 Also on this branch: going from a figure to the operations behind it. Four steps:
 the journal filter (category, tag, conditions with their totals), links from
 Analytics and Budget, links with debts and mandatory templates, and "Back" to
-the selected row. Done: the filter. It intentionally differs from Python in one
-way: "Expense" includes mandatory payments, as Analytics counts them.
+the selected row (`docs/adr/0015-places-and-record-filter.md`). Done: the filter
+and the links from Analytics and Budget. The filter intentionally differs from
+Python in one way: "Expense" includes mandatory payments, as Analytics counts them.
 
 Goal: bring the shared Kotlin UI and Rust engine to Android.
 

@@ -94,7 +94,12 @@ internal fun OperationFilters(
                 selected = filter.tag,
                 options = tags,
                 optionLabel = { "#$it" },
-                onSelect = { onFilterChanged(filter.copy(tag = it)) },
+                onSelect = { onFilterChanged(filter.copy(tag = it, tagAnyCase = false)) },
+            )
+            FilterChip(
+                selected = filter.withoutTransfers,
+                onClick = { onFilterChanged(filter.withTransfers(filter.withoutTransfers)) },
+                label = { LText("Without transfers") },
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -315,6 +320,8 @@ private fun conditionLabel(
             wallets.firstOrNull { it.id == filter.walletId }?.name?.systemDisplayName() ?: localization.text("Wallet")
         OperationCondition.Category -> filter.category.orEmpty().systemDisplayName()
         OperationCondition.Tag -> "#${filter.tag}"
+        OperationCondition.NoTransfers -> localization.text("Without transfers")
+        OperationCondition.NoMandatory -> localization.text("Without mandatory payments")
     }
 }
 

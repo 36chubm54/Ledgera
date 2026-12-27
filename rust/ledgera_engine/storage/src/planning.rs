@@ -1,5 +1,5 @@
 use crate::{
-    StorageResult, minor_amount_expr, normalize_tag_name,
+    RecordFilterPayload, StorageResult, minor_amount_expr, normalize_tag_name,
     signed_minor_amount_expr, sqlite_err,
     two_phase_remap_steps, with_cached_read_connection,
 };
@@ -100,6 +100,8 @@ pub struct BudgetCreatePayload<'a> {
 pub struct BudgetResultPayload {
     pub budget: BudgetPayload,
     pub spent_minor: i64,
+    /// The records that make up `spent_minor`; `None` when nothing is spent.
+    pub spent_filter: Option<RecordFilterPayload>,
     pub remaining_base: i64,
     pub usage_pct: f64,
     pub time_pct: f64,
@@ -2014,48 +2016,46 @@ pub fn budget_spent_minor(
     end_date: &str,
     include_mandatory: bool,
 ) -> StorageResult<i64> {
+    let filter = budget_record_filter(scope_type, scope_value, start_date, end_date, include_mandatory);
+    // Neither a category nor a tag can be empty; an empty condition would match everything.
+    if scope_value.is_empty() {
+        return Ok(0);
+    }
     with_cached_read_connection(db_path, |conn| {
-        let minor_expr = minor_amount_expr("amount_base");
-        let type_filter = if include_mandatory {
-            "type IN ('expense', 'mandatory_expense')"
-        } else {
-            "type = 'expense'"
-        };
-        let sql = if scope_type == "tag" {
-            format!(
-                "SELECT COALESCE(SUM({minor_expr}), 0)
-                 FROM records
-                 WHERE {type_filter}
-                   AND transfer_id IS NULL
-                   AND date >= ?
-                   AND date <= ?
-                   AND EXISTS (
-                        SELECT 1
-                        FROM record_tags AS rt
-                        JOIN tags AS t ON t.id = rt.tag_id
-                        WHERE rt.record_id = records.id
-                          AND lower(t.name) = lower(?)
-                   )"
-            )
-        } else {
-            format!(
-                "SELECT COALESCE(SUM({minor_expr}), 0)
-                 FROM records
-                 WHERE {type_filter}
-                   AND category = ?
-                   AND transfer_id IS NULL
-                   AND date >= ?
-                   AND date <= ?"
-            )
-        };
-        let params: [&dyn rusqlite::ToSql; 3] = if scope_type == "tag" {
-            [&start_date, &end_date, &scope_value]
-        } else {
-            [&scope_value, &start_date, &end_date]
-        };
-        conn.query_row(&sql, params, |row| row.get::<_, i64>(0))
-            .map_err(sqlite_err)
+        let (predicate, params) = filter.predicate("");
+        conn.query_row(
+            &format!(
+                "SELECT COALESCE(SUM({}), 0) FROM records WHERE {predicate}",
+                minor_amount_expr("amount_base")
+            ),
+            rusqlite::params_from_iter(params.iter()),
+            |row| row.get::<_, i64>(0),
+        )
+        .map_err(sqlite_err)
     })
+}
+
+/// The records a budget counts as spent.
+fn budget_record_filter(
+    scope_type: &str,
+    scope_value: &str,
+    start_date: &str,
+    end_date: &str,
+    include_mandatory: bool,
+) -> RecordFilterPayload {
+    let by_tag = scope_type == "tag";
+    let scope = Some(scope_value.to_owned());
+    RecordFilterPayload {
+        start_date: Some(start_date.to_owned()),
+        end_date: Some(end_date.to_owned()),
+        record_type: Some("expense".to_owned()),
+        category: scope.clone().filter(|_| !by_tag),
+        tag: scope.filter(|_| by_tag),
+        tag_any_case: by_tag,
+        without_transfers: true,
+        without_mandatory: !include_mandatory,
+        ..RecordFilterPayload::default()
+    }
 }
 
 pub fn budget_batch_spent_minor(
@@ -2142,6 +2142,15 @@ pub fn budget_results(
             ) = budget_forecast(&budget, spent_minor, &today)?;
             Ok(BudgetResultPayload {
                 remaining_base: limit_minor - spent_minor,
+                spent_filter: (spent_minor != 0).then(|| {
+                    budget_record_filter(
+                        &budget.scope_type,
+                        &budget.scope_value,
+                        &budget.start_date,
+                        &budget.end_date,
+                        budget.include_mandatory,
+                    )
+                }),
                 budget,
                 spent_minor,
                 usage_pct,

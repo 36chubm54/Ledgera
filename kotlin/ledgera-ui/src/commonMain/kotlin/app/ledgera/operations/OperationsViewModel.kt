@@ -448,6 +448,28 @@ class OperationsViewModel(
         }
     }
 
+    /**
+     * Shows the journal narrowed to [filter] instead of whatever it showed. The old rows go at
+     * once, and so do the marks of selective delete: rows nobody sees any more must not be deleted.
+     */
+    fun show(filter: OperationFilter) {
+        pendingHighlightKey = null
+        clearSelection()
+        mutableState.value = mutableState.value.copy(
+            records = emptyList(),
+            journal = emptyList(),
+            totals = null,
+            journalHighlight = null,
+        )
+        refresh(filter = filter, notice = null)
+    }
+
+    /** The filter in effect: without a date that is still being typed. */
+    fun settledFilter(): OperationFilter = mutableState.value.filter.let { filter ->
+        fun String.settled() = takeIf { DateValidation.validateOptionalDmy(it) == null }
+        filter.copy(startDate = filter.startDate?.settled(), endDate = filter.endDate?.settled())
+    }
+
     /** Brings a record into view and flashes it, dropping a filter that hides it. */
     fun reveal(recordId: Long) {
         val current = mutableState.value
@@ -1236,6 +1258,10 @@ private fun OperationFilter.normalizedForStorage(): OperationFilter =
         startDate = startDate?.toStorageDate(),
         endDate = endDate?.toStorageDate(),
     )
+
+/** The filter of a figure as the journal's date fields show it. */
+internal fun OperationFilter.fromEngineDates(): OperationFilter =
+    copy(startDate = startDate?.toDisplayDate(), endDate = endDate?.toDisplayDate())
 
 private fun String.toStorageDate(): String =
     DateValidation.formatGuiDateToYmd(this) ?: trim()

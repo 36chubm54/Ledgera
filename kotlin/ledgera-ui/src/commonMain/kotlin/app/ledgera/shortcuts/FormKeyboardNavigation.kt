@@ -77,8 +77,10 @@ fun Modifier.formKeyboardNavigation(
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             if (focusTracker.hasOpenOverlay) return@onPreviewKeyEvent false
             val plain = event.isPlainKey()
+            // A focused link opens on Enter; the form does not take the key from it.
+            val onLink = focusTracker.inputKind == ShortcutInputKind.LINK
             when {
-                plain && (event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
+                plain && !onLink && (event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
                     (onConfirm ?: onCancel)()
                     true
                 }

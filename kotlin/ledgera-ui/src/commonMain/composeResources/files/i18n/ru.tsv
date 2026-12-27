@@ -577,7 +577,6 @@ Show keyboard shortcuts	Показать сочетания клавиш
 Simple	Простой
 Snapshot date	Дата среза
 Source wallet is required	Выберите кошелёк-источник
-Spent {spent} · Remaining {remaining}	Потрачено {spent} · Осталось {remaining}
 Start date is required when an end date is set	Укажите дату начала, если задана дата окончания
 Start date must be before end date	Дата начала должна быть раньше даты окончания
 Start date must not be after end date	Дата начала не может быть позже даты окончания
@@ -697,7 +696,6 @@ yearly	Ежегодно
 {date} · {type} · {wallet}	{date} · {type} · {wallet}
 {kind} · {status} · created {date}	{kind} · {status} · создано {date}
 {label}: {amount} ({count})	{label}: {amount} ({count})
-{month}: income {income}, expenses {expenses}	{month}: доходы {income}, расходы {expenses}
 {name} · {remaining} / {total} {currency}	{name} · осталось {remaining} из {total} {currency}
 {name} · {remaining} {currency} remaining	{name} · осталось {remaining} {currency}
 {percent}% used · {status}	Использовано {percent}% · {status}
@@ -1307,3 +1305,8 @@ Creating the profiles…	Создаём профили…
 Bring here	Перенести сюда
 The recovery key of your account does not open this profile yet. Enter it, or make a new one for all profiles.	Ключ восстановления вашего аккаунта пока не открывает этот профиль. Введите его или создайте новый для всех профилей.
 The device could not be signed out of the account. Open a profile that uses the cloud and revoke it there	Не удалось вывести устройство из аккаунта. Откройте профиль, который использует облако, и отзовите его там
+Show operations	Показать операции
+Without transfers	Без переводов
+Without mandatory payments	Без обязательных
+Spent {amount}	Потрачено {amount}
+Remaining {amount}	Осталось {amount}

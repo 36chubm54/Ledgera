@@ -1,0 +1,77 @@
+package app.ledgera.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDecoration
+import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.model.OperationFilter
+import app.ledgera.shortcuts.ShortcutInputKind
+import app.ledgera.shortcuts.shortcutInput
+
+/** What a figure that opens its records is called, in a tooltip and on a button. */
+internal const val SHOW_OPERATIONS = "Show operations"
+
+/**
+ * An amount that opens the records it adds up. Without a [filter] it is plain text: a zero or an
+ * average has no list to show. The link is only as wide as the text, wherever [alignment] puts it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FigureText(
+    text: String,
+    filter: OperationFilter?,
+    onOpen: (OperationFilter) -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    style: TextStyle = LocalTextStyle.current,
+    alignment: Alignment = Alignment.CenterStart,
+) {
+    Box(modifier, contentAlignment = alignment) {
+        if (filter == null) {
+            Text(text, color = color, style = style)
+            return@Box
+        }
+        val label = LocalAppLocalization.current.text(SHOW_OPERATIONS)
+        val interaction = remember { MutableInteractionSource() }
+        val hovered by interaction.collectIsHoveredAsState()
+        val focused by interaction.collectIsFocusedAsState()
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = { PlainTooltip { Text(label) } },
+            state = rememberTooltipState(),
+        ) {
+            Text(
+                text,
+                modifier = Modifier
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    // While it has the focus, Enter opens it instead of running a tab's shortcut.
+                    .shortcutInput(ShortcutInputKind.LINK)
+                    .clickable(interaction, indication = null, onClickLabel = label, role = Role.Button) { onOpen(filter) },
+                color = color,
+                style = style,
+                textDecoration = if (hovered || focused) TextDecoration.Underline else null,
+            )
+        }
+    }
+}
