@@ -436,6 +436,7 @@ data class UpdateWalletProfileRequest(
     val name: String,
     val color: String,
     val iconKey: String,
+    val allowNegative: Boolean,
 )
 
 data class WalletDeleteResult(

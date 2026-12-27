@@ -993,6 +993,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                     name = request.name,
                     color = request.color,
                     icon = request.iconKey,
+                    allowNegative = request.allowNegative,
                 )
             )
             updated.toSettingsItemWithoutBalance()

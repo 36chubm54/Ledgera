@@ -1563,10 +1563,7 @@ private fun CreateWalletDialog(
                     label = { LText("Initial balance") },
                     singleLine = true,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = allowNegative, onCheckedChange = { allowNegative = it })
-                    LText("Allow negative balance")
-                }
+                AllowNegativeRow(allowNegative) { allowNegative = it }
                 WalletAppearanceControls(
                     previewName = name.ifBlank { LocalAppLocalization.current.text("New wallet") },
                     color = color,
@@ -1597,7 +1594,15 @@ private fun CreateWalletDialog(
 }
 
 @Composable
-private fun WalletProfileDialog(
+private fun AllowNegativeRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = onChange)
+        LText("Allow negative balance")
+    }
+}
+
+@Composable
+internal fun WalletProfileDialog(
     wallet: WalletSettingsItem,
     colorPalette: List<String>,
     iconCatalog: List<String>,
@@ -1609,11 +1614,12 @@ private fun WalletProfileDialog(
     var name by remember(wallet.id) { mutableStateOf(wallet.name) }
     var color by remember(wallet.id) { mutableStateOf(wallet.color) }
     var iconKey by remember(wallet.id) { mutableStateOf(wallet.iconKey) }
+    var allowNegative by remember(wallet.id) { mutableStateOf(wallet.allowNegative) }
     val nameError = SettingsValidation.validateWalletName(name)
     val selectedColor = color.takeIf { it in colorPalette } ?: colorPalette.firstOrNull().orEmpty()
     val selectedIcon = iconKey.takeIf { it in iconCatalog } ?: "wallet"
     val initialFocus = rememberInitialFocusRequester()
-    fun submit() { onSave(UpdateWalletProfileRequest(wallet.id, name.trim(), selectedColor, selectedIcon)) }
+    fun submit() { onSave(UpdateWalletProfileRequest(wallet.id, name.trim(), selectedColor, selectedIcon, allowNegative)) }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         title = { LText("Edit wallet") },
@@ -1633,6 +1639,7 @@ private fun WalletProfileDialog(
                     singleLine = true,
                     isError = nameError != null,
                 )
+                AllowNegativeRow(allowNegative) { allowNegative = it }
                 WalletAppearanceControls(
                     previewName = name.ifBlank { wallet.name },
                     color = selectedColor,

@@ -213,6 +213,7 @@ pub struct WalletProfileRequest {
     pub name: String,
     pub color: String,
     pub icon: String,
+    pub allow_negative: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -2291,6 +2292,7 @@ impl LedgeraEngine {
                 name: request.name,
                 color: request.color,
                 icon: request.icon,
+                allow_negative: request.allow_negative,
             },
         )
         .map(wallet_to_dto)

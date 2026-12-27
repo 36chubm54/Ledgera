@@ -359,6 +359,8 @@ pub struct WalletProfileUpdatePayload {
     pub name: String,
     pub color: String,
     pub icon: String,
+    /// Turning it off leaves a balance below zero as it is; only further spending is refused.
+    pub allow_negative: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
