@@ -40,6 +40,7 @@ pub use recovery::SavedLedger;
 use client::{RelayChange, RelayMessage};
 
 const PULLER: &str = "ledgera-relay-pull";
+const PAIRER: &str = "ledgera-relay-pair";
 const KEY_MARK: &str = "key:";
 /// A device that restored the group with the recovery key, was away longer than
 /// the relay keeps changes or signed in with a group key it already had, asks
@@ -62,6 +63,12 @@ const BACKOFF: [Duration; 4] = [
     Duration::from_secs(120),
     Duration::from_secs(300),
 ];
+
+/// Pairing threads of stopped services: each ends with its poll.
+fn last_polls() -> &'static Mutex<Vec<JoinHandle<()>>> {
+    static POLLS: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
+    &POLLS
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -672,6 +679,11 @@ struct Shared {
     /// reader of the message box (a read takes direct messages off the
     /// server), so it hands them over here.
     answers: Mutex<Vec<RelayMessage>>,
+    /// A build that does not know the number of this ledger was refused. The
+    /// notice stays until another pairing: an exchange a moment later would hide it.
+    old_build_refused: AtomicBool,
+    /// Held while pair requests are answered.
+    answering: Mutex<()>,
     /// Devices whose changes were skipped because they are sealed with a key
     /// the group left. The notice stays until each sends something readable
     /// (it paired again), not only until the next exchange, which may come
@@ -736,6 +748,11 @@ impl Shared {
             Some(ErrorCode::StaleDevice.because(
                 "changes from a device with an old group key were skipped: pair that device again",
             ))
+        } else if self.old_build_refused.load(Ordering::SeqCst) {
+            Some(
+                ErrorCode::Insecure
+                    .because("this ledger needs a newer Ledgera: update it on both devices"),
+            )
         } else {
             None
         }
@@ -878,6 +895,10 @@ impl Shared {
                 .messages(self.broadcast_seen.load(Ordering::SeqCst), PAIRING_POLL_S)
             {
                 Ok(messages) => {
+                    let _answering = lock(&self.answering);
+                    if self.stopped() {
+                        return;
+                    }
                     for message in messages {
                         self.broadcast_seen.fetch_max(message.id, Ordering::SeqCst);
                         if is_pair_answer(&message) {
@@ -969,13 +990,11 @@ impl Shared {
         // A build from before profiles would sync this ledger as its first one.
         let ledger = self.link.ledger_number();
         if !ledger.is_empty() && body.get("ledgers") != Some(&Value::Bool(true)) {
+            self.old_build_refused.store(true, Ordering::SeqCst);
+            *lock(&self.last_error) = self.standing_notice();
             let _ = self
                 .client
                 .send_message(&message.sender, &json!({ "t": "pair-reject" }).to_string());
-            self.fail(
-                &ErrorCode::Insecure
-                    .because("this ledger needs a newer Ledgera: update it on both devices"),
-            );
             return;
         }
         let secret = json!({
@@ -999,6 +1018,7 @@ impl Shared {
             .is_ok()
         {
             *lock(&self.pairing) = None;
+            self.old_build_refused.store(false, Ordering::SeqCst);
             self.link.close_lan_pairing();
             // The new device starts with an empty feed: send it the whole ledger.
             let again = SyncEngine::attach(self.link.db_path())
@@ -1059,13 +1079,15 @@ impl RelayService {
             pairing: Mutex::new(None),
             broadcast_seen: AtomicI64::new(seen),
             answers: Mutex::new(Vec::new()),
+            old_build_refused: AtomicBool::new(false),
+            answering: Mutex::new(()),
             stale_authors: Mutex::new(BTreeSet::new()),
         });
         let mut threads = Vec::new();
         for (name, run) in [
             (PULLER, Shared::run_puller as fn(Arc<Shared>)),
             ("ledgera-relay-push", Shared::run_pusher),
-            ("ledgera-relay-pair", Shared::run_pairing),
+            (PAIRER, Shared::run_pairing),
         ] {
             let shared = Arc::clone(&shared);
             threads.push(
@@ -1081,17 +1103,26 @@ impl RelayService {
         })
     }
 
-    /// Stops the background work. The puller may still be in a long poll:
-    /// it is not waited for, and applies nothing when the poll returns. A
-    /// page being applied right now is waited for: the caller may copy the
-    /// ledger next (see `docs/updater.md`).
+    /// Stops the background work. The puller and the pairing thread may still
+    /// be in a long poll: they are not waited for, and do nothing with what it
+    /// brings. A page being applied or a pair request being answered right now
+    /// is waited for: the caller may copy the ledger next (see `docs/updater.md`).
     pub fn stop(&self) {
         self.shared.stop.store(true, Ordering::SeqCst);
         for handle in lock(&self.threads).drain(..) {
-            if handle.thread().name() != Some(PULLER) {
-                let _ = handle.join();
+            match handle.thread().name() {
+                Some(PULLER) => {}
+                Some(PAIRER) => {
+                    let mut polls = lock(last_polls());
+                    polls.retain(|poll| !poll.is_finished());
+                    polls.push(handle);
+                }
+                _ => {
+                    let _ = handle.join();
+                }
             }
         }
+        drop(lock(&self.shared.answering));
         self.shared.link.with_db_lock(|| ());
     }
 
@@ -1181,6 +1212,7 @@ impl RelayService {
         // Requests sent before this window were already answered as closed
         // by the pairing thread, so none counts against this code.
         let code = crypto::new_pairing_code();
+        self.shared.old_build_refused.store(false, Ordering::SeqCst);
         *lock(&self.shared.pairing) = Some(PairingWindow {
             code: code.clone(),
             until: Instant::now() + PAIRING_TTL,
@@ -1193,6 +1225,7 @@ impl RelayService {
     }
 
     pub fn close_pairing(&self) {
+        self.shared.old_build_refused.store(false, Ordering::SeqCst);
         *lock(&self.shared.pairing) = None;
     }
 
@@ -1213,6 +1246,11 @@ impl RelayService {
             // This build understands the number of a ledger.
             "ledgers": true,
         });
+        // The last poll of a service stopped just now would take the answer off the server.
+        let polls = std::mem::take(&mut *lock(last_polls()));
+        for poll in polls {
+            let _ = poll.join();
+        }
         // Answers to an earlier attempt must not be taken for this one.
         lock(&shared.answers).clear();
         shared.client.send_message("*", &request.to_string())?;
