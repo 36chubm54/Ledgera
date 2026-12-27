@@ -180,6 +180,7 @@ pub fn adopt_group_base_currency(db_path: &str, base_currency: &str) -> StorageR
     write_unit::write(db_path, |tx| {
         let current = base_currency_code_in_tx(tx)?;
         if current == base {
+            clear_initial_setup_pending(tx)?;
             return Ok(false);
         }
         if user_data_count(tx)? > 0 {

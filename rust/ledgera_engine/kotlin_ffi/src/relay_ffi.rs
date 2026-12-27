@@ -255,6 +255,17 @@ impl LedgeraEngine {
         relay::sign_out(&server, &device_token).map_err(SyncFailure::from)
     }
 
+    /// Signs another device of the account out; for a revoke in a ledger that
+    /// does not use the cloud. The others do it by themselves.
+    pub fn relay_sign_out_device(
+        &self,
+        server: String,
+        device_token: String,
+        device_id: String,
+    ) -> Result<(), SyncFailure> {
+        relay::sign_out_device(&server, &device_token, &device_id).map_err(SyncFailure::from)
+    }
+
     /// Deletes the account and everything the relay keeps for it.
     pub fn relay_delete_account(
         &self,

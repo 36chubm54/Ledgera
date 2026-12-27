@@ -500,6 +500,20 @@ fn a_device_revoked_offline_is_signed_out_later() {
     });
 }
 
+/// The ledger it was revoked in does not use the cloud: nothing would tell the
+/// relay by itself.
+#[test]
+fn a_device_revoked_outside_the_cloud_is_signed_out_at_once() {
+    let relay = Relay::start();
+    let (_, a, _, b) = grouped_and_new("revoke-outside");
+    let token = relay.sign_in(&a);
+    let phone = relay::RelayClient::signed_in(&relay.url, &relay.sign_in(&b)).unwrap();
+    relay::sign_out_device(&relay.url, &token, b.device_id()).unwrap();
+    assert_eq!(phone.account().unwrap_err().code, ErrorCode::SignedOut);
+    // Not in the account any more: nothing left to do.
+    relay::sign_out_device(&relay.url, &token, b.device_id()).unwrap();
+}
+
 /// The others must hear of a new key before anything sealed with it: otherwise
 /// they take the device that moved on for one that was left behind.
 #[test]

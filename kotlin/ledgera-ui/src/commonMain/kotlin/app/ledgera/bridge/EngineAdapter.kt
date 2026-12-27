@@ -472,6 +472,8 @@ interface CloudSyncEngine {
     suspend fun cloudAccount(access: CloudAccess): CloudAccount = error("Cloud sync is unavailable")
     /** Signs this device out with every profile; the ledgers and local-network sync stay. */
     suspend fun cloudSignOut(access: CloudAccess) = Unit
+    /** Signs another device of the account out while the open profile does not use the cloud. */
+    suspend fun cloudSignOutDevice(access: CloudAccess, deviceId: String) = Unit
     suspend fun deleteCloudAccount(access: CloudAccess): Unit = error("Cloud sync is unavailable")
     /** Sends this device's changes, then takes what waits: (sent, received). */
     suspend fun cloudSyncNow(): Pair<Long, Long> = 0L to 0L

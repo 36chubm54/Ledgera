@@ -252,7 +252,8 @@ impl Group {
     }
 
     /// Whether a ledger in `local` base currency may enter a group in
-    /// `group`'s, and the currency it takes for that. Amounts are stored in
+    /// `group`'s, and the currency it takes for that. Known when both are:
+    /// then the first launch has nothing to ask. Amounts are stored in
     /// the base currency, so an empty ledger takes the group's, and one with
     /// entries of its own is refused unless they are replaced.
     pub fn check_base(
@@ -262,8 +263,9 @@ impl Group {
         replace: bool,
     ) -> P2pResult<Option<String>> {
         match (local, group) {
-            (Some(local), Some(group)) if !local.eq_ignore_ascii_case(group) => {
-                if !replace && ledger_has_user_data(&self.db_path)? {
+            (Some(local), Some(group)) => {
+                let differ = !local.eq_ignore_ascii_case(group);
+                if differ && !replace && ledger_has_user_data(&self.db_path)? {
                     transport::check_base_currency(Some(local), Some(group))?;
                 }
                 Ok(Some(group.to_owned()))

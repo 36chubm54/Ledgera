@@ -428,6 +428,7 @@ class SyncViewModel(
             profiles.revokesDone()
         }
         refreshNow()
+        cloud?.onRevoked(deviceId)
         val recoveryVoid = cloud?.onKeyReplaced() == true
         return when {
             elsewhere && recoveryVoid -> REVOKED_IN_PROFILES_WITH_RECOVERY_NOTICE

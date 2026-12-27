@@ -1616,6 +1616,15 @@ pub fn sign_out(server: &str, device_token: &str) -> P2pResult<()> {
     }
 }
 
+/// Signs another device of the account out while the open ledger, where it was
+/// revoked, does not use the cloud. One that is not in the account is fine.
+pub fn sign_out_device(server: &str, device_token: &str, device_id: &str) -> P2pResult<()> {
+    match RelayClient::signed_in(server, device_token)?.revoke_device(device_id) {
+        Err(error) if error.code != ErrorCode::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 /// The open ledger does not use the cloud: what another device of the account
 /// has does not matter for its group.
 pub fn unused() -> P2pResult<()> {

@@ -3,7 +3,7 @@
 
 use ledgera_engine_storage::{
     StandaloneRecordCreatePayload, create_standalone_record, describe_new_ledger, device_identity,
-    initialize_database, ledger_number,
+    initial_setup_pending, initialize_database, ledger_number,
 };
 use ledgera_engine_sync::{ErrorCode, OtherLedger};
 use ledgera_engine_sync::p2p::{P2pConfig, P2pService, crypto, http, tls};
@@ -179,6 +179,23 @@ fn a_ledger_takes_the_number_of_the_group_it_joins() {
     let code = host.open_pairing().unwrap().code;
     guest.join(&address(&host), &code).unwrap();
     assert_eq!(number(&laptop_first), number(&home_another));
+}
+
+/// Even while the group has no entries yet and its currency is the default one.
+#[test]
+fn a_new_ledger_that_joined_a_group_has_nothing_to_ask() {
+    let (home, laptop) = (
+        Computer::new("setup", "home"),
+        Computer::new("setup", "laptop"),
+    );
+    let (home_first, laptop_first) = (home.first(), laptop.first());
+    let host = home.open(&home_first, 0, None);
+    let guest = laptop.open(&laptop_first, 0, None);
+    assert!(initial_setup_pending(&laptop_first).unwrap());
+    let code = host.open_pairing().unwrap().code;
+    guest.join(&address(&host), &code).unwrap();
+    assert!(!initial_setup_pending(&laptop_first).unwrap());
+    assert!(initial_setup_pending(&home_first).unwrap());
 }
 
 /// What a build from before profiles sends: no word about ledgers.

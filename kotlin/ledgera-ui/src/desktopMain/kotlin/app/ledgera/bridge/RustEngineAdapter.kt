@@ -445,6 +445,8 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         }
     }
     override suspend fun cloudSignOut(access: CloudAccess) = onEngine { engine.relaySignOut(access.server, access.token) }
+    override suspend fun cloudSignOutDevice(access: CloudAccess, deviceId: String) =
+        onEngine { engine.relaySignOutDevice(access.server, access.token, deviceId) }
     override suspend fun deleteCloudAccount(access: CloudAccess) =
         onEngine { engine.relayDeleteAccount(access.server, access.token) }
     override suspend fun cloudSyncNow(): Pair<Long, Long> = onEngine {

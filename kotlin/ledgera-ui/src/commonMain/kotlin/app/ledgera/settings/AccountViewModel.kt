@@ -97,6 +97,8 @@ interface CloudSyncHost {
 interface CloudSyncListener {
     /** This profile is about to leave the group: the cloud goes off for it too. */
     suspend fun onLeaveGroup()
+    /** A device was revoked: it leaves the account too. */
+    suspend fun onRevoked(deviceId: String)
     /** The group has a new key. True when that voids the account's recovery key. */
     fun onKeyReplaced(): Boolean
 }
@@ -202,6 +204,8 @@ class AccountViewModel(
             // Stopping the wait for the browser is the user's own doing, not a failure.
             val shown = if (code == SyncErrorCode.GOOGLE_CANCELLED) null else syncErrorText(code, cloud = true)
             mutableState.update { it.copy(error = shown, notice = null) }
+            // Another device revoked this one while its ledger was closed.
+            if (code == SyncErrorCode.SIGNED_OUT && signedIn) scope.launch { forgetSignIn(SIGNED_OUT_NOTICE) }
         },
     )
     private var resendJob: Job? = null
@@ -217,6 +221,17 @@ class AccountViewModel(
                 override suspend fun onLeaveGroup() {
                     if (state.value.stage != AccountStage.SIGNED_IN) return
                     turnOffHere(null)
+                }
+
+                override suspend fun onRevoked(deviceId: String) {
+                    // The profile that uses the cloud does it with its next exchange.
+                    if (state.value.stage != AccountStage.PROFILE_OFF) return
+                    val access = access() ?: return
+                    runCatching { engine.cloudSignOutDevice(access, deviceId) }.onFailure { _ ->
+                        mutableState.update {
+                            it.copy(error = "The device could not be signed out of the account. Open a profile that uses the cloud and revoke it there")
+                        }
+                    }
                 }
 
                 override fun onKeyReplaced(): Boolean {
@@ -742,7 +757,7 @@ class AccountViewModel(
             return
         }
         if (status?.signedOut == true) {
-            forgetSignIn("This device was signed out of the cloud. Sign in again to sync through it")
+            forgetSignIn(SIGNED_OUT_NOTICE)
             return
         }
         val latest = status
@@ -837,6 +852,7 @@ class AccountViewModel(
 
     private companion object {
         const val SIGN_IN_CODE_LENGTH = 6
+        const val SIGNED_OUT_NOTICE = "This device was signed out of the cloud. Sign in again to sync through it"
         const val RESEND_SECONDS = 60L
         const val RECEIVE_ATTEMPTS = 15
         const val RECOVERY_KEY_LENGTH = 24

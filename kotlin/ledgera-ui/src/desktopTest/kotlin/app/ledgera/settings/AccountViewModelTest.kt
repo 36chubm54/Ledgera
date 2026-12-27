@@ -215,6 +215,17 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun aDeviceRevokedWhileItWasClosedIsAskedToSignInAgain() {
+        val engine = FakeCloudEngine().apply { startFailure = SyncErrorCode.SIGNED_OUT }
+        val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
+        val vm = viewModel(engine, store, FakeHost(running = true, key = true))
+        vm.start()
+        assertEquals(AccountStage.SIGNED_OUT, vm.state.value.stage)
+        assertNull(store.loadDeviceToken())
+        assertEquals("This device was signed out of the cloud. Sign in again to sync through it", vm.state.value.notice)
+    }
+
+    @Test
     fun signOutKeepsTheServerAndEmailForNextTime() {
         val engine = FakeCloudEngine()
         val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
@@ -454,6 +465,15 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun aDeviceRevokedOutsideTheCloudLeavesTheAccountToo() {
+        val engine = FakeCloudEngine()
+        val host = FakeHost(key = true)
+        viewModel(engine, signedInStore(participates = false, others = true), host).start()
+        runBlocking { host.listener!!.onRevoked("lost") }
+        assertEquals(listOf("lost"), engine.signedOutDevices)
+    }
+
+    @Test
     fun anErasedProfileGoesOffAndComesBackOnlyByHand() {
         val engine = FakeCloudEngine()
         val store = signedInStore(others = true)
@@ -605,6 +625,7 @@ class AccountViewModelTest {
         var signedInWith: String? = null
         var joined: Pair<String, Boolean>? = null
         var signedOut = false
+        var startFailure: SyncErrorCode? = null
         var signOuts = 0
         var syncs = 0
         /** What a manual exchange receives; 0 when the background pull took everything first. */
@@ -639,6 +660,7 @@ class AccountViewModelTest {
             return CloudSignIn("acc", "me@gmail.com", "me", "token")
         }
         override suspend fun startCloud(access: CloudAccess, resume: Boolean): CloudStatus {
+            startFailure?.let { throw SyncException(it) }
             starts += access.server to access.token
             if (resume) erased = false
             running = true
@@ -673,6 +695,8 @@ class AccountViewModelTest {
         var erased = false
         var erasures = 0
         override suspend fun eraseCloudLedger() { erasures++ }
+        val signedOutDevices = mutableListOf<String>()
+        override suspend fun cloudSignOutDevice(access: CloudAccess, deviceId: String) { signedOutDevices += deviceId }
         override suspend fun cloudSignOut(access: CloudAccess) { signOuts++; running = false }
         override suspend fun cloudSyncNow(): Pair<Long, Long> { syncs++; return 0L to syncReceives }
         override suspend fun openCloudPairing() = CloudPairing("ABCDE12345", 120)
