@@ -25,6 +25,17 @@ class ProfileMemory internal constructor(private val profile: LedgerProfileId) {
         if (baseCurrency != null) put(CURRENCY_KEY, baseCurrency)
     }
 
+    /** Another ledger is in its place. */
+    fun forgetLedger() = put {
+        remove(LEDGER_KEY)
+        remove(CURRENCY_KEY)
+    }
+
+    /** The locked ledger of this profile is being replaced: if a new one is there, it has yet to leave the sync of the old. */
+    var leavingSync: Boolean
+        get() = preferences.getBoolean(LEAVING_KEY, false)
+        set(value) = put { if (value) putBoolean(LEAVING_KEY, true) else remove(LEAVING_KEY) }
+
     /** Revokes of this device, in order: a device let in again and revoked once more is there twice. */
     private fun revokes(): List<Pair<Long, String>> = shared.get(REVOKES_KEY, "").lines().mapNotNull { line ->
         val number = line.substringBefore(':').toLongOrNull()
@@ -55,6 +66,7 @@ class ProfileMemory internal constructor(private val profile: LedgerProfileId) {
         const val CLOUD_KEY = "cloud_on"
         const val LEDGER_KEY = "ledger_number"
         const val CURRENCY_KEY = "ledger_currency"
+        const val LEAVING_KEY = "leaving_sync"
         const val REVOKES_DONE_KEY = "revokes_done"
         const val REVOKES_KEY = "revokes"
         /** A preference holds 8192 characters. */

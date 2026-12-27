@@ -9,7 +9,8 @@ use std::path::Path;
 
 use ledgera_engine_storage::{
     BackupError, LedgerFileState, change_ledger_key, decrypt_ledger, encrypt_ledger,
-    ledger_file_state, protect_automatic_backups, replace_locked_ledger, unlock_ledger,
+    ledger_file_state, protect_automatic_backups, remove_unfinished_copies, replace_locked_ledger,
+    unlock_ledger,
 };
 use ledgera_engine_vault::{KeyFile, SecretKey, VaultError, recovery};
 
@@ -223,6 +224,13 @@ pub fn ledger_replace_locked(
     replace_locked_ledger(&db_path, backup.as_deref(), secret.as_deref())
         .map(|_| ())
         .map_err(|error: BackupError| error.into())
+}
+
+/// Before a ledger is opened: delete the copy, perhaps a readable one, that a
+/// change of its protection left beside it when the program ended half way.
+#[uniffi::export]
+pub fn ledger_remove_unfinished(db_path: String) -> Result<(), LedgerLockError> {
+    remove_unfinished_copies(&db_path).map_err(failed)
 }
 
 /// A new recovery key, for the person to write down before anything depends on it.

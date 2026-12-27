@@ -88,6 +88,53 @@ class LedgerProtectionTest {
     }
 
     @Test
+    fun copiesThatStayedPlainAreProtectedAtTheNextOpening() {
+        engine.backupsLeft = 1
+        assertTrue("could not be protected" in protection().apply(ProtectionChange.Encrypt(KEY)).message)
+        protection().catchUp()
+        assertTrue(store.plain)
+        engine.backupsLeft = 0
+        protection().catchUp()
+        assertFalse(store.plain)
+        assertFalse(protection().apply(ProtectionChange.Decrypt).failed)
+        engine.conversionFails = true
+        assertTrue(protection().apply(ProtectionChange.Encrypt(KEY)).failed)
+        assertFalse(store.plain)
+    }
+
+    @Test
+    fun aFailedNewKeySaysWhenTheCloudHasItAlready() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
+        store.ledgers["ledger-1"] = "ledger-key"
+        assertTrue(opens())
+        engine.conversionFails = true
+        val renew = ProtectionChange.Renew(KEY)
+        assertTrue("still works" in protection().apply(renew).message)
+
+        protection().cloudTookNewKey()
+        assertTrue("the cloud already has the new one" in protection().apply(renew).message)
+        store.forgetful = true
+        assertTrue("the cloud already has the new one" in protection().apply(renew).message)
+        // After a restart too, until both have the same key.
+        assertTrue(protection().cloudAhead() != null)
+        store.forgetful = false
+        engine.conversionFails = false
+        assertFalse(protection().apply(renew).failed)
+        assertNull(protection().cloudAhead())
+    }
+
+    @Test
+    fun aCrashAfterTheLedgerTookTheKeyLeavesNothingToTell() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
+        store.ledgers["ledger-1"] = "ledger-key"
+        assertTrue(opens())
+        protection().cloudTookNewKey()
+        assertTrue(protection().cloudAhead() != null)
+        store.rememberLedger(LEDGER, "ledger-2")
+        assertNull(protection().cloudAhead())
+    }
+
+    @Test
     fun decryptingForgetsTheKeys() {
         protection().apply(ProtectionChange.Encrypt(KEY))
         assertFalse(protection().apply(ProtectionChange.Decrypt).failed)
@@ -178,6 +225,7 @@ class ProtectionViewModelTest {
 
     @Test
     fun aNewKeyGoesToTheCloudFirst() {
+        store.rememberLedger(LEDGER, "ledger-1")
         engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
         cloud.state = RecoveryKeyState.SAVED
         val viewModel = viewModel()
@@ -188,10 +236,14 @@ class ProtectionViewModelTest {
         viewModel.confirmNewKey(answer)
         assertTrue(viewModel.state.value.error != null)
         assertNull(viewModel.change.value)
+        assertNull(store.ahead)
         cloud.offline = false
         viewModel.confirmNewKey(answer)
         assertEquals(KEY, cloud.saved)
+        assertEquals("ledger-1", store.ahead)
         assertIs<ProtectionChange.Renew>(viewModel.change.value)
+        // The program ended before the ledger got it: the card says so.
+        assertTrue("the cloud already has the new one" in viewModel().state.value.error.orEmpty())
     }
 
     @Test

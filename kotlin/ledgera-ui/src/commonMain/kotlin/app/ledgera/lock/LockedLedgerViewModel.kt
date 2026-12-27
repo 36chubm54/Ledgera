@@ -26,8 +26,8 @@ class LockedLedgerViewModel(
     locked: LedgerDoor.Locked,
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher,
-    /** A new ledger starts on its own: this device's sync and cloud sign-in belonged to the locked one. */
-    private val leaveSync: () -> Unit,
+    /** Runs the replacement: a new ledger starts on its own, and this device's sync and cloud sign-in belonged to the locked one. */
+    private val leavingSync: (replace: () -> Unit) -> Unit,
     /** The ledger can be opened now; the text is a notice for the open window. */
     private val onOpen: (String?) -> Unit,
 ) {
@@ -69,8 +69,7 @@ class LockedLedgerViewModel(
     fun startNew() = run("A new ledger could not be started. The locked ledger was not changed") { startNew(null, null) }
 
     private fun startNew(backup: String?, secret: String?) {
-        gate.startNew(backup, secret)
-        leaveSync()
+        leavingSync { gate.startNew(backup, secret) }
         onOpen(null)
     }
 

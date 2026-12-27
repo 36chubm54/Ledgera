@@ -1099,6 +1099,7 @@ This backup is protected	This backup is protected
 The system password store did not keep the key. The ledger was not changed	The system password store did not keep the key. The ledger was not changed
 The ledger could not be encrypted. It was not changed	The ledger could not be encrypted. It was not changed
 The key could not be replaced. The old recovery key still works	The key could not be replaced. The old recovery key still works
+The ledger kept its old recovery key, but the cloud already has the new one. Make a new key again, so that one key opens both	The ledger kept its old recovery key, but the cloud already has the new one. Make a new key again, so that one key opens both
 Encryption could not be turned off. The ledger is still encrypted	Encryption could not be turned off. The ledger is still encrypted
 The ledger is encrypted, but some of its older automatic copies could not be protected	The ledger is encrypted, but some of its older automatic copies could not be protected
 The ledger is encrypted	The ledger is encrypted

@@ -1099,6 +1099,7 @@ This backup is protected	Бұл көшірме қорғалған
 The system password store did not keep the key. The ledger was not changed	Жүйенің құпиясөз қоймасы кілтті сақтамады. База өзгерген жоқ
 The ledger could not be encrypted. It was not changed	Базаны шифрлау мүмкін болмады. Ол өзгерген жоқ
 The key could not be replaced. The old recovery key still works	Кілтті ауыстыру мүмкін болмады. Бұрынғы қалпына келтіру кілті жұмыс істейді
+The ledger kept its old recovery key, but the cloud already has the new one. Make a new key again, so that one key opens both	Базада бұрынғы қалпына келтіру кілті қалды, ал бұлтта жаңасы тұр. Бір кілт екеуін де ашуы үшін жаңа кілтті қайта жасаңыз
 Encryption could not be turned off. The ledger is still encrypted	Шифрлауды өшіру мүмкін болмады. База әлі шифрланған
 The ledger is encrypted, but some of its older automatic copies could not be protected	База шифрланды, бірақ бұрынғы автоматты көшірмелердің бір бөлігін қорғау мүмкін болмады
 The ledger is encrypted	База шифрланды

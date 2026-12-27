@@ -56,7 +56,7 @@ pub use ledger_access::{
     unlock_ledger,
 };
 pub use view_only::view_ledger;
-pub use ledger_encryption::replace_locked_ledger;
+pub use ledger_encryption::{remove_unfinished_copies, replace_locked_ledger};
 #[cfg(feature = "encryption")]
 pub use ledger_encryption::{change_ledger_key, decrypt_ledger, encrypt_ledger};
 pub use id_moves::{KeyedRow, current_row_key};

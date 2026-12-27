@@ -53,6 +53,7 @@ internal class FakeLock(var lock: LedgerLock) : LedgerLockEngine {
         lock = LedgerLock(LedgerFileKind.Plain)
     }
     override fun protectBackups(ledger: String) = backupsLeft
+    override fun removeUnfinished(ledger: String) = Unit
 }
 
 internal class FakeStore(var available: Boolean = true) : LedgerKeyStore {
@@ -75,6 +76,12 @@ internal class FakeStore(var available: Boolean = true) : LedgerKeyStore {
     var remindAt: Long? = null
     override fun reminder(ledger: String) = remindAt
     override fun setReminder(ledger: String, at: Long?) { remindAt = at }
+    var ahead: String? = null
+    override fun cloudAhead(ledger: String) = ahead
+    override fun setCloudAhead(ledger: String, id: String?) { ahead = id }
+    var plain = false
+    override fun plainCopies(ledger: String) = plain
+    override fun setPlainCopies(ledger: String, left: Boolean) { plain = left }
 }
 
 class LedgerGateTest {
@@ -150,7 +157,10 @@ class LockedLedgerViewModelTest {
         locked = LedgerDoor.Locked(recoverable = true, storeFailed = false),
         scope = CoroutineScope(Dispatchers.Unconfined),
         dispatcher = Dispatchers.Unconfined,
-        leaveSync = { syncLeft++ },
+        leavingSync = { replace ->
+            replace()
+            syncLeft++
+        },
         onOpen = { opened += it },
     )
 
