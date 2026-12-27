@@ -236,6 +236,10 @@ in the cloud feed such a change is skipped (see `sync-relay.md`).
 - **Delete of a still-referenced row** (wallet deleted on one device while
   the other added records to it) keeps the row and re-publishes it, so it is
   restored everywhere. Money never silently disappears.
+- **A deleted asset** keeps its row and snapshots for the capital history, so its
+  deletion travels as an edit (`assets.deleted_on`), not as a tombstone. A
+  later edit of the asset on another device brings it back; a snapshot added
+  there stays with the deleted asset.
 - **Replaced local edits** (a peer's later version or deletion of a row this
   device edited last, made without seeing that edit) are kept for 30 days
   in `sync_conflicts`. Each journal entry carries `base`, the version its

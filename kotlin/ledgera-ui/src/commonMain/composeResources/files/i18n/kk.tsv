@@ -1320,3 +1320,6 @@ Show operation	Операцияны көрсету
 Show payments	Төлемдерді көрсету
 Template	Үлгі
 Earlier payments of this template may be missing here	Осы үлгі бойынша бұрынғы төлемдер мұнда болмауы мүмкін
+Delete asset?	Активті жою керек пе?
+"{name}" will no longer count in net worth and goals, on synced devices too. This cannot be undone.	«{name}» активі капитал мен мақсаттарда бұдан былай есепке алынбайды, синхрондалған құрылғыларда да. Мұны қайтару мүмкін емес.
+Its snapshots stay: the capital chart keeps the past months as they are.	Мәндер тарихы қалады: капитал графигіндегі өткен айлар өзгермейді.

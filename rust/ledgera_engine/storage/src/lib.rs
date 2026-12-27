@@ -617,7 +617,7 @@ pub use audit::{AuditFindingRow, audit_run, audit_run_for_date};
 pub use dashboard::{
     AssetBreakdownPayload, AssetPayload, AssetSnapshotUpdatePayload, CapitalPointPayload,
     DashboardPayload, GoalPayload, asset_add_snapshot, asset_add_snapshots_bulk, asset_create,
-    asset_rows, asset_set_active, asset_update, dashboard_payload, goal_create, goal_delete,
+    asset_delete, asset_rows, asset_set_active, asset_update, dashboard_payload, goal_create, goal_delete,
     goal_rows, goal_set_completed,
 };
 pub use metrics::{
@@ -705,6 +705,7 @@ fn bring_up_to_date(conn: &Connection, created: bool) -> StorageResult<()> {
     ensure_transfer_currency_columns_on_conn(conn)?;
     ensure_wallet_profile_schema(conn)?;
     ensure_mandatory_confirm_schema(conn)?;
+    dashboard::ensure_asset_deletion_schema(conn)?;
     link_earlier_payments_once(conn)?;
     conn.execute(
         "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('base_currency', 'KZT')",

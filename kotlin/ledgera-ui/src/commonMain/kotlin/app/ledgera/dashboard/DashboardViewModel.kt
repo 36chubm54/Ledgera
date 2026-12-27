@@ -98,6 +98,7 @@ class DashboardViewModel(
         )
     }
     fun setAssetActive(assetId: Long, active: Boolean) = mutate { engine.setDashboardAssetActive(assetId, active) }
+    fun deleteAsset(assetId: Long) = mutate { engine.deleteDashboardAsset(assetId) }
     fun createGoal(title: String, target: String, currency: String, date: String?, note: String) = mutate {
         engine.createDashboardGoal(title, MoneyValidation.normalizeDecimalText(target), currency, date, note)
     }

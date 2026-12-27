@@ -1320,3 +1320,6 @@ Show operation	Показать операцию
 Show payments	Показать платежи
 Template	Шаблон
 Earlier payments of this template may be missing here	Более ранние платежи по этому шаблону могли сюда не попасть
+Delete asset?	Удалить актив?
+"{name}" will no longer count in net worth and goals, on synced devices too. This cannot be undone.	Актив «{name}» больше не будет учитываться в капитале и целях, в том числе на синхронизированных устройствах. Это нельзя отменить.
+Its snapshots stay: the capital chart keeps the past months as they are.	История снимков останется: прошлые месяцы на графике капитала не изменятся.

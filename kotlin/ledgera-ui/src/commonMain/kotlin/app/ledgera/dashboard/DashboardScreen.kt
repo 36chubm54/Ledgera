@@ -10,6 +10,7 @@ import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.Caption
+import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
@@ -107,6 +108,7 @@ private sealed class DashboardDialog {
     data object ManageAssets : DashboardDialog()
     data object RefreshAssets : DashboardDialog()
     data class EditAsset(val asset: DashboardAsset) : DashboardDialog()
+    data class DeleteAsset(val asset: DashboardAsset) : DashboardDialog()
     data object CreateGoal : DashboardDialog()
 }
 
@@ -184,6 +186,7 @@ fun DashboardScreen(
                     viewModel,
                     onCreate = { dialog = DashboardDialog.CreateAsset },
                     onEdit = { asset -> dialog = DashboardDialog.EditAsset(asset) },
+                    onDelete = { asset -> dialog = DashboardDialog.DeleteAsset(asset) },
                     onRefresh = { dialog = DashboardDialog.RefreshAssets },
                 )
             }
@@ -482,6 +485,7 @@ private fun AssetsCard(
     viewModel: DashboardViewModel,
     onCreate: () -> Unit,
     onEdit: (DashboardAsset) -> Unit,
+    onDelete: (DashboardAsset) -> Unit,
     onRefresh: () -> Unit,
 ) {
     val localization = LocalAppLocalization.current
@@ -492,6 +496,11 @@ private fun AssetsCard(
             OutlinedButton(onClick = { selected?.let { viewModel.setAssetActive(it.id, !it.isActive) } }, enabled = selected != null) {
                 LText(if (selected?.isActive == true) "Deactivate" else "Activate")
             }
+            TextButton(
+                onClick = { selected?.let(onDelete) },
+                enabled = selected != null,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { LText("Delete") }
         }
     }) {
             Caption("Review current values, status, and snapshot details for tracked assets")
@@ -524,8 +533,32 @@ private fun DashboardDialogHost(
         DashboardDialog.ManageAssets -> AssetManagementDialog(viewModel, close, createAsset)
         DashboardDialog.RefreshAssets -> AssetRefreshDialog(viewModel, close)
         is DashboardDialog.EditAsset -> AssetDialog(dialog.asset, viewModel, close)
+        is DashboardDialog.DeleteAsset -> DeleteAssetDialog(
+            dialog.asset,
+            onConfirm = {
+                viewModel.deleteAsset(dialog.asset.id)
+                close()
+            },
+            onCancel = close,
+        )
         DashboardDialog.CreateGoal -> GoalDialog(viewModel, close)
     }
+}
+
+@Composable
+internal fun DeleteAssetDialog(asset: DashboardAsset, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    ConfirmDeleteDialog(
+        title = "Delete asset?",
+        message = "\"${asset.name}\" will no longer count in net worth and goals, on synced devices too. This cannot be undone.",
+        // A deactivated asset is not in the chart, and its deletion does not bring it there.
+        extraContent = if (asset.isActive) {
+            { Caption("Its snapshots stay: the capital chart keeps the past months as they are.") }
+        } else {
+            null
+        },
+        onConfirm = onConfirm,
+        onDismiss = onCancel,
+    )
 }
 
 @Composable

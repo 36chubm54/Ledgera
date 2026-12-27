@@ -165,6 +165,8 @@ interface DashboardEngine : LedgerSource {
     suspend fun addDashboardAssetSnapshot(assetId: Long, value: String, snapshotDate: String, note: String): DashboardAsset = error("Dashboard is unavailable")
     suspend fun addDashboardAssetSnapshots(updates: List<DashboardAssetSnapshotUpdate>, snapshotDate: String): List<DashboardAsset> = error("Dashboard is unavailable")
     suspend fun setDashboardAssetActive(assetId: Long, active: Boolean): DashboardAsset = error("Dashboard is unavailable")
+    /** The asset leaves the lists and totals; its snapshots stay in the capital of past months. */
+    suspend fun deleteDashboardAsset(assetId: Long) = Unit
     suspend fun dashboardGoals(): List<DashboardGoal> = emptyList()
     suspend fun createDashboardGoal(title: String, targetAmount: String, currency: String, targetDate: String?, note: String): DashboardGoal = error("Dashboard is unavailable")
     suspend fun setDashboardGoalCompleted(goalId: Long, completed: Boolean) = Unit

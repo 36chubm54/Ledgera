@@ -436,6 +436,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     override suspend fun setDashboardAssetActive(assetId: Long, active: Boolean): DashboardAsset = onEngine {
         engine.dashboardSetAssetActive(assetId, active).let(::toDashboardAsset)
     }
+    override suspend fun deleteDashboardAsset(assetId: Long) = onEngine { engine.dashboardDeleteAsset(assetId) }
     override suspend fun dashboardGoals(): List<DashboardGoal> = onEngine { engine.dashboardGoals().map(::toDashboardGoal) }
     override suspend fun createDashboardGoal(title: String, targetAmount: String, currency: String, targetDate: String?, note: String): DashboardGoal = onEngine {
         engine.dashboardCreateGoal(title, targetAmount, currency, targetDate, note).let(::toDashboardGoal)

@@ -21,7 +21,7 @@ use ledgera_engine_storage::{
     TransferCreatePayload, TransferRow, TransferUpdatePayload, WalletBalanceRow,
     WalletBalanceSeriesRow, WalletCreatePayload, WalletProfileUpdatePayload, WalletRow,
     analytics_generate, analytics_list_categories, analytics_list_months, analytics_list_tags,
-    analytics_list_years, asset_add_snapshot, asset_add_snapshots_bulk, asset_create, asset_rows,
+    analytics_list_years, asset_add_snapshot, asset_add_snapshots_bulk, asset_create, asset_delete, asset_rows,
     asset_set_active, asset_update, audit_run_for_date, base_currency_code, budget_create,
     budget_delete, budget_results, budget_rows, budget_update_limit, create_currency_transfer,
     create_standalone_record_with_tag_colors, create_transfer, create_wallet,
@@ -1586,6 +1586,11 @@ impl LedgeraEngine {
         asset_set_active(&self.db_path, asset_id, active)
             .map(asset_to_dto)
             .map_err(storage_error)
+    }
+
+    /// The asset leaves the lists and totals; its snapshots stay in the capital of past months.
+    pub fn dashboard_delete_asset(&self, asset_id: i64) -> Result<(), LedgeraEngineError> {
+        asset_delete(&self.db_path, asset_id).map_err(storage_error)
     }
 
     pub fn dashboard_goals(&self) -> Result<Vec<GoalDto>, LedgeraEngineError> {
