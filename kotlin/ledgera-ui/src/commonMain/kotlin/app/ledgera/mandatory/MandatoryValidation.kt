@@ -24,8 +24,11 @@ object MandatoryValidation {
         return null
     }
 
-    fun validateUpdateDraft(draft: MandatoryTemplateDraft): String? {
+    fun validateUpdateDraft(draft: MandatoryTemplateDraft, baseCurrency: String): String? {
         if (draft.walletId <= 0) return "Wallet is required"
+        if (draft.isForeign(baseCurrency)) {
+            MoneyValidation.validatePositiveAmount(draft.amountOriginal.trim())?.let { return it }
+        }
         MoneyValidation.validatePositiveAmount(draft.amountBase.trim())?.let { return it }
         validatePeriod(draft.period)?.let { return it }
         validateOptionalDate(draft.date)?.let { return it }

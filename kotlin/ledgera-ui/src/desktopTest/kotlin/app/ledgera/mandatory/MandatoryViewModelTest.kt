@@ -5,6 +5,7 @@ import app.ledgera.model.money
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.CreateMandatoryTemplateRequest
 import app.ledgera.model.MandatoryTemplateQuote
+import app.ledgera.model.MandatoryTemplateDraft
 import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.MandatoryExportResult
 import app.ledgera.model.MandatoryImportResult
@@ -16,6 +17,7 @@ import app.ledgera.operations.ImportFileSnapshotProvider
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
@@ -169,6 +171,64 @@ class MandatoryViewModelTest {
         assertNull(viewModel.state.value.editDraft)
         assertEquals("Mandatory template updated (id=1)", viewModel.state.value.notice)
         assertEquals("weekly", viewModel.state.value.templates.first().period)
+    }
+
+    @Test
+    fun aForeignTemplateGetsANewAmountAtItsOwnRate() {
+        val engine = FakeMandatoryEngine(templates = mutableListOf(foreignTemplate()))
+        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.selectTemplate(1)
+        fun edit(change: (MandatoryTemplateDraft) -> MandatoryTemplateDraft) =
+            viewModel.updateDraft(change(viewModel.state.value.editDraft!!))
+        edit { it.copy(period = "weekly") }
+        assertEquals(emptyList(), engine.quoteRequests)
+
+        edit { it.copy(amountOriginal = "12,5") }
+        assertEquals("450.000000", engine.quoteRequests.single().rate)
+        assertEquals("5625.00", viewModel.state.value.editDraft?.amountBase)
+        assertEquals("450.000000", viewModel.state.value.editDraft?.rateAtOperation)
+
+        // The base amount can still be set by hand and stays.
+        edit { it.copy(amountBase = "5600") }
+        viewModel.saveTemplate()
+        assertEquals("12.5", engine.lastUpdateRequest?.amountOriginal)
+        assertEquals("5600", engine.lastUpdateRequest?.amountBase)
+        assertEquals(1, engine.quoteRequests.size)
+    }
+
+    @Test
+    fun savingWaitsForTheBaseAmountOfTheNewAmount() {
+        val gate = CompletableDeferred<Unit>()
+        val engine = FakeMandatoryEngine(templates = mutableListOf(foreignTemplate()), quoteGate = gate)
+        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.selectTemplate(1)
+        viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(amountOriginal = "20"))
+        viewModel.saveTemplate()
+        assertEquals(0, engine.updateCalls)
+        assertEquals(true, viewModel.state.value.inProgress)
+
+        gate.complete(Unit)
+        assertEquals("9000.00", engine.lastUpdateRequest?.amountBase)
+        assertNull(viewModel.state.value.editDraft)
+        assertEquals(false, viewModel.state.value.inProgress)
+    }
+
+    @Test
+    fun aTemplateInTheBaseCurrencyIsSavedWithOneAmount() {
+        val engine = FakeMandatoryEngine()
+        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+
+        viewModel.refresh()
+        viewModel.selectTemplate(1)
+        viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(amountBase = "35"))
+        viewModel.saveTemplate()
+
+        assertNull(engine.lastUpdateRequest?.amountOriginal)
+        assertEquals("35", engine.lastUpdateRequest?.amountBase)
     }
 
     @Test
@@ -337,6 +397,7 @@ class MandatoryViewModelTest {
 private class FakeMandatoryEngine(
     private val templates: MutableList<MandatoryTemplateItem> = mutableListOf(mandatoryTemplate()),
     private val createError: Throwable? = null,
+    private val quoteGate: CompletableDeferred<Unit>? = null,
 ) : MandatoryEngine {
     var createCalls = 0
     var updateCalls = 0
@@ -368,6 +429,11 @@ private class FakeMandatoryEngine(
 
     override suspend fun quoteMandatoryTemplate(request: MandatoryTemplateQuoteRequest): MandatoryTemplateQuote {
         quoteRequests += request
+        quoteGate?.await()
+        request.rate?.let { rate ->
+            val base = request.amountOriginal.toDouble() * rate.toDouble()
+            return MandatoryTemplateQuote(rate, money("%.2f".format(java.util.Locale.ROOT, base)))
+        }
         return MandatoryTemplateQuote(
             rateAtOperation = rates[request.currency] ?: error("No currency rate for ${request.currency} on ${request.date}"),
             amountBase = money(quoteAmountBase(request.amountOriginal, request.currency)),
@@ -471,6 +537,10 @@ private class FakeMandatoryEngine(
 private class MutableSnapshotProvider(var value: String?) : ImportFileSnapshotProvider {
     override fun snapshot(path: String): String? = value
 }
+
+private fun foreignTemplate() =
+    mandatoryTemplate(amountOriginal = "10.00", amountBase = "4500.00")
+        .copy(currency = "USD", rateAtOperation = "450.000000")
 
 private fun mandatoryTemplate(
     id: Long = 1,

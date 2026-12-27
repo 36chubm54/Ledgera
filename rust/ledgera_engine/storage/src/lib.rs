@@ -218,6 +218,8 @@ pub struct MandatoryTemplateQuotePayload {
     pub amount_original: String,
     pub currency: String,
     pub date: String,
+    /// The rate to use instead: an existing template keeps its own when its amount changes.
+    pub rate: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -230,6 +232,8 @@ pub struct MandatoryTemplateQuoteRow {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MandatoryTemplateUpdatePayload {
     pub wallet_id: i64,
+    /// In the template's currency; `None` leaves it. In the base currency `amount_base` is both.
+    pub amount_original: Option<String>,
     pub amount_base: String,
     pub period: String,
     pub date: String,

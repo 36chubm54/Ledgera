@@ -202,25 +202,35 @@ class MandatoryViewModel(
     }
 
     fun closeEditDialog() {
+        quoteLoads.cancel()
         mutableState.value = mutableState.value.copy(editDraft = null, inProgress = false, error = null)
     }
 
     fun updateDraft(draft: MandatoryTemplateDraft) {
+        val before = mutableState.value.editDraft
         mutableState.value = mutableState.value.copy(editDraft = draft, error = null, notice = null)
-        if (draft.id == null) quoteDraft(draft)
+        when {
+            draft.id == null || draft.amountOriginal != before?.amountOriginal -> quoteDraft(draft)
+            // Typed by hand: an answer still on its way must not replace it.
+            draft.amountBase != before.amountBase -> quoteLoads.cancel()
+        }
     }
 
     /**
-     * Shows what a new template will cost in the base currency. The engine resolves the
-     * rate and the base amount, here for the preview and again when it saves the
-     * template; the shown value stays until the new quote arrives.
+     * Shows what a template will cost in the base currency. For a new one the engine resolves
+     * the rate and the base amount, here for the preview and again when it saves the template.
+     * An existing one keeps its rate, and the base amount shown here is what is saved. The
+     * shown value stays until the new quote arrives.
      */
     private fun quoteDraft(draft: MandatoryTemplateDraft) {
         fun applyQuote(rateAtOperation: String, amountBase: String) {
             val current = mutableState.value.editDraft ?: return
-            if (current.id != null || !current.hasSameQuoteInputs(draft)) return
+            if (current.id != draft.id || !current.hasSameQuoteInputs(draft)) return
             mutableState.value = mutableState.value.copy(
-                editDraft = current.copy(rateAtOperation = rateAtOperation, amountBase = amountBase),
+                editDraft = current.copy(
+                    rateAtOperation = if (draft.id == null) rateAtOperation else current.rateAtOperation,
+                    amountBase = amountBase,
+                ),
             )
         }
         if (MoneyValidation.validatePositiveAmount(draft.amountOriginal) != null ||
@@ -234,6 +244,7 @@ class MandatoryViewModel(
             amountOriginal = MoneyValidation.normalizeDecimalText(draft.amountOriginal),
             currency = draft.currency.trim().uppercase(),
             date = draft.date.toStorageDate(),
+            rate = draft.rateAtOperation.takeIf { draft.id != null },
         )
         // A missing rate leaves the base amount empty; the form then says the rate is unavailable.
         quoteLoads.launch(onFailure = { applyQuote(rateAtOperation = "", amountBase = "") }) { isCurrent ->
@@ -244,15 +255,30 @@ class MandatoryViewModel(
     }
 
     private fun MandatoryTemplateDraft.hasSameQuoteInputs(other: MandatoryTemplateDraft): Boolean =
-        amountOriginal == other.amountOriginal && currency == other.currency && date == other.date
+        amountOriginal == other.amountOriginal && currency == other.currency &&
+            // The rate of an existing template does not follow its date.
+            (id != null || date == other.date)
 
     fun saveTemplate() {
+        val editing = mutableState.value.editDraft ?: return
+        if (editing.id == null || !quoteLoads.running) return saveDraft()
+        // The base amount shown is still that of the old amount.
+        mutableState.value = mutableState.value.copy(inProgress = true, error = null, notice = null)
+        launchSafely {
+            quoteLoads.join()
+            if (mutableState.value.editDraft?.id != editing.id) return@launchSafely
+            mutableState.value = mutableState.value.copy(inProgress = false)
+            saveDraft()
+        }
+    }
+
+    private fun saveDraft() {
         val state = mutableState.value
         val draft = state.editDraft ?: return
         val validationError = if (draft.id == null) {
             MandatoryValidation.validateCreateDraft(draft, state.baseCurrency)
         } else {
-            MandatoryValidation.validateUpdateDraft(draft)
+            MandatoryValidation.validateUpdateDraft(draft, state.baseCurrency)
         }
         if (validationError != null) {
             mutableState.value = state.copy(error = validationError, notice = null)
@@ -278,6 +304,8 @@ class MandatoryViewModel(
                         draft.id,
                         UpdateMandatoryTemplateRequest(
                             walletId = draft.walletId,
+                            amountOriginal = MoneyValidation.normalizeDecimalText(draft.amountOriginal)
+                                .takeIf { draft.isForeign(state.baseCurrency) },
                             amountBase = MoneyValidation.normalizeDecimalText(draft.amountBase),
                             period = draft.period.trim().lowercase(),
                             date = draft.date.toStorageDate(),

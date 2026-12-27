@@ -126,6 +126,7 @@ pub fn mandatory_template_create(
                 amount_original: payload.amount_original.clone(),
                 currency: currency.clone(),
                 date: payload.date.clone(),
+                rate: None,
             },
         )?;
         let amount_base_minor = quote.amount_base_minor;
@@ -210,6 +211,11 @@ pub fn mandatory_template_update(
             .map_err(sqlite_err)?;
         let (amount_original, amount_original_minor) = if currency == base_currency {
             (amount_base, amount_base_minor)
+        } else if let Some(amount) = &payload.amount_original {
+            let value = quantize_money_text(amount)?
+                .parse::<f64>()
+                .map_err(|_| "invalid mandatory amount_original".to_owned())?;
+            (value, to_minor_units(amount)?)
         } else {
             (existing_amount_original, existing_amount_original_minor)
         };
@@ -292,8 +298,7 @@ pub fn mandatory_add_to_records(
     db_path: &str,
     payload: &MandatoryAddToRecordsPayload,
 ) -> StorageResult<RecordRow> {
-    let committed = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
-
+    let committed = write_unit::write_with(db_path, confirm_setup(), |tx| {
         if payload.template_id <= 0 {
             return Err("Mandatory template id is required".to_owned());
         }
@@ -306,6 +311,7 @@ pub fn mandatory_add_to_records(
             true,
         )?;
         let record_id = tx.last_insert_rowid();
+        link_manual_record(tx, template.id, record_id)?;
         tx.renumber_on_commit(IdSequence::Records);
         Ok(record_id)
     })?;
@@ -372,7 +378,10 @@ pub(crate) fn mandatory_template_quote_in_conn(
         date.to_owned()
     };
     let base_currency = base_currency_code_in_tx(conn)?;
-    let rate_text = resolve_currency_rate_in_tx(conn, &base_currency, &currency, &date)?;
+    let rate_text = match &payload.rate {
+        Some(rate) => quantize_rate_text(rate)?,
+        None => resolve_currency_rate_in_tx(conn, &base_currency, &currency, &date)?,
+    };
     let rate = rate_text
         .parse::<f64>()
         .map_err(|_| "invalid mandatory rate_at_operation".to_owned())?;
@@ -400,9 +409,10 @@ pub(crate) fn validate_mandatory_template_update_payload_in_tx(
     if !date.is_empty() {
         validate_ymd_syntax(date)?;
     }
-    let amount_base_minor = to_minor_units(&payload.amount_base)?;
-    if amount_base_minor <= 0 {
-        return Err("Mandatory amount must be positive".to_owned());
+    for amount in [Some(&payload.amount_base), payload.amount_original.as_ref()] {
+        if amount.is_some_and(|amount| to_minor_units(amount).is_ok_and(|minor| minor <= 0)) {
+            return Err("Mandatory amount must be positive".to_owned());
+        }
     }
     Ok(())
 }
@@ -689,7 +699,7 @@ pub(crate) fn mandatory_generated_record_id(
 ) -> StorageResult<Option<i64>> {
     let mut records: Vec<(i64, String, i64)> = {
         let mut stmt = tx
-            .prepare_cached(
+            .prepare_cached(&format!(
                 "SELECT id, UPPER(TRIM(currency)),
                         COALESCE(amount_original_minor,
                                  CAST(ROUND(amount_original * 100.0) AS INTEGER))
@@ -700,10 +710,9 @@ pub(crate) fn mandatory_generated_record_id(
                    AND note = ?3
                    AND period = ?4
                    AND date = ?5
-                   AND id NOT IN (SELECT record_id FROM mandatory_decisions
-                                  WHERE record_id IS NOT NULL)
-                 ORDER BY id",
-            )
+                   AND id NOT IN ({DECIDING_RECORDS_SQL})
+                 ORDER BY id"
+            ))
             .map_err(sqlite_err)?;
         stmt.query_map(
             (
@@ -800,6 +809,7 @@ mod tests {
             created.id,
             &MandatoryTemplateUpdatePayload {
                 wallet_id: 2,
+                amount_original: None,
                 amount_base: "30".to_owned(),
                 period: "weekly".to_owned(),
                 date: "".to_owned(),
@@ -913,6 +923,7 @@ mod tests {
                 amount_original: "25.255".to_owned(),
                 currency: "usd".to_owned(),
                 date: "2026-02-01".to_owned(),
+                rate: None,
             },
         )
         .unwrap();

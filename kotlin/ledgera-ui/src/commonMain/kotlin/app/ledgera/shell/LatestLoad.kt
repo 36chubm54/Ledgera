@@ -77,6 +77,9 @@ class LatestLoad(
     /** The `error` a successful load leaves: its own old failure goes, any other message stays. */
     fun errorAfter(current: String?): String? = current.takeUnless { ownsError }
 
+    /** The newest load has not ended yet. */
+    val running: Boolean get() = job?.isActive == true
+
     /** Waits for the newest load to end, however it ends. */
     suspend fun join() {
         while (true) {

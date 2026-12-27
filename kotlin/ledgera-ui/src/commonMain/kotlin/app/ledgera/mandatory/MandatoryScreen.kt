@@ -333,7 +333,7 @@ private fun MandatoryTemplateDialog(
     val validationError = if (draft.id == null) {
         MandatoryValidation.validateCreateDraft(draft, baseCurrency)
     } else {
-        MandatoryValidation.validateUpdateDraft(draft)
+        MandatoryValidation.validateUpdateDraft(draft, baseCurrency)
     }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
@@ -359,7 +359,8 @@ private fun MandatoryTemplateDialog(
                     selectedWalletId = draft.walletId,
                     onSelected = { onDraftChange(draft.copy(walletId = it)) },
                 )
-                if (draft.id == null) {
+                val showOriginal = draft.id == null || draft.isForeign(baseCurrency)
+                if (showOriginal) {
                     SingleLineField(
                         value = draft.amountOriginal,
                         onValueChange = { onDraftChange(draft.copy(amountOriginal = it)) },
@@ -370,6 +371,7 @@ private fun MandatoryTemplateDialog(
                         value = draft.currency,
                         onValueChange = { onDraftChange(draft.copy(currency = MandatoryValidation.normalizeCurrency(it))) },
                         label = "Currency",
+                        enabled = draft.id == null,
                     )
                 }
                 SingleLineField(
@@ -377,7 +379,7 @@ private fun MandatoryTemplateDialog(
                     onValueChange = { if (draft.id != null) onDraftChange(draft.copy(amountBase = it)) },
                     label = "Amount in base currency",
                     enabled = draft.id != null,
-                    modifier = if (draft.id != null) Modifier.focusOnOpen(initialFocus) else Modifier,
+                    modifier = if (showOriginal) Modifier else Modifier.focusOnOpen(initialFocus),
                 )
                 AutocompleteTextField(
                     value = draft.category,

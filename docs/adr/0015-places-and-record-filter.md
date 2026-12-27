@@ -50,9 +50,15 @@ template and a template to its payments (`storage/src/record_links.rs`).
   synced, where rows have no uuid. The engine puts the key next to each row it lists, and the
   tab a link opens looks the key up in what it has just read. A key without a uuid is good for
   following a link at once; to keep it, see "Back to the row".
-- A payment is linked with a template only by the decision recorded when it was confirmed
-  (`mandatory_decisions`). Date and amount are never used to guess, so payments booked before that
-  have no link, and the list of a template's payments says so.
+- A payment is linked with a template only by a row of `mandatory_decisions`: the decision recorded
+  when it was confirmed, or the row that "Add to records" writes for a payment added by hand. Date
+  and amount are never used to guess, so payments booked before that have no link, and the list of a
+  template's payments says so.
+- The row of a payment added by hand has `manual:` and a random name in `planned_date`. It decides
+  nothing: whether the payment stands for a planned date is still found from the record, as before.
+  Rows of two devices never meet as one, so sync never takes such a payment for a second copy.
+  Builds that do not know these rows sync them, but there a payment added by hand no longer stands
+  for its planned date, and the auto-payment is offered again. Update every device.
 - The template condition of the record filter holds the id of one of its decisions, not of the
   template: decisions are never renumbered. All payments of the same template match.
 - What a link leads to may be gone by then. The tab opens, nothing is selected and nothing is

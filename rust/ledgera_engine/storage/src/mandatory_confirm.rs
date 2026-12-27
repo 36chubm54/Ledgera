@@ -6,8 +6,19 @@
 //! `mandatory_decisions`. The row is synced, so a date decided on one device is
 //! decided on all of them, and a booked payment the user later deletes is not
 //! offered again.
+//!
+//! A record added from a template by hand gets a row too, under a name of its own
+//! instead of a planned date ([`link_manual_record`]). It only says which template
+//! the record came from and decides nothing.
 
 use super::*;
+
+/// How `planned_date` starts in the row of a record added by hand.
+const MANUAL_PREFIX: &str = "manual:";
+
+/// Records that stand for a planned date already; those added by hand do not.
+pub(crate) const DECIDING_RECORDS_SQL: &str = "SELECT record_id FROM mandatory_decisions
+     WHERE record_id IS NOT NULL AND planned_date NOT LIKE 'manual:%'";
 
 /// A record this many days around the planned date may be the same payment.
 const SIMILAR_RECORD_DAYS: i32 = 3;
@@ -409,7 +420,7 @@ fn similar_records(
     let day = |date: Ymd, delta: i32| add_days(date, delta).map(ymd_text).unwrap_or_default();
     let candidates: Vec<SimilarRecord> = {
         let mut stmt = conn
-            .prepare(
+            .prepare(&format!(
                 "SELECT id, date, category FROM records
                  WHERE wallet_id = ?1
                    AND date BETWEEN ?2 AND ?3
@@ -420,10 +431,9 @@ fn similar_records(
                    AND UPPER(TRIM(currency)) = UPPER(TRIM(?4))
                    AND COALESCE(amount_original_minor,
                                 CAST(ROUND(amount_original * 100.0) AS INTEGER)) = ?5
-                   AND id NOT IN (SELECT record_id FROM mandatory_decisions
-                                  WHERE record_id IS NOT NULL)
-                 ORDER BY date, id",
-            )
+                   AND id NOT IN ({DECIDING_RECORDS_SQL})
+                 ORDER BY date, id"
+            ))
             .map_err(sqlite_err)?;
         stmt.query_map(
             (
@@ -615,6 +625,22 @@ fn insert_decision(
         )
         .map_err(sqlite_err)?;
     Ok(i64::try_from(inserted).unwrap_or(i64::MAX))
+}
+
+/// Remembers which template a record added by hand came from. The name is random,
+/// so rows of two devices never meet as one.
+pub(crate) fn link_manual_record(
+    conn: &Connection,
+    template_id: i64,
+    record_id: i64,
+) -> StorageResult<()> {
+    conn.execute(
+        "INSERT INTO mandatory_decisions (template_id, planned_date, status, record_id)
+         VALUES (?1, ?2 || lower(hex(randomblob(16))), 'paid', ?3)",
+        (template_id, MANUAL_PREFIX, record_id),
+    )
+    .map_err(sqlite_err)?;
+    Ok(())
 }
 
 struct WalletFunds {
@@ -1034,6 +1060,39 @@ mod tests {
         // The template keeps what it was set up with.
         assert_eq!(mandatory_expense_rows(&path).unwrap()[0].amount_base, 500_000);
 
+        // A new amount: the base amount at the template's own rate, the next payment at its day's.
+        let quote = mandatory_template_quote(
+            &path,
+            &MandatoryTemplateQuotePayload {
+                amount_original: "20".to_owned(),
+                currency: "USD".to_owned(),
+                date: "2026-02-01".to_owned(),
+                rate: Some("500".to_owned()),
+            },
+        )
+        .unwrap();
+        assert_eq!(quote.amount_base_minor, 1_000_000);
+        let update = |amount: Option<&str>| {
+            mandatory_template_update(
+                &path,
+                id,
+                &MandatoryTemplateUpdatePayload {
+                    wallet_id: 2,
+                    amount_original: amount.map(str::to_owned),
+                    amount_base: quote.amount_base.clone(),
+                    period: "monthly".to_owned(),
+                    date: "2025-01-05".to_owned(),
+                },
+            )
+        };
+        let updated = update(Some("20")).unwrap();
+        assert_eq!((updated.amount_original, updated.amount_base), (2000, 1_000_000));
+        assert_eq!(update(None).unwrap().amount_original, 2000);
+        assert!(update(Some("0")).is_err());
+        let next = mandatory_pending_payments(&path, "2026-03-10").unwrap().payments;
+        let next = next.iter().find(|payment| payment.planned_date == "2026-03-05").unwrap();
+        assert_eq!(next.amount_original, 2000);
+
         // Without a rate on the date the payment keeps waiting.
         conn.execute("DELETE FROM currency_rates", []).unwrap();
         let refused = mandatory_confirm_payments(&path, &[pay(id, "2026-03-05", 2, "10")]).unwrap();
@@ -1213,6 +1272,7 @@ mod tests {
                 id,
                 &MandatoryTemplateUpdatePayload {
                     wallet_id,
+                    amount_original: None,
                     amount_base: "10".to_owned(),
                     period: period.to_owned(),
                     date: date.to_owned(),
@@ -1316,6 +1376,23 @@ mod tests {
         assert_eq!(waiting(&path, "2026-01-10"), [day(third)]);
         let result = mandatory_confirm_payments(&path, &[pay(third, "2026-01-05", 2, "20")]).unwrap();
         assert_eq!(result.payments[0].state, MandatoryConfirmState::Ready);
+        assert!(waiting(&path, "2026-01-10").is_empty());
+        remove_test_db(&path);
+    }
+
+    #[test]
+    fn a_record_added_by_hand_is_still_shown_as_a_similar_payment() {
+        let (path, _conn) = db();
+        let id = template(&path, 2, "10", "Net", "monthly", "2026-01-05", "2026-01-05");
+        let by_hand = add_to_records(&path, id, "2026-01-04");
+        let pending = mandatory_pending_payments(&path, "2026-01-10").unwrap().payments;
+        assert_eq!(pending[0].planned_date, "2026-01-05");
+        assert_eq!(pending[0].similar_record.as_ref().map(|record| record.id), Some(by_hand));
+
+        // Twice on one day: both are kept, and the planned day is booked.
+        for _ in 0..2 {
+            add_to_records(&path, id, "2026-01-05");
+        }
         assert!(waiting(&path, "2026-01-10").is_empty());
         remove_test_db(&path);
     }

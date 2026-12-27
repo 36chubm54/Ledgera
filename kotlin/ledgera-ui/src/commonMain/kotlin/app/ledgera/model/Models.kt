@@ -627,7 +627,10 @@ data class MandatoryTemplateDraft(
     val note: String = "",
     val period: String = "monthly",
     val date: String = "",
-)
+) {
+    /** Its amount and its amount in the base currency are two numbers. */
+    fun isForeign(baseCurrency: String): Boolean = !currency.trim().equals(baseCurrency.trim(), ignoreCase = true)
+}
 
 data class MandatoryAddToRecordsDraft(
     val templateId: Long = 0,
@@ -651,6 +654,8 @@ data class MandatoryTemplateQuoteRequest(
     val amountOriginal: String,
     val currency: String,
     val date: String,
+    /** The rate to use instead of the one of the date: that of an existing template. */
+    val rate: String? = null,
 )
 
 /** The rate and base amount the engine will store for a new template. */
@@ -661,6 +666,8 @@ data class MandatoryTemplateQuote(
 
 data class UpdateMandatoryTemplateRequest(
     val walletId: Long,
+    /** In the template's currency; null leaves it as it is. */
+    val amountOriginal: String?,
     val amountBase: String,
     val period: String,
     val date: String,

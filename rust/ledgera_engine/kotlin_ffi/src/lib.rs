@@ -263,6 +263,8 @@ pub struct MandatoryTemplateQuoteRequest {
     pub amount_original: String,
     pub currency: String,
     pub date: String,
+    /// The rate to use instead of the one of the date: that of an existing template.
+    pub rate: Option<String>,
 }
 
 /// The rate and base amount the engine will store for a new template.
@@ -275,6 +277,8 @@ pub struct MandatoryTemplateQuoteDto {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct UpdateMandatoryTemplateRequest {
     pub wallet_id: i64,
+    /// In the template's currency; `None` leaves it as it is.
+    pub amount_original: Option<String>,
     pub amount_base: String,
     pub period: String,
     pub date: String,
@@ -2910,6 +2914,7 @@ impl LedgeraEngine {
                 amount_original: request.amount_original,
                 currency: request.currency,
                 date: request.date,
+                rate: request.rate,
             },
         )
         .map(|quote| MandatoryTemplateQuoteDto {
@@ -2926,6 +2931,7 @@ impl LedgeraEngine {
     ) -> Result<MandatoryTemplateDto, LedgeraEngineError> {
         let payload = MandatoryTemplateUpdatePayload {
             wallet_id: request.wallet_id,
+            amount_original: request.amount_original,
             amount_base: request.amount_base,
             period: request.period,
             date: request.date,
@@ -5929,6 +5935,7 @@ mod tests {
                 created.id,
                 UpdateMandatoryTemplateRequest {
                     wallet_id: 1,
+                    amount_original: None,
                     amount_base: "20".to_owned(),
                     period: "weekly".to_owned(),
                     date: "".to_owned(),

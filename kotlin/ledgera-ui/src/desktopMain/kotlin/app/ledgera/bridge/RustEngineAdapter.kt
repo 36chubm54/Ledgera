@@ -1233,6 +1233,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                     amountOriginal = request.amountOriginal,
                     currency = request.currency,
                     date = request.date,
+                    rate = request.rate,
                 )
             ).let { MandatoryTemplateQuote(rateAtOperation = it.rateAtOperation, amountBase = it.amountBase.toMoney()) }
         }
@@ -1245,6 +1246,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
             templateId,
             NativeUpdateMandatoryTemplateRequest(
                 walletId = request.walletId,
+                amountOriginal = request.amountOriginal,
                 amountBase = request.amountBase,
                 period = request.period,
                 date = request.date,

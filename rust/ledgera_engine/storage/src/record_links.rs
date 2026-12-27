@@ -29,7 +29,8 @@ pub struct RecordLinks {
     /// The debt or loan the record belongs to.
     pub debt_key: Option<String>,
     /// The template of a mandatory payment. Known only for payments booked from the list of
-    /// auto-payments, where the decision keeps both; never guessed from the date and the amount.
+    /// auto-payments or added from the template by hand, where a decision keeps both; never
+    /// guessed from the date and the amount.
     pub template_key: Option<String>,
 }
 
@@ -57,7 +58,7 @@ pub fn record_links(
         let template = if has_decisions(conn)? {
             format!(
                 "(SELECT {} FROM mandatory_decisions AS m JOIN mandatory_expenses AS t ON t.id = m.template_id
-                  WHERE m.record_id = r.id LIMIT 1)",
+                  WHERE m.record_id = r.id ORDER BY m.id LIMIT 1)",
                 key_sql(conn, "mandatory_expenses", "t")?
             )
         } else {
@@ -261,13 +262,12 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(payments(db, rent), ["2026-02-05", "2026-01-05"]);
+        assert_eq!(payments(db, rent), ["2026-02-05", "2026-01-20", "2026-01-05"]);
         assert_eq!(payments(db, net), ["2026-01-05"]);
         let keys = template_keys(db).unwrap();
         let found = links(db);
         for row in record_list_rows(db).unwrap() {
             let wanted = match (row.id, row.date.as_str()) {
-                (_, "2026-01-20") => None,
                 (id, _) if id == other => Some(&keys[&net]),
                 _ => Some(&keys[&rent]),
             };
