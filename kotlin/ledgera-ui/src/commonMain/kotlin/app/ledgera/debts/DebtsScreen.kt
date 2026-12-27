@@ -20,6 +20,11 @@ import app.ledgera.ui.EmptyState
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LinkText
 import app.ledgera.operations.ScrollToRow
+import app.ledgera.operations.interruptibleScroll
+import app.ledgera.operations.revealCentered
+import app.ledgera.operations.RowHighlight
+import app.ledgera.operations.flashedColor
+import app.ledgera.operations.rememberRowFlash
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.wideDialogWidth
@@ -123,6 +128,8 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
                 loading = state.loading,
                 scrollToDebtId = state.scrollToDebtId,
                 onScrolled = viewModel::debtShown,
+                highlight = state.highlight,
+                onHighlightShown = viewModel::highlightShown,
                 onSelectDebt = viewModel::selectDebt,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
@@ -214,11 +221,19 @@ private fun DebtsListCard(
     loading: Boolean,
     scrollToDebtId: Long?,
     onScrolled: () -> Unit,
+    highlight: RowHighlight<Long>?,
+    onHighlightShown: (RowHighlight<Long>) -> Unit,
     onSelectDebt: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberPlaceListState(scroll, ready = debts.isNotEmpty())
     ScrollToRow(scrollToDebtId, listState, scroll, { id -> debts.indexOfFirst { it.id == id } }, onScrolled)
+    val flash = rememberRowFlash(highlight, onHighlightShown) { id ->
+        val index = debts.indexOfFirst { it.id == id }
+        if (index < 0) return@rememberRowFlash
+        scroll.awaitRestored()
+        interruptibleScroll { listState.revealCentered(index) }
+    }
     SectionCard("Open and closed debts", modifier) {
             if (loading && debts.isEmpty()) {
                 CircularProgressIndicator()
@@ -234,6 +249,7 @@ private fun DebtsListCard(
                         DebtRow(
                             debt = debt,
                             selected = debt.id == selectedDebtId,
+                            flash = flash.of(debt.id),
                             onClick = { onSelectDebt(debt.id) },
                         )
                     }
@@ -243,16 +259,15 @@ private fun DebtsListCard(
 }
 
 @Composable
-private fun DebtRow(debt: DebtItem, selected: Boolean, onClick: () -> Unit) {
+private fun DebtRow(debt: DebtItem, selected: Boolean, flash: Float, onClick: () -> Unit) {
     val localization = LocalAppLocalization.current
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
+            containerColor = flashedColor(
+                if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                flash,
+            ),
         ),
     ) {
         Column(Modifier.padding(LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {

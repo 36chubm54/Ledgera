@@ -3,13 +3,33 @@ package app.ledgera.operations
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.LayoutCoordinates
 import app.ledgera.theme.LedgeraMotion
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+
+/**
+ * A row saved from a dialog, to bring into view and flash once. [seq] changes on every save,
+ * so saving the same row twice flashes it twice.
+ */
+data class RowHighlight<out K : Any>(val key: K, val seq: Long)
 
 /** Rows the journal scrolls smoothly; a saved row further away is first jumped closer. */
 internal const val JOURNAL_SMOOTH_SCROLL_ROWS = 30
@@ -59,6 +79,14 @@ internal suspend fun LazyListState.revealCentered(index: Int) {
     animateScrollToItem(index, centerOffset)
 }
 
+/** The same for a [row] of a [page] that scrolls as a whole. */
+internal suspend fun ScrollState.revealCentered(page: LayoutCoordinates, row: LayoutCoordinates) {
+    if (!page.isAttached || !row.isAttached) return
+    val bounds = page.localBoundingBoxOf(row, clipBounds = false)
+    if (bounds.top >= 0f && bounds.bottom <= page.size.height) return
+    animateScrollTo((value + bounds.top - (page.size.height - bounds.height) / 2).roundToInt())
+}
+
 /** Fades the flash in, holds it and fades it out: one flash of a saved row. */
 internal suspend fun Animatable<Float, AnimationVector1D>.playJournalFlash() {
     snapTo(0f)
@@ -78,3 +106,57 @@ internal suspend fun interruptibleScroll(scroll: suspend () -> Unit) {
         if (!currentCoroutineContext().isActive) throw interrupted
     }
 }
+
+/** Which row of a list flashes now, and how strongly. */
+internal class RowFlash<K : Any> {
+    private val strength = Animatable(0f)
+    private var key by mutableStateOf<K?>(null)
+
+    /** 0..1 for the row [key]. */
+    fun of(key: K): Float = if (key == this.key) strength.value else 0f
+
+    suspend fun play(key: K, reveal: suspend (K) -> Unit) {
+        this.key = null
+        // Let the list lay out the reloaded rows before measuring where the row is.
+        withFrameNanos { }
+        reveal(key)
+        strength.snapTo(0f)
+        this.key = key
+        strength.playJournalFlash()
+        this.key = null
+    }
+}
+
+/**
+ * Brings a saved row into view with [reveal] and flashes it. [highlight] is taken over at once
+ * ([onTaken] clears it in the view model), so returning to the tab does not flash the row again.
+ */
+@Composable
+internal fun <K : Any> rememberRowFlash(
+    highlight: RowHighlight<K>?,
+    onTaken: (RowHighlight<K>) -> Unit,
+    reveal: suspend (K) -> Unit,
+): RowFlash<K> {
+    val flash = remember { RowFlash<K>() }
+    var active by remember { mutableStateOf<RowHighlight<K>?>(null) }
+    LaunchedEffect(highlight) {
+        if (highlight != null) {
+            active = highlight
+            onTaken(highlight)
+        }
+    }
+    val currentReveal by rememberUpdatedState(reveal)
+    LaunchedEffect(active) {
+        active?.let { taken -> flash.play(taken.key) { key -> currentReveal(key) } }
+    }
+    return flash
+}
+
+/** The background of a row under a flash of the given strength ([RowFlash.of]). */
+@Composable
+internal fun flashedColor(background: Color, flash: Float): Color =
+    if (flash > 0f) {
+        MaterialTheme.colorScheme.primary.copy(alpha = JOURNAL_FLASH_ALPHA * flash).compositeOver(background)
+    } else {
+        background
+    }

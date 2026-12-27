@@ -66,6 +66,11 @@ import app.ledgera.model.MandatoryTemplateItem
 import app.ledgera.model.OperationFilter
 import app.ledgera.model.WalletOption
 import app.ledgera.operations.ScrollToRow
+import app.ledgera.operations.interruptibleScroll
+import app.ledgera.operations.revealCentered
+import app.ledgera.operations.RowHighlight
+import app.ledgera.operations.flashedColor
+import app.ledgera.operations.rememberRowFlash
 import app.ledgera.ui.LinkText
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.AutocompleteTextField
@@ -147,6 +152,8 @@ fun MandatoryScreen(
                 loading = state.loading,
                 scrollToTemplateId = state.scrollToTemplateId,
                 onScrolled = viewModel::templateShown,
+                highlight = state.highlight,
+                onHighlightShown = viewModel::highlightShown,
                 onSelect = viewModel::selectTemplate,
                 onOpenRecords = onOpenRecords,
                 onCreate = viewModel::openCreateDialog,
@@ -233,6 +240,8 @@ private fun MandatoryListCard(
     loading: Boolean,
     scrollToTemplateId: Long?,
     onScrolled: () -> Unit,
+    highlight: RowHighlight<Long>?,
+    onHighlightShown: (RowHighlight<Long>) -> Unit,
     onSelect: (Long) -> Unit,
     onOpenRecords: (OperationFilter) -> Unit,
     onCreate: () -> Unit,
@@ -240,6 +249,12 @@ private fun MandatoryListCard(
 ) {
     val listState = rememberPlaceListState(scroll, ready = templates.isNotEmpty())
     ScrollToRow(scrollToTemplateId, listState, scroll, { id -> templates.indexOfFirst { it.id == id } }, onScrolled)
+    val flash = rememberRowFlash(highlight, onHighlightShown) { id ->
+        val index = templates.indexOfFirst { it.id == id }
+        if (index < 0) return@rememberRowFlash
+        scroll.awaitRestored()
+        interruptibleScroll { listState.revealCentered(index) }
+    }
     SectionCard("Mandatory templates", modifier) {
             if (loading && templates.isEmpty()) {
                 CircularProgressIndicator()
@@ -256,6 +271,7 @@ private fun MandatoryListCard(
                             template = template,
                             wallet = wallets.firstOrNull { it.id == template.walletId },
                             selected = selectedTemplateId == template.id,
+                            flash = flash.of(template.id),
                             onClick = { onSelect(template.id) },
                             onOpenRecords = onOpenRecords,
                         )
@@ -270,6 +286,7 @@ private fun MandatoryTemplateRow(
     template: MandatoryTemplateItem,
     wallet: WalletOption?,
     selected: Boolean,
+    flash: Float,
     onClick: () -> Unit,
     onOpenRecords: (OperationFilter) -> Unit,
 ) {
@@ -277,11 +294,10 @@ private fun MandatoryTemplateRow(
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
+            containerColor = flashedColor(
+                if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                flash,
+            ),
         ),
     ) {
         AdaptiveRow(

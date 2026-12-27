@@ -78,8 +78,8 @@ data class OperationsUiState(
     val importFileSnapshot: String? = null,
     val error: String? = null,
     val notice: String? = null,
-    /** The journal row to bring into view and flash once, after a save in a dialog. */
-    val journalHighlight: JournalHighlight? = null,
+    /** The journal row ([OperationJournalItem.key]) to bring into view and flash once, after a save in a dialog. */
+    val journalHighlight: RowHighlight<String>? = null,
     /**
      * The entry open in the edit dialog changed on another device since the dialog opened;
      * saving would replace that change.
@@ -100,12 +100,6 @@ data class OperationsUiState(
             }
         }
 }
-
-/**
- * A journal row saved from a dialog: [key] is the row's [OperationJournalItem.key];
- * [seq] changes on every save, so saving the same row twice flashes it twice.
- */
-data class JournalHighlight(val key: String, val seq: Long)
 
 internal const val OPERATION_ADDED_NOTICE = "Operation added"
 internal const val OPERATION_ADDED_HIDDEN_NOTICE = "Operation added, but hidden by the current filter"
@@ -345,9 +339,9 @@ class OperationsViewModel(
             if (fullJournal?.version != refreshLoads.currentVersion) fullJournal = null
             val savedShown = savedKey != null && journalKeyShown(records, savedKey)
             val journalHighlight = when {
-                revealed != null -> JournalHighlight(revealed, ++highlightSeq)
+                revealed != null -> RowHighlight(revealed, ++highlightSeq)
                 savedKey == null -> currentState.journalHighlight
-                savedShown -> JournalHighlight(savedKey, ++highlightSeq)
+                savedShown -> RowHighlight(savedKey, ++highlightSeq)
                 else -> null
             }
             val edited = currentState.editDraft?.id?.let { id ->
@@ -417,7 +411,7 @@ class OperationsViewModel(
     }
 
     /** The screen has started showing [highlight]; it is not shown again on recomposition. */
-    fun journalHighlightShown(highlight: JournalHighlight) {
+    fun journalHighlightShown(highlight: RowHighlight<String>) {
         if (mutableState.value.journalHighlight == highlight) {
             mutableState.value = mutableState.value.copy(journalHighlight = null)
         }
@@ -549,7 +543,7 @@ class OperationsViewModel(
         pendingReturn = null
         if (record != null) {
             mutableState.value = mutableState.value.copy(
-                journalHighlight = JournalHighlight(record.journalKey(), ++highlightSeq),
+                journalHighlight = RowHighlight(record.journalKey(), ++highlightSeq),
             )
         }
     }
@@ -584,7 +578,7 @@ class OperationsViewModel(
         if (listed != null && refreshLoads.settled && validateFilter(filter) == null) {
             pendingReveal = null
             mutableState.value = mutableState.value.copy(
-                journalHighlight = JournalHighlight(listed.journalKey(), ++highlightSeq),
+                journalHighlight = RowHighlight(listed.journalKey(), ++highlightSeq),
             )
             return
         }

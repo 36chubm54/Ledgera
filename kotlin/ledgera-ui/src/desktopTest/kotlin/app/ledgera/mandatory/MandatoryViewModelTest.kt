@@ -69,6 +69,12 @@ class MandatoryViewModelTest {
         assertNull(viewModel.state.value.editDraft)
         assertEquals("Mandatory template created (id=1)", viewModel.state.value.notice)
         assertEquals(listOf("Internet"), viewModel.state.value.templates.map { it.note })
+
+        val highlight = viewModel.state.value.highlight!!
+        assertEquals(1L, highlight.key)
+        viewModel.highlightShown(highlight)
+        viewModel.refresh()
+        assertNull(viewModel.state.value.highlight)
     }
 
     @Test

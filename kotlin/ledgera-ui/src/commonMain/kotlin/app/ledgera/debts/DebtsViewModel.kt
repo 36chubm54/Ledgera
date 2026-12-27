@@ -12,6 +12,7 @@ import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.RegisterDebtPaymentRequest
 import app.ledgera.model.UpdateDebtRequest
 import app.ledgera.model.WalletOption
+import app.ledgera.operations.RowHighlight
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
 import app.ledgera.shell.PlaceRow
@@ -34,6 +35,8 @@ data class DebtsUiState(
     val selectedHistory: List<DebtPaymentItem> = emptyList(),
     /** The debt a link has just opened, until the list has scrolled to it. */
     val scrollToDebtId: Long? = null,
+    /** The debt just created, to bring into view and flash once. */
+    val highlight: RowHighlight<Long>? = null,
     val wallets: List<WalletOption> = emptyList(),
     val baseCurrency: String = "KZT",
     val createDraft: DebtDraft? = null,
@@ -81,6 +84,10 @@ class DebtsViewModel(
 
     /** Finds the debt a link or Back leads to in the next load: ids may have changed since. */
     private var pendingDebt: ((List<DebtItem>) -> DebtItem?)? = null
+
+    /** The debt just created, until the reloaded list has it. */
+    private var createdDebtId: Long? = null
+    private var highlightSeq = 0L
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
@@ -144,6 +151,8 @@ class DebtsViewModel(
                     (edited != null && editNow != null && editNow.editedFields() != edited.editedFields())
                 )
             if (editNow != null) editSource = editNow
+            val created = createdDebtId?.takeIf { id -> debts.any { it.id == id } }
+            createdDebtId = null
             mutableState.value = current.copy(
                 loading = listLoads.loadingAfter(current.loading),
                 error = listLoads.errorAfter(current.error),
@@ -151,6 +160,7 @@ class DebtsViewModel(
                 selectedDebtId = selectedDebtId,
                 selectedHistory = selectedHistory,
                 scrollToDebtId = if (followsLink) linked else current.scrollToDebtId,
+                highlight = created?.let { RowHighlight(it, ++highlightSeq) } ?: current.highlight,
                 wallets = wallets,
                 baseCurrency = baseCurrency,
                 editDraft = current.editDraft?.takeIf { draft ->
@@ -205,6 +215,13 @@ class DebtsViewModel(
     /** The list has scrolled to the debt a link opened. */
     fun debtShown() {
         mutableState.value = mutableState.value.copy(scrollToDebtId = null)
+    }
+
+    /** The screen has started showing [highlight]; it is not shown again on recomposition. */
+    fun highlightShown(highlight: RowHighlight<Long>) {
+        if (mutableState.value.highlight == highlight) {
+            mutableState.value = mutableState.value.copy(highlight = null)
+        }
     }
 
     fun selectDebt(debtId: Long) {
@@ -288,6 +305,7 @@ class DebtsViewModel(
                     createInProgress = false,
                     selectedDebtId = created.id,
                 )
+                createdDebtId = created.id
                 refresh(
                     notice = if (created.kind == "loan") {
                         "Loan created (id=${created.id})"

@@ -45,6 +45,7 @@ API key	API key
 API key is required	API key is required
 Appearance	Appearance
 Asset	Asset
+Asset added, but hidden by the selected category	Asset added, but hidden by the selected category
 Asset structure	Asset structure
 Assets	Assets
 Assets: {active} active / {total} total	Assets: {active} active / {total} total

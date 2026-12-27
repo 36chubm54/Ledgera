@@ -27,15 +27,12 @@ import app.ledgera.ui.LinkText
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.CardDefaults
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -208,34 +205,16 @@ fun OperationsScreen(
     // Built by the view model with the records, off the UI thread; selection is read per row.
     val journalItems = state.journal
     val journalBringIntoView = remember { BringIntoViewRequester() }
-    val journalFlash = remember { Animatable(0f) }
-    var flashKey by remember { mutableStateOf<String?>(null) }
-    // The view model's highlight is taken over here at once, so returning to the tab
-    // does not flash the row again.
-    var activeHighlight by remember { mutableStateOf<JournalHighlight?>(null) }
-    LaunchedEffect(state.journalHighlight) {
-        state.journalHighlight?.let { highlight ->
-            activeHighlight = highlight
-            viewModel.journalHighlightShown(highlight)
-        }
-    }
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Too narrow for wallets and journal side by side: stack the journal under the wallets
         // and let the whole page scroll (the same layout a phone screen will need).
         val narrow = maxWidth < OperationsNarrowWidth
-        LaunchedEffect(activeHighlight) {
-            val highlight = activeHighlight ?: return@LaunchedEffect
-            val index = journalItems.indexOfFirst { it.key == highlight.key }
-            if (index < 0) return@LaunchedEffect
-            flashKey = highlight.key
-            journalFlash.snapTo(0f)
-            // Let the list lay out the reloaded rows before measuring where the row is.
-            withFrameNanos { }
+        val journalFlash = rememberRowFlash(state.journalHighlight, viewModel::journalHighlightShown) { key ->
+            val index = journalItems.indexOfFirst { it.key == key }
+            if (index < 0) return@rememberRowFlash
             scroll.awaitRestored()
             if (narrow) interruptibleScroll { journalBringIntoView.bringIntoView() }
             interruptibleScroll { journalListState.revealCentered(index) }
-            journalFlash.playJournalFlash()
-            flashKey = null
         }
         val viewOnly = LocalViewOnly.current
         PageScaffold(loading = state.loading, scrollState = if (narrow) pageScrollState else null, toolbar = {
@@ -316,7 +295,7 @@ fun OperationsScreen(
                                         selectiveDeleteMode = state.selectiveDeleteMode,
                                         onOpenDebt = onOpenDebt,
                                         onOpenTemplate = onOpenTemplate,
-                                        flash = if (item.key == flashKey) journalFlash.value else 0f,
+                                        flash = journalFlash.of(item.key),
                                         onClick = {
                                             if (state.selectiveDeleteMode) {
                                                 if (item.transferId != null) {
@@ -1518,15 +1497,7 @@ private fun OperationRow(
         Modifier
             .fillMaxWidth()
             .clickable(enabled = !selectiveDeleteMode || item.bulkSelectable, onClick = onClick),
-        colors = if (flash > 0f) {
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primary
-                    .copy(alpha = JOURNAL_FLASH_ALPHA * flash)
-                    .compositeOver(containerColor),
-            )
-        } else {
-            CardDefaults.cardColors()
-        },
+        colors = CardDefaults.cardColors(containerColor = flashedColor(containerColor, flash)),
     ) {
         Row(Modifier.padding(LedgeraSpacing.md), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             if (selectiveDeleteMode) {
