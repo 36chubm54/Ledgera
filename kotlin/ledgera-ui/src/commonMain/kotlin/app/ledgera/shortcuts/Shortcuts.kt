@@ -511,7 +511,7 @@ private fun defaultShortcutBindings(): List<ShortcutBinding> = buildList {
     )
     tab(DesktopSection.Dashboard, ShortcutId.DASHBOARD_CREATE, "Create goal", ShortcutStroke(ShortcutKey.ENTER))
     tab(DesktopSection.Dashboard, ShortcutId.DASHBOARD_EDIT, "Edit selected asset", ShortcutStroke(ShortcutKey.F2))
-    tab(DesktopSection.Dashboard, ShortcutId.DASHBOARD_DELETE, "Delete selected goal", ShortcutStroke(ShortcutKey.DELETE))
+    tab(DesktopSection.Dashboard, ShortcutId.DASHBOARD_DELETE, "Delete selected asset or goal", ShortcutStroke(ShortcutKey.DELETE))
     tab(DesktopSection.Budget, ShortcutId.BUDGET_CREATE, "Create budget", ShortcutStroke(ShortcutKey.ENTER))
     tab(DesktopSection.Budget, ShortcutId.BUDGET_EDIT, "Edit budget", ShortcutStroke(ShortcutKey.F2))
     tab(DesktopSection.Budget, ShortcutId.BUDGET_DELETE, "Delete budget", ShortcutStroke(ShortcutKey.DELETE))

@@ -244,7 +244,7 @@ Delete payment	Delete payment
 Delete selected	Delete selected
 Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.
 Delete selected distribution node	Delete selected distribution node
-Delete selected goal	Delete selected goal
+Delete selected asset or goal	Delete selected asset or goal
 Delete selected mandatory template (id={id})? Existing operation rows are kept.	Delete selected mandatory template (id={id})? Existing operation rows are kept.
 Delete selected operation	Delete selected operation
 Delete selected operations	Delete selected operations
@@ -397,7 +397,6 @@ Loan closed (id={id})	Loan closed (id={id})
 Loan created (id={id})	Loan created (id={id})
 Loan deleted (id={id})	Loan deleted (id={id})
 Main Wallet	Main Wallet
-Manage assets	Manage assets
 Mandatory	Mandatory
 Mandatory record added (id={id})	Mandatory record added (id={id})
 Mandatory template created (id={id})	Mandatory template created (id={id})
@@ -1321,3 +1320,15 @@ Show operation	Show operation
 Show payments	Show payments
 Template	Template
 Earlier payments of this template may be missing here	Earlier payments of this template may be missing here
+Delete asset?	Delete asset?
+"{name}" will no longer count in net worth and goals, on synced devices too. This cannot be undone.	"{name}" will no longer count in net worth and goals, on synced devices too. This cannot be undone.
+Its snapshots stay: the capital chart keeps the past months as they are.	Its snapshots stay: the capital chart keeps the past months as they are.
+Not counted from	Not counted from
+The capital chart keeps the months before the month of this date.	The capital chart keeps the months before the month of this date.
+Goals that will lose progress: {names}	Goals that will lose progress: {names}
+Deactivate asset?	Deactivate asset?
+"{name}" will not count in net worth and goals until you activate it again.	"{name}" will not count in net worth and goals until you activate it again.
+Its snapshots will be erased, and the past months of the capital chart will change.	Its snapshots will be erased, and the past months of the capital chart will change.
+Erase it from the history too	Erase it from the history too
+Delete goal?	Delete goal?
+The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	The goal "{name}" will be deleted, on synced devices too. This cannot be undone.

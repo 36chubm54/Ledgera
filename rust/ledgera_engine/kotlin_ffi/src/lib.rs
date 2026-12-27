@@ -21,8 +21,8 @@ use ledgera_engine_storage::{
     TransferCreatePayload, TransferRow, TransferUpdatePayload, WalletBalanceRow,
     WalletBalanceSeriesRow, WalletCreatePayload, WalletProfileUpdatePayload, WalletRow,
     analytics_generate, analytics_list_categories, analytics_list_months, analytics_list_tags,
-    analytics_list_years, asset_add_snapshot, asset_add_snapshots_bulk, asset_create, asset_rows,
-    asset_set_active, asset_update, audit_run_for_date, base_currency_code, budget_create,
+    analytics_list_years, asset_add_snapshot, asset_add_snapshots_bulk, asset_activate, asset_create,
+    asset_deactivate, asset_delete, asset_erase, asset_rows, asset_update, audit_run_for_date, base_currency_code, budget_create,
     budget_delete, budget_results, budget_rows, budget_update_limit, create_currency_transfer,
     create_standalone_record_with_tag_colors, create_transfer, create_wallet,
     create_wallet_with_profile, currency_provider_definition_problems,
@@ -1578,14 +1578,36 @@ impl LedgeraEngine {
             .map_err(storage_error)
     }
 
-    pub fn dashboard_set_asset_active(
-        &self,
-        asset_id: i64,
-        active: bool,
-    ) -> Result<AssetDto, LedgeraEngineError> {
-        asset_set_active(&self.db_path, asset_id, active)
+    pub fn dashboard_activate_asset(&self, asset_id: i64) -> Result<AssetDto, LedgeraEngineError> {
+        asset_activate(&self.db_path, asset_id)
             .map(asset_to_dto)
             .map_err(storage_error)
+    }
+
+    /// The asset counts only in the months before that of `day` (YYYY-MM-DD).
+    pub fn dashboard_deactivate_asset(
+        &self,
+        asset_id: i64,
+        day: String,
+    ) -> Result<AssetDto, LedgeraEngineError> {
+        asset_deactivate(&self.db_path, asset_id, &day)
+            .map(asset_to_dto)
+            .map_err(storage_error)
+    }
+
+    /// The asset leaves the lists and totals; its snapshots stay in the capital of the months
+    /// before that of `day` (YYYY-MM-DD).
+    pub fn dashboard_delete_asset(
+        &self,
+        asset_id: i64,
+        day: String,
+    ) -> Result<(), LedgeraEngineError> {
+        asset_delete(&self.db_path, asset_id, &day).map_err(storage_error)
+    }
+
+    /// Removes the asset with its snapshots, from the past months too.
+    pub fn dashboard_erase_asset(&self, asset_id: i64) -> Result<(), LedgeraEngineError> {
+        asset_erase(&self.db_path, asset_id).map_err(storage_error)
     }
 
     pub fn dashboard_goals(&self) -> Result<Vec<GoalDto>, LedgeraEngineError> {

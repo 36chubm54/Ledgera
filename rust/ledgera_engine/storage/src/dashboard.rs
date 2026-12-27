@@ -5,6 +5,21 @@ use ledgera_engine_core::to_minor_units;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 
+/// The days an asset stopped counting; the capital of the months before them keeps it.
+///
+/// * `deactivated_on`: set while the asset is inactive. Empty for assets deactivated by a build
+///   without the column: the day is unknown, so they count in no month, as before.
+/// * `deleted_on`: a column, not a removed row, because the snapshots stay and belong to it.
+pub(crate) fn ensure_asset_history_schema(conn: &Connection) -> StorageResult<()> {
+    for column in ["deactivated_on", "deleted_on"] {
+        if !crate::table_has_column(conn, "assets", column)? {
+            conn.execute(&format!("ALTER TABLE assets ADD COLUMN {column} TEXT DEFAULT NULL"), [])
+                .map_err(sqlite_err)?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssetPayload {
     pub id: i64,
@@ -134,13 +149,13 @@ fn asset_from_conn(conn: &Connection, asset_id: i64) -> StorageResult<AssetPaylo
 pub fn asset_rows(db_path: &str, active_only: bool) -> StorageResult<Vec<AssetPayload>> {
     with_cached_read_connection(db_path, |conn| {
         let filter = if active_only {
-            "WHERE a.is_active = 1"
+            "AND a.is_active = 1"
         } else {
             ""
         };
         let mut stmt = conn
             .prepare(&format!(
-                "SELECT a.id FROM assets a {filter} ORDER BY a.id ASC"
+                "SELECT a.id FROM assets a WHERE a.deleted_on IS NULL {filter} ORDER BY a.id ASC"
             ))
             .map_err(sqlite_err)?;
         let ids = stmt
@@ -205,7 +220,7 @@ pub fn asset_update(
     write_unit::write(db_path, |tx| {
         let changed = tx
             .execute(
-                "UPDATE assets SET name = ?, category = ?, currency = ?, note = ? WHERE id = ?",
+                "UPDATE assets SET name = ?, category = ?, currency = ?, note = ? WHERE id = ? AND deleted_on IS NULL",
                 params![
                     name.trim(),
                     category,
@@ -265,7 +280,7 @@ pub fn asset_add_snapshots_bulk(
             }
             let currency: String = tx
                 .query_row(
-                    "SELECT currency FROM assets WHERE id = ? AND is_active = 1",
+                    "SELECT currency FROM assets WHERE id = ? AND is_active = 1 AND deleted_on IS NULL",
                     [update.asset_id],
                     |row| row.get(0),
                 )
@@ -288,21 +303,80 @@ pub fn asset_add_snapshots_bulk(
         .collect()
 }
 
-pub fn asset_set_active(db_path: &str, asset_id: i64, active: bool) -> StorageResult<AssetPayload> {
+/// One change of one asset that is not deleted.
+fn change_asset(
+    db_path: &str,
+    asset_id: i64,
+    sql: &str,
+    values: impl rusqlite::Params,
+) -> StorageResult<()> {
     write_unit::write(db_path, |tx| {
-        let changed = tx
-            .execute(
-                "UPDATE assets SET is_active = ? WHERE id = ?",
-                params![active, asset_id],
-            )
-            .map_err(sqlite_err)?;
-        if changed == 0 {
+        if tx.execute(sql, values).map_err(sqlite_err)? == 0 {
             return Err(format!("Asset not found: {asset_id}"));
         }
         Ok(())
     })?;
+    Ok(())
+}
+
+/// The asset counts again, in every month.
+pub fn asset_activate(db_path: &str, asset_id: i64) -> StorageResult<AssetPayload> {
+    change_asset(
+        db_path,
+        asset_id,
+        "UPDATE assets SET is_active = 1, deactivated_on = NULL WHERE id = ? AND deleted_on IS NULL",
+        [asset_id],
+    )?;
     let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     asset_from_conn(&conn, asset_id)
+}
+
+/// The asset counts only in the months before that of `day`. One that is already inactive keeps
+/// its first day.
+pub fn asset_deactivate(db_path: &str, asset_id: i64, day: &str) -> StorageResult<AssetPayload> {
+    crate::dates::validate_ymd_date(day)?;
+    change_asset(
+        db_path,
+        asset_id,
+        "UPDATE assets SET deactivated_on = CASE WHEN is_active = 1 THEN ?1 ELSE deactivated_on END,
+             is_active = 0
+         WHERE id = ?2 AND deleted_on IS NULL",
+        params![day, asset_id],
+    )?;
+    let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
+    asset_from_conn(&conn, asset_id)
+}
+
+/// Takes the asset away from the lists, the totals and the goals, and keeps its row and its
+/// snapshots: the capital of the months before that of `day` still counts it. To peers it is an
+/// edit of the asset, so a value added there meanwhile keeps its asset too.
+pub fn asset_delete(db_path: &str, asset_id: i64, day: &str) -> StorageResult<()> {
+    crate::dates::validate_ymd_date(day)?;
+    change_asset(
+        db_path,
+        asset_id,
+        "UPDATE assets SET deleted_on = ? WHERE id = ? AND deleted_on IS NULL",
+        params![day, asset_id],
+    )
+}
+
+/// Removes the asset with its snapshots, from the capital of past months too: for one made by
+/// mistake. Each row leaves its own tombstone for sync, the snapshots first, so that a peer
+/// never sees them without their asset.
+pub fn asset_erase(db_path: &str, asset_id: i64) -> StorageResult<()> {
+    write_unit::write(db_path, |tx| {
+        tx.execute("DELETE FROM asset_snapshots WHERE asset_id = ?", [asset_id])
+            .map_err(sqlite_err)?;
+        if tx
+            .execute("DELETE FROM assets WHERE id = ?", [asset_id])
+            .map_err(sqlite_err)?
+            == 0
+        {
+            return Err(format!("Asset not found: {asset_id}"));
+        }
+        Ok(())
+    })?;
+    Ok(())
 }
 
 pub fn goal_rows(db_path: &str) -> StorageResult<Vec<GoalPayload>> {
@@ -450,7 +524,9 @@ fn asset_total_base_at(
             .prepare(
                 "SELECT snapshot.value_minor, snapshot.currency
              FROM assets AS asset JOIN asset_snapshots AS snapshot ON snapshot.asset_id = asset.id
-             WHERE asset.is_active = 1 AND snapshot.id = (
+             WHERE (asset.is_active = 1 OR ?1 < asset.deactivated_on)
+             AND (asset.deleted_on IS NULL OR ?1 < asset.deleted_on)
+             AND snapshot.id = (
                  SELECT previous.id FROM asset_snapshots AS previous
                  WHERE previous.asset_id = snapshot.asset_id AND previous.snapshot_date <= ?1
                  ORDER BY previous.snapshot_date DESC, previous.id DESC LIMIT 1
@@ -600,9 +676,10 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
 mod tests {
     use crate::test_support::temp_test_path;
     use crate::{
-        AssetSnapshotUpdatePayload, CurrencyRatePayload, StandaloneRecordCreatePayload,
+        AssetSnapshotUpdatePayload, CurrencyRatePayload, DashboardPayload,
+        StandaloneRecordCreatePayload,
         WalletCreatePayload, asset_add_snapshot, asset_add_snapshots_bulk, asset_create,
-        create_standalone_record, create_wallet, dashboard_payload, goal_create, goal_delete,
+        asset_activate, asset_deactivate, asset_delete, asset_erase, asset_update, create_standalone_record, create_wallet, dashboard_payload, goal_create, goal_delete,
         goal_set_completed, initialize_database, set_system_wallet_details, upsert_currency_rate,
     };
 
@@ -649,6 +726,169 @@ mod tests {
         assert_eq!(dashboard_payload(&db_path).unwrap().completed_goal_count, 1);
         goal_delete(&db_path, goal.id).expect("goal deletion");
         assert_eq!(dashboard_payload(&db_path).unwrap().total_goal_count, 0);
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    fn today() -> String {
+        let today = crate::current_local_date();
+        format!("{:04}-{:02}-{:02}", today.0, today.1, today.2)
+    }
+
+    fn balance_of(snapshot: &DashboardPayload, month: &str) -> i64 {
+        snapshot.capital.iter().find(|point| point.month == month).expect("month").balance_base
+    }
+
+    #[test]
+    fn a_deleted_asset_stays_in_the_capital_of_past_months_only() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        let create = |name: &str, value: &str| {
+            asset_create(&db_path, name, "bank", "KZT", value, "2026-01-01", "").expect("asset creation")
+        };
+        let gone = create("Broker", "1000");
+        let kept = create("Reserve", "300");
+        asset_add_snapshot(&db_path, gone.id, "1250", "2026-02-01", "").expect("asset snapshot");
+        goal_create(&db_path, "Emergency fund", "5000", "KZT", None, "", "2026-01-01").expect("goal creation");
+
+        asset_delete(&db_path, gone.id, &today()).expect("asset deletion");
+
+        let snapshot = dashboard_payload(&db_path).unwrap();
+        assert_eq!(snapshot.assets.iter().map(|asset| asset.id).collect::<Vec<_>>(), [kept.id]);
+        assert_eq!((snapshot.active_asset_count, snapshot.total_asset_count), (1, 1));
+        assert_eq!(snapshot.net_worth_base, 30000);
+        assert_eq!(snapshot.goals[0].current_amount_minor, 30000);
+        assert_eq!(balance_of(&snapshot, "2026-01"), 130000);
+        assert_eq!(balance_of(&snapshot, "2026-02"), 155000);
+        assert_eq!(snapshot.capital.last().unwrap().balance_base, 30000, "this month is without it");
+
+        assert!(asset_delete(&db_path, gone.id, &today()).is_err());
+        assert!(asset_activate(&db_path, gone.id).is_err());
+        assert!(asset_add_snapshot(&db_path, gone.id, "1", "2026-03-01", "").is_err());
+        assert!(asset_update(&db_path, gone.id, "X", "bank", "KZT", "1", "2026-03-01", "").is_err());
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn a_deactivated_asset_stays_in_the_capital_of_past_months_only() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        let asset = asset_create(&db_path, "Broker", "bank", "KZT", "1000", "2026-01-01", "").unwrap();
+        let active = dashboard_payload(&db_path).unwrap();
+
+        asset_deactivate(&db_path, asset.id, &today()).expect("deactivation");
+        let snapshot = dashboard_payload(&db_path).unwrap();
+        assert_eq!((snapshot.active_asset_count, snapshot.total_asset_count), (0, 1));
+        assert_eq!((snapshot.net_worth_base, snapshot.total_assets_base), (0, 0));
+        assert_eq!(balance_of(&snapshot, "2026-01"), 100000);
+        assert_eq!(snapshot.capital.last().unwrap().balance_base, 0, "this month is without it");
+
+        // Once more on a later day: the first day counts.
+        let conn = crate::open_ledger(&db_path).unwrap();
+        conn.execute("UPDATE assets SET deactivated_on = '2026-02-10'", []).unwrap();
+        asset_deactivate(&db_path, asset.id, &today()).expect("deactivation again");
+        let kept: String = conn
+            .query_row("SELECT deactivated_on FROM assets", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(kept, "2026-02-10");
+
+        asset_activate(&db_path, asset.id).expect("activation");
+        assert_eq!(dashboard_payload(&db_path).unwrap().capital, active.capital);
+
+        // Deactivated by a build that kept no date: in no month, as it was there.
+        conn.execute("UPDATE assets SET is_active = 0, deactivated_on = NULL", []).unwrap();
+        assert_eq!(balance_of(&dashboard_payload(&db_path).unwrap(), "2026-01"), 0);
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn an_asset_stops_counting_from_the_chosen_month() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        let create = |name: &str| {
+            let asset = asset_create(&db_path, name, "bank", "KZT", "1000", "2026-01-01", "").unwrap();
+            for day in ["2026-02-01", "2026-03-01"] {
+                asset_add_snapshot(&db_path, asset.id, "1000", day, "").unwrap();
+            }
+            asset.id
+        };
+        let months = || {
+            let snapshot = dashboard_payload(&db_path).unwrap();
+            ["2026-01", "2026-02", "2026-03"].map(|month| balance_of(&snapshot, month))
+        };
+        let (sold, paused) = (create("Sold"), create("Paused"));
+        asset_delete(&db_path, sold, "2026-02-15").expect("asset deletion");
+        assert_eq!(months(), [200000, 100000, 100000]);
+        asset_deactivate(&db_path, paused, "2026-03-31").expect("deactivation");
+        assert_eq!(months(), [200000, 100000, 0]);
+
+        let kept = create("Kept");
+        for day in ["2999-01-01", "2026-02-30", ""] {
+            assert!(asset_delete(&db_path, kept, day).is_err(), "{day}");
+            assert!(asset_deactivate(&db_path, kept, day).is_err(), "{day}");
+        }
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn an_erased_asset_leaves_the_past_months_too() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        let create = |name: &str| {
+            asset_create(&db_path, name, "bank", "KZT", "1000", "2026-01-01", "").unwrap().id
+        };
+        let (mistake, kept) = (create("Mistake"), create("Kept"));
+        asset_erase(&db_path, mistake).expect("asset erased");
+        let snapshot = dashboard_payload(&db_path).unwrap();
+        assert_eq!(snapshot.assets.iter().map(|asset| asset.id).collect::<Vec<_>>(), [kept]);
+        assert_eq!(balance_of(&snapshot, "2026-01"), 100000);
+        let snapshots: i64 = crate::open_ledger(&db_path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM asset_snapshots", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(snapshots, 1);
+        assert!(asset_erase(&db_path, mistake).is_err());
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn deleting_a_deactivated_asset_moves_no_figure() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        let asset = asset_create(&db_path, "Broker", "bank", "KZT", "1000", "2026-01-01", "").unwrap();
+        asset_deactivate(&db_path, asset.id, &today()).expect("deactivation");
+        let before = dashboard_payload(&db_path).unwrap();
+
+        asset_delete(&db_path, asset.id, &today()).expect("asset deletion");
+
+        let after = dashboard_payload(&db_path).unwrap();
+        assert!(after.assets.is_empty());
+        assert_eq!(after.capital, before.capital);
+        assert_eq!(balance_of(&after, "2026-01"), 100000);
+        assert_eq!(after.net_worth_base, before.net_worth_base);
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn a_ledger_of_an_earlier_build_gets_the_columns() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        crate::open_ledger(&db_path)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE assets DROP COLUMN deleted_on;
+                 ALTER TABLE assets DROP COLUMN deactivated_on;",
+            )
+            .unwrap();
+        initialize_database(&db_path).expect("update of the schema");
+        let asset = asset_create(&db_path, "Broker", "bank", "KZT", "1000", "2026-01-01", "").unwrap();
+        asset_delete(&db_path, asset.id, &today()).expect("asset deletion");
+        assert!(dashboard_payload(&db_path).unwrap().assets.is_empty());
 
         let _ = std::fs::remove_file(db_path);
     }
