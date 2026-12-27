@@ -171,9 +171,10 @@ ledger; the release notes of beta.2 have to say so.
 
 Also on this branch: profiles, several ledgers in one installation
 (`docs/adr/0014-profiles.md`). Done: the list and the settings of each,
-a new profile (empty, with carried wallets, or from a backup), switching,
-the archive (viewing only) and deleting after a copy.
-The cloud for new profiles comes one version later.
+a new profile (empty, with carried wallets, from a backup, or out of a sync
+group), switching, the archive (viewing only), deleting after a copy, and the
+cloud for every profile. The list behind the recovery key and erasing one
+profile from the cloud need a new relay image (`relay-v*`).
 
 Also on this branch: going from a figure to the operations behind it. Four steps:
 the journal filter (category, tag, conditions with their totals), links from

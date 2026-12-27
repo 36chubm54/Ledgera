@@ -20,6 +20,7 @@ _Avoid_: "session", "engine" for the whole of it (the engine is what it works on
 **Profile** (профиль): a ledger the app can open, with what belongs to it outside the file: its name, colour and place in the archive (`profiles/src`, the list in `profiles.json`), its sync settings and group key (`runtime/ProfileSettings.kt`). One is open at a time. The **first profile** is the ledger from before profiles: it keeps its place and the old names of its settings (ADR 0014).
 **Carrying over** (перенос) starts a new profile with the balances of the open one's wallets, without its history (`storage/src/carry_over.rs`).
 The **archive** (архив) holds profiles that are only for viewing: the engine refuses to change their ledgers (`storage/src/view_only.rs`). Nothing in it opens by itself.
+**In the cloud** (в облаке) is said of a profile, not of the device: the sign-in is shared by all profiles, taking part is each one's own choice (`ProfileCloudStore`).
 The **ledger host** (`profiles/LedgerHost.kt`) puts one in the place of another.
 _Avoid_: "account" (that is the cloud), "user", "workspace"; `DesktopProfile` / `-Dledgera.profile` is not one (it is a copy of all the app's data for tests).
 
@@ -31,7 +32,7 @@ _Avoid_: "paired devices" for the group, "sync network", "account" for the group
 **Left out**: a device of the group that has not got its new key yet. Its ledger is still the group's, so it takes the key by a pairing code and is not asked to merge or replace.
 _Avoid_: "unpaired" (that device has no key at all).
 
-**Revoke** (отозвать): the only way to put another device out of the group. The group gets a new key, the device is signed out of the cloud account, and the old recovery key stops working.
+**Revoke** (отозвать): the only way to put another device out of the group. The group gets a new key, the device is signed out of the cloud account, and the old recovery key stops working. The other profiles follow when they are opened next (`sync_follow_revokes`).
 _Avoid_: "forget", "sign out" for another device.
 
 **Exchange position** (позиция обмена): how far this ledger's exchange with the cloud relay has come: how far into the relay's feed it has read, how far into its own journal the relay has, and what it still has to tell the others. Only `sync/src/relay/position.rs` reads and writes it; the rest of the relay code names events (another account, a newcomer, a new key). A **turn** is the stretch between two restarts: an answer to a request from an ended turn does not move the position.

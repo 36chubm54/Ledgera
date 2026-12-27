@@ -3,8 +3,8 @@
 ## Status
 
 Accepted. Done: the list of profiles, the settings of each, creating one
-(empty, with the wallets of the open one, or from a backup), switching, the archive and deleting.
-The cloud for other profiles than the first follows.
+(empty, with the wallets of the open one, from a backup, or out of a sync group), switching, the
+archive, deleting, and the cloud for every profile.
 
 ## Context
 
@@ -68,9 +68,11 @@ currency, a shared group key would have mixed them.
   its keys, its settings and the person key when no other profile needs it. Other devices of its
   sync group keep their ledgers.
 - **The first profile cannot be deleted**, only archived: earlier versions and the updater look for
-  its file, and the cloud works with it alone.
-- **A ledger has a number** (`schema_meta.ledger_id`): none for ledgers from before profiles, for
-  good, and a random one for the ledger of a new profile. A device that joins a group takes the
+  its file.
+- **A ledger has a number** (`schema_meta.ledger_id`): none for ledgers from before profiles, and
+  a random one for the ledger of a new profile. An old ledger gets one only when its place in the
+  account is taken by another old ledger and the person starts a new group: the number follows from
+  the group key, so the devices of that group work it out by themselves. A device that joins a group takes the
   number with the group key. Requests carry it (`X-Ledgera-Ledger`), and a device with another ledger
   open answers `503` with `"ledger":"other"`, which earlier builds read as "being turned off". A
   build that does not send `"ledgers": true` at pairing cannot join a numbered group.
@@ -80,6 +82,24 @@ currency, a shared group key would have mixed them.
   at a later start. Each closed ledger gets a new key of its own when it is opened next. The old
   person key stays in the password store until no profile needs it.
 - **An update copies every ledger**, the open one checked, the others as they lie, and `profiles.json`.
+- **The cloud keeps every ledger under its number**, in one account. The sign-in belongs to the
+  installation, whether a profile takes part is its own (`ProfileMemory.inCloud`): the first one
+  does after signing in, a new one when the box in its window is ticked, as it is when the open
+  profile takes part. Leaving a group turns the cloud off for that profile, and the device signs out
+  when no profile outside the archive uses the cloud any more. Only the open profile exchanges.
+- **A ledger of a group can become a new profile** (`profile_draft_join`): by the code of a device on
+  the network or of the account, or from the recovery key. The draft takes the group's number, key
+  and base currency before it gets its place in the list. A group whose ledger is here already is
+  refused before the code is spent, and that profile is offered instead, out of the archive too.
+- **One recovery key opens all profiles of the account.** Each has a copy of its own on the server,
+  with its name and currency inside the sealed part. On a new computer the key shows them all and
+  the person chooses; the open ledger, when it waits for its group, takes its own one.
+- **A revoke reaches every profile.** The devices revoked are kept in one list of the installation,
+  with a number each, and a profile remembers how far it has followed it. A closed one gets a new
+  group key at its next opening, before its sync starts. Its other devices then pair again.
+- **What closed profiles need to say is kept outside their ledgers** (`ProfileMemory`): the number
+  and the currency, as the last sync saw them. It is what a new recovery key and the check "already
+  here" go by without opening the ledgers.
 - **Shared by all profiles**: the theme, language, region, tray, keys of rate providers, the cloud
   sign-in, and the id of the installation.
 - `--db-path` opens a ledger outside the list, with the settings of the first profile, as before.
@@ -91,9 +111,11 @@ currency, a shared group key would have mixed them.
 - One profile is open at a time. A closed one does not sync or remind of payments.
 - Names, colours and the archive are of this computer and do not sync.
 - After the list is lost, the name of an encrypted profile comes back when it is opened next.
-- The cloud keeps one ledger per account, the one without a number. In another profile the Account
-  card says so, and a new recovery key is made in the first profile while the account is signed in,
-  because the cloud copy of the group key opens with it.
+- A build from before this joins only the ledger without a number, and keeps exchanging it.
+- Erasing one profile from the cloud and the list behind the recovery key need a relay newer than
+  0.1.1. An older one still exchanges every profile; then the key opens only the first one there.
+- A profile that is never opened again keeps its old group key: a revoked device can still read what
+  was sent with it, but gets nothing new, because a closed profile sends nothing.
 - All profiles of an installation have one device id. A data folder copied whole to another computer
   gives each of its ledgers a different new one.
 - Every new setting needs a decision: the user's, or the profile's and then in `ProfileSettings`.

@@ -174,6 +174,12 @@ one that sync is being turned off. `POST /v1/pair` with `"ledgers": true` gets t
 like the group key (`wrapped_ledger`), and the joining ledger takes it. Without that field a numbered
 group refuses with `409 insecure`, before a pairing attempt is spent. Tests: `sync/tests/p2p_ledgers.rs`.
 
+`GET /v1/pair` also carries `group`, a hint that tells the group only to those who have its key. A
+device that has that ledger in another profile stops there with `ledger_elsewhere`, before the code is
+spent. When an old ledger gets a number after all (`docs/sync-relay.md`, "Ledgers"), it follows from the
+group key: a device of the group that meets the number takes it, whichever of the two asked, and the
+`renumbered` mark in the `503` is signed with the group key.
+
 ## A copied ledger file
 
 The app keeps an installation id in its user settings (not in the ledger)

@@ -13,7 +13,7 @@ the cloud transport in the engine (`ledgera_engine_sync::relay`, Kotlin:
 the first-launch wizard and the "Account" card in Settings
 (`AccountViewModel`, `AccountSection`), Google sign-in and the recovery key.
 All of it is in `v3.0.0-beta.1`. Sign in with Apple is put off. The plan and decisions:
-one account is one ledger; sign-in by a 6-digit email code or with Google,
+one account keeps all profiles of a person, each a ledger of its own; sign-in by a 6-digit email code or with Google,
 Apple once there is a developer account; no passwords; local mode without an
 account stays the default.
 
@@ -21,7 +21,9 @@ account stays the default.
 
 | Table | What | Lifetime |
 | --- | --- | --- |
-| `accounts` | email, optional wrapped group key (recovery key) | until "Delete account" |
+| `accounts` | email | until "Delete account" |
+| `key_backups` | per ledger, its group key wrapped by the recovery key | until the key is deleted or the ledger erased |
+| `erased_ledgers` | devices that still have to hear that a ledger was erased | until that device turns the cloud on for it again |
 | `logins` | per code asked for: hashes of its sign-in id, of the asking address and of the code, attempts | 10 min, 5 attempts, a new one for the same address after 60 s |
 | `devices` | device id (its sync id), name, hash of its device token, feed cursor | until sign-out or revoke |
 | `access_tokens` | hashes of short tokens | 1 hour |
@@ -50,7 +52,10 @@ JSON over HTTP/1.1; TLS is the reverse proxy's job. Errors are
 | `GET /v1/account` | `{email, devices[{id, name, created_at, last_seen, current}], used_bytes, quota_bytes, max_devices, has_key_backup}` |
 | `DELETE /v1/account` | 204: everything of the account is deleted |
 | `DELETE /v1/devices/{id}` | 204: that device is signed out |
-| `GET` / `PUT {blob}` / `DELETE /v1/account/key-backup` | the group key wrapped by the recovery key (≤ 4 KB) |
+| `GET` / `PUT {blob}` / `DELETE /v1/account/key-backup` | the group key of one ledger wrapped by the recovery key (≤ 4 KB) |
+| `GET /v1/account/key-backups` | `{backups[{ledger, blob}]}`: those of all ledgers |
+| `DELETE /v1/account/ledger?ledger=` | 204: everything of that ledger is deleted, and each device gets 410 `ledger_erased` for it |
+| `PUT /v1/account/ledger {ledger}` | `{erased}`: this device may send the ledger again; `true` when it had been erased |
 | `POST /v1/changes {changes[{entity, hlc, deleted, blob}]}` | `{seq}`; up to 500 per page, body ≤ 1 MiB; 413 `quota_exceeded` |
 | `GET /v1/changes?since=&limit=&wait=` | `{changes[{seq, author, entity, hlc, deleted, blob}], next, more, missed}`; other devices' changes only; `missed`: some expired before this device took them; `wait` (≤ 30 s) holds the request until something arrives |
 | `POST /v1/changes/ack {seq}` | 204: this device applied everything up to `seq` |
@@ -95,11 +100,13 @@ write at once. Local-network sync must be running first.
 - **Pairing a new device.** The device with the group key calls
   `relay_open_pairing()` and shows the 10-character code (2 minutes, 5 wrong
   attempts close it). The new device calls `relay_join(code, replace)`: it
-  sends `{"t":"pair-request", proof, name}` to `*`; the proof is
+  sends `{"t":"pair-request", proof, name, "ledgers": true}` to `*`; the proof is
   `pairing_proof_tls(Argon2id(code, salt of the account), device id,
   "ledgera-relay", account id)`. The host checks it and answers that device
-  directly with `{"t":"pair-accept", wrapped, name}`, the group key and base
-  currency wrapped by the code's key (`pair-reject` for a wrong code). The
+  directly with `{"t":"pair-accept", wrapped, name}`, the group key, base
+  currency and number of the ledger wrapped by the code's key (`pair-reject`
+  for a wrong code, and for a build that does not send `ledgers` when the
+  ledger has a number). Requests from before the host started are skipped. The
   relay sees neither the code nor the key. Both devices then send their whole
   journal again, so the newcomer gets the ledger; `replace` swaps the
   newcomer's entries for the group's after a backup, as on the network.
@@ -144,17 +151,20 @@ write at once. Local-network sync must be running first.
   it upload everything. A `resync:` marker is answered once, also when it is
   sent again. The relay itself can still answer `missed: true`. Markers of
   builds before this one are not signed and are ignored: update every device.
-- **Recovery key.** `relay_create_recovery_key()` makes a key of 24
-  characters of the pairing alphabet (120 bits, shown as six groups of four)
-  and keeps on the relay (`PUT /v1/account/key-backup`, ledger `""`)
-  `{"v":1, fp, salt, wrapped}`: the group key and base currency wrapped by
+- **Recovery key.** `ledger_new_recovery_key()` makes a key of 24
+  characters of the pairing alphabet (120 bits, shown as six groups of four),
+  and `relay_save_recovery_key(server, token, key, ledgers)` keeps for each
+  profile in the cloud (`PUT /v1/account/key-backup`)
+  `{"v":1, fp, salt, wrapped}`: the group key, base currency, number and name of the profile wrapped by
   Argon2id(key, random salt), and the key's fingerprint in the clear (the
   relay already sees it in the key marker). The key itself is returned once
   and kept nowhere; a new key replaces the copy. `relay_recovery_state()` says
   `none`, `saved` or `stale` (the copy holds an older group key). Only the
   device that revoked another one deletes the old copy; leaving a group or
   starting a new one never touches the copy of the others. On a new
-  device `relay_restore(key, replace)` opens the copy and takes the group key
+  device `relay_saved_ledgers(server, token, key)` lists the ledgers the key
+  opens. `relay_restore(saved, replace)` puts the open ledger into the group of one of them, and
+  `profile_draft_join` makes a new profile of it. Either takes the group key
   as after pairing, then leaves `resync:<fingerprint>` in the feed (the pusher
   repeats that until the relay takes it, so a lost connection does not fail
   the restore): no device
@@ -185,23 +195,40 @@ and is never stored by the app.
 
 Tests: `sync/tests/relay_cloud.rs` runs two devices against the relay in the
 same process (pairing, both-way exchange, no echo, wrong code, revoke,
-recovery key).
+recovery key, several ledgers in one account, an older relay).
 
 ### Ledgers (profiles)
 
-An account may sync several ledgers later (profiles, each its own database,
-base currency and group key). The relay already keeps them apart by an opaque
+An account syncs several ledgers (profiles, each its own database,
+base currency and group key). The relay keeps them apart by an opaque
 `ledger` id the devices choose (up to 64 letters, digits, `-`, `_`): in the
 body of `POST /v1/changes`, `POST /v1/changes/ack` and `PUT
 /v1/account/key-backup`, in the query of `GET /v1/changes` and `GET`/`DELETE
-/v1/account/key-backup`. Without it a request is about the ledger `""`, which
-is what today's app uses. Cursors (`ledger_cursors`) and purging of confirmed
+/v1/account/key-backup`. Without it a request is about the ledger `""`, the one
+from before profiles, which is what earlier apps use. The app sends the number of
+the open ledger (`docs/adr/0014-profiles.md`). Cursors (`ledger_cursors`) and purging of confirmed
 changes are per device and ledger; a device that confirmed nothing of a ledger
 counts from where it joined the account. Quotas, devices and messages stay per
-account: pairing does not know the ledger in advance. The ledger of a new
-profile has a number that goes with the group key (`docs/adr/0014-profiles.md`);
-until the app sends it here, only a ledger without one can use the cloud, and
-joining a numbered group on the local network stops the relay.
+account: a device has one mailbox, so only the open profile runs cloud sync, and
+making a profile out of a cloud group stops it for that moment.
+
+- **Whose group it is.** The account's first device with a ledger starts its
+  group. When another device of the account may have the same one, starting is refused
+  (`group_exists`) and the app asks for a code. The ledger of a new profile has
+  a random number, so nobody else can have it before it was shared.
+- **Two ledgers without a number** in one account: "That device keeps another
+  ledger" (or "Start a new group") gives this one a number that follows from its
+  group key. Its devices on the network notice it at the next exchange and take the same number.
+- **Erasing one ledger.** The relay deletes its changes, copies of the key and
+  cursors, and remembers which devices still have to hear of it. Each gets
+  `ledger_erased`, and the app turns the cloud off for that profile. Turning it
+  on by hand sends the whole ledger again.
+- **Revoking** signs the device out of the account at once, whatever profile is
+  open, also one that does not use the cloud (`relay_sign_out_device`). The other
+  profiles get a new group key when they are opened (`sync_follow_revokes`).
+- **An older relay** (0.1.1) keeps ledgers apart too, but has no list of copies
+  and cannot erase one: the app then knows only the copy of the ledger `""`, and
+  erasing answers `server_outdated`.
 
 ### Sign in with Google
 
