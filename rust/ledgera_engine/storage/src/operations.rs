@@ -60,6 +60,73 @@ pub fn delete_operations_selection(
     Ok(result)
 }
 
+/// The wallets that may not go below zero but would once these operations are deleted.
+/// A wallet already below zero is listed only when the deletion takes more out of it.
+/// Deleting stays allowed: this is what the person is told before confirming.
+pub fn overdrafts_after_delete(
+    db_path: &str,
+    record_ids: &[i64],
+    transfer_ids: &[i64],
+) -> StorageResult<Vec<WalletOverdraft>> {
+    let signed_expr = signed_minor_amount_expr("r.amount_original", "r.type");
+    let (record_ids, transfer_ids) = (serde_json::json!(record_ids).to_string(), serde_json::json!(transfer_ids).to_string());
+    with_cached_read_connection(db_path, |conn| {
+        // A transfer goes with both its records and its commission.
+        let sql = format!(
+            "SELECT w.id, w.name, UPPER(TRIM(w.currency)), UPPER(TRIM(r.currency)),
+                    SUM({signed_expr})
+             FROM records AS r
+             JOIN wallets AS w ON w.id = r.wallet_id
+             WHERE w.allow_negative = 0
+               AND w.is_active = 1
+               AND (r.id IN (SELECT value FROM json_each(?1))
+                    OR r.transfer_id IN (SELECT value FROM json_each(?2))
+                    OR (r.transfer_id IS NULL
+                        AND r.related_debt_id IS NULL
+                        AND r.category = 'Commission'
+                        AND r.note IN (SELECT '[transfer:' || value || ']' FROM json_each(?2))))
+             GROUP BY w.id, UPPER(TRIM(r.currency))
+             ORDER BY w.id"
+        );
+        let mut stmt = conn.prepare(&sql).map_err(sqlite_err)?;
+        let rows = stmt
+            .query_map((&record_ids, &transfer_ids), |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            })
+            .map_err(sqlite_err)?;
+        let mut taken_out: Vec<(i64, String, String, i64)> = Vec::new();
+        for row in rows {
+            let (wallet_id, name, wallet_currency, currency, sum) = row.map_err(sqlite_err)?;
+            let sum = amount_in_wallet_currency(conn, sum, &currency, &wallet_currency)?;
+            match taken_out.last_mut() {
+                Some(last) if last.0 == wallet_id => last.3 += sum,
+                _ => taken_out.push((wallet_id, name, wallet_currency, sum)),
+            }
+        }
+        let mut overdrafts = Vec::new();
+        for (wallet_id, wallet_name, currency, sum) in taken_out {
+            if sum <= 0 {
+                continue;
+            }
+            let balance_after_minor = wallet_native_balance_minor_in_tx(conn, wallet_id)? - sum;
+            if balance_after_minor < 0 {
+                overdrafts.push(WalletOverdraft {
+                    wallet_name,
+                    currency,
+                    balance_after_minor,
+                });
+            }
+        }
+        Ok(overdrafts)
+    })
+}
+
 pub(crate) fn deletable_standalone_record_ids_in_tx(
     tx: &rusqlite::Transaction<'_>,
     transfer_ids: &[i64],
@@ -499,6 +566,43 @@ mod tests {
     use super::*;
     use crate::test_support::*;
     use rusqlite::Connection;
+
+    #[test]
+    fn overdrafts_after_delete_name_the_strict_wallets_left_below_zero() {
+        let db_path = create_balance_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        // Cash: 200 to start with, then +200, -50 and -300 by the transfer to Card.
+        conn.execute_batch(
+            "UPDATE wallets SET initial_balance = 200, initial_balance_minor = 20000 WHERE id = 1;
+             UPDATE wallets SET initial_balance = 0, initial_balance_minor = 0, allow_negative = 0
+             WHERE id = 2;
+             INSERT INTO records (id, type, date, wallet_id, amount_original, amount_original_minor,
+                                  amount_base, amount_base_minor, category, note)
+             VALUES (6, 'expense', '2026-01-05', 1, 10, 1000, 10, 1000, 'Commission', '[transfer:1]');",
+        )
+        .unwrap();
+        let overdraft = |name: &str, balance_after_minor| WalletOverdraft {
+            wallet_name: name.to_owned(),
+            currency: "KZT".to_owned(),
+            balance_after_minor,
+        };
+        let after = |records: &[i64], transfers: &[i64]| {
+            overdrafts_after_delete(&db_path, records, transfers).unwrap()
+        };
+
+        // Cash holds 40, Card 275.
+        assert_eq!(after(&[1], &[]), [overdraft("Cash", -16_000)]);
+        assert!(after(&[2], &[]).is_empty(), "deleting an expense brings money back");
+        assert_eq!(after(&[], &[1]), [overdraft("Card", -2_500)]);
+        // The transfer and its commission bring 310 back, which covers the income.
+        assert_eq!(after(&[1], &[1]), [overdraft("Card", -2_500)]);
+        assert!(after(&[3], &[1]).is_empty(), "to zero is not below zero");
+
+        conn.execute("UPDATE wallets SET allow_negative = 1 WHERE id = 1", [])
+            .unwrap();
+        assert!(after(&[1], &[]).is_empty());
+        remove_test_db(&db_path);
+    }
 
     #[test]
     fn delete_operations_selection_removes_debt_linked_record_and_payment() {

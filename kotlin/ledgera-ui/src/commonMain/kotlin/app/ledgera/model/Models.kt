@@ -178,6 +178,9 @@ data class UpdateTransferResult(
     val transferId: Long,
 )
 
+/** A wallet that may not go below zero but would, with the balance it would have. */
+data class WalletOverdraft(val walletName: String, val balanceAfter: Money)
+
 data class OperationDeleteResult(
     val deletedRecords: Long,
     val deletedTransfers: Long,
@@ -441,6 +444,7 @@ data class UpdateWalletProfileRequest(
     val name: String,
     val color: String,
     val iconKey: String,
+    val allowNegative: Boolean,
 )
 
 data class WalletDeleteResult(

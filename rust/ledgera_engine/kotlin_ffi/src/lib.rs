@@ -32,7 +32,7 @@ use ledgera_engine_storage::{
     debt_overpaid_minor, debt_register_payment_validated, debt_register_write_off_validated, debt_rows,
     debt_update,
     delete_all_operations, delete_currency_provider_definition, delete_currency_rate,
-    delete_operations_selection, delete_standalone_record, delete_transfer, delete_wallet,
+    delete_operations_selection, overdrafts_after_delete, delete_standalone_record, delete_transfer, delete_wallet,
     distinct_record_categories, distinct_record_notes, distribution_available_months,
     distribution_create_item, distribution_create_subitem, distribution_delete_item,
     distribution_delete_subitem, distribution_freeze_closed_months, distribution_frozen_rows,
@@ -216,6 +216,7 @@ pub struct WalletProfileRequest {
     pub name: String,
     pub color: String,
     pub icon: String,
+    pub allow_negative: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -422,6 +423,13 @@ pub struct CreateDistributionSubitemRequest {
 pub struct WalletDeleteResultDto {
     pub wallet_id: i64,
     pub action: String,
+}
+
+/// A wallet that may not go below zero but would, with the balance it would have.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct WalletOverdraftDto {
+    pub wallet_name: String,
+    pub balance_after: MoneyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -2132,6 +2140,23 @@ impl LedgeraEngine {
             .map_err(storage_error)
     }
 
+    /// What to warn about before these operations are deleted.
+    pub fn overdrafts_after_delete(
+        &self,
+        record_ids: Vec<i64>,
+        transfer_ids: Vec<i64>,
+    ) -> Result<Vec<WalletOverdraftDto>, LedgeraEngineError> {
+        let rows = overdrafts_after_delete(&self.db_path, &record_ids, &transfer_ids)
+            .map_err(storage_error)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| WalletOverdraftDto {
+                balance_after: minor_money(row.balance_after_minor, &row.currency),
+                wallet_name: row.wallet_name,
+            })
+            .collect())
+    }
+
     pub fn delete_operations_selection(
         &self,
         record_ids: Vec<i64>,
@@ -2328,6 +2353,7 @@ impl LedgeraEngine {
                 name: request.name,
                 color: request.color,
                 icon: request.icon,
+                allow_negative: request.allow_negative,
             },
         )
         .map(wallet_to_dto)

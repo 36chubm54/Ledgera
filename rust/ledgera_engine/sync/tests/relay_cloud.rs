@@ -229,7 +229,7 @@ fn add_record(path: &str, category: &str) {
     create_standalone_record(
         path,
         &StandaloneRecordCreatePayload {
-            record_type: "expense".to_owned(),
+            record_type: "income".to_owned(),
             date: "2026-12-01".to_owned(),
             wallet_id: 1,
             amount_original: "1234".to_owned(),
@@ -1158,6 +1158,55 @@ fn a_page_on_its_way_while_the_device_leaves_is_not_taken() {
     cloud_b.stop();
 }
 
+#[test]
+fn stopping_does_not_wait_for_the_poll_of_the_pairing() {
+    let (relay, [path_a, _], [a, _b], [cloud_a, cloud_b]) = synced("stop-at-once");
+    let (url, gate) = gated(&relay, "GET /v1/messages");
+    cloud_a.stop();
+    let token = relay.sign_in(&a);
+    let cloud_a = RelayService::start(a.host_link(), &url, &token).unwrap();
+    // From here on every answer to a poll stays on its way.
+    gate.held.store(true, SeqCst);
+    let code = cloud_a.open_pairing().unwrap().code;
+    let newcomer_path = ledger("stop-at-once-newcomer");
+    let newcomer = service(&newcomer_path, "Newcomer");
+    let cloud_n =
+        RelayService::start(newcomer.host_link(), &relay.url, &relay.sign_in(&newcomer)).unwrap();
+    std::thread::scope(|scope| {
+        let joining = scope.spawn(|| cloud_n.join(&code, false));
+        wait_for("the request to reach A", || gate.waiting.load(SeqCst));
+        let began = Instant::now();
+        cloud_a.stop();
+        assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
+        // The request arrives after the stop: the group key does not go out.
+        gate.held.store(false, SeqCst);
+        assert!(joining.join().unwrap().is_err());
+    });
+    assert!(newcomer.host_link().group_key().is_none());
+    assert_eq!(categories(&path_a), ["Groceries"]);
+    cloud_b.stop();
+    cloud_n.stop();
+}
+
+#[test]
+fn a_device_that_joins_right_after_a_restart_gets_its_answer() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("join-after-restart");
+    add_record(&path_a, "Groceries");
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let token_b = relay.sign_in(&b);
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &token_b).unwrap();
+    // B's first poll waits at the relay when the service stops.
+    std::thread::sleep(Duration::from_millis(500));
+    cloud_b.stop();
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &token_b).unwrap();
+    let code = cloud_a.open_pairing().unwrap().code;
+    cloud_b.join(&code, false).unwrap();
+    wait_for("A's record on B", || categories(&path_b) == ["Groceries"]);
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
 // ----- several ledgers of one installation -----------------------------------
 
 /// The sync of a ledger of the installation `install`.
@@ -1311,6 +1360,8 @@ fn an_old_build_pairs_only_with_the_ledger_from_before_profiles() {
     };
     let (_another, cloud) = two.reopen(&two.another[0], 0, &two.keys[1]);
     is_answered(&cloud, "pair-reject");
+    // The notice is not gone with the next exchange.
+    cloud.sync_now().unwrap();
     let error = cloud.status().last_error.unwrap();
     assert_eq!(error.code, ErrorCode::Insecure, "{error}");
     cloud.stop();

@@ -134,6 +134,14 @@ pub struct WalletDeleteResult {
     pub action: String,
 }
 
+/// A wallet that may not go below zero but would, and the balance it would have.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WalletOverdraft {
+    pub wallet_name: String,
+    pub currency: String,
+    pub balance_after_minor: i64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OperationDeleteResult {
     pub deleted_records: i64,
@@ -357,6 +365,8 @@ pub struct WalletProfileUpdatePayload {
     pub name: String,
     pub color: String,
     pub icon: String,
+    /// Turning it off leaves a balance below zero as it is; only further spending is refused.
+    pub allow_negative: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

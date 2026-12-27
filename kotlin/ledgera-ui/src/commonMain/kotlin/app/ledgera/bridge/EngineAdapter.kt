@@ -49,6 +49,7 @@ import app.ledgera.model.UpdateTransferRequest
 import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.UpdateTransferResult
 import app.ledgera.model.WalletOption
+import app.ledgera.model.WalletOverdraft
 import app.ledgera.model.WalletDeleteResult
 import app.ledgera.model.WalletSettingsItem
 import app.ledgera.model.CurrencyRate
@@ -186,6 +187,8 @@ interface OperationsEngine : LedgerSource {
     suspend fun updateTransfer(transferId: Long, request: UpdateTransferRequest): UpdateTransferResult
     suspend fun deleteTransfer(transferId: Long): Boolean
     suspend fun deleteAllOperations(): OperationDeleteResult
+    /** The wallets to warn about before these operations are deleted. */
+    suspend fun overdraftsAfterDelete(recordIds: List<Long>, transferIds: List<Long>): List<WalletOverdraft> = emptyList()
     suspend fun deleteOperationsSelection(recordIds: List<Long>, transferIds: List<Long>): OperationDeleteResult
     suspend fun previewImportRecordsCsv(path: String): OperationImportResult
     suspend fun importRecordsCsv(path: String): OperationImportResult

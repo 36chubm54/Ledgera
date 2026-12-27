@@ -63,7 +63,7 @@ fn add_record(path: &str, category: &str) {
     create_standalone_record(
         path,
         &StandaloneRecordCreatePayload {
-            record_type: "expense".to_owned(),
+            record_type: "income".to_owned(),
             date: "2026-12-01".to_owned(),
             wallet_id: 1,
             amount_original: "1234".to_owned(),
@@ -1088,7 +1088,7 @@ fn a_ledger_with_entries_in_another_base_currency_cannot_join() {
     create_standalone_record(
         &path_b,
         &StandaloneRecordCreatePayload {
-            record_type: "expense".to_owned(),
+            record_type: "income".to_owned(),
             date: "2026-12-01".to_owned(),
             wallet_id: 1,
             amount_original: "5".to_owned(),
@@ -1299,7 +1299,7 @@ fn a_ledger_with_entries_can_be_replaced_by_the_groups() {
     create_standalone_record(
         &path_b,
         &StandaloneRecordCreatePayload {
-            record_type: "expense".to_owned(),
+            record_type: "income".to_owned(),
             date: "2026-12-01".to_owned(),
             wallet_id: 1,
             amount_original: "5".to_owned(),

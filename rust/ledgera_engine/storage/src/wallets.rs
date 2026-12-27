@@ -408,8 +408,14 @@ pub fn update_wallet_profile(
         let color = normalize_wallet_color(&payload.color)?;
         let icon = normalize_wallet_icon(&payload.icon)?;
         tx.execute(
-            "UPDATE wallets SET name = ?1, color = ?2, icon = ?3 WHERE id = ?4",
-            (name, color.as_str(), icon.as_str(), payload.wallet_id),
+            "UPDATE wallets SET name = ?1, color = ?2, icon = ?3, allow_negative = ?4 WHERE id = ?5",
+            (
+                name,
+                color.as_str(),
+                icon.as_str(),
+                i64::from(payload.allow_negative),
+                payload.wallet_id,
+            ),
         )
         .map_err(sqlite_err)?;
         Ok(())
@@ -847,7 +853,7 @@ pub(crate) fn wallet_native_balance_minor_filtered_in_tx(
             "SELECT COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0),
                     UPPER(TRIM(currency))
              FROM wallets
-             WHERE id = ?1 AND is_active = 1",
+             WHERE id = ?1",
             [wallet_id],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
         )
@@ -956,6 +962,7 @@ mod tests {
                 name: "Card profile".to_owned(),
                 color: TAG_PALETTE[4].to_owned(),
                 icon: "card".to_owned(),
+                allow_negative: true,
             },
         )
         .unwrap();
@@ -1771,6 +1778,7 @@ mod tests {
                 name: "Travel card".to_owned(),
                 color: TAG_PALETTE[3].to_owned(),
                 icon: "card".to_owned(),
+                allow_negative: true,
             },
         )
         .unwrap();
@@ -1788,6 +1796,7 @@ mod tests {
                 name: " Cash ".to_owned(),
                 color: TAG_PALETTE[3].to_owned(),
                 icon: "card".to_owned(),
+                allow_negative: true,
             },
         )
         .unwrap_err();
@@ -1800,6 +1809,7 @@ mod tests {
                 name: "Travel card".to_owned(),
                 color: TAG_PALETTE[3].to_owned(),
                 icon: "unknown".to_owned(),
+                allow_negative: true,
             },
         )
         .unwrap_err();
@@ -1812,11 +1822,45 @@ mod tests {
                 name: "Travel card".to_owned(),
                 color: "#ffffff".to_owned(),
                 icon: "card".to_owned(),
+                allow_negative: true,
             },
         )
         .unwrap_err();
         assert!(invalid_color.contains("Unsupported wallet color"));
 
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn negative_balance_can_be_allowed_and_forbidden_for_an_existing_wallet() {
+        let db_path = create_balance_test_db();
+        let allow = |allow_negative| {
+            update_wallet_profile(
+                &db_path,
+                &WalletProfileUpdatePayload {
+                    wallet_id: 1,
+                    name: "Cash".to_owned(),
+                    color: TAG_PALETTE[3].to_owned(),
+                    icon: "cash".to_owned(),
+                    allow_negative,
+                },
+            )
+            .unwrap()
+        };
+        let mut expense = standalone_create_payload("2026-01-05", 1, "");
+        expense.amount_original = "5000".to_owned();
+        create_standalone_record(&db_path, &expense).unwrap_err();
+
+        assert!(allow(true).allow_negative);
+        create_standalone_record(&db_path, &expense).unwrap();
+
+        // The debt stays; nothing more can be spent.
+        assert!(!allow(false).allow_negative);
+        expense.amount_original = "1".to_owned();
+        assert_eq!(
+            create_standalone_record(&db_path, &expense).unwrap_err(),
+            "Insufficient funds in wallet"
+        );
         remove_test_db(&db_path);
     }
 
@@ -1831,6 +1875,7 @@ mod tests {
                 name: "Cash primary".to_owned(),
                 color: color.clone(),
                 icon: "cash".to_owned(),
+                allow_negative: false,
             },
         )
         .unwrap();
@@ -1841,6 +1886,7 @@ mod tests {
                 name: "Cash secondary".to_owned(),
                 color: color.clone(),
                 icon: "bank".to_owned(),
+                allow_negative: true,
             },
         )
         .unwrap();

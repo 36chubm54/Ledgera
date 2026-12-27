@@ -287,6 +287,7 @@ pub fn create_standalone_record_with_tag_colors(
             return Err("Failed to insert record".to_owned());
         }
         let record_id = tx.last_insert_rowid();
+        ensure_record_change_is_funded_in_tx(tx, None, &record_money_in_tx(tx, record_id)?)?;
         replace_record_tags_in_tx(tx, record_id, &payload.tags, tag_colors)?;
         tx.renumber_on_commit(IdSequence::Records);
         Ok(record_id)
@@ -371,6 +372,7 @@ pub fn update_standalone_record_with_tag_colors(
         }
         let amount_base = amount_base_minor as f64 / 100.0;
         let amount_original = requested_amount_original;
+        let money_before = record_money_in_tx(tx, record_id)?;
 
         let updated = tx
             .execute(
@@ -410,6 +412,11 @@ pub fn update_standalone_record_with_tag_colors(
         if updated != 1 {
             return Err(format!("Record not found: {record_id}"));
         }
+        ensure_record_change_is_funded_in_tx(
+            tx,
+            Some(&money_before),
+            &record_money_in_tx(tx, record_id)?,
+        )?;
         replace_record_tags_in_tx(tx, record_id, &payload.tags, tag_colors)?;
         // A date change moves the record in the (date, id) order, so ids are renumbered
         // the same way as after a create.
@@ -430,6 +437,95 @@ pub fn delete_standalone_record(db_path: &str, record_id: i64) -> StorageResult<
         Ok(deleted)
     })?.value;
     Ok(deleted > 0)
+}
+
+/// What a standalone record does to its wallet: income adds, an expense takes away.
+struct RecordMoney {
+    wallet_id: i64,
+    currency: String,
+    signed_minor: i64,
+}
+
+fn record_money_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    record_id: i64,
+) -> StorageResult<RecordMoney> {
+    let signed_expr = signed_minor_amount_expr("amount_original", "type");
+    tx.query_row(
+        &format!(
+            "SELECT wallet_id, UPPER(TRIM(currency)), {signed_expr} FROM records WHERE id = ?1"
+        ),
+        [record_id],
+        |row| {
+            Ok(RecordMoney {
+                wallet_id: row.get(0)?,
+                currency: row.get(1)?,
+                signed_minor: row.get(2)?,
+            })
+        },
+    )
+    .map_err(sqlite_err)
+}
+
+/// Fails when adding or editing a record took money out of a wallet that must not go below
+/// zero and left it there. Call it after the record is written.
+///
+/// A change that takes nothing out always passes, so a wallet that is already below zero
+/// can be put right, and a text edit needs no currency rates.
+fn ensure_record_change_is_funded_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    before: Option<&RecordMoney>,
+    after: &RecordMoney,
+) -> StorageResult<()> {
+    match before {
+        Some(before) if before.wallet_id == after.wallet_id => {
+            let takes_out = if before.currency == after.currency {
+                after.signed_minor < before.signed_minor
+            } else {
+                let wallet_currency = wallet_currency_in_tx(tx, after.wallet_id)?;
+                let in_wallet = |money: &RecordMoney| {
+                    amount_in_wallet_currency(
+                        tx,
+                        money.signed_minor,
+                        &money.currency,
+                        &wallet_currency,
+                    )
+                };
+                in_wallet(after)? < in_wallet(before)?
+            };
+            if takes_out {
+                ensure_wallet_not_overdrawn_in_tx(tx, after.wallet_id)?;
+            }
+        }
+        _ => {
+            if let Some(before) = before
+                && before.signed_minor > 0
+            {
+                ensure_wallet_not_overdrawn_in_tx(tx, before.wallet_id)?;
+            }
+            if after.signed_minor < 0 {
+                ensure_wallet_not_overdrawn_in_tx(tx, after.wallet_id)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn ensure_wallet_not_overdrawn_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    wallet_id: i64,
+) -> StorageResult<()> {
+    let allow_negative = tx
+        .query_row(
+            "SELECT allow_negative FROM wallets WHERE id = ?1",
+            [wallet_id],
+            |row| Ok(row.get::<_, i64>(0)? != 0),
+        )
+        .map_err(sqlite_err)?;
+    if !allow_negative && wallet_native_balance_minor_in_tx(tx, wallet_id)? < 0 {
+        return Err("Insufficient funds in wallet".to_owned());
+    }
+    Ok(())
 }
 
 pub(crate) fn ensure_standalone_record_exists_in_tx(
@@ -543,6 +639,177 @@ mod tests {
             update_standalone_record(&db_path, 2, &standalone_payload("2026-01-02", 1, "kept"))
                 .unwrap();
         assert_eq!(edited.note, "kept");
+        let mut overspent = standalone_payload("2026-01-02", 1, "kept");
+        overspent.amount_original = "100000".to_owned();
+        assert_eq!(
+            update_standalone_record(&db_path, 2, &overspent).unwrap_err(),
+            "Insufficient funds in wallet"
+        );
+        remove_test_db(&db_path);
+    }
+
+    /// A wallet that holds 100.00 KZT of income and must not go below zero, and the id
+    /// of that income.
+    fn wallet_with_income(db_path: &str, name: &str) -> (i64, i64) {
+        let wallet = create_wallet(
+            db_path,
+            &WalletCreatePayload {
+                name: name.to_owned(),
+                currency: "KZT".to_owned(),
+                initial_balance: "0".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+        let mut income = standalone_create_payload("2026-02-01", wallet.id, name);
+        income.record_type = "income".to_owned();
+        income.amount_original = "100".to_owned();
+        let record = create_standalone_record(db_path, &income).unwrap();
+        (wallet.id, record.id)
+    }
+
+    fn edit(wallet_id: i64, record_type: &str, amount: &str) -> StandaloneRecordUpdatePayload {
+        let mut payload = standalone_payload("2026-02-01", wallet_id, "edited");
+        payload.record_type = record_type.to_owned();
+        payload.amount_original = amount.to_owned();
+        payload
+    }
+
+    fn balance(db_path: &str, wallet_id: i64) -> i64 {
+        let conn = Connection::open(db_path).unwrap();
+        crate::wallets::wallet_native_balance_minor_in_tx(&conn, wallet_id).unwrap()
+    }
+
+    #[test]
+    fn income_turned_into_expense_cannot_overdraw_the_wallet() {
+        let db_path = create_balance_test_db();
+        let (wallet_id, record_id) = wallet_with_income(&db_path, "Strict");
+
+        let error = update_standalone_record(&db_path, record_id, &edit(wallet_id, "expense", "100"))
+            .unwrap_err();
+        assert_eq!(error, "Insufficient funds in wallet");
+        assert_eq!(balance(&db_path, wallet_id), 10_000);
+        let kept = record_get_row(&db_path, record_id).unwrap().unwrap();
+        assert_eq!(kept.record_type, "income");
+
+        // The money left without this income is enough for the expense, to the last unit.
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "UPDATE wallets SET initial_balance = 100.0, initial_balance_minor = 10000 WHERE id = ?1",
+            [wallet_id],
+        )
+        .unwrap();
+        drop(conn);
+        update_standalone_record(&db_path, record_id, &edit(wallet_id, "expense", "100.01"))
+            .unwrap_err();
+        update_standalone_record(&db_path, record_id, &edit(wallet_id, "expense", "100")).unwrap();
+        assert_eq!(balance(&db_path, wallet_id), 0);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn record_edit_cannot_overdraw_by_amount_or_wallet() {
+        let db_path = create_balance_test_db();
+        let (first, _) = wallet_with_income(&db_path, "First");
+        let mut spent = standalone_create_payload("2026-02-02", first, "spent");
+        spent.amount_original = "80".to_owned();
+        create_standalone_record(&db_path, &spent).unwrap();
+        let (second, _) = wallet_with_income(&db_path, "Second");
+        // Ids follow the dates, so they are looked up once all records are there.
+        let find = |note: &str| {
+            record_list_rows(&db_path)
+                .unwrap()
+                .into_iter()
+                .find(|row| row.note == note)
+                .unwrap()
+                .id
+        };
+        let (income, expense) = (find("First"), find("spent"));
+
+        for (record, payload) in [
+            (expense, edit(first, "expense", "100.01")),
+            (expense, edit(second, "expense", "100.01")),
+            (income, edit(first, "income", "79.99")),
+            (income, edit(second, "income", "100")),
+        ] {
+            assert_eq!(
+                update_standalone_record(&db_path, record, &payload).unwrap_err(),
+                "Insufficient funds in wallet"
+            );
+        }
+        assert_eq!((balance(&db_path, first), balance(&db_path, second)), (2_000, 10_000));
+        update_standalone_record(&db_path, income, &edit(first, "income", "80")).unwrap();
+        assert_eq!(balance(&db_path, first), 0);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn record_edit_in_another_currency_counts_at_the_rate_of_today() {
+        let db_path = create_balance_test_db();
+        let (wallet_id, record_id) = wallet_with_income(&db_path, "Mixed");
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+        let mut dollars = edit(wallet_id, "expense", "1");
+        dollars.currency = "USD".to_owned();
+        assert_eq!(
+            update_standalone_record(&db_path, record_id, &dollars).unwrap_err(),
+            "Insufficient funds in wallet"
+        );
+        dollars.record_type = "income".to_owned();
+        update_standalone_record(&db_path, record_id, &dollars).unwrap();
+        assert_eq!(balance(&db_path, wallet_id), 50_000);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn new_expense_cannot_overdraw_the_wallet() {
+        let db_path = create_balance_test_db();
+        let (wallet_id, _) = wallet_with_income(&db_path, "Strict");
+        let mut payload = standalone_create_payload("2026-02-02", wallet_id, "");
+        payload.amount_original = "100.01".to_owned();
+        assert_eq!(
+            create_standalone_record(&db_path, &payload).unwrap_err(),
+            "Insufficient funds in wallet"
+        );
+        payload.amount_original = "100".to_owned();
+        create_standalone_record(&db_path, &payload).unwrap();
+        assert_eq!(balance(&db_path, wallet_id), 0);
+
+        // Card allows a negative balance.
+        payload.wallet_id = 2;
+        payload.amount_original = "100000".to_owned();
+        create_standalone_record(&db_path, &payload).unwrap();
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn overdrawn_wallet_still_takes_edits_that_do_not_spend() {
+        let db_path = create_balance_test_db();
+        let (wallet_id, record_id) = wallet_with_income(&db_path, "Overdrawn");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "UPDATE wallets SET initial_balance = -500.0, initial_balance_minor = -50000 WHERE id = ?1",
+            [wallet_id],
+        )
+        .unwrap();
+        drop(conn);
+        // The same money, so only the text changes; then more income.
+        update_standalone_record(&db_path, record_id, &edit(wallet_id, "income", "100")).unwrap();
+        update_standalone_record(&db_path, record_id, &edit(wallet_id, "income", "150")).unwrap();
+        assert_eq!(
+            update_standalone_record(&db_path, record_id, &edit(wallet_id, "income", "149"))
+                .unwrap_err(),
+            "Insufficient funds in wallet"
+        );
         remove_test_db(&db_path);
     }
 
@@ -731,10 +998,10 @@ mod tests {
                 record_type: "expense".to_owned(),
                 date: "2026-01-01".to_owned(),
                 wallet_id: 1,
-                amount_original: "10".to_owned(),
+                amount_original: "1".to_owned(),
                 currency: "USD".to_owned(),
                 rate_at_operation: "1".to_owned(),
-                amount_base: "10".to_owned(),
+                amount_base: "1".to_owned(),
                 category: "Food".to_owned(),
                 note: "".to_owned(),
                 tags: vec![],
@@ -742,7 +1009,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(updated.currency, "USD");
-        assert_eq!(updated.amount_base, 500123);
+        assert_eq!(updated.amount_base, 50012);
         remove_test_db(&db_path);
     }
 
