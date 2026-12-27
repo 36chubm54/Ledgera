@@ -13,6 +13,7 @@ import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.UpdateMandatoryTemplateRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.operations.ImportFileSnapshotProvider
+import app.ledgera.operations.RowHighlight
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
 import app.ledgera.shell.PlaceRow
@@ -35,6 +36,8 @@ data class MandatoryUiState(
     val selectedTemplateId: Long? = null,
     /** The template a link has just opened, until the list has scrolled to it. */
     val scrollToTemplateId: Long? = null,
+    /** The template just created, to bring into view and flash once. */
+    val highlight: RowHighlight<Long>? = null,
     val wallets: List<WalletOption> = emptyList(),
     val baseCurrency: String = "KZT",
     val categorySuggestions: List<String> = emptyList(),
@@ -63,6 +66,10 @@ class MandatoryViewModel(
 
     /** Finds the template a link or Back leads to in the next load: ids may have changed since. */
     private var pendingTemplate: ((List<MandatoryTemplateItem>) -> MandatoryTemplateItem?)? = null
+
+    /** The template just created, until the reloaded list has it. */
+    private var createdTemplateId: Long? = null
+    private var highlightSeq = 0L
 
     /** Auto-payments of these templates that wait for the user's decision. */
     val pendingPayments = PendingPaymentsViewModel(engine, scope)
@@ -116,6 +123,8 @@ class MandatoryViewModel(
             val link = pendingTemplate
             pendingTemplate = null
             val linked = link?.invoke(templates)?.id
+            val created = createdTemplateId?.takeIf { id -> templates.any { it.id == id } }
+            createdTemplateId = null
             mutableState.value = current.copy(
                 loading = loads.loadingAfter(current.loading),
                 error = loads.errorAfter(current.error),
@@ -125,6 +134,7 @@ class MandatoryViewModel(
                     templates.any { it.id == id }
                 } ?: templates.firstOrNull()?.id,
                 scrollToTemplateId = if (link != null) linked else current.scrollToTemplateId,
+                highlight = created?.let { RowHighlight(it, ++highlightSeq) } ?: current.highlight,
                 wallets = wallets,
                 baseCurrency = baseCurrency,
                 categorySuggestions = (suggestions.expenseCategories + templates.map { it.category })
@@ -169,6 +179,13 @@ class MandatoryViewModel(
     /** The list has scrolled to the template a link opened. */
     fun templateShown() {
         mutableState.value = mutableState.value.copy(scrollToTemplateId = null)
+    }
+
+    /** The screen has started showing [highlight]; it is not shown again on recomposition. */
+    fun highlightShown(highlight: RowHighlight<Long>) {
+        if (mutableState.value.highlight == highlight) {
+            mutableState.value = mutableState.value.copy(highlight = null)
+        }
     }
 
     fun selectTemplate(templateId: Long) {
@@ -317,6 +334,7 @@ class MandatoryViewModel(
                     editDraft = null,
                     inProgress = false,
                 )
+                if (draft.id == null) createdTemplateId = saved.id
                 refresh(
                     if (draft.id == null) {
                         "Mandatory template created (id=${saved.id})"

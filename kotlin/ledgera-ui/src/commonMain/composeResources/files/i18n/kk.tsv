@@ -45,6 +45,7 @@ API key	API кілті
 API key is required	API кілтін енгізіңіз
 Appearance	Сыртқы көрініс
 Asset	Актив
+Asset added, but hidden by the selected category	Актив қосылды, бірақ таңдалған санатпен жасырылған
 Asset structure	Актив құрылымы
 Assets	Активтер
 Assets: {active} active / {total} total	Активтер: {active} белсенді / барлығы {total}

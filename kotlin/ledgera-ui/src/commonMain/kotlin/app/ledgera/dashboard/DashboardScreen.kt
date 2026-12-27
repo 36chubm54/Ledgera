@@ -9,6 +9,11 @@ import app.ledgera.localization.LocalAppLocalization
 
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.operations.RowFlash
+import app.ledgera.operations.flashedColor
+import app.ledgera.operations.interruptibleScroll
+import app.ledgera.operations.rememberRowFlash
+import app.ledgera.operations.revealCentered
 import app.ledgera.ui.Caption
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.PageScaffold
@@ -74,6 +79,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.ledgera.model.DashboardAsset
@@ -150,7 +157,13 @@ fun DashboardScreen(
             else -> Unit
         }
     }
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    val rows = remember { DashboardRowPlaces() }
+    val flash = rememberRowFlash(state.highlight, viewModel::highlightShown) { row ->
+        val page = rows.page ?: return@rememberRowFlash
+        val place = rows.places[row] ?: return@rememberRowFlash
+        interruptibleScroll { scrollState.revealCentered(page, place) }
+    }
+    BoxWithConstraints(modifier.fillMaxSize().onPlaced { rows.page = it }) {
         val isWideLayout = maxWidth >= 900.dp
         PageScaffold(
             loading = state.loading,
@@ -176,12 +189,14 @@ fun DashboardScreen(
                         Box(Modifier.weight(.75f)) { AssetStructureCard(snapshot.assetBreakdown, state.selectedCategory, viewModel::selectCategory) }
                     }
                 }
-                GoalsCard(snapshot.goals, state.selectedGoalId, viewModel, { dialog = DashboardDialog.CreateGoal }, Modifier.fillMaxWidth())
+                GoalsCard(snapshot.goals, state.selectedGoalId, viewModel, flash, rows, { dialog = DashboardDialog.CreateGoal }, Modifier.fillMaxWidth())
                 AssetsCard(
                     snapshot.assets,
                     state.selectedAssetId,
                     state.selectedCategory,
                     viewModel,
+                    flash,
+                    rows,
                     onCreate = { dialog = DashboardDialog.CreateAsset },
                     onEdit = { asset -> dialog = DashboardDialog.EditAsset(asset) },
                     onRefresh = { dialog = DashboardDialog.RefreshAssets },
@@ -198,6 +213,14 @@ fun DashboardScreen(
         )
     }
 }
+
+/** Where the page and its asset and goal rows are, to scroll a new one into view. */
+private class DashboardRowPlaces {
+    var page: LayoutCoordinates? = null
+    val places = mutableMapOf<DashboardRow, LayoutCoordinates>()
+}
+
+private fun Modifier.placeOf(row: DashboardRow, rows: DashboardRowPlaces): Modifier = onPlaced { rows.places[row] = it }
 
 private val OverviewOneLineMinWidth = 600.dp
 
@@ -430,14 +453,15 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
 }
 
 @Composable
-private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: DashboardViewModel, onCreate: () -> Unit, modifier: Modifier) {
+private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: DashboardViewModel, flash: RowFlash<DashboardRow>, rows: DashboardRowPlaces, onCreate: () -> Unit, modifier: Modifier) {
     SectionCard("Goals", modifier, contentSpacing = LedgeraSpacing.xs) {
             if (goals.isEmpty()) EmptyState("Goals have not been added")
             goals.forEach { goal ->
+                val row = DashboardRow.Goal(goal.id)
                 val target = goal.targetAmount.minor.toDouble().coerceAtLeast(1.0)
                 val progress = (goal.currentAmount.minor / target).toFloat().coerceIn(0f, 1f)
                 AdaptiveRow(
-                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (selectedId == goal.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm),
+                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == goal.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm),
                     spacing = LedgeraSpacing.md,
                     leading = {
                         Column(Modifier.fillMaxWidth()) {
@@ -480,6 +504,8 @@ private fun AssetsCard(
     selectedId: Long?,
     category: String?,
     viewModel: DashboardViewModel,
+    flash: RowFlash<DashboardRow>,
+    rows: DashboardRowPlaces,
     onCreate: () -> Unit,
     onEdit: (DashboardAsset) -> Unit,
     onRefresh: () -> Unit,
@@ -495,9 +521,10 @@ private fun AssetsCard(
         }
     }) {
             Caption("Review current values, status, and snapshot details for tracked assets")
-            val visibleAssets = assets.filter { category == null || it.category == category }
+            val visibleAssets = assets.filter { it.shownIn(category) }
             visibleAssets.forEach { asset ->
-                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable { viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                val row = DashboardRow.Asset(asset.id)
+                Row(Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     Text(asset.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     Text("${asset.currentValue.regionAmount()} ${asset.currency}")
                     LText(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = LedgeraSpacing.md), color = if (asset.isActive) Ledgera.colors.success else Ledgera.colors.muted)

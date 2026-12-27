@@ -5,6 +5,7 @@ import app.ledgera.bridge.currentVersion
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.model.DashboardSnapshot
+import app.ledgera.operations.RowHighlight
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
 import app.ledgera.validation.MoneyValidation
@@ -18,11 +19,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** A row of the dashboard: assets and goals are numbered apart. */
+sealed interface DashboardRow {
+    data class Asset(val id: Long) : DashboardRow
+    data class Goal(val id: Long) : DashboardRow
+}
+
+internal const val ASSET_ADDED_HIDDEN_NOTICE = "Asset added, but hidden by the selected category"
+
 data class DashboardUiState(
     val snapshot: DashboardSnapshot? = null,
     val selectedAssetId: Long? = null,
     val selectedCategory: String? = null,
     val selectedGoalId: Long? = null,
+    /** The asset or goal just created, to bring into view and flash once. */
+    val highlight: RowHighlight<DashboardRow>? = null,
     val loading: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
@@ -37,6 +48,10 @@ class DashboardViewModel(
     private val loads = LatestLoad(scope, engine::currentVersion)
     override val ledgerLoads get() = loads
     val state: StateFlow<DashboardUiState> = mutableState.asStateFlow()
+
+    /** The asset or goal just created, until the reloaded dashboard has it. */
+    private var createdRow: DashboardRow? = null
+    private var highlightSeq = 0L
 
     init { if (loadOnStart) refresh() }
 
@@ -64,9 +79,18 @@ class DashboardViewModel(
         ) { isCurrent ->
             val snapshot = engine.dashboardSnapshot()
             if (!isCurrent()) return@launch
+            val created = createdRow
+            createdRow = null
+            val createdAsset = (created as? DashboardRow.Asset)?.let { row -> snapshot.assets.firstOrNull { it.id == row.id } }
+            val createdGoal = (created as? DashboardRow.Goal)?.takeIf { row -> snapshot.goals.any { it.id == row.id } }
+            val seq = if (created != null) ++highlightSeq else highlightSeq
             mutableState.update { current ->
+                val hidden = createdAsset != null && !createdAsset.shownIn(current.selectedCategory)
+                val shown = createdGoal ?: created.takeIf { createdAsset != null && !hidden }
                 current.copy(
                     snapshot = snapshot,
+                    highlight = shown?.let { RowHighlight(it, seq) } ?: current.highlight,
+                    notice = if (hidden) ASSET_ADDED_HIDDEN_NOTICE else current.notice,
                     selectedAssetId = current.selectedAssetId?.takeIf { id -> snapshot.assets.any { it.id == id } },
                     selectedGoalId = current.selectedGoalId?.takeIf { id -> snapshot.goals.any { it.id == id } },
                     loading = loads.loadingAfter(current.loading),
@@ -76,12 +100,17 @@ class DashboardViewModel(
         }
     }
 
+    /** The screen has started showing [highlight]; it is not shown again on recomposition. */
+    fun highlightShown(highlight: RowHighlight<DashboardRow>) =
+        mutableState.update { if (it.highlight == highlight) it.copy(highlight = null) else it }
+
     fun selectAsset(asset: DashboardAsset) = mutableState.update { it.copy(selectedAssetId = asset.id) }
     fun selectCategory(category: String?) = mutableState.update { it.copy(selectedCategory = category, selectedAssetId = null) }
     fun selectGoal(goalId: Long) = mutableState.update { it.copy(selectedGoalId = goalId) }
 
     fun createAsset(name: String, category: String, currency: String, value: String, date: String, note: String) = mutate {
         engine.createDashboardAsset(name, category, currency, MoneyValidation.normalizeDecimalText(value), date, note)
+            .also { createdRow = DashboardRow.Asset(it.id) }
     }
     fun updateAsset(assetId: Long, name: String, category: String, currency: String, value: String, snapshotDate: String, note: String) = mutate {
         engine.updateDashboardAsset(assetId, name, category, currency, MoneyValidation.normalizeDecimalText(value), snapshotDate, note)
@@ -100,6 +129,7 @@ class DashboardViewModel(
     fun setAssetActive(assetId: Long, active: Boolean) = mutate { engine.setDashboardAssetActive(assetId, active) }
     fun createGoal(title: String, target: String, currency: String, date: String?, note: String) = mutate {
         engine.createDashboardGoal(title, MoneyValidation.normalizeDecimalText(target), currency, date, note)
+            .also { createdRow = DashboardRow.Goal(it.id) }
     }
     fun setGoalCompleted(goalId: Long, completed: Boolean) = mutate { engine.setDashboardGoalCompleted(goalId, completed) }
     fun deleteGoal(goalId: Long) = mutate { engine.deleteDashboardGoal(goalId) }
@@ -117,3 +147,6 @@ class DashboardViewModel(
         }
     }
 }
+
+/** Whether the asset list shows the asset when [category] is picked in the chart. */
+internal fun DashboardAsset.shownIn(category: String?): Boolean = category == null || this.category == category

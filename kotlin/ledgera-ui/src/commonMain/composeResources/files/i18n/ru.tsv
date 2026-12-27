@@ -45,6 +45,7 @@ API key	Ключ API
 API key is required	Укажите ключ API
 Appearance	Внешний вид
 Asset	Актив
+Asset added, but hidden by the selected category	Актив добавлен, но скрыт выбранной категорией
 Asset structure	Структура активов
 Assets	Активы
 Assets: {active} active / {total} total	Активы: {active} активны / всего {total}

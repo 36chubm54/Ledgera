@@ -271,7 +271,10 @@ androidx.compose.foundation.relocation.BringIntoViewRequesterImpl
 androidx.compose.ui.node.DelegatableNode
 androidx.compose.ui.Modifier$Node
 androidx.compose.foundation.relocation.BringIntoViewRequesterNode
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$5$1
+app.ledgera.operations.RowFlash
+app.ledgera.operations.JournalRevealKt
+app.ledgera.operations.JournalRevealKt$rememberRowFlash$1$1
+app.ledgera.operations.JournalRevealKt$rememberRowFlash$2$1
 androidx.compose.foundation.layout.BoxScope
 androidx.compose.foundation.layout.BoxWithConstraintsScope
 androidx.compose.foundation.layout.BoxWithConstraintsKt
@@ -432,7 +435,8 @@ androidx.compose.ui.layout.LayoutNodeSubcompositionsState$NodeState
 androidx.compose.ui.layout.ComposableSingletons$SubcomposeLayoutKt
 androidx.compose.ui.platform.SubcompositionKt
 androidx.compose.ui.platform.Subcomposition_skikoKt
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$6$1$1
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$5$journalFlash$1$1
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$5$journalFlash$2$1
 app.ledgera.ui.LedgeraComponentsKt
 androidx.compose.foundation.layout.FlowLayoutKt
 androidx.compose.foundation.layout.CrossAxisAlignment
@@ -490,7 +494,7 @@ androidx.compose.ui.graphics.SolidColor
 androidx.compose.ui.graphics.Brush$Companion
 androidx.compose.foundation.BorderKt
 androidx.compose.foundation.BorderModifierNodeElement
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$6$2$7$1
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$5$1$7$1
 app.ledgera.ui.ComposableSingletons$LedgeraComponentsKt
 androidx.compose.material3.tokens.TextButtonTokens
 androidx.compose.material3.SkikoMenu_skikoKt
@@ -1258,11 +1262,11 @@ androidx.compose.foundation.lazy.layout.IntervalList
 androidx.compose.foundation.lazy.layout.MutableIntervalList
 androidx.compose.foundation.lazy.layout.IntervalList$Interval
 androidx.compose.runtime.composer.gapbuffer.SlotTableKt
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$39$2$1$0$0$0$0$$inlined$items$default$1
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$3$1$0$0$0$0$$inlined$items$default$1
 java.util.ConcurrentModificationException
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$39$2$1$0$0$0$0$$inlined$items$default$2
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$39$2$1$0$0$0$0$$inlined$items$default$3
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$39$2$1$0$0$0$0$$inlined$items$default$4
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$3$1$0$0$0$0$$inlined$items$default$2
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$3$1$0$0$0$0$$inlined$items$default$3
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$3$1$0$0$0$0$$inlined$items$default$4
 androidx.compose.foundation.lazy.layout.LazyLayoutIntervalContent$Interval
 androidx.compose.foundation.lazy.LazyListInterval
 androidx.compose.foundation.lazy.layout.LazyLayoutKeyIndexMap
@@ -1294,7 +1298,7 @@ androidx.compose.runtime.internal.PersistentCompositionLocalMapKt
 androidx.compose.foundation.lazy.layout.LazyLayoutPinnableItem
 androidx.compose.ui.layout.PinnableContainerKt
 androidx.compose.runtime.CompositionLocalMap
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$6$3$journal$1$1$1$1$1$2$1$1
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$5$2$journal$1$1$1$1$1$2$1$1
 androidx.compose.runtime.CompositionLocalAccessorScope
 androidx.compose.foundation.lazy.layout.LazyLayoutPinnableItemKt$LazyLayoutPinnableItem$lambda$1$0$$inlined$onDispose$1
 androidx.compose.runtime.PersistentCompositionLocalMap

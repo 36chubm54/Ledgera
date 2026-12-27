@@ -115,6 +115,12 @@ class DebtsViewModelTest {
         assertNull(viewModel.state.value.createDraft)
         assertEquals("Loan created (id=1)", viewModel.state.value.notice)
         assertEquals(listOf("Bob"), viewModel.state.value.debts.map { it.contactName })
+
+        val highlight = viewModel.state.value.highlight!!
+        assertEquals(1L, highlight.key)
+        viewModel.highlightShown(highlight)
+        viewModel.refresh()
+        assertNull(viewModel.state.value.highlight)
     }
 
     @Test

@@ -4,9 +4,12 @@ import app.ledgera.bridge.DashboardEngine
 import app.ledgera.model.money
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardAssetSnapshotUpdate
+import app.ledgera.model.DashboardGoal
 import app.ledgera.model.DashboardSnapshot
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
@@ -43,6 +46,44 @@ class DashboardViewModelTest {
     }
 
     @Test
+    fun aNewAssetOrGoalIsHighlightedOnce() {
+        val viewModel = DashboardViewModel(FakeDashboardEngine(), CoroutineScope(Dispatchers.Unconfined))
+        assertNull(viewModel.state.value.highlight)
+
+        viewModel.createAsset("Savings", "bank", "KZT", "10", "2026-01-01", "")
+        val asset = assertNotNull(viewModel.state.value.highlight)
+        assertEquals(DashboardRow.Asset(1), asset.key)
+        viewModel.highlightShown(asset)
+        assertNull(viewModel.state.value.highlight)
+
+        viewModel.createGoal("Emergency", "100", "KZT", null, "")
+        val goal = assertNotNull(viewModel.state.value.highlight)
+        assertEquals(DashboardRow.Goal(1), goal.key)
+        viewModel.highlightShown(goal)
+
+        viewModel.updateAsset(1, "Savings", "bank", "KZT", "11", "2026-01-02", "")
+        viewModel.refresh()
+        assertNull(viewModel.state.value.highlight)
+    }
+
+    @Test
+    fun aNewAssetOfAnotherCategoryKeepsTheCategoryAndSaysItIsHidden() {
+        val viewModel = DashboardViewModel(FakeDashboardEngine(), CoroutineScope(Dispatchers.Unconfined))
+        viewModel.selectCategory("crypto")
+
+        viewModel.createAsset("Savings", "bank", "KZT", "10", "2026-01-01", "")
+
+        assertNull(viewModel.state.value.highlight)
+        assertEquals("crypto", viewModel.state.value.selectedCategory)
+        assertEquals(ASSET_ADDED_HIDDEN_NOTICE, viewModel.state.value.notice)
+
+        viewModel.selectCategory("bank")
+        viewModel.createAsset("Deposit", "bank", "KZT", "10", "2026-01-01", "")
+        assertEquals(DashboardRow.Asset(2), viewModel.state.value.highlight?.key)
+        assertEquals("Dashboard updated", viewModel.state.value.notice)
+    }
+
+    @Test
     fun aDeferredFirstLoadShowsLoadingUntilItRan() {
         val engine = FakeDashboardEngine()
         val viewModel = DashboardViewModel(engine, CoroutineScope(Dispatchers.Unconfined), loadOnStart = false)
@@ -56,7 +97,9 @@ class DashboardViewModelTest {
     }
 }
 
-private class FakeDashboardEngine : DashboardEngine {
+internal class FakeDashboardEngine(assets: List<DashboardAsset> = emptyList()) : DashboardEngine {
+    private val assets = assets.toMutableList()
+    private val goals = mutableListOf<DashboardGoal>()
     var createdAssetValue: String? = null
     var updatedAssetValue: String? = null
     var snapshotValue: String? = null
@@ -76,8 +119,8 @@ private class FakeDashboardEngine : DashboardEngine {
             totalGoalCount = 0,
             capital = emptyList(),
             assetBreakdown = emptyList(),
-            assets = emptyList(),
-            goals = emptyList(),
+            assets = assets.toList(),
+            goals = goals.toList(),
         )
     }
 
@@ -90,7 +133,7 @@ private class FakeDashboardEngine : DashboardEngine {
         note: String,
     ): DashboardAsset {
         createdAssetValue = value
-        return asset()
+        return asset(assets.size + 1L, name, category).also { assets += it }
     }
 
     override suspend fun updateDashboardAsset(
@@ -130,8 +173,8 @@ private class FakeDashboardEngine : DashboardEngine {
         currency: String,
         targetDate: String?,
         note: String,
-    ) = app.ledgera.model.DashboardGoal(
-        id = 1,
+    ) = DashboardGoal(
+        id = goals.size + 1L,
         title = title,
         targetAmount = money(targetAmount.also { createdGoalTarget = it }, currency),
         currency = currency,
@@ -140,17 +183,17 @@ private class FakeDashboardEngine : DashboardEngine {
         createdAt = "2026-01-01",
         note = note,
         currentAmount = money("0.00", currency),
-    )
-
-    private fun asset() = DashboardAsset(
-        id = 1,
-        name = "Savings",
-        category = "bank",
-        currency = "KZT",
-        isActive = true,
-        createdAt = "2026-01-01",
-        note = "",
-        currentValue = money("0.00"),
-        currentSnapshotDate = null,
-    )
+    ).also { goals += it }
 }
+
+internal fun asset(id: Long = 1, name: String = "Savings", category: String = "bank") = DashboardAsset(
+    id = id,
+    name = name,
+    category = category,
+    currency = "KZT",
+    isActive = true,
+    createdAt = "2026-01-01",
+    note = "",
+    currentValue = money("0.00"),
+    currentSnapshotDate = null,
+)
