@@ -243,7 +243,7 @@ Delete payment	Удалить платеж
 Delete selected	Удалить выбранное
 Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Удалить выбранный долг или заём? Связанные операции останутся самостоятельными записями. История платежей будет удалена.
 Delete selected distribution node	Удалить выбранный элемент распределения
-Delete selected goal	Удалить выбранную цель
+Delete selected asset or goal	Удалить выбранный актив или цель
 Delete selected mandatory template (id={id})? Existing operation rows are kept.	Удалить выбранный обязательный шаблон (id={id})? Существующие операции останутся.
 Delete selected operation	Удалить выбранную операцию
 Delete selected operations	Удалить выбранные операции
@@ -396,7 +396,6 @@ Loan closed (id={id})	Займ закрыт (id={id})
 Loan created (id={id})	Заём создан (id={id})
 Loan deleted (id={id})	Заём удалён (id={id})
 Main Wallet	Основной кошелёк
-Manage assets	Управление активами
 Mandatory	Обязательные
 Mandatory record added (id={id})	Запись обязательного расхода добавлена (id={id})
 Mandatory template created (id={id})	Обязательный шаблон создан (id={id})
@@ -1321,3 +1320,15 @@ Show operation	Показать операцию
 Show payments	Показать платежи
 Template	Шаблон
 Earlier payments of this template may be missing here	Более ранние платежи по этому шаблону могли сюда не попасть
+Delete asset?	Удалить актив?
+"{name}" will no longer count in net worth and goals, on synced devices too. This cannot be undone.	Актив «{name}» больше не будет учитываться в капитале и целях, в том числе на синхронизированных устройствах. Это нельзя отменить.
+Its snapshots stay: the capital chart keeps the past months as they are.	История снимков останется: прошлые месяцы на графике капитала не изменятся.
+Not counted from	Не учитывать с
+The capital chart keeps the months before the month of this date.	На графике капитала останутся месяцы до месяца этой даты.
+Goals that will lose progress: {names}	Уменьшится прогресс целей: {names}
+Deactivate asset?	Деактивировать актив?
+"{name}" will not count in net worth and goals until you activate it again.	Актив «{name}» не будет учитываться в капитале и целях, пока вы снова его не активируете.
+Its snapshots will be erased, and the past months of the capital chart will change.	Снимки будут стёрты, и прошлые месяцы на графике капитала изменятся.
+Erase it from the history too	Удалить и из истории
+Delete goal?	Удалить цель?
+The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	Цель «{name}» будет удалена, в том числе на синхронизированных устройствах. Это нельзя отменить.
