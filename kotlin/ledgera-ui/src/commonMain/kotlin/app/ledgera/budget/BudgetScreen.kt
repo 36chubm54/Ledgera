@@ -9,6 +9,7 @@ import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
 
 import app.ledgera.ui.WhenEditable
+import app.ledgera.ui.formProperties
 import app.ledgera.validation.DateValidation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -108,6 +109,7 @@ fun BudgetScreen(
         val initialFocus = rememberInitialFocusRequester()
         AlertDialog(
             onDismissRequest = viewModel::closeEditLimit,
+            properties = formProperties(state.editLimit),
             title = { LText("Edit budget limit") },
             text = {
                 Column(
@@ -229,6 +231,7 @@ private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMod
     val initialFocus = rememberInitialFocusRequester()
     AlertDialog(
         onDismissRequest = viewModel::closeCreateDialog,
+        properties = formProperties(draft),
         title = { LText("New budget") },
         text = {
             Column(

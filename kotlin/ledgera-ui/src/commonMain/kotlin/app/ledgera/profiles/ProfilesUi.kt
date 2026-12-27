@@ -65,6 +65,7 @@ import app.ledgera.ui.MoreActionsButton
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.StatusLine
 import app.ledgera.ui.dialogWidth
+import app.ledgera.ui.formProperties
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.localMoment
 
@@ -344,6 +345,7 @@ private fun DeleteProfileDialog(
     val copy = remember(profile.id) { BackupExportForm(encrypted) }
     AlertDialog(
         onDismissRequest = viewModel::closeDialog,
+        properties = formProperties(copy.protect, copy.password, copy.repeated),
         title = { LText("Delete the profile?") },
         text = {
             Column(
@@ -398,11 +400,14 @@ internal fun ProfileForm(
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
     namePlaceholder: String? = null,
+    /** What [more] holds, see [formProperties]. */
+    input: List<Any?> = emptyList(),
     more: @Composable () -> Unit = {},
 ) {
     val initialFocus = rememberInitialFocusRequester()
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = formProperties(name, colour, input),
         title = { LText(title) },
         text = {
             Column(

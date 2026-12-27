@@ -50,6 +50,7 @@ import app.ledgera.model.SyncTableCount
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.focusOnOpen
+import app.ledgera.ui.formProperties
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentEpochSeconds
 import app.ledgera.shortcuts.shortcutTextInput
@@ -519,6 +520,7 @@ private fun JoinSyncGroupDialog(
     val submit: () -> Unit = { if (valid && !busy) onJoin(address, code) }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        properties = formProperties(address, code),
         title = { LText(if (device == null) "Join a group" else "Join ${device.name}") },
         text = {
             Column(

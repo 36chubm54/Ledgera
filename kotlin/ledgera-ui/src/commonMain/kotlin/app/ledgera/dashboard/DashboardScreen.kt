@@ -20,6 +20,7 @@ import app.ledgera.ui.EmptyState
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.WhenEditable
+import app.ledgera.ui.formProperties
 import app.ledgera.ui.parseHexColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -637,6 +638,7 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
     }
     AlertDialog(
         onDismissRequest = close,
+        properties = formProperties(name, category, currency, value, date, note),
         title = { LText(if (asset == null) "Create asset" else "Edit asset") },
         text = {
             Column(
@@ -706,6 +708,7 @@ private fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit)
     }
     AlertDialog(
         onDismissRequest = close,
+        properties = formProperties(date, rows),
         title = { LText("Refresh assets") },
         text = {
             Column(
@@ -785,7 +788,7 @@ private fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
         viewModel.createGoal(title, target, currency, DateValidation.formatGuiDateToYmd(date), "")
         close()
     }
-    AlertDialog(onDismissRequest = close, title = { LText("Create goal") }, text = { Column(Modifier.formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
+    AlertDialog(onDismissRequest = close, properties = formProperties(title, target, currency, date), title = { LText("Create goal") }, text = { Column(Modifier.formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
         OutlinedTextField(title, { title = it }, label = { LText("Title") }, singleLine = true, modifier = Modifier.focusOnOpen(initialFocus))
         OutlinedTextField(target, { target = it }, label = { LText("Target amount") }, singleLine = true)
         OutlinedTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true)

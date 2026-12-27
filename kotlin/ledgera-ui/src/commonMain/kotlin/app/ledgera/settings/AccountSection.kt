@@ -61,6 +61,7 @@ import app.ledgera.ui.RECOVERY_KEY_LENGTH
 import app.ledgera.ui.RecoveryKeyField
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
+import app.ledgera.ui.formProperties
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentEpochSeconds
 
@@ -672,6 +673,7 @@ internal fun RecoveryKeyPrompt(
     val submit = { if (!busy && typed.length == RECOVERY_KEY_LENGTH) onSubmit(typed) }
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
+        properties = formProperties(typed),
         title = { LText(title) },
         text = {
             Column(

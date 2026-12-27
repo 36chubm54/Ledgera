@@ -31,6 +31,7 @@ import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.PasswordField
 import app.ledgera.ui.dialogWidth
+import app.ledgera.ui.formProperties
 
 /** The rules for the password of a protected copy. */
 internal object BackupPassword {
@@ -82,6 +83,7 @@ internal fun BackupExportDialog(encrypted: Boolean, onExport: (String?) -> Unit,
     val export = { if (form.problem == null) onExport(form.passwordToUse) }
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = formProperties(form.protect, form.password, form.repeated),
         title = { LText("Save a copy of the ledger") },
         text = {
             Column(
@@ -134,6 +136,7 @@ internal fun BackupSecretDialog(busy: Boolean, error: String?, onSubmit: (String
     val submit = { if (!busy && secret.isNotBlank()) onSubmit(secret) }
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
+        properties = formProperties(secret),
         title = { LText("This backup is protected") },
         text = {
             Column(

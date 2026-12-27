@@ -98,6 +98,7 @@ import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.WalletIconKeys
 import app.ledgera.ui.WhenEditable
+import app.ledgera.ui.formProperties
 import app.ledgera.ui.toComposeTagColor
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
@@ -927,6 +928,7 @@ private fun ExchangeRateCredentialDialog(
     fun submit() { onSave(secret) }
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = formProperties(secret),
         title = { LText(title) },
         text = {
             Column(Modifier.formKeyboardNavigation(onCancel, { if (secret.isNotBlank() && !loading) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1012,6 +1014,7 @@ private fun CustomProviderDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!loading) onCancel() },
+        properties = formProperties(request),
         title = { LText(if (existingProvider == null) "Add custom provider" else "Edit custom provider") },
         text = {
             Column(
@@ -1241,6 +1244,7 @@ private fun CurrencyRateDialog(
     fun submit() { onSave(baseCurrency, currency, RateValidation.normalizeRateText(rate), DateValidation.formatGuiDateToYmd(date).orEmpty(), source) }
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = formProperties(currency, rate, date, source),
         title = { LText(if (existingRate == null) "Add currency rate" else "Update currency rate") },
         text = {
             Column(
@@ -1535,6 +1539,7 @@ private fun CreateWalletDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = formProperties(name, initialBalance, allowNegative, currency, color, iconKey),
         title = { LText("Add wallet") },
         text = {
             Column(
@@ -1624,6 +1629,7 @@ internal fun WalletProfileDialog(
     fun submit() { onSave(UpdateWalletProfileRequest(wallet.id, name.trim(), selectedColor, selectedIcon, allowNegative)) }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
+        properties = formProperties(name, color, iconKey, allowNegative),
         title = { LText("Edit wallet") },
         text = {
             Column(

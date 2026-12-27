@@ -20,6 +20,7 @@ import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.dialogWidth
+import app.ledgera.ui.formProperties
 import app.ledgera.ui.wideDialogWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -345,6 +346,7 @@ private fun MandatoryTemplateDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
+        properties = formProperties(draft),
         title = {
             LText(
                 when {
@@ -466,6 +468,7 @@ private fun AddMandatoryToRecordsDialog(
     val validationError = MandatoryValidation.validateAddToRecordsDraft(draft)
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
+        properties = formProperties(draft),
         title = { LText("Add mandatory template to records") },
         text = {
             Column(

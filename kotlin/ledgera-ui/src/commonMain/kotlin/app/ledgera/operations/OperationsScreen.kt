@@ -20,6 +20,7 @@ import app.ledgera.ui.EmptyState
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.WhenEditable
+import app.ledgera.ui.formProperties
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.MoreActionsButton
@@ -646,6 +647,7 @@ private fun CreateTransferDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = formProperties(date, amount, commissionAmount, note),
         title = { LText("Add transfer") },
         text = {
             Column(
@@ -852,6 +854,7 @@ private fun CreateOperationDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = formProperties(type, date, amount, category, note, tags),
         title = { LText("Add operation") },
         text = {
             CreateOperationForm(
@@ -1066,6 +1069,7 @@ private fun EditOperationDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = formProperties(draft),
         title = { LText(if (LocalViewOnly.current) "View only" else "Edit operation") },
         text = {
             Column(
@@ -1234,6 +1238,7 @@ private fun EditTransferDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = formProperties(draft),
         title = { LText(if (LocalViewOnly.current) "View only" else "Edit transfer #${draft.id}") },
         text = {
             Column(

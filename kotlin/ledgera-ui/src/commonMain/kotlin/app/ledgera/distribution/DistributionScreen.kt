@@ -10,6 +10,7 @@ import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.WhenEditable
+import app.ledgera.ui.formProperties
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.PageScaffold
@@ -455,7 +456,7 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
         close()
     }
 
-    AlertDialog(onDismissRequest = close, title = { LText(title) }, text = {
+    AlertDialog(onDismissRequest = close, properties = formProperties(name, group, pct), title = { LText(title) }, text = {
         val focusTracker = LocalShortcutFocusTracker.current
         LaunchedEffect(dialog, initialFocus, dialogFocus, focusTracker) {
             repeat(40) {

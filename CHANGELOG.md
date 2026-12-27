@@ -159,6 +159,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop: a click beside a form with something typed in it no longer closes it. What was typed was lost without a question, on every tab. Cancel and `Escape` close it as before, and an untouched form still closes by such a click.
 - Dashboard opens when there is no rate for the currency of a deleted or deactivated asset; the past months of the capital chart are then without that asset. It used to show only an error, since such an asset still counts in the months before it was deleted or deactivated.
 - Sync: a device updated after an asset was deleted or deactivated on another one learns the date. The earlier build took the edit without it, and after the update the asset stayed in the list and in net worth on that device for good.
 - Kotlin Desktop updates: the copy made before an update takes the `-journal` file of a closed profile along. After a crash in the middle of a write the ledger could not be brought back whole without it.

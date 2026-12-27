@@ -427,10 +427,13 @@ fun ConfirmDeleteDialog(
     submitting: Boolean = false,
     confirmEnabled: Boolean = true,
     error: String? = null,
+    /** What [extraContent] holds, see [formProperties]. */
+    input: Any? = null,
     extraContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
+        properties = formProperties(input),
         title = { LText(title) },
         text = {
             Column(

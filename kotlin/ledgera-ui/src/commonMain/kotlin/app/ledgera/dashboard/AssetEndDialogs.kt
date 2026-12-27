@@ -23,6 +23,7 @@ import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.ui.dialogWidth
+import app.ledgera.ui.formProperties
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentLedgerDate
 
@@ -68,6 +69,7 @@ internal fun DeactivateAssetDialog(
     }
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = formProperties(day.text),
         title = { LText("Deactivate asset?") },
         text = {
             Column(
@@ -100,6 +102,7 @@ internal fun DeleteAssetDialog(
         confirmEnabled = erase || day.ymd != null,
         onConfirm = { if (erase) onErase() else day.ymd?.let(onDelete) },
         onDismiss = onCancel,
+        input = day.text to erase,
     ) {
         LosingProgress(goals)
         when {

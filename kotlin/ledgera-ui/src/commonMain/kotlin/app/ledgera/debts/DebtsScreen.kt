@@ -8,6 +8,7 @@ import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LocalAppLocalization
 
 import app.ledgera.ui.WhenEditable
+import app.ledgera.ui.formProperties
 import app.ledgera.validation.DateValidation
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
@@ -455,6 +456,7 @@ private fun CreateDebtDialog(
     val validationError = DebtsValidation.validateCreateDraft(draft, baseCurrency)
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
+        properties = formProperties(draft),
         title = { LText(if (draft.kind == "loan") "Add loan" else "Add debt") },
         text = {
             Column(
@@ -551,6 +553,7 @@ private fun EditDebtDialog(
     val validationError = DebtsValidation.validateEditDraft(draft)
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
+        properties = formProperties(draft),
         title = { LText(if (draft.kind == "loan") "Edit loan" else "Edit debt") },
         text = {
             Column(
@@ -633,6 +636,7 @@ private fun DebtActionDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
+        properties = formProperties(draft),
         title = { LText(title) },
         text = {
             Column(

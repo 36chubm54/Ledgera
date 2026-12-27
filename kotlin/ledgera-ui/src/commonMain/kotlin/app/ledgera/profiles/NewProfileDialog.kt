@@ -106,6 +106,7 @@ internal fun NewProfileDialog(
         },
         onSubmit = submit,
         onCancel = viewModel::closeDialog,
+        input = listOf(beginning, currency, walletName, balance, secret, address, code),
     ) {
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             Beginning.entries.forEach { ChoiceRow(it.title, it.description, beginning == it) { beginning = it } }
