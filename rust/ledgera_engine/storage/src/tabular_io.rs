@@ -384,6 +384,8 @@ pub(crate) fn import_mandatory_plan(
         for template in &plan.templates {
             insert_import_mandatory_template_in_tx(tx, template)?;
         }
+        // The links went with the templates that were replaced.
+        link_earlier_payments(tx)?;
         tx.renumber_on_commit(IdSequence::MandatoryTemplates);
         Ok(())
     })?;

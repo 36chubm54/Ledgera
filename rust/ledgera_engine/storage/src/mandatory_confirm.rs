@@ -9,10 +9,13 @@
 //!
 //! A record added from a template by hand gets a row too, under a name of its own
 //! instead of a planned date ([`link_manual_record`]). It only says which template
-//! the record came from and decides nothing.
+//! the record came from and decides nothing. Payments from before links existed get
+//! such a row once ([`link_earlier_payments_once`]).
 
 use super::*;
 
+/// Set when the payments from before links existed were given theirs (local).
+const EARLIER_LINKED_META_KEY: &str = "mandatory_earlier_payments_linked";
 /// How `planned_date` starts in the row of a record added by hand.
 const MANUAL_PREFIX: &str = "manual:";
 
@@ -640,6 +643,98 @@ pub(crate) fn link_manual_record(
         (template_id, MANUAL_PREFIX, record_id),
     )
     .map_err(sqlite_err)?;
+    Ok(())
+}
+
+/// Links the payments an earlier version wrote. Runs once for a ledger: later
+/// payments are linked as they are written.
+pub(crate) fn link_earlier_payments_once(conn: &Connection) -> StorageResult<()> {
+    if meta(conn, EARLIER_LINKED_META_KEY)?.is_some() {
+        return Ok(());
+    }
+    conn.execute_batch("SAVEPOINT link_earlier_payments").map_err(sqlite_err)?;
+    let linked = link_earlier_payments(conn)
+        .and_then(|()| set_meta(conn, EARLIER_LINKED_META_KEY, "1"));
+    let end = if linked.is_ok() {
+        "RELEASE link_earlier_payments"
+    } else {
+        "ROLLBACK TO link_earlier_payments; RELEASE link_earlier_payments"
+    };
+    conn.execute_batch(end).map_err(sqlite_err)?;
+    linked
+}
+
+/// Links every mandatory payment that has no link with the one template it can come
+/// from. A payment copies the category, the note and the currency of its template, and
+/// these cannot be edited in either. When several templates share them, the period and
+/// the amount have to tell which one it is; when they do not, there is no link.
+pub(crate) fn link_earlier_payments(conn: &Connection) -> StorageResult<()> {
+    type Name = (String, String, String);
+    let name = |category: &str, note: &str, currency: &str| -> Name {
+        (
+            category.trim().to_owned(),
+            note.trim().to_owned(),
+            currency.trim().to_uppercase(),
+        )
+    };
+    let mut templates: HashMap<Name, Vec<MandatoryExpenseRow>> = HashMap::new();
+    for template in mandatory_templates_in_tx(conn)? {
+        templates
+            .entry(name(&template.category, &template.note, &template.currency))
+            .or_default()
+            .push(template);
+    }
+    if templates.is_empty() {
+        return Ok(());
+    }
+
+    // Two devices that link the same record have to make one row of it.
+    let uuid = if table_has_column(conn, "records", "uuid")? { "uuid" } else { "NULL" };
+    let mut found: Vec<(i64, i64, Option<String>)> = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT id, {uuid}, category, COALESCE(note, ''), currency, COALESCE(period, ''),
+                        COALESCE(amount_original_minor,
+                                 CAST(ROUND(amount_original * 100.0) AS INTEGER))
+                 FROM records
+                 WHERE type = 'mandatory_expense'
+                   AND id NOT IN (SELECT record_id FROM mandatory_decisions
+                                  WHERE record_id IS NOT NULL)"
+            ))
+            .map_err(sqlite_err)?;
+        let mut rows = stmt.query([]).map_err(sqlite_err)?;
+        while let Some(row) = rows.next().map_err(sqlite_err)? {
+            let text = |index: usize| row.get::<_, String>(index).map_err(sqlite_err);
+            let Some(candidates) = templates.get(&name(&text(2)?, &text(3)?, &text(4)?)) else {
+                continue;
+            };
+            let (period, amount) = (text(5)?, row.get::<_, i64>(6).map_err(sqlite_err)?);
+            let template = match candidates.as_slice() {
+                [only] => Some(only),
+                several => {
+                    let mut same = several.iter().filter(|template| {
+                        template.amount_original == amount
+                            && template.period.trim().eq_ignore_ascii_case(period.trim())
+                    });
+                    same.next().filter(|_| same.next().is_none())
+                }
+            };
+            if let Some(template) = template {
+                let record_id = row.get(0).map_err(sqlite_err)?;
+                found.push((template.id, record_id, row.get(1).map_err(sqlite_err)?));
+            }
+        }
+    }
+    for (template_id, record_id, uuid) in found {
+        conn.execute(
+            "INSERT OR IGNORE INTO mandatory_decisions
+                 (template_id, planned_date, status, record_id)
+             VALUES (?1, ?2 || COALESCE(?3, lower(hex(randomblob(16)))), 'paid', ?4)",
+            (template_id, MANUAL_PREFIX, uuid, record_id),
+        )
+        .map_err(sqlite_err)?;
+    }
     Ok(())
 }
 

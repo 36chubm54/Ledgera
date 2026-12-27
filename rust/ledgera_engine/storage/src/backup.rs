@@ -1246,6 +1246,8 @@ pub(crate) fn import_content(
         }
         if table_exists(tx, "mandatory_decisions")? {
             crate::restart_mandatory_confirmation_in_tx(tx)?;
+            // The copy has no links either.
+            crate::link_earlier_payments(tx)?;
         }
         Ok(imported_rows)
     })?

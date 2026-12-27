@@ -695,6 +695,7 @@ fn bring_up_to_date(conn: &Connection, created: bool) -> StorageResult<()> {
     ensure_transfer_currency_columns_on_conn(conn)?;
     ensure_wallet_profile_schema(conn)?;
     ensure_mandatory_confirm_schema(conn)?;
+    link_earlier_payments_once(conn)?;
     conn.execute(
         "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('base_currency', 'KZT')",
         [],

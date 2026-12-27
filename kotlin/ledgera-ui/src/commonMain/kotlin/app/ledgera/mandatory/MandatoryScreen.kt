@@ -26,6 +26,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -377,7 +378,7 @@ private fun MandatoryTemplateDialog(
                 SingleLineField(
                     value = draft.amountBase,
                     onValueChange = { if (draft.id != null) onDraftChange(draft.copy(amountBase = it)) },
-                    label = "Amount in base currency",
+                    label = if (showOriginal) "Amount in base currency" else "Amount",
                     enabled = draft.id != null,
                     modifier = if (showOriginal) Modifier else Modifier.focusOnOpen(initialFocus),
                 )
@@ -645,7 +646,7 @@ private fun PeriodChips(selectedPeriod: String, onSelected: (String) -> Unit) {
     val periods = listOf("daily", "weekly", "monthly", "yearly")
     Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
         LText("Period", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             periods.forEach { period ->
                 if (period == selectedPeriod) {
                     Button(onClick = { onSelected(period) }) { LText(period) }

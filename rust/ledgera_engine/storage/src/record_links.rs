@@ -29,8 +29,8 @@ pub struct RecordLinks {
     /// The debt or loan the record belongs to.
     pub debt_key: Option<String>,
     /// The template of a mandatory payment. Known only for payments booked from the list of
-    /// auto-payments or added from the template by hand, where a decision keeps both; never
-    /// guessed from the date and the amount.
+    /// auto-payments or added from the template by hand, where a decision keeps both, and
+    /// for earlier ones that only one template can have made (`link_earlier_payments`).
     pub template_key: Option<String>,
 }
 
@@ -277,6 +277,69 @@ mod tests {
         let filters = template_payment_filters(db).unwrap();
         let name = |id: i64| template_name(db, filters[&id].template_decision_id.unwrap()).unwrap();
         assert_eq!((name(rent).as_deref(), name(net).as_deref()), (Some("Rent"), Some("Net")));
+    }
+
+    #[test]
+    fn earlier_payments_are_linked_once_when_one_template_fits() {
+        on_both("links_earlier", |db, _| earlier_links(db));
+    }
+
+    fn earlier_links(db: &str) {
+        let rent = template(db, "Rent");
+        // Two alike: only the amount tells them apart.
+        let small = template(db, "Net");
+        let big = template(db, "Net");
+        let conn = Connection::open(db).unwrap();
+        conn.execute("UPDATE mandatory_expenses SET amount_original_minor = 2000 WHERE id = ?1", [big])
+            .unwrap();
+        for id in [rent, small, big, big] {
+            let date = format!("2026-01-{:02}", 10 + record_list_rows(db).unwrap().len());
+            let payload = MandatoryAddToRecordsPayload { template_id: id, date, wallet_id: 101 };
+            mandatory_add_to_records(db, &payload).unwrap();
+        }
+        // As an earlier version left them; the rent has another amount since.
+        conn.execute("DELETE FROM mandatory_decisions", []).unwrap();
+        conn.execute(
+            "UPDATE records SET amount_original_minor = 700 WHERE note = 'Rent'",
+            [],
+        )
+        .unwrap();
+        let last: i64 = conn
+            .query_row("SELECT MAX(id) FROM records WHERE type = 'mandatory_expense'", [], |row| row.get(0))
+            .unwrap();
+        conn.execute("UPDATE records SET amount_original_minor = 3000 WHERE id = ?1", [last]).unwrap();
+        conn.execute("DELETE FROM schema_meta WHERE key = 'mandatory_earlier_payments_linked'", [])
+            .unwrap();
+        assert!(template_payment_filters(db).unwrap().is_empty());
+
+        initialize_database(db).unwrap();
+        let counts = || [rent, small, big].map(|id| payments(db, id).len());
+        assert_eq!(counts(), [1, 1, 1], "the last one fits neither and has no link");
+        initialize_database(db).unwrap();
+        assert_eq!(counts(), [1, 1, 1]);
+        // Once: what loses its link later is not looked at again.
+        conn.execute("DELETE FROM mandatory_decisions", []).unwrap();
+        initialize_database(db).unwrap();
+        assert_eq!(counts(), [0, 0, 0]);
+    }
+
+    #[test]
+    fn restored_and_imported_templates_get_their_payments_back() {
+        on_both("links_restored", |db, _| {
+            let rent = template(db, "Rent");
+            template(db, "Net");
+            pay(db, rent, "2026-01-05");
+            let (copy, table) = (format!("{db}.json"), format!("{db}.csv"));
+            export_full_backup_json(db, &copy).unwrap();
+            import_full_backup_json(db, &copy).unwrap();
+            assert_eq!(payments(db, rent), ["2026-01-05"]);
+
+            export_mandatory_csv(db, &table).unwrap();
+            import_mandatory_csv(db, &table).unwrap();
+            assert_eq!(payments(db, rent), ["2026-01-05"]);
+            std::fs::remove_file(&copy).unwrap();
+            std::fs::remove_file(&table).unwrap();
+        });
     }
 
     #[test]
