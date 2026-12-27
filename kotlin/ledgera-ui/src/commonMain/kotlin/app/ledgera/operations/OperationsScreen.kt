@@ -23,6 +23,7 @@ import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.MoreActionsButton
+import app.ledgera.ui.LinkText
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
@@ -125,6 +126,8 @@ object NoOperationsFileActions : OperationsFileActions {
 @Composable
 fun OperationsScreen(
     viewModel: OperationsViewModel,
+    onOpenDebt: (String) -> Unit,
+    onOpenTemplate: (String) -> Unit,
     modifier: Modifier = Modifier,
     fileActions: OperationsFileActions = NoOperationsFileActions,
 ) {
@@ -272,6 +275,7 @@ fun OperationsScreen(
                     categories = state.categories,
                     tags = state.tags,
                     totals = state.totals,
+                    templateName = state.filterTemplateName,
                     onFilterChanged = { filter -> viewModel.changeFilter(filter) },
                 )
             }
@@ -303,6 +307,8 @@ fun OperationsScreen(
                                             state.selectedBulkTransferIds,
                                         ),
                                         selectiveDeleteMode = state.selectiveDeleteMode,
+                                        onOpenDebt = onOpenDebt,
+                                        onOpenTemplate = onOpenTemplate,
                                         flash = if (item.key == flashKey) journalFlash.value else 0f,
                                         onClick = {
                                             if (state.selectiveDeleteMode) {
@@ -1450,6 +1456,8 @@ private fun OperationRow(
     selected: Boolean,
     selectiveDeleteMode: Boolean,
     onClick: () -> Unit,
+    onOpenDebt: (String) -> Unit,
+    onOpenTemplate: (String) -> Unit,
     /** 0..1: how strongly the row flashes after it was saved from a dialog. */
     flash: Float = 0f,
 ) {
@@ -1526,7 +1534,15 @@ private fun OperationRow(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (item.linkedLabel != null) {
-                    Caption(item.linkedLabel)
+                    val label = localization.text(item.linkedLabel)
+                    when {
+                        // While rows are being ticked a click only ticks.
+                        selectiveDeleteMode -> Caption(item.linkedLabel)
+                        item.debtKey != null -> LinkText(label, "Show debt", onClick = { onOpenDebt(item.debtKey) })
+                        item.templateKey != null ->
+                            LinkText(label, "Show template", onClick = { onOpenTemplate(item.templateKey) })
+                        else -> Caption(item.linkedLabel)
+                    }
                 }
                 if (selectiveDeleteMode && !item.bulkSelectable) {
                     Caption("Linked record is kept")

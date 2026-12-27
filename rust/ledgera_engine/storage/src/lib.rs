@@ -584,6 +584,7 @@ mod audit;
 mod metrics;
 mod planning;
 mod record_filter;
+mod record_links;
 mod reporting;
 mod timeline;
 
@@ -592,6 +593,10 @@ pub use analytics::{
     analytics_list_years,
 };
 pub use record_filter::RecordFilterPayload;
+pub use record_links::{
+    RecordLinks, debt_keys, debt_payment_record_keys, record_links, template_name,
+    template_keys, template_payment_filters,
+};
 pub use audit::{AuditFindingRow, audit_run, audit_run_for_date};
 pub use dashboard::{
     AssetBreakdownPayload, AssetPayload, AssetSnapshotUpdatePayload, CapitalPointPayload,

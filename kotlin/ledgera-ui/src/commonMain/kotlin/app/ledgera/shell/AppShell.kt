@@ -694,16 +694,19 @@ fun AppShell(
                     when (selectedSection) {
                         DesktopSection.Operations -> OperationsScreen(
                             operationsViewModel,
+                            onOpenDebt = navigation::openDebt,
+                            onOpenTemplate = navigation::openTemplate,
                             fileActions = operationsFileActions,
                         )
                         DesktopSection.Reports -> ReportsScreen(reportsViewModel, reportsScrollState, reportsFileActions, reportPdfPalette)
                         DesktopSection.Analytics -> AnalyticsScreen(analyticsViewModel, analyticsScrollState, navigation::openRecords)
                         DesktopSection.Dashboard -> DashboardScreen(dashboardViewModel, dashboardScrollState)
                         DesktopSection.Budget -> BudgetScreen(budgetViewModel, navigation::openRecords)
-                        DesktopSection.Debts -> DebtsScreen(debtsViewModel)
+                        DesktopSection.Debts -> DebtsScreen(debtsViewModel, onOpenRecord = { key: String -> navigation.openRecord(key) })
                         DesktopSection.Distribution -> DistributionScreen(distributionViewModel, distributionScrollState)
                         DesktopSection.Mandatory -> MandatoryScreen(
                             viewModel = mandatoryViewModel,
+                            onOpenRecords = navigation::openRecords,
                             fileActions = mandatoryFileActions,
                         )
                         DesktopSection.Settings -> SettingsScreen(

@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
@@ -36,7 +37,6 @@ internal const val SHOW_OPERATIONS = "Show operations"
  * An amount that opens the records it adds up. Without a [filter] it is plain text: a zero or an
  * average has no list to show. The link is only as wide as the text, wherever [alignment] puts it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FigureText(
     text: String,
@@ -50,28 +50,42 @@ fun FigureText(
     Box(modifier, contentAlignment = alignment) {
         if (filter == null) {
             Text(text, color = color, style = style)
-            return@Box
+        } else {
+            LinkText(text, SHOW_OPERATIONS, onClick = { onOpen(filter) }, color = color, style = style)
         }
-        val label = LocalAppLocalization.current.text(SHOW_OPERATIONS)
-        val interaction = remember { MutableInteractionSource() }
-        val hovered by interaction.collectIsHoveredAsState()
-        val focused by interaction.collectIsFocusedAsState()
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            tooltip = { PlainTooltip { Text(label) } },
-            state = rememberTooltipState(),
-        ) {
-            Text(
-                text,
-                modifier = Modifier
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    // While it has the focus, Enter opens it instead of running a tab's shortcut.
-                    .shortcutInput(ShortcutInputKind.LINK)
-                    .clickable(interaction, indication = null, onClickLabel = label, role = Role.Button) { onOpen(filter) },
-                color = color,
-                style = style,
-                textDecoration = if (hovered || focused) TextDecoration.Underline else null,
-            )
-        }
+    }
+}
+
+/** Text that opens another place of the ledger. When it does not say which, [hint] does in a tooltip. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LinkText(
+    text: String,
+    hint: String? = null,
+    onClick: () -> Unit,
+    color: Color = MaterialTheme.colorScheme.primary,
+    style: TextStyle = MaterialTheme.typography.bodySmall,
+) {
+    val label = hint?.let { LocalAppLocalization.current.text(it) }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { label?.let { PlainTooltip { Text(it) } } },
+        state = rememberTooltipState(),
+        enableUserInput = label != null,
+    ) {
+        Text(
+            text,
+            modifier = Modifier
+                .pointerHoverIcon(PointerIcon.Hand)
+                // While it has the focus, Enter opens it instead of running a tab's shortcut.
+                .shortcutInput(ShortcutInputKind.LINK)
+                .clickable(interaction, indication = null, onClickLabel = label, role = Role.Button, onClick = onClick),
+            color = color,
+            style = style,
+            textDecoration = if (hovered || focused) TextDecoration.Underline else null,
+        )
     }
 }

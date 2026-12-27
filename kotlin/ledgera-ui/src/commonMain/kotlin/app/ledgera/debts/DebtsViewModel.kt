@@ -28,6 +28,8 @@ data class DebtsUiState(
     val debts: List<DebtItem> = emptyList(),
     val selectedDebtId: Long? = null,
     val selectedHistory: List<DebtPaymentItem> = emptyList(),
+    /** The debt a link has just opened, until the list has scrolled to it. */
+    val scrollToDebtId: Long? = null,
     val wallets: List<WalletOption> = emptyList(),
     val baseCurrency: String = "KZT",
     val createDraft: DebtDraft? = null,
@@ -73,6 +75,9 @@ class DebtsViewModel(
     override val ledgerLoads get() = listLoads
     private val historyLoads = LatestLoad(scope)
 
+    /** The debt a link leads to, looked up in the next load: ids may have changed since. */
+    private var pendingKey: String? = null
+
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
         fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
@@ -110,7 +115,10 @@ class DebtsViewModel(
             val baseCurrency = engine.baseCurrency()
             val wallets = engine.listWallets()
             val debts = engine.listDebts()
-            val wanted = mutableState.value.selectedDebtId?.takeIf { selectedId ->
+            val linkKey = pendingKey
+            val linked = linkKey?.let { key -> debts.firstOrNull { it.key == key }?.id }
+            // A debt that is gone by now is not replaced by another one.
+            val wanted = if (linkKey != null) linked else mutableState.value.selectedDebtId?.takeIf { selectedId ->
                 debts.any { it.id == selectedId }
             } ?: debts.firstOrNull()?.id
             val history = wanted?.let { engine.listDebtPayments(it) }.orEmpty()
@@ -118,7 +126,9 @@ class DebtsViewModel(
             // Merge into the state as it is now: a dialog opened or a debt picked during
             // the load stays as the user left it.
             val current = mutableState.value
-            val selectedDebtId = current.selectedDebtId?.takeIf { selectedId ->
+            val followsLink = linkKey != null && pendingKey == linkKey
+            if (followsLink) pendingKey = null
+            val selectedDebtId = if (followsLink) wanted else current.selectedDebtId?.takeIf { selectedId ->
                 debts.any { it.id == selectedId }
             } ?: wanted
             val selectedHistory = if (selectedDebtId == wanted) history else current.selectedHistory
@@ -136,6 +146,7 @@ class DebtsViewModel(
                 debts = debts,
                 selectedDebtId = selectedDebtId,
                 selectedHistory = selectedHistory,
+                scrollToDebtId = if (followsLink) linked else current.scrollToDebtId,
                 wallets = wallets,
                 baseCurrency = baseCurrency,
                 editDraft = current.editDraft?.takeIf { draft ->
@@ -153,7 +164,20 @@ class DebtsViewModel(
         }
     }
 
+    /** Selects the debt a link leads to and brings it into view. */
+    fun reveal(key: String) {
+        pendingKey = key
+        historyLoads.cancel()
+        refresh()
+    }
+
+    /** The list has scrolled to the debt a link opened. */
+    fun debtShown() {
+        mutableState.value = mutableState.value.copy(scrollToDebtId = null)
+    }
+
     fun selectDebt(debtId: Long) {
+        pendingKey = null
         val debt = mutableState.value.debts.firstOrNull { it.id == debtId }
         if (debt == null) {
             mutableState.value = mutableState.value.copy(error = "Debt not found", notice = null)

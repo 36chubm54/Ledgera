@@ -4,7 +4,7 @@ import app.ledgera.model.OperationFilter
 import app.ledgera.validation.DateValidation
 
 /** One condition of the journal's filter, as the strip above the journal shows it. */
-enum class OperationCondition { Period, Type, Wallet, Category, Tag, NoTransfers, NoMandatory }
+enum class OperationCondition { Period, Type, Wallet, Category, Tag, NoTransfers, NoMandatory, Template }
 
 /** The conditions in effect. A date still being typed is not one yet. */
 fun OperationFilter.conditions(): List<OperationCondition> = buildList {
@@ -18,6 +18,7 @@ fun OperationFilter.conditions(): List<OperationCondition> = buildList {
     if (tag != null) add(OperationCondition.Tag)
     if (withoutTransfers) add(OperationCondition.NoTransfers)
     if (withoutMandatory) add(OperationCondition.NoMandatory)
+    if (templateDecisionId != null) add(OperationCondition.Template)
 }
 
 /** The filter with one condition removed and the others kept. */
@@ -29,6 +30,7 @@ fun OperationFilter.without(condition: OperationCondition): OperationFilter = wh
     OperationCondition.Tag -> copy(tag = null, tagAnyCase = false)
     OperationCondition.NoTransfers -> withTransfers(true)
     OperationCondition.NoMandatory -> copy(withoutMandatory = false)
+    OperationCondition.Template -> copy(templateDecisionId = null)
 }
 
 /** Without transfers the journal lists what Analytics counts, old records of that category included. */

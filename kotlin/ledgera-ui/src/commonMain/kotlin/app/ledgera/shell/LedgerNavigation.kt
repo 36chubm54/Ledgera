@@ -1,6 +1,9 @@
 package app.ledgera.shell
 
+import app.ledgera.debts.DebtsViewModel
+import app.ledgera.mandatory.MandatoryViewModel
 import app.ledgera.model.OperationFilter
+import app.ledgera.model.OperationRecord
 import app.ledgera.operations.OperationsViewModel
 import app.ledgera.operations.fromEngineDates
 import app.ledgera.validation.DateValidation
@@ -34,7 +37,11 @@ internal const val MAX_HISTORY = 50
  * and do not know each other. A step is made by opening a place; editing the filter changes the
  * step a person is on.
  */
-class LedgerNavigation(private val journal: OperationsViewModel) {
+class LedgerNavigation(
+    private val journal: OperationsViewModel,
+    private val debts: DebtsViewModel,
+    private val templates: MandatoryViewModel,
+) {
     private val mutableState = MutableStateFlow(LedgerNavigationState())
     val state: StateFlow<LedgerNavigationState> = mutableState.asStateFlow()
 
@@ -53,12 +60,29 @@ class LedgerNavigation(private val journal: OperationsViewModel) {
         journal.show(wanted)
     }
 
-    /** Brings one record into view, without a filter if it is hidden by one. */
-    fun openRecord(recordId: Long) {
-        if (state.value.section != DesktopSection.Operations) {
+    /** Brings one operation into view, without a filter if it is hidden by one. */
+    fun openRecord(recordId: Long) = openRecord { it.id == recordId }
+
+    /** The same for an operation that a link names by its key. */
+    fun openRecord(key: String) = openRecord { it.key == key }
+
+    private fun openRecord(wanted: (OperationRecord) -> Boolean) {
+        if (state.value.section != DesktopSection.Operations || journal.filterShowing(wanted) != journal.settledFilter()) {
             step(LedgerPlace(DesktopSection.Operations), replacesFilter = true)
         }
-        journal.reveal(recordId)
+        journal.reveal(wanted)
+    }
+
+    /** Opens the debt or loan an operation belongs to. */
+    fun openDebt(key: String) {
+        open(DesktopSection.Debts)
+        debts.reveal(key)
+    }
+
+    /** Shows the template a mandatory payment was booked from. */
+    fun openTemplate(key: String) {
+        open(DesktopSection.Mandatory)
+        templates.reveal(key)
     }
 
     /** Returns to the place opened before this one; does nothing at the start of the history. */

@@ -18,6 +18,9 @@ import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.DestructiveOutlinedButton
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.FormErrors
+import app.ledgera.ui.LinkText
+import app.ledgera.operations.interruptibleScroll
+import app.ledgera.operations.revealCentered
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.wideDialogWidth
@@ -40,6 +43,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -63,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -81,7 +86,7 @@ import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.focusOnOpen
 
 @Composable
-fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
+fun DebtsScreen(viewModel: DebtsViewModel, onOpenRecord: (String) -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsState()
     val shortcutController = LocalShortcutController.current
     val pendingShortcut by shortcutController.pendingCommand
@@ -116,6 +121,8 @@ fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
                 debts = state.debts,
                 selectedDebtId = state.selectedDebtId,
                 loading = state.loading,
+                scrollToDebtId = state.scrollToDebtId,
+                onScrolled = viewModel::debtShown,
                 onSelectDebt = viewModel::selectDebt,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
@@ -128,6 +135,7 @@ fun DebtsScreen(viewModel: DebtsViewModel, modifier: Modifier = Modifier) {
                 onEdit = viewModel::openEditDialog,
                 onDeleteDebt = viewModel::requestDeleteSelectedDebt,
                 onDeletePayment = viewModel::requestDeletePayment,
+                onOpenRecord = onOpenRecord,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
           }
@@ -203,9 +211,19 @@ private fun DebtsListCard(
     debts: List<DebtItem>,
     selectedDebtId: Long?,
     loading: Boolean,
+    scrollToDebtId: Long?,
+    onScrolled: () -> Unit,
     onSelectDebt: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(scrollToDebtId) {
+        val index = debts.indexOfFirst { it.id == scrollToDebtId }
+        if (index < 0) return@LaunchedEffect
+        withFrameNanos { }
+        interruptibleScroll { listState.revealCentered(index) }
+        onScrolled()
+    }
     SectionCard("Open and closed debts", modifier) {
             if (loading && debts.isEmpty()) {
                 CircularProgressIndicator()
@@ -213,6 +231,7 @@ private fun DebtsListCard(
                 EmptyState("No debts or loans found in the selected database")
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                 ) {
@@ -278,6 +297,7 @@ private fun DebtHistoryCard(
     onEdit: () -> Unit,
     onDeleteDebt: () -> Unit,
     onDeletePayment: (DebtPaymentItem) -> Unit,
+    onOpenRecord: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val actionsEnabled = selectedDebt != null && selectedDebt.status != "closed"
@@ -300,7 +320,7 @@ private fun DebtHistoryCard(
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
             ) {
                 items(history, key = { it.id }) { payment ->
-                    PaymentRow(payment, selectedDebt.currency, onDelete = { onDeletePayment(payment) })
+                    PaymentRow(payment, selectedDebt.currency, onOpenRecord, onDelete = { onDeletePayment(payment) })
                 }
             }
         }
@@ -308,7 +328,12 @@ private fun DebtHistoryCard(
 }
 
 @Composable
-private fun PaymentRow(payment: DebtPaymentItem, currency: String, onDelete: () -> Unit) {
+private fun PaymentRow(
+    payment: DebtPaymentItem,
+    currency: String,
+    onOpenRecord: (String) -> Unit,
+    onDelete: () -> Unit,
+) {
     val localization = LocalAppLocalization.current
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -329,6 +354,9 @@ private fun PaymentRow(payment: DebtPaymentItem, currency: String, onDelete: () 
                         color = Ledgera.colors.muted,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    payment.recordKey?.let { key ->
+                        LinkText(localization.text("Show operation"), onClick = { onOpenRecord(key) })
+                    }
                 }
             },
             trailing = {

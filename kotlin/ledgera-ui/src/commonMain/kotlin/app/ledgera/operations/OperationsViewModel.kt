@@ -56,6 +56,8 @@ data class OperationsUiState(
     val incomeNoteSuggestions: List<String> = emptyList(),
     val expenseNoteSuggestions: List<String> = emptyList(),
     val filter: OperationFilter = OperationFilter(),
+    /** What the mandatory template of [filter] is called, when it has one. */
+    val filterTemplateName: String? = null,
     /** What [records] add up to, from the engine. */
     val totals: OperationTotals? = null,
     val selectedRecordId: Long? = null,
@@ -109,6 +111,8 @@ internal const val CHANGED_ELSEWHERE_GONE_NOTICE =
 
 internal fun recordJournalKey(recordId: Long): String = "record:$recordId"
 
+private fun OperationRecord.journalKey(): String = transferId?.let(::transferJournalKey) ?: recordJournalKey(id)
+
 internal fun transferJournalKey(transferId: Long): String = "transfer:$transferId"
 
 /** True when the loaded records show the journal row [key] (see [operationJournalItems]). */
@@ -144,6 +148,9 @@ class OperationsViewModel(
      * own reload still brings it into view.
      */
     private var pendingHighlightKey: String? = null
+
+    /** The operation a link leads to, looked up in the records of the next load. */
+    private var pendingReveal: ((OperationRecord) -> Boolean)? = null
     private var highlightSeq = 0L
 
     /**
@@ -216,7 +223,10 @@ class OperationsViewModel(
         highlightKey: String? = null,
         start: CoroutineStart = CoroutineStart.DEFAULT,
     ) {
-        if (highlightKey != null) pendingHighlightKey = highlightKey
+        if (highlightKey != null) {
+            pendingHighlightKey = highlightKey
+            pendingReveal = null
+        }
         val filterError = validateFilter(filter)
         if (filterError != null) {
             mutableState.value = mutableState.value.copy(
@@ -283,8 +293,11 @@ class OperationsViewModel(
             val currentState = mutableState.value
             val savedKey = pendingHighlightKey
             pendingHighlightKey = null
+            val revealed = pendingReveal?.let { wanted -> records.firstOrNull(wanted)?.journalKey() }
+            pendingReveal = null
             val savedShown = savedKey != null && journalKeyShown(records, savedKey)
             val journalHighlight = when {
+                revealed != null -> JournalHighlight(revealed, ++highlightSeq)
                 savedKey == null -> currentState.journalHighlight
                 savedShown -> JournalHighlight(savedKey, ++highlightSeq)
                 else -> null
@@ -317,6 +330,7 @@ class OperationsViewModel(
                 error = refreshLoads.errorAfter(currentState.error),
                 records = records,
                 totals = snapshot.totals,
+                filterTemplateName = snapshot.filterTemplateName,
                 journal = journal,
                 wallets = wallets,
                 walletSeries = walletSeries,
@@ -454,6 +468,7 @@ class OperationsViewModel(
      */
     fun show(filter: OperationFilter) {
         pendingHighlightKey = null
+        pendingReveal = null
         clearSelection()
         mutableState.value = mutableState.value.copy(
             records = emptyList(),
@@ -470,12 +485,29 @@ class OperationsViewModel(
         filter.copy(startDate = filter.startDate?.settled(), endDate = filter.endDate?.settled())
     }
 
-    /** Brings a record into view and flashes it, dropping a filter that hides it. */
-    fun reveal(recordId: Long) {
-        val current = mutableState.value
-        val key = recordJournalKey(recordId)
-        val filter = if (journalKeyShown(current.records, key)) current.filter else OperationFilter()
-        refresh(filter = filter, notice = null, highlightKey = key)
+    /** The filter under which [wanted] is listed: the one in effect, or none if that hides it. */
+    fun filterShowing(wanted: (OperationRecord) -> Boolean): OperationFilter =
+        if (mutableState.value.records.any(wanted)) mutableState.value.filter else OperationFilter()
+
+    /**
+     * Brings an operation into view and flashes it, dropping a filter that hides it. One that is
+     * gone by now is not looked for: the journal just opens.
+     */
+    fun reveal(wanted: (OperationRecord) -> Boolean) {
+        val filter = filterShowing(wanted)
+        pendingHighlightKey = null
+        clearSelection()
+        // Reading a long journal again only to flash one of its rows would be felt.
+        val listed = mutableState.value.records.firstOrNull(wanted)
+        if (listed != null && refreshLoads.settled && validateFilter(filter) == null) {
+            pendingReveal = null
+            mutableState.value = mutableState.value.copy(
+                journalHighlight = JournalHighlight(listed.journalKey(), ++highlightSeq),
+            )
+            return
+        }
+        pendingReveal = wanted
+        refresh(filter = filter, notice = null)
     }
 
     fun selectFirst() {

@@ -20,6 +20,9 @@ _Avoid_: "query", "selection" (that is the ticked rows), conditions put together
 **Place** (место): what Back and Forward return to: the section and, for the journal, its record filter (`shell/LedgerNavigation.kt`, ADR 0015). It lives in memory for as long as the ledger is open.
 _Avoid_: "route", "URL", "screen" for it.
 
+**Link key** (ключ связи): what names the operation, debt or template at the other end of a link (`storage/src/record_links.rs`, ADR 0015): the uuid, or `#` and the local id in a ledger that never synced. It is for following a link at once; one with a local id must not be kept.
+_Avoid_: "id" for it (local ids are renumbered).
+
 **Open ledger** (открытый учёт): one ledger while the app has it open: the models of its screens, the order they start in, its sync, cloud and rates, the pause before an update and the closing (`shell/OpenLedger.kt`, ADR 0012). The window, the tray and the updater use it and know nothing about the order.
 _Avoid_: "session", "engine" for the whole of it (the engine is what it works on), "profile" (a profile is a ledger the app can open).
 

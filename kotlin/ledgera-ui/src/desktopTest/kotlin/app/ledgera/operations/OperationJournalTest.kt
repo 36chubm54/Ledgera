@@ -85,6 +85,24 @@ class OperationJournalTest {
     }
 
     @Test
+    fun aRowNamesWhereItsLinkLeads() {
+        val rows = listOf(
+            operationRecord(id = 1, relatedDebtId = 9).copy(debtKey = "debt"),
+            operationRecord(id = 2).copy(templateKey = "template"),
+            operationRecord(id = 3),
+        )
+        val links = buildOperationJournal(rows).map { Triple(it.linkedLabel, it.debtKey, it.templateKey) }
+        assertEquals(
+            listOf(
+                Triple("Debt-linked", "debt", null),
+                Triple("From a template", null, "template"),
+                Triple(null, null, null),
+            ),
+            links,
+        )
+    }
+
+    @Test
     fun standaloneRowsKeepTagColorAssignmentsForJournalRendering() {
         val rows = listOf(operationRecord(id = 5, tags = listOf("food", "new")))
 

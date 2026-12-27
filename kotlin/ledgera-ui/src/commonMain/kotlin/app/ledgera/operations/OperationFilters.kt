@@ -45,6 +45,7 @@ import app.ledgera.model.WalletOption
 import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.Caption
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.ledgerExpenseColor
@@ -61,6 +62,8 @@ internal fun OperationFilters(
     categories: List<String>,
     tags: List<String>,
     totals: OperationTotals?,
+    /** What the mandatory template of the filter is called; null when it is deleted. */
+    templateName: String?,
     onFilterChanged: (OperationFilter) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -147,7 +150,8 @@ internal fun OperationFilters(
             }
         }
         if (filter != OperationFilter()) {
-            FilterStrip(filter, wallets, totals, onFilterChanged)
+            FilterStrip(filter, wallets, totals, templateName, onFilterChanged)
+            if (filter.templateDecisionId != null) Caption("Earlier payments of this template may be missing here")
         }
     }
 }
@@ -245,6 +249,7 @@ private fun FilterStrip(
     filter: OperationFilter,
     wallets: List<WalletOption>,
     totals: OperationTotals?,
+    templateName: String?,
     onFilterChanged: (OperationFilter) -> Unit,
 ) {
     FlowRow(
@@ -259,7 +264,7 @@ private fun FilterStrip(
                 onClick = { onFilterChanged(filter.without(condition)) },
                 label = {
                     Text(
-                        conditionLabel(condition, filter, wallets),
+                        conditionLabel(condition, filter, wallets, templateName),
                         modifier = Modifier.widthInChip(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -307,6 +312,7 @@ private fun conditionLabel(
     condition: OperationCondition,
     filter: OperationFilter,
     wallets: List<WalletOption>,
+    templateName: String?,
 ): String {
     val localization = LocalAppLocalization.current
     return when (condition) {
@@ -322,6 +328,8 @@ private fun conditionLabel(
         OperationCondition.Tag -> "#${filter.tag}"
         OperationCondition.NoTransfers -> localization.text("Without transfers")
         OperationCondition.NoMandatory -> localization.text("Without mandatory payments")
+        OperationCondition.Template ->
+            templateName?.let { "${localization.text("Template")}: $it" } ?: localization.text("Template")
     }
 }
 

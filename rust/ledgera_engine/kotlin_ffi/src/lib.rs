@@ -43,7 +43,8 @@ use ledgera_engine_storage::{
     distribution_update_subitem_name, distribution_update_subitem_order,
     distribution_update_subitem_pct, distribution_validate_structure,
     distribution_write_frozen_row, export_mandatory_csv,
-    export_mandatory_xlsx, export_records_csv, export_records_xlsx, filtered_record_list_rows,
+    export_mandatory_xlsx, export_records_csv, export_records_xlsx, filtered_record_list_rows, debt_payment_record_keys, debt_keys, record_links, template_name,
+    template_payment_filters, template_keys,
     record_filter_categories, record_totals,
     goal_create, goal_delete, goal_rows, goal_set_completed,
     import_mandatory_csv, import_mandatory_xlsx, import_records_csv, import_records_xlsx,
@@ -98,6 +99,8 @@ pub struct RecordFilterDto {
     pub without_transfers: bool,
     pub without_transfer_category: bool,
     pub without_mandatory: bool,
+    /// Only payments booked from the mandatory template this decision belongs to.
+    pub template_decision_id: Option<i64>,
 }
 
 /// What the listed records add up to; see `ledgera_engine_storage::RecordTotals`.
@@ -488,6 +491,13 @@ pub struct RecordDto {
     pub category: String,
     pub note: String,
     pub tags: Vec<String>,
+    /// What links name the record by (`ledgera_engine_storage::RecordLinks`). Only the lists fill
+    /// in the keys.
+    pub key: Option<String>,
+    /// The debt or loan the record belongs to.
+    pub debt_key: Option<String>,
+    /// The template a mandatory payment was booked from, when that is recorded.
+    pub template_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -553,6 +563,7 @@ pub struct DebtDto {
     pub closed_at: Option<String>,
     /// Paid beyond the debt (payments made on two devices while apart); `None` when not.
     pub overpaid_amount: Option<MoneyDto>,
+    pub key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -564,6 +575,8 @@ pub struct DebtPaymentDto {
     pub principal_paid: MoneyDto,
     pub is_write_off: bool,
     pub payment_date: String,
+    /// The operation of this payment; `None` for a write-off or a deleted operation.
+    pub record_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -579,6 +592,9 @@ pub struct MandatoryTemplateDto {
     pub period: String,
     pub date: String,
     pub auto_pay: bool,
+    pub key: Option<String>,
+    /// Lists the payments booked from the template; `None` when there are none.
+    pub payments_filter: Option<RecordFilterDto>,
 }
 
 /// A planned auto-payment that waits for the user's decision.
@@ -1200,6 +1216,8 @@ pub struct OperationsSnapshotDto {
     /// What `records` add up to.
     pub totals: RecordTotalsDto,
     pub filter_categories: Option<RecordFilterCategoriesDto>,
+    /// What the template of the filter is called; `None` without one or when it is deleted.
+    pub filter_template_name: Option<String>,
     pub wallets: Vec<WalletDto>,
     /// Balances at the current rate, in the order wallets are listed.
     pub wallet_balances: Vec<WalletBalanceDto>,
@@ -1253,9 +1271,24 @@ pub struct LedgeraEngine {
 }
 
 impl LedgeraEngine {
-    fn filtered_rows(&self, filter: RecordFilterDto) -> Result<Vec<RecordRow>, LedgeraEngineError> {
-        let payload = record_filter_from_dto(filter);
-        filtered_record_list_rows(&self.db_path, &payload).map_err(storage_error)
+    /// The listed records with their links.
+    fn records_to_dto(
+        &self,
+        rows: Vec<RecordRow>,
+        filter: &RecordFilterPayload,
+        base: &str,
+    ) -> Result<Vec<RecordDto>, LedgeraEngineError> {
+        let mut links = record_links(&self.db_path, filter).map_err(storage_error)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let links = links.remove(&row.id);
+                let (key, debt_key, template_key) = links
+                    .map(|links| (Some(links.key), links.debt_key, links.template_key))
+                    .unwrap_or_default();
+                RecordDto { key, debt_key, template_key, ..record_to_dto(row, base) }
+            })
+            .collect())
     }
 }
 
@@ -1370,7 +1403,8 @@ impl LedgeraEngine {
         sparkline_days: i64,
     ) -> Result<OperationsSnapshotDto, LedgeraEngineError> {
         let base = base_currency_code(&self.db_path).map_err(storage_error)?;
-        let rows = self.filtered_rows(filter)?;
+        let filter = record_filter_from_dto(filter);
+        let rows = filtered_record_list_rows(&self.db_path, &filter).map_err(storage_error)?;
         let totals = record_totals(&rows).map_err(storage_error)?;
         Ok(OperationsSnapshotDto {
             base_currency: self.base_currency()?,
@@ -1380,10 +1414,10 @@ impl LedgeraEngine {
                 expense_base: minor_money(totals.expense_base, &base),
                 net_base: minor_money(totals.income_base - totals.expense_base, &base),
             },
-            records: rows
-                .into_iter()
-                .map(|row| record_to_dto(row, &base))
-                .collect(),
+            records: self.records_to_dto(rows, &filter, &base)?,
+            filter_template_name: filter
+                .template_decision_id
+                .and_then(|id| template_name(&self.db_path, id).ok().flatten()),
             filter_categories: record_filter_categories(&self.db_path).ok().map(|categories| {
                 RecordFilterCategoriesDto {
                     income: categories.income,
@@ -1872,11 +1906,9 @@ impl LedgeraEngine {
         filter: RecordFilterDto,
     ) -> Result<Vec<RecordDto>, LedgeraEngineError> {
         let base = base_currency_code(&self.db_path).map_err(storage_error)?;
-        Ok(self
-            .filtered_rows(filter)?
-            .into_iter()
-            .map(|row| record_to_dto(row, &base))
-            .collect())
+        let filter = record_filter_from_dto(filter);
+        let rows = filtered_record_list_rows(&self.db_path, &filter).map_err(storage_error)?;
+        self.records_to_dto(rows, &filter, &base)
     }
 
     pub fn get_record(&self, record_id: i64) -> Result<Option<RecordDto>, LedgeraEngineError> {
@@ -2679,6 +2711,7 @@ impl LedgeraEngine {
 
     pub fn list_debts(&self) -> Result<Vec<DebtDto>, LedgeraEngineError> {
         let overpaid = debt_overpaid_minor(&self.db_path).map_err(storage_error)?;
+        let keys = debt_keys(&self.db_path).map_err(storage_error)?;
         debt_rows(&self.db_path)
             .map(|rows| {
                 rows.into_iter()
@@ -2688,6 +2721,7 @@ impl LedgeraEngine {
                             .map(|minor| minor_money(*minor, &row.currency));
                         DebtDto {
                             overpaid_amount: excess,
+                            key: keys.get(&row.id).cloned(),
                             ..debt_to_dto(row)
                         }
                     })
@@ -2701,10 +2735,14 @@ impl LedgeraEngine {
         debt_id: i64,
     ) -> Result<Vec<DebtPaymentDto>, LedgeraEngineError> {
         let currency = debt_currency(&self.db_path, debt_id)?;
+        let records = debt_payment_record_keys(&self.db_path).map_err(storage_error)?;
         debt_payment_rows(&self.db_path, Some(debt_id))
             .map(|rows| {
                 rows.into_iter()
-                    .map(|row| debt_payment_to_dto(row, &currency))
+                    .map(|row| DebtPaymentDto {
+                        record_key: records.get(&row.id).cloned(),
+                        ..debt_payment_to_dto(row, &currency)
+                    })
                     .collect()
             })
             .map_err(storage_error)
@@ -2792,10 +2830,16 @@ impl LedgeraEngine {
         &self,
     ) -> Result<Vec<MandatoryTemplateDto>, LedgeraEngineError> {
         let base = base_currency_code(&self.db_path).map_err(storage_error)?;
+        let keys = template_keys(&self.db_path).map_err(storage_error)?;
+        let mut payments = template_payment_filters(&self.db_path).map_err(storage_error)?;
         mandatory_expense_rows(&self.db_path)
             .map(|rows| {
                 rows.into_iter()
-                    .map(|row| mandatory_template_to_dto(row, &base))
+                    .map(|row| MandatoryTemplateDto {
+                        key: keys.get(&row.id).cloned(),
+                        payments_filter: payments.remove(&row.id).map(record_filter_to_dto),
+                        ..mandatory_template_to_dto(row, &base)
+                    })
                     .collect()
             })
             .map_err(storage_error)
@@ -3290,6 +3334,7 @@ fn record_filter_from_dto(filter: RecordFilterDto) -> RecordFilterPayload {
         without_transfers: filter.without_transfers,
         without_transfer_category: filter.without_transfer_category,
         without_mandatory: filter.without_mandatory,
+        template_decision_id: filter.template_decision_id,
     }
 }
 
@@ -3305,6 +3350,7 @@ fn record_filter_to_dto(filter: RecordFilterPayload) -> RecordFilterDto {
         without_transfers: filter.without_transfers,
         without_transfer_category: filter.without_transfer_category,
         without_mandatory: filter.without_mandatory,
+        template_decision_id: filter.template_decision_id,
     }
 }
 
@@ -3563,6 +3609,9 @@ fn record_to_dto(row: RecordRow, base: &str) -> RecordDto {
         category: row.category,
         note: row.note,
         tags: row.tags,
+        key: None,
+        debt_key: None,
+        template_key: None,
     }
 }
 
@@ -3833,6 +3882,8 @@ fn mandatory_template_to_dto(row: MandatoryExpenseRow, base: &str) -> MandatoryT
         period: row.period,
         date: row.date,
         auto_pay: row.auto_pay,
+        key: None,
+        payments_filter: None,
     }
 }
 
@@ -4139,6 +4190,7 @@ fn debt_to_dto(row: DebtPayload) -> DebtDto {
         created_at: row.created_at,
         closed_at: row.closed_at,
         overpaid_amount: None,
+        key: None,
     }
 }
 
@@ -4161,6 +4213,7 @@ fn debt_payment_to_dto(row: DebtPaymentPayload, currency: &str) -> DebtPaymentDt
         principal_paid: minor_money(row.principal_paid_minor, currency),
         is_write_off: row.is_write_off,
         payment_date: row.payment_date,
+        record_key: None,
     }
 }
 
@@ -4736,7 +4789,12 @@ mod tests {
                 ..RecordFilterDto::default()
             })
             .unwrap();
-        assert_eq!(rows, vec![created]);
+        assert_eq!(rows[0].key.as_deref(), Some("#1"), "no uuid before syncing");
+        let listed = RecordDto {
+            key: rows[0].key.clone(),
+            ..created
+        };
+        assert_eq!(rows, vec![listed]);
         let snapshot = engine
             .operations_snapshot(RecordFilterDto::default(), 30)
             .unwrap();
@@ -5524,7 +5582,11 @@ mod tests {
         assert_eq!(debt.status, "open");
 
         let debts = engine.list_debts().expect("list debts");
-        assert_eq!(debts, vec![debt.clone()]);
+        let listed = DebtDto {
+            key: debts[0].key.clone(),
+            ..debt.clone()
+        };
+        assert_eq!(debts, vec![listed]);
         let records = engine.list_records(RecordFilterDto::default()).unwrap();
         let linked_record = records
             .iter()
@@ -5532,6 +5594,7 @@ mod tests {
             .expect("debt-linked record is visible to Operations");
         assert_eq!(linked_record.record_type, "income");
         assert_eq!(linked_record.category, "Debt");
+        assert_eq!(linked_record.debt_key, debts[0].key);
         let linked_record_id = linked_record.id;
         let conn = Connection::open(&db_path).expect("open");
         let linked_type: String = conn

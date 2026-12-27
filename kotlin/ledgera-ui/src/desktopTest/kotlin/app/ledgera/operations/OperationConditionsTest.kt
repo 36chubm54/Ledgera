@@ -16,6 +16,7 @@ class OperationConditionsTest {
         withoutTransfers = true,
         withoutTransferCategory = true,
         withoutMandatory = true,
+        templateDecisionId = 7,
     )
 
     @Test

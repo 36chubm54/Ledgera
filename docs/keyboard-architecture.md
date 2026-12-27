@@ -25,7 +25,7 @@ data class ShortcutContext(
 
 `ShortcutInputKind.DATE` wins when a date field and another text field both report focus. `ShortcutFocusTracker` removes disposed owners so focus cannot become stale after a dialog or screen change. `AppShell` clears only pending commands when the window loses focus; focus owners are kept because the OS deactivation does not move Compose focus, and dropping them would make the next keypress look idle while a field still owns the caret. When the window regains focus, the shell takes focus back only if no dialog is open and no text/date field is tracked.
 
-`ShortcutInputKind.LINK` is a focused figure or chart that opens operations (`ui/FigureText.kt`). `Enter` belongs to it, and a chart also takes `Left` / `Right` to choose a column or a sector, so commands of the tab that need `NONE` (for example `Enter` = "New budget") do not run. A form under it does not take the `Enter` either.
+`ShortcutInputKind.LINK` is a focused figure, chart or link between records that opens another place (`ui/FigureText.kt`). `Enter` belongs to it, and a chart also takes `Left` / `Right` to choose a column or a sector, so commands of the tab that need `NONE` (for example `Enter` = "New budget") do not run. A form under it does not take the `Enter` either.
 
 ## Binding policy
 

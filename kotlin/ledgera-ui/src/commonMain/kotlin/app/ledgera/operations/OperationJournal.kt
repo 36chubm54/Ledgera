@@ -26,6 +26,9 @@ data class OperationJournalItem(
     val amountKind: String = "expense",
     val wallet: WalletOption? = null,
     val targetWallet: WalletOption? = null,
+    /** Where [linkedLabel] leads; at most one of the two is set. */
+    val debtKey: String? = null,
+    val templateKey: String? = null,
 )
 
 /** True when the row is the selected record, or is ticked for selective delete. */
@@ -105,11 +108,17 @@ private fun standaloneJournalItem(
         tagColors = tagColors,
         selectableRecordId = record.id,
         transferId = null,
-        linkedLabel = if (record.relatedDebtId != null) "Debt-linked" else null,
+        linkedLabel = when {
+            record.relatedDebtId != null -> "Debt-linked"
+            record.templateKey != null -> "From a template"
+            else -> null
+        },
         selected = false,
         bulkSelectable = bulkSelectable,
         amountKind = record.type,
         wallet = walletsById[record.walletId],
+        debtKey = record.debtKey,
+        templateKey = record.templateKey.takeIf { record.relatedDebtId == null },
     )
 }
 

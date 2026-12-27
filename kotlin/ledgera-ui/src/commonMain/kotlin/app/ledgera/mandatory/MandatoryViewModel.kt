@@ -29,6 +29,8 @@ data class MandatoryUiState(
     val loading: Boolean = false,
     val templates: List<MandatoryTemplateItem> = emptyList(),
     val selectedTemplateId: Long? = null,
+    /** The template a link has just opened, until the list has scrolled to it. */
+    val scrollToTemplateId: Long? = null,
     val wallets: List<WalletOption> = emptyList(),
     val baseCurrency: String = "KZT",
     val categorySuggestions: List<String> = emptyList(),
@@ -54,6 +56,9 @@ class MandatoryViewModel(
     private val loads = LatestLoad(scope, engine::currentVersion)
     override val ledgerLoads get() = loads
     private val quoteLoads = LatestLoad(scope)
+
+    /** The template a link leads to, looked up in the next load: ids may have changed since. */
+    private var pendingKey: String? = null
 
     /** Auto-payments of these templates that wait for the user's decision. */
     val pendingPayments = PendingPaymentsViewModel(engine, scope)
@@ -104,13 +109,18 @@ class MandatoryViewModel(
             // Merge into the state as it is now: dialogs, drafts and imports opened
             // while loading survive the refresh.
             val current = mutableState.value
+            val linkKey = pendingKey
+            pendingKey = null
+            val linked = linkKey?.let { key -> templates.firstOrNull { it.key == key }?.id }
             mutableState.value = current.copy(
                 loading = loads.loadingAfter(current.loading),
                 error = loads.errorAfter(current.error),
                 templates = templates,
-                selectedTemplateId = current.selectedTemplateId?.takeIf { id ->
+                // A template that is gone by now is not replaced by another one.
+                selectedTemplateId = if (linkKey != null) linked else current.selectedTemplateId?.takeIf { id ->
                     templates.any { it.id == id }
                 } ?: templates.firstOrNull()?.id,
+                scrollToTemplateId = if (linkKey != null) linked else current.scrollToTemplateId,
                 wallets = wallets,
                 baseCurrency = baseCurrency,
                 categorySuggestions = (suggestions.expenseCategories + templates.map { it.category })
@@ -125,7 +135,19 @@ class MandatoryViewModel(
         }
     }
 
+    /** Marks the template a link leads to and brings it into view; the form stays closed. */
+    fun reveal(key: String) {
+        pendingKey = key
+        refresh()
+    }
+
+    /** The list has scrolled to the template a link opened. */
+    fun templateShown() {
+        mutableState.value = mutableState.value.copy(scrollToTemplateId = null)
+    }
+
     fun selectTemplate(templateId: Long) {
+        pendingKey = null
         val template = mutableState.value.templates.firstOrNull { it.id == templateId }
         if (template == null) {
             mutableState.value = mutableState.value.copy(error = "Mandatory template not found", notice = null)

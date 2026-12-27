@@ -3,6 +3,8 @@
 
 use rusqlite::types::Value;
 
+use crate::record_links::is_payment_of;
+
 /// Conditions joined with "and"; an unset or empty one does not narrow anything.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RecordFilterPayload {
@@ -20,6 +22,8 @@ pub struct RecordFilterPayload {
     /// Analytics does not count them, Budget does.
     pub without_transfer_category: bool,
     pub without_mandatory: bool,
+    /// Only payments booked from the template this decision belongs to, see [`crate::record_links`].
+    pub template_decision_id: Option<i64>,
 }
 
 fn given(value: &Option<String>) -> Option<String> {
@@ -77,6 +81,9 @@ impl RecordFilterPayload {
         }
         if self.without_transfer_category {
             clauses.push(format!("{alias}category <> 'Transfer'"));
+        }
+        if let Some(decision_id) = self.template_decision_id {
+            clauses.push(is_payment_of(&record_id, &bind(Value::Integer(decision_id))));
         }
         if clauses.is_empty() {
             clauses.push("1 = 1".to_owned());

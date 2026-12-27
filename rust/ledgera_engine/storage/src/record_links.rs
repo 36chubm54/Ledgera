@@ -1,0 +1,365 @@
+//! What belongs together in the ledger: a record and its debt, a mandatory payment and its
+//! template.
+//!
+//! The ends of a link are named by a **key**. Local ids are renumbered, so the key is the uuid.
+//! A ledger that never synced has no uuids: there it is the id with a `#`, good for following
+//! the link from rows just read, but not for keeping.
+
+use std::collections::HashMap;
+
+use rusqlite::{params_from_iter, Connection, OptionalExtension};
+
+use crate::{
+    sqlite_err, table_has_column, with_cached_read_connection, RecordFilterPayload, StorageResult,
+};
+
+/// The condition that `record` was booked from the template that the decision `decision`
+/// belongs to. Decisions keep their ids when templates are renumbered, in every ledger.
+pub(crate) fn is_payment_of(record: &str, decision: &str) -> String {
+    format!(
+        "{record} IN (SELECT link_d.record_id FROM mandatory_decisions AS link_d \
+         WHERE link_d.template_id = \
+             (SELECT link_o.template_id FROM mandatory_decisions AS link_o WHERE link_o.id = {decision}))"
+    )
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RecordLinks {
+    pub key: String,
+    /// The debt or loan the record belongs to.
+    pub debt_key: Option<String>,
+    /// The template of a mandatory payment. Known only for payments booked from the list of
+    /// auto-payments, where the decision keeps both; never guessed from the date and the amount.
+    pub template_key: Option<String>,
+}
+
+/// SQL for the key of a row of `table` called `alias`; NULL when there is no row.
+fn key_sql(conn: &Connection, table: &str, alias: &str) -> StorageResult<String> {
+    Ok(if table_has_column(conn, table, "uuid")? {
+        format!("COALESCE({alias}.uuid, '#' || {alias}.id)")
+    } else {
+        format!("'#' || {alias}.id")
+    })
+}
+
+/// An archived ledger of an old layout may have been left without the table.
+fn has_decisions(conn: &Connection) -> StorageResult<bool> {
+    table_has_column(conn, "mandatory_decisions", "record_id")
+}
+
+/// The links of the records that `filter` lists, by their local id.
+pub fn record_links(
+    db_path: &str,
+    filter: &RecordFilterPayload,
+) -> StorageResult<HashMap<i64, RecordLinks>> {
+    let (predicate, params) = filter.predicate("r.");
+    with_cached_read_connection(db_path, |conn| {
+        let template = if has_decisions(conn)? {
+            format!(
+                "(SELECT {} FROM mandatory_decisions AS m JOIN mandatory_expenses AS t ON t.id = m.template_id
+                  WHERE m.record_id = r.id LIMIT 1)",
+                key_sql(conn, "mandatory_expenses", "t")?
+            )
+        } else {
+            "NULL".to_owned()
+        };
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT r.id, {}, {}, {template}
+                 FROM records AS r LEFT JOIN debts AS d ON d.id = r.related_debt_id
+                 WHERE {predicate}",
+                key_sql(conn, "records", "r")?,
+                key_sql(conn, "debts", "d")?,
+            ))
+            .map_err(sqlite_err)?;
+        let rows = stmt
+            .query_map(params_from_iter(params.iter()), |row| {
+                let links = RecordLinks {
+                    key: row.get(1)?,
+                    debt_key: row.get(2)?,
+                    template_key: row.get(3)?,
+                };
+                Ok((row.get(0)?, links))
+            })
+            .map_err(sqlite_err)?;
+        rows.collect::<Result<_, _>>().map_err(sqlite_err)
+    })
+}
+
+fn by_id<T: rusqlite::types::FromSql>(conn: &Connection, sql: &str) -> StorageResult<HashMap<i64, T>> {
+    let mut stmt = conn.prepare(sql).map_err(sqlite_err)?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(sqlite_err)?;
+    rows.collect::<Result<_, _>>().map_err(sqlite_err)
+}
+
+/// The key of every debt and loan, by its local id.
+pub fn debt_keys(db_path: &str) -> StorageResult<HashMap<i64, String>> {
+    with_cached_read_connection(db_path, |conn| {
+        by_id(conn, &format!("SELECT id, {} FROM debts", key_sql(conn, "debts", "debts")?))
+    })
+}
+
+/// The key of every mandatory template, by its local id.
+pub fn template_keys(db_path: &str) -> StorageResult<HashMap<i64, String>> {
+    with_cached_read_connection(db_path, |conn| {
+        let key = key_sql(conn, "mandatory_expenses", "mandatory_expenses")?;
+        by_id(conn, &format!("SELECT id, {key} FROM mandatory_expenses"))
+    })
+}
+
+/// The key of the record behind each debt payment, by the payment's id. A write-off has none,
+/// nor does a payment whose record was deleted.
+pub fn debt_payment_record_keys(db_path: &str) -> StorageResult<HashMap<i64, String>> {
+    with_cached_read_connection(db_path, |conn| {
+        by_id(
+            conn,
+            &format!(
+                "SELECT p.id, {} FROM debt_payments AS p JOIN records AS r ON r.id = p.record_id
+                 WHERE p.is_write_off = 0",
+                key_sql(conn, "records", "r")?
+            ),
+        )
+    })
+}
+
+/// The filter that lists the payments of a template, by the template's local id. A template
+/// without linked payments has none.
+pub fn template_payment_filters(db_path: &str) -> StorageResult<HashMap<i64, RecordFilterPayload>> {
+    let decisions: HashMap<i64, i64> = with_cached_read_connection(db_path, |conn| {
+        if !has_decisions(conn)? {
+            return Ok(HashMap::new());
+        }
+        by_id(
+            conn,
+            "SELECT template_id, MIN(id) FROM mandatory_decisions
+             GROUP BY template_id HAVING COUNT(record_id) > 0",
+        )
+    })?;
+    let filter = |decision| RecordFilterPayload {
+        template_decision_id: Some(decision),
+        ..RecordFilterPayload::default()
+    };
+    Ok(decisions.into_iter().map(|(id, decision)| (id, filter(decision))).collect())
+}
+
+/// What a person calls the template behind [`RecordFilterPayload::template_decision_id`]: its
+/// note. `None` when the template is deleted.
+pub fn template_name(db_path: &str, decision_id: i64) -> StorageResult<Option<String>> {
+    with_cached_read_connection(db_path, |conn| {
+        conn.query_row(
+            "SELECT COALESCE(NULLIF(TRIM(t.note), ''), t.category)
+             FROM mandatory_decisions AS m JOIN mandatory_expenses AS t ON t.id = m.template_id
+             WHERE m.id = ?1",
+            [decision_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(sqlite_err)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{remove_test_db, wallet_series_test_db};
+    use crate::*;
+
+    fn template(db: &str, note: &str) -> i64 {
+        mandatory_template_create(
+            db,
+            &MandatoryTemplateCreatePayload {
+                wallet_id: 101,
+                amount_original: "10".to_owned(),
+                currency: "KZT".to_owned(),
+                category: "Bills".to_owned(),
+                note: note.to_owned(),
+                period: "monthly".to_owned(),
+                date: "2026-01-05".to_owned(),
+            },
+        )
+        .unwrap()
+        .id
+    }
+
+    /// Every test runs on a ledger that syncs and on one that never did.
+    fn on_both(name: &str, check: impl Fn(&str, bool)) {
+        for synced in [true, false] {
+            let db = ledger(name, synced);
+            check(&db, synced);
+            remove_test_db(&db);
+        }
+    }
+
+    fn ledger(name: &str, synced: bool) -> String {
+        let db = wallet_series_test_db(name);
+        let mut conn = Connection::open(&db).unwrap();
+        if synced {
+            crate::sync_metadata::ensure_sync_metadata(&mut conn).unwrap();
+        }
+        conn.execute(
+            "INSERT INTO wallets (id, name, currency, initial_balance, initial_balance_minor, allow_negative)
+             VALUES (101, 'Card', 'KZT', 0, 0, 1)",
+            [],
+        )
+        .unwrap();
+        db
+    }
+
+    /// Books a planned payment the way the list of auto-payments does.
+    fn pay(db: &str, template_id: i64, date: &str) -> i64 {
+        Connection::open(db)
+            .unwrap()
+            .execute("UPDATE mandatory_expenses SET confirm_from = '2026-01-01'", [])
+            .unwrap();
+        storage_clear_read_connection_cache();
+        let result = mandatory_confirm_payments(
+            db,
+            &[MandatoryConfirmPayload {
+                template_id,
+                planned_date: date.to_owned(),
+                date: date.to_owned(),
+                wallet_id: 101,
+                amount_original: "10".to_owned(),
+            }],
+        )
+        .unwrap();
+        result.created_records[0].id
+    }
+
+    fn links(db: &str) -> HashMap<i64, RecordLinks> {
+        record_links(db, &RecordFilterPayload::default()).unwrap()
+    }
+
+    /// Dates of the records the template's link opens, newest first.
+    fn payments(db: &str, template_id: i64) -> Vec<String> {
+        let filters = template_payment_filters(db).unwrap();
+        let Some(filter) = filters.get(&template_id) else { return Vec::new() };
+        let rows = filtered_record_list_rows(db, filter).unwrap();
+        rows.into_iter().map(|row| row.date).collect()
+    }
+
+    #[test]
+    fn a_payment_and_its_template_lead_to_each_other() {
+        on_both("links_template", |db, _| template_links(db));
+    }
+
+    fn template_links(db: &str) {
+        let rent = template(db, "Rent");
+        let net = template(db, "Net");
+        pay(db, rent, "2026-01-05");
+        pay(db, rent, "2026-02-05");
+        let other = pay(db, net, "2026-01-05");
+        let by_hand = mandatory_add_to_records(
+            db,
+            &MandatoryAddToRecordsPayload {
+                template_id: rent,
+                date: "2026-01-20".to_owned(),
+                wallet_id: 101,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(payments(db, rent), ["2026-02-05", "2026-01-05"]);
+        assert_eq!(payments(db, net), ["2026-01-05"]);
+        let keys = template_keys(db).unwrap();
+        let found = links(db);
+        for row in record_list_rows(db).unwrap() {
+            let wanted = match (row.id, row.date.as_str()) {
+                (_, "2026-01-20") => None,
+                (id, _) if id == other => Some(&keys[&net]),
+                _ => Some(&keys[&rent]),
+            };
+            assert_eq!(found[&row.id].template_key.as_ref(), wanted, "{}", row.date);
+        }
+        assert_eq!(by_hand.date, "2026-01-20");
+        let filters = template_payment_filters(db).unwrap();
+        let name = |id: i64| template_name(db, filters[&id].template_decision_id.unwrap()).unwrap();
+        assert_eq!((name(rent).as_deref(), name(net).as_deref()), (Some("Rent"), Some("Net")));
+    }
+
+    #[test]
+    fn links_survive_renumbering_and_end_with_either_side() {
+        on_both("links_renumber", renumbered_links);
+    }
+
+    fn renumbered_links(db: &str, synced: bool) {
+        let first = template(db, "First");
+        let second = template(db, "Second");
+        pay(db, first, "2026-01-05");
+        pay(db, second, "2026-02-05");
+        let filter = |id: i64| template_payment_filters(db).unwrap().remove(&id);
+        let kept = filter(second).unwrap();
+        let record = |date: &str| {
+            let rows = record_list_rows(db).unwrap();
+            rows.into_iter().find(|row| row.date == date).unwrap().id
+        };
+        let before = links(db)[&record("2026-02-05")].clone();
+
+        // The template and the record before them go, so both get other ids.
+        assert!(mandatory_template_delete(db, first).unwrap());
+        assert_eq!(links(db)[&record("2026-01-05")].template_key, None);
+        delete_standalone_record(db, record("2026-01-05")).unwrap();
+        let (moved, key) = template_keys(db).unwrap().into_iter().next().unwrap();
+        assert_ne!(moved, second);
+        let after = links(db)[&record("2026-02-05")].clone();
+        assert_eq!(after.template_key, Some(key));
+        assert_eq!(after == before, synced, "a uuid stays, an id does not");
+        assert_eq!(filter(moved), Some(kept.clone()), "the filter in the history stays right");
+        assert_eq!(filtered_record_list_rows(db, &kept).unwrap()[0].date, "2026-02-05");
+
+        delete_standalone_record(db, record("2026-02-05")).unwrap();
+        assert_eq!(filter(moved), None);
+    }
+
+    #[test]
+    fn a_debt_and_its_records_lead_to_each_other_but_a_write_off_to_none() {
+        on_both("links_debt", |db, _| debt_links(db));
+    }
+
+    fn debt_links(db: &str) {
+        let debt = debt_create(
+            db,
+            &DebtCreatePayload {
+                kind: "debt".to_owned(),
+                contact_name: "Friend".to_owned(),
+                wallet_id: 101,
+                amount: "100".to_owned(),
+                currency: "KZT".to_owned(),
+                created_at: "2026-01-01".to_owned(),
+                note: String::new(),
+            },
+        )
+        .unwrap();
+        let payment = DebtPaymentRequestPayload {
+            debt_id: debt.id,
+            wallet_id: Some(101),
+            amount: "30".to_owned(),
+            payment_date: "2026-01-10".to_owned(),
+            note: String::new(),
+        };
+        let paid = debt_register_payment_validated(db, &payment).unwrap();
+        let written_off = debt_register_write_off_validated(
+            db,
+            &DebtPaymentRequestPayload { wallet_id: None, amount: "5".to_owned(), ..payment },
+        )
+        .unwrap();
+
+        let uuid = debt_keys(db).unwrap()[&debt.id].clone();
+        let found = links(db);
+        assert_eq!(found.len(), 2, "the opening of the debt and one payment");
+        assert!(found.values().all(|links| links.debt_key.as_ref() == Some(&uuid)));
+        let records = debt_payment_record_keys(db).unwrap();
+        assert_eq!(records[&paid.id], found[&paid.record_id.unwrap()].key);
+        assert_eq!(records.get(&written_off.id), None);
+    }
+
+    #[test]
+    fn an_old_layout_without_decisions_has_no_template_links() {
+        let db = crate::test_support::create_balance_test_db();
+        assert!(template_payment_filters(&db).unwrap().is_empty());
+        assert!(links(&db).values().all(|links| links.template_key.is_none()));
+        remove_test_db(&db);
+    }
+}

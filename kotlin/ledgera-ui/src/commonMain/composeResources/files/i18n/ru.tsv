@@ -1310,3 +1310,10 @@ Without transfers	Без переводов
 Without mandatory payments	Без обязательных
 Spent {amount}	Потрачено {amount}
 Remaining {amount}	Осталось {amount}
+From a template	По шаблону
+Show debt	Показать долг
+Show template	Показать шаблон
+Show operation	Показать операцию
+Show payments	Показать платежи
+Template	Шаблон
+Earlier payments of this template may be missing here	Более ранние платежи по этому шаблону могли сюда не попасть

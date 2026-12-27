@@ -179,8 +179,8 @@ profile from the cloud need a new relay image (`relay-v*`).
 Also on this branch: going from a figure to the operations behind it. Four steps:
 the journal filter (category, tag, conditions with their totals), links from
 Analytics and Budget, links with debts and mandatory templates, and "Back" to
-the selected row (`docs/adr/0015-places-and-record-filter.md`). Done: the filter
-and the links from Analytics and Budget. The filter intentionally differs from
+the selected row (`docs/adr/0015-places-and-record-filter.md`). Done: the filter,
+the links from Analytics and Budget, and the links with debts and templates. The filter intentionally differs from
 Python in one way: "Expense" includes mandatory payments, as Analytics counts them.
 
 Goal: bring the shared Kotlin UI and Rust engine to Android.

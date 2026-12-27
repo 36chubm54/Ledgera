@@ -1310,3 +1310,10 @@ Without transfers	Аударымдарсыз
 Without mandatory payments	Міндетті төлемдерсіз
 Spent {amount}	Жұмсалды {amount}
 Remaining {amount}	Қалды {amount}
+From a template	Үлгі бойынша
+Show debt	Қарызды көрсету
+Show template	Үлгіні көрсету
+Show operation	Операцияны көрсету
+Show payments	Төлемдерді көрсету
+Template	Үлгі
+Earlier payments of this template may be missing here	Осы үлгі бойынша бұрынғы төлемдер мұнда болмауы мүмкін

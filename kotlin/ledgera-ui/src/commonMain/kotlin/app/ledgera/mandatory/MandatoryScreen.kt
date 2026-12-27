@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -54,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +64,11 @@ import app.ledgera.model.MandatoryImportResult
 import app.ledgera.model.MandatoryAddToRecordsDraft
 import app.ledgera.model.MandatoryTemplateDraft
 import app.ledgera.model.MandatoryTemplateItem
+import app.ledgera.model.OperationFilter
 import app.ledgera.model.WalletOption
+import app.ledgera.operations.interruptibleScroll
+import app.ledgera.operations.revealCentered
+import app.ledgera.ui.LinkText
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.AutocompleteTextField
 import app.ledgera.shortcuts.LocalShortcutController
@@ -87,6 +93,7 @@ object NoMandatoryFileActions : MandatoryFileActions {
 @Composable
 fun MandatoryScreen(
     viewModel: MandatoryViewModel,
+    onOpenRecords: (OperationFilter) -> Unit,
     modifier: Modifier = Modifier,
     fileActions: MandatoryFileActions = NoMandatoryFileActions,
 ) {
@@ -136,7 +143,10 @@ fun MandatoryScreen(
                 wallets = state.wallets,
                 selectedTemplateId = state.selectedTemplateId,
                 loading = state.loading,
+                scrollToTemplateId = state.scrollToTemplateId,
+                onScrolled = viewModel::templateShown,
                 onSelect = viewModel::selectTemplate,
+                onOpenRecords = onOpenRecords,
                 onCreate = viewModel::openCreateDialog,
                 modifier = Modifier.weight(1f),
             )
@@ -218,10 +228,21 @@ private fun MandatoryListCard(
     wallets: List<WalletOption>,
     selectedTemplateId: Long?,
     loading: Boolean,
+    scrollToTemplateId: Long?,
+    onScrolled: () -> Unit,
     onSelect: (Long) -> Unit,
+    onOpenRecords: (OperationFilter) -> Unit,
     onCreate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(scrollToTemplateId) {
+        val index = templates.indexOfFirst { it.id == scrollToTemplateId }
+        if (index < 0) return@LaunchedEffect
+        withFrameNanos { }
+        interruptibleScroll { listState.revealCentered(index) }
+        onScrolled()
+    }
     SectionCard("Mandatory templates", modifier) {
             if (loading && templates.isEmpty()) {
                 CircularProgressIndicator()
@@ -229,6 +250,7 @@ private fun MandatoryListCard(
                 EmptyState("No mandatory templates found in the selected database")
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                 ) {
@@ -238,6 +260,7 @@ private fun MandatoryListCard(
                             wallet = wallets.firstOrNull { it.id == template.walletId },
                             selected = selectedTemplateId == template.id,
                             onClick = { onSelect(template.id) },
+                            onOpenRecords = onOpenRecords,
                         )
                     }
                 }
@@ -251,6 +274,7 @@ private fun MandatoryTemplateRow(
     wallet: WalletOption?,
     selected: Boolean,
     onClick: () -> Unit,
+    onOpenRecords: (OperationFilter) -> Unit,
 ) {
     val localization = LocalAppLocalization.current
     Card(
@@ -274,6 +298,9 @@ private fun MandatoryTemplateRow(
                         Text("${template.category} · ${localization.text(template.period)} · ${wallet?.name ?: localization.text("Unknown wallet")}")
                     }
                     Caption(if (template.autoPay) "Auto-pay anchor ${DateValidation.formatForDisplay(template.date)}" else "Manual template")
+                    template.paymentsFilter?.let { filter ->
+                        LinkText(localization.text("Show payments"), onClick = { onOpenRecords(filter) })
+                    }
                 }
             },
             trailing = {

@@ -44,6 +44,9 @@ class LatestLoad(
     /** What is on screen, or on its way there, is not the ledger as it is now. */
     val stale: Boolean get() = version() != (runningVersion ?: loadedVersion)
 
+    /** What is on screen is the ledger as it is now, and no load is on its way to replace it. */
+    val settled: Boolean get() = runningVersion == null && loadedVersion != null && loadedVersion == version()
+
     val neverStarted: Boolean get() = generation == 0L
 
     /** The next look at the screen reads the ledger again. */

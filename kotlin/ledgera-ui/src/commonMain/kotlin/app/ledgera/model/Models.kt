@@ -14,6 +14,12 @@ data class OperationRecord(
     val category: String,
     val note: String,
     val tags: List<String>,
+    /** What links name the operation by; like the keys below, only the lists carry it. */
+    val key: String? = null,
+    /** The debt or loan it belongs to. */
+    val debtKey: String? = null,
+    /** The template a mandatory payment was booked from, when that is recorded. */
+    val templateKey: String? = null,
 )
 
 data class OperationDraft(
@@ -45,6 +51,8 @@ data class OperationFilter(
     /** Together with [withoutTransfers]: also records of the old service category for transfers. */
     val withoutTransferCategory: Boolean = false,
     val withoutMandatory: Boolean = false,
+    /** Only payments booked from one mandatory template: the one this decision belongs to. */
+    val templateDecisionId: Long? = null,
 )
 
 /**
@@ -522,6 +530,7 @@ data class DebtItem(
     val closedAt: String? = null,
     /** Paid beyond the debt: two devices each recorded a payment while apart. Null when not. */
     val overpaidAmount: Money? = null,
+    val key: String? = null,
 )
 
 data class DebtPaymentItem(
@@ -532,6 +541,8 @@ data class DebtPaymentItem(
     val principalPaid: Money,
     val isWriteOff: Boolean,
     val paymentDate: String,
+    /** The operation of this payment; null for a write-off or a deleted operation. */
+    val recordKey: String? = null,
 )
 
 data class DebtDraft(
@@ -600,6 +611,9 @@ data class MandatoryTemplateItem(
     val period: String,
     val date: String,
     val autoPay: Boolean,
+    val key: String? = null,
+    /** Lists the payments booked from the template; null when there are none. */
+    val paymentsFilter: OperationFilter? = null,
 )
 
 data class MandatoryTemplateDraft(
@@ -1011,6 +1025,8 @@ data class OperationsSnapshot(
     val records: List<OperationRecord>,
     val totals: OperationTotals? = null,
     val filterCategories: OperationFilterCategories? = null,
+    /** What the template of the filter is called; null without one or when it is deleted. */
+    val filterTemplateName: String? = null,
     val wallets: List<WalletOption>,
     /** Sparkline series; empty unless [wallets] carry balances at the current rate. */
     val walletSeries: List<WalletBalanceSeries> = emptyList(),

@@ -40,5 +40,24 @@ would have left the journal with a filter the person never chose.
   the sum of the list with the figure.
 - A new condition of any figure is a field of the record filter first; the journal then shows it as a
   chip that can be removed.
-- Links between records (debts, mandatory templates) and Back to the selected row will extend the
-  place. They have to use uuids: local ids are renumbered.
+- Back to the selected row will extend the place. It needs a name for the row that outlives
+  renumbering in every ledger, and a ledger that never synced has none yet (see below).
+
+## Links between records
+
+An operation leads to its debt and a debt payment to its operation; a mandatory payment leads to its
+template and a template to its payments (`storage/src/record_links.rs`).
+
+- The ends of a link are named by a **key**: the uuid, or `#` and the local id in a ledger that never
+  synced, where rows have no uuid. The engine puts the key next to each row it lists, and the
+  tab a link opens looks the key up in what it has just read. A key without a uuid is good for
+  following a link at once, not for keeping: local ids are renumbered.
+- A payment is linked with a template only by the decision recorded when it was confirmed
+  (`mandatory_decisions`). Date and amount are never used to guess, so payments booked before that
+  have no link, and the list of a template's payments says so.
+- The template condition of the record filter holds the id of one of its decisions, not of the
+  template: decisions are never renumbered. All payments of the same template match.
+- What a link leads to may be gone by then. The tab opens, nothing is selected and nothing is
+  reported; another row is never selected instead.
+- An operation that the journal already lists is shown without reading the journal again, provided the
+  journal is as new as the ledger.

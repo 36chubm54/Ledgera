@@ -922,6 +922,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                     OperationTotals(it.count, it.incomeBase.toMoney(), it.expenseBase.toMoney(), it.netBase.toMoney())
                 },
                 filterCategories = snapshot.filterCategories?.let { OperationFilterCategories(it.income, it.expense) },
+                filterTemplateName = snapshot.filterTemplateName,
                 // Same fallback as the composed default: without current-rate balances
                 // the screen still lists wallets, but without sparklines.
                 wallets = currentWallets.ifEmpty { walletBalances().ifEmpty { listWallets() } },
@@ -1466,6 +1467,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         withoutTransfers = withoutTransfers,
         withoutTransferCategory = withoutTransferCategory,
         withoutMandatory = withoutMandatory,
+        templateDecisionId = templateDecisionId,
     )
 
     private fun RecordFilterDto.toOperationFilter(): OperationFilter = OperationFilter(
@@ -1479,6 +1481,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         withoutTransfers = withoutTransfers,
         withoutTransferCategory = withoutTransferCategory,
         withoutMandatory = withoutMandatory,
+        templateDecisionId = templateDecisionId,
     )
 
     private fun app.ledgera.engine.OperationSuggestionsDto.toOperationSuggestions(): OperationSuggestions =
@@ -1570,6 +1573,9 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
             category = record.category,
             note = record.note,
             tags = record.tags,
+            key = record.key,
+            debtKey = record.debtKey,
+            templateKey = record.templateKey,
         )
 
     private fun toTransferDetails(transfer: app.ledgera.engine.TransferDto): TransferDetails =
@@ -1610,6 +1616,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
             createdAt = debt.createdAt,
             closedAt = debt.closedAt,
             overpaidAmount = debt.overpaidAmount?.toMoney(),
+            key = debt.key,
         )
 
     private fun toDebtPaymentItem(payment: app.ledgera.engine.DebtPaymentDto): DebtPaymentItem =
@@ -1621,6 +1628,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
             principalPaid = payment.principalPaid.toMoney(),
             isWriteOff = payment.isWriteOff,
             paymentDate = payment.paymentDate,
+            recordKey = payment.recordKey,
         )
 
     private fun toMandatoryTemplateItem(template: app.ledgera.engine.MandatoryTemplateDto): MandatoryTemplateItem =
@@ -1636,6 +1644,8 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
             period = template.period,
             date = template.date,
             autoPay = template.autoPay,
+            key = template.key,
+            paymentsFilter = template.paymentsFilter?.toOperationFilter(),
         )
 
     private fun RegisterDebtPaymentRequest.toNative(): NativeRegisterDebtPaymentRequest =
