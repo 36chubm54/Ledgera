@@ -1,6 +1,7 @@
 package app.ledgera.debts
 
 import app.ledgera.bridge.DebtsEngine
+import app.ledgera.bridge.KeyedRow
 import app.ledgera.bridge.currentVersion
 import app.ledgera.model.CreateDebtRequest
 import app.ledgera.model.DebtActionDraft
@@ -13,6 +14,9 @@ import app.ledgera.model.UpdateDebtRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
+import app.ledgera.shell.PlaceRow
+import app.ledgera.shell.PlaceRows
+import app.ledgera.shell.findIn
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import kotlinx.coroutines.CoroutineScope
@@ -65,7 +69,7 @@ internal const val DEBT_CHANGED_ELSEWHERE_GONE_NOTICE = "Another device deleted 
 class DebtsViewModel(
     private val engine: DebtsEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-) : LedgerScreen {
+) : LedgerScreen, PlaceRows {
     private val mutableState = MutableStateFlow(DebtsUiState(loading = true))
     val state: StateFlow<DebtsUiState> = mutableState.asStateFlow()
 
@@ -75,8 +79,8 @@ class DebtsViewModel(
     override val ledgerLoads get() = listLoads
     private val historyLoads = LatestLoad(scope)
 
-    /** The debt a link leads to, looked up in the next load: ids may have changed since. */
-    private var pendingKey: String? = null
+    /** Finds the debt a link or Back leads to in the next load: ids may have changed since. */
+    private var pendingDebt: ((List<DebtItem>) -> DebtItem?)? = null
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
@@ -115,10 +119,10 @@ class DebtsViewModel(
             val baseCurrency = engine.baseCurrency()
             val wallets = engine.listWallets()
             val debts = engine.listDebts()
-            val linkKey = pendingKey
-            val linked = linkKey?.let { key -> debts.firstOrNull { it.key == key }?.id }
+            val link = pendingDebt
+            val linked = link?.invoke(debts)?.id
             // A debt that is gone by now is not replaced by another one.
-            val wanted = if (linkKey != null) linked else mutableState.value.selectedDebtId?.takeIf { selectedId ->
+            val wanted = if (link != null) linked else mutableState.value.selectedDebtId?.takeIf { selectedId ->
                 debts.any { it.id == selectedId }
             } ?: debts.firstOrNull()?.id
             val history = wanted?.let { engine.listDebtPayments(it) }.orEmpty()
@@ -126,8 +130,8 @@ class DebtsViewModel(
             // Merge into the state as it is now: a dialog opened or a debt picked during
             // the load stays as the user left it.
             val current = mutableState.value
-            val followsLink = linkKey != null && pendingKey == linkKey
-            if (followsLink) pendingKey = null
+            val followsLink = link != null && pendingDebt === link
+            if (followsLink) pendingDebt = null
             val selectedDebtId = if (followsLink) wanted else current.selectedDebtId?.takeIf { selectedId ->
                 debts.any { it.id == selectedId }
             } ?: wanted
@@ -161,15 +165,42 @@ class DebtsViewModel(
                 },
                 notice = if (editGone) DEBT_CHANGED_ELSEWHERE_GONE_NOTICE else current.notice,
             )
+            // Asked for while the payments were being read.
+            showPendingDebt()
         }
     }
 
     /** Selects the debt a link leads to and brings it into view. */
     fun reveal(key: String) {
-        pendingKey = key
+        pendingDebt = { debts -> debts.firstOrNull { it.key == key } }
         historyLoads.cancel()
         refresh()
     }
+
+    override fun markedRow(): PlaceRow? {
+        if (!listLoads.settled) return null
+        val debt = mutableState.value.debts.firstOrNull { it.id == mutableState.value.selectedDebtId } ?: return null
+        return debt.key?.let { PlaceRow(it, debt.looks(), engine.ledgerRevision.value) }
+    }
+
+    override fun returnTo(row: PlaceRow) {
+        pendingDebt = { debts -> row.findIn(debts, engine, KeyedRow.Debt, { it.key }, { it.looks() }) }
+        if (listLoads.settled) showPendingDebt()
+    }
+
+    private fun showPendingDebt() {
+        val debt = (pendingDebt ?: return)(mutableState.value.debts)
+        pendingDebt = null
+        if (debt == null) {
+            historyLoads.cancel()
+            mutableState.value = mutableState.value.copy(selectedDebtId = null, selectedHistory = emptyList())
+            return
+        }
+        if (debt.id != mutableState.value.selectedDebtId) selectDebt(debt.id)
+        mutableState.value = mutableState.value.copy(scrollToDebtId = debt.id)
+    }
+
+    private fun DebtItem.looks(): List<Any?> = listOf(kind, contactName, createdAt)
 
     /** The list has scrolled to the debt a link opened. */
     fun debtShown() {
@@ -177,7 +208,7 @@ class DebtsViewModel(
     }
 
     fun selectDebt(debtId: Long) {
-        pendingKey = null
+        pendingDebt = null
         val debt = mutableState.value.debts.firstOrNull { it.id == debtId }
         if (debt == null) {
             mutableState.value = mutableState.value.copy(error = "Debt not found", notice = null)

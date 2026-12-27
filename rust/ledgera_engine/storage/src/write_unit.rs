@@ -13,7 +13,10 @@
 use crate::{
     StorageResult, open_sqlite_connection, sqlite_err, storage_clear_read_connection_cache,
 };
+use crate::id_moves::IdMove;
+use crate::ledger_revision::advance_with_moves;
 use rusqlite::{Connection, Transaction};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Deref;
 
@@ -49,6 +52,8 @@ fn renumber_in_tx(tx: &Transaction<'_>, sequence: IdSequence) -> StorageResult<H
 pub(crate) struct WriteTx<'c> {
     tx: Transaction<'c>,
     on_commit: Vec<IdSequence>,
+    /// Told to `id_moves` once the unit is committed.
+    moves: RefCell<Vec<IdMove>>,
 }
 
 impl<'c> Deref for WriteTx<'c> {
@@ -70,7 +75,15 @@ impl WriteTx<'_> {
     /// Renumber `sequence` now, for bodies that must rewrite rows that
     /// mention the new ids before commit (import remaps transfer markers).
     pub(crate) fn renumber_now(&self, sequence: IdSequence) -> StorageResult<HashMap<i64, i64>> {
-        renumber_in_tx(&self.tx, sequence)
+        let map = renumber_in_tx(&self.tx, sequence)?;
+        self.moves.borrow_mut().push(IdMove::renumbered(sequence, &map));
+        Ok(map)
+    }
+
+    /// Say that the body puts other rows under the ids of whole tables: an id
+    /// remembered from before must not lead to one of them.
+    pub(crate) fn replaces_tables(&self) {
+        self.moves.borrow_mut().push(IdMove::Replaced);
     }
 }
 
@@ -160,13 +173,16 @@ pub(crate) fn write_with<T>(
     let mut unit = WriteTx {
         tx,
         on_commit: Vec::new(),
+        moves: RefCell::default(),
     };
     let value = body(&mut unit)?;
-    let WriteTx { tx, on_commit } = unit;
+    let WriteTx { tx, on_commit, moves } = unit;
+    let mut moves = moves.into_inner();
     let mut ids = IdMaps::default();
     for sequence in COMMIT_ORDER {
         if on_commit.contains(&sequence) {
             let map = renumber_in_tx(&tx, sequence)?;
+            moves.push(IdMove::renumbered(sequence, &map));
             ids.maps.insert(sequence, map);
         }
     }
@@ -176,7 +192,7 @@ pub(crate) fn write_with<T>(
     // A write that touched no row (nothing left to delete, a tag already normal)
     // leaves every number on screen as it was.
     if changed_rows {
-        crate::advance_ledger_revision(db_path);
+        advance_with_moves(db_path, moves);
     }
     Ok(Committed { value, ids })
 }

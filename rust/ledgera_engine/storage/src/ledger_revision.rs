@@ -9,26 +9,48 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-static REVISIONS: Mutex<Option<HashMap<String, i64>>> = Mutex::new(None);
+use crate::id_moves::{IdMove, IdMoves};
 
-fn revisions() -> MutexGuard<'static, Option<HashMap<String, i64>>> {
-    REVISIONS.lock().unwrap_or_else(PoisonError::into_inner)
+#[derive(Default)]
+struct LedgerChanges {
+    revision: i64,
+    moves: IdMoves,
+}
+
+static CHANGES: Mutex<Option<HashMap<String, LedgerChanges>>> = Mutex::new(None);
+
+fn changes() -> MutexGuard<'static, Option<HashMap<String, LedgerChanges>>> {
+    CHANGES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The revision of the ledger at `db_path`, 0 while nothing has changed it.
 pub fn ledger_revision(db_path: &str) -> i64 {
-    revisions()
+    changes()
         .as_ref()
         .and_then(|map| map.get(db_path))
-        .copied()
-        .unwrap_or(0)
+        .map_or(0, |ledger| ledger.revision)
 }
 
 /// Call after the change is committed: a reader that sees the new revision
 /// must also see the new data.
 pub fn advance_ledger_revision(db_path: &str) {
-    *revisions()
+    advance_with_moves(db_path, Vec::new());
+}
+
+/// [`advance_ledger_revision`] for a change that gave rows other local ids.
+pub(crate) fn advance_with_moves(db_path: &str, moves: Vec<IdMove>) {
+    let mut changes = changes();
+    let ledger = changes
         .get_or_insert_with(HashMap::new)
         .entry(db_path.to_owned())
-        .or_insert(0) += 1;
+        .or_default();
+    ledger.revision += 1;
+    ledger.moves.push(ledger.revision, moves);
+}
+
+pub(crate) fn with_moves<T>(db_path: &str, read: impl FnOnce(&IdMoves) -> T) -> T {
+    match changes().as_ref().and_then(|map| map.get(db_path)) {
+        Some(ledger) => read(&ledger.moves),
+        None => read(&IdMoves::default()),
+    }
 }

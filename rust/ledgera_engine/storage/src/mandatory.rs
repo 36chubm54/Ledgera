@@ -278,6 +278,7 @@ pub fn mandatory_template_delete(db_path: &str, template_id: i64) -> StorageResu
 
 pub fn mandatory_template_delete_all(db_path: &str) -> StorageResult<i64> {
     let deleted = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        tx.replaces_tables();
         let deleted = tx
             .execute("DELETE FROM mandatory_expenses", [])
             .map_err(sqlite_err)?;

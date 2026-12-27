@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -71,6 +70,8 @@ import app.ledgera.operations.revealCentered
 import app.ledgera.ui.LinkText
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.AutocompleteTextField
+import app.ledgera.shell.PlaceScroll
+import app.ledgera.shell.rememberPlaceListState
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.formKeyboardNavigation
@@ -93,6 +94,7 @@ object NoMandatoryFileActions : MandatoryFileActions {
 @Composable
 fun MandatoryScreen(
     viewModel: MandatoryViewModel,
+    scroll: PlaceScroll,
     onOpenRecords: (OperationFilter) -> Unit,
     modifier: Modifier = Modifier,
     fileActions: MandatoryFileActions = NoMandatoryFileActions,
@@ -139,6 +141,7 @@ fun MandatoryScreen(
             )
         }) {
             MandatoryListCard(
+                scroll = scroll,
                 templates = state.templates,
                 wallets = state.wallets,
                 selectedTemplateId = state.selectedTemplateId,
@@ -224,6 +227,7 @@ fun MandatoryScreen(
 
 @Composable
 private fun MandatoryListCard(
+    scroll: PlaceScroll,
     templates: List<MandatoryTemplateItem>,
     wallets: List<WalletOption>,
     selectedTemplateId: Long?,
@@ -235,11 +239,12 @@ private fun MandatoryListCard(
     onCreate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
+    val listState = rememberPlaceListState(scroll, ready = templates.isNotEmpty())
     LaunchedEffect(scrollToTemplateId) {
         val index = templates.indexOfFirst { it.id == scrollToTemplateId }
         if (index < 0) return@LaunchedEffect
         withFrameNanos { }
+        scroll.awaitRestored()
         interruptibleScroll { listState.revealCentered(index) }
         onScrolled()
     }

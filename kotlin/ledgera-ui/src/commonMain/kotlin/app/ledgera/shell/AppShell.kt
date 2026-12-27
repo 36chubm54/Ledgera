@@ -694,6 +694,7 @@ fun AppShell(
                     when (selectedSection) {
                         DesktopSection.Operations -> OperationsScreen(
                             operationsViewModel,
+                            scroll = navigation.scroll(DesktopSection.Operations),
                             onOpenDebt = navigation::openDebt,
                             onOpenTemplate = navigation::openTemplate,
                             fileActions = operationsFileActions,
@@ -701,11 +702,20 @@ fun AppShell(
                         DesktopSection.Reports -> ReportsScreen(reportsViewModel, reportsScrollState, reportsFileActions, reportPdfPalette)
                         DesktopSection.Analytics -> AnalyticsScreen(analyticsViewModel, analyticsScrollState, navigation::openRecords)
                         DesktopSection.Dashboard -> DashboardScreen(dashboardViewModel, dashboardScrollState)
-                        DesktopSection.Budget -> BudgetScreen(budgetViewModel, navigation::openRecords)
-                        DesktopSection.Debts -> DebtsScreen(debtsViewModel, onOpenRecord = { key: String -> navigation.openRecord(key) })
+                        DesktopSection.Budget -> BudgetScreen(
+                            budgetViewModel,
+                            navigation.scroll(DesktopSection.Budget),
+                            navigation::openRecords,
+                        )
+                        DesktopSection.Debts -> DebtsScreen(
+                            debtsViewModel,
+                            navigation.scroll(DesktopSection.Debts),
+                            onOpenRecord = { key: String -> navigation.openRecord(key) },
+                        )
                         DesktopSection.Distribution -> DistributionScreen(distributionViewModel, distributionScrollState)
                         DesktopSection.Mandatory -> MandatoryScreen(
                             viewModel = mandatoryViewModel,
+                            scroll = navigation.scroll(DesktopSection.Mandatory),
                             onOpenRecords = navigation::openRecords,
                             fileActions = mandatoryFileActions,
                         )

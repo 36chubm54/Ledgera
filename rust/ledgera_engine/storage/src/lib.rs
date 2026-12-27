@@ -6,6 +6,7 @@ mod currency_refresh;
 mod dashboard;
 mod data_version;
 mod excel;
+mod id_moves;
 mod ledger_access;
 mod ledger_encryption;
 mod ledger_identity;
@@ -58,6 +59,7 @@ pub use view_only::view_ledger;
 pub use ledger_encryption::replace_locked_ledger;
 #[cfg(feature = "encryption")]
 pub use ledger_encryption::{change_ledger_key, decrypt_ledger, encrypt_ledger};
+pub use id_moves::{KeyedRow, current_row_key};
 pub use ledger_revision::{advance_ledger_revision, ledger_revision};
 
 use write_unit::{IdSequence, Setup};

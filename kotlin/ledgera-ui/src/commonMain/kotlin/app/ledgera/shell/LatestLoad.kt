@@ -49,9 +49,23 @@ class LatestLoad(
 
     val neverStarted: Boolean get() = generation == 0L
 
+    /** How many times [invalidate] was called: what was read before the last one is not to be shown again. */
+    var invalidations = 0
+        private set
+
     /** The next look at the screen reads the ledger again. */
     fun invalidate() {
         loadedVersion = null
+        invalidations++
+    }
+
+    /** The screen shows again what it had read at the current version; a running load is dropped. */
+    fun adopt() {
+        cancel()
+        loadedVersion = version()
+        failed = false
+        ownsLoading = false
+        ownsError = false
     }
 
     /**

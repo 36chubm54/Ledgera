@@ -28,6 +28,7 @@ import app.ledgera.engine.MandatoryImportResultDto
 import app.ledgera.engine.OperationExportResultDto
 import app.ledgera.engine.OperationImportResultDto
 import app.ledgera.engine.RecordFilterDto
+import app.ledgera.engine.KeyedRowDto
 import app.ledgera.engine.ReportFiltersDto as NativeReportFiltersDto
 import app.ledgera.engine.AnalyticsFiltersDto as NativeAnalyticsFiltersDto
 import app.ledgera.engine.ReportExportResultDto
@@ -182,6 +183,18 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
 
     private val mutableRevision = MutableStateFlow(engine.ledgerRevision())
     override val ledgerRevision: StateFlow<Long> = mutableRevision.asStateFlow()
+
+    override fun currentRowKey(row: KeyedRow, key: String, since: Long): String? =
+        engine.currentRowKey(
+            when (row) {
+                KeyedRow.Record -> KeyedRowDto.RECORD
+                KeyedRow.Debt -> KeyedRowDto.DEBT
+                KeyedRow.MandatoryTemplate -> KeyedRowDto.MANDATORY_TEMPLATE
+                KeyedRow.Budget -> KeyedRowDto.BUDGET
+            },
+            key,
+            since,
+        )
 
     /**
      * Every engine call goes through here. After it, also after a failed or cancelled one, the

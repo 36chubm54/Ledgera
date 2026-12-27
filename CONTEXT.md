@@ -17,10 +17,10 @@ _Avoid_: "changes counter", "dirty flag", "data version" (the file's own version
 **Record filter** (отбор): the conditions that say which records a list holds and a figure adds up (`storage/src/record_filter.rs`). The engine sends a figure together with its filter, so both come from the same conditions; a figure no filter can repeat has none and is not a link (ADR 0015).
 _Avoid_: "query", "selection" (that is the ticked rows), conditions put together in Kotlin.
 
-**Place** (место): what Back and Forward return to: the section and, for the journal, its record filter (`shell/LedgerNavigation.kt`, ADR 0015). It lives in memory for as long as the ledger is open.
+**Place** (место): what Back and Forward return to: the section, for the journal its record filter, how far the list was scrolled and the row it was left from (`shell/LedgerNavigation.kt`, ADR 0015). It lives in memory for as long as the ledger is open.
 _Avoid_: "route", "URL", "screen" for it.
 
-**Link key** (ключ связи): what names the operation, debt or template at the other end of a link (`storage/src/record_links.rs`, ADR 0015): the uuid, or `#` and the local id in a ledger that never synced. It is for following a link at once; one with a local id must not be kept.
+**Link key** (ключ связи): what names the operation, debt or template at the other end of a link (`storage/src/record_links.rs`, ADR 0015): the uuid, or `#` and the local id in a ledger that never synced. One with a local id is kept only together with the ledger revision it was read at: `current_row_key` gives the key of now (`storage/src/id_moves.rs`).
 _Avoid_: "id" for it (local ids are renumbered).
 
 **Open ledger** (открытый учёт): one ledger while the app has it open: the models of its screens, the order they start in, its sync, cloud and rates, the pause before an update and the closing (`shell/OpenLedger.kt`, ADR 0012). The window, the tray and the updater use it and know nothing about the order.

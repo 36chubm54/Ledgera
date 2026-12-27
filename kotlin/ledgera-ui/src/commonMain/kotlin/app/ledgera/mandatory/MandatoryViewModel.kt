@@ -1,5 +1,6 @@
 package app.ledgera.mandatory
 
+import app.ledgera.bridge.KeyedRow
 import app.ledgera.bridge.MandatoryEngine
 import app.ledgera.bridge.currentVersion
 import app.ledgera.model.AddMandatoryToRecordsRequest
@@ -14,6 +15,9 @@ import app.ledgera.model.WalletOption
 import app.ledgera.operations.ImportFileSnapshotProvider
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
+import app.ledgera.shell.PlaceRow
+import app.ledgera.shell.PlaceRows
+import app.ledgera.shell.findIn
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
@@ -50,15 +54,15 @@ class MandatoryViewModel(
     private val engine: MandatoryEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val importFileSnapshotProvider: ImportFileSnapshotProvider = NoMandatoryImportFileSnapshotProvider,
-) : LedgerScreen {
+) : LedgerScreen, PlaceRows {
     private val mutableState = MutableStateFlow(MandatoryUiState(loading = true))
     val state: StateFlow<MandatoryUiState> = mutableState.asStateFlow()
     private val loads = LatestLoad(scope, engine::currentVersion)
     override val ledgerLoads get() = loads
     private val quoteLoads = LatestLoad(scope)
 
-    /** The template a link leads to, looked up in the next load: ids may have changed since. */
-    private var pendingKey: String? = null
+    /** Finds the template a link or Back leads to in the next load: ids may have changed since. */
+    private var pendingTemplate: ((List<MandatoryTemplateItem>) -> MandatoryTemplateItem?)? = null
 
     /** Auto-payments of these templates that wait for the user's decision. */
     val pendingPayments = PendingPaymentsViewModel(engine, scope)
@@ -109,18 +113,18 @@ class MandatoryViewModel(
             // Merge into the state as it is now: dialogs, drafts and imports opened
             // while loading survive the refresh.
             val current = mutableState.value
-            val linkKey = pendingKey
-            pendingKey = null
-            val linked = linkKey?.let { key -> templates.firstOrNull { it.key == key }?.id }
+            val link = pendingTemplate
+            pendingTemplate = null
+            val linked = link?.invoke(templates)?.id
             mutableState.value = current.copy(
                 loading = loads.loadingAfter(current.loading),
                 error = loads.errorAfter(current.error),
                 templates = templates,
                 // A template that is gone by now is not replaced by another one.
-                selectedTemplateId = if (linkKey != null) linked else current.selectedTemplateId?.takeIf { id ->
+                selectedTemplateId = if (link != null) linked else current.selectedTemplateId?.takeIf { id ->
                     templates.any { it.id == id }
                 } ?: templates.firstOrNull()?.id,
-                scrollToTemplateId = if (linkKey != null) linked else current.scrollToTemplateId,
+                scrollToTemplateId = if (link != null) linked else current.scrollToTemplateId,
                 wallets = wallets,
                 baseCurrency = baseCurrency,
                 categorySuggestions = (suggestions.expenseCategories + templates.map { it.category })
@@ -137,9 +141,30 @@ class MandatoryViewModel(
 
     /** Marks the template a link leads to and brings it into view; the form stays closed. */
     fun reveal(key: String) {
-        pendingKey = key
+        pendingTemplate = { templates -> templates.firstOrNull { it.key == key } }
         refresh()
     }
+
+    override fun markedRow(): PlaceRow? {
+        if (!loads.settled) return null
+        val current = mutableState.value
+        val template = current.templates.firstOrNull { it.id == current.selectedTemplateId } ?: return null
+        return template.key?.let { PlaceRow(it, template.looks(), engine.ledgerRevision.value) }
+    }
+
+    override fun returnTo(row: PlaceRow) {
+        val find = { templates: List<MandatoryTemplateItem> ->
+            row.findIn(templates, engine, KeyedRow.MandatoryTemplate, { it.key }, { it.looks() })
+        }
+        if (loads.settled) {
+            val found = find(mutableState.value.templates)?.id
+            mutableState.value = mutableState.value.copy(selectedTemplateId = found, scrollToTemplateId = found)
+        } else {
+            pendingTemplate = find
+        }
+    }
+
+    private fun MandatoryTemplateItem.looks(): List<Any?> = listOf(note, category, period)
 
     /** The list has scrolled to the template a link opened. */
     fun templateShown() {
@@ -147,7 +172,7 @@ class MandatoryViewModel(
     }
 
     fun selectTemplate(templateId: Long) {
-        pendingKey = null
+        pendingTemplate = null
         val template = mutableState.value.templates.firstOrNull { it.id == templateId }
         if (template == null) {
             mutableState.value = mutableState.value.copy(error = "Mandatory template not found", notice = null)

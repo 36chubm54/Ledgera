@@ -1,12 +1,17 @@
 package app.ledgera.budget
 
 import app.ledgera.bridge.BudgetEngine
+import app.ledgera.bridge.KeyedRow
 import app.ledgera.bridge.currentVersion
 import app.ledgera.model.BudgetItem
 import app.ledgera.model.BudgetResultItem
 import app.ledgera.model.CreateBudgetRequest
 import app.ledgera.shell.LatestLoad
+import app.ledgera.shell.LOCAL_KEY_PREFIX
 import app.ledgera.shell.LedgerScreen
+import app.ledgera.shell.PlaceRow
+import app.ledgera.shell.PlaceRows
+import app.ledgera.shell.findIn
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import kotlinx.coroutines.CancellationException
@@ -34,6 +39,8 @@ data class BudgetUiState(
     val results: List<BudgetResultItem> = emptyList(),
     val suggestions: List<String> = emptyList(),
     val selectedBudgetId: Long? = null,
+    /** The budget Back returned to; the list brings it into view once. */
+    val scrollToBudgetId: Long? = null,
     val createDraft: BudgetDraft? = null,
     val editLimitBudgetId: Long? = null,
     val editLimit: String = "",
@@ -46,11 +53,14 @@ class BudgetViewModel(
     private val engine: BudgetEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     loadOnStart: Boolean = true,
-) : LedgerScreen {
+) : LedgerScreen, PlaceRows {
     private val mutableState = MutableStateFlow(BudgetUiState(loading = true))
     val state: StateFlow<BudgetUiState> = mutableState.asStateFlow()
     private val loads = LatestLoad(scope, engine::currentVersion)
     override val ledgerLoads get() = loads
+
+    /** Finds the budget Back returns to in a list that is up to date. */
+    private var pendingBudget: ((List<BudgetItem>) -> BudgetItem?)? = null
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
@@ -98,21 +108,49 @@ class BudgetViewModel(
             // Merge into the state as it is now: a create dialog or selection made while
             // loading is kept, not replaced by the snapshot taken before the load.
             val current = mutableState.value
+            val back = pendingBudget
+            pendingBudget = null
+            val returned = back?.invoke(budgets)?.id
             mutableState.value = current.copy(
                 loading = loads.loadingAfter(current.loading),
                 error = loads.errorAfter(current.error),
                 budgets = budgets,
                 results = results,
                 suggestions = suggestions ?: current.suggestions,
-                selectedBudgetId = current.selectedBudgetId?.takeIf { id -> budgets.any { it.id == id } },
+                selectedBudgetId = if (back != null) returned else current.selectedBudgetId?.takeIf { id -> budgets.any { it.id == id } },
+                scrollToBudgetId = if (back != null) returned else current.scrollToBudgetId,
                 editLimitBudgetId = current.editLimitBudgetId?.takeIf { id -> budgets.any { it.id == id } },
                 deleteBudgetId = current.deleteBudgetId?.takeIf { id -> budgets.any { it.id == id } },
             )
         }
     }
 
+    override fun markedRow(): PlaceRow? {
+        if (!loads.settled) return null
+        val current = mutableState.value
+        val budget = current.budgets.firstOrNull { it.id == current.selectedBudgetId } ?: return null
+        return PlaceRow(budget.key(), budget.looks(), engine.ledgerRevision.value)
+    }
+
+    override fun returnTo(row: PlaceRow) {
+        val find = { budgets: List<BudgetItem> -> row.findIn(budgets, engine, KeyedRow.Budget, { it.key() }, { it.looks() }) }
+        if (loads.settled) {
+            val found = find(mutableState.value.budgets)?.id
+            mutableState.value = mutableState.value.copy(selectedBudgetId = found, scrollToBudgetId = found)
+        } else {
+            pendingBudget = find
+        }
+    }
+
+    /** The list has scrolled to the budget Back returned to. */
+    fun budgetShown() { mutableState.value = mutableState.value.copy(scrollToBudgetId = null) }
+
+    // Budgets keep their local ids, so they need no key from the engine.
+    private fun BudgetItem.key(): String = "$LOCAL_KEY_PREFIX$id"
+    private fun BudgetItem.looks(): List<Any?> = listOf(scopeType, scopeValue, startDate, endDate)
+
     fun clearFeedback() { mutableState.value = mutableState.value.copy(error = null, notice = null) }
-    fun selectBudget(id: Long) { mutableState.value = mutableState.value.copy(selectedBudgetId = id, error = null) }
+    fun selectBudget(id: Long) { pendingBudget = null; mutableState.value = mutableState.value.copy(selectedBudgetId = id, error = null) }
     fun selectPrevious() = selectRelative(-1)
     fun selectNext() = selectRelative(1)
 

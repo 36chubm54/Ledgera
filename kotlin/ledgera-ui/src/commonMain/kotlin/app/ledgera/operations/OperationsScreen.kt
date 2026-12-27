@@ -52,7 +52,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -97,6 +96,8 @@ import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.WalletSparkline
 import app.ledgera.ui.tagContentColorFor
 import app.ledgera.ui.toComposeTagColor
+import app.ledgera.shell.PlaceScroll
+import app.ledgera.shell.rememberPlaceListState
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.shortcuts.LocalShortcutController
@@ -126,15 +127,18 @@ object NoOperationsFileActions : OperationsFileActions {
 @Composable
 fun OperationsScreen(
     viewModel: OperationsViewModel,
-    onOpenDebt: (String) -> Unit,
-    onOpenTemplate: (String) -> Unit,
+    scroll: PlaceScroll,
+    /** The key of the debt and the operation whose link was followed. */
+    onOpenDebt: (String, Long?) -> Unit,
+    onOpenTemplate: (String, Long?) -> Unit,
     modifier: Modifier = Modifier,
     fileActions: OperationsFileActions = NoOperationsFileActions,
 ) {
     val state by viewModel.state.collectAsState()
     val shortcutController = LocalShortcutController.current
     val pendingShortcut by shortcutController.pendingCommand
-    val journalListState = rememberLazyListState()
+    val pageScrollState = rememberScrollState(scroll.wanted?.page ?: 0)
+    val journalListState = rememberPlaceListState(scroll, ready = state.records.isNotEmpty(), page = pageScrollState)
     var showCreateDialog by remember { mutableStateOf(false) }
     var createOperationType by remember { mutableStateOf("income") }
     var showTransferDialog by remember { mutableStateOf(false) }
@@ -198,7 +202,6 @@ fun OperationsScreen(
         }
     }
     val bulkSelectedCount = state.selectedBulkRecordIds.size + state.selectedBulkTransferIds.size
-    val pageScrollState = rememberScrollState()
     // Built by the view model with the records, off the UI thread; selection is read per row.
     val journalItems = state.journal
     val journalBringIntoView = remember { BringIntoViewRequester() }
@@ -225,6 +228,7 @@ fun OperationsScreen(
             journalFlash.snapTo(0f)
             // Let the list lay out the reloaded rows before measuring where the row is.
             withFrameNanos { }
+            scroll.awaitRestored()
             if (narrow) interruptibleScroll { journalBringIntoView.bringIntoView() }
             interruptibleScroll { journalListState.revealCentered(index) }
             journalFlash.playJournalFlash()
@@ -1456,8 +1460,8 @@ private fun OperationRow(
     selected: Boolean,
     selectiveDeleteMode: Boolean,
     onClick: () -> Unit,
-    onOpenDebt: (String) -> Unit,
-    onOpenTemplate: (String) -> Unit,
+    onOpenDebt: (String, Long?) -> Unit,
+    onOpenTemplate: (String, Long?) -> Unit,
     /** 0..1: how strongly the row flashes after it was saved from a dialog. */
     flash: Float = 0f,
 ) {
@@ -1538,9 +1542,9 @@ private fun OperationRow(
                     when {
                         // While rows are being ticked a click only ticks.
                         selectiveDeleteMode -> Caption(item.linkedLabel)
-                        item.debtKey != null -> LinkText(label, "Show debt", onClick = { onOpenDebt(item.debtKey) })
+                        item.debtKey != null -> LinkText(label, "Show debt", onClick = { onOpenDebt(item.debtKey, item.selectableRecordId) })
                         item.templateKey != null ->
-                            LinkText(label, "Show template", onClick = { onOpenTemplate(item.templateKey) })
+                            LinkText(label, "Show template", onClick = { onOpenTemplate(item.templateKey, item.selectableRecordId) })
                         else -> Caption(item.linkedLabel)
                     }
                 }

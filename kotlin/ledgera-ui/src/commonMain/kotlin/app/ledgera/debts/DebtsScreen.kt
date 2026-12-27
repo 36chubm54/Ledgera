@@ -43,7 +43,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -72,6 +71,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.ledgera.shell.PlaceScroll
+import app.ledgera.shell.rememberPlaceListState
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.model.DebtActionDraft
@@ -86,7 +87,7 @@ import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.focusOnOpen
 
 @Composable
-fun DebtsScreen(viewModel: DebtsViewModel, onOpenRecord: (String) -> Unit, modifier: Modifier = Modifier) {
+fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (String) -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsState()
     val shortcutController = LocalShortcutController.current
     val pendingShortcut by shortcutController.pendingCommand
@@ -118,6 +119,7 @@ fun DebtsScreen(viewModel: DebtsViewModel, onOpenRecord: (String) -> Unit, modif
         }) {
           Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
             DebtsListCard(
+                scroll = scroll,
                 debts = state.debts,
                 selectedDebtId = state.selectedDebtId,
                 loading = state.loading,
@@ -208,6 +210,7 @@ fun DebtsScreen(viewModel: DebtsViewModel, onOpenRecord: (String) -> Unit, modif
 
 @Composable
 private fun DebtsListCard(
+    scroll: PlaceScroll,
     debts: List<DebtItem>,
     selectedDebtId: Long?,
     loading: Boolean,
@@ -216,11 +219,12 @@ private fun DebtsListCard(
     onSelectDebt: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
+    val listState = rememberPlaceListState(scroll, ready = debts.isNotEmpty())
     LaunchedEffect(scrollToDebtId) {
         val index = debts.indexOfFirst { it.id == scrollToDebtId }
         if (index < 0) return@LaunchedEffect
         withFrameNanos { }
+        scroll.awaitRestored()
         interruptibleScroll { listState.revealCentered(index) }
         onScrolled()
     }

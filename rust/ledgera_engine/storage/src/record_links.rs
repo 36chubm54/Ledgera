@@ -3,7 +3,7 @@
 //!
 //! The ends of a link are named by a **key**. Local ids are renumbered, so the key is the uuid.
 //! A ledger that never synced has no uuids: there it is the id with a `#`, good for following
-//! the link from rows just read, but not for keeping.
+//! the link from rows just read. To keep one, see `id_moves`.
 
 use std::collections::HashMap;
 
@@ -361,5 +361,40 @@ mod tests {
         assert!(template_payment_filters(&db).unwrap().is_empty());
         assert!(links(&db).values().all(|links| links.template_key.is_none()));
         remove_test_db(&db);
+    }
+
+    #[test]
+    fn a_key_leads_to_the_same_record_after_the_ledger_has_changed() {
+        on_both("links_current_key", |db, synced| {
+            let rent = template(db, "Rent");
+            let first = pay(db, rent, "2026-01-05");
+            for date in ["2026-02-05", "2026-03-05", "2026-04-05"] {
+                pay(db, rent, date);
+            }
+            let id_of = |date: &str| {
+                let rows = record_list_rows(db).unwrap();
+                rows.into_iter().find(|row| row.date == date).unwrap().id
+            };
+            let since = ledger_revision(db);
+            let kept = links(db)[&id_of("2026-03-05")].key.clone();
+            let deleted = links(db)[&first].key.clone();
+            delete_operations_selection(db, &[first], &[]).unwrap();
+            // Goes in front of the rest and gives every one of them another id.
+            let early = MandatoryAddToRecordsPayload {
+                template_id: rent,
+                date: "2026-01-02".to_owned(),
+                wallet_id: 101,
+            };
+            mandatory_add_to_records(db, &early).unwrap();
+            delete_operations_selection(db, &[id_of("2026-02-05")], &[]).unwrap();
+
+            let now = |key: &str, since| current_row_key(db, KeyedRow::Record, key, since);
+            assert_eq!(now(&kept, since).unwrap(), links(db)[&id_of("2026-03-05")].key);
+            assert_eq!(now(&deleted, since), synced.then_some(deleted.clone()));
+            assert_eq!(now("#1", ledger_revision(db)).as_deref(), Some("#1"));
+
+            debt_replace_rows(db, &[], &[]).unwrap();
+            assert_eq!(now("#1", since), None, "the tables were replaced");
+        });
     }
 }

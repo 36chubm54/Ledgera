@@ -1,5 +1,6 @@
 package app.ledgera.shell
 
+import app.ledgera.budget.BudgetViewModel
 import app.ledgera.debts.DebtsViewModel
 import app.ledgera.mandatory.MandatoryViewModel
 import app.ledgera.model.OperationFilter
@@ -15,8 +16,16 @@ import kotlinx.coroutines.flow.asStateFlow
  * Where a person is in the open ledger. [journal] is the filter to come back to: always set for
  * the journal itself, and for another tab only when a figure opened from it replaced the filter,
  * so going back to that tab also gives back the journal as it was.
+ *
+ * [row] and [position] are known for a place that was left: the operation whose link was
+ * followed, or the marked row of another tab, and how far its list was scrolled.
  */
-data class LedgerPlace(val section: DesktopSection, val journal: OperationFilter? = null)
+data class LedgerPlace(
+    val section: DesktopSection,
+    val journal: OperationFilter? = null,
+    val row: PlaceRow? = null,
+    val position: ListPosition? = null,
+)
 
 data class LedgerNavigationState(
     val place: LedgerPlace = LedgerPlace(DesktopSection.Operations),
@@ -41,7 +50,19 @@ class LedgerNavigation(
     private val journal: OperationsViewModel,
     private val debts: DebtsViewModel,
     private val templates: MandatoryViewModel,
+    budgets: BudgetViewModel,
 ) {
+    private val markedRows: Map<DesktopSection, PlaceRows> = mapOf(
+        DesktopSection.Debts to debts,
+        DesktopSection.Mandatory to templates,
+        DesktopSection.Budget to budgets,
+    )
+
+    /** The tabs whose main list Back and Forward scroll to where it was. */
+    private val scrolls = (markedRows.keys + DesktopSection.Operations).associateWith { PlaceScroll() }
+
+    fun scroll(section: DesktopSection): PlaceScroll = scrolls.getValue(section)
+
     private val mutableState = MutableStateFlow(LedgerNavigationState())
     val state: StateFlow<LedgerNavigationState> = mutableState.asStateFlow()
 
@@ -73,16 +94,22 @@ class LedgerNavigation(
         journal.reveal(wanted)
     }
 
-    /** Opens the debt or loan an operation belongs to. */
-    fun openDebt(key: String) {
-        open(DesktopSection.Debts)
+    /** Opens the debt or loan that the operation [from] belongs to. */
+    fun openDebt(key: String, from: Long? = null) {
+        openFrom(from, DesktopSection.Debts)
         debts.reveal(key)
     }
 
-    /** Shows the template a mandatory payment was booked from. */
-    fun openTemplate(key: String) {
-        open(DesktopSection.Mandatory)
+    /** Shows the template that the mandatory payment [from] was booked from. */
+    fun openTemplate(key: String, from: Long? = null) {
+        openFrom(from, DesktopSection.Mandatory)
         templates.reveal(key)
+    }
+
+    /** [open] by the link of an operation, which Back then returns to. */
+    private fun openFrom(recordId: Long?, section: DesktopSection) {
+        if (section == state.value.section) return
+        step(LedgerPlace(section), replacesFilter = false, row = recordId?.let(journal::rowOf))
     }
 
     /** Returns to the place opened before this one; does nothing at the start of the history. */
@@ -123,22 +150,33 @@ class LedgerNavigation(
         )
     }
 
-    private fun step(place: LedgerPlace, replacesFilter: Boolean) {
+    private fun step(place: LedgerPlace, replacesFilter: Boolean, row: PlaceRow? = null) {
         val current = state.value
+        val left = leaving(replacesFilter, row)
+        // A tab opened anew starts from the top.
+        scrolls[place.section]?.wanted = null
         mutableState.value = LedgerNavigationState(
             place = place,
-            backStack = (current.backStack + leaving(replacesFilter)).takeLast(MAX_HISTORY),
+            backStack = (current.backStack + left).takeLast(MAX_HISTORY),
         )
     }
 
     /** The current place as the history keeps it. */
-    private fun leaving(replacesFilter: Boolean): LedgerPlace {
+    private fun leaving(replacesFilter: Boolean, row: PlaceRow? = null): LedgerPlace {
         val section = state.value.section
         val keepsFilter = replacesFilter || section == DesktopSection.Operations
-        return LedgerPlace(section, if (keepsFilter) journal.settledFilter() else null)
+        return LedgerPlace(
+            section = section,
+            journal = if (keepsFilter) journal.settledFilter() else null,
+            row = row ?: markedRows[section]?.markedRow(),
+            position = scrolls[section]?.read?.invoke(),
+        )
     }
 
     private fun restore(place: LedgerPlace) {
         place.journal?.takeIf { it != journal.settledFilter() }?.let(journal::show)
+        scrolls[place.section]?.wanted = place.position
+        val row = place.row ?: return
+        if (place.section == DesktopSection.Operations) journal.returnTo(row) else markedRows[place.section]?.returnTo(row)
     }
 }

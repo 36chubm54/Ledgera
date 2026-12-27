@@ -106,10 +106,19 @@ import kotlinx.coroutines.flow.StateFlow
  */
 data class LedgerVersion(val revision: Long, val day: String)
 
+/** A row that can be named by a key. */
+enum class KeyedRow { Record, Debt, MandatoryTemplate, Budget }
+
 /** Says when the ledger's data changed, whoever changed it (ADR 0010). */
 interface LedgerSource {
     /** Grows with every change made here or received from another device. */
     val ledgerRevision: StateFlow<Long> get() = UNCHANGING_LEDGER
+
+    /**
+     * The key that a row listed at the revision [since] has now: local ids are renumbered. Null
+     * when the row is gone or can no longer be told. Answers from memory, at once.
+     */
+    fun currentRowKey(row: KeyedRow, key: String, since: Long): String? = key
 
     companion object {
         private val UNCHANGING_LEDGER = MutableStateFlow(0L)

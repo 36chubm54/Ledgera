@@ -1963,6 +1963,7 @@ pub fn budget_replace_rows(db_path: &str, budgets: &[BudgetPayload]) -> StorageR
         )?;
     }
     write_unit::write(db_path, |tx| {
+        tx.replaces_tables();
         tx.execute("DELETE FROM budgets", []).map_err(sqlite_err)?;
         let mut sorted = budgets.to_vec();
         sorted.sort_by_key(|budget| budget.id);
@@ -3064,6 +3065,7 @@ pub fn debt_replace_rows(
     payments: &[DebtPaymentPayload],
 ) -> StorageResult<()> {
     write_unit::write(db_path, |tx| {
+        tx.replaces_tables();
         tx.execute("DELETE FROM debt_payments", [])
             .map_err(sqlite_err)?;
         tx.execute("DELETE FROM debts", []).map_err(sqlite_err)?;

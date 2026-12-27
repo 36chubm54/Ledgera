@@ -1,5 +1,7 @@
 package app.ledgera.operations
 
+import app.ledgera.bridge.KeyedRow
+import app.ledgera.bridge.LedgerVersion
 import app.ledgera.bridge.OperationsEngine
 import app.ledgera.bridge.currentVersion
 import app.ledgera.model.CreateOperationRequest
@@ -20,6 +22,8 @@ import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.WalletOption
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
+import app.ledgera.shell.PlaceRow
+import app.ledgera.shell.findIn
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
@@ -153,6 +157,14 @@ class OperationsViewModel(
     private var pendingReveal: ((OperationRecord) -> Boolean)? = null
     private var highlightSeq = 0L
 
+    /** The operation Back or Forward returns to, waiting for a list that is up to date. */
+    private var pendingReturn: PlaceRow? = null
+
+    /** The whole journal, kept while a filter is on: going back to it reads nothing. */
+    private class FullJournal(val version: LedgerVersion?, val invalidations: Int, val shown: OperationsUiState)
+
+    private var fullJournal: FullJournal? = null
+
     /**
      * The entry as it was when its edit dialog opened (or when the dialog last took the newer
      * version), to tell when another device changes it underneath. For a transfer, its rows.
@@ -176,6 +188,8 @@ class OperationsViewModel(
     }
 
     override fun refresh() {
+        // Asked for by hand: another program may have written into the file.
+        fullJournal = null
         refresh(filter = mutableState.value.filter, notice = null)
     }
 
@@ -210,11 +224,41 @@ class OperationsViewModel(
      * reloads and supersedes any load still running for an older filter.
      */
     fun changeFilter(filter: OperationFilter) {
+        pendingReturn = null
+        keepFullJournal()
         if (validateFilter(filter) != null) {
             mutableState.value = mutableState.value.copy(filter = filter)
             return
         }
-        refresh(filter = filter, notice = null)
+        if (!showFullJournal(filter)) refresh(filter = filter, notice = null)
+    }
+
+    private fun keepFullJournal() {
+        val current = mutableState.value
+        if (current.filterActive || !refreshLoads.settled) return
+        fullJournal = FullJournal(refreshLoads.currentVersion, refreshLoads.invalidations, current)
+    }
+
+    /** Shows the kept journal if [filter] asks for it and the ledger has not changed since. */
+    private fun showFullJournal(filter: OperationFilter): Boolean {
+        val kept = fullJournal ?: return false
+        val current = mutableState.value
+        if (filter != OperationFilter() || !current.filterActive) return false
+        fullJournal = null
+        if (kept.version != refreshLoads.currentVersion || kept.invalidations != refreshLoads.invalidations) return false
+        refreshLoads.adopt()
+        mutableState.value = current.copy(
+            loading = false,
+            error = null,
+            notice = null,
+            filter = filter,
+            filterTemplateName = null,
+            records = kept.shown.records,
+            journal = kept.shown.journal,
+            totals = kept.shown.totals,
+            categories = kept.shown.categories,
+        )
+        return true
     }
 
     private fun refresh(
@@ -293,8 +337,10 @@ class OperationsViewModel(
             val currentState = mutableState.value
             val savedKey = pendingHighlightKey
             pendingHighlightKey = null
-            val revealed = pendingReveal?.let { wanted -> records.firstOrNull(wanted)?.journalKey() }
+            val revealed = (pendingReveal?.let { wanted -> records.firstOrNull(wanted) } ?: returned(records))?.journalKey()
             pendingReveal = null
+            pendingReturn = null
+            if (fullJournal?.version != refreshLoads.currentVersion) fullJournal = null
             val savedShown = savedKey != null && journalKeyShown(records, savedKey)
             val journalHighlight = when {
                 revealed != null -> JournalHighlight(revealed, ++highlightSeq)
@@ -469,15 +515,47 @@ class OperationsViewModel(
     fun show(filter: OperationFilter) {
         pendingHighlightKey = null
         pendingReveal = null
+        pendingReturn = null
+        keepFullJournal()
         clearSelection()
+        mutableState.value = mutableState.value.copy(journalHighlight = null)
+        if (showFullJournal(filter)) return
         mutableState.value = mutableState.value.copy(
             records = emptyList(),
             journal = emptyList(),
             totals = null,
-            journalHighlight = null,
         )
         refresh(filter = filter, notice = null)
     }
+
+    /** The operation a person leaves the journal from, to come back to. */
+    fun rowOf(recordId: Long): PlaceRow? {
+        if (!refreshLoads.settled) return null
+        val record = mutableState.value.records.firstOrNull { it.id == recordId } ?: return null
+        return record.key?.let { PlaceRow(it, record.looks(), engine.ledgerRevision.value) }
+    }
+
+    /**
+     * Flashes the operation a person left from. The list is not read for it: one that is out of
+     * date is about to be read anyway (see LedgerRefresh). An operation that is gone is not
+     * looked for further.
+     */
+    fun returnTo(row: PlaceRow) {
+        pendingReturn = row
+        if (!refreshLoads.settled) return
+        val record = returned(mutableState.value.records)
+        pendingReturn = null
+        if (record != null) {
+            mutableState.value = mutableState.value.copy(
+                journalHighlight = JournalHighlight(record.journalKey(), ++highlightSeq),
+            )
+        }
+    }
+
+    private fun returned(records: List<OperationRecord>): OperationRecord? =
+        pendingReturn?.findIn(records, engine, KeyedRow.Record, { it.key }, { it.looks() })
+
+    private fun OperationRecord.looks(): List<Any?> = listOf(type, date, walletId, amountOriginal, currency, note)
 
     /** The filter in effect: without a date that is still being typed. */
     fun settledFilter(): OperationFilter = mutableState.value.filter.let { filter ->
@@ -496,6 +574,8 @@ class OperationsViewModel(
     fun reveal(wanted: (OperationRecord) -> Boolean) {
         val filter = filterShowing(wanted)
         pendingHighlightKey = null
+        pendingReturn = null
+        if (filter != mutableState.value.filter) keepFullJournal()
         clearSelection()
         // Reading a long journal again only to flash one of its rows would be felt.
         val listed = mutableState.value.records.firstOrNull(wanted)

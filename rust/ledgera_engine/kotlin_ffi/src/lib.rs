@@ -48,7 +48,7 @@ use ledgera_engine_storage::{
     record_filter_categories, record_totals,
     goal_create, goal_delete, goal_rows, goal_set_completed,
     import_mandatory_csv, import_mandatory_xlsx, import_records_csv, import_records_xlsx,
-    initialize_database, latest_currency_refresh_status, ledger_revision, mandatory_add_to_records,
+    KeyedRow, current_row_key, initialize_database, latest_currency_refresh_status, ledger_revision, mandatory_add_to_records,
     mandatory_confirm_payments, mandatory_confirm_preview, mandatory_mark_reminded,
     mandatory_pending_payments, mandatory_skip_payments, mandatory_expense_row, mandatory_expense_rows,
     mandatory_template_create, mandatory_template_delete, mandatory_template_delete_all,
@@ -641,6 +641,25 @@ pub struct ConfirmMandatoryPaymentRequest {
 pub struct SkipMandatoryPaymentRequest {
     pub template_id: i64,
     pub planned_date: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum KeyedRowDto {
+    Record,
+    Debt,
+    MandatoryTemplate,
+    Budget,
+}
+
+impl From<KeyedRowDto> for KeyedRow {
+    fn from(row: KeyedRowDto) -> Self {
+        match row {
+            KeyedRowDto::Record => Self::Record,
+            KeyedRowDto::Debt => Self::Debt,
+            KeyedRowDto::MandatoryTemplate => Self::MandatoryTemplate,
+            KeyedRowDto::Budget => Self::Budget,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -1333,6 +1352,12 @@ impl LedgeraEngine {
     /// made here or received from another device. Reads no database.
     pub fn ledger_revision(&self) -> i64 {
         ledger_revision(&self.db_path)
+    }
+
+    /// The key that a row listed at `since_revision` has now, `None` when it is gone or can no
+    /// longer be told. Reads no file.
+    pub fn current_row_key(&self, row: KeyedRowDto, key: String, since_revision: i64) -> Option<String> {
+        current_row_key(&self.db_path, row.into(), &key, since_revision)
     }
 
     pub fn engine_status(&self) -> EngineStatusDto {

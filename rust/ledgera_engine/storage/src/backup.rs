@@ -1132,6 +1132,7 @@ pub(crate) fn import_content(
             == Some(base_currency_code_in_conn(&read_conn)?.as_str());
     drop(read_conn);
     let imported_rows = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
+        tx.replaces_tables();
         for table in [
             "record_tags",
             "debt_payments",

@@ -377,6 +377,7 @@ pub(crate) fn import_mandatory_plan(
     }
 
     write_unit::write_with(db_path, confirm_setup(), |tx| {
+        tx.replaces_tables();
         tx.execute("DELETE FROM mandatory_expenses", [])
             .map_err(sqlite_err)?;
         reset_sqlite_sequence_to_max_id_in_tx(tx, "mandatory_expenses")?;

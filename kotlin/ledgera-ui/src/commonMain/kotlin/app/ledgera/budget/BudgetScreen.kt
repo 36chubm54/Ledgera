@@ -41,6 +41,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.ledgera.model.BudgetResultItem
@@ -59,6 +60,10 @@ import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.LedgerDateField
+import app.ledgera.operations.interruptibleScroll
+import app.ledgera.operations.revealCentered
+import app.ledgera.shell.PlaceScroll
+import app.ledgera.shell.rememberPlaceListState
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.formKeyboardNavigation
@@ -68,6 +73,7 @@ import app.ledgera.shortcuts.focusOnOpen
 @Composable
 fun BudgetScreen(
     viewModel: BudgetViewModel,
+    scroll: PlaceScroll,
     onOpenRecords: (OperationFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -95,7 +101,7 @@ fun BudgetScreen(
         }
         TextButton(onClick = viewModel::refresh) { LText("Refresh") }
     }) {
-        BudgetList(state, viewModel, onOpenRecords, Modifier.weight(1f))
+        BudgetList(state, viewModel, scroll, onOpenRecords, Modifier.weight(1f))
     }
     state.createDraft?.let { draft ->
         BudgetCreateDialog(state, draft, viewModel)
@@ -138,13 +144,23 @@ fun BudgetScreen(
 private fun BudgetList(
     state: BudgetUiState,
     viewModel: BudgetViewModel,
+    scroll: PlaceScroll,
     onOpenRecords: (OperationFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val listState = rememberPlaceListState(scroll, ready = state.results.isNotEmpty())
+    LaunchedEffect(state.scrollToBudgetId) {
+        val index = state.results.indexOfFirst { it.budget.id == state.scrollToBudgetId }
+        if (index < 0) return@LaunchedEffect
+        withFrameNanos { }
+        scroll.awaitRestored()
+        interruptibleScroll { listState.revealCentered(index) }
+        viewModel.budgetShown()
+    }
     SectionCard("Budgets", modifier) {
         if (state.loading && state.results.isEmpty()) CircularProgressIndicator()
         else if (state.results.isEmpty()) EmptyState("No budgets found")
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+        else LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             items(state.results, key = { it.budget.id }) { result ->
                 BudgetRow(result, state.selectedBudgetId == result.budget.id, onOpenRecords) { viewModel.selectBudget(result.budget.id) }
             }

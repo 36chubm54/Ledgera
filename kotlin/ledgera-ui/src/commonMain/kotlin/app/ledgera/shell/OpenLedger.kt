@@ -91,13 +91,15 @@ class OpenLedger(
     val debts = DebtsViewModel(engine, workScope)
     val mandatory = MandatoryViewModel(engine, workScope, surroundings.importFiles)
 
-    /** The open tab and the way back; empty for every ledger that opens. */
-    val navigation = LedgerNavigation(operations, debts, mandatory)
     val reports = ReportsViewModel(engine, workScope)
 
     // Tabs hidden at startup load later (see start), so the first screen does not share the
     // engine and the CPU with four snapshots nobody sees yet.
     val budget = BudgetViewModel(engine, workScope, loadOnStart = false)
+
+    /** The open tab and the way back; empty for every ledger that opens. */
+    val navigation = LedgerNavigation(operations, debts, mandatory, budget)
+
     val analytics = AnalyticsViewModel(engine, workScope, loadOnStart = false)
     val distribution = DistributionViewModel(
         engine,

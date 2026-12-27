@@ -40,8 +40,6 @@ would have left the journal with a filter the person never chose.
   the sum of the list with the figure.
 - A new condition of any figure is a field of the record filter first; the journal then shows it as a
   chip that can be removed.
-- Back to the selected row will extend the place. It needs a name for the row that outlives
-  renumbering in every ledger, and a ledger that never synced has none yet (see below).
 
 ## Links between records
 
@@ -51,7 +49,7 @@ template and a template to its payments (`storage/src/record_links.rs`).
 - The ends of a link are named by a **key**: the uuid, or `#` and the local id in a ledger that never
   synced, where rows have no uuid. The engine puts the key next to each row it lists, and the
   tab a link opens looks the key up in what it has just read. A key without a uuid is good for
-  following a link at once, not for keeping: local ids are renumbered.
+  following a link at once; to keep it, see "Back to the row".
 - A payment is linked with a template only by the decision recorded when it was confirmed
   (`mandatory_decisions`). Date and amount are never used to guess, so payments booked before that
   have no link, and the list of a template's payments says so.
@@ -61,3 +59,24 @@ template and a template to its payments (`storage/src/record_links.rs`).
   reported; another row is never selected instead.
 - An operation that the journal already lists is shown without reading the journal again, provided the
   journal is as new as the ledger.
+
+## Back to the row
+
+A place that was left also remembers how far its list was scrolled and a row: in the journal the
+operation whose link was followed (the journal has no lasting selection), in Debts, Budget and
+Mandatory the marked one. Back and Forward scroll there and flash or mark the row. A tab opened
+from the sidebar starts from the top.
+
+- Giving every ledger uuids would have changed the file of people who never sync. Instead the
+  engine keeps every renumbering of this process in memory (`storage/src/id_moves.rs`), next to the
+  ledger revision. A row is remembered as its key and the revision it was read at, and
+  `current_row_key` says which key it has now, or that it is gone.
+- The write unit reports the renumbering, so an operation cannot forget it. A body that puts other
+  rows under the ids of whole tables (an import, a restore) has to call `replaces_tables`; after
+  that no earlier local id is followed.
+- A change made by another program is not in that memory. So in a ledger without uuids the row found
+  must also look the same (date, amount, wallet, note; the name of a debt), or it is not marked. The
+  price: a row whose own text was edited after it was left is not marked either.
+- The whole journal is kept while a filter is on, and shown again without reading it if the ledger
+  revision and the day are the same. It costs memory only while a filter is on: about 47 MB
+  for 55,000 operations. Refresh drops it.
