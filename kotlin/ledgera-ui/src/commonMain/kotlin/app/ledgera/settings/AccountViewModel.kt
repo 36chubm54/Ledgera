@@ -634,6 +634,7 @@ class AccountViewModel(
             return@launchSafely
         }
         saveCloudRecovery(recoveryKey)
+        withContext(storeDispatcher) { protection?.cloudHasLedgerKey() }
         mutableState.update { it.copy(askLedgerKey = false, notice = "The recovery key of the ledger now opens the cloud copy too") }
         refreshNow()
     }

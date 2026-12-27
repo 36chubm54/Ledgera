@@ -52,6 +52,20 @@ interface SyncSettingsStore {
     fun installId(): String? = null
 }
 
+/** The device left its group: the key stops counting at once, also when secure storage does not delete it. */
+fun SyncSettingsStore.discardGroupKey() {
+    setGroupKeyDiscarded(true)
+    deleteDiscardedKey()
+}
+
+/** One that stays is tried again at the next start. */
+private fun SyncSettingsStore.deleteDiscardedKey() {
+    runCatching {
+        clearGroupKey()
+        setGroupKeyDiscarded(false)
+    }
+}
+
 /** Keeps everything in memory: sync works for this session but is not remembered. */
 class InMemorySyncSettingsStore(
     private var key: String? = null,
@@ -345,10 +359,7 @@ class SyncViewModel(
         cloud?.onLeaveGroup()
         engine.leaveSyncGroup()
         groupKey = null
-        withContext(storeDispatcher) {
-            store.setGroupKeyDiscarded(true)
-            deleteDiscardedKey()
-        }
+        withContext(storeDispatcher) { store.discardGroupKey() }
         mutableState.update {
             it.copy(
                 inGroup = false,
@@ -544,16 +555,8 @@ class SyncViewModel(
     /** The key in secure storage, unless it belongs to a group this device left. */
     private fun loadStoredKey(): String? {
         if (!store.isGroupKeyDiscarded()) return store.loadGroupKey()
-        deleteDiscardedKey()
+        store.deleteDiscardedKey()
         return null
-    }
-
-    /** Deletes the key of a group this device left; one that stays is tried again at the next start. */
-    private fun deleteDiscardedKey() {
-        runCatching {
-            store.clearGroupKey()
-            store.setGroupKeyDiscarded(false)
-        }
     }
 
     private suspend fun rememberKey(key: String) {

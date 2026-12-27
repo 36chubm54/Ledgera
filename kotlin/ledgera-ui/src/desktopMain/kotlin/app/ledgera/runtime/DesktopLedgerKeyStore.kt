@@ -35,6 +35,17 @@ object DesktopLedgerKeyStore : LedgerKeyStore {
 
     override fun setReminder(ledger: String, at: Long?) = put(preferenceName(ledger, "reminder_at_"), at?.toString())
 
+    override fun cloudAhead(ledger: String): String? =
+        runCatching { preferences.get(preferenceName(ledger, "cloud_ahead_"), null) }.getOrNull()
+
+    override fun setCloudAhead(ledger: String, id: String?) = put(preferenceName(ledger, "cloud_ahead_"), id)
+
+    override fun plainCopies(ledger: String): Boolean =
+        runCatching { preferences.get(preferenceName(ledger, "plain_copies_"), null) }.getOrNull() != null
+
+    override fun setPlainCopies(ledger: String, left: Boolean) =
+        put(preferenceName(ledger, "plain_copies_"), "1".takeIf { left })
+
     private fun put(name: String, value: String?) {
         runCatching {
             if (value == null) preferences.remove(name) else preferences.put(name, value)

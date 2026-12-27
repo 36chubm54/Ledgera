@@ -1099,6 +1099,7 @@ This backup is protected	Эта копия защищена
 The system password store did not keep the key. The ledger was not changed	Системное хранилище паролей не сохранило ключ. База не изменилась
 The ledger could not be encrypted. It was not changed	Не удалось зашифровать базу. Она не изменилась
 The key could not be replaced. The old recovery key still works	Не удалось сменить ключ. Прежний ключ восстановления действует
+The ledger kept its old recovery key, but the cloud already has the new one. Make a new key again, so that one key opens both	У базы остался прежний ключ восстановления, а в облаке уже новый. Создайте новый ключ ещё раз, чтобы один ключ открывал и то и другое
 Encryption could not be turned off. The ledger is still encrypted	Не удалось выключить шифрование. База по-прежнему зашифрована
 The ledger is encrypted, but some of its older automatic copies could not be protected	База зашифрована, но часть её прежних автоматических копий защитить не удалось
 The ledger is encrypted	База зашифрована

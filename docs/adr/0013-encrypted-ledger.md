@@ -34,12 +34,15 @@ profile, a reinstalled Linux, a keyring that does not answer.
   `Ledgera.Person.<id>`. Preferences remember which id was last opened at a path, so a lost `.key`
   file does not lock out a computer that still has the key.
 - **Conversion** writes an encrypted copy beside the ledger, checks it and renames it into place.
-  A crash at any point leaves either the old ledger or the new one, whole.
+  A crash at any point leaves either the old ledger or the new one, whole. What it leaves beside
+  them may be plain, so the app deletes `.converting` and `.restored` of every profile at the start,
+  and a mark in the preferences brings it back to automatic copies that are still plain.
 - **`LedgerGate`** (Kotlin, `lock/`, no Compose) stands before every opening: file, stored ledger key,
   person key, and only then the locked screen. That screen offers the recovery key, a backup, or a
   new ledger. A locked ledger is never deleted: it becomes `ledgera.db.locked-<time>` with its key
-  file and its journal. The new ledger starts with sync off and signed out of the cloud, or it would
-  at once exchange with the group of the locked one.
+  file and its journal. The new ledger starts with sync off, without the group key and out of the
+  cloud, or it would exchange with the group of the locked one. A mark set before the replacement
+  finishes this at the next opening if the app ends in between.
 - **Turning it on and off** (`LedgerProtection`, `ProtectionViewModel` in `lock/`, the card on the
   Data page). The window closes the ledger, the change is made, and the ledger opens again, as after
   a restart. The key is put in the password store and read back before anything is written; then
@@ -53,7 +56,9 @@ profile, a reinstalled Linux, a keyring that does not answer.
   off; the card can check the key at any time.
 - **A new key** replaces all three keys. `.key` holds the old and the new wrapping until the renamed
   file is in place, and the gate tries both, so a crash in between locks nobody out. Copies made
-  before keep the old key.
+  before keep the old key. The cloud gets the new key first, because the server is what fails most
+  often. If the ledger then does not get it, a mark keeps the card saying so until a new key, or the
+  key of the ledger entered in the account, makes them the same again.
 - **Protected copies** (`storage/src/protected_backup.rs`, extension `.ledgera`) are the JSON backup,
   compressed and sealed with a random key. That key is wrapped under a password (Argon2id), under
   the ledger key, or both; with the ledger key goes the `.key` file of that moment, so the recovery

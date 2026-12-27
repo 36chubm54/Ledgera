@@ -52,6 +52,18 @@ class LedgerProtection(
 
     fun dropReminder() = store.setReminder(ledger, null)
 
+    /** Call when the cloud has a new recovery key and the ledger does not yet. Outlives a crash before it does. */
+    fun cloudTookNewKey() = store.setCloudAhead(ledger, store.rememberedLedger(ledger))
+
+    /** The recovery key of the ledger opens the cloud copies again. */
+    fun cloudHasLedgerKey() = store.setCloudAhead(ledger, null)
+
+    /** What to tell while the cloud has a newer recovery key than the ledger; null: they are the same. */
+    fun cloudAhead(): String? = CLOUD_AHEAD.takeIf {
+        // With another key in the ledger the change went through after all.
+        store.cloudAhead(ledger)?.let { it == store.rememberedLedger(ledger) } == true
+    }
+
     /** Nothing may use the ledger meanwhile. After a failure it is as it was. */
     fun apply(change: ProtectionChange): ProtectionOutcome = try {
         when (change) {
@@ -64,17 +76,23 @@ class LedgerProtection(
             ProtectionChange.Decrypt -> decrypt()
         }
     } catch (_: StoreRefusal) {
-        ProtectionOutcome("The system password store did not keep the key. The ledger was not changed", failed = true)
+        ProtectionOutcome(
+            cloudAheadAfter(change) ?: "The system password store did not keep the key. The ledger was not changed",
+            failed = true,
+        )
     } catch (_: Exception) {
         ProtectionOutcome(
             when (change) {
                 is ProtectionChange.Encrypt, ProtectionChange.EncryptAsOthers -> "The ledger could not be encrypted. It was not changed"
-                is ProtectionChange.Renew -> "The key could not be replaced. The old recovery key still works"
+                is ProtectionChange.Renew ->
+                    cloudAheadAfter(change) ?: "The key could not be replaced. The old recovery key still works"
                 ProtectionChange.Decrypt -> "Encryption could not be turned off. The ledger is still encrypted"
             },
             failed = true,
         )
     }
+
+    private fun cloudAheadAfter(change: ProtectionChange) = if (change is ProtectionChange.Renew) cloudAhead() else null
 
     /** Another profile is encrypted and its key is at hand, so this one needs no recovery key of its own. */
     fun hasSharedKey(): Boolean = encryptedOther() != null
@@ -110,6 +128,8 @@ class LedgerProtection(
         runCatching {
             if (engine.lock(ledger).ledgerKeyDue) keysLike(ledger)?.let(::replaceLedgerKey)
         }
+        // The program ended, or a file was in use, right after the ledger was encrypted.
+        if (encrypted && store.plainCopies(ledger)) protectCopies()
     }
 
     private fun replaceLedgerKey(new: LedgerNewKeys) {
@@ -143,6 +163,8 @@ class LedgerProtection(
             names.map { it.person }.distinct().forEach(::forgetPerson)
             store.rememberLedger(ledger, null)
             store.setReminder(ledger, null)
+            store.setCloudAhead(ledger, null)
+            store.setPlainCopies(ledger, false)
             results.all { it.isSuccess }
         }
     }
@@ -161,8 +183,14 @@ class LedgerProtection(
     }
 
     private fun encrypt(convert: () -> Unit): ProtectionOutcome {
-        convert()
-        val left = runCatching { engine.protectBackups(ledger) }.getOrDefault(1) > 0
+        store.setPlainCopies(ledger, true)
+        try {
+            convert()
+        } catch (failure: Exception) {
+            store.setPlainCopies(ledger, false)
+            throw failure
+        }
+        val left = !protectCopies()
         val copiesLeft = runCatching(forgetUpdateCopies).isFailure
         return ProtectionOutcome(
             if (left || copiesLeft) {
@@ -173,10 +201,18 @@ class LedgerProtection(
         )
     }
 
+    /** False: some are still plain, and the next opening tries again. */
+    private fun protectCopies(): Boolean {
+        val done = runCatching { engine.protectBackups(ledger) }.getOrDefault(1) == 0
+        store.setPlainCopies(ledger, !done)
+        return done
+    }
+
     private fun renew(recoveryKey: String): ProtectionOutcome {
         unlock()
         val old = engine.lock(ledger).names
         withNewKeys(recoveryKey) { it.change(ledger) }
+        store.setCloudAhead(ledger, null)
         // Needs the old key too, which goes once no profile is behind it any more.
         followNewKey()
         forget(old)
@@ -190,6 +226,8 @@ class LedgerProtection(
         forget(old)
         store.rememberLedger(ledger, null)
         store.setReminder(ledger, null)
+        store.setCloudAhead(ledger, null)
+        store.setPlainCopies(ledger, false)
         return ProtectionOutcome("Encryption is off")
     }
 
@@ -245,5 +283,7 @@ class LedgerProtection(
         const val REMIND_AFTER_SECONDS = 30L * 24 * 60 * 60
         /** In place of the date: the reminder was shown, the check is still to do. */
         private const val REMINDED = 0L
+        private const val CLOUD_AHEAD =
+            "The ledger kept its old recovery key, but the cloud already has the new one. Make a new key again, so that one key opens both"
     }
 }

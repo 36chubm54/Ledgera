@@ -36,6 +36,27 @@ fn remove_if_there(path: &Path) -> io::Result<()> {
     }
 }
 
+/// A ledger being converted: plain while encryption is turned off.
+const CONVERTING: &str = ".converting";
+/// The plain ledger a backup is restored into, before it takes the place of a locked one.
+const RESTORED: &str = ".restored";
+
+/// Delete what a conversion or a restore that was cut short left beside the
+/// ledger: it may be a readable copy of an encrypted one. The ledger itself is
+/// whole without it. Not while either of them runs.
+pub fn remove_unfinished_copies(db_path: &str) -> Result<(), String> {
+    let mut result = Ok(());
+    for copy in [CONVERTING, RESTORED] {
+        for companion in ["", "-journal", "-wal", "-shm"] {
+            let path = beside(Path::new(db_path), &format!("{copy}{companion}"));
+            if let Err(error) = remove_if_there(&path) {
+                result = Err(io_err("removing an unfinished copy", &error));
+            }
+        }
+    }
+    result
+}
+
 /// Put a locked ledger and its key file aside, under names that still belong
 /// together, and leave the place free for a new ledger. With `backup` the new
 /// ledger is restored from it first, so a backup that cannot be read changes
@@ -50,7 +71,7 @@ pub fn replace_locked_ledger(
         return Err("the ledger is not locked".to_owned().into());
     }
     let ledger = Path::new(db_path);
-    let restored = beside(ledger, ".restored");
+    let restored = beside(ledger, RESTORED);
     remove_if_there(&restored).map_err(|error| io_err("removing an old file", &error))?;
     if let Some(backup) = backup {
         let target = restored
@@ -200,7 +221,7 @@ mod convert {
     }
 
     fn rewrite(ledger: &Path, key: Option<&SecretKey>) -> StorageResult<()> {
-        let fresh = beside(ledger, ".converting");
+        let fresh = beside(ledger, CONVERTING);
         remove_if_there(&fresh).map_err(|error| io_err("removing an old file", &error))?;
         let db_path = ledger.to_str().ok_or("the path is not valid text")?;
         storage_release_ledger(db_path);
@@ -454,6 +475,27 @@ mod tests {
         lock_ledger(&path);
         assert_eq!(unlock_ledger(&path, &key), Ok(true));
         assert_eq!(wallet(&path).unwrap(), "Savings");
+    }
+
+    #[test]
+    fn what_a_crash_left_readable_is_removed() {
+        let folder = Folder::new("leftovers");
+        let path = folder.ledger();
+        let ledger = Path::new(&path);
+        let plain = fs::read(ledger).unwrap();
+        encrypted(&path);
+        for left in [".converting", ".converting-journal", ".restored"] {
+            fs::write(beside(ledger, left), &plain).unwrap();
+        }
+        // Another profile's or the person's own file is not ours to delete.
+        fs::write(folder.0.join("other.db.converting"), "x").unwrap();
+        remove_unfinished_copies(&path).unwrap();
+        assert_eq!(
+            folder.files(),
+            ["ledgera.db", "ledgera.db.key", "other.db.converting"]
+        );
+        assert_eq!(wallet(&path).unwrap(), "Savings");
+        remove_unfinished_copies(&path).unwrap();
     }
 
     #[test]

@@ -43,6 +43,9 @@ interface LedgerLockEngine {
      */
     fun replaceLocked(ledger: String, backup: String?, secret: String?)
 
+    /** Deletes the copy, perhaps a readable one, that a change cut short by a crash left beside the ledger. */
+    fun removeUnfinished(ledger: String)
+
     fun newRecoveryKey(): String
     /** Keys for a ledger that can be opened with [recoveryKey]. Slow on purpose. */
     fun newKeys(recoveryKey: String): LedgerNewKeys
@@ -90,6 +93,14 @@ interface LedgerKeyStore {
     /** When to remind of the recovery key of this ledger (Unix seconds); null: never. */
     fun reminder(ledger: String): Long?
     fun setReminder(ledger: String, at: Long?)
+
+    /** The id of the ledger key at the time when the cloud got a recovery key that the ledger may not have. */
+    fun cloudAhead(ledger: String): String?
+    fun setCloudAhead(ledger: String, id: String?)
+
+    /** Plain copies from before the encryption may still lie beside the ledger. */
+    fun plainCopies(ledger: String): Boolean
+    fun setPlainCopies(ledger: String, left: Boolean)
 }
 
 /** What [LedgerGate.open] found. */

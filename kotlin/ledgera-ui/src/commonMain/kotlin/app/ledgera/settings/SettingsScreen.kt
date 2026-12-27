@@ -224,7 +224,7 @@ fun SettingsScreen(
         scroll = pageScroll,
         badges = buildMap {
             syncBadge?.let { put(SettingsPage.Sync, it) }
-            if (protection?.reminder == true) put(SettingsPage.Data, "!")
+            if (protection?.reminder == true || protection?.error != null) put(SettingsPage.Data, "!")
         },
         modifier = modifier,
     ) { shown ->

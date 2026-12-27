@@ -17,6 +17,7 @@ import app.ledgera.profiles.ProfileCopyException
 import app.ledgera.profiles.ProfileStart
 import app.ledgera.settings.CloudSettingsStore
 import app.ledgera.settings.ProfileRestorer
+import app.ledgera.settings.discardGroupKey
 import app.ledgera.shell.LedgerSurroundings
 import app.ledgera.shell.OpenLedger
 import app.ledgera.validation.currentEpochSeconds
@@ -30,14 +31,39 @@ internal class DesktopLedgerOpener(
     private val profiles: () -> List<LedgerProfile>,
     private val importFiles: ImportFileSnapshotProvider,
     private val restorer: () -> ProfileRestorer?,
+    private val settingsOf: (LedgerProfileId) -> ProfileSettings = { ProfileSettings(it) },
 ) : LedgerOpener {
     fun gate(profile: LedgerProfile) = LedgerGate(profile.ledger, RustLedgerLock, DesktopLedgerKeyStore)
 
-    fun settings(profile: LedgerProfile) = ProfileSettings(LedgerProfileId(profile.id))
+    fun settings(profile: LedgerProfile) = settingsOf(LedgerProfileId(profile.id))
 
-    /** A new ledger starts on its own: the sync and the sign-in of this profile belonged to the locked one. */
-    fun leaveSync(profile: LedgerProfile) {
-        settings(profile).sync.setEnabled(false)
+    /**
+     * Runs [replace], which puts a new ledger in place of the locked one. It starts on its own: the
+     * sync, the group key and the sign-in of this profile belonged to the locked one. A crash
+     * between the two is made good at the next opening.
+     */
+    fun leavingSync(profile: LedgerProfile, replace: () -> Unit) {
+        settings(profile).memory.leavingSync = true
+        try {
+            replace()
+        } finally {
+            runCatching { finishLeaving(profile) }
+        }
+    }
+
+    private fun finishLeaving(profile: LedgerProfile) {
+        val memory = settings(profile).memory
+        if (!memory.leavingSync) return
+        // Still encrypted: it was not replaced and keeps its sync.
+        if (!isEncrypted(profile)) leaveSync(profile)
+        memory.leavingSync = false
+    }
+
+    private fun leaveSync(profile: LedgerProfile) {
+        val settings = settings(profile)
+        settings.sync.setEnabled(false)
+        settings.sync.discardGroupKey()
+        settings.memory.forgetLedger()
         val cloud = cloudStore(profile)
         cloud.setParticipates(false)
         if (!cloud.othersParticipate()) runCatching { cloud.clearDeviceToken() }
@@ -76,8 +102,19 @@ internal class DesktopLedgerOpener(
         others = { profiles().map { it.ledger } - profile.ledger },
     )
 
+    /** Once, at the start: a profile that is not opened again must not keep a readable copy either. */
+    private val othersCleaned by lazy { profiles().forEach(::removeUnfinished) }
+
+    private fun removeUnfinished(profile: LedgerProfile) {
+        // One that is in use now is tried again at the next opening.
+        runCatching { RustLedgerLock.removeUnfinished(profile.ledger) }
+    }
+
     override suspend fun open(profile: LedgerProfile, unlocked: Boolean): LedgerOpening = try {
         File(profile.ledger).parentFile?.mkdirs()
+        othersCleaned
+        removeUnfinished(profile)
+        finishLeaving(profile)
         when (val door = if (unlocked) LedgerDoor.Open else gate(profile).open()) {
             LedgerDoor.Damaged -> LedgerOpening.Failed
             is LedgerDoor.Locked -> LedgerOpening.Locked(door)

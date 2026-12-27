@@ -289,7 +289,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                                 locked = view.door,
                                 scope = scope,
                                 dispatcher = Dispatchers.IO,
-                                leaveSync = { running.opener.leaveSync(current) },
+                                leavingSync = { replace -> running.opener.leavingSync(current, replace) },
                                 onOpen = host::unlocked,
                             )
                         }

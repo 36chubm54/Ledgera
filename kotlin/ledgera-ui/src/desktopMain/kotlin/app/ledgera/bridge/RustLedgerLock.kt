@@ -11,6 +11,7 @@ import app.ledgera.engine.ledgerLockState
 import app.ledgera.engine.ledgerNewRecoveryKey
 import app.ledgera.engine.ledgerProtectBackups
 import app.ledgera.engine.ledgerRecover
+import app.ledgera.engine.ledgerRemoveUnfinished
 import app.ledgera.engine.ledgerReplaceLocked
 import app.ledgera.engine.ledgerUnlock
 import app.ledgera.engine.ledgerUnlockAsPerson
@@ -61,6 +62,11 @@ internal object RustLedgerLock : LedgerLockEngine {
 
     override fun replaceLocked(ledger: String, backup: String?, secret: String?) =
         withBackupSecret { ledgerReplaceLocked(ledger, backup, secret) }
+
+    override fun removeUnfinished(ledger: String) {
+        NativeLibraryLoader.ensureAvailable()
+        ledgerRemoveUnfinished(ledger)
+    }
 
     override fun newRecoveryKey(): String = ledgerNewRecoveryKey()
 

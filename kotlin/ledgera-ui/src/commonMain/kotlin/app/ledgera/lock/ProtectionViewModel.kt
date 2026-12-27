@@ -57,7 +57,7 @@ class ProtectionViewModel(
     /** How the last change of this ledger failed. */
     failure: String? = null,
 ) {
-    private val mutableState = MutableStateFlow(ProtectionUiState(protection.encrypted, error = failure))
+    private val mutableState = MutableStateFlow(ProtectionUiState(protection.encrypted, error = failure ?: protection.cloudAhead()))
     val state: StateFlow<ProtectionUiState> = mutableState.asStateFlow()
 
     private val mutableChange = MutableStateFlow<ProtectionChange?>(null)
@@ -122,7 +122,10 @@ class ProtectionViewModel(
             return@run
         }
         // Before the ledger: when the server does not answer, both still open with the old key.
-        if (cloud.cloudRecoveryState() == RecoveryKeyState.SAVED) cloud.saveCloudRecovery(dialog.key)
+        if (cloud.cloudRecoveryState() == RecoveryKeyState.SAVED) {
+            cloud.saveCloudRecovery(dialog.key)
+            withContext(dispatcher) { protection.cloudTookNewKey() }
+        }
         decide(ProtectionChange.Renew(dialog.key))
     }
 
