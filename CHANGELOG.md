@@ -153,6 +153,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Cloud sync: when a device with an older Ledgera asks to join a profile that needs a newer one, the notice about it stays on the device that showed the code. The next exchange could hide it at once.
+- Cloud sync: switching to another profile and closing the app no longer wait up to five seconds for a request to the server to end.
 - Kotlin Desktop: after joining a group in the first-launch wizard, it no longer asks for a base currency and a balance when the group has no entries yet and counts in the default currency. Another currency chosen there stopped the exchange. A device revoked while Ledgera was closed asks to sign in again instead of showing an account that no longer answers.
 - Kotlin Desktop: the outer half of the ring in "Expenses by category" now reacts to the pointer too.
 - Currency rates: a currency worth less than half a millionth of the base one (the rial in a ledger kept in dollars) made every balance unavailable and the operations impossible to load. It keeps its exact rate now.
