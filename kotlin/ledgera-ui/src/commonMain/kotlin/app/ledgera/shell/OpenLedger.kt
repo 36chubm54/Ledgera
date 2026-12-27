@@ -14,6 +14,9 @@ import app.ledgera.operations.OperationsViewModel
 import app.ledgera.reports.ReportsViewModel
 import app.ledgera.settings.AccountViewModel
 import app.ledgera.settings.CloudSettingsStore
+import app.ledgera.settings.NoOtherProfiles
+import app.ledgera.settings.ProfileGroups
+import app.ledgera.settings.ProfileRestorer
 import app.ledgera.settings.SettingsPage
 import app.ledgera.settings.SettingsViewModel
 import app.ledgera.settings.SyncSettingsStore
@@ -51,6 +54,8 @@ class LedgerSurroundings(
     val protection: LedgerProtection? = null,
     /** How the change of the protection that closed this ledger before failed. */
     val protectionFailure: String? = null,
+    val profiles: ProfileGroups = NoOtherProfiles,
+    val restorer: () -> ProfileRestorer? = { null },
 )
 
 /**
@@ -104,6 +109,7 @@ class OpenLedger(
         deviceName = surroundings.deviceName,
         scope = workScope,
         storeDispatcher = surroundings.storeDispatcher,
+        profiles = surroundings.profiles,
     )
     val account = AccountViewModel(
         engine = engine,
@@ -112,6 +118,7 @@ class OpenLedger(
         scope = workScope,
         storeDispatcher = surroundings.storeDispatcher,
         protection = surroundings.protection,
+        restorer = surroundings.restorer,
     )
     val protection: ProtectionViewModel? = surroundings.protection?.let {
         ProtectionViewModel(it, cloud = account, workScope, surroundings.storeDispatcher, surroundings.protectionFailure)

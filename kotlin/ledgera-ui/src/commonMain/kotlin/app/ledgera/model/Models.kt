@@ -1065,6 +1065,9 @@ data class SyncStatus(
     val pendingChanges: Long = 0,
     /** Of [pendingChanges], those held back because the sending device's clock is more than a day ahead. */
     val pendingClockAhead: Long = 0,
+    /** The number of the ledger; empty for one from before profiles. */
+    val ledger: String = "",
+    val baseCurrency: String? = null,
 )
 /** [fingerprint] is this device's short TLS fingerprint (`7F3A-91C2`), shown next to the code. */
 data class SyncPairing(val code: String, val expiresInSeconds: Long, val groupKey: String, val fingerprint: String = "")
@@ -1189,6 +1192,8 @@ data class CloudStatus(
     val online: Boolean,
     /** The server no longer knows this device (revoked from another one): sign in again. */
     val signedOut: Boolean,
+    /** Another device erased this ledger from the cloud: the cloud goes off for it. */
+    val erased: Boolean = false,
     /** This device has no group key yet: pair it with another device of the account. */
     val needsPairing: Boolean,
     val syncing: Boolean = false,
@@ -1200,5 +1205,34 @@ data class CloudStatus(
     val pairingExpiresInSeconds: Long = 0,
     val lastError: SyncErrorCode? = null,
 )
+
+/** How this device talks to the account it is signed in to. */
+class CloudAccess(val server: String, val token: String)
+
+/** A ledger as its recovery copy on the server keeps it. Not a data class: it holds a key. */
+class SavedLedger(
+    /** The number of the ledger; empty for one from before profiles. */
+    val ledger: String,
+    val groupKey: String,
+    val baseCurrency: String?,
+    /** The name of its profile; empty when the person gave none. */
+    val name: String,
+)
+
+/** What this device knows of the group of a profile. Not a data class: it holds a key. */
+class ProfileGroup(
+    val profileId: String,
+    val name: String,
+    /** Null until the ledger was open with sync on. */
+    val ledger: String?,
+    val baseCurrency: String?,
+    /** Null when it is in no group. */
+    val groupKey: String?,
+    /** It syncs through the cloud account. */
+    val inCloud: Boolean,
+) {
+    fun saved(): SavedLedger? =
+        if (ledger != null && groupKey != null) SavedLedger(ledger, groupKey, baseCurrency, name) else null
+}
 
 data class CloudPairing(val code: String, val expiresInSeconds: Long)

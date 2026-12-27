@@ -23,7 +23,7 @@ internal fun NativeSyncErrorCode.toModel(): SyncErrorCode = when (this) {
     NativeSyncErrorCode.UNREACHABLE -> SyncErrorCode.UNREACHABLE
     NativeSyncErrorCode.PEER_STOPPING -> SyncErrorCode.PEER_STOPPING
     NativeSyncErrorCode.OTHER_LEDGER -> SyncErrorCode.OTHER_LEDGER
-    NativeSyncErrorCode.CLOUD_ONE_LEDGER -> SyncErrorCode.CLOUD_ONE_LEDGER
+    NativeSyncErrorCode.LEDGER_ELSEWHERE -> SyncErrorCode.LEDGER_ELSEWHERE
     NativeSyncErrorCode.NO_DISCOVERY -> SyncErrorCode.NO_DISCOVERY
     NativeSyncErrorCode.PORT_BUSY -> SyncErrorCode.PORT_BUSY
     NativeSyncErrorCode.STOPPED -> SyncErrorCode.STOPPED
@@ -52,6 +52,8 @@ internal fun NativeSyncErrorCode.toModel(): SyncErrorCode = when (this) {
     NativeSyncErrorCode.RECOVERY_WRONG -> SyncErrorCode.RECOVERY_WRONG
     NativeSyncErrorCode.RECOVERY_INVALID -> SyncErrorCode.RECOVERY_INVALID
     NativeSyncErrorCode.RECOVERY_MISSING -> SyncErrorCode.RECOVERY_MISSING
+    NativeSyncErrorCode.LEDGER_ERASED -> SyncErrorCode.LEDGER_ERASED
+    NativeSyncErrorCode.SERVER_OUTDATED -> SyncErrorCode.SERVER_OUTDATED
     NativeSyncErrorCode.NO_ANSWER -> SyncErrorCode.NO_ANSWER
     NativeSyncErrorCode.CLOUD_PAIRING_CLOSED -> SyncErrorCode.CLOUD_PAIRING_CLOSED
     NativeSyncErrorCode.OTHER_GROUP -> SyncErrorCode.OTHER_GROUP

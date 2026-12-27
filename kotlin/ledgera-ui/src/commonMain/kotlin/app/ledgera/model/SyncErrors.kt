@@ -35,8 +35,8 @@ enum class SyncErrorCode {
     SERVER_UNREACHABLE,
     SERVER_CERTIFICATE,
     CLOUD_STOPPED,
-    /** The cloud keeps one ledger per account, and this is not it. */
-    CLOUD_ONE_LEDGER,
+    /** The ledger of the group is another profile of this computer. */
+    LEDGER_ELSEWHERE,
     /** Checked by the app before it asks the server. */
     EMAIL_REQUIRED,
     EMAIL_NOT_ALLOWED,
@@ -57,6 +57,8 @@ enum class SyncErrorCode {
     RECOVERY_WRONG,
     RECOVERY_INVALID,
     RECOVERY_MISSING,
+    LEDGER_ERASED,
+    SERVER_OUTDATED,
     NO_ANSWER,
     CLOUD_PAIRING_CLOSED,
     OTHER_GROUP,

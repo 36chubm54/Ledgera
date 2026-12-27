@@ -1,8 +1,15 @@
 package app.ledgera.profiles
 
 import app.ledgera.lock.BackupSecretException
+import app.ledgera.model.SavedLedger
+import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncException
+import app.ledgera.settings.AccountViewModel
 import app.ledgera.settings.InitialSetupInput
 import app.ledgera.settings.InitialSetupValidation
+import app.ledgera.settings.ProfileRestorer
+import app.ledgera.settings.normalizeSyncAddress
+import app.ledgera.settings.syncErrorText
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.validation.currentEpochSeconds
@@ -53,6 +60,8 @@ data class ProfilesUiState(
     val rates: MissingRates? = null,
     val backup: ChosenBackup? = null,
     val busy: Boolean = false,
+    /** The group of the entered code belongs to this profile. */
+    val elsewhere: LedgerProfile? = null,
     /** A catalog text. */
     val error: String? = null,
     /** What was done, for the card in Settings; a catalog text. */
@@ -66,7 +75,7 @@ class ProfilesViewModel(
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher,
     private val nowSeconds: () -> Long = ::currentEpochSeconds,
-) {
+) : ProfileRestorer {
     private val mutableState = MutableStateFlow(ProfilesUiState())
     val state: StateFlow<ProfilesUiState> = mutableState.asStateFlow()
 
@@ -149,7 +158,7 @@ class ProfilesViewModel(
         if (!state.value.busy) show(null)
     }
 
-    private fun show(dialog: ProfileDialog?) = mutableState.update { it.copy(dialog = dialog, error = null, notice = null, backup = null) }
+    private fun show(dialog: ProfileDialog?) = mutableState.update { it.copy(dialog = dialog, error = null, notice = null, backup = null, elsewhere = null) }
 
     /** [unsavedInput]: a form is open, so the person is asked first. */
     fun open(profile: LedgerProfile, unsavedInput: Boolean) {
@@ -214,15 +223,100 @@ class ProfilesViewModel(
         }
     }
 
-    fun createEmpty(name: String, colour: String, setup: InitialSetupInput) = create(
-        name, colour, InitialSetupValidation.validate(setup),
+    /** The account of the open profile; null while none is open. */
+    val account: AccountViewModel? get() = host.open?.ledger?.takeIf { !it.viewOnly }?.account
+
+    /** [cloud]: the profile syncs through the account from the start. */
+    fun createEmpty(name: String, colour: String, setup: InitialSetupInput, cloud: Boolean = false) = create(
+        name, colour, InitialSetupValidation.validate(setup), cloud = cloud,
     ) { ProfileContent.Empty(InitialSetupValidation.canonical(setup)) }
+
+    /** Takes the ledger of the group of the device at [address] that shows [code]. */
+    fun joinNetwork(name: String, colour: String, address: String, code: String, cloud: Boolean) = join(
+        name, colour, code, if (address.isBlank()) "Device address is required" else null,
+    ) { it(JoinSource.Network(normalizeSyncAddress(address), code), cloud) }
+
+    /** The same for a device of the cloud account. */
+    fun joinCloud(name: String, colour: String, code: String) = join(name, colour, code, null) { enter ->
+        val account = account ?: throw SyncException(SyncErrorCode.CLOUD_STOPPED)
+        account.lend { access -> enter(JoinSource.Cloud(access, code.filter { it.isLetterOrDigit() }.uppercase()), true) }
+            ?: throw SyncException(SyncErrorCode.SIGNED_OUT)
+    }
+
+    private fun join(
+        name: String,
+        colour: String,
+        code: String,
+        problem: String?,
+        enter: suspend (suspend (JoinSource, Boolean) -> LedgerProfile) -> LedgerProfile,
+    ) {
+        val found = nameProblem(name) ?: problem ?: if (code.none { it.isLetterOrDigit() }) "Pairing code is required" else null
+        if (found != null) {
+            mutableState.update { it.copy(error = found) }
+            return
+        }
+        run("The profile could not be created") {
+            val made = try {
+                enter { source, cloud -> makeJoined(name.trim(), colour, source, cloud) }
+            } catch (here: LedgerElsewhereException) {
+                mutableState.update { state ->
+                    state.copy(
+                        elsewhere = host.state.value.profiles.find { it.id == here.profileId },
+                        error = "The ledger of this group is already on this computer",
+                    )
+                }
+                return@run
+            } catch (refused: SyncException) {
+                mutableState.update { it.copy(error = syncErrorText(refused.code)) }
+                return@run
+            }
+            openNew(made)
+        }
+    }
+
+    /** Opens the profile that is in the group already, out of the archive too. */
+    fun openElsewhere() {
+        val profile = state.value.elsewhere ?: return
+        run("The profile could not be returned from the archive") {
+            if (profile.isArchived) {
+                withContext(dispatcher) { engine.restore(profile.id) }
+                host.reload()
+            }
+            show(null)
+            if (profile.id != host.state.value.current.id) host.switchTo(profile.id)
+        }
+    }
+
+    override suspend fun restoreProfiles(ledgers: List<SavedLedger>): List<String> = ledgers.filter { saved ->
+        val name = saved.name.trim().take(LedgerProfile.NAME_LIMIT)
+        runCatching { makeJoined(name, freeColour(), JoinSource.Recovery(saved), cloud = true) }
+            .also { host.reload() }
+            .isFailure
+    }.map { it.name }
+
+    override suspend fun nameOpenProfile(name: String) {
+        val open = host.state.value.current
+        if (open.name.isNotEmpty()) return
+        withContext(dispatcher) { engine.rename(open.id, name.trim().take(LedgerProfile.NAME_LIMIT)) }
+        host.reload()
+    }
+
+    private suspend fun makeJoined(name: String, colour: String, source: JoinSource, cloud: Boolean): LedgerProfile = make {
+        val joined = engine.join(name, colour, source, host.state.value.current.ledger, host.groups())
+        joined.draft to ProfileStart(joined.groupKey, joined.ledger, cloud)
+    }
 
     /**
      * [content] as typed; rates that turn out not to be needed are left out. [archiveOpen]: the
      * profile the wallets come from goes to the archive once the new one is open.
      */
-    fun createCarried(name: String, colour: String, content: ProfileContent.Carried, archiveOpen: Boolean = false) {
+    fun createCarried(
+        name: String,
+        colour: String,
+        content: ProfileContent.Carried,
+        archiveOpen: Boolean = false,
+        cloud: Boolean = false,
+    ) {
         val known = state.value
         val currencies = known.offers.orEmpty().filter { offer -> content.wallets.any { it.id == offer.id } }.map { it.currency }
         if (known.rates?.byCurrency == null && CurrencyValidation.isValidCurrencyCode(content.baseCurrency)) return // being read
@@ -237,7 +331,7 @@ class ProfilesViewModel(
                 "Rate must be a positive number"
             else -> null
         }
-        create(name, colour, problem, archiveOpen) {
+        create(name, colour, problem, archiveOpen, cloud) {
             ProfileContent.Carried(
                 CurrencyValidation.normalizeCurrencyCode(content.baseCurrency),
                 content.wallets.map { it.copy(balance = plain(it.balance)) },
@@ -247,9 +341,9 @@ class ProfilesViewModel(
         }
     }
 
-    fun createFromBackup(name: String, colour: String) {
+    fun createFromBackup(name: String, colour: String, cloud: Boolean = false) {
         val backup = state.value.backup
-        create(name, colour, if (backup?.rows == null) "Choose a backup first" else null) {
+        create(name, colour, if (backup?.rows == null) "Choose a backup first" else null, cloud = cloud) {
             ProfileContent.Backup(backup!!.path, backup.secret)
         }
     }
@@ -264,6 +358,7 @@ class ProfilesViewModel(
         colour: String,
         problem: String?,
         archiveOpen: Boolean = false,
+        cloud: Boolean = false,
         content: () -> ProfileContent,
     ) {
         val found = nameProblem(name) ?: problem
@@ -274,35 +369,50 @@ class ProfilesViewModel(
         val request = NewProfile(name.trim(), colour, content())
         run("The profile could not be created") {
             val previous = host.state.value.current
-            val beside = previous.ledger
-            val protection = host.open?.protection
-            val made = withContext(dispatcher) {
-                val draft = engine.draft(request, beside)
-                val keys = try {
-                    protection?.encryptLikeThis(draft.ledger)
-                } catch (failure: Exception) {
-                    draft.discard()
-                    throw failure
-                }
-                try {
-                    draft.finish()
-                } catch (failure: Exception) {
-                    draft.discard()
-                    keys?.let { protection?.forgetNew(it) }
-                    throw failure
-                }
-            }
-            host.reload()
-            mutableState.update { it.copy(dialog = null, backup = null) }
-            host.switchTo(made.id)
+            openNew(make { engine.draft(request, previous.ledger) to ProfileStart(cloud = cloud) })
             if (!archiveOpen) return@run
             host.idle()
             // Not when the new one did not open: the person is back in the old one and needs it.
-            if (host.open != null && host.state.value.current.id == made.id) {
+            if (host.open != null && host.state.value.current.id != previous.id) {
                 runCatching { putAway(previous) }.onFailure { _ ->
                     mutableState.update { it.copy(error = "The profile could not be moved to the archive") }
                 }
             }
+        }
+    }
+
+    private suspend fun openNew(made: LedgerProfile) {
+        host.reload()
+        mutableState.update { it.copy(dialog = null, backup = null) }
+        host.switchTo(made.id)
+    }
+
+    /** Puts what [build] made in the list, encrypted when the open profile is. A failure leaves nothing. */
+    private suspend fun make(build: suspend () -> Pair<ProfileDraft, ProfileStart>): LedgerProfile {
+        val protection = host.open?.protection
+        return withContext(dispatcher) {
+            val (draft, start) = build()
+            val keys = try {
+                protection?.encryptLikeThis(draft.ledger)
+            } catch (failure: Exception) {
+                draft.discard()
+                throw failure
+            }
+            val made = try {
+                draft.finish()
+            } catch (failure: Exception) {
+                draft.discard()
+                keys?.let { protection?.forgetNew(it) }
+                throw failure
+            }
+            try {
+                host.prepare(made, start)
+            } catch (failure: Exception) {
+                engine.delete(made.id)
+                keys?.let { protection?.forgetNew(it) }
+                throw failure
+            }
+            made
         }
     }
 

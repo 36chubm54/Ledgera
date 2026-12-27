@@ -14,15 +14,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The copy of the group key in the cloud, which the same recovery key opens. */
+/** The copies of the group keys in the cloud, which the same recovery key opens. */
 interface CloudRecovery {
-    /** Null while this device does not talk to the cloud. Throws when the server does not answer. */
+    /** Of any profile of the account. Null while this device is not signed in. Throws when the server does not answer. */
     suspend fun cloudRecoveryState(): RecoveryKeyState?
-    /** Throws when [recoveryKey] does not open the copy. */
+    /** Throws when [recoveryKey] opens no copy. */
     suspend fun checkCloudRecovery(recoveryKey: String)
+    /** For every profile of this device that is in the cloud. */
     suspend fun saveCloudRecovery(recoveryKey: String)
-    /** The cloud belongs to another profile and may have a recovery key: here it cannot be asked. */
-    suspend fun cloudInAnotherProfile(): Boolean = false
 }
 
 sealed interface ProtectionDialog {
@@ -102,12 +101,6 @@ class ProtectionViewModel(
     /** From the explanation to the key: a new one, or the one the cloud has already. */
     fun next() = run("The recovery key could not be made") {
         val about = state.value.dialog as? ProtectionDialog.About ?: return@run
-        if (cloud.cloudInAnotherProfile()) {
-            mutableState.update {
-                it.copy(error = "Your cloud account opens with the same recovery key. Open the first profile and do this there")
-            }
-            return@run
-        }
         val next = if (!about.renew && cloud.cloudRecoveryState() == RecoveryKeyState.SAVED) {
             ProtectionDialog.CloudKey
         } else {

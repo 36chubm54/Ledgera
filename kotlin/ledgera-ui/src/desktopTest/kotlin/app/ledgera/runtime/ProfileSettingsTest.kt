@@ -1,6 +1,8 @@
 package app.ledgera.runtime
 
 import app.ledgera.distribution.DesktopDistributionPreferences
+import app.ledgera.profiles.LedgerProfile
+import app.ledgera.settings.InMemoryCloudSettingsStore
 import java.util.UUID
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -63,6 +65,44 @@ class ProfileSettingsTest {
             assertFalse(sync.isGroupKeyDiscarded())
             assertEquals(3, distribution.loadAutoFreezeGraceDays())
         }
+    }
+
+    @Test
+    fun aRevokeIsDueInEveryProfileUntilItIsDone() {
+        val shared = DesktopProfile.preferences(DesktopSyncSettingsStore::class.java)
+        val before = shared.get("revokes", null)
+        try {
+            val device = "device-${one.value}"
+            listOf(one, two).forEach { ProfileMemory(it).revokesDone() }
+            ProfileMemory(one).revoked(device)
+            ProfileMemory(one).revokesDone()
+            assertEquals(emptyList(), ProfileMemory(one).revokesDue())
+            assertEquals(listOf(device), ProfileMemory(two).revokesDue())
+            ProfileMemory(two).revokesDone()
+            // Let in again and revoked once more.
+            ProfileMemory(two).revoked(device)
+            assertEquals(listOf(device), ProfileMemory(one).revokesDue())
+        } finally {
+            if (before == null) shared.remove("revokes") else shared.put("revokes", before)
+        }
+    }
+
+    @Test
+    fun eachProfileDecidesAboutTheCloudOfTheSharedAccount() {
+        val here = LedgerProfile(one.value, "Here", "", "here.db")
+        val other = LedgerProfile(two.value, "Other", "", "other.db")
+        var list = listOf(here, other)
+        val account = InMemoryCloudSettingsStore(token = "token")
+        fun store(profile: LedgerProfile) = ProfileCloudStore(account, profile) { list }
+        assertFalse(store(here).participates(), "a new profile stays out until asked")
+        store(other).setParticipates(true)
+        assertFalse(store(here).participates())
+        assertTrue(store(here).othersParticipate())
+        assertEquals("token", store(here).loadDeviceToken())
+        list = listOf(here, other.copy(archivedAt = 5))
+        assertFalse(store(here).othersParticipate(), "one in the archive does not sync")
+        ProfileSettings(two).forget()
+        assertFalse(store(other).participates())
     }
 
     @Test

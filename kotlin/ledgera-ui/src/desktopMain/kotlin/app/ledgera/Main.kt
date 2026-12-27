@@ -89,6 +89,7 @@ import app.ledgera.runtime.StartupClassPreloader
 import app.ledgera.runtime.DesktopInstallation
 import app.ledgera.runtime.DesktopWindowIcons
 import app.ledgera.runtime.DesktopShortcutTrace
+import app.ledgera.runtime.DesktopSyncSettingsStore
 import app.ledgera.runtime.LedgerProfileId
 import app.ledgera.runtime.ProfileSettings
 import app.ledgera.runtime.DesktopTray
@@ -416,7 +417,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                                 onAppearanceChange = onAppearanceChange,
                                 syncViewModel = ledger.sync,
                                 fileActions = settingsFileActions,
-                                accountViewModel = ledger.account.takeIf { it.available },
+                                accountViewModel = ledger.account,
                                 canProtect = ledger.protection?.state?.collectAsState()?.value?.storeAvailable == true,
                             ) { protect ->
                                 ledger.setupCompleted()
@@ -545,14 +546,19 @@ private class LedgeraApp(givenPath: String?, tray: WindowTrayModel, quit: () -> 
 
     // A ledger given by --db-path is outside the list of profiles and has the settings of the first one.
     private val list = if (givenPath != null) null else {
-        RustProfiles(Path.of(first.ledger).parent) { ProfileSettings(LedgerProfileId.First).sync.installId() }
+        RustProfiles(
+            Path.of(first.ledger).parent,
+            installId = { ProfileSettings(LedgerProfileId.First).sync.installId() },
+            deviceName = DesktopSyncSettingsStore::deviceName,
+        )
     }
     val opener = DesktopLedgerOpener(
-        ledgers = { list?.files(first.ledger)?.first?.map(Path::toString).orEmpty() },
+        profiles = { list?.list()?.profiles.orEmpty() },
         importFiles = DesktopImportFileSnapshotProvider,
+        restorer = { profiles },
     )
     val host = LedgerHost(opener, list, first, scope, Dispatchers.IO, tray.state.map { it.hidden }, quit)
-    val profiles = list?.let { ProfilesViewModel(host, it, scope, Dispatchers.IO) }
+    val profiles: ProfilesViewModel? = list?.let { ProfilesViewModel(host, it, scope, Dispatchers.IO) }
 
     fun updateFiles(): Pair<List<Path>, List<Path>> {
         val open = host.state.value.current.ledger

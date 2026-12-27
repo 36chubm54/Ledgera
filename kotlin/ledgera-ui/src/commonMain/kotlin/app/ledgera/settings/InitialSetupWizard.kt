@@ -569,6 +569,7 @@ private fun AccountPage(
         if (accountState.needsPairing) {
             CloudJoinForm(accountState, accountViewModel)
             CloudJoinChoiceDialog(accountState, accountViewModel)
+            RestoreOfferDialog(accountState, accountViewModel)
         } else if (accountState.status?.running == true) {
             // The account's first device: offer the key while the person is setting things up.
             RecoveryKeySection(accountState, accountViewModel, onDelete = null)

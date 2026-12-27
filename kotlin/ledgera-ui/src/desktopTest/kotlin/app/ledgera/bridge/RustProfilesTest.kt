@@ -9,9 +9,13 @@ import app.ledgera.lock.LedgerRecoveryException
 import app.ledgera.lock.ProtectionChange
 import app.ledgera.model.CreateOperationRequest
 import app.ledgera.model.Money
+import app.ledgera.model.ProfileGroup
+import app.ledgera.model.SyncException
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.profiles.CarriedRate
 import app.ledgera.profiles.CarriedWallet
+import app.ledgera.profiles.JoinSource
+import app.ledgera.profiles.LedgerElsewhereException
 import app.ledgera.profiles.LedgerProfile
 import app.ledgera.profiles.NewProfile
 import app.ledgera.profiles.ProfileContent
@@ -27,6 +31,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +41,7 @@ import kotlinx.coroutines.runBlocking
 /** Several profiles on real files, with the password store of the tests. */
 class RustProfilesTest {
     private val folder: Path = Files.createTempDirectory("ledgera-profiles")
-    private val profiles = RustProfiles(folder) { "installation" }
+    private val profiles = RustProfiles(folder, installId = { "installation" })
     private val store = FakeStore()
     private val first = folder.resolve("ledgera.db").toString()
 
@@ -221,6 +226,38 @@ class RustProfilesTest {
         }
         assertContentEquals(before, Files.readAllBytes(Path.of(first)))
         opened(first) { it.createRecord(income("1")) }
+    }
+
+    @Test
+    fun theLedgerOfAnotherDeviceBecomesAProfileOnce() {
+        opened(first) { it.completeInitialSetup(InitialSetupInput("KZT", "Cash", "0")) }
+        val elsewhere = RustEngineAdapter(folder.resolve("other-device.db").toString())
+        runBlocking {
+            try {
+                elsewhere.completeInitialSetup(InitialSetupInput("EUR", "Card", "10"))
+                val sync = elsewhere.startSync(SyncStartRequest("Laptop", groupKey = null, discovery = false))
+                val source = JoinSource.Network("127.0.0.1:${sync.port}", elsewhere.openSyncPairing().code)
+                val wrong = JoinSource.Network(source.address, "AAAAAAAAAA")
+                assertFailsWith<SyncException> { profiles.join("Joined", "teal", wrong, first, emptyList()) }
+                assertEquals(1, profiles.list().profiles.size)
+
+                val joined = profiles.join("Joined", "teal", source, first, emptyList())
+                val made = joined.draft.finish()
+                assertEquals("EUR", opened(made.ledger) { it.baseCurrency() })
+                assertEquals("KZT", opened(first) { it.baseCurrency() })
+
+                val here = ProfileGroup(made.id, made.name, joined.ledger, "EUR", joined.groupKey, inCloud = false)
+                val again = JoinSource.Network(source.address, elsewhere.openSyncPairing().code)
+                val refused = assertFailsWith<LedgerElsewhereException> {
+                    profiles.join("Again", "teal", again, first, listOf(here))
+                }
+                assertEquals(made.id, refused.profileId)
+                assertEquals(2, profiles.list().profiles.size)
+            } finally {
+                elsewhere.stopSync()
+                elsewhere.close()
+            }
+        }
     }
 
     @Test

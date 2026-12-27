@@ -2,6 +2,7 @@ package app.ledgera.settings
 
 import app.ledgera.bridge.CloudSyncEngine
 import app.ledgera.localization.RegionFormatRuntime
+import app.ledgera.model.CloudAccess
 import app.ledgera.model.CloudAccount
 import app.ledgera.model.CloudDevice
 import app.ledgera.model.CloudPairing
@@ -13,7 +14,9 @@ import app.ledgera.lock.LedgerFileKind
 import app.ledgera.lock.LedgerLock
 import app.ledgera.lock.LedgerProtection
 import app.ledgera.lock.NAMES
+import app.ledgera.model.ProfileGroup
 import app.ledgera.model.RecoveryKeyState
+import app.ledgera.model.SavedLedger
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
@@ -33,6 +36,7 @@ class AccountViewModelTest {
         store: CloudSettingsStore = InMemoryCloudSettingsStore(),
         host: FakeHost = FakeHost(),
         protection: LedgerProtection? = null,
+        restorer: ProfileRestorer? = null,
     ) = AccountViewModel(
         engine = engine,
         store = store,
@@ -42,6 +46,7 @@ class AccountViewModelTest {
         storeDispatcher = Dispatchers.Unconfined,
         receiveRetryMillis = 0,
         protection = protection,
+        restorer = { restorer },
     )
 
     @Test
@@ -147,7 +152,7 @@ class AccountViewModelTest {
     @Test
     fun aLaterDeviceWaitsForACodeAndJoins() {
         val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
-        val host = FakeHost(running = true, key = false)
+        val host = FakeHost(running = true, key = false).apply { groupExists = true }
         val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), host)
         vm.setEmail("me@example.com")
         vm.requestCode()
@@ -184,14 +189,14 @@ class AccountViewModelTest {
     @Test
     fun joiningWithEntriesAsksMergeOrReplace() {
         val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
-        val host = FakeHost(running = true, key = false, entries = true)
+        val host = FakeHost(running = true, key = false, entries = true).apply { groupExists = true }
         val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), host)
         vm.setEmail("me@example.com")
         vm.requestCode()
         vm.signIn("123456")
         vm.join("ABCDE12345")
         assertNull(engine.joined)
-        assertEquals("ABCDE12345", vm.state.value.pendingJoinCode)
+        assertTrue(vm.state.value.askJoinMode)
         vm.confirmJoin(replace = true)
         assertEquals("ABCDE12345" to true, engine.joined)
     }
@@ -306,7 +311,7 @@ class AccountViewModelTest {
     fun aNewDeviceRestoresTheGroupWithTheRecoveryKey() {
         val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
         engine.backup = "saved"
-        val host = FakeHost(running = true, key = false)
+        val host = FakeHost(running = true, key = false).apply { groupExists = true }
         val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), host)
         vm.setEmail("me@example.com")
         vm.requestCode()
@@ -320,7 +325,8 @@ class AccountViewModelTest {
 
         engine.needsPairing = false
         vm.restore(KEY.lowercase().replace('-', ' '))
-        assertEquals(KEY.replace("-", "") to false, engine.restored)
+        assertEquals("" to false, engine.restored)
+        assertEquals(KEY.replace("-", ""), engine.openedWith)
         assertEquals("restored-key", host.adopted)
         assertEquals(
             "Restored with the recovery key. The ledger arrives when another device of the account goes online",
@@ -332,17 +338,18 @@ class AccountViewModelTest {
     fun aRestoreOnALedgerWithEntriesAsksToMergeOrReplace() {
         val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
         engine.backup = "saved"
-        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), FakeHost(key = false, entries = true))
+        val host = FakeHost(key = false, entries = true).apply { groupExists = true }
+        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"), host)
         vm.setEmail("me@example.com")
         vm.requestCode()
         vm.signIn("123456")
         vm.restore(KEY)
-        assertTrue(vm.state.value.pendingJoinByRecovery)
+        assertTrue(vm.state.value.askJoinMode)
         assertNull(engine.restored)
         vm.confirmJoin(replace = true)
-        assertEquals(KEY.replace("-", "") to true, engine.restored)
+        assertEquals("" to true, engine.restored)
         assertNull(engine.joined, "a recovery key is not sent as a pairing code")
-        assertFalse(vm.state.value.pendingJoinByRecovery)
+        assertFalse(vm.state.value.askJoinMode)
     }
 
     @Test
@@ -353,8 +360,8 @@ class AccountViewModelTest {
         vm.requestCode()
         vm.signIn("123456")
         vm.restore(KEY)
-        assertFalse(vm.state.value.pendingJoinByRecovery)
-        assertEquals(KEY.replace("-", "") to false, engine.restored)
+        assertFalse(vm.state.value.askJoinMode)
+        assertEquals("" to false, engine.restored)
         vm.hold()
     }
 
@@ -394,12 +401,131 @@ class AccountViewModelTest {
     fun aNewGroupIsStartedOnlyWhenAsked() {
         val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop")), needsPairing = true)
         val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
-        val host = FakeHost(running = true, key = false)
+        val host = FakeHost(running = true, key = false).apply { groupExists = true }
         val vm = viewModel(engine, store, host)
         vm.start()
         assertEquals(0, host.startedNew)
         vm.startNewGroup()
         assertEquals(1, host.startedNew)
+        vm.hold()
+    }
+
+    private fun signedInStore(participates: Boolean = true, others: Boolean = false) = SharedStore(participates, others)
+
+    private class SharedStore(var here: Boolean, val others: Boolean) : CloudSettingsStore by InMemoryCloudSettingsStore(
+        server = "https://relay.example", email = "me@example.com", token = "t1",
+    ) {
+        override fun participates() = here
+        override fun setParticipates(participates: Boolean) { here = participates }
+        override fun othersParticipate() = others
+    }
+
+    @Test
+    fun aProfileOutsideTheCloudSendsNothingUntilItIsTurnedOn() {
+        val engine = FakeCloudEngine()
+        val host = FakeHost(running = false, key = false)
+        val store = signedInStore(participates = false, others = true)
+        val vm = viewModel(engine, store, host)
+        vm.start()
+        runBlocking { vm.refreshNow() }
+        assertEquals(AccountStage.PROFILE_OFF, vm.state.value.stage)
+        assertTrue(engine.starts.isEmpty())
+        assertFalse(host.running)
+
+        vm.turnOn()
+        assertEquals(AccountStage.SIGNED_IN, vm.state.value.stage)
+        assertTrue(store.here && host.running && host.key)
+        assertEquals("https://relay.example" to "t1", engine.starts.first())
+        vm.hold()
+    }
+
+    @Test
+    fun turningOneProfileOffKeepsTheOthersSignedIn() {
+        val engine = FakeCloudEngine()
+        val store = signedInStore(others = true)
+        val host = FakeHost(key = true)
+        val vm = viewModel(engine, store, host)
+        vm.start()
+        runBlocking { host.listener!!.onLeaveGroup() }
+        assertEquals(AccountStage.PROFILE_OFF, vm.state.value.stage)
+        assertFalse(store.here || engine.running)
+        assertEquals("t1", store.loadDeviceToken())
+        assertEquals(0, engine.signOuts)
+    }
+
+    @Test
+    fun anErasedProfileGoesOffAndComesBackOnlyByHand() {
+        val engine = FakeCloudEngine()
+        val store = signedInStore(others = true)
+        val vm = viewModel(engine, store, FakeHost(key = true))
+        vm.start()
+        engine.erased = true
+        runBlocking { vm.refreshNow() }
+        assertEquals(AccountStage.PROFILE_OFF, vm.state.value.stage)
+        assertFalse(store.here)
+        assertEquals("This profile was erased from the cloud on another device. Its data stays here", vm.state.value.notice)
+
+        vm.turnOn()
+        assertEquals(AccountStage.SIGNED_IN, vm.state.value.stage)
+        assertFalse(engine.erased)
+        vm.eraseFromCloud()
+        assertEquals(1, engine.erasures)
+        assertEquals(AccountStage.PROFILE_OFF, vm.state.value.stage)
+    }
+
+    @Test
+    fun oneRecoveryKeyOpensEveryProfileInTheCloud() {
+        val engine = FakeCloudEngine()
+        val host = FakeHost(key = true)
+        host.others = listOf(
+            ProfileGroup("spain", "Spain", "n1", "EUR", "k1", inCloud = true),
+            ProfileGroup("work", "Work", "n2", "KZT", "k2", inCloud = false),
+        )
+        val vm = viewModel(engine, signedInStore(), host)
+        vm.start()
+        vm.createRecoveryKey()
+        assertEquals(KEY, engine.savedKey)
+        assertEquals(listOf("", "n1"), engine.savedLedgers)
+        vm.hold()
+    }
+
+    @Test
+    fun theRecoveryKeyOffersTheProfilesOfTheAccount() {
+        val engine = FakeCloudEngine(needsPairing = true)
+        engine.copies = listOf(
+            SavedLedger("", "k0", "KZT", ""), SavedLedger("n1", "k1", "EUR", "Spain"), SavedLedger("n2", "k2", "USD", ""),
+        )
+        val made = mutableListOf<SavedLedger>()
+        val restorer = object : ProfileRestorer {
+            override suspend fun restoreProfiles(ledgers: List<SavedLedger>): List<String> { made += ledgers; return emptyList() }
+            override suspend fun nameOpenProfile(name: String) = error("this copy has no name")
+        }
+        val host = FakeHost(key = false).apply { groupExists = true }
+        host.others = listOf(ProfileGroup("spain", "Spain", "n1", "EUR", "k1", inCloud = true))
+        val vm = viewModel(engine, signedInStore(), host, restorer = restorer)
+        vm.start()
+        vm.restore(KEY)
+        val offer = vm.state.value.restoreOffer!!
+        assertEquals(setOf("n1"), offer.here)
+        assertEquals(listOf("", "n2"), offer.missing.map { it.ledger })
+        assertNull(engine.restored, "nothing is taken before the choice")
+
+        vm.confirmRestore(offer.missing, unnamed = "My ledger")
+        assertNull(vm.state.value.restoreOffer)
+        assertEquals("" to false, engine.restored, "the open ledger waits for its own group")
+        assertEquals(listOf("n2" to "My ledger"), made.map { it.ledger to it.name })
+        vm.hold()
+    }
+
+    @Test
+    fun theAccountIsLentWithoutThisProfileInItsWay() {
+        val engine = FakeCloudEngine()
+        val vm = viewModel(engine, signedInStore(), FakeHost(key = true))
+        vm.start()
+        val token = runBlocking { vm.lend { access -> access.token.also { assertFalse(engine.running) } } }
+        assertEquals("t1", token)
+        runBlocking { vm.refreshNow() }
+        assertTrue(engine.running)
         vm.hold()
     }
 
@@ -443,11 +569,16 @@ class AccountViewModelTest {
     private fun device(id: String, current: Boolean = false) = CloudDevice(id, id.replaceFirstChar { it.uppercase() }, 0, 0, current)
 
     class FakeHost(var running: Boolean = true, var key: Boolean = false, val entries: Boolean = false) : CloudSyncHost {
+        /** Another device of the account has a group with this ledger. */
+        var groupExists = false
         var adopted: String? = null
         override fun isRunning(): Boolean = running
         override suspend fun ensureRunning() { running = true }
         override fun hasGroupKey(): Boolean = key
-        override suspend fun createGroupKey() { key = true }
+        override suspend fun createGroupKey() {
+            if (groupExists) throw SyncException(SyncErrorCode.GROUP_EXISTS)
+            key = true
+        }
         override suspend fun adoptGroupKey(key: String) { adopted = key; this.key = true }
         var startedNew = 0
         override suspend fun startNewGroup() { startedNew++; key = true }
@@ -456,6 +587,10 @@ class AccountViewModelTest {
             revoked += deviceId
             return if (listener?.onKeyReplaced() == true) REVOKED_WITH_RECOVERY_NOTICE else REVOKED_NOTICE
         }
+        var open = ProfileGroup("main", "", "", "KZT", "key", inCloud = true)
+        var others = emptyList<ProfileGroup>()
+        override fun openLedger() = open
+        override suspend fun otherLedgers() = others
         var listener: CloudSyncListener? = null
         override fun listen(listener: CloudSyncListener) { this.listener = listener }
         override suspend fun ledgerHasEntries(): Boolean = entries
@@ -503,28 +638,42 @@ class AccountViewModelTest {
             googleFailure?.let { throw SyncException(it) }
             return CloudSignIn("acc", "me@gmail.com", "me", "token")
         }
-        override suspend fun startCloud(server: String, deviceToken: String): CloudStatus {
-            starts += server to deviceToken
+        override suspend fun startCloud(access: CloudAccess, resume: Boolean): CloudStatus {
+            starts += access.server to access.token
+            if (resume) erased = false
             running = true
             return status()
         }
         override suspend fun stopCloud() { running = false }
         override suspend fun cloudStatus(): CloudStatus? = if (running || signedOut) status() else null
-        override suspend fun cloudAccount() =
+        override suspend fun cloudAccount(access: CloudAccess) =
             CloudAccount("acc", "me@example.com", devices, 5, 0, 100L * 1024 * 1024, hasKeyBackup = backup != null)
-        override suspend fun createRecoveryKey(): String { backup = "copy"; return KEY }
+        override suspend fun newRecoveryKey(): String = KEY
         var savedKey: String? = null
-        override suspend fun saveRecoveryKey(recoveryKey: String) { backup = "copy"; savedKey = recoveryKey }
-        override suspend fun deleteRecoveryKey() { backup = null }
+        var savedLedgers = emptyList<String>()
+        override suspend fun saveRecoveryKey(access: CloudAccess, recoveryKey: String, ledgers: List<SavedLedger>): Long {
+            backup = "copy"
+            savedKey = recoveryKey
+            savedLedgers = ledgers.map { it.ledger }
+            return 0
+        }
+        /** What the recovery key opens. */
+        var copies = listOf(SavedLedger("", "saved-key", "KZT", ""))
+        var openedWith: String? = null
+        override suspend fun savedLedgers(access: CloudAccess, recoveryKey: String) = copies.also { openedWith = recoveryKey }
+        override suspend fun deleteRecoveryKey(access: CloudAccess) { backup = null }
         override suspend fun recoveryKeyState(): RecoveryKeyState {
             recoveryStateCalls++
             return if (backup != null) RecoveryKeyState.SAVED else RecoveryKeyState.NONE
         }
-        override suspend fun restoreCloudGroup(recoveryKey: String, replace: Boolean): SyncJoinResult {
-            restored = recoveryKey to replace
+        override suspend fun restoreCloudGroup(saved: SavedLedger, replace: Boolean): SyncJoinResult {
+            restored = saved.ledger to replace
             return SyncJoinResult("restored-key", "", "", 0L, "", null)
         }
-        override suspend fun cloudSignOut() { signOuts++; running = false }
+        var erased = false
+        var erasures = 0
+        override suspend fun eraseCloudLedger() { erasures++ }
+        override suspend fun cloudSignOut(access: CloudAccess) { signOuts++; running = false }
         override suspend fun cloudSyncNow(): Pair<Long, Long> { syncs++; return 0L to syncReceives }
         override suspend fun openCloudPairing() = CloudPairing("ABCDE12345", 120)
         override suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult {
@@ -539,6 +688,7 @@ class AccountViewModelTest {
             email = "me@example.com",
             online = true,
             signedOut = signedOut,
+            erased = erased,
             needsPairing = needsPairing,
             received = backgroundReceived,
         )

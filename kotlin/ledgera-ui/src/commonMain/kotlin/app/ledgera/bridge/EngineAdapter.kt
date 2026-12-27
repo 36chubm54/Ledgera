@@ -79,11 +79,14 @@ import app.ledgera.model.OperationsSnapshot
 import app.ledgera.model.SettingsSnapshot
 import app.ledgera.model.EXCHANGE_RATE_PROVIDER_ID
 import app.ledgera.model.DashboardAssetSnapshotUpdate
+import app.ledgera.model.CloudAccess
 import app.ledgera.model.CloudAccount
 import app.ledgera.model.RecoveryKeyState
 import app.ledgera.model.CloudPairing
 import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
+import app.ledgera.model.ProfileGroup
+import app.ledgera.model.SavedLedger
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncNearbyDevice
@@ -419,8 +422,15 @@ interface LocalSyncEngine {
      * for secure storage. Without this choice [openSyncPairing] fails with [SyncErrorCode.GROUP_EXISTS].
      */
     suspend fun startSyncGroup(): String = error("Sync is unavailable")
-    /** Leaves the group and the cloud account. The ledger stays; the caller deletes the stored key and token. */
+    /** Leaves the group, and the cloud with this ledger. The ledger stays; the caller deletes the stored key. */
     suspend fun leaveSyncGroup() = Unit
+    /**
+     * Before [startSync]: devices were revoked while another profile was open. Returns the new group key,
+     * which they never see; null when there was no group.
+     */
+    suspend fun followRevokes(groupKey: String, deviceIds: List<String>): String? = error("Sync is unavailable")
+    /** Before joining: with the group of one of these it fails with [SyncErrorCode.LEDGER_ELSEWHERE]. */
+    suspend fun knowOtherLedgers(others: List<ProfileGroup>) = Unit
     /**
      * Revokes a device: it is signed out of the cloud, and this one moves to a new group key, returned
      * for secure storage (null when this device is in no group).
@@ -451,29 +461,40 @@ interface CloudSyncEngine {
      */
     suspend fun finishGoogleSignIn(signedInText: String, failedText: String): CloudSignIn = error("Cloud sync is unavailable")
     suspend fun cancelGoogleSignIn() = Unit
-    suspend fun startCloud(server: String, deviceToken: String): CloudStatus = error("Cloud sync is unavailable")
+    /** [resume]: the person has just turned it on, so a ledger erased from the cloud comes back. */
+    suspend fun startCloud(access: CloudAccess, resume: Boolean = false): CloudStatus = error("Cloud sync is unavailable")
     suspend fun stopCloud() = Unit
     suspend fun cloudStatus(): CloudStatus? = null
-    suspend fun cloudAccount(): CloudAccount = error("Cloud sync is unavailable")
-    /** Signs this device out; the ledger and local-network sync stay. */
-    suspend fun cloudSignOut() = Unit
-    suspend fun deleteCloudAccount(): Unit = error("Cloud sync is unavailable")
+    /** The open profile stops using the cloud: the account's other devices no longer matter for its group. */
+    suspend fun cloudUnused() = Unit
+    /** Erases the open ledger from the cloud for every device; the ledgers on them stay. */
+    suspend fun eraseCloudLedger(): Unit = error("Cloud sync is unavailable")
+    suspend fun cloudAccount(access: CloudAccess): CloudAccount = error("Cloud sync is unavailable")
+    /** Signs this device out with every profile; the ledgers and local-network sync stay. */
+    suspend fun cloudSignOut(access: CloudAccess) = Unit
+    suspend fun deleteCloudAccount(access: CloudAccess): Unit = error("Cloud sync is unavailable")
     /** Sends this device's changes, then takes what waits: (sent, received). */
     suspend fun cloudSyncNow(): Pair<Long, Long> = 0L to 0L
     suspend fun openCloudPairing(): CloudPairing = error("Cloud sync is unavailable")
     suspend fun closeCloudPairing() = Unit
     /** Joins the group of the account's device that shows [code]; [replace] swaps this ledger's entries for the group's. */
     suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult = error("Cloud sync is unavailable")
-    /** Makes a new recovery key (replacing an earlier one): shown once, kept nowhere. */
-    suspend fun createRecoveryKey(): String = error("Cloud sync is unavailable")
-    /** The same with a key the person has already: the one of the encrypted ledger. */
-    suspend fun saveRecoveryKey(recoveryKey: String): Unit = error("Cloud sync is unavailable")
-    /** Throws when [recoveryKey] does not open the copy on the server. */
-    suspend fun checkRecoveryKey(recoveryKey: String): Unit = error("Cloud sync is unavailable")
-    suspend fun deleteRecoveryKey() = Unit
+    /** A new recovery key, kept nowhere yet. */
+    suspend fun newRecoveryKey(): String = error("Cloud sync is unavailable")
+    /**
+     * Keeps the group keys of [ledgers] on the server under [recoveryKey], in place of earlier copies.
+     * Returns how many other ledgers of the account stay under the key they had.
+     */
+    suspend fun saveRecoveryKey(access: CloudAccess, recoveryKey: String, ledgers: List<SavedLedger>): Long =
+        error("Cloud sync is unavailable")
+    /** The ledgers of the account [recoveryKey] opens. Throws when there are none. */
+    suspend fun savedLedgers(access: CloudAccess, recoveryKey: String): List<SavedLedger> =
+        error("Cloud sync is unavailable")
+    suspend fun deleteRecoveryKey(access: CloudAccess) = Unit
+    /** The copy of the open ledger. */
     suspend fun recoveryKeyState(): RecoveryKeyState = RecoveryKeyState.NONE
-    /** Joins the account's group with the recovery key instead of a pairing code. */
-    suspend fun restoreCloudGroup(recoveryKey: String, replace: Boolean): SyncJoinResult = error("Cloud sync is unavailable")
+    /** Joins the group of one of [savedLedgers] instead of pairing. */
+    suspend fun restoreCloudGroup(saved: SavedLedger, replace: Boolean): SyncJoinResult = error("Cloud sync is unavailable")
 }
 
 interface EngineAdapter : RuntimeEngine, ReportsEngine, AnalyticsEngine, DashboardEngine, OperationsEngine, SettingsEngine, DebtsEngine, MandatoryEngine, BudgetEngine, DistributionEngine, LocalSyncEngine, CloudSyncEngine {

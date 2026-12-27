@@ -4,12 +4,16 @@ import app.ledgera.lock.BackupSecretException
 import app.ledgera.lock.LedgerDoor
 import app.ledgera.lock.ProtectionOutcome
 import app.ledgera.model.Money
+import app.ledgera.model.ProfileGroup
+import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncException
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
 import app.ledgera.operations.FakeEngineAdapter
 import app.ledgera.settings.InMemoryCloudSettingsStore
 import app.ledgera.settings.InMemorySyncSettingsStore
 import app.ledgera.settings.InitialSetupInput
+import app.ledgera.settings.syncErrorText
 import app.ledgera.shell.LedgerSurroundings
 import app.ledgera.shell.ManualTime
 import app.ledgera.shell.OpenLedger
@@ -68,6 +72,15 @@ class LedgerHostTest {
         }
         override fun opened(id: String) { last = id }
         override fun clearDrafts() { log += "drafts" }
+        var elsewhere: String? = null
+        override fun join(
+            name: String, colour: String, source: JoinSource, beside: String, others: List<ProfileGroup>,
+        ): JoinedDraft {
+            assertEquals(listOf("main"), others.map { it.profileId })
+            elsewhere?.let { throw LedgerElsewhereException(it) }
+            if (name == "gone") throw SyncException(SyncErrorCode.WRONG_CODE)
+            return JoinedDraft(draft(NewProfile(name, colour, ProfileContent.Backup("", null)), beside), "group-key", "n5")
+        }
         override fun draft(profile: NewProfile, beside: String) = object : ProfileDraft {
             override val ledger = "draft.db".also { made = profile }
             override fun finish(): LedgerProfile {
@@ -106,6 +119,15 @@ class LedgerHostTest {
             context = time,
             journalContext = EmptyCoroutineContext,
         )
+
+        val prepared = mutableListOf<ProfileStart>()
+        var prepareFails = false
+        override fun groups() = listOf(ProfileGroup("main", "", "", "KZT", "key", inCloud = true))
+        override fun prepare(profile: LedgerProfile, start: ProfileStart) {
+            if (prepareFails) error("secure storage is locked")
+            prepared += start
+            log += "prepare ${profile.id}"
+        }
 
         var copyProblem: String? = null
         var secretsStay = false
@@ -437,6 +459,54 @@ class LedgerHostTest {
         carryOverAndArchive()
         assertEquals("main", shown.current.id)
         assertEquals(emptyList(), shown.archived)
+    }
+
+    @Test
+    fun aProfileThatJoinedAGroupOpensWithItsKey() {
+        started()
+        profiles.showNew()
+        profiles.joinNetwork("Joined", "teal", " 10.0.0.2 ", "ABCD-1234", cloud = true)
+        settle()
+        assertEquals("new", shown.current.id)
+        assertTrue(log.indexOf("prepare new") < log.indexOf("open new"))
+        val start = opener.prepared.single()
+        assertEquals(Triple("group-key", "n5", true), Triple(start.groupKey, start.ledger, start.cloud))
+        assertNull(profiles.state.value.dialog)
+    }
+
+    @Test
+    fun aGroupThatIsHereAlreadyOffersItsProfile() {
+        list.elsewhere = "spain"
+        list.archive("spain", 5)
+        started()
+        profiles.showNew()
+        profiles.joinNetwork("Again", "teal", "10.0.0.2", "ABCD1234", cloud = false)
+        settle()
+        assertEquals("main", shown.current.id)
+        assertEquals("spain", profiles.state.value.elsewhere?.id)
+        assertEquals(2, list.all.size)
+        profiles.openElsewhere()
+        settle()
+        assertEquals("spain", shown.current.id)
+        assertEquals(false, shown.current.isArchived)
+        assertNull(profiles.state.value.dialog)
+    }
+
+    @Test
+    fun aRefusedJoinSaysWhyAndLeavesNothing() {
+        started()
+        profiles.showNew()
+        profiles.joinNetwork("gone", "teal", "10.0.0.2", " ", cloud = false)
+        assertEquals("Pairing code is required", profiles.state.value.error)
+        profiles.joinNetwork("gone", "teal", "10.0.0.2", "ABCD1234", cloud = false)
+        settle()
+        assertEquals(syncErrorText(SyncErrorCode.WRONG_CODE), profiles.state.value.error)
+        opener.prepareFails = true
+        profiles.joinNetwork("Joined", "teal", "10.0.0.2", "ABCD1234", cloud = false)
+        settle()
+        assertEquals("The profile could not be created", profiles.state.value.error)
+        assertEquals(listOf("main", "spain"), list.all.map { it.id })
+        assertEquals("main", shown.current.id)
     }
 
     @Test

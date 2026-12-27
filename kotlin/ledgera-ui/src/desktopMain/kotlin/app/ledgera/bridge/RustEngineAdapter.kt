@@ -40,7 +40,13 @@ import app.ledgera.engine.UpdateTransferRequest as NativeUpdateTransferRequest
 import app.ledgera.engine.TagColorAssignment as NativeTagColorAssignment
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.AuditFinding
+import app.ledgera.engine.OtherLedgerDto
+import app.ledgera.engine.SavedLedgerDto
+import app.ledgera.engine.ledgerNewRecoveryKey
+import app.ledgera.model.CloudAccess
 import app.ledgera.model.CloudAccount
+import app.ledgera.model.ProfileGroup
+import app.ledgera.model.SavedLedger
 import app.ledgera.model.RecoveryKeyState
 import app.ledgera.model.CloudDevice
 import app.ledgera.model.CloudPairing
@@ -418,13 +424,15 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         engine.relayGoogleFinish(signedInText, failedText).let { CloudSignIn(it.accountId, it.email, it.deviceId, it.deviceToken) }
     }
     override suspend fun cancelGoogleSignIn() = onEngine { engine.relayGoogleCancel() }
-    override suspend fun startCloud(server: String, deviceToken: String): CloudStatus = onEngine {
-        engine.relayStart(server, deviceToken).toModel()
+    override suspend fun startCloud(access: CloudAccess, resume: Boolean): CloudStatus = onEngine {
+        engine.relayStart(access.server, access.token, resume).toModel()
     }
+    override suspend fun cloudUnused() = onEngine { engine.relayUnused() }
+    override suspend fun eraseCloudLedger() = onEngine { engine.relayEraseLedger() }
     override suspend fun stopCloud() = onEngine { engine.relayStop() }
     override suspend fun cloudStatus(): CloudStatus? = onEngine { engine.relayStatus()?.toModel() }
-    override suspend fun cloudAccount(): CloudAccount = onEngine {
-        engine.relayAccount().let { account ->
+    override suspend fun cloudAccount(access: CloudAccess): CloudAccount = onEngine {
+        engine.relayAccount(access.server, access.token).let { account ->
             CloudAccount(
                 accountId = account.accountId,
                 email = account.email,
@@ -436,8 +444,9 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
             )
         }
     }
-    override suspend fun cloudSignOut() = onEngine { engine.relaySignOut() }
-    override suspend fun deleteCloudAccount() = onEngine { engine.relayDeleteAccount() }
+    override suspend fun cloudSignOut(access: CloudAccess) = onEngine { engine.relaySignOut(access.server, access.token) }
+    override suspend fun deleteCloudAccount(access: CloudAccess) =
+        onEngine { engine.relayDeleteAccount(access.server, access.token) }
     override suspend fun cloudSyncNow(): Pair<Long, Long> = onEngine {
         engine.relaySyncNow().let { it.sent to it.received }
     }
@@ -448,15 +457,20 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     override suspend fun joinCloudGroup(code: String, replace: Boolean): SyncJoinResult = onEngine {
         engine.relayJoin(code, replace).toModel()
     }
-    override suspend fun createRecoveryKey(): String = onEngine { engine.relayCreateRecoveryKey() }
-    override suspend fun saveRecoveryKey(recoveryKey: String) = onEngine { engine.relaySaveRecoveryKey(recoveryKey) }
-    override suspend fun checkRecoveryKey(recoveryKey: String) = onEngine { engine.relayCheckRecoveryKey(recoveryKey) }
-    override suspend fun deleteRecoveryKey() = onEngine { engine.relayDeleteRecoveryKey() }
+    override suspend fun newRecoveryKey(): String = onEngine { ledgerNewRecoveryKey() }
+    override suspend fun saveRecoveryKey(access: CloudAccess, recoveryKey: String, ledgers: List<SavedLedger>): Long =
+        onEngine { engine.relaySaveRecoveryKey(access.server, access.token, recoveryKey, ledgers.map { it.toNative() }) }
+    override suspend fun savedLedgers(access: CloudAccess, recoveryKey: String): List<SavedLedger> = onEngine {
+        engine.relaySavedLedgers(access.server, access.token, recoveryKey)
+            .map { SavedLedger(it.ledger, it.groupKey, it.baseCurrency, it.name) }
+    }
+    override suspend fun deleteRecoveryKey(access: CloudAccess) =
+        onEngine { engine.relayDeleteRecoveryKey(access.server, access.token) }
     override suspend fun recoveryKeyState(): RecoveryKeyState = onEngine {
         RecoveryKeyState.fromEngine(engine.relayRecoveryState())
     }
-    override suspend fun restoreCloudGroup(recoveryKey: String, replace: Boolean): SyncJoinResult = onEngine {
-        engine.relayRestore(recoveryKey, replace).toModel()
+    override suspend fun restoreCloudGroup(saved: SavedLedger, replace: Boolean): SyncJoinResult = onEngine {
+        engine.relayRestore(saved.toNative(), replace).toModel()
     }
     override suspend fun setAutoSync(enabled: Boolean) = onEngine { engine.syncSetAuto(enabled) }
     override suspend fun syncStatus(): SyncStatus? = onEngine { engine.syncStatus()?.toModel() }
@@ -509,6 +523,10 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     }
     override suspend fun startSyncGroup(): String = onEngine { engine.syncStartGroup() }
     override suspend fun leaveSyncGroup() = onEngine { engine.syncLeaveGroup() }
+    override suspend fun followRevokes(groupKey: String, deviceIds: List<String>): String? =
+        onEngine { engine.syncFollowRevokes(groupKey, deviceIds) }
+    override suspend fun knowOtherLedgers(others: List<ProfileGroup>) =
+        onEngine { engine.syncKnowOthers(others.map { it.toNative() }) }
     override suspend fun revokeSyncDevice(deviceId: String): String? =
         onEngine { engine.syncRevokeDevice(deviceId) }
     override suspend fun syncConflicts(): List<SyncConflict> = onEngine {
@@ -1680,12 +1698,17 @@ private fun SyncPeerResultDto.toModel() = SyncPeerResult(
 private fun SyncJoinResultDto.toModel() =
     SyncJoinResult(groupKey, peerDeviceId, peerName, received, peerFingerprint, backupPath)
 
+internal fun SavedLedger.toNative() = SavedLedgerDto(ledger, groupKey, baseCurrency, name)
+
+internal fun ProfileGroup.toNative() = OtherLedgerDto(profileId, ledger.orEmpty(), groupKey)
+
 private fun RelayStatusDto.toModel() = CloudStatus(
     running = running,
     server = server,
     email = email,
     online = online,
     signedOut = signedOut,
+    erased = erased,
     needsPairing = needsPairing,
     syncing = syncing,
     lastSyncSeconds = lastSyncS,
@@ -1712,4 +1735,6 @@ private fun SyncStatusDto.toModel() = SyncStatus(
     lastSyncSeconds = lastSyncS,
     pendingChanges = pendingChanges,
     pendingClockAhead = pendingClockAhead,
+    ledger = ledger,
+    baseCurrency = baseCurrency,
 )

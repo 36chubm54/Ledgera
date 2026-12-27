@@ -2,14 +2,19 @@ package app.ledgera.bridge
 
 import app.ledgera.engine.CarriedRateDto
 import app.ledgera.engine.CarriedWalletDto
+import app.ledgera.engine.JoinSource as NativeJoinSource
+import app.ledgera.engine.JoinedProfileDto
 import app.ledgera.engine.NewProfileContent
 import app.ledgera.engine.NewProfileDto
+import app.ledgera.engine.ProfileDraft as NativeProfileDraft
 import app.ledgera.engine.ProfileDto
+import app.ledgera.engine.ProfileJoinException
 import app.ledgera.engine.profileArchive
 import app.ledgera.engine.profileCheckBackup
 import app.ledgera.engine.profileClearDrafts
 import app.ledgera.engine.profileDelete
 import app.ledgera.engine.profileDraft
+import app.ledgera.engine.profileDraftJoin
 import app.ledgera.engine.profileList
 import app.ledgera.engine.profileMissingRates
 import app.ledgera.engine.profileOpened
@@ -18,6 +23,11 @@ import app.ledgera.engine.profileRestore
 import app.ledgera.engine.profileSetColour
 import app.ledgera.engine.profileWalletOffers
 import app.ledgera.model.Money
+import app.ledgera.model.ProfileGroup
+import app.ledgera.model.SyncException
+import app.ledgera.profiles.JoinSource
+import app.ledgera.profiles.JoinedDraft
+import app.ledgera.profiles.LedgerElsewhereException
 import app.ledgera.profiles.LedgerProfile
 import app.ledgera.profiles.NewProfile
 import app.ledgera.profiles.ProfileContent
@@ -32,6 +42,8 @@ internal class RustProfiles(
     private val folder: Path,
     /** The id of this installation, which all its profiles share. */
     private val installId: () -> String?,
+    /** The name other devices see. */
+    private val deviceName: () -> String = { "Ledgera" },
 ) : ProfileEngine {
     private val path: String by lazy {
         NativeLibraryLoader.ensureAvailable()
@@ -80,6 +92,41 @@ internal class RustProfiles(
                 installId = installId().orEmpty(),
             ),
         )
+        return draft.toModel()
+    }
+
+    override fun join(
+        name: String,
+        colour: String,
+        source: JoinSource,
+        beside: String,
+        others: List<ProfileGroup>,
+    ): JoinedDraft {
+        val request = JoinedProfileDto(
+            name = name,
+            colour = colour,
+            beside = beside,
+            installId = installId().orEmpty(),
+            deviceName = deviceName(),
+            source = when (source) {
+                is JoinSource.Network -> NativeJoinSource.Network(source.address, source.code)
+                is JoinSource.Cloud -> NativeJoinSource.Cloud(source.access.server, source.access.token, source.code)
+                is JoinSource.Recovery -> NativeJoinSource.Recovery(source.saved.toNative())
+            },
+            others = others.map { it.toNative() },
+        )
+        val joined = try {
+            profileDraftJoin(path, request)
+        } catch (refused: ProfileJoinException.Sync) {
+            throw SyncException(refused.code.toModel())
+        } catch (here: ProfileJoinException.AlreadyHere) {
+            throw LedgerElsewhereException(here.profileId)
+        }
+        return JoinedDraft(joined.draft.toModel(), joined.groupKey, joined.ledger)
+    }
+
+    private fun NativeProfileDraft.toModel(): ProfileDraft {
+        val draft = this
         return object : ProfileDraft {
             override val ledger = draft.ledger()
             override fun finish() = draft.finish().toModel().also { draft.close() }

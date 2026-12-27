@@ -1,6 +1,7 @@
 package app.ledgera.settings
 
 import app.ledgera.bridge.LocalSyncEngine
+import app.ledgera.model.ProfileGroup
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
@@ -26,6 +27,7 @@ class SyncViewModelTest {
     private fun viewModel(
         engine: FakeSyncEngine,
         store: SyncSettingsStore = InMemorySyncSettingsStore(),
+        profiles: ProfileGroups = NoOtherProfiles,
     ) = SyncViewModel(
         engine = engine,
         store = store,
@@ -33,6 +35,7 @@ class SyncViewModelTest {
         scope = CoroutineScope(Dispatchers.Unconfined),
         pollIntervalMillis = null,
         storeDispatcher = Dispatchers.Unconfined,
+        profiles = profiles,
     )
 
     @Test
@@ -348,6 +351,52 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun aDeviceRevokedInAnotherProfileLosesThisOneBeforeAnythingIsSent() {
+        val engine = FakeSyncEngine()
+        val store = InMemorySyncSettingsStore(key = "k1", enabled = true)
+        val profiles = FakeGroups(due = mutableListOf("lost"))
+        viewModel(engine, store, profiles).start()
+        assertEquals(listOf("k1" to listOf("lost")), engine.followed)
+        assertEquals("followed-key", engine.starts.single().groupKey, "sync starts with the new key only")
+        assertEquals("followed-key", store.loadGroupKey())
+        assertTrue(profiles.due.isEmpty())
+    }
+
+    @Test
+    fun aRevokeThatCouldNotBeFollowedKeepsSyncOffUntilTheNextTry() {
+        val engine = FakeSyncEngine().apply { followFails = true }
+        val profiles = FakeGroups(due = mutableListOf("lost"))
+        val store = InMemorySyncSettingsStore(key = "k1", enabled = true)
+        viewModel(engine, store, profiles).start()
+        assertTrue(engine.starts.isEmpty(), "the revoked device still has the old key")
+        assertEquals(listOf("lost"), profiles.due)
+        engine.followFails = false
+        viewModel(engine, store, profiles).start()
+        assertEquals("followed-key", engine.starts.single().groupKey)
+    }
+
+    @Test
+    fun aDeviceItsGroupLeftOutStartsAnywayToSaySo() {
+        val engine = FakeSyncEngine().apply { leftOut = true }
+        val profiles = FakeGroups(due = mutableListOf("lost"))
+        viewModel(engine, InMemorySyncSettingsStore(key = "k1", enabled = true), profiles).start()
+        assertEquals("k1", engine.starts.single().groupKey)
+        assertEquals(listOf("lost"), profiles.due)
+    }
+
+    @Test
+    fun aRevokeIsKeptForTheOtherProfiles() {
+        val engine = FakeSyncEngine()
+        val profiles = FakeGroups(others = listOf(ProfileGroup("spain", "Spain", "n1", "EUR", "k9", inCloud = false)))
+        val vm = viewModel(engine, InMemorySyncSettingsStore(key = "k1", enabled = true), profiles)
+        vm.start()
+        vm.revokeDevice("p1")
+        assertEquals(listOf("p1"), profiles.revoked)
+        assertTrue(profiles.due.isEmpty(), "this profile has its new key")
+        assertTrue("other profiles" in vm.state.value.notice!!)
+    }
+
+    @Test
     fun revokingADeviceKeepsTheNewKey() {
         val engine = FakeSyncEngine()
         engine.peers += SyncPeer("p1", "Lost laptop", "10.0.0.2:53319", null, true)
@@ -434,6 +483,17 @@ class SyncViewModelTest {
     }
 }
 
+private class FakeGroups(
+    val due: MutableList<String> = mutableListOf(),
+    private val others: List<ProfileGroup> = emptyList(),
+) : ProfileGroups {
+    val revoked = mutableListOf<String>()
+    override fun others() = others
+    override fun revoked(deviceId: String) { revoked += deviceId; due += deviceId }
+    override fun revokesDue() = due.toList()
+    override fun revokesDone() = due.clear()
+}
+
 private class FakeSyncEngine(
     private val joinError: Throwable? = null,
     private val results: List<SyncPeerResult> = emptyList(),
@@ -513,6 +573,15 @@ private class FakeSyncEngine(
         peers.clear()
     }
     override suspend fun startSyncGroup(): String = "own-key"
+    val followed = mutableListOf<Pair<String, List<String>>>()
+    var followFails = false
+    var leftOut = false
+    override suspend fun followRevokes(groupKey: String, deviceIds: List<String>): String {
+        if (followFails) error("the ledger is busy")
+        if (leftOut) throw SyncException(SyncErrorCode.KEY_CHANGED)
+        followed += groupKey to deviceIds
+        return "followed-key"
+    }
     val revoked = mutableListOf<String>()
     override suspend fun revokeSyncDevice(deviceId: String): String {
         revoked += deviceId

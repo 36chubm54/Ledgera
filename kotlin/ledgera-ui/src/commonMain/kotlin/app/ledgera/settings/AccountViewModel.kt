@@ -4,11 +4,14 @@ import app.ledgera.bridge.CloudSyncEngine
 import app.ledgera.lock.CloudRecovery
 import app.ledgera.lock.LedgerProtection
 import app.ledgera.lock.LedgerRecoveryException
+import app.ledgera.model.CloudAccess
 import app.ledgera.model.CloudAccount
 import app.ledgera.model.CloudPairing
 import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
+import app.ledgera.model.ProfileGroup
 import app.ledgera.model.RecoveryKeyState
+import app.ledgera.model.SavedLedger
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
@@ -41,23 +44,12 @@ interface CloudSettingsStore {
     fun saveDeviceToken(token: String)
     fun clearDeviceToken()
 
-    /** False in a profile that cannot use the cloud: only one ledger of a device can. */
-    val available: Boolean get() = true
+    /** Whether this profile syncs through the account, which all profiles share. */
+    fun participates(): Boolean = true
+    fun setParticipates(participates: Boolean) = Unit
 
-    /** The account is signed in, but for another profile. Throws when secure storage cannot be read. */
-    fun usedByAnotherProfile(): Boolean = false
-}
-
-/** For the profiles the cloud does not work with yet: signed out, whatever [first] is signed in to. */
-class CloudOfFirstProfile(private val first: CloudSettingsStore) : CloudSettingsStore {
-    override val available: Boolean get() = false
-    override fun usedByAnotherProfile(): Boolean = first.loadDeviceToken() != null
-    override fun server(): String? = null
-    override fun email(): String? = null
-    override fun saveAccount(server: String, email: String) = Unit
-    override fun loadDeviceToken(): String? = null
-    override fun saveDeviceToken(token: String) = Unit
-    override fun clearDeviceToken() = Unit
+    /** Another profile does, so this device stays signed in without this one. */
+    fun othersParticipate(): Boolean = false
 }
 
 /** Keeps everything in memory: the account is forgotten when the app closes. */
@@ -82,6 +74,13 @@ interface CloudSyncHost {
     /** Starts local-network sync if it is off. */
     suspend fun ensureRunning()
     fun hasGroupKey(): Boolean
+    /** It is in a group, but secure storage did not give its key. */
+    fun keyMissing(): Boolean = false
+    /** The open ledger and its group; null while sync is off. */
+    fun openLedger(): ProfileGroup? = null
+    suspend fun otherLedgers(): List<ProfileGroup> = emptyList()
+    /** Before a group is joined: none of the other profiles may be in it. */
+    suspend fun tellOtherLedgers() = Unit
     /** Starts a new group on this device (the account's first device). */
     suspend fun createGroupKey()
     /** Starts a new group though the account has other devices: they are gone, the user says. */
@@ -96,7 +95,7 @@ interface CloudSyncHost {
 
 /** How the group's changes reach the cloud account on this device. */
 interface CloudSyncListener {
-    /** This device is about to leave the group: it signs out of the account too. */
+    /** This profile is about to leave the group: the cloud goes off for it too. */
     suspend fun onLeaveGroup()
     /** The group has a new key. True when that voids the account's recovery key. */
     fun onKeyReplaced(): Boolean
@@ -108,6 +107,14 @@ enum class AccountStage {
     /** A code was mailed; waiting for the user to type it. */
     CODE_SENT,
     SIGNED_IN,
+    /** The device is signed in, but this profile does not sync through the cloud. */
+    PROFILE_OFF,
+}
+
+/** What a recovery key opened: the profiles of the account to choose from. Not a data class: it holds keys. */
+class RestoreOffer(val ledgers: List<SavedLedger>, val here: Set<String>) {
+    /** Those that are not on this computer. */
+    val missing: List<SavedLedger> get() = ledgers.filter { it.ledger !in here }
 }
 
 data class AccountUiState(
@@ -123,10 +130,10 @@ data class AccountUiState(
     val account: CloudAccount? = null,
     val pairing: CloudPairing? = null,
     val pairingSecondsLeft: Long = 0,
-    /** Joining by code with entries of this ledger's own: the code waiting for "merge or replace". */
-    val pendingJoinCode: String? = null,
-    /** The code waiting for "merge or replace" is a recovery key, not a pairing code. */
-    val pendingJoinByRecovery: Boolean = false,
+    /** Joining with entries of this ledger's own waits for "merge or replace". */
+    val askJoinMode: Boolean = false,
+    /** The recovery key opened several profiles, or one that is not for the open ledger. */
+    val restoreOffer: RestoreOffer? = null,
     /** The account's recovery copy of the group key; null until known. */
     val recoveryKeyState: RecoveryKeyState? = null,
     /** A recovery key just made: shown once, until the user says it is saved. */
@@ -135,6 +142,12 @@ data class AccountUiState(
     val ledgerProtected: Boolean = false,
     /** The recovery key of the ledger is being asked for. */
     val askLedgerKey: Boolean = false,
+    /** The recovery key of the account is being asked for, to open this profile too. */
+    val askAccountKey: Boolean = false,
+    /** The number of the open ledger is empty: it can be told apart from another one in the account. */
+    val canSeparate: Boolean = false,
+    /** Signing out stops other profiles too. */
+    val othersInCloud: Boolean = false,
     /** The ledger of the group is coming down after a join. */
     val receiving: Boolean = false,
     /** True when the token could not be kept in secure storage: the next launch asks to sign in again. */
@@ -146,6 +159,9 @@ data class AccountUiState(
 ) {
     /** The account has other devices and this one has no group key yet: it joins by their code. */
     val needsPairing: Boolean get() = stage == AccountStage.SIGNED_IN && status?.needsPairing == true
+
+    /** The account has a recovery key, but it does not open this profile. */
+    val keyWithoutThisProfile: Boolean get() = recoveryKeyState == RecoveryKeyState.NONE && account?.hasKeyBackup == true
 }
 
 /**
@@ -163,16 +179,18 @@ class AccountViewModel(
     /** Pause between pulls while the group's ledger comes down after a join. */
     private val receiveRetryMillis: Long = 1_000,
     private val protection: LedgerProtection? = null,
+    /** Null where there are no profiles. */
+    private val restorer: () -> ProfileRestorer? = { null },
 ) : CloudRecovery {
     private val mutableState = MutableStateFlow(AccountUiState(ledgerProtected = protection?.encrypted == true))
     val state: StateFlow<AccountUiState> = mutableState.asStateFlow()
 
-    /** False: this profile cannot sign in. */
-    val available: Boolean get() = store.available
-
     private var token: String? = null
+    /** How to join once "merge or replace" is answered. */
+    private var pendingJoin: (suspend (replace: Boolean) -> Unit)? = null
     /** A revoke voided the recovery key; the server drops its copy a moment later. */
     private var recoveryKeyVoid = false
+    private var othersInCloud = false
     private val tasks = SyncTasks(
         scope = scope,
         pollIntervalMillis = pollIntervalMillis,
@@ -198,8 +216,7 @@ class AccountViewModel(
             object : CloudSyncListener {
                 override suspend fun onLeaveGroup() {
                     if (state.value.stage != AccountStage.SIGNED_IN) return
-                    runCatching { engine.cloudSignOut() }
-                    forgetSignIn("Signed out. Your data stays on this device")
+                    turnOffHere(null)
                 }
 
                 override fun onKeyReplaced(): Boolean {
@@ -222,11 +239,93 @@ class AccountViewModel(
                 return@launch
             }
             token = stored
+            if (!withContext(storeDispatcher) { store.participates() }) {
+                mutableState.update { it.copy(stage = AccountStage.PROFILE_OFF) }
+                return@launch
+            }
             mutableState.update { it.copy(stage = AccountStage.SIGNED_IN) }
             host.ensureRunning()
             startCloud()
+            // A new profile that is to sync through the cloud has no group yet.
+            if (!host.keyMissing()) startGroup()
         }
     }
+
+    /** The person wants this profile in the cloud: again, or for the first time. */
+    fun turnOn() = launchSafely(busy = true) {
+        if (state.value.stage != AccountStage.PROFILE_OFF) return@launchSafely
+        host.ensureRunning()
+        enter()
+    }
+
+    /** This profile stops syncing through the cloud; what the server has of it stays there. */
+    fun turnOff() = launchSafely(busy = true) { turnOffHere("The cloud is off for this profile. Your data stays on this device") }
+
+    /** Erases this profile from the cloud, for every device of the account. */
+    fun eraseFromCloud() = launchSafely(busy = true) {
+        engine.eraseCloudLedger()
+        turnOffHere("The profile was erased from the cloud. Its data stays on your devices")
+    }
+
+    private suspend fun enter() {
+        withContext(storeDispatcher) { store.setParticipates(true) }
+        mutableState.update { it.copy(stage = AccountStage.SIGNED_IN) }
+        startCloud(resume = true)
+        startGroup()
+    }
+
+    /** The first device with this ledger starts its group; when another one has it already, that one shows a code. */
+    private suspend fun startGroup() {
+        if (host.hasGroupKey() || !host.isRunning()) return
+        try {
+            host.createGroupKey()
+        } catch (joined: SyncException) {
+            if (joined.code != SyncErrorCode.GROUP_EXISTS) throw joined
+        }
+        refreshNow()
+    }
+
+    /** The device stays signed in as long as another profile needs it. */
+    private suspend fun turnOffHere(notice: String?) {
+        val others = withContext(storeDispatcher) {
+            store.setParticipates(false)
+            store.othersParticipate()
+        }
+        if (!others) {
+            access()?.let { runCatching { engine.cloudSignOut(it) } }
+            forgetSignIn(notice ?: "Signed out. Your data stays on this device")
+            return
+        }
+        tasks.stopPolling()
+        runCatching { engine.stopCloud() }
+        runCatching { engine.cloudUnused() }
+        recoveryKeyVoid = false
+        mutableState.update { blank(it, notice).copy(stage = AccountStage.PROFILE_OFF) }
+    }
+
+    private fun access(): CloudAccess? = token?.let { CloudAccess(state.value.server, it) }
+
+    /**
+     * Lets [work] talk to the account in place of this profile: a device has one mailbox there.
+     * Null when this device is not signed in.
+     */
+    suspend fun <T> lend(work: suspend (CloudAccess) -> T): T? {
+        val access = access() ?: return null
+        val running = state.value.stage == AccountStage.SIGNED_IN
+        if (running) {
+            tasks.stopPolling()
+            runCatching { engine.stopCloud() }
+        }
+        try {
+            return work(access)
+        } finally {
+            // The next poll starts cloud sync again.
+            if (running) tasks.startPolling()
+        }
+    }
+
+    /** This device is signed in to an account. */
+    val signedIn: Boolean get() = state.value.stage == AccountStage.SIGNED_IN || state.value.stage == AccountStage.PROFILE_OFF
 
     /** The ledger is about to close: nothing goes on by itself. What the user began goes on. */
     fun hold() {
@@ -323,12 +422,7 @@ class AccountViewModel(
                 notice = "Signed in as ${signIn.email}",
             )
         }
-        startCloud()
-        val account = state.value.account
-        if (!host.hasGroupKey() && account != null && account.devices.count { !it.current } == 0) {
-            host.createGroupKey()
-            refreshNow()
-        }
+        enter()
     }
 
     /** Shows a code another device of this account can join with. */
@@ -348,24 +442,90 @@ class AccountViewModel(
         val normalized = code.filter { it.isLetterOrDigit() }.uppercase()
         if (normalized.isEmpty()) throw SyncException(SyncErrorCode.WRONG_CODE)
         if (asksMergeOrReplace()) {
-            mutableState.update { it.copy(pendingJoinCode = normalized, pendingJoinByRecovery = false) }
+            askJoinMode { replace -> join(normalized, replace) }
             return@launchSafely
         }
-        completeJoin(normalized, replace = false, byRecovery = false)
+        join(normalized, replace = false)
+    }
+
+    private suspend fun join(code: String, replace: Boolean) = completeJoin(byRecovery = false) { engine.joinCloudGroup(code, replace) }
+
+    private fun askJoinMode(join: suspend (replace: Boolean) -> Unit) {
+        pendingJoin = join
+        mutableState.update { it.copy(askJoinMode = true) }
     }
 
     /**
-     * Joins the account's group with the recovery key, when no other device of the account is at
-     * hand to show a code. The ledger comes from the other devices when they next go online.
+     * Brings the profiles of the account to this computer with the recovery key, when no other device
+     * is at hand to show a code. Their entries come from the other devices when they next go online.
+     * With one, for the open ledger, there is nothing to choose.
      */
     fun restore(recoveryKey: String) = launchSafely(busy = true) {
+        val access = access() ?: return@launchSafely
+        val ledgers = engine.savedLedgers(access, checked(recoveryKey))
+        val offer = RestoreOffer(ledgers, withContext(storeDispatcher) { alreadyHere(ledgers) })
+        val only = offer.missing.singleOrNull()
+        if (only != null && ledgers.size == 1 && forOpenLedger(offer.missing) != null) {
+            takeIntoOpen(only)
+        } else {
+            mutableState.update { it.copy(restoreOffer = offer) }
+        }
+    }
+
+    private suspend fun alreadyHere(ledgers: List<SavedLedger>): Set<String> {
+        val open = host.openLedger().takeIf { !state.value.needsPairing }
+        val here = host.otherLedgers() + listOfNotNull(open)
+        return ledgers.filter { saved ->
+            here.any {
+                // Two ledgers from before profiles have no number to tell them apart by.
+                val sameNumber = it.groupKey != null && it.ledger == saved.ledger
+                it.groupKey == saved.groupKey || (sameNumber && (saved.ledger.isNotEmpty() || it.inCloud))
+            }
+        }.map { it.ledger }.toSet()
+    }
+
+    /** Which of [chosen] the open ledger takes: it waits for its group, and then for the ledger with its number first. */
+    private suspend fun forOpenLedger(chosen: List<SavedLedger>): SavedLedger? {
+        if (!state.value.needsPairing) return null
+        val own = host.openLedger()?.ledger
+        return chosen.find { it.ledger == own } ?: chosen.firstOrNull().takeIf { !host.hasGroupKey() && !host.ledgerHasEntries() }
+    }
+
+    /** [unnamed]: what a profile without a name of its own is called here. */
+    fun confirmRestore(chosen: List<SavedLedger>, unnamed: String) = launchSafely(busy = true) {
+        val mine = forOpenLedger(chosen)
+        val others = (chosen - setOfNotNull(mine)).map {
+            if (it.name.isNotBlank()) it else SavedLedger(it.ledger, it.groupKey, it.baseCurrency, unnamed)
+        }
+        val failed = if (others.isEmpty()) emptyList() else {
+            val maker = restorer() ?: throw SyncException(SyncErrorCode.OTHER)
+            maker.restoreProfiles(others)
+        }
+        mutableState.update {
+            it.copy(
+                restoreOffer = null,
+                notice = "The profiles are here. Their entries arrive when another device of the account goes online"
+                    .takeIf { others.size > failed.size },
+                error = failed.takeIf { names -> names.isNotEmpty() }?.let { names -> "Some profiles could not be made: ${names.joinToString()}" },
+            )
+        }
+        if (mine != null) takeIntoOpen(mine)
+    }
+
+    fun cancelRestore() = mutableState.update { it.copy(restoreOffer = null, error = null) }
+
+    private suspend fun takeIntoOpen(saved: SavedLedger) {
+        val join: suspend (Boolean) -> Unit = { replace ->
+            completeJoin(byRecovery = true) { engine.restoreCloudGroup(saved, replace) }
+            if (saved.name.isNotBlank()) runCatching { restorer()?.nameOpenProfile(saved.name) }
+        }
+        if (asksMergeOrReplace()) askJoinMode(join) else join(false)
+    }
+
+    private fun checked(recoveryKey: String): String {
         val normalized = recoveryKey.filter { it.isLetterOrDigit() }.uppercase()
         if (normalized.length != RECOVERY_KEY_LENGTH) throw SyncException(SyncErrorCode.RECOVERY_INVALID)
-        if (asksMergeOrReplace()) {
-            mutableState.update { it.copy(pendingJoinCode = normalized, pendingJoinByRecovery = true) }
-            return@launchSafely
-        }
-        completeJoin(normalized, replace = false, byRecovery = true)
+        return normalized
     }
 
     /**
@@ -379,20 +539,22 @@ class AccountViewModel(
 
     /** Answer to "merge or replace" before joining. */
     fun confirmJoin(replace: Boolean) {
-        val code = state.value.pendingJoinCode ?: return
-        val byRecovery = state.value.pendingJoinByRecovery
-        mutableState.update { it.copy(pendingJoinCode = null, pendingJoinByRecovery = false) }
-        launchSafely(busy = true) { completeJoin(code, replace, byRecovery) }
+        val join = pendingJoin ?: return
+        cancelJoin()
+        launchSafely(busy = true) { join(replace) }
     }
 
-    fun cancelJoin() = mutableState.update { it.copy(pendingJoinCode = null, pendingJoinByRecovery = false) }
+    fun cancelJoin() {
+        pendingJoin = null
+        mutableState.update { it.copy(askJoinMode = false) }
+    }
 
-    private suspend fun completeJoin(code: String, replace: Boolean, byRecovery: Boolean) {
+    private suspend fun completeJoin(byRecovery: Boolean, enter: suspend () -> SyncJoinResult) {
         // The background pull may take the ledger first, even before the join returns, so a manual
         // exchange then receives nothing: what the status counts since now arrived too.
         val before = runCatching { engine.cloudStatus()?.received }.getOrNull() ?: 0L
-        val result: SyncJoinResult =
-            if (byRecovery) engine.restoreCloudGroup(code, replace) else engine.joinCloudGroup(code, replace)
+        host.tellOtherLedgers()
+        val result = enter()
         host.adoptGroupKey(result.groupKey)
         val backup = result.backupPath
         mutableState.update {
@@ -422,7 +584,10 @@ class AccountViewModel(
         refreshNow()
     }
 
-    /** Makes a new recovery key, in place of an earlier one; it is shown once. For an encrypted ledger its own is asked for. */
+    /**
+     * Makes a new recovery key for every profile, in place of an earlier one; it is shown once. For an
+     * encrypted ledger its own is asked for.
+     */
     fun createRecoveryKey() = if (state.value.ledgerProtected) {
         mutableState.update { it.copy(askLedgerKey = true, error = null, notice = null) }
     } else {
@@ -430,6 +595,20 @@ class AccountViewModel(
     }
 
     fun cancelLedgerKey() = mutableState.update { it.copy(askLedgerKey = false, error = null) }
+
+    /** The account's key is to open this profile too. */
+    fun askAccountKey() = mutableState.update { it.copy(askAccountKey = true, error = null, notice = null) }
+
+    fun cancelAccountKey() = mutableState.update { it.copy(askAccountKey = false, error = null) }
+
+    fun useAccountKey(recoveryKey: String) = launchSafely(busy = true) {
+        val access = access() ?: return@launchSafely
+        val key = checked(recoveryKey)
+        engine.savedLedgers(access, key)
+        saveCloudRecovery(key)
+        mutableState.update { it.copy(askAccountKey = false, notice = "The recovery key opens this profile too") }
+        refreshNow()
+    }
 
     /** Keeps the group key on the server under the recovery key of the encrypted ledger. */
     fun useLedgerKey(recoveryKey: String) = launchSafely(busy = true) {
@@ -445,24 +624,38 @@ class AccountViewModel(
     }
 
     override suspend fun cloudRecoveryState(): RecoveryKeyState? {
-        val running = state.value.stage == AccountStage.SIGNED_IN && state.value.status?.running == true
-        return if (running && !state.value.needsPairing) engine.recoveryKeyState() else null
+        val access = access()
+        if (access == null || state.value.needsPairing) return null
+        return if (engine.cloudAccount(access).hasKeyBackup) RecoveryKeyState.SAVED else RecoveryKeyState.NONE
     }
 
-    override suspend fun cloudInAnotherProfile(): Boolean = withContext(storeDispatcher) { store.usedByAnotherProfile() }
+    override suspend fun checkCloudRecovery(recoveryKey: String) {
+        engine.savedLedgers(access() ?: throw SyncException(SyncErrorCode.CLOUD_STOPPED), recoveryKey)
+    }
 
-    override suspend fun checkCloudRecovery(recoveryKey: String) = engine.checkRecoveryKey(recoveryKey)
-
+    /** One key opens every profile: those that are closed get their copies too. */
     override suspend fun saveCloudRecovery(recoveryKey: String) {
-        engine.saveRecoveryKey(recoveryKey)
+        val access = access() ?: throw SyncException(SyncErrorCode.CLOUD_STOPPED)
+        val open = host.openLedger()?.takeIf { state.value.stage == AccountStage.SIGNED_IN && !state.value.needsPairing }
+        val ledgers = (listOfNotNull(open) + host.otherLedgers()).filter { it.inCloud }.mapNotNull { it.saved() }
+        val left = engine.saveRecoveryKey(access, recoveryKey, ledgers)
         recoveryKeyVoid = false
-        mutableState.update { it.copy(recoveryKeyState = RecoveryKeyState.SAVED) }
+        mutableState.update {
+            it.copy(
+                recoveryKeyState = if (open != null) RecoveryKeyState.SAVED else it.recoveryKeyState,
+                notice = if (left > 0) {
+                    "Profiles that are not on this computer still open with the earlier recovery key"
+                } else {
+                    it.notice
+                },
+            )
+        }
     }
 
     private fun makeRecoveryKey() = launchSafely(busy = true) {
-        val key = engine.createRecoveryKey()
-        recoveryKeyVoid = false
-        mutableState.update { it.copy(newRecoveryKey = key, recoveryKeyState = RecoveryKeyState.SAVED) }
+        val key = engine.newRecoveryKey()
+        saveCloudRecovery(key)
+        mutableState.update { it.copy(askAccountKey = false, newRecoveryKey = key) }
         refreshNow()
     }
 
@@ -479,7 +672,7 @@ class AccountViewModel(
     }
 
     fun deleteRecoveryKey() = launchSafely(busy = true) {
-        engine.deleteRecoveryKey()
+        engine.deleteRecoveryKey(access() ?: return@launchSafely)
         recoveryKeyVoid = false
         mutableState.update {
             it.copy(recoveryKeyState = RecoveryKeyState.NONE, notice = "The recovery key was deleted")
@@ -514,15 +707,22 @@ class AccountViewModel(
         mutableState.update { it.copy(notice = "A new group was started. Add your devices with a pairing code from this one") }
     }
 
-    /** Signs this device out of the cloud. The ledger stays, and so does sync over the local network. */
+    /** The account has another ledger from before profiles: this one gets a number and a place of its own there. */
+    fun separateLedger() = launchSafely(busy = true) {
+        host.startNewGroup()
+        refreshNow()
+        mutableState.update { it.copy(notice = "This ledger now syncs on its own, apart from the other one in your account") }
+    }
+
+    /** Signs this device out of the cloud with every profile. The ledgers stay, and so does sync over the local network. */
     fun signOut() = launchSafely(busy = true) {
-        runCatching { engine.cloudSignOut() }
+        access()?.let { runCatching { engine.cloudSignOut(it) } }
         forgetSignIn("Signed out. Your data stays on this device")
     }
 
     /** Deletes the account and everything the server keeps for it; every device is signed out. */
     fun deleteAccount() = launchSafely(busy = true) {
-        engine.deleteCloudAccount()
+        engine.deleteCloudAccount(access() ?: return@launchSafely)
         forgetSignIn("The account was deleted. Your data stays on this device")
     }
 
@@ -532,24 +732,34 @@ class AccountViewModel(
     suspend fun refreshNow() {
         if (state.value.stage != AccountStage.SIGNED_IN) return
         var status = engine.cloudStatus()
-        val stored = token
-        if ((status == null || !status.running) && !(status?.signedOut ?: false) && stored != null && host.isRunning()) {
-            status = engine.startCloud(state.value.server, stored)
+        val access = access()
+        val refused = status?.signedOut == true || status?.erased == true
+        if ((status == null || !status.running) && !refused && access != null && host.isRunning()) {
+            status = engine.startCloud(access)
+        }
+        if (status?.erased == true) {
+            turnOffHere("This profile was erased from the cloud on another device. Its data stays here")
+            return
         }
         if (status?.signedOut == true) {
             forgetSignIn("This device was signed out of the cloud. Sign in again to sync through it")
             return
         }
         val latest = status
-        val account = if (latest?.running == true) runCatching { engine.cloudAccount() }.getOrNull() else null
+        val account = if (latest?.running == true && access != null) {
+            runCatching { engine.cloudAccount(access) }.getOrNull()
+        } else {
+            null
+        }
         val pairingOpen = latest?.pairingOpen == true
-        // The copy's state costs a request: asked once it exists, again only when it comes or goes.
+        // The copy's state costs a request: asked once the account has any, again only when that changes.
         val known = state.value.recoveryKeyState
+        val hadKeyBackup = state.value.account?.hasKeyBackup == true
         val recovery = when {
             account == null -> known
             recoveryKeyVoid -> RecoveryKeyState.STALE
             !account.hasKeyBackup -> RecoveryKeyState.NONE
-            known == null || known == RecoveryKeyState.NONE ->
+            known == null || !hadKeyBackup ->
                 runCatching { engine.recoveryKeyState() }.getOrNull() ?: known
             else -> known
         }
@@ -560,14 +770,17 @@ class AccountViewModel(
                 account = account ?: current.account,
                 pairing = if (pairingOpen) current.pairing else null,
                 pairingSecondsLeft = if (pairingOpen) latest.pairingExpiresInSeconds else 0,
+                canSeparate = host.openLedger()?.ledger?.isEmpty() == true,
+                othersInCloud = othersInCloud,
             )
         }
     }
 
-    private suspend fun startCloud() {
-        val stored = token ?: return
+    private suspend fun startCloud(resume: Boolean = false) {
+        val access = access() ?: return
         if (!host.isRunning()) return
-        val status = engine.startCloud(state.value.server, stored)
+        othersInCloud = withContext(storeDispatcher) { runCatching { store.othersParticipate() }.getOrDefault(false) }
+        val status = engine.startCloud(access, resume)
         mutableState.update { it.copy(status = status) }
         refreshNow()
         tasks.startPolling()
@@ -579,16 +792,16 @@ class AccountViewModel(
         token = null
         recoveryKeyVoid = false
         withContext(storeDispatcher) { runCatching { store.clearDeviceToken() } }
-        mutableState.update {
-            AccountUiState(
-                defaultServer = it.defaultServer,
-                server = it.server,
-                email = it.email,
-                ledgerProtected = it.ledgerProtected,
-                notice = notice,
-            )
-        }
+        mutableState.update { blank(it, notice) }
     }
+
+    private fun blank(from: AccountUiState, notice: String?) = AccountUiState(
+        defaultServer = from.defaultServer,
+        server = from.server,
+        email = from.email,
+        ledgerProtected = from.ledgerProtected,
+        notice = notice,
+    )
 
     private fun validatedServer(): String {
         val current = state.value

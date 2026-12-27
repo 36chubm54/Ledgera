@@ -29,7 +29,7 @@ internal fun syncErrorText(code: SyncErrorCode, cloud: Boolean = false): String 
     SyncErrorCode.INSECURE -> "No secure connection to the device: update Ledgera on both devices"
     SyncErrorCode.UNREACHABLE -> "The device is not reachable"
     SyncErrorCode.OTHER_LEDGER -> "The other device has another profile open: open this one there to sync"
-    SyncErrorCode.CLOUD_ONE_LEDGER -> "Cloud sync works only with the first profile for now"
+    SyncErrorCode.LEDGER_ELSEWHERE -> "The ledger of this group is already on this computer, in another profile: open that one"
     SyncErrorCode.PEER_STOPPING -> "Sync is being turned off on the other device: try again later"
     SyncErrorCode.NO_DISCOVERY -> "Devices cannot be found automatically on this network. Connect by address"
     SyncErrorCode.PORT_BUSY -> "The sync port is busy: another copy of Ledgera may be running"
@@ -61,6 +61,8 @@ internal fun syncErrorText(code: SyncErrorCode, cloud: Boolean = false): String 
     SyncErrorCode.RECOVERY_WRONG -> "Wrong recovery key"
     SyncErrorCode.RECOVERY_INVALID -> "A recovery key has 24 letters and digits: check it for typos"
     SyncErrorCode.RECOVERY_MISSING -> "This account has no recovery key: join with a code from another device"
+    SyncErrorCode.LEDGER_ERASED -> "This profile was erased from the cloud on another device. Its data stays here"
+    SyncErrorCode.SERVER_OUTDATED -> "The cloud server does not support this yet: it needs an update"
     SyncErrorCode.NO_ANSWER -> "No device answered: check that the code is still shown on the other device"
     SyncErrorCode.CLOUD_PAIRING_CLOSED ->
         "The other device is not showing a code: press Add a device there and enter the new code"

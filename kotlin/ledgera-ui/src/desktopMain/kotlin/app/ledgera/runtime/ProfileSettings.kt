@@ -28,10 +28,12 @@ data class LedgerProfileId(val value: String) {
 
 /**
  * What belongs to one profile and lies outside its ledger. The theme, the language, the tray,
- * the cloud sign-in and the keys of rate providers are the user's, not the profile's.
+ * the cloud sign-in (but not whether the profile uses it) and the keys of rate providers are the user's, not the profile's.
  */
 class ProfileSettings(private val profile: LedgerProfileId) {
     val sync: SyncSettingsStore = DesktopSyncSettingsStore(profile)
+    /** What the other profiles need to know while this one is closed. */
+    val memory = ProfileMemory(profile)
     val distribution = DesktopDistributionPreferences {
         profile.preferences(DesktopProfile.preferences(DesktopDistributionPreferences::class.java))
     }

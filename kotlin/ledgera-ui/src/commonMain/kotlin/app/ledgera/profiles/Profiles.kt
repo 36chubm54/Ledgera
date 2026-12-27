@@ -1,6 +1,9 @@
 package app.ledgera.profiles
 
+import app.ledgera.model.CloudAccess
 import app.ledgera.model.Money
+import app.ledgera.model.ProfileGroup
+import app.ledgera.model.SavedLedger
 import app.ledgera.settings.InitialSetupInput
 
 /** A ledger the app can open. [name] is empty when the person gave none: the first profile then has the app's own. */
@@ -15,7 +18,7 @@ data class LedgerProfile(
     /** It opens for viewing only. */
     val isArchived: Boolean get() = archivedAt != null
 
-    /** The ledger from before profiles. The cloud works with this one only, and it cannot be deleted. */
+    /** The ledger from before profiles. It cannot be deleted. */
     val isFirst: Boolean get() = id == FIRST_ID
 
     companion object {
@@ -45,6 +48,32 @@ sealed interface ProfileContent {
     /** [secret] opens a protected copy that the open ledger's key does not. */
     data class Backup(val path: String, val secret: String?) : ProfileContent
 }
+
+/** The sync group whose ledger a new profile takes. */
+sealed interface JoinSource {
+    /** A device on the local network that shows [code]. */
+    data class Network(val address: String, val code: String) : JoinSource
+
+    /** One of the cloud account that does. The open profile must not use the cloud meanwhile. */
+    class Cloud(val access: CloudAccess, val code: String) : JoinSource
+
+    /** What the recovery key opened. */
+    class Recovery(val saved: SavedLedger) : JoinSource
+}
+
+/** The ledger of the group is the profile [profileId] already. */
+class LedgerElsewhereException(val profileId: String) : Exception()
+
+/** A draft with the key of its group. Not a data class: it holds a key. */
+class JoinedDraft(val draft: ProfileDraft, val groupKey: String, val ledger: String)
+
+/** How a new profile syncs from its first opening. */
+class ProfileStart(
+    /** Null when it is in no group yet. */
+    val groupKey: String? = null,
+    val ledger: String? = null,
+    val cloud: Boolean = false,
+)
 
 /** [balance] is in the wallet's own currency, zero or more. */
 data class CarriedWallet(val id: Long, val balance: String)
@@ -90,6 +119,11 @@ interface ProfileEngine {
     fun checkBackup(beside: String, path: String, secret: String?): Long
     /** Builds the ledger of a new profile, on the same device as the open ledger [beside]. */
     fun draft(profile: NewProfile, beside: String): ProfileDraft
+    /**
+     * Builds one out of the ledger of a sync group. [others]: every profile there is. Throws
+     * [LedgerElsewhereException], or [app.ledgera.model.SyncException] with the reason.
+     */
+    fun join(name: String, colour: String, source: JoinSource, beside: String, others: List<ProfileGroup>): JoinedDraft
 }
 
 /** A profile that is not in the list yet. */

@@ -925,7 +925,6 @@ Account	Аккаунт
 Sign in to sync your devices through the cloud when they are not on one network. The server only keeps encrypted changes: it cannot read your ledger.	Құрылғылар бір желіде болмаса, оларды бұлт арқылы синхрондау үшін кіріңіз. Сервер тек шифрланған өзгерістерді сақтайды: есебіңізді оқи алмайды.
 Without an account your data stays on this device. Devices on the same network can still sync directly.	Аккаунтсыз деректер осы құрылғыда қалады. Бір желідегі құрылғылар бәрібір тікелей синхрондала алады.
 Sign out of the cloud?	Бұлттан шығу керек пе?
-This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.	Бұл құрылғы бұлт арқылы синхрондауды тоқтатады. Деректер осы құрылғыда қалады, ал бір желідегі құрылғылар тікелей синхрондалуын жалғастырады.
 Sign out	Шығу
 Delete the account?	Аккаунтты жою керек пе?
 The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.	Сервер аккаунтты, оның құрылғыларын және сақтаған өзгерістерін ұмытады. Барлық құрылғы шығарылады. Құрылғыларыңыздағы деректер қалады.
@@ -1039,7 +1038,6 @@ Wrong recovery key	Қалпына келтіру кілті қате
 A recovery key has 24 letters and digits: check it for typos	Қалпына келтіру кілтінде 24 әріп пен сан бар: қате жоқ па, тексеріңіз
 This account has no recovery key: join with a code from another device	Аккаунтта қалпына келтіру кілті жоқ: басқа құрылғыдағы кодпен қосылыңыз
 Delete the recovery key?	Қалпына келтіру кілтін жою керек пе?
-The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.	Сервер топ кілтінің көшірмесін ұмытады, ал сіз сақтаған кілт жұмыс істемей қалады. Топтағы құрылғылар синхрондауды жалғастырады.
 Delete the key	Кілтті жою
 No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.	Басқа құрылғы қолыңызда жоқ па? Қалпына келтіру кілтін енгізіңіз. Есеп аккаунттың басқа құрылғысы желіге қосылғанда келеді.
 Recovery key	Қалпына келтіру кілті
@@ -1192,11 +1190,8 @@ The profile could not be created	Профильді жасау мүмкін бо
 The profile could not be saved	Профильді сақтау мүмкін болмады
 The profile could not be opened. The previous one is open again	Профильді ашу мүмкін болмады. Алдыңғысы қайта ашылды
 The profile was written by a newer version of Ledgera. The previous one is open again	Бұл профильді Ledgera-ның жаңарақ нұсқасы жазған. Алдыңғысы қайта ашылды
-Cloud sync works only with the first profile for now. Devices on the same network can sync this one directly.	Бұлтты синхрондау әзірге тек бірінші профильмен жұмыс істейді. Бұл профильді бір желідегі құрылғылар арасында тікелей синхрондауға болады.
-Cloud sync works only with the first profile for now	Бұлтты синхрондау әзірге тек бірінші профильмен жұмыс істейді
 The other device has another profile open: open this one there to sync	Басқа құрылғыда басқа профиль ашық: синхрондау үшін сол жерде осыны ашыңыз
 Your other profile is encrypted already. This one will open with the same recovery key, so there is nothing new to keep.	Басқа профиліңіз шифрланған. Бұл да сол қалпына келтіру кілтімен ашылады, сондықтан жаңадан ештеңе сақтаудың қажеті жоқ.
-Your cloud account opens with the same recovery key. Open the first profile and do this there	Бұлттағы аккаунтыңыз сол қалпына келтіру кілтімен ашылады. Бірінші профильді ашып, осыны сол жерде жасаңыз
 Blue	Көк
 Teal	Көгілдір жасыл
 Green	Жасыл
@@ -1224,7 +1219,6 @@ Choose a backup file	Көшірме файлын таңдау
 Choose a backup first	Алдымен көшірме файлын таңдаңыз
 The copy could not be read	Көшірмені оқу мүмкін болмады
 Rows in the copy: {count}	Көшірмедегі жолдар: {count}
-The copy gets its own profile and does not sync with other devices. The open profile does not change.	Көшірме бөлек профиль болады және басқа құрылғылармен синхрондалмайды. Ашық профиль өзгермейді.
 Archive	Мұрағат
 View	Қарау
 Return	Қайтару
@@ -1260,3 +1254,55 @@ Difference	Айырма
 Since {date}	{date} бастап
 Until {date}	{date} дейін
 Reset the filter to delete all operations	Барлық операцияны жою үшін сүзгіні тазартыңыз
+Join a sync group	Синхрондау тобына қосылу
+The ledger of this group is already on this computer	Бұл топтың есебі осы компьютерде бар
+A ledger from another device, with everything it has.	Басқа құрылғыдағы есеп, ішіндегісімен бірге.
+The copy gets its own profile, apart from the ledger it was made of. The open profile does not change.	Көшірме жеке профиль болады және өзі жасалған есеппен байланыспайды. Ашық профиль өзгермейді.
+Through the cloud	Бұлт арқылы
+The other device is signed in to the same account.	Басқа құрылғы сол аккаунтқа кірген.
+On the local network	Жергілікті желі арқылы
+Both devices are on one network.	Екі құрылғы да бір желіде.
+On the other device open the profile, choose Add a device in the Account card and enter the code here.	Басқа құрылғыда профильді ашып, «Аккаунт» карточкасында «Құрылғы қосу» түймесін басыңыз да, кодты осында енгізіңіз.
+On the other device open the profile, choose Add a device in the Sync card and enter its address and the code here.	Басқа құрылғыда профильді ашып, «Құрылғылар арасындағы синхрондау» карточкасында «Құрылғы қосу» түймесін басыңыз да, оның мекенжайы мен кодын осында енгізіңіз.
+It is the profile "{name}"	Бұл «{name}» профилі
+Return it from the archive and open	Мұрағаттан қайтарып, ашу
+Open that profile	Сол профильді ашу
+The base currency comes with the ledger.	Базалық валюта есеппен бірге келеді.
+Sync this profile through the cloud	Бұл профильді бұлт арқылы синхрондау
+Access revoked. Join your other devices again with a pairing code from this one. Your other profiles are closed to it once you open them	Қолжетімділік қайтарып алынды. Қалған құрылғыларды осы құрылғыдағы кодпен қайта қосыңыз. Басқа профильдеріңіз оларды ашқан кезде ол үшін жабылады
+Access revoked. Join your other devices again with a pairing code from this one. Your other profiles are closed to it once you open them. Your recovery key no longer works for this profile: enter it again in the Account card	Қолжетімділік қайтарып алынды. Қалған құрылғыларды осы құрылғыдағы кодпен қайта қосыңыз. Басқа профильдеріңіз оларды ашқан кезде ол үшін жабылады. Қалпына келтіру кілті бұл профильді енді ашпайды: оны «Аккаунт» карточкасында қайта енгізіңіз
+The device you revoked has lost access to this profile too. Join your other devices again with a pairing code from this one	Қолжетімділігі алынған құрылғы бұл профильге де кіре алмайды. Қалған құрылғыларды осы құрылғыдағы кодпен қайта қосыңыз
+The cloud is off for this profile. Your data stays on this device	Бұл профиль үшін бұлт өшірілді. Деректер осы құрылғыда қалады
+The profile was erased from the cloud. Its data stays on your devices	Профиль бұлттан өшірілді. Оның деректері құрылғыларыңызда қалады
+The profiles are here. Their entries arrive when another device of the account goes online	Профильдер жасалды. Жазбалары аккаунттың басқа құрылғысы желіге шыққанда келеді
+Some profiles could not be made: {names}	Мына профильдерді жасау мүмкін болмады: {names}
+The recovery key opens this profile too	Қалпына келтіру кілті бұл профильді де ашады
+Profiles that are not on this computer still open with the earlier recovery key	Бұл компьютерде жоқ профильдер әзірге бұрынғы қалпына келтіру кілтімен ашылады
+This ledger now syncs on its own, apart from the other one in your account	Бұл есеп енді аккаунтыңыздағы басқа есептен бөлек синхрондалады
+This profile was erased from the cloud on another device. Its data stays here	Бұл профиль басқа құрылғыда бұлттан өшірілді. Оның деректері осында қалады
+The ledger of this group is already on this computer, in another profile: open that one	Бұл топтың есебі осы компьютердегі басқа профильде бар: соны ашыңыз
+The cloud server does not support this yet: it needs an update	Бұлт сервері мұны әлі қолдамайды: оны жаңарту керек
+The recovery key of the account	Аккаунттың қалпына келтіру кілті
+One recovery key opens every profile of the account. Enter the one you keep, and it will open this profile too.	Бір қалпына келтіру кілті аккаунттың барлық профилін ашады. Өзіңіздегі кілтті енгізіңіз, сонда ол бұл профильді де ашады.
+Erase this profile from the cloud?	Бұл профильді бұлттан өшіру керек пе?
+The server forgets this profile, and the cloud goes off for it on all your devices. The data on the devices stays, and you can turn the cloud on again later.	Сервер бұл профильді ұмытады, әрі барлық құрылғыңызда ол үшін бұлт өшеді. Құрылғылардағы деректер қалады, ал бұлтты кейін қайта қосуға болады.
+Erase from the cloud	Бұлттан өшіру
+Sync this ledger separately?	Бұл есепті бөлек синхрондау керек пе?
+Choose this when the other device keeps another ledger, not this one. Both stay in the account and never mix. If it is the same ledger, pair the devices with a code instead.	Басқа құрылғыда осы есеп емес, басқа есеп жүргізілсе, осыны таңдаңыз. Екеуі де аккаунтта қалады және ешқашан араласпайды. Есеп бірдей болса, құрылғыларды кодпен қосыңыз.
+Sync separately	Бөлек синхрондау
+The server forgets its copies of the group keys, and the key you saved stops working for every profile. Devices already in the group keep syncing.	Сервер топ кілттерінің көшірмелерін ұмытады, ал сақтаған кілтіңіз барлық профиль үшін жұмысын тоқтатады. Топтағы құрылғылар синхрондала береді.
+This device stops syncing through the cloud, with all its profiles. Your data stays on this device, and devices on the same network keep syncing directly.	Бұл құрылғы барлық профилімен бұлт арқылы синхрондауды тоқтатады. Деректер құрылғыда қалады, ал бір желідегі құрылғылар тікелей синхрондала береді.
+That device keeps another ledger	Ол құрылғыда басқа есеп
+This profile	Бұл профиль
+Turn off the cloud for it	Ол үшін бұлтты өшіру
+The cloud is off for this profile: it syncs only with devices on the same network.	Бұл профиль үшін бұлт өшірулі: ол тек бір желідегі құрылғылармен синхрондалады.
+Turn on the cloud for this profile	Бұл профиль үшін бұлтты қосу
+Bring other profiles to this computer	Басқа профильдерді осы компьютерге әкелу
+Enter the recovery key to see the profiles of the account and choose which ones to bring here.	Аккаунт профильдерін көріп, қайсысын осында әкелетініңізді таңдау үшін қалпына келтіру кілтін енгізіңіз.
+Show the profiles	Профильдерді көрсету
+Profiles of the account	Аккаунт профильдері
+The entries arrive when another device that has the profile open goes online.	Жазбалар осы профилі ашық басқа құрылғы желіге шыққанда келеді.
+Already on this computer	Осы компьютерде бар
+Creating the profiles…	Профильдер жасалуда…
+Bring here	Осында әкелу
+The recovery key of your account does not open this profile yet. Enter it, or make a new one for all profiles.	Аккаунтыңыздың қалпына келтіру кілті бұл профильді әлі ашпайды. Оны енгізіңіз немесе барлық профильге жаңасын жасаңыз.

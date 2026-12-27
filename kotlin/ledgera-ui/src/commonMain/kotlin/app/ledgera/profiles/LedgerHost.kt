@@ -5,6 +5,7 @@ import app.ledgera.lock.LedgerDoor
 import app.ledgera.lock.LedgerProtection
 import app.ledgera.lock.ProtectionChange
 import app.ledgera.lock.ProtectionOutcome
+import app.ledgera.model.ProfileGroup
 import app.ledgera.shell.LedgerActivity
 import app.ledgera.shell.OpenLedger
 import kotlinx.coroutines.CoroutineDispatcher
@@ -42,6 +43,12 @@ interface LedgerOpener {
     fun load(profile: LedgerProfile, ready: LedgerOpening.Ready, change: ProtectionOutcome?): OpenLedger
 
     fun isEncrypted(profile: LedgerProfile): Boolean
+
+    /** The sync groups of all profiles. Reads secure storage. */
+    fun groups(): List<ProfileGroup> = emptyList()
+
+    /** Before a new profile is opened for the first time. Throws when its key cannot be kept. */
+    fun prepare(profile: LedgerProfile, start: ProfileStart) = Unit
 
     /**
      * Writes a backup of a profile that is not open to [path] and reads it back. Throws
@@ -209,6 +216,10 @@ class LedgerHost(
 
     suspend fun isEncrypted(profile: LedgerProfile): Boolean =
         withContext(dispatcher) { runCatching { opener.isEncrypted(profile) }.getOrDefault(false) }
+
+    fun groups(): List<ProfileGroup> = opener.groups()
+
+    fun prepare(profile: LedgerProfile, start: ProfileStart) = opener.prepare(profile, start)
 
     /** Reads the list again after it was changed. */
     suspend fun reload() {

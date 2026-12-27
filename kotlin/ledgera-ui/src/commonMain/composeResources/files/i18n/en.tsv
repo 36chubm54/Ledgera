@@ -925,7 +925,6 @@ Account	Account
 Sign in to sync your devices through the cloud when they are not on one network. The server only keeps encrypted changes: it cannot read your ledger.	Sign in to sync your devices through the cloud when they are not on one network. The server only keeps encrypted changes: it cannot read your ledger.
 Without an account your data stays on this device. Devices on the same network can still sync directly.	Without an account your data stays on this device. Devices on the same network can still sync directly.
 Sign out of the cloud?	Sign out of the cloud?
-This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.	This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.
 Sign out	Sign out
 Delete the account?	Delete the account?
 The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.	The server forgets the account, its devices and the changes it keeps. Every device is signed out. The data on your devices stays.
@@ -1039,7 +1038,6 @@ Wrong recovery key	Wrong recovery key
 A recovery key has 24 letters and digits: check it for typos	A recovery key has 24 letters and digits: check it for typos
 This account has no recovery key: join with a code from another device	This account has no recovery key: join with a code from another device
 Delete the recovery key?	Delete the recovery key?
-The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.	The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.
 Delete the key	Delete the key
 No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.	No other device at hand? Enter your recovery key instead. The ledger arrives when another device of the account goes online.
 Recovery key	Recovery key
@@ -1192,11 +1190,8 @@ The profile could not be created	The profile could not be created
 The profile could not be saved	The profile could not be saved
 The profile could not be opened. The previous one is open again	The profile could not be opened. The previous one is open again
 The profile was written by a newer version of Ledgera. The previous one is open again	The profile was written by a newer version of Ledgera. The previous one is open again
-Cloud sync works only with the first profile for now. Devices on the same network can sync this one directly.	Cloud sync works only with the first profile for now. Devices on the same network can sync this one directly.
-Cloud sync works only with the first profile for now	Cloud sync works only with the first profile for now
 The other device has another profile open: open this one there to sync	The other device has another profile open: open this one there to sync
 Your other profile is encrypted already. This one will open with the same recovery key, so there is nothing new to keep.	Your other profile is encrypted already. This one will open with the same recovery key, so there is nothing new to keep.
-Your cloud account opens with the same recovery key. Open the first profile and do this there	Your cloud account opens with the same recovery key. Open the first profile and do this there
 Blue	Blue
 Teal	Teal
 Green	Green
@@ -1224,7 +1219,6 @@ Choose a backup file	Choose a backup file
 Choose a backup first	Choose a backup first
 The copy could not be read	The copy could not be read
 Rows in the copy: {count}	Rows in the copy: {count}
-The copy gets its own profile and does not sync with other devices. The open profile does not change.	The copy gets its own profile and does not sync with other devices. The open profile does not change.
 Archive	Archive
 View	View
 Return	Return
@@ -1260,3 +1254,55 @@ Difference	Difference
 Since {date}	Since {date}
 Until {date}	Until {date}
 Reset the filter to delete all operations	Reset the filter to delete all operations
+Join a sync group	Join a sync group
+The ledger of this group is already on this computer	The ledger of this group is already on this computer
+A ledger from another device, with everything it has.	A ledger from another device, with everything it has.
+The copy gets its own profile, apart from the ledger it was made of. The open profile does not change.	The copy gets its own profile, apart from the ledger it was made of. The open profile does not change.
+Through the cloud	Through the cloud
+The other device is signed in to the same account.	The other device is signed in to the same account.
+On the local network	On the local network
+Both devices are on one network.	Both devices are on one network.
+On the other device open the profile, choose Add a device in the Account card and enter the code here.	On the other device open the profile, choose Add a device in the Account card and enter the code here.
+On the other device open the profile, choose Add a device in the Sync card and enter its address and the code here.	On the other device open the profile, choose Add a device in the Sync card and enter its address and the code here.
+It is the profile "{name}"	It is the profile "{name}"
+Return it from the archive and open	Return it from the archive and open
+Open that profile	Open that profile
+The base currency comes with the ledger.	The base currency comes with the ledger.
+Sync this profile through the cloud	Sync this profile through the cloud
+Access revoked. Join your other devices again with a pairing code from this one. Your other profiles are closed to it once you open them	Access revoked. Join your other devices again with a pairing code from this one. Your other profiles are closed to it once you open them
+Access revoked. Join your other devices again with a pairing code from this one. Your other profiles are closed to it once you open them. Your recovery key no longer works for this profile: enter it again in the Account card	Access revoked. Join your other devices again with a pairing code from this one. Your other profiles are closed to it once you open them. Your recovery key no longer works for this profile: enter it again in the Account card
+The device you revoked has lost access to this profile too. Join your other devices again with a pairing code from this one	The device you revoked has lost access to this profile too. Join your other devices again with a pairing code from this one
+The cloud is off for this profile. Your data stays on this device	The cloud is off for this profile. Your data stays on this device
+The profile was erased from the cloud. Its data stays on your devices	The profile was erased from the cloud. Its data stays on your devices
+The profiles are here. Their entries arrive when another device of the account goes online	The profiles are here. Their entries arrive when another device of the account goes online
+Some profiles could not be made: {names}	Some profiles could not be made: {names}
+The recovery key opens this profile too	The recovery key opens this profile too
+Profiles that are not on this computer still open with the earlier recovery key	Profiles that are not on this computer still open with the earlier recovery key
+This ledger now syncs on its own, apart from the other one in your account	This ledger now syncs on its own, apart from the other one in your account
+This profile was erased from the cloud on another device. Its data stays here	This profile was erased from the cloud on another device. Its data stays here
+The ledger of this group is already on this computer, in another profile: open that one	The ledger of this group is already on this computer, in another profile: open that one
+The cloud server does not support this yet: it needs an update	The cloud server does not support this yet: it needs an update
+The recovery key of the account	The recovery key of the account
+One recovery key opens every profile of the account. Enter the one you keep, and it will open this profile too.	One recovery key opens every profile of the account. Enter the one you keep, and it will open this profile too.
+Erase this profile from the cloud?	Erase this profile from the cloud?
+The server forgets this profile, and the cloud goes off for it on all your devices. The data on the devices stays, and you can turn the cloud on again later.	The server forgets this profile, and the cloud goes off for it on all your devices. The data on the devices stays, and you can turn the cloud on again later.
+Erase from the cloud	Erase from the cloud
+Sync this ledger separately?	Sync this ledger separately?
+Choose this when the other device keeps another ledger, not this one. Both stay in the account and never mix. If it is the same ledger, pair the devices with a code instead.	Choose this when the other device keeps another ledger, not this one. Both stay in the account and never mix. If it is the same ledger, pair the devices with a code instead.
+Sync separately	Sync separately
+The server forgets its copies of the group keys, and the key you saved stops working for every profile. Devices already in the group keep syncing.	The server forgets its copies of the group keys, and the key you saved stops working for every profile. Devices already in the group keep syncing.
+This device stops syncing through the cloud, with all its profiles. Your data stays on this device, and devices on the same network keep syncing directly.	This device stops syncing through the cloud, with all its profiles. Your data stays on this device, and devices on the same network keep syncing directly.
+That device keeps another ledger	That device keeps another ledger
+This profile	This profile
+Turn off the cloud for it	Turn off the cloud for it
+The cloud is off for this profile: it syncs only with devices on the same network.	The cloud is off for this profile: it syncs only with devices on the same network.
+Turn on the cloud for this profile	Turn on the cloud for this profile
+Bring other profiles to this computer	Bring other profiles to this computer
+Enter the recovery key to see the profiles of the account and choose which ones to bring here.	Enter the recovery key to see the profiles of the account and choose which ones to bring here.
+Show the profiles	Show the profiles
+Profiles of the account	Profiles of the account
+The entries arrive when another device that has the profile open goes online.	The entries arrive when another device that has the profile open goes online.
+Already on this computer	Already on this computer
+Creating the profiles…	Creating the profiles…
+Bring here	Bring here
+The recovery key of your account does not open this profile yet. Enter it, or make a new one for all profiles.	The recovery key of your account does not open this profile yet. Enter it, or make a new one for all profiles.

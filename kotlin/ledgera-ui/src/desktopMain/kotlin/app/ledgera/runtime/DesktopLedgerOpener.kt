@@ -8,12 +8,15 @@ import app.ledgera.lock.LedgerFileKind
 import app.ledgera.lock.LedgerGate
 import app.ledgera.lock.LedgerProtection
 import app.ledgera.lock.ProtectionOutcome
+import app.ledgera.model.ProfileGroup
 import app.ledgera.operations.ImportFileSnapshotProvider
 import app.ledgera.profiles.LedgerOpener
 import app.ledgera.profiles.LedgerOpening
 import app.ledgera.profiles.LedgerProfile
 import app.ledgera.profiles.ProfileCopyException
-import app.ledgera.settings.CloudOfFirstProfile
+import app.ledgera.profiles.ProfileStart
+import app.ledgera.settings.CloudSettingsStore
+import app.ledgera.settings.ProfileRestorer
 import app.ledgera.shell.LedgerSurroundings
 import app.ledgera.shell.OpenLedger
 import app.ledgera.validation.currentEpochSeconds
@@ -23,9 +26,10 @@ import kotlinx.coroutines.Dispatchers
 
 /** The way to a ledger file through its lock, and what this device keeps for each profile. */
 internal class DesktopLedgerOpener(
-    /** The ledgers of all profiles; empty when there is no list. */
-    private val ledgers: () -> List<String>,
+    /** Empty when there is no list. */
+    private val profiles: () -> List<LedgerProfile>,
     private val importFiles: ImportFileSnapshotProvider,
+    private val restorer: () -> ProfileRestorer?,
 ) : LedgerOpener {
     fun gate(profile: LedgerProfile) = LedgerGate(profile.ledger, RustLedgerLock, DesktopLedgerKeyStore)
 
@@ -34,7 +38,33 @@ internal class DesktopLedgerOpener(
     /** A new ledger starts on its own: the sync and the sign-in of this profile belonged to the locked one. */
     fun leaveSync(profile: LedgerProfile) {
         settings(profile).sync.setEnabled(false)
-        if (profile.isFirst) runCatching { DesktopCloudSettingsStore.clearDeviceToken() }
+        val cloud = cloudStore(profile)
+        cloud.setParticipates(false)
+        if (!cloud.othersParticipate()) runCatching { cloud.clearDeviceToken() }
+    }
+
+    private fun cloudStore(profile: LedgerProfile): CloudSettingsStore {
+        // Before the cloud worked with every profile, being signed in meant the first one.
+        val first = ProfileMemory(LedgerProfileId.First)
+        if (first.inCloud == null) first.inCloud = DesktopCloudSettingsStore.email() != null
+        return ProfileCloudStore(DesktopCloudSettingsStore, profile, profiles)
+    }
+
+    override fun groups(): List<ProfileGroup> = profiles().map { it.group() }
+
+    override fun prepare(profile: LedgerProfile, start: ProfileStart) {
+        val settings = settings(profile)
+        start.groupKey?.let {
+            settings.sync.saveGroupKey(it)
+            settings.sync.setEnabled(true)
+        }
+        start.ledger?.let { settings.memory.remember(it, baseCurrency = null) }
+        // Nobody was revoked from it on this device.
+        settings.memory.revokesDone()
+        if (start.cloud) {
+            settings.sync.setEnabled(true)
+            settings.memory.inCloud = true
+        }
     }
 
     private fun protection(profile: LedgerProfile) = LedgerProtection(
@@ -43,7 +73,7 @@ internal class DesktopLedgerOpener(
         store = DesktopLedgerKeyStore,
         forgetUpdateCopies = RustUpdaterEngine::forgetCopies,
         nowSeconds = ::currentEpochSeconds,
-        others = { ledgers() - profile.ledger },
+        others = { profiles().map { it.ledger } - profile.ledger },
     )
 
     override suspend fun open(profile: LedgerProfile, unlocked: Boolean): LedgerOpening = try {
@@ -74,7 +104,7 @@ internal class DesktopLedgerOpener(
             setupPending = ready.setupPending,
             LedgerSurroundings(
                 syncStore = settings.sync,
-                cloudStore = DesktopCloudSettingsStore.let { if (profile.isFirst) it else CloudOfFirstProfile(it) },
+                cloudStore = cloudStore(profile),
                 deviceName = DesktopSyncSettingsStore.deviceName(),
                 importFiles = importFiles,
                 distributionReserveDays = settings.distribution.loadAutoFreezeGraceDays(),
@@ -82,6 +112,8 @@ internal class DesktopLedgerOpener(
                 viewOnly = profile.isArchived,
                 protection = ready.protection,
                 protectionFailure = change?.takeIf { it.failed }?.message,
+                profiles = DesktopProfileGroups(profile, profiles),
+                restorer = restorer,
             ),
         ).also {
             // Back to the card the change was made on.

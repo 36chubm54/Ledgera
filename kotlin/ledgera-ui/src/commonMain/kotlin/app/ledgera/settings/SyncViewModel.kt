@@ -1,6 +1,7 @@
 package app.ledgera.settings
 
 import app.ledgera.bridge.LocalSyncEngine
+import app.ledgera.model.ProfileGroup
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
@@ -113,12 +114,15 @@ class SyncViewModel(
     pollIntervalMillis: Long? = 2_000,
     /** Secure storage may start a process or wait for a keychain: keep it off the UI thread. */
     private val storeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val profiles: ProfileGroups = NoOtherProfiles,
 ) : CloudSyncHost {
     private val mutableState = MutableStateFlow(SyncUiState())
     val state: StateFlow<SyncUiState> = mutableState.asStateFlow()
 
     private var groupKey: String? = null
     private var starting: Job? = null
+    /** The number and the currency of the ledger, as last kept for the time when another one is open. */
+    private var remembered: Pair<String, String?>? = null
     private var stopped = false
     private var cloud: CloudSyncListener? = null
     private val tasks = SyncTasks(
@@ -233,6 +237,7 @@ class SyncViewModel(
 
     private suspend fun completeJoin(target: String, code: String, replace: Boolean) {
         val paired = code.isEmpty()
+        if (!paired) tellOtherLedgers()
         val result = if (replace) engine.joinSyncGroupReplacing(target, code) else engine.joinSyncGroup(target, code)
         rememberKey(result.groupKey)
         val notice =
@@ -333,7 +338,7 @@ class SyncViewModel(
     }
 
     /**
-     * Leaves the group and the cloud account: this device forgets its peers and its key, so it can join
+     * Leaves the group, and the cloud with this profile: this device forgets its peers and its key, so it can join
      * another group or start a new one. Its ledger stays, and nothing changes for the others.
      */
     fun leaveGroup() = launchSafely(busy = true) {
@@ -384,6 +389,17 @@ class SyncViewModel(
 
     override fun hasGroupKey(): Boolean = groupKey != null
 
+    override fun keyMissing(): Boolean = state.value.keyLost || state.value.keyNotStored
+
+    override fun openLedger(): ProfileGroup? = state.value.status?.let {
+        ProfileGroup(OPEN_PROFILE, profiles.openName(), it.ledger, it.baseCurrency, groupKey, inCloud = true)
+    }
+
+    override suspend fun otherLedgers(): List<ProfileGroup> =
+        withContext(storeDispatcher) { runCatching { profiles.others() }.getOrDefault(emptyList()) }
+
+    override suspend fun tellOtherLedgers() = engine.knowOtherLedgers(otherLedgers())
+
     /**
      * Starts a group on this device: the first device of a cloud account has no other device to
      * pair with. The key comes from a pairing window that closes at once.
@@ -400,13 +416,25 @@ class SyncViewModel(
 
     override suspend fun startNewGroup() {
         rememberKey(engine.startSyncGroup())
+        withContext(storeDispatcher) { profiles.revokesDone() }
         refreshNow()
     }
 
     override suspend fun revokeFromGroup(deviceId: String): String {
         engine.revokeSyncDevice(deviceId)?.let { rememberKey(it) }
+        val elsewhere = otherLedgers().any { it.groupKey != null }
+        withContext(storeDispatcher) {
+            profiles.revoked(deviceId)
+            profiles.revokesDone()
+        }
         refreshNow()
-        return if (cloud?.onKeyReplaced() == true) REVOKED_WITH_RECOVERY_NOTICE else REVOKED_NOTICE
+        val recoveryVoid = cloud?.onKeyReplaced() == true
+        return when {
+            elsewhere && recoveryVoid -> REVOKED_IN_PROFILES_WITH_RECOVERY_NOTICE
+            elsewhere -> REVOKED_IN_PROFILES_NOTICE
+            recoveryVoid -> REVOKED_WITH_RECOVERY_NOTICE
+            else -> REVOKED_NOTICE
+        }
     }
 
     /** The group key a cloud pairing brought: kept like one from a local pairing. */
@@ -431,6 +459,10 @@ class SyncViewModel(
         val nearby = runCatching { engine.nearbySyncDevices() }.getOrDefault(state.value.nearby)
         val peers = runCatching { engine.syncPeers() }.getOrDefault(state.value.peers)
         val conflicts = runCatching { engine.syncConflicts() }.getOrDefault(state.value.conflicts)
+        if (status.ledger to status.baseCurrency != remembered) {
+            remembered = status.ledger to status.baseCurrency
+            withContext(storeDispatcher) { profiles.remember(status.ledger, status.baseCurrency) }
+        }
         val conflictTotal = runCatching { engine.syncConflictCount() }.getOrDefault(state.value.conflictTotal)
             .coerceAtLeast(conflicts.size.toLong())
         mutableState.update { current ->
@@ -452,6 +484,7 @@ class SyncViewModel(
     private suspend fun startService() {
         val keyResult = withContext(storeDispatcher) { runCatching { groupKey ?: loadStoredKey() } }
         groupKey = keyResult.getOrNull()
+        val followed = keyResult.isSuccess && followRevokes()
         val autoSync = runCatching { store.isAutoSync() }.getOrDefault(true)
         val installId = withContext(storeDispatcher) { runCatching { store.installId() }.getOrNull() }
         val status = engine.startSync(
@@ -467,8 +500,30 @@ class SyncViewModel(
                 keyNotStored = it.keyNotStored || keyResult.isFailure,
             )
         }
+        if (followed) mutableState.update { it.copy(notice = REVOKED_ELSEWHERE_NOTICE) }
         refreshNow()
         tasks.startPolling()
+    }
+
+    /**
+     * Devices were revoked while another profile was open: this one gets a new key before anything is
+     * sent with the old one. True when it did. Sync does not start when this fails.
+     */
+    private suspend fun followRevokes(): Boolean {
+        val due = withContext(storeDispatcher) { runCatching { profiles.revokesDue() }.getOrDefault(emptyList()) }
+        if (due.isEmpty()) return false
+        val key = groupKey
+        if (key != null) {
+            try {
+                engine.followRevokes(key, due)?.let { rememberKey(it) }
+            } catch (left: SyncException) {
+                // The group moved on without this device: the key it holds opens nothing any more.
+                if (left.code == SyncErrorCode.KEY_CHANGED) return false
+                throw left
+            }
+        }
+        withContext(storeDispatcher) { profiles.revokesDone() }
+        return key != null
     }
 
     /**
@@ -546,6 +601,18 @@ internal const val KEY_LOST_MESSAGE =
 
 internal const val REVOKED_NOTICE =
     "Access revoked. Join your other devices again with a pairing code from this one"
+
+internal const val REVOKED_IN_PROFILES_NOTICE =
+    "Access revoked. Join your other devices again with a pairing code from this one. Your other profiles are closed to it once you open them"
+
+internal const val REVOKED_IN_PROFILES_WITH_RECOVERY_NOTICE =
+    "Access revoked. Join your other devices again with a pairing code from this one. Your other profiles are closed to it once you open them. Your recovery key no longer works for this profile: enter it again in the Account card"
+
+internal const val REVOKED_ELSEWHERE_NOTICE =
+    "The device you revoked has lost access to this profile too. Join your other devices again with a pairing code from this one"
+
+/** Stands for the open profile where only the others are told apart. */
+internal const val OPEN_PROFILE = ""
 
 internal const val REVOKED_WITH_RECOVERY_NOTICE =
     "Access revoked. Join your other devices again with a pairing code from this one. Your recovery key no longer works: make a new one in the Account card"

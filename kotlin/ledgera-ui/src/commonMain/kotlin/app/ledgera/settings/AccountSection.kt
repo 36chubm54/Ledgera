@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,12 +25,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,6 +44,9 @@ import app.ledgera.localization.LText
 import app.ledgera.localization.regionNumber
 import app.ledgera.model.CloudDevice
 import app.ledgera.model.RecoveryKeyState
+import app.ledgera.model.SavedLedger
+import app.ledgera.model.SyncErrorCode
+import app.ledgera.profiles.DEFAULT_PROFILE_NAME
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.focusOnOpen
 import app.ledgera.shortcuts.formKeyboardNavigation
@@ -63,20 +70,17 @@ import app.ledgera.validation.currentEpochSeconds
  */
 @Composable
 fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions = NoSettingsFileActions) {
-    if (!viewModel.available) {
-        SectionCard("Account") {
-            LText("Cloud sync works only with the first profile for now. Devices on the same network can sync this one directly.")
-        }
-        return
-    }
     val state by viewModel.state.collectAsState()
     var confirmSignOut by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmErase by remember { mutableStateOf(false) }
+    var confirmSeparate by remember { mutableStateOf(false) }
     var confirmDeleteRecovery by remember { mutableStateOf(false) }
     var deviceToRevoke by remember { mutableStateOf<CloudDevice?>(null) }
     val shortcutController = LocalShortcutController.current
     val dialogOpen = confirmSignOut || confirmDelete || confirmDeleteRecovery || deviceToRevoke != null ||
-        state.pendingJoinCode != null || state.newRecoveryKey != null || state.askLedgerKey
+        confirmErase || confirmSeparate || state.askJoinMode || state.newRecoveryKey != null || state.askLedgerKey ||
+        state.askAccountKey || state.restoreOffer != null
     DisposableEffect(dialogOpen) {
         if (dialogOpen) shortcutController.openModal()
         onDispose { if (dialogOpen) shortcutController.closeModal() }
@@ -92,7 +96,9 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
                     color = Ledgera.colors.muted,
                 )
             }
-            if (state.stage == AccountStage.SIGNED_IN) {
+            if (state.stage == AccountStage.PROFILE_OFF) {
+                ProfileOffContent(state, viewModel, onSignOut = { confirmSignOut = true })
+            } else if (state.stage == AccountStage.SIGNED_IN) {
                 SignedInContent(
                     state = state,
                     viewModel = viewModel,
@@ -100,6 +106,8 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
                     onDelete = { confirmDelete = true },
                     onRevoke = { deviceToRevoke = it },
                     onDeleteRecovery = { confirmDeleteRecovery = true },
+                    onErase = { confirmErase = true },
+                    onSeparate = { confirmSeparate = true },
                 )
             } else {
                 LText(
@@ -112,7 +120,37 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
     }
 
     CloudJoinChoiceDialog(state, viewModel)
+    RestoreOfferDialog(state, viewModel)
     RecoveryKeyDialog(state, viewModel, fileActions)
+    if (state.askAccountKey) {
+        RecoveryKeyPrompt(
+            title = "The recovery key of the account",
+            message = "One recovery key opens every profile of the account. Enter the one you keep, and it will open this profile too.",
+            action = "Save",
+            busy = state.busy,
+            error = state.error,
+            onSubmit = viewModel::useAccountKey,
+            onCancel = viewModel::cancelAccountKey,
+        )
+    }
+    if (confirmErase) {
+        ConfirmDeleteDialog(
+            title = "Erase this profile from the cloud?",
+            message = "The server forgets this profile, and the cloud goes off for it on all your devices. The data on the devices stays, and you can turn the cloud on again later.",
+            confirmLabel = "Erase from the cloud",
+            onConfirm = { confirmErase = false; viewModel.eraseFromCloud() },
+            onDismiss = { confirmErase = false },
+        )
+    }
+    if (confirmSeparate) {
+        ConfirmDeleteDialog(
+            title = "Sync this ledger separately?",
+            message = "Choose this when the other device keeps another ledger, not this one. Both stay in the account and never mix. If it is the same ledger, pair the devices with a code instead.",
+            confirmLabel = "Sync separately",
+            onConfirm = { confirmSeparate = false; viewModel.separateLedger() },
+            onDismiss = { confirmSeparate = false },
+        )
+    }
     if (state.askLedgerKey) {
         RecoveryKeyPrompt(
             title = "The recovery key of the ledger",
@@ -127,7 +165,7 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
     if (confirmDeleteRecovery) {
         ConfirmDeleteDialog(
             title = "Delete the recovery key?",
-            message = "The server forgets its copy of the group key, and the key you saved stops working. Devices already in the group keep syncing.",
+            message = "The server forgets its copies of the group keys, and the key you saved stops working for every profile. Devices already in the group keep syncing.",
             confirmLabel = "Delete the key",
             onConfirm = { confirmDeleteRecovery = false; viewModel.deleteRecoveryKey() },
             onDismiss = { confirmDeleteRecovery = false },
@@ -136,7 +174,7 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
     if (confirmSignOut) {
         ConfirmDeleteDialog(
             title = "Sign out of the cloud?",
-            message = "This device stops syncing through the cloud. Your data stays on this device, and devices on the same network keep syncing directly.",
+            message = "This device stops syncing through the cloud, with all its profiles. Your data stays on this device, and devices on the same network keep syncing directly.",
             confirmLabel = "Sign out",
             onConfirm = { confirmSignOut = false; viewModel.signOut() },
             onDismiss = { confirmSignOut = false },
@@ -167,6 +205,8 @@ private fun SignedInContent(
     onDelete: () -> Unit,
     onRevoke: (CloudDevice) -> Unit,
     onDeleteRecovery: () -> Unit,
+    onErase: () -> Unit,
+    onSeparate: () -> Unit,
 ) {
     val status = state.status
     LText("Signed in as ${state.email}", style = MaterialTheme.typography.bodyMedium)
@@ -198,6 +238,9 @@ private fun SignedInContent(
         TextButton(onClick = viewModel::closePairing) { LText("Cancel") }
     }
     AccountFeedback(state)
+    if (status?.lastError == SyncErrorCode.STALE_DEVICE && state.canSeparate) {
+        TextButton(onClick = onSeparate, enabled = !state.busy) { LText("That device keeps another ledger") }
+    }
     val account = state.account
     if (account != null && account.devices.isNotEmpty()) {
         HorizontalDivider()
@@ -229,6 +272,17 @@ private fun SignedInContent(
     if (!state.needsPairing && status?.running == true) {
         HorizontalDivider()
         RecoveryKeySection(state, viewModel, onDeleteRecovery)
+        if (account?.hasKeyBackup == true) RestoreProfilesForm(state, viewModel)
+    }
+    HorizontalDivider()
+    LText("This profile", style = MaterialTheme.typography.labelLarge)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = viewModel::turnOff, enabled = !state.busy) { LText("Turn off the cloud for it") }
+        if (!state.needsPairing && status?.running == true) {
+            TextButton(onClick = onErase, enabled = !state.busy) {
+                LText("Erase from the cloud", color = MaterialTheme.colorScheme.error)
+            }
+        }
     }
     HorizontalDivider()
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -237,6 +291,95 @@ private fun SignedInContent(
             LText("Delete account", color = MaterialTheme.colorScheme.error)
         }
     }
+}
+
+/** Signed in, but this profile does not use the cloud. */
+@Composable
+private fun ProfileOffContent(state: AccountUiState, viewModel: AccountViewModel, onSignOut: () -> Unit) {
+    LText("Signed in as ${state.email}", style = MaterialTheme.typography.bodyMedium)
+    LText(
+        "The cloud is off for this profile: it syncs only with devices on the same network.",
+        style = MaterialTheme.typography.bodySmall,
+        color = Ledgera.colors.muted,
+    )
+    AccountFeedback(state)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = viewModel::turnOn, enabled = !state.busy) { LText("Turn on the cloud for this profile") }
+        OutlinedButton(onClick = onSignOut, enabled = !state.busy) { LText("Sign out") }
+    }
+}
+
+/** Other profiles of the account that are not on this computer. */
+@Composable
+private fun RestoreProfilesForm(state: AccountUiState, viewModel: AccountViewModel) {
+    var open by remember { mutableStateOf(false) }
+    if (!open) {
+        TextButton(onClick = { open = true }, enabled = !state.busy) { LText("Bring other profiles to this computer") }
+        return
+    }
+    var recoveryKey by remember { mutableStateOf("") }
+    LText(
+        "Enter the recovery key to see the profiles of the account and choose which ones to bring here.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    RecoveryKeyField(recoveryKey, busy = state.busy) { recoveryKey = it }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = { viewModel.restore(recoveryKey) },
+            enabled = recoveryKey.length == RECOVERY_KEY_LENGTH && !state.busy,
+        ) { LText("Show the profiles") }
+        TextButton(onClick = { open = false }) { LText("Cancel") }
+    }
+}
+
+/** The profiles a recovery key opened: which of them to bring to this computer. */
+@Composable
+fun RestoreOfferDialog(state: AccountUiState, viewModel: AccountViewModel) {
+    val offer = state.restoreOffer ?: return
+    val unnamed = LocalAppLocalization.current.text(DEFAULT_PROFILE_NAME)
+    val chosen = remember(offer) { mutableStateListOf<SavedLedger>().apply { addAll(offer.missing) } }
+    AlertDialog(
+        onDismissRequest = { if (!state.busy) viewModel.cancelRestore() },
+        title = { LText("Profiles of the account") },
+        text = {
+            Column(
+                Modifier.dialogWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            ) {
+                LText("The entries arrive when another device that has the profile open goes online.")
+                offer.ledgers.forEach { ledger ->
+                    val here = ledger.ledger in offer.here
+                    val label = listOfNotNull(ledger.name.ifBlank { unnamed }, ledger.baseCurrency).joinToString(" · ")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = ledger in chosen,
+                            onCheckedChange = { if (it) chosen.add(ledger) else chosen.remove(ledger) },
+                            enabled = !here && !state.busy,
+                            modifier = Modifier.semantics { contentDescription = label },
+                        )
+                        Column {
+                            Text(label)
+                            if (here) {
+                                LText(
+                                    "Already on this computer",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Ledgera.colors.muted,
+                                )
+                            }
+                        }
+                    }
+                }
+                FormErrors(state.error)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { viewModel.confirmRestore(chosen.toList(), unnamed) },
+                enabled = chosen.isNotEmpty() && !state.busy,
+            ) { LText(if (state.busy) "Creating the profiles…" else "Bring here") }
+        },
+        dismissButton = { TextButton(onClick = viewModel::cancelRestore, enabled = !state.busy) { LText("Cancel") } },
+    )
 }
 
 /**
@@ -387,6 +530,18 @@ fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
 fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDelete: (() -> Unit)?) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LText("Recovery key", style = MaterialTheme.typography.labelLarge)
+        if (state.keyWithoutThisProfile && !state.ledgerProtected) {
+            LText(
+                "The recovery key of your account does not open this profile yet. Enter it, or make a new one for all profiles.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ledgera.colors.warning,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = viewModel::askAccountKey, enabled = !state.busy) { LText("Enter the recovery key") }
+                TextButton(onClick = viewModel::createRecoveryKey, enabled = !state.busy) { LText("Make a new key") }
+            }
+            return@Column
+        }
         when (state.recoveryKeyState) {
             RecoveryKeyState.SAVED -> {
                 LText(
@@ -558,7 +713,7 @@ private fun AccountFeedback(state: AccountUiState) {
 /** "Merge or replace" before a device with entries of its own joins the account's group. */
 @Composable
 fun CloudJoinChoiceDialog(state: AccountUiState, viewModel: AccountViewModel) {
-    if (state.pendingJoinCode == null) return
+    if (!state.askJoinMode) return
     AlertDialog(
         onDismissRequest = viewModel::cancelJoin,
         title = { LText("This ledger already has entries") },

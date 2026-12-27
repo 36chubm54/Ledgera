@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.regionAmount
+import app.ledgera.settings.AccountStage
 import app.ledgera.settings.BaseCurrencyFields
 import app.ledgera.settings.CheckRow
 import app.ledgera.settings.ChoiceRow
@@ -43,6 +44,7 @@ private enum class Beginning(val title: String, val description: String) {
     Empty("Empty profile", "One wallet with the balance you enter."),
     Carried("Carry over wallets", "Wallets of the open profile with the balances they have now."),
     Backup("From a backup", "A whole ledger from its copy, next to the open one."),
+    Joined("Join a sync group", "A ledger from another device, with everything it has."),
 }
 
 @Composable
@@ -61,6 +63,12 @@ internal fun NewProfileDialog(
     var balance by remember { mutableStateOf("") }
     val carried = remember { CarriedForm() }
     var secret by remember { mutableStateOf("") }
+    val account = remember { viewModel.account }
+    val signedIn = account?.signedIn == true
+    var cloud by remember { mutableStateOf(account?.state?.value?.stage == AccountStage.SIGNED_IN) }
+    var throughCloud by remember { mutableStateOf(cloud) }
+    var address by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
     val quickCurrencies = remember(suggestedCurrency) { InitialSetupValidation.quickCurrencies(suggestedCurrency) }
 
     LaunchedEffect(state.offers) { state.offers?.let(carried::fill) }
@@ -72,9 +80,12 @@ internal fun NewProfileDialog(
             state.busy -> Unit
             locked -> viewModel.openBackup(secret)
             else -> when (beginning) {
-                Beginning.Empty -> viewModel.createEmpty(name, colour, InitialSetupInput(currency, walletName, balance))
-                Beginning.Carried -> viewModel.createCarried(name, colour, carried.content(currency, state), carried.archiveOpen)
-                Beginning.Backup -> viewModel.createFromBackup(name, colour)
+                Beginning.Empty -> viewModel.createEmpty(name, colour, InitialSetupInput(currency, walletName, balance), cloud)
+                Beginning.Carried -> viewModel.createCarried(name, colour, carried.content(currency, state), carried.archiveOpen, cloud)
+                Beginning.Backup -> viewModel.createFromBackup(name, colour, cloud)
+                Beginning.Joined ->
+                    if (throughCloud) viewModel.joinCloud(name, colour, code)
+                    else viewModel.joinNetwork(name, colour, address, code, cloud)
             }
         }
     }
@@ -87,6 +98,7 @@ internal fun NewProfileDialog(
         state = state,
         action = when {
             locked -> if (state.busy) "Checking…" else "Open the copy"
+            state.busy && beginning == Beginning.Joined -> "Joining…"
             state.busy -> "Creating the profile…"
             else -> "Create and open"
         },
@@ -124,8 +136,46 @@ internal fun NewProfileDialog(
                     Hint("Enter its password, or the recovery key the ledger had when the copy was made.")
                     PasswordField("Password or recovery key", secret, readOnly = state.busy) { secret = it }
                 }
-                Hint("The copy gets its own profile and does not sync with other devices. The open profile does not change.")
+                Hint("The copy gets its own profile, apart from the ledger it was made of. The open profile does not change.")
             }
+            Beginning.Joined -> {
+                if (signedIn) {
+                    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                        ChoiceRow("Through the cloud", "The other device is signed in to the same account.", throughCloud) {
+                            throughCloud = true
+                        }
+                        ChoiceRow("On the local network", "Both devices are on one network.", !throughCloud) { throughCloud = false }
+                    }
+                }
+                Hint(
+                    if (throughCloud) {
+                        "On the other device open the profile, choose Add a device in the Account card and enter the code here."
+                    } else {
+                        "On the other device open the profile, choose Add a device in the Sync card and enter its address and the code here."
+                    },
+                )
+                if (!throughCloud) {
+                    OutlinedTextField(
+                        address, { address = it }, Modifier.fillMaxWidth(),
+                        label = { LText("Device address") }, singleLine = true, enabled = !state.busy,
+                    )
+                }
+                OutlinedTextField(
+                    code, { code = it.uppercase() }, Modifier.fillMaxWidth(),
+                    label = { LText("Pairing code") }, singleLine = true, enabled = !state.busy,
+                )
+                state.elsewhere?.let { here ->
+                    Hint("It is the profile \"${here.shownName()}\"")
+                    OutlinedButton(onClick = viewModel::openElsewhere, enabled = !state.busy) {
+                        LText(if (here.isArchived) "Return it from the archive and open" else "Open that profile")
+                    }
+                }
+                Hint("The base currency comes with the ledger.")
+            }
+        }
+        if (signedIn && !(beginning == Beginning.Joined && throughCloud)) {
+            HorizontalDivider()
+            CheckRow("Sync this profile through the cloud", cloud) { cloud = it }
         }
     }
 }

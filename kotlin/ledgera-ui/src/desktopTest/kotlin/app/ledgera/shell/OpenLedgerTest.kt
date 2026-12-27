@@ -1,5 +1,6 @@
 package app.ledgera.shell
 
+import app.ledgera.model.CloudAccess
 import app.ledgera.model.CloudStatus
 import app.ledgera.model.CurrencyRefreshRequest
 import app.ledgera.model.CurrencyRefreshResult
@@ -270,7 +271,7 @@ class OpenLedgerTest {
             if (syncing) status(running = true) else null
         }
 
-        override suspend fun startCloud(server: String, deviceToken: String): CloudStatus {
+        override suspend fun startCloud(access: CloudAccess, resume: Boolean): CloudStatus {
             log += "cloud+"
             cloud = true
             return cloudStatus()!!
