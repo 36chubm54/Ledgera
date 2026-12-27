@@ -30,6 +30,14 @@ data class LedgerProfile(
 /** [last]: the one to open at the start. */
 data class ProfileList(val profiles: List<LedgerProfile>, val last: String)
 
+/** What a person says about any new profile, whatever it begins with. */
+data class ProfileBasics(
+    val name: String,
+    val colour: String,
+    /** It syncs through the account from the start. */
+    val cloud: Boolean = false,
+)
+
 data class NewProfile(val name: String, val colour: String, val content: ProfileContent)
 
 /** What a new profile begins with. */

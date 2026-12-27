@@ -281,7 +281,10 @@ fn copy_data(
             // Nothing uses the others. They are copied as they lie, so one that is
             // locked or damaged does not hold the update up.
             copy_file(Path::new(ledger), &copy)?;
-            journals.push(PathBuf::from(format!("{ledger}-wal")));
+            // Without its journal a ledger that a crash left half-written stays so. The engine
+            // keeps `-journal`; one from the Python build may still have `-wal`.
+            journals
+                .extend(["-wal", "-journal"].map(|end| PathBuf::from(format!("{ledger}{end}"))));
         }
         copies.push((PathBuf::from(ledger), copy));
     }
@@ -352,10 +355,14 @@ mod tests {
         // Another test may have turned the connection pool on, which keeps the ledgers open.
         ledgera_engine_storage::storage_close_idle_connections();
         std::fs::write(path("b.db"), "damaged").unwrap();
-        std::fs::write(path("b.db-wal"), "journal").unwrap();
+        std::fs::write(path("b.db-wal"), "wal").unwrap();
+        std::fs::write(path("b.db-journal"), "journal").unwrap();
         let done = copy_data(&copies, &ledgers, &[]).unwrap();
         let read = |index: usize| std::fs::read_to_string(&done[index].1).unwrap();
-        assert_eq!((read(1), read(3)), ("damaged".into(), "journal".into()));
+        assert_eq!(
+            [read(1), read(3), read(4)],
+            ["damaged", "wal", "journal"].map(str::to_owned)
+        );
         let open_one_is_damaged = [path("b.db"), path("a.db")];
         assert!(copy_data(&copies, &open_one_is_damaged, &[]).is_err());
         std::fs::remove_dir_all(&folder).unwrap();

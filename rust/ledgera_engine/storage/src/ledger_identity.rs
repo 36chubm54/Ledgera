@@ -9,7 +9,7 @@
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::sync_metadata::{new_random_id, sync_metadata_enabled};
-use crate::{StorageResult, open_ledger, sqlite_err};
+use crate::{StorageResult, open_ledger, sqlite_err, storage_release_ledger, write_unit};
 
 const NUMBER_KEY: &str = "ledger_id";
 const NAME_KEY: &str = "profile_name";
@@ -66,16 +66,48 @@ pub fn ledger_name(db_path: &str) -> StorageResult<Option<String>> {
 }
 
 pub fn set_ledger_name(db_path: &str, name: &str) -> StorageResult<()> {
-    let conn = open_ledger(db_path).map_err(sqlite_err)?;
-    write(&conn, NAME_KEY, name)
+    write_unit::write(db_path, |tx| write(tx, NAME_KEY, name))?;
+    // It may be a profile nobody has open: leave no idle connection to its file.
+    storage_release_ledger(db_path);
+    Ok(())
 }
 
 /// The identity a new ledger of this installation shares with the one at
 /// `db_path`. When sync never ran there, an identity is set aside in it for
 /// the day it does.
 pub fn device_identity(db_path: &str, install_id: &str) -> StorageResult<DeviceIdentity> {
+    // Mostly only a look: it must not wait for a writer, nor fail in an archived ledger.
     let conn = open_ledger(db_path).map_err(sqlite_err)?;
-    let (device_id, bound_to) = if sync_metadata_enabled(&conn)? {
+    match known_device(&conn, install_id)? {
+        KnownDevice::Here(identity) => return Ok(identity),
+        // A file copied from another computer gets its new identity from sync.
+        KnownDevice::Elsewhere => return new_identity(&conn, install_id),
+        KnownDevice::None => drop(conn),
+    }
+    let committed = write_unit::write(db_path, |tx| {
+        // Sync may have been switched on since.
+        match known_device(tx, install_id)? {
+            KnownDevice::Here(identity) => Ok(identity),
+            KnownDevice::Elsewhere => new_identity(tx, install_id),
+            KnownDevice::None => {
+                let identity = new_identity(tx, install_id)?;
+                set_aside(tx, &identity)?;
+                Ok(identity)
+            }
+        }
+    })?;
+    Ok(committed.value)
+}
+
+enum KnownDevice {
+    Here(DeviceIdentity),
+    /// The file belongs to another installation.
+    Elsewhere,
+    None,
+}
+
+fn known_device(conn: &Connection, install_id: &str) -> StorageResult<KnownDevice> {
+    let (device_id, bound_to) = if sync_metadata_enabled(conn)? {
         let state = |key: &str| {
             conn.query_row(
                 "SELECT value FROM sync_state WHERE key = ?1",
@@ -87,24 +119,24 @@ pub fn device_identity(db_path: &str, install_id: &str) -> StorageResult<DeviceI
         };
         (state("device_id")?, state("install_id")?)
     } else {
-        (read(&conn, DEVICE_KEY)?, read(&conn, INSTALL_KEY)?)
+        (read(conn, DEVICE_KEY)?, read(conn, INSTALL_KEY)?)
     };
-    let copied = bound_to.is_some_and(|bound_to| bound_to != install_id);
-    if let Some(device_id) = device_id.filter(|_| !copied) {
-        return Ok(DeviceIdentity {
+    if bound_to.is_some_and(|bound_to| bound_to != install_id) {
+        return Ok(KnownDevice::Elsewhere);
+    }
+    Ok(device_id.map_or(KnownDevice::None, |device_id| {
+        KnownDevice::Here(DeviceIdentity {
             device_id,
             install_id: install_id.to_owned(),
-        });
-    }
-    let identity = DeviceIdentity {
-        device_id: new_random_id(&conn)?,
+        })
+    }))
+}
+
+fn new_identity(conn: &Connection, install_id: &str) -> StorageResult<DeviceIdentity> {
+    Ok(DeviceIdentity {
+        device_id: new_random_id(conn)?,
         install_id: install_id.to_owned(),
-    };
-    // A file copied from another computer gets its new identity from sync.
-    if !copied {
-        set_aside(&conn, &identity)?;
-    }
-    Ok(identity)
+    })
 }
 
 /// Give a ledger that was just created its number, its name and its device.
@@ -113,10 +145,12 @@ pub fn describe_new_ledger(
     name: &str,
     identity: &DeviceIdentity,
 ) -> StorageResult<()> {
-    let conn = open_ledger(db_path).map_err(sqlite_err)?;
-    set_ledger_number(&conn, &new_random_id(&conn)?)?;
-    write(&conn, NAME_KEY, name)?;
-    set_aside(&conn, identity)
+    write_unit::write(db_path, |tx| {
+        set_ledger_number(tx, &new_random_id(tx)?)?;
+        write(tx, NAME_KEY, name)?;
+        set_aside(tx, identity)
+    })
+    .map(drop)
 }
 
 fn set_aside(conn: &Connection, identity: &DeviceIdentity) -> StorageResult<()> {
@@ -201,6 +235,18 @@ mod tests {
         let here = device_identity(&first, "here").unwrap();
         assert_ne!(here.device_id, identity.device_id);
         assert_eq!(device_identity(&first, "there").unwrap(), identity);
+    }
+
+    #[test]
+    fn an_archived_ledger_tells_its_device_and_takes_no_name() {
+        let path = ledger("identity_view_only");
+        let identity = device_identity(&path, "install").unwrap();
+        crate::ledger_access::set_view_only(&path, true);
+        assert_eq!(device_identity(&path, "install").unwrap(), identity);
+        assert!(set_ledger_name(&path, "Spain").is_err());
+        crate::ledger_access::set_view_only(&path, false);
+        set_ledger_name(&path, "Spain").unwrap();
+        assert_eq!(ledger_name(&path).unwrap().as_deref(), Some("Spain"));
     }
 
     #[test]

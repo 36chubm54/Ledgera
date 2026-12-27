@@ -55,7 +55,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -66,8 +65,7 @@ import app.ledgera.model.MandatoryTemplateDraft
 import app.ledgera.model.MandatoryTemplateItem
 import app.ledgera.model.OperationFilter
 import app.ledgera.model.WalletOption
-import app.ledgera.operations.interruptibleScroll
-import app.ledgera.operations.revealCentered
+import app.ledgera.operations.ScrollToRow
 import app.ledgera.ui.LinkText
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.AutocompleteTextField
@@ -241,14 +239,7 @@ private fun MandatoryListCard(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberPlaceListState(scroll, ready = templates.isNotEmpty())
-    LaunchedEffect(scrollToTemplateId) {
-        val index = templates.indexOfFirst { it.id == scrollToTemplateId }
-        if (index < 0) return@LaunchedEffect
-        withFrameNanos { }
-        scroll.awaitRestored()
-        interruptibleScroll { listState.revealCentered(index) }
-        onScrolled()
-    }
+    ScrollToRow(scrollToTemplateId, listState, scroll, { id -> templates.indexOfFirst { it.id == id } }, onScrolled)
     SectionCard("Mandatory templates", modifier) {
             if (loading && templates.isEmpty()) {
                 CircularProgressIndicator()

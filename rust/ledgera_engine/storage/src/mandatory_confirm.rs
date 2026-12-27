@@ -17,11 +17,20 @@ use super::*;
 /// Set when the payments from before links existed were given theirs (local).
 const EARLIER_LINKED_META_KEY: &str = "mandatory_earlier_payments_linked";
 /// How `planned_date` starts in the row of a record added by hand.
-const MANUAL_PREFIX: &str = "manual:";
+macro_rules! manual_prefix {
+    () => {
+        "manual:"
+    };
+}
+const MANUAL_PREFIX: &str = manual_prefix!();
 
 /// Records that stand for a planned date already; those added by hand do not.
-pub(crate) const DECIDING_RECORDS_SQL: &str = "SELECT record_id FROM mandatory_decisions
-     WHERE record_id IS NOT NULL AND planned_date NOT LIKE 'manual:%'";
+pub(crate) const DECIDING_RECORDS_SQL: &str = concat!(
+    "SELECT record_id FROM mandatory_decisions
+     WHERE record_id IS NOT NULL AND planned_date NOT LIKE '",
+    manual_prefix!(),
+    "%'"
+);
 
 /// A record this many days around the planned date may be the same payment.
 const SIMILAR_RECORD_DAYS: i32 = 3;

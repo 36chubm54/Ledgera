@@ -32,6 +32,8 @@ internal class DesktopLedgerOpener(
     private val importFiles: ImportFileSnapshotProvider,
     private val restorer: () -> ProfileRestorer?,
     private val settingsOf: (LedgerProfileId) -> ProfileSettings = { ProfileSettings(it) },
+    /** The sign-in all profiles share. */
+    private val account: CloudSettingsStore = DesktopCloudSettingsStore,
 ) : LedgerOpener {
     fun gate(profile: LedgerProfile) = LedgerGate(profile.ledger, RustLedgerLock, DesktopLedgerKeyStore)
 
@@ -71,9 +73,9 @@ internal class DesktopLedgerOpener(
 
     private fun cloudStore(profile: LedgerProfile): CloudSettingsStore {
         // Before the cloud worked with every profile, being signed in meant the first one.
-        val first = ProfileMemory(LedgerProfileId.First)
-        if (first.inCloud == null) first.inCloud = DesktopCloudSettingsStore.email() != null
-        return ProfileCloudStore(DesktopCloudSettingsStore, profile, profiles)
+        val first = settingsOf(LedgerProfileId.First).memory
+        if (first.inCloud == null) first.inCloud = account.email() != null
+        return ProfileCloudStore(account, profile, profiles)
     }
 
     override fun groups(): List<ProfileGroup> = profiles().map { it.group() }

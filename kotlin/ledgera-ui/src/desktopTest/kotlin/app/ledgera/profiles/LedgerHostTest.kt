@@ -295,9 +295,9 @@ class LedgerHostTest {
     fun aNewProfileOpensAtOnce() {
         started()
         profiles.showNew()
-        profiles.createEmpty(" ", "teal", InitialSetupInput("EUR", "Cash", ""))
+        profiles.createEmpty(ProfileBasics(" ", "teal"), InitialSetupInput("EUR", "Cash", ""))
         assertEquals("Enter a profile name", profiles.state.value.error)
-        profiles.createEmpty(" Portugal ", "teal", InitialSetupInput("EUR", "Cash", ""))
+        profiles.createEmpty(ProfileBasics(" Portugal ", "teal"), InitialSetupInput("EUR", "Cash", ""))
         settle()
         assertEquals(LedgerProfile("new", "Portugal", "teal", "new.db"), shown.current)
         assertNull(profiles.state.value.dialog)
@@ -309,7 +309,7 @@ class LedgerHostTest {
         started()
         list.draftFails = true
         profiles.showNew()
-        profiles.createEmpty("Portugal", "teal", InitialSetupInput("EUR", "Cash", ""))
+        profiles.createEmpty(ProfileBasics("Portugal", "teal"), InitialSetupInput("EUR", "Cash", ""))
         settle()
         assertEquals("The profile could not be created", profiles.state.value.error)
         assertEquals(ProfileDialog.New, profiles.state.value.dialog)
@@ -328,7 +328,7 @@ class LedgerHostTest {
         fun attempt(wallets: List<CarriedWallet>, rate: String): String? {
             // The lari is of no wallet: its rate is not needed.
             val rates = listOf(CarriedRate("KZT", "1", rate), CarriedRate("GEL", "1", ""))
-            profiles.createCarried("Spain", "teal", ProfileContent.Carried("eur", wallets, rates, tags = true))
+            profiles.createCarried(ProfileBasics("Spain", "teal"), ProfileContent.Carried("eur", wallets, rates, tags = true))
             return profiles.state.value.error
         }
         val both = listOf(CarriedWallet(1, "1 200,50"), CarriedWallet(2, "0"))
@@ -356,7 +356,7 @@ class LedgerHostTest {
     fun aBackupIsOpenedBeforeItBecomesAProfile() {
         started()
         profiles.showNew()
-        profiles.createFromBackup("Copy", "teal")
+        profiles.createFromBackup(ProfileBasics("Copy", "teal"))
         assertEquals("Choose a backup first", profiles.state.value.error)
         profiles.chooseBackup("torn")
         settle()
@@ -375,7 +375,7 @@ class LedgerHostTest {
         assertEquals(7, profiles.state.value.backup!!.rows)
         assertNull(profiles.state.value.error)
 
-        profiles.createFromBackup("Copy", "teal")
+        profiles.createFromBackup(ProfileBasics("Copy", "teal"))
         settle()
         assertEquals(ProfileContent.Backup("/home/me/copy.ledgera", "right"), list.made!!.content)
         assertEquals("new", shown.current.id)
@@ -439,7 +439,7 @@ class LedgerHostTest {
         profiles.chooseBaseCurrency("EUR")
         settle()
         val content = ProfileContent.Carried("EUR", listOf(CarriedWallet(1, "5")), listOf(CarriedRate("KZT", "1", "2")), tags = true)
-        profiles.createCarried("Georgia", "teal", content, archiveOpen = true)
+        profiles.createCarried(ProfileBasics("Georgia", "teal"), content, archiveOpen = true)
         settle()
     }
 
@@ -465,7 +465,7 @@ class LedgerHostTest {
     fun aProfileThatJoinedAGroupOpensWithItsKey() {
         started()
         profiles.showNew()
-        profiles.joinNetwork("Joined", "teal", " 10.0.0.2 ", "ABCD-1234", cloud = true)
+        profiles.joinNetwork(ProfileBasics("Joined", "teal", cloud = true), " 10.0.0.2 ", "ABCD-1234")
         settle()
         assertEquals("new", shown.current.id)
         assertTrue(log.indexOf("prepare new") < log.indexOf("open new"))
@@ -480,7 +480,7 @@ class LedgerHostTest {
         list.archive("spain", 5)
         started()
         profiles.showNew()
-        profiles.joinNetwork("Again", "teal", "10.0.0.2", "ABCD1234", cloud = false)
+        profiles.joinNetwork(ProfileBasics("Again", "teal"), "10.0.0.2", "ABCD1234")
         settle()
         assertEquals("main", shown.current.id)
         assertEquals("spain", profiles.state.value.elsewhere?.id)
@@ -496,13 +496,13 @@ class LedgerHostTest {
     fun aRefusedJoinSaysWhyAndLeavesNothing() {
         started()
         profiles.showNew()
-        profiles.joinNetwork("gone", "teal", "10.0.0.2", " ", cloud = false)
+        profiles.joinNetwork(ProfileBasics("gone", "teal"), "10.0.0.2", " ")
         assertEquals("Pairing code is required", profiles.state.value.error)
-        profiles.joinNetwork("gone", "teal", "10.0.0.2", "ABCD1234", cloud = false)
+        profiles.joinNetwork(ProfileBasics("gone", "teal"), "10.0.0.2", "ABCD1234")
         settle()
         assertEquals(syncErrorText(SyncErrorCode.WRONG_CODE), profiles.state.value.error)
         opener.prepareFails = true
-        profiles.joinNetwork("Joined", "teal", "10.0.0.2", "ABCD1234", cloud = false)
+        profiles.joinNetwork(ProfileBasics("Joined", "teal"), "10.0.0.2", "ABCD1234")
         settle()
         assertEquals("The profile could not be created", profiles.state.value.error)
         assertEquals(listOf("main", "spain"), list.all.map { it.id })

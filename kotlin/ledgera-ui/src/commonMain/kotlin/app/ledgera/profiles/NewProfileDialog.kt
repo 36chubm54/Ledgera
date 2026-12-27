@@ -79,13 +79,15 @@ internal fun NewProfileDialog(
         when {
             state.busy -> Unit
             locked -> viewModel.openBackup(secret)
-            else -> when (beginning) {
-                Beginning.Empty -> viewModel.createEmpty(name, colour, InitialSetupInput(currency, walletName, balance), cloud)
-                Beginning.Carried -> viewModel.createCarried(name, colour, carried.content(currency, state), carried.archiveOpen, cloud)
-                Beginning.Backup -> viewModel.createFromBackup(name, colour, cloud)
-                Beginning.Joined ->
-                    if (throughCloud) viewModel.joinCloud(name, colour, code)
-                    else viewModel.joinNetwork(name, colour, address, code, cloud)
+            else -> {
+                val basics = ProfileBasics(name, colour, cloud)
+                when (beginning) {
+                    Beginning.Empty -> viewModel.createEmpty(basics, InitialSetupInput(currency, walletName, balance))
+                    Beginning.Carried -> viewModel.createCarried(basics, carried.content(currency, state), carried.archiveOpen)
+                    Beginning.Backup -> viewModel.createFromBackup(basics)
+                    Beginning.Joined ->
+                        if (throughCloud) viewModel.joinCloud(basics, code) else viewModel.joinNetwork(basics, address, code)
+                }
             }
         }
     }

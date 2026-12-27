@@ -19,8 +19,7 @@ import app.ledgera.ui.DestructiveOutlinedButton
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LinkText
-import app.ledgera.operations.interruptibleScroll
-import app.ledgera.operations.revealCentered
+import app.ledgera.operations.ScrollToRow
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.wideDialogWidth
@@ -66,7 +65,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -220,14 +218,7 @@ private fun DebtsListCard(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberPlaceListState(scroll, ready = debts.isNotEmpty())
-    LaunchedEffect(scrollToDebtId) {
-        val index = debts.indexOfFirst { it.id == scrollToDebtId }
-        if (index < 0) return@LaunchedEffect
-        withFrameNanos { }
-        scroll.awaitRestored()
-        interruptibleScroll { listState.revealCentered(index) }
-        onScrolled()
-    }
+    ScrollToRow(scrollToDebtId, listState, scroll, { id -> debts.indexOfFirst { it.id == id } }, onScrolled)
     SectionCard("Open and closed debts", modifier) {
             if (loading && debts.isEmpty()) {
                 CircularProgressIndicator()

@@ -158,6 +158,9 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop updates: the copy made before an update takes the `-journal` file of a closed profile along. After a crash in the middle of a write the ledger could not be brought back whole without it.
+- Kotlin Desktop: switching the profile in Settings asks about unsaved input, as the menu under the app name does.
+- Kotlin Desktop: turning on encryption in a second profile says what it does not protect from, as in the first one.
 - A new ledger started from the "The ledger is locked" screen no longer keeps the group key of the locked one. Turning sync on again put it back into the old group without asking, and the two ledgers mixed. A crash between the two steps is made good at the next opening.
 - "Make a new key" says so when the cloud took the new recovery key but the ledger did not, and keeps saying it after a restart until both have the same one. It used to say that the old key still works, though it no longer opened the cloud copies.
 - A readable copy of an encrypted ledger that a crash left beside it (`.converting`, `.restored`) is deleted at the next start, in every profile. Automatic copies that could not be protected when the ledger was encrypted are tried again at each opening.

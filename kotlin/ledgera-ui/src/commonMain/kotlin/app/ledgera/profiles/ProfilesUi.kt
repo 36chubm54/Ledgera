@@ -158,7 +158,7 @@ fun ProfileMenu(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean, onMan
 
 /** The card in Settings. With one profile it only offers to make another. */
 @Composable
-fun ProfilesSection(viewModel: ProfilesViewModel) {
+fun ProfilesSection(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean) {
     val host by viewModel.host.state.collectAsState()
     val state by viewModel.state.collectAsState()
     SectionCard("Profiles", actions = { OutlinedButton(onClick = viewModel::showNew) { LText("New profile") } }) {
@@ -181,7 +181,7 @@ fun ProfilesSection(viewModel: ProfilesViewModel) {
                 if (profile.id == host.current.id) {
                     LText("Open now", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
                 } else {
-                    TextButton(onClick = { viewModel.open(profile, unsavedInput = false) }) { LText("Switch") }
+                    TextButton(onClick = { viewModel.open(profile, unsavedInput()) }) { LText("Switch") }
                 }
                 TextButton(onClick = { viewModel.showEdit(profile) }) { LText("Edit") }
                 if (host.canLeave(profile)) {
@@ -198,12 +198,18 @@ fun ProfilesSection(viewModel: ProfilesViewModel) {
         if (host.archived.isEmpty()) return@SectionCard
         HorizontalDivider()
         LText("Archive", style = MaterialTheme.typography.titleSmall)
-        host.archived.forEach { ArchivedRow(it, host, state, viewModel) }
+        host.archived.forEach { ArchivedRow(it, host, state, viewModel, unsavedInput) }
     }
 }
 
 @Composable
-private fun ArchivedRow(profile: LedgerProfile, host: LedgerHostState, state: ProfilesUiState, viewModel: ProfilesViewModel) {
+private fun ArchivedRow(
+    profile: LedgerProfile,
+    host: LedgerHostState,
+    state: ProfilesUiState,
+    viewModel: ProfilesViewModel,
+    unsavedInput: () -> Boolean,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 40.dp),
         horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
@@ -217,7 +223,7 @@ private fun ArchivedRow(profile: LedgerProfile, host: LedgerHostState, state: Pr
         if (profile.id == host.current.id) {
             LText("Open now", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
         } else {
-            TextButton(onClick = { viewModel.open(profile, unsavedInput = false) }) { LText("View") }
+            TextButton(onClick = { viewModel.open(profile, unsavedInput()) }) { LText("View") }
         }
         TextButton(onClick = { viewModel.restore(profile) }, enabled = !state.busy) { LText("Return") }
         if (host.canDelete(profile)) {

@@ -149,6 +149,8 @@ fun SettingsScreen(
     accountViewModel: AccountViewModel? = null,
     protectionViewModel: ProtectionViewModel? = null,
     profiles: ProfilesViewModel? = null,
+    /** Something typed anywhere in the app that switching the profile would lose. */
+    unsavedInput: () -> Boolean = { false },
 ) {
     val state by viewModel.state.collectAsState()
     val localization = LocalAppLocalization.current
@@ -238,7 +240,7 @@ fun SettingsScreen(
                     onLanguageChange = onLanguageChange,
                     onRegionChange = onRegionChange,
                 )
-                profiles?.let { ProfilesSection(it) }
+                profiles?.let { ProfilesSection(it, unsavedInput) }
                 hideOnClose?.let { TraySection(hideOnClose = it, onHideOnCloseChange = onHideOnCloseChange) }
                 WhenEditable {
                     DistributionReserveSection(

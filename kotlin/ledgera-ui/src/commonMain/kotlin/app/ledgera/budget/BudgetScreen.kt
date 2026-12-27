@@ -41,7 +41,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.ledgera.model.BudgetResultItem
@@ -60,8 +59,7 @@ import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.LedgerDateField
-import app.ledgera.operations.interruptibleScroll
-import app.ledgera.operations.revealCentered
+import app.ledgera.operations.ScrollToRow
 import app.ledgera.shell.PlaceScroll
 import app.ledgera.shell.rememberPlaceListState
 import app.ledgera.shortcuts.LocalShortcutController
@@ -149,14 +147,7 @@ private fun BudgetList(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberPlaceListState(scroll, ready = state.results.isNotEmpty())
-    LaunchedEffect(state.scrollToBudgetId) {
-        val index = state.results.indexOfFirst { it.budget.id == state.scrollToBudgetId }
-        if (index < 0) return@LaunchedEffect
-        withFrameNanos { }
-        scroll.awaitRestored()
-        interruptibleScroll { listState.revealCentered(index) }
-        viewModel.budgetShown()
-    }
+    ScrollToRow(state.scrollToBudgetId, listState, scroll, { id -> state.results.indexOfFirst { it.budget.id == id } }, viewModel::budgetShown)
     SectionCard("Budgets", modifier) {
         if (state.loading && state.results.isEmpty()) CircularProgressIndicator()
         else if (state.results.isEmpty()) EmptyState("No budgets found")

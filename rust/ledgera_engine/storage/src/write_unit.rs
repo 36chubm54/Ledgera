@@ -247,6 +247,78 @@ mod tests {
         );
     }
 
+    /// The same for writes without a transaction of their own: whoever opens a
+    /// connection only reads on it. Schema upgrades (`ensure_*`) are lazy and
+    /// belong to reading; the others here do not change what a ledger holds.
+    #[test]
+    fn a_connection_opened_elsewhere_only_reads() {
+        const ALLOWED: [(&str, &str); 3] = [
+            // The schema, before anyone uses the ledger.
+            ("lib.rs", "initialize_database"),
+            // Fills the new file that takes the place of the ledger.
+            ("ledger_encryption.rs", "write_copy"),
+            // Gives its transaction up.
+            ("view_only.rs", "update_due"),
+        ];
+        let functions = functions_of_the_crate();
+        let mentions = |body: &str, name: &str| {
+            ["&conn", "&mut conn"].iter().any(|conn| {
+                body.match_indices(&format!("{name}({conn}")).any(|(at, _)| {
+                    !body[..at].ends_with(|before: char| before.is_alphanumeric() || before == '_')
+                })
+            })
+        };
+        let executes = |body: &str| body.contains(".execute(") || body.contains(".execute_batch(");
+        let helpers: Vec<&str> = functions
+            .iter()
+            .filter(|(_, name, body)| executes(body) && !name.starts_with("ensure_"))
+            .map(|(_, name, _)| name.as_str())
+            .collect();
+        let offenders: Vec<_> = functions
+            .iter()
+            .filter(|(_, _, body)| {
+                body.contains("open_ledger(") || body.contains("open_sqlite_connection(")
+            })
+            .filter(|(_, _, body)| {
+                body.contains("conn.execute")
+                    || helpers.iter().any(|name| mentions(body, name))
+            })
+            .filter(|(file, name, _)| !ALLOWED.contains(&(file.as_str(), name.as_str())))
+            .map(|(file, name, _)| format!("{name} in {file}"))
+            .collect();
+        assert!(offenders.is_empty(), "write outside the write unit: {offenders:?}");
+    }
+
+    /// (file, name, body without line breaks) of every function outside tests and this module.
+    fn functions_of_the_crate() -> Vec<(String, String, String)> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut functions = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let file = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.extension().is_none_or(|ext| ext != "rs") || file == "write_unit.rs" {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).unwrap();
+            let code = source.split("\nmod tests {").next().unwrap();
+            let mut current: Option<(String, String, String)> = None;
+            for line in code.lines() {
+                let trimmed = line.trim_start();
+                let rest = ["pub fn ", "pub(crate) fn ", "fn "]
+                    .iter()
+                    .find_map(|prefix| trimmed.strip_prefix(prefix));
+                if let Some(rest) = rest {
+                    let name = rest.split(['(', '<']).next().unwrap_or("").to_owned();
+                    functions.extend(current.replace((file.clone(), name, String::new())));
+                } else if let Some((_, _, body)) = current.as_mut().filter(|_| !trimmed.starts_with("//")) {
+                    body.push_str(trimmed);
+                }
+            }
+            functions.extend(current);
+        }
+        functions
+    }
+
     fn temp_db() -> String {
         let path = crate::test_support::temp_test_path("ledgera-write-unit", "db");
         let path = path.to_string_lossy().into_owned();

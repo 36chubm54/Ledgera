@@ -228,8 +228,7 @@ pub(crate) fn mark_initial_setup_pending(conn: &Connection) -> StorageResult<()>
 
 /// A new ledger is about to take its contents from a sync group.
 pub fn expect_group_ledger(db_path: &str) -> StorageResult<()> {
-    let conn = open_sqlite_connection(db_path)?;
-    clear_initial_setup_pending(&conn)
+    write_unit::write(db_path, |tx| clear_initial_setup_pending(tx)).map(drop)
 }
 
 /// The ledger's contents came from elsewhere: there is nothing left to ask at the first launch.

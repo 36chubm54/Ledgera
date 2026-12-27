@@ -74,6 +74,10 @@ Current status:
   Rust/Kotlin UniFFI. An auto-payment in another currency is booked at the
   rate of its date, and waits while there is none. This intentionally differs
   from the frozen Python, which books it at the rate saved in the template.
+  Editing the amount of a template in another currency changes its original
+  amount and counts the base one at the template's own rate. This
+  intentionally differs from the frozen Python, which changes only the base
+  amount and leaves the original as it was.
   Current-rate import and
   wallet creation from import stay pending follow-up slices.
 - Full-backup restore also reads the JSON backup of the Tkinter build (plain
@@ -180,8 +184,9 @@ Also on this branch: going from a figure to the operations behind it. Four steps
 the journal filter (category, tag, conditions with their totals), links from
 Analytics and Budget, links with debts and mandatory templates, and "Back" to
 the selected row (`docs/adr/0015-places-and-record-filter.md`). All four are
-done. The filter intentionally differs from
-Python in one way: "Expense" includes mandatory payments, as Analytics counts them.
+done. This intentionally differs from Python in two ways: "Expense" includes
+mandatory payments, as Analytics counts them, and "Delete all" is refused while
+the journal is filtered, because it deletes every record and not only those shown.
 
 Goal: bring the shared Kotlin UI and Rust engine to Android.
 

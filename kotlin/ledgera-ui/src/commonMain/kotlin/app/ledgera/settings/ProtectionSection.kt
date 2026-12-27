@@ -118,6 +118,16 @@ private fun ProtectionFeedback(state: ProtectionUiState) {
     FormErrors(state.error)
 }
 
+/** What encryption does not do; said before every way of turning it on. */
+@Composable
+private fun WhatStaysReadable() {
+    LText("Keep in mind", style = MaterialTheme.typography.titleSmall)
+    LText("• This does not protect from someone at your unlocked computer or a harmful program running under your account.")
+    LText("• The old open file: on an SSD its traces may be recoverable for a while.")
+    LText("• Other devices of your sync group: protect the ledger on each of them.")
+    LText("• Copies you saved to other folders before: delete them yourself.")
+}
+
 @Composable
 private fun AboutDialog(renew: Boolean, state: ProtectionUiState, viewModel: ProtectionViewModel) {
     val next = { if (!state.busy) viewModel.next() }
@@ -134,11 +144,7 @@ private fun AboutDialog(renew: Boolean, state: ProtectionUiState, viewModel: Pro
                     LText("Copies made before still open with the old key: keep it for them, or delete them.")
                 } else {
                     LText("The ledger file will be encrypted. Someone who takes the computer, the disk or a copy of the file cannot read it.")
-                    LText("Keep in mind", style = MaterialTheme.typography.titleSmall)
-                    LText("• This does not protect from someone at your unlocked computer or a harmful program running under your account.")
-                    LText("• The old open file: on an SSD its traces may be recoverable for a while.")
-                    LText("• Other devices of your sync group: protect the ledger on each of them.")
-                    LText("• Copies you saved to other folders before: delete them yourself.")
+                    WhatStaysReadable()
                     LText("You will get a recovery key. If you lose both it and this computer, nobody can open the ledger.")
                 }
                 FormErrors(state.error)
@@ -157,10 +163,11 @@ private fun SharedKeyDialog(state: ProtectionUiState, viewModel: ProtectionViewM
         title = { LText("Protect the ledger") },
         text = {
             Column(
-                Modifier.dialogWidth().formKeyboardNavigation(viewModel::close, encrypt),
+                Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(viewModel::close, encrypt),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 LText("The ledger file will be encrypted. Someone who takes the computer, the disk or a copy of the file cannot read it.")
+                WhatStaysReadable()
                 LText("Your other profile is encrypted already. This one will open with the same recovery key, so there is nothing new to keep.")
             }
         },

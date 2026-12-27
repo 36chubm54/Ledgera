@@ -553,11 +553,12 @@ fun AppShell(
             }
         }
     }
+    val unsavedInput = { shortcutController.isModalOpen || pendingState.editedKey != null }
     SideEffect {
         shortcutRuntime?.previewKeyHandler = { event -> currentPreviewKeyHandler(event) }
         // The question itself counts as a dialog and must not count as input.
         if (trayModel != null && trayState?.question == null) {
-            trayModel.unsavedInput = shortcutController.isModalOpen || pendingState.editedKey != null
+            trayModel.unsavedInput = unsavedInput()
         }
     }
     DisposableEffect(shortcutRuntime) {
@@ -629,7 +630,7 @@ fun AppShell(
                         if (profiles != null && profiles.host.state.collectAsState().value.several) {
                             ProfileMenu(
                                 profiles,
-                                unsavedInput = { shortcutController.isModalOpen || pendingState.editedKey != null },
+                                unsavedInput = unsavedInput,
                                 onManage = {
                                     navigation.open(DesktopSection.Settings)
                                     viewModel.selectSettingsPage(SettingsPage.General)
@@ -740,6 +741,7 @@ fun AppShell(
                             accountViewModel = accountViewModel,
                             protectionViewModel = ledger.protection,
                             profiles = profiles,
+                            unsavedInput = unsavedInput,
                         )
                     }
                 }

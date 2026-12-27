@@ -70,11 +70,7 @@ impl RecordFilterPayload {
             } else {
                 format!("filter_t.name = {tag}")
             };
-            clauses.push(format!(
-                "EXISTS (SELECT 1 FROM record_tags AS filter_rt \
-                 JOIN tags AS filter_t ON filter_t.id = filter_rt.tag_id \
-                 WHERE filter_rt.record_id = {record_id} AND {matches})"
-            ));
+            clauses.push(has_tag(&record_id, &matches));
         }
         if self.without_transfers {
             clauses.push(format!("{alias}transfer_id IS NULL"));
@@ -90,6 +86,15 @@ impl RecordFilterPayload {
         }
         (clauses.join(" AND "), values)
     }
+}
+
+/// The record `record_id` has a tag for which `matches` holds; the tag is `filter_t` there.
+pub(crate) fn has_tag(record_id: &str, matches: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM record_tags AS filter_rt \
+         JOIN tags AS filter_t ON filter_t.id = filter_rt.tag_id \
+         WHERE filter_rt.record_id = {record_id} AND {matches})"
+    )
 }
 
 #[cfg(test)]

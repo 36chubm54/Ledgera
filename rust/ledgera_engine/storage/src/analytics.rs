@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::collections::BTreeMap;
 
 use crate::money::{CurrentAmount, CurrentSum};
+use crate::record_filter::has_tag;
 use crate::{
     minor_amount_expr, round_money, sqlite_err, with_cached_read_connection,
     AnalyticsBreakdownDetail, AnalyticsBreakdownRow, AnalyticsCapitalPoint, AnalyticsDailyRow,
@@ -323,15 +324,12 @@ fn record_predicate(
     let tags = filter_tags(filters);
     if tags.len() > 1 {
         let joiner = if filters.tag_mode == "and" { " AND " } else { " OR " };
+        let record_id = format!("{}id", if alias.is_empty() { "records." } else { alias });
         let clauses: Vec<String> = tags
             .into_iter()
             .map(|tag| {
                 values.push(Value::Text(tag));
-                format!(
-                    "EXISTS (SELECT 1 FROM record_tags filter_rt JOIN tags filter_t ON filter_t.id = filter_rt.tag_id WHERE filter_rt.record_id = {}id AND filter_t.name = ?{})",
-                    if alias.is_empty() { "records." } else { alias },
-                    values.len()
-                )
+                has_tag(&record_id, &format!("filter_t.name = ?{}", values.len()))
             })
             .collect();
         predicate.push_str(&format!(" AND ({})", clauses.join(joiner)));
