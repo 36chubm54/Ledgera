@@ -68,3 +68,17 @@ Rust-путь в Python включается env `LEDGERA_ENABLE_RUST_CORE=1`; `
 - Коммиты в стиле Conventional Commits: `fix: ...`, `feat(scope): ...`, `test: ...`, `refactor: ...` — английский, императив.
 - Заметные изменения — запись в `CHANGELOG.md` → `[Unreleased]` (Keep a Changelog). При завершении beta-слайса обновить статус в `docs/v3_beta_plan.md`.
 - Новая логика — с тестами рядом с существующими (`tests/test_*.py`, `cargo test` в крейте, `kotlin/ledgera-ui/src/*Test`).
+
+## Agent skills
+
+### Issue tracker
+
+Спецификации и задачи лежат в Claude Docs, не на GitHub: репозиторий открытый. См. `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Пять стандартных меток, пишутся строкой `Status:` у задачи. См. `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Один контекст: `CONTEXT.md` и `docs/adr/` в корне. См. `docs/agents/domain.md`.
