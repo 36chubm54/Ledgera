@@ -391,6 +391,10 @@ pub struct SyncEngine {
 
 static ATTACHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Columns of `assets` that builds before 3.0.0-beta.2 do not have.
+const ASSET_DATES: [&str; 2] = ["deactivated_on", "deleted_on"];
+const ASSET_DATES_READ_KEY: &str = "asset_dates_read";
+
 impl SyncEngine {
     /// Open a ledger for sync, enabling (or refreshing) sync metadata — migration 003.
     pub fn open(db_path: &str) -> P2pResult<Self> {
@@ -459,13 +463,58 @@ impl SyncEngine {
                 child_columns.insert(child.table, names);
             }
         }
-        Ok(Self {
+        let engine = Self {
             db_path: db_path.to_owned(),
             conn,
             device_id,
             columns,
             child_columns,
-        })
+        };
+        engine.read_asset_dates_once()?;
+        Ok(engine)
+    }
+
+    /// A build without [`ASSET_DATES`] took the versions of its peers without
+    /// them and moved on. Their journals are read once more from the start, and
+    /// the others are asked to send theirs to the cloud, which keeps nothing
+    /// that every device has: `fill_asset_dates` takes what was left out.
+    ///
+    /// Remembered by a mark and not told by the absence of the columns: they
+    /// are added before the engine opens the ledger.
+    fn read_asset_dates_once(&self) -> P2pResult<()> {
+        let known = &self.columns["assets"];
+        if !ASSET_DATES
+            .iter()
+            .all(|date| known.iter().any(|column| column == date))
+            || self.state_int(ASSET_DATES_READ_KEY)? == 1
+        {
+            return Ok(());
+        }
+        // Without assets, or without a version from another device, nothing
+        // can have been left out.
+        let shared: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM sync_entities WHERE table_name = 'assets')
+                    AND EXISTS (SELECT 1 FROM sync_entities WHERE hlc NOT LIKE ?1)",
+                [format!("%-{}", self.device_id)],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)?;
+        if shared {
+            self.conn
+                .execute("UPDATE sync_peers SET cursor = 0", [])
+                .map_err(sql_err)?;
+            crate::relay::position::read_feed_again(&self.conn)?;
+            crate::relay::position::ask_for_all(self)?;
+        }
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?1, '1')",
+                [ASSET_DATES_READ_KEY],
+            )
+            .map(|_| ())
+            .map_err(sql_err)
     }
 
     pub fn device_id(&self) -> &str {
@@ -1057,7 +1106,8 @@ impl SyncEngine {
     ///
     /// `echo_of` is the peer they go to: versions it wrote itself only came
     /// back here through it, so they go as placeholders that move its cursor
-    /// without the payload (no echo of every change to its author).
+    /// without the payload (no echo of every change to its author). An asset
+    /// with a day is the exception, see `fill_asset_dates`.
     pub fn changes_since(
         &self,
         lseq: i64,
@@ -1137,7 +1187,13 @@ impl SyncEngine {
                     // What changed is known only for the journaled version.
                     _ => change.changed = changed,
                 }
-                if echo_of.is_some_and(|peer| stamp_device(&change.hlc) == peer) {
+                // Its author may be a build that knew no days of an asset, or be
+                // updated since: with a day the version goes back to it too.
+                let has_a_day = spec.name == "assets"
+                    && ASSET_DATES
+                        .iter()
+                        .any(|column| local.get(*column).is_some_and(Value::is_string));
+                if !has_a_day && echo_of.is_some_and(|peer| stamp_device(&change.hlc) == peer) {
                     change.hlc = String::new();
                     change.deleted = true;
                     change.base = None;
@@ -1363,6 +1419,11 @@ impl SyncEngine {
         {
             return self.apply_upsert(spec, &uuid, &merged, Some(local.clone()));
         }
+        if let Some(local) = &local
+            && local_hlc.as_ref() == Some(&change.hlc)
+        {
+            return self.fill_asset_dates(spec, &uuid, change, local);
+        }
         if local_hlc.is_some_and(|current| current >= change.hlc || merges(&current, &change.hlc)) {
             return Ok(Status::Skipped);
         }
@@ -1377,6 +1438,49 @@ impl SyncEngine {
         } else {
             self.apply_upsert(spec, &uuid, change, local)
         }
+    }
+
+    /// The version this device already holds, which a build without
+    /// [`ASSET_DATES`] took without them: the days it had to leave out are
+    /// taken now. Not an edit, so the version keeps its stamp; it enters the
+    /// journal again for the peers that read this device's copy before.
+    fn fill_asset_dates(
+        &self,
+        spec: &TableSpec,
+        uuid: &str,
+        change: &Change,
+        local: &Row,
+    ) -> P2pResult<Status> {
+        if spec.name != "assets" || change.deleted {
+            return Ok(Status::Skipped);
+        }
+        let fields = change
+            .payload
+            .as_ref()
+            .and_then(|payload| payload.get("fields"));
+        let mut filled = false;
+        for column in ASSET_DATES {
+            let Some(day) = fields
+                .and_then(|fields| fields.get(column))
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            if local.get(column).is_some_and(Value::is_null) {
+                self.conn
+                    .execute(
+                        &format!("UPDATE assets SET {column} = ?1 WHERE uuid = ?2"),
+                        (day, uuid),
+                    )
+                    .map_err(sql_err)?;
+                filled = true;
+            }
+        }
+        if !filled {
+            return Ok(Status::Skipped);
+        }
+        self.touch_remote(spec.name, uuid, change, false)?;
+        Ok(Status::Applied)
     }
 
     /// A newer decision about a planned auto-payment.

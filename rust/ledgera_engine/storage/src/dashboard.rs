@@ -514,6 +514,9 @@ fn wallet_total_base(
     Ok(total)
 }
 
+/// Capital of the assets in a past month. An asset that has since been deleted or deactivated
+/// is left out when its currency has no rate any more: nobody keeps the rate of a currency that
+/// is not in use, and the rest of the dashboard does not depend on it.
 fn asset_total_base_at(
     db_path: &str,
     rates: &HashMap<String, f64>,
@@ -522,7 +525,8 @@ fn asset_total_base_at(
     with_cached_read_connection(db_path, |conn| {
         let mut stmt = conn
             .prepare(
-                "SELECT snapshot.value_minor, snapshot.currency
+                "SELECT snapshot.value_minor, snapshot.currency,
+                    asset.is_active = 1 AND asset.deleted_on IS NULL
              FROM assets AS asset JOIN asset_snapshots AS snapshot ON snapshot.asset_id = asset.id
              WHERE (asset.is_active = 1 OR ?1 < asset.deactivated_on)
              AND (asset.deleted_on IS NULL OR ?1 < asset.deleted_on)
@@ -535,13 +539,19 @@ fn asset_total_base_at(
             .map_err(sqlite_err)?;
         let rows = stmt
             .query_map([up_to_date], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, bool>(2)?))
             })
             .map_err(sqlite_err)?;
-        sum_amounts(rows.map(|row| {
-            row.map_err(sqlite_err)
-                .and_then(|(minor, currency)| convert_minor(minor, &currency, rates))
-        }))
+        let mut sum = CurrentSum::default();
+        for row in rows {
+            let (minor, currency, still_counts) = row.map_err(sqlite_err)?;
+            match convert_minor(minor, &currency, rates) {
+                Ok(amount) => sum.add(amount),
+                Err(error) if still_counts => return Err(error),
+                Err(_) => {}
+            }
+        }
+        Ok(sum)
     })
 }
 
@@ -851,6 +861,41 @@ mod tests {
             .unwrap();
         assert_eq!(snapshots, 1);
         assert!(asset_erase(&db_path, mistake).is_err());
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn a_former_asset_without_a_rate_does_not_stop_the_dashboard() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        let rate = upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .expect("currency rate");
+        let create = |name: &str, currency: &str| {
+            asset_create(&db_path, name, "bank", currency, "1000", "2026-01-01", "").unwrap().id
+        };
+        create("Reserve", "KZT");
+        let (sold, paused, held) = (create("Sold", "USD"), create("Paused", "USD"), create("Held", "USD"));
+        asset_delete(&db_path, sold, &today()).unwrap();
+        asset_deactivate(&db_path, paused, &today()).unwrap();
+        assert_eq!(balance_of(&dashboard_payload(&db_path).unwrap(), "2026-01"), 150_100_000);
+
+        crate::delete_currency_rate(&db_path, rate.id).unwrap();
+        assert!(dashboard_payload(&db_path).is_err(), "an asset in use needs its rate");
+
+        asset_delete(&db_path, held, &today()).unwrap();
+        let snapshot = dashboard_payload(&db_path).unwrap();
+        assert_eq!(balance_of(&snapshot, "2026-01"), 100_000);
+        assert_eq!(snapshot.net_worth_base, 100_000);
 
         let _ = std::fs::remove_file(db_path);
     }

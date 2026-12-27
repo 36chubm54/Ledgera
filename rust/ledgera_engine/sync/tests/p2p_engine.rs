@@ -2,7 +2,7 @@
 //! changes directly through `changes_since` / `apply`, without the network.
 
 use ledgera_engine_storage::{
-    asset_add_snapshot, asset_create, asset_deactivate, asset_delete, asset_erase,
+    asset_activate, asset_add_snapshot, asset_create, asset_deactivate, asset_delete, asset_erase,
     dashboard_payload,
     ledger_revision,
     MandatoryConfirmPayload, MandatorySkipPayload, MandatoryTemplateCreatePayload,
@@ -354,6 +354,116 @@ fn a_later_edit_of_an_erased_asset_ends_the_same_on_both_devices() {
     sync(&a, &b);
     sync(&a, &b);
     assert_eq!((shown_assets(&a), shown_assets(&b)), (1, 1), "the later edit wins");
+    assert_eq!(asset_state(&a), asset_state(&b));
+}
+
+/// The device as a build without the days of an asset keeps it.
+fn on_an_old_build(device: Device) -> Device {
+    let triggers: String = device
+        .rows("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'assets'")
+        .iter()
+        .map(|row| format!("DROP TRIGGER {};", row[0]))
+        .collect();
+    device
+        .conn()
+        .execute_batch(&format!(
+            "{triggers}
+             ALTER TABLE assets DROP COLUMN deleted_on;
+             ALTER TABLE assets DROP COLUMN deactivated_on;
+             DELETE FROM sync_state WHERE key = 'asset_dates_read';"
+        ))
+        .unwrap();
+    reopened(device)
+}
+
+fn updated(device: Device) -> Device {
+    initialize_database(&device.path).unwrap();
+    reopened(device)
+}
+
+fn reopened(device: Device) -> Device {
+    let Device { path, engine } = device;
+    drop(engine);
+    Device {
+        engine: SyncEngine::open(&path).unwrap(),
+        path,
+    }
+}
+
+#[test]
+fn an_updated_device_learns_the_days_of_assets_it_used_to_leave_out() {
+    type Edit = fn(&Device);
+    let cases: [(&str, Edit); 2] = [
+        ("deleted", |device| {
+            asset_delete(&device.path, broker(device), "2026-03-15").unwrap();
+        }),
+        ("deactivated", |device| {
+            asset_deactivate(&device.path, broker(device), "2026-03-15").unwrap();
+        }),
+    ];
+    for (name, edit) in cases {
+        let (a, b) = pair_with_asset(&format!("asset-old-{name}"));
+        let b = on_an_old_build(b);
+        edit(&a);
+        sync(&a, &b);
+        let version = a.rows("SELECT uuid, updated_at FROM assets");
+        assert_eq!(b.rows("SELECT uuid, updated_at FROM assets"), version);
+
+        let b = updated(b);
+        assert_ne!(asset_state(&a), asset_state(&b), "{name}: not known yet");
+        sync(&a, &b);
+        assert_eq!(asset_state(&a), asset_state(&b), "{name}");
+        assert_eq!(
+            dashboard_payload(&a.path).unwrap().capital,
+            dashboard_payload(&b.path).unwrap().capital,
+            "{name}"
+        );
+        for device in [&a, &b] {
+            assert_eq!(
+                device.rows("SELECT uuid, updated_at FROM assets"),
+                version,
+                "{name}: not an edit"
+            );
+            assert!(device.rows("SELECT id FROM sync_conflicts").is_empty());
+        }
+
+        // Read once: the next start goes on from where it was.
+        let cursor = b.rows("SELECT device_id, cursor FROM sync_peers");
+        let b = reopened(b);
+        assert_eq!(b.rows("SELECT device_id, cursor FROM sync_peers"), cursor);
+    }
+}
+
+#[test]
+fn an_asset_edited_by_an_old_build_after_its_deletion_ends_the_same_after_the_update() {
+    let (a, b) = pair_with_asset("asset-old-edited");
+    let b = on_an_old_build(b);
+    asset_delete(&a.path, broker(&a), "2026-03-15").unwrap();
+    sync(&a, &b);
+    b.sql("UPDATE assets SET note = 'from the old build'", &[]);
+    sync(&a, &b);
+    assert_eq!(shown_assets(&a), 0, "a build that knows no day clears none");
+
+    let b = updated(b);
+    sync(&a, &b);
+    assert_eq!((shown_assets(&a), shown_assets(&b)), (0, 0));
+    assert_eq!(asset_state(&a), asset_state(&b));
+    assert_eq!(
+        a.one("SELECT note FROM assets"),
+        b.one("SELECT note FROM assets")
+    );
+}
+
+#[test]
+fn an_asset_activated_again_gets_no_day_back_from_an_old_version() {
+    let (a, b) = pair_with_asset("asset-old-activated");
+    asset_deactivate(&a.path, broker(&a), "2026-03-15").unwrap();
+    sync(&a, &b);
+    asset_activate(&b.path, broker(&b)).unwrap();
+    // Everything is read again, the version with the day first.
+    b.sql("UPDATE sync_peers SET cursor = 0", &[]);
+    sync(&a, &b);
+    assert_eq!(asset_state(&b)[0][0][3], "NULL");
     assert_eq!(asset_state(&a), asset_state(&b));
 }
 

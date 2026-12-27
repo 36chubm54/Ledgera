@@ -241,6 +241,12 @@ in the cloud feed such a change is skipped (see `sync-relay.md`).
   later edit of the asset on another device brings it back; a snapshot added
   there stays with the deleted asset. `assets.deactivated_on` travels the same way.
   An asset erased with its history is deleted as any other row, by tombstones.
+  A build without these columns takes such an edit without the day. After its
+  update it reads the journals of its peers once more and asks the others to
+  send theirs to the cloud again (`asset_dates_read` in `sync_state`), and takes
+  the day from the version it already holds: same stamp, no new edit, no
+  replaced edit in the list. For that an asset with a day goes back to the
+  author of its version too, which other changes do not.
 - **Replaced local edits** (a peer's later version or deletion of a row this
   device edited last, made without seeing that edit) are kept for 30 days
   in `sync_conflicts`. Each journal entry carries `base`, the version its

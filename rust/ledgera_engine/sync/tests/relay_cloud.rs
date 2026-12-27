@@ -3,8 +3,8 @@
 //! both ways with no local-network connection between the devices.
 
 use ledgera_engine_storage::{
-    StandaloneRecordCreatePayload, create_standalone_record, describe_new_ledger, device_identity,
-    initialize_database,
+    StandaloneRecordCreatePayload, asset_create, asset_delete, create_standalone_record,
+    describe_new_ledger, device_identity, initialize_database,
 };
 use ledgera_engine_sync::ErrorCode;
 use ledgera_engine_sync::p2p::{P2pConfig, P2pResult, P2pService, SyncEngine, crypto, follow_revokes};
@@ -857,6 +857,59 @@ fn a_device_away_longer_than_the_relay_keeps_changes_catches_up() {
     assert_eq!((quiet.sent, quiet.received), (0, 0), "{quiet:?}");
     let quiet = cloud_a.sync_now().unwrap();
     assert_eq!((quiet.sent, quiet.received), (0, 0), "{quiet:?}");
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
+#[test]
+fn an_updated_device_asks_the_cloud_for_the_days_of_assets() {
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("asset-days");
+    let asset = asset_create(&path_a, "Broker", "bank", "KZT", "1000", "2026-01-01", "").unwrap();
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let token_b = relay.sign_in(&b);
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &token_b).unwrap();
+    let pairing = cloud_a.open_pairing().unwrap();
+    cloud_b.join(&pairing.code, false).unwrap();
+    let day_on_b = || -> Option<Option<String>> {
+        Connection::open(&path_b)
+            .unwrap()
+            .query_row("SELECT deleted_on FROM assets", [], |row| row.get(0))
+            .ok()
+    };
+    wait_for("the asset on B", || day_on_b() == Some(None));
+    asset_delete(&path_a, asset.id, "2026-03-15").unwrap();
+    let day = Some(Some("2026-03-15".to_owned()));
+    wait_for("the deletion on B", || day_on_b() == day);
+    // Every device has it, so the relay keeps it no longer.
+    wait_for("the empty feed", || {
+        cloud_a.sync_now().unwrap();
+        cloud_b.sync_now().unwrap();
+        cloud_a.account().unwrap().used_bytes == 0
+    });
+    cloud_b.stop();
+
+    // B as a build without the column left it, updated since.
+    Connection::open(&path_b)
+        .unwrap()
+        .execute_batch(
+            "UPDATE sync_state SET value = '0' WHERE key = 'capture_changes';
+             UPDATE assets SET deleted_on = NULL;
+             UPDATE sync_state SET value = '1' WHERE key = 'capture_changes';
+             DELETE FROM sync_state WHERE key = 'asset_dates_read';",
+        )
+        .unwrap();
+    assert_eq!(day_on_b(), Some(None));
+    drop(SyncEngine::open(&path_b).unwrap());
+    let cloud_b = RelayService::start(b.host_link(), &relay.url, &token_b).unwrap();
+    wait_for("the day on B", || day_on_b() == day);
+
+    // It asked once: after settling, nothing moves any more.
+    std::thread::sleep(Duration::from_secs(3));
+    for cloud in [&cloud_a, &cloud_b] {
+        let quiet = cloud.sync_now().unwrap();
+        assert_eq!((quiet.sent, quiet.received), (0, 0), "{quiet:?}");
+    }
     cloud_a.stop();
     cloud_b.stop();
 }
