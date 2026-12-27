@@ -76,9 +76,10 @@ class DashboardViewModel(
         }
     }
 
-    fun selectAsset(asset: DashboardAsset) = mutableState.update { it.copy(selectedAssetId = asset.id) }
+    /** One row is selected at a time, an asset or a goal: Delete acts on the one that is highlighted. */
+    fun selectAsset(asset: DashboardAsset) = mutableState.update { it.copy(selectedAssetId = asset.id, selectedGoalId = null) }
     fun selectCategory(category: String?) = mutableState.update { it.copy(selectedCategory = category, selectedAssetId = null) }
-    fun selectGoal(goalId: Long) = mutableState.update { it.copy(selectedGoalId = goalId) }
+    fun selectGoal(goalId: Long) = mutableState.update { it.copy(selectedGoalId = goalId, selectedAssetId = null) }
 
     fun createAsset(name: String, category: String, currency: String, value: String, date: String, note: String) = mutate {
         engine.createDashboardAsset(name, category, currency, MoneyValidation.normalizeDecimalText(value), date, note)
@@ -97,8 +98,10 @@ class DashboardViewModel(
             date,
         )
     }
-    fun setAssetActive(assetId: Long, active: Boolean) = mutate { engine.setDashboardAssetActive(assetId, active) }
-    fun deleteAsset(assetId: Long) = mutate { engine.deleteDashboardAsset(assetId) }
+    fun activateAsset(assetId: Long) = mutate { engine.activateDashboardAsset(assetId) }
+    fun deactivateAsset(assetId: Long, day: String) = mutate { engine.deactivateDashboardAsset(assetId, day) }
+    fun deleteAsset(assetId: Long, day: String) = mutate { engine.deleteDashboardAsset(assetId, day) }
+    fun eraseAsset(assetId: Long) = mutate { engine.eraseDashboardAsset(assetId) }
     fun createGoal(title: String, target: String, currency: String, date: String?, note: String) = mutate {
         engine.createDashboardGoal(title, MoneyValidation.normalizeDecimalText(target), currency, date, note)
     }

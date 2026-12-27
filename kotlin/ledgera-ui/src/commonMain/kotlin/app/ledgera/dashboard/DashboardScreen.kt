@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,7 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
@@ -105,10 +103,11 @@ private const val DonutGapDegrees = 1.5f
 
 private sealed class DashboardDialog {
     data object CreateAsset : DashboardDialog()
-    data object ManageAssets : DashboardDialog()
     data object RefreshAssets : DashboardDialog()
     data class EditAsset(val asset: DashboardAsset) : DashboardDialog()
+    data class DeactivateAsset(val asset: DashboardAsset) : DashboardDialog()
     data class DeleteAsset(val asset: DashboardAsset) : DashboardDialog()
+    data class DeleteGoal(val goal: DashboardGoal) : DashboardDialog()
     data object CreateGoal : DashboardDialog()
 }
 
@@ -147,7 +146,9 @@ fun DashboardScreen(
             }
             ShortcutCommand.DashboardDelete -> {
                 shortcutController.consume(ShortcutCommand.DashboardDelete)
-                state.selectedGoalId?.let(viewModel::deleteGoal)
+                val snapshot = state.snapshot
+                dialog = snapshot?.assets?.firstOrNull { it.id == state.selectedAssetId }?.let { DashboardDialog.DeleteAsset(it) }
+                    ?: snapshot?.goals?.firstOrNull { it.id == state.selectedGoalId }?.let { DashboardDialog.DeleteGoal(it) }
             }
             else -> Unit
         }
@@ -178,7 +179,13 @@ fun DashboardScreen(
                         Box(Modifier.weight(.75f)) { AssetStructureCard(snapshot.assetBreakdown, state.selectedCategory, viewModel::selectCategory) }
                     }
                 }
-                GoalsCard(snapshot.goals, state.selectedGoalId, viewModel, { dialog = DashboardDialog.CreateGoal }, Modifier.fillMaxWidth())
+                GoalsCard(
+                    snapshot.goals,
+                    state.selectedGoalId,
+                    viewModel,
+                    onDelete = { goal -> dialog = DashboardDialog.DeleteGoal(goal) },
+                    Modifier.fillMaxWidth(),
+                )
                 AssetsCard(
                     snapshot.assets,
                     state.selectedAssetId,
@@ -186,6 +193,7 @@ fun DashboardScreen(
                     viewModel,
                     onCreate = { dialog = DashboardDialog.CreateAsset },
                     onEdit = { asset -> dialog = DashboardDialog.EditAsset(asset) },
+                    onDeactivate = { asset -> dialog = DashboardDialog.DeactivateAsset(asset) },
                     onDelete = { asset -> dialog = DashboardDialog.DeleteAsset(asset) },
                     onRefresh = { dialog = DashboardDialog.RefreshAssets },
                 )
@@ -195,9 +203,9 @@ fun DashboardScreen(
     dialog?.let {
         DashboardDialogHost(
             dialog = it,
+            goals = state.snapshot?.goals.orEmpty(),
             viewModel = viewModel,
             close = { dialog = null },
-            createAsset = { dialog = DashboardDialog.CreateAsset },
         )
     }
 }
@@ -433,7 +441,7 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
 }
 
 @Composable
-private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: DashboardViewModel, onCreate: () -> Unit, modifier: Modifier) {
+private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: DashboardViewModel, onDelete: (DashboardGoal) -> Unit, modifier: Modifier) {
     SectionCard("Goals", modifier, contentSpacing = LedgeraSpacing.xs) {
             if (goals.isEmpty()) EmptyState("Goals have not been added")
             goals.forEach { goal ->
@@ -464,7 +472,7 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
                                         TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }, enabled = actionsShown) { LText("Complete") }
                                     }
                                     TextButton(
-                                        onClick = { viewModel.deleteGoal(goal.id) },
+                                        onClick = { onDelete(goal) },
                                         enabled = actionsShown,
                                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                     ) { LText("Delete") }
@@ -485,6 +493,7 @@ private fun AssetsCard(
     viewModel: DashboardViewModel,
     onCreate: () -> Unit,
     onEdit: (DashboardAsset) -> Unit,
+    onDeactivate: (DashboardAsset) -> Unit,
     onDelete: (DashboardAsset) -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -493,7 +502,10 @@ private fun AssetsCard(
     SectionCard("Assets", contentSpacing = LedgeraSpacing.xs, actions = {
         WhenEditable {
             OutlinedButton(onClick = { selected?.let(onEdit) }, enabled = selected != null) { LText("Edit") }
-            OutlinedButton(onClick = { selected?.let { viewModel.setAssetActive(it.id, !it.isActive) } }, enabled = selected != null) {
+            OutlinedButton(
+                onClick = { selected?.let { if (it.isActive) onDeactivate(it) else viewModel.activateAsset(it.id) } },
+                enabled = selected != null,
+            ) {
                 LText(if (selected?.isActive == true) "Deactivate" else "Activate")
             }
             TextButton(
@@ -524,36 +536,47 @@ private fun AssetsCard(
 @Composable
 private fun DashboardDialogHost(
     dialog: DashboardDialog,
+    goals: List<DashboardGoal>,
     viewModel: DashboardViewModel,
     close: () -> Unit,
-    createAsset: () -> Unit,
 ) {
     when (dialog) {
         DashboardDialog.CreateAsset -> AssetDialog(null, viewModel, close)
-        DashboardDialog.ManageAssets -> AssetManagementDialog(viewModel, close, createAsset)
         DashboardDialog.RefreshAssets -> AssetRefreshDialog(viewModel, close)
         is DashboardDialog.EditAsset -> AssetDialog(dialog.asset, viewModel, close)
-        is DashboardDialog.DeleteAsset -> DeleteAssetDialog(
+        is DashboardDialog.DeactivateAsset -> DeactivateAssetDialog(
             dialog.asset,
-            onConfirm = {
-                viewModel.deleteAsset(dialog.asset.id)
+            goalsLosingProgress(dialog.asset, goals),
+            onConfirm = { day ->
+                viewModel.deactivateAsset(dialog.asset.id, day)
                 close()
             },
             onCancel = close,
         )
+        is DashboardDialog.DeleteAsset -> DeleteAssetDialog(
+            dialog.asset,
+            goalsLosingProgress(dialog.asset, goals),
+            onDelete = { day ->
+                viewModel.deleteAsset(dialog.asset.id, day)
+                close()
+            },
+            onErase = {
+                viewModel.eraseAsset(dialog.asset.id)
+                close()
+            },
+            onCancel = close,
+        )
+        is DashboardDialog.DeleteGoal -> ConfirmDeleteDialog(
+            title = "Delete goal?",
+            message = "The goal \"${dialog.goal.title}\" will be deleted, on synced devices too. This cannot be undone.",
+            onConfirm = {
+                viewModel.deleteGoal(dialog.goal.id)
+                close()
+            },
+            onDismiss = close,
+        )
         DashboardDialog.CreateGoal -> GoalDialog(viewModel, close)
     }
-}
-
-@Composable
-internal fun DeleteAssetDialog(asset: DashboardAsset, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    ConfirmDeleteDialog(
-        title = "Delete asset?",
-        message = "\"${asset.name}\" will no longer count in net worth and goals, on synced devices too. This cannot be undone.",
-        extraContent = { Caption("Its snapshots stay: the capital chart keeps the past months as they are.") },
-        onConfirm = onConfirm,
-        onDismiss = onCancel,
-    )
 }
 
 @Composable
@@ -627,64 +650,6 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
         },
         dismissButton = { TextButton(onClick = close) { LText("Cancel") } },
     )
-}
-
-@Composable
-private fun AssetManagementDialog(viewModel: DashboardViewModel, close: () -> Unit, createAsset: () -> Unit) {
-    val state by viewModel.state.collectAsState()
-    var editing by remember { mutableStateOf<DashboardAsset?>(null) }
-    var selectedId by remember { mutableStateOf<Long?>(null) }
-    val assets = state.snapshot?.assets.orEmpty()
-    val selected = assets.firstOrNull { it.id == selectedId }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { LText("Manage assets") },
-        text = {
-            Column(Modifier.height(390.dp).formKeyboardNavigation(close)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.sm)) {
-                    LText("Name", Modifier.weight(1.2f), color = MaterialTheme.colorScheme.primary)
-                    LText("Category", Modifier.weight(.8f), color = MaterialTheme.colorScheme.primary)
-                    LText("Currency", Modifier.weight(.7f), color = MaterialTheme.colorScheme.primary)
-                    LText("Created", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
-                    LText("Status", Modifier.weight(.8f), color = MaterialTheme.colorScheme.primary)
-                }
-                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-                    assets.forEach { asset ->
-                        val isSelected = asset.id == selectedId
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                                .clickable { selectedId = asset.id }
-                                .padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(asset.name, Modifier.weight(1.2f))
-                            LText(asset.category, Modifier.weight(.8f))
-                            Text(asset.currency, Modifier.weight(.7f))
-                            Text(DateValidation.formatForDisplay(asset.createdAt), Modifier.weight(1f))
-                            LText(if (asset.isActive) "Active" else "Inactive", Modifier.weight(.8f))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = createAsset) { LText("Create") }
-                OutlinedButton(onClick = { selected?.let { editing = it } }, enabled = selected != null) { LText("Edit") }
-                OutlinedButton(
-                    onClick = { selected?.let { viewModel.setAssetActive(it.id, !it.isActive) } },
-                    enabled = selected != null,
-                ) { LText(if (selected?.isActive == true) "Deactivate" else "Activate") }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = close) { LText("Close") }
-            }
-        },
-        dismissButton = {},
-    )
-    editing?.let { asset -> AssetDialog(asset, viewModel) { editing = null } }
 }
 
 @Composable

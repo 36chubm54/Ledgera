@@ -243,7 +243,7 @@ Delete payment	Төлемді жою
 Delete selected	Таңдалғанды жою
 Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Таңдалған қарыз немесе несие жойылсын ба? Байланысты операциялар жеке жазба ретінде сақталады. Төлем тарихы жойылады.
 Delete selected distribution node	Таңдалған үлестіру элементін жою
-Delete selected goal	Таңдалған мақсатты жою
+Delete selected asset or goal	Таңдалған активті немесе мақсатты жою
 Delete selected mandatory template (id={id})? Existing operation rows are kept.	Таңдалған міндетті үлгі жойылсын ба (id={id})? Бұрынғы операциялар сақталады.
 Delete selected operation	Таңдалған операцияны жою
 Delete selected operations	Таңдалған операцияларды жою
@@ -396,7 +396,6 @@ Loan closed (id={id})	Қарыз жабылды (id={id})
 Loan created (id={id})	Несие жасалды (id={id})
 Loan deleted (id={id})	Несие жойылды (id={id})
 Main Wallet	Негізгі әмиян
-Manage assets	Активтерді басқару
 Mandatory	Міндетті
 Mandatory record added (id={id})	Міндетті шығыс жазбасы қосылды (id={id})
 Mandatory template created (id={id})	Міндетті үлгі жасалды (id={id})
@@ -1323,3 +1322,12 @@ Earlier payments of this template may be missing here	Осы үлгі бойын
 Delete asset?	Активті жою керек пе?
 "{name}" will no longer count in net worth and goals, on synced devices too. This cannot be undone.	«{name}» активі капитал мен мақсаттарда бұдан былай есепке алынбайды, синхрондалған құрылғыларда да. Мұны қайтару мүмкін емес.
 Its snapshots stay: the capital chart keeps the past months as they are.	Мәндер тарихы қалады: капитал графигіндегі өткен айлар өзгермейді.
+Not counted from	Есепке алынбайтын күні
+The capital chart keeps the months before the month of this date.	Капитал графигінде осы күннің айына дейінгі айлар қалады.
+Goals that will lose progress: {names}	Прогресі азаятын мақсаттар: {names}
+Deactivate asset?	Активті белсенділіктен шығару керек пе?
+"{name}" will not count in net worth and goals until you activate it again.	«{name}» активі қайта белсендірілгенше капитал мен мақсаттарда есепке алынбайды.
+Its snapshots will be erased, and the past months of the capital chart will change.	Мәндер тарихы өшіріліп, капитал графигіндегі өткен айлар өзгереді.
+Erase it from the history too	Тарихтан да жою
+Delete goal?	Мақсатты жою керек пе?
+The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	«{name}» мақсаты жойылады, синхрондалған құрылғыларда да. Мұны қайтару мүмкін емес.

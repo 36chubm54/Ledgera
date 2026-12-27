@@ -2,7 +2,8 @@
 //! changes directly through `changes_since` / `apply`, without the network.
 
 use ledgera_engine_storage::{
-    asset_add_snapshot, asset_create, asset_delete, asset_set_active, dashboard_payload,
+    asset_add_snapshot, asset_create, asset_deactivate, asset_delete, asset_erase,
+    dashboard_payload,
     ledger_revision,
     MandatoryConfirmPayload, MandatorySkipPayload, MandatoryTemplateCreatePayload,
     StandaloneRecordCreatePayload, TransferCreatePayload, WalletCreatePayload,
@@ -292,7 +293,7 @@ fn shown_assets(device: &Device) -> usize {
 #[test]
 fn a_deleted_asset_is_gone_everywhere_and_its_snapshots_stay() {
     let (a, b) = pair_with_asset("asset-gone");
-    asset_delete(&b.path, broker(&b)).unwrap();
+    asset_delete(&b.path, broker(&b), "2026-04-15").unwrap();
     sync(&a, &b);
     assert_eq!((shown_assets(&a), shown_assets(&b)), (0, 0));
     assert_eq!(asset_state(&a)[1].len(), 4);
@@ -306,7 +307,7 @@ fn a_deleted_asset_is_gone_everywhere_and_its_snapshots_stay() {
 #[test]
 fn an_asset_valued_on_another_device_after_its_deletion_stays_deleted() {
     let (a, b) = pair_with_asset("asset-gone-valued");
-    asset_delete(&a.path, broker(&a)).unwrap();
+    asset_delete(&a.path, broker(&a), "2026-04-15").unwrap();
     a.engine.ingest().unwrap();
     asset_add_snapshot(&b.path, broker(&b), "1400", "2026-05-01", "").unwrap();
     sync(&a, &b);
@@ -319,13 +320,40 @@ fn an_asset_valued_on_another_device_after_its_deletion_stays_deleted() {
 #[test]
 fn a_later_edit_of_a_deleted_asset_brings_it_back_with_its_snapshots() {
     let (a, b) = pair_with_asset("asset-gone-edited");
-    asset_delete(&a.path, broker(&a)).unwrap();
+    asset_delete(&a.path, broker(&a), "2026-04-15").unwrap();
     a.engine.ingest().unwrap();
-    asset_set_active(&b.path, broker(&b), false).unwrap();
+    asset_deactivate(&b.path, broker(&b), "2026-04-20").unwrap();
     sync(&a, &b);
     assert_eq!((shown_assets(&a), shown_assets(&b)), (1, 1), "the later edit wins");
     assert_eq!(asset_state(&a)[1].len(), 4);
     assert_ne!(asset_state(&a)[0][0][3], "NULL", "the day of the deactivation travels");
+    assert_eq!(asset_state(&a), asset_state(&b));
+}
+
+#[test]
+fn an_erased_asset_leaves_nothing_on_any_device() {
+    let (a, b) = pair_with_asset("asset-erased");
+    asset_erase(&a.path, broker(&a)).unwrap();
+    a.engine.ingest().unwrap();
+    // Valued there before the exchange: the value has nothing to belong to.
+    asset_add_snapshot(&b.path, broker(&b), "1400", "2026-05-01", "").unwrap();
+    sync(&a, &b);
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert!(device.rows("SELECT id FROM assets").is_empty());
+        assert!(device.rows("SELECT id FROM asset_snapshots").is_empty());
+    }
+}
+
+#[test]
+fn a_later_edit_of_an_erased_asset_ends_the_same_on_both_devices() {
+    let (a, b) = pair_with_asset("asset-erased-edited");
+    asset_erase(&a.path, broker(&a)).unwrap();
+    a.engine.ingest().unwrap();
+    asset_deactivate(&b.path, broker(&b), "2026-04-20").unwrap();
+    sync(&a, &b);
+    sync(&a, &b);
+    assert_eq!((shown_assets(&a), shown_assets(&b)), (1, 1), "the later edit wins");
     assert_eq!(asset_state(&a), asset_state(&b));
 }
 
