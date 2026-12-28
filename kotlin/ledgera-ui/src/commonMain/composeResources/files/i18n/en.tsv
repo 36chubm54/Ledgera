@@ -936,7 +936,9 @@ Delete account	Delete account
 Cloud sync starts when sync between devices is on	Cloud sync starts when sync between devices is on
 The cloud server is not reachable: changes wait on this device	The cloud server is not reachable: changes wait on this device
 Exchange now	Exchange now
-On the other device sign in to the same account and enter this code. Expires in {seconds} s	On the other device sign in to the same account and enter this code. Expires in {seconds} s
+On the other device sign in to the same account, choose Join a group in the Account card and enter this code. Expires in {seconds} s	On the other device sign in to the same account, choose Join a group in the Account card and enter this code. Expires in {seconds} s
+On the other device open Settings, choose Add a device in the Account card and enter the code it shows here.	On the other device open Settings, choose Add a device in the Account card and enter the code it shows here.
+This profile will sync with that group. Devices it synced with before stay in the old group until they join the new one.	This profile will sync with that group. Devices it synced with before stay in the old group until they join the new one.
 Devices of the account: {count} of {max}	Devices of the account: {count} of {max}
 This device	This device
 Last seen {time}	Last seen {time}

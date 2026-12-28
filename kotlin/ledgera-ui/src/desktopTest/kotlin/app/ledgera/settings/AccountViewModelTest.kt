@@ -202,6 +202,46 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun aDeviceInAGroupJoinsAnotherOneByCode() {
+        val engine = FakeCloudEngine(devices = listOf(device("me", current = true), device("laptop"))).apply { backup = "copy" }
+        val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
+        val host = FakeHost(running = true, key = true, entries = true)
+        val vm = viewModel(engine, store, host)
+        vm.start()
+        assertFalse(vm.state.value.needsPairing)
+        val asked = engine.recoveryStateCalls
+
+        vm.openJoin()
+        assertTrue(vm.state.value.joinOpen)
+        vm.join("abcde-12345")
+        assertNull(engine.joined, "entries of its own: merge or replace comes first")
+        assertTrue(vm.state.value.askJoinMode)
+        assertFalse(vm.state.value.joinOpen)
+        vm.confirmJoin(replace = false)
+        assertEquals("ABCDE12345" to false, engine.joined)
+        assertEquals("joined-key", host.adopted)
+        assertTrue(engine.recoveryStateCalls > asked, "the recovery copy of the new group is another one")
+    }
+
+    @Test
+    fun aRefusedCodeLeavesTheJoinWindowOpen() {
+        val engine = FakeCloudEngine().apply { onJoin = { throw SyncException(SyncErrorCode.WRONG_CODE) } }
+        val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
+        val host = FakeHost(running = true, key = true)
+        val vm = viewModel(engine, store, host)
+        vm.start()
+        vm.openJoin()
+        vm.join("ABCDE12345")
+        assertTrue(vm.state.value.joinOpen)
+        assertTrue(vm.state.value.error != null)
+        assertNull(host.adopted)
+        engine.onJoin = {}
+        vm.join("ABCDE12345")
+        assertFalse(vm.state.value.joinOpen)
+        assertEquals("joined-key", host.adopted)
+    }
+
+    @Test
     fun aRevokedDeviceIsSignedOutAndForgetsItsToken() {
         val engine = FakeCloudEngine()
         val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")

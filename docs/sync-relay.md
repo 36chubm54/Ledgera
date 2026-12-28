@@ -188,7 +188,8 @@ build's default server from the Gradle property `ledgera.relayServer`
 (`-Dledgera.relay.server`; empty in the beta, so the page asks for one).
 Signing in turns local-network sync on if it was off. The account's first
 device creates the group key; a later device shows a code field until it
-joins, and a recovery key field when the account keeps a copy. The "Account"
+joins, and a recovery key field when the account keeps a copy. A device that
+is in a group already joins another one with "Join a group" in the same card. The "Account"
 card (and the wizard on the account's first device) offers to create a
 recovery key; it is shown once in a dialog with "Copy" and "Save to file"
 and is never stored by the app.

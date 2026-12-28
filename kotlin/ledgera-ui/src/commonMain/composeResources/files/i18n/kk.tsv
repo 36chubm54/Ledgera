@@ -936,7 +936,9 @@ Delete account	Аккаунтты жою
 Cloud sync starts when sync between devices is on	Бұлттық синхрондау құрылғылар арасындағы синхрондау қосулы болғанда басталады
 The cloud server is not reachable: changes wait on this device	Бұлт серверіне қосылу мүмкін емес: өзгерістер осы құрылғыда күтеді
 Exchange now	Қазір алмасу
-On the other device sign in to the same account and enter this code. Expires in {seconds} s	Басқа құрылғыда сол аккаунтқа кіріп, осы кодты енгізіңіз. {seconds} с кейін жарамсыз болады
+On the other device sign in to the same account, choose Join a group in the Account card and enter this code. Expires in {seconds} s	Басқа құрылғыда сол аккаунтқа кіріп, «Аккаунт» картасында «Топқа қосылу» таңдап, осы кодты енгізіңіз. {seconds} с кейін жарамсыз болады
+On the other device open Settings, choose Add a device in the Account card and enter the code it shows here.	Басқа құрылғыда Баптауларды ашып, «Аккаунт» картасында «Құрылғы қосу» таңдаңыз да, көрсетілген кодты осында енгізіңіз.
+This profile will sync with that group. Devices it synced with before stay in the old group until they join the new one.	Бұл профиль сол топпен синхрондалады. Бұрын синхрондалған құрылғылар жаңа топқа қосылғанша ескі топта қалады.
 Devices of the account: {count} of {max}	Аккаунт құрылғылары: {max} ішінен {count}
 This device	Осы құрылғы
 Last seen {time}	Соңғы рет желіде: {time}

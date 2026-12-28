@@ -80,7 +80,7 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
     var deviceToRevoke by remember { mutableStateOf<CloudDevice?>(null) }
     val shortcutController = LocalShortcutController.current
     val dialogOpen = confirmSignOut || confirmDelete || confirmDeleteRecovery || deviceToRevoke != null ||
-        confirmErase || confirmSeparate || state.askJoinMode || state.newRecoveryKey != null || state.askLedgerKey ||
+        confirmErase || confirmSeparate || state.joinOpen || state.askJoinMode || state.newRecoveryKey != null || state.askLedgerKey ||
         state.askAccountKey || state.restoreOffer != null
     DisposableEffect(dialogOpen) {
         if (dialogOpen) shortcutController.openModal()
@@ -120,6 +120,7 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
         }
     }
 
+    if (state.joinOpen) CloudJoinDialog(state.busy, state.error, viewModel::join, viewModel::closeJoin)
     CloudJoinChoiceDialog(state, viewModel)
     RestoreOfferDialog(state, viewModel)
     RecoveryKeyDialog(state, viewModel, fileActions)
@@ -226,6 +227,7 @@ private fun SignedInContent(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = viewModel::syncNow, enabled = !state.busy) { LText("Exchange now") }
             TextButton(onClick = viewModel::openPairing, enabled = !state.busy && state.pairing == null) { LText("Add a device") }
+            TextButton(onClick = viewModel::openJoin, enabled = !state.busy && state.pairing == null) { LText("Join a group") }
         }
     }
     state.pairing?.let { pairing ->
@@ -233,7 +235,7 @@ private fun SignedInContent(
         LText("Pairing code", style = MaterialTheme.typography.labelLarge)
         Text(formatPairingCode(pairing.code), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 28.sp)
         LText(
-            "On the other device sign in to the same account and enter this code. Expires in ${state.pairingSecondsLeft} s",
+            "On the other device sign in to the same account, choose Join a group in the Account card and enter this code. Expires in ${state.pairingSecondsLeft} s",
             style = MaterialTheme.typography.bodySmall,
         )
         TextButton(onClick = viewModel::closePairing) { LText("Cancel") }
@@ -475,7 +477,7 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
 @Composable
 fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
     var code by remember { mutableStateOf("") }
-    val valid = code.count { it.isLetterOrDigit() } == CLOUD_PAIRING_CODE_LENGTH
+    val valid = isWholePairingCode(code)
     var confirmNewGroup by remember { mutableStateOf(false) }
     val shortcutController = LocalShortcutController.current
     DisposableEffect(confirmNewGroup) {
@@ -496,14 +498,7 @@ fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
             "Your account already has other devices. On one of them open Settings, choose Add a device in the Account card and enter the code it shows here.",
             style = MaterialTheme.typography.bodySmall,
         )
-        OutlinedTextField(
-            code,
-            { code = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == ' ' }.take(12) },
-            label = { LText("Pairing code") },
-            singleLine = true,
-            enabled = !state.busy,
-            modifier = Modifier.fillMaxWidth().shortcutTextInput(),
-        )
+        PairingCodeField(code, busy = state.busy) { code = it }
         Button(onClick = { viewModel.join(code) }, enabled = valid && !state.busy) {
             LText(if (state.busy) "Joining…" else "Join")
         }
@@ -720,6 +715,56 @@ private fun AccountFeedback(state: AccountUiState) {
     (state.error ?: state.status?.lastError?.let { syncErrorText(it, cloud = true) })?.let {
         LErrorText(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
+}
+
+@Composable
+private fun PairingCodeField(code: String, busy: Boolean, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        code,
+        { onChange(it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == ' ' }.take(12)) },
+        label = { LText("Pairing code") },
+        singleLine = true,
+        enabled = !busy,
+        modifier = modifier.fillMaxWidth().shortcutTextInput(),
+    )
+}
+
+private fun isWholePairingCode(code: String) = code.count { it.isLetterOrDigit() } == CLOUD_PAIRING_CODE_LENGTH
+
+/** The code of another device of the account, for a device that is in a group already. */
+@Composable
+internal fun CloudJoinDialog(busy: Boolean, error: String?, onJoin: (String) -> Unit, onDismiss: () -> Unit) {
+    var code by remember { mutableStateOf("") }
+    val initialFocus = rememberInitialFocusRequester()
+    val dismiss = { if (!busy) onDismiss() }
+    val submit = { if (!busy && isWholePairingCode(code)) onJoin(code) }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        properties = formProperties(code),
+        title = { LText("Join a group") },
+        text = {
+            Column(
+                Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(dismiss, submit),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            ) {
+                LText(
+                    "On the other device open Settings, choose Add a device in the Account card and enter the code it shows here.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                PairingCodeField(code, busy, Modifier.focusOnOpen(initialFocus)) { code = it }
+                LText(
+                    "This profile will sync with that group. Devices it synced with before stay in the old group until they join the new one.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+                FormErrors(error)
+            }
+        },
+        confirmButton = {
+            Button(onClick = submit, enabled = !busy && isWholePairingCode(code)) { LText(if (busy) "Joining…" else "Join") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { LText("Cancel") } },
+    )
 }
 
 /** "Merge or replace" before a device with entries of its own joins the account's group. */

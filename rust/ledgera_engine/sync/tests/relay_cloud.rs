@@ -625,6 +625,54 @@ fn a_second_group_in_the_account_does_not_start_by_itself() {
     assert!(b.open_pairing().is_ok());
 }
 
+/// The device has a group of its own, as after a pairing on the network or in a
+/// new profile: the code moves it to the other group, merged or replaced.
+#[test]
+fn a_device_with_a_group_of_its_own_joins_another_by_code() {
+    for (name, numbered, replace) in [
+        ("other-merge", false, false),
+        ("other-replace", false, true),
+        ("other-numbered", true, false),
+    ] {
+        let relay = Relay::start();
+        let (path_a, path_b) = (ledger(&format!("{name}-a")), ledger(&format!("{name}-b")));
+        if numbered {
+            Connection::open(&path_b)
+                .unwrap()
+                .execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('ledger_id', 'aaaabbbbccccdddd')",
+                    [],
+                )
+                .unwrap();
+        }
+        add_record(&path_a, "Groceries");
+        add_record(&path_b, "Own");
+        let (a, b) = (service(&path_a, "Laptop"), service(&path_b, "Phone"));
+        for device in [&a, &b] {
+            device.open_pairing().unwrap();
+            device.close_pairing();
+        }
+        let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+        let cloud_b = RelayService::start(b.host_link(), &relay.url, &relay.sign_in(&b)).unwrap();
+        assert!(!cloud_b.status().needs_pairing);
+
+        let code = cloud_a.open_pairing().unwrap().code;
+        let joined = cloud_b.join(&code, replace).unwrap();
+        assert_eq!(joined.backup.is_some(), replace);
+        assert_eq!(b.host_link().group_key(), a.host_link().group_key());
+        let both: &[&str] = if replace {
+            &["Groceries"]
+        } else {
+            &["Groceries", "Own"]
+        };
+        wait_for("the same ledger on both", || {
+            categories(&path_a) == both && categories(&path_b) == both
+        });
+        cloud_a.stop();
+        cloud_b.stop();
+    }
+}
+
 #[test]
 fn leaving_changes_nothing_for_those_who_stay() {
     let (relay, _, [a, b], [cloud_a, cloud_b]) = synced("leave");

@@ -133,6 +133,8 @@ data class AccountUiState(
     val account: CloudAccount? = null,
     val pairing: CloudPairing? = null,
     val pairingSecondsLeft: Long = 0,
+    /** The code of another device is being asked for, though this one is in a group already. */
+    val joinOpen: Boolean = false,
     /** Joining with entries of this ledger's own waits for "merge or replace". */
     val askJoinMode: Boolean = false,
     /** The recovery key opened several profiles, or one that is not for the open ledger. */
@@ -458,6 +460,11 @@ class AccountViewModel(
         mutableState.update { it.copy(pairing = null, pairingSecondsLeft = 0) }
     }
 
+    /** Asks for the code of another device: this one may leave the group it is in for another. */
+    fun openJoin() = mutableState.update { it.copy(joinOpen = true, error = null, notice = null) }
+
+    fun closeJoin() = mutableState.update { it.copy(joinOpen = false, error = null) }
+
     /** Joins the group of the account's device that shows [code]. */
     fun join(code: String) = launchSafely(busy = true) {
         val normalized = code.filter { it.isLetterOrDigit() }.uppercase()
@@ -473,7 +480,7 @@ class AccountViewModel(
 
     private fun askJoinMode(join: suspend (replace: Boolean) -> Unit) {
         pendingJoin = join
-        mutableState.update { it.copy(askJoinMode = true) }
+        mutableState.update { it.copy(askJoinMode = true, joinOpen = false) }
     }
 
     /**
@@ -578,9 +585,13 @@ class AccountViewModel(
         val result = enter()
         host.adoptGroupKey(result.groupKey)
         val backup = result.backupPath
+        // What was known of the recovery copy was about the group this device came from.
+        recoveryKeyVoid = false
         mutableState.update {
             it.copy(
                 receiving = true,
+                joinOpen = false,
+                recoveryKeyState = null,
                 notice = when {
                     byRecovery && backup != null ->
                         "Restored with the recovery key. Your previous entries were saved to $backup. The ledger arrives when another device of the account goes online"
