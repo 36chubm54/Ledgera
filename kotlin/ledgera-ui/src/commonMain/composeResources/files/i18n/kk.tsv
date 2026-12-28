@@ -645,7 +645,7 @@ Transfer flow currently supports base-currency transfers only ({currency})	Қа�
 Transfer is required	Аударым қажет
 Transfer net: {amount} {currency}	Аударымдардың таза сомасы: {amount} {currency}
 Transfer not found	Аударым табылмады
-Transfer not found: {id}	Аударым табылмады: {id}
+Transfer not found: {hidden}	Аударым табылмады
 Transfer updated	Аударым жаңартылды
 Transfer wallets must be different	Аударым әмияндары әртүрлі болуы керек
 Transfer · transfer #{id}	Аударым · аударым №{id}
@@ -1380,3 +1380,118 @@ row {row}: debt-linked payment exceeds remaining amount for debt {debt}	{row}-ж
 Signing in does not share the ledger by itself: add each device with a pairing code or the recovery key.	Аккаунтқа кіру есепті өздігінен ортақ етпейді: әр құрылғыны жұптау кодымен немесе қалпына келтіру кілтімен қосыңыз.
 Sum of top-level item percentages is {total}% (must be 100.00%)	Элементтер пайыздарының қосындысы: {total}% (100.00% болуы керек)
 Sum of subitem percentages for '{name}' is {total}% (must be 100.00%)	«{name}» ішкі элементтері пайыздарының қосындысы: {total}% (100.00% болуы керек)
+The file could not be read	Файлды оқу мүмкін болмады
+The file could not be saved	Файлды сақтау мүмкін болмады
+The report file could not be created	Есеп файлын жасау мүмкін болмады
+The file is damaged or is not a Ledgera backup	Файл бүлінген немесе бұл Ledgera сақтық көшірмесі емес
+The backup was made by a newer version of Ledgera	Көшірме Ledgera-ның жаңарақ нұсқасында жасалған: алдымен бағдарламаны жаңартыңыз
+the ledger was written by a newer version of Ledgera	Бұл есеп Ledgera-ның жаңарақ нұсқасында сақталған: бағдарламаны жаңартыңыз
+Backup file exceeds {hidden} bytes	Көшірме файлы тым үлкен
+{hidden} file is too large: {hidden2} bytes	Файл тым үлкен: оны бөліктерге бөліңіз
+{hidden} file is too large when unpacked	Файл тым үлкен: оны бөліктерге бөліңіз
+{hidden} exceeded row limit ({rows})	Файлда жолдар тым көп (ең көбі {rows}): оны бөліктерге бөліңіз
+{hidden} exceeded cell limit ({hidden2})	Кестеде ұяшықтар тым көп: артық бағандар мен жолдарды жойыңыз
+Mandatory import contains no templates	Файлда бірде-бір үлгі жоқ
+row {row}: duplicate transfer_id {id}	{row}-жол: №{id} аударым қайталанады
+row {row}: transfer-linked child rows are not supported; use aggregate transfer rows	{row}-жол: операция аударымға тиесілі. Файлда аударым transfer түрімен бір жолға жазылады
+row {row}: mandatory_expense requires period	{row}-жол: міндетті шығыста period бағаны толтырылмаған
+row {row}: period is only supported for mandatory_expense rows	{row}-жол: period бағаны тек міндетті шығыстарда толтырылады
+row {row}: mandatory_expense rows cannot include transfer wallet fields	{row}-жол: міндетті шығыста аударым әмияндары болмайды
+row {row}: mandatory_expense rows cannot be debt-linked	{row}-жол: міндетті шығысты берешекпен байланыстыруға болмайды
+row {row}: debt-linked rows require record_id for payment remap	{row}-жол: берешек операциясында record_id бағаны толтырылмаған
+row {row}: transfer commission marker [transfer:{id}] requires an aggregate transfer row	{row}-жол: комиссия №{id} аударымға тиесілі, ал ол файлда жоқ
+row {row}: write-off payments cannot be imported as debt-linked operation rows	{row}-жол: берешекті есептен шығаруды операция ретінде импорттауға болмайды
+row {row}: debt-linked source record not found ({id})	{row}-жол: берешек бойынша №{id} операция есепте жоқ
+row {row}: debt-linked source record {id} has multiple matching debt payments	{row}-жол: №{id} операция берешектің бірнеше төлемімен байланысқан
+row {row}: debt-linked payment row matches multiple debt history entries for debt {debt}	{row}-жол: бұл жолға №{debt} берешектің бірнеше төлемі сәйкес келеді
+row {row}: debt payment {payment} is already linked to existing record {id} for debt {debt}	{row}-жол: №{debt} берешектің №{payment} төлемі №{id} операциямен байланысып қойған
+row {row}: transfer aggregate rows cannot include record_id or related_debt_id	{row}-жол: аударымда record_id және related_debt_id бағандары бос болуы керек
+row {row}: transfer wallets must be different	{row}-жол: аударым бір әмиянның ішінде
+row {row}: base-currency transfer amount_base must equal amount_original	{row}-жол: аударым базалық валютада, бірақ amount_base пен amount_original сомалары әртүрлі
+row {row}: base-currency transfer rate must be 1	{row}-жол: аударым базалық валютада, сондықтан бағам 1 болуы керек
+row {row}: invalid {field} '{value}'	{row}-жол: {field} бағанындағы «{value}» мәні қате
+row {row}: invalid {field}	{row}-жол: {field} бағанындағы мән қате
+Wallet not found: {hidden}	Әмиян табылмады
+Wallet is archived: {hidden}	Әмиян өшірілген
+Wallet already inactive: {hidden}	Әмиян өшіріліп қойған
+Transfer source wallet not found	Жіберуші әмиян табылмады
+Transfer target wallet not found	Алушы әмиян табылмады
+Transfer source wallet is inactive	Жіберуші әмиян өшірілген
+Transfer target wallet is inactive	Алушы әмиян өшірілген
+Mandatory wallet not found: {hidden}	Үлгінің әмияны табылмады
+Mandatory wallet is inactive	Үлгінің әмияны өшірілген: басқасын таңдаңыз
+Mandatory template not found: {hidden}	Міндетті шығыс үлгісі табылмады
+Cannot create obligation for inactive wallet	Әмиян өшірілген: басқасын таңдаңыз
+System wallet balance can only be set before operations exist	Негізгі әмиянның бастапқы қалдығын операциялар болмағанда ғана орнатуға болады
+System wallet name is required	Негізгі әмиянның атауын енгізіңіз
+System wallet name must be 100 characters or fewer	Әмиян атауы 100 таңбадан аспауы керек
+A wallet can be carried over only once	Әмиянды тек бір рет көшіруге болады
+Record not found: {hidden}	Жазба табылмады
+Debt not found: {hidden}	Берешек табылмады
+Debt payment not found: {hidden}	Берешек төлемі табылмады
+Budget not found: {hidden}	Бюджет табылмады
+Goal not found: {hidden}	Мақсат табылмады
+Asset not found: {hidden}	Актив табылмады
+Active asset not found: {hidden}	Актив табылмады немесе жойылған
+Distribution item not found: {hidden}	Үлестіру элементі табылмады
+Distribution subitem not found: {hidden}	Үлестіру ішкі элементі табылмады
+Amount is too large	Сома тым үлкен
+The total of the operations is too large	Операциялардың жалпы сомасы тым үлкен
+Record amount must be positive	Сома нөлден үлкен болуы керек
+Base amount must be positive	Сома нөлден үлкен болуы керек
+Mandatory amount must be positive	Сома нөлден үлкен болуы керек
+Calculated transfer amounts must be positive	Сома нөлден үлкен болуы керек
+Asset value must be zero or positive	Активтің құны нөлден кем бола алмайды
+Commission amount must be non-negative	Комиссия нөлден кем бола алмайды
+Commission currency must match the wallet currency	Комиссия валютасы әмиян валютасымен сәйкес болуы керек
+Amount currency must match one of the selected wallets	Соманың валютасы әмияндардың бірінің валютасымен сәйкес болуы керек
+No currency rate for {currency}	{currency} бағамы жоқ: оны баптауларда қосыңыз
+No currency rate	Валюта бағамы жоқ: оны баптауларда қосыңыз
+Current report rate is unavailable for currency {currency}	{currency} ағымдағы бағамы жоқ: оны баптауларда қосыңыз
+Currency rate must be positive	Бағам нөлден үлкен сан болуы керек
+Currency rate must be a positive decimal	Бағам нөлден үлкен сан болуы керек
+Invalid conversion rate	Аударым бағамы қате
+Invalid currency rate	Валюта бағамы қате
+Invalid currency rate: {value}	Валюта бағамы қате: {value}
+Currency rate must not target the base currency	Базалық валютаға бағам қажет емес: ол әрқашан 1-ге тең
+Currency rate is too large	Бағам тым үлкен
+Provider is required	Бағам көзін көрсетіңіз
+Provider must be 64 characters or fewer	Бағам көзі 64 таңбадан аспауы керек
+Provider contains unsupported characters	Бағам көзінің атауында рұқсат етілмеген таңбалар бар
+Base currency can only be changed before user data exists	Базалық валютаны есепте деректер болмағанда ғана ауыстыруға болады
+Currency refresh is already running	Бағамдар жаңартылып жатыр
+The rates could not be loaded	Бағамдарды жүктеу мүмкін болмады
+The rates could not be loaded: the provider needs an API key	Бағамдарды жүктеу мүмкін болмады: дереккөзге API кілті қажет
+ExchangeRate API key is required	Бағам дереккөзіне API кілті қажет
+Provider credentials are missing	Бағам дереккөзіне API кілті қажет
+Date must use YYYY-MM-DD format	Күн ЖЖЖЖ-АА-КК түрінде болуы керек
+Report end date requires a start date	Есеп кезеңінің басын да көрсетіңіз
+Report end date cannot be before start date	Кезеңнің соңы басынан ерте
+Report dates cannot be in the future	Болашақ күндерге есеп жасауға болмайды
+Analytics start date must not be after end date	Кезеңнің соңы басынан ерте
+start_date must be <= end_date	Кезеңнің соңы басынан ерте
+Budget date cannot be earlier than 1970-01-01: {hidden}	Күн 1970-01-01-ден ерте бола алмайды
+Date cannot be earlier than 1970-01-01	Күн 1970-01-01-ден ерте бола алмайды
+scope_value is required	Санатты немесе тегті таңдаңыз
+Mandatory category is required	Санатты көрсетіңіз
+Mandatory note is required	Сипаттаманы көрсетіңіз
+Mandatory wallet is required	Әмиянды таңдаңыз
+Transfer wallets are required	Екі әмиянды да таңдаңыз
+Record date is required	Күнді көрсетіңіз
+Mandatory record date is required	Күнді көрсетіңіз
+Transfer date is required	Күнді көрсетіңіз
+Distribution percentage must be between 0.00 and 100.00	Пайыз 0,00 мен 100,00 аралығында болуы керек
+Distribution percentage precision is invalid	Пайызда үтірден кейін екі таңбадан артық болмайды
+Asset name is required	Активтің атауын енгізіңіз
+Goal title and positive target amount are required	Мақсаттың атауын және нөлден үлкен соманы енгізіңіз
+Tag name must not be empty	Тегтің атауын енгізіңіз
+Tag color {hidden} is already assigned to {name}	Бұл түсті «{name}» тегі алған
+Note cannot be a transfer commission marker; commissions are created with the transfer	Мұндай сипаттаманы аударым комиссиялары пайдаланады: басқасын енгізіңіз
+Transfer commission date, wallet, type, category, and marker note are controlled by the transfer	Комиссия өз аударымымен бірге өзгертіледі
+Transfer commission must be deleted with its transfer	Комиссия өз аударымымен бірге жойылады
+Only standalone records can be edited from Kotlin Operations	Бұл операцияны мұнда өзгертуге болмайды: ол басқа жазбамен байланысқан
+Details	Толығырақ
+Error details	Қате туралы толығырақ
+This text helps to find the cause. Check it before sending: it may contain amounts and names from the ledger. Ledgera does not save it anywhere.	Бұл мәтін себебін табуға көмектеседі. Жібермес бұрын тексеріңіз: онда есептегі сомалар мен атаулар болуы мүмкін. Ledgera оны еш жерде сақтамайды.
+invalid initial_balance	Бастапқы қалдық қате
+Amount must be positive	Сома нөлден үлкен болуы керек

@@ -101,6 +101,7 @@ import app.ledgera.theme.AppearanceSettings
 import app.ledgera.theme.ThemeMode
 import app.ledgera.theme.reportPdfPalette
 import app.ledgera.shortcuts.ProvideShortcutController
+import app.ledgera.ui.ErrorDetailsHost
 import app.ledgera.shortcuts.ShortcutCommand
 import app.ledgera.shortcuts.ShortcutContext
 import app.ledgera.shortcuts.ShortcutDispatcher
@@ -567,8 +568,9 @@ fun AppShell(
     }
 
     ProvideShortcutController(shortcutController) {
+        ErrorDetailsHost {
         CompositionLocalProvider(LocalViewOnly provides ledger.viewOnly) {
-        val toastNotice = startupNotice ?: shortcutFeedback ?: pendingState.notice ?: when (selectedSection) {
+        val sectionNotice = when (selectedSection) {
             DesktopSection.Operations -> operationsState.notice
             DesktopSection.Debts -> debtsState.notice
             DesktopSection.Mandatory -> mandatoryState.notice
@@ -589,6 +591,9 @@ fun AppShell(
             DesktopSection.Distribution -> distributionState.error
             else -> null
         }
+        // The error comes before the notice of its page: hiding the toast clears both.
+        val toastNotice = startupNotice ?: shortcutFeedback ?: pendingState.notice
+            ?: sectionNotice.takeIf { toastError == null }
         ToastHost(
         message = toastNotice ?: toastError,
         isError = toastNotice == null,
@@ -783,6 +788,7 @@ fun AppShell(
             updateViewModel?.let { ImportantUpdateDialog(it, onInstall = installUpdate) }
         }
         trayModel?.let { model -> trayState?.question?.let { CloseQuestionDialog(it, model) } }
+        }
         }
     }
 }

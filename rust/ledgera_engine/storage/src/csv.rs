@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::fs;
 
+use crate::refusal::{unreadable_file, unsaved_file};
+
 pub(crate) type TabularRows = Vec<(usize, HashMap<String, String>)>;
 
 pub(crate) fn read_csv_rows(
@@ -9,7 +11,7 @@ pub(crate) fn read_csv_rows(
     max_rows: usize,
     file_label: &str,
 ) -> Result<TabularRows, String> {
-    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
+    let metadata = fs::metadata(path).map_err(unreadable_file)?;
     if metadata.len() > max_file_size {
         return Err(format!(
             "{file_label} file is too large: {} bytes",
@@ -19,10 +21,10 @@ pub(crate) fn read_csv_rows(
     let mut reader = csv::ReaderBuilder::new()
         .flexible(true)
         .from_path(path)
-        .map_err(|error| error.to_string())?;
+        .map_err(unreadable_file)?;
     let headers = reader
         .headers()
-        .map_err(|error| error.to_string())?
+        .map_err(unreadable_file)?
         .iter()
         .map(normalize_tabular_key)
         .collect::<Vec<_>>();
@@ -32,7 +34,7 @@ pub(crate) fn read_csv_rows(
         if index >= max_rows {
             return Err(format!("{file_label} exceeded row limit ({max_rows})"));
         }
-        let row = row.map_err(|error| error.to_string())?;
+        let row = row.map_err(unreadable_file)?;
         rows.push((index + 2, csv_row_values(&headers, &row)));
     }
     Ok(rows)
@@ -43,16 +45,16 @@ pub(crate) fn write_csv_rows(
     headers: &[&str],
     rows: &[Vec<String>],
 ) -> Result<i64, String> {
-    let mut writer = csv::Writer::from_path(path).map_err(|error| error.to_string())?;
+    let mut writer = csv::Writer::from_path(path).map_err(unsaved_file)?;
     writer
         .write_record(headers)
-        .map_err(|error| error.to_string())?;
+        .map_err(unsaved_file)?;
     for row in rows {
         writer
             .write_record(row)
-            .map_err(|error| error.to_string())?;
+            .map_err(unsaved_file)?;
     }
-    writer.flush().map_err(|error| error.to_string())?;
+    writer.flush().map_err(unsaved_file)?;
     Ok(i64::try_from(rows.len()).unwrap_or(i64::MAX))
 }
 

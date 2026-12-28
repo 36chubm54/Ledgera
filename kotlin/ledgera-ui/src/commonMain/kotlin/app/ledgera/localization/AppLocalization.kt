@@ -1,5 +1,6 @@
 package app.ledgera.localization
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -14,6 +15,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import app.ledgera.ui.ErrorDetailsButton
 
 enum class AppLanguage(val code: String, val nativeName: String) {
     RUSSIAN("ru", "Русский"),
@@ -179,9 +181,21 @@ data class AppLocalization(
     fun systemName(value: String): String =
         if (value in SYSTEM_DATA_NAMES) catalogs.translate(value, language) else value
 
+    /**
+     * The reason of a refusal in the user's language. Only the first line of [source] is for the
+     * person: the engine puts the technical cause below it, see [errorDetails].
+     */
     fun errorText(source: String): String =
-        if (catalogs.contains(source)) catalogs.translate(source, language)
-        else catalogs.translate("Unable to complete the request", language)
+        catalogs.translate(knownReason(source) ?: "Unable to complete the request", language)
+
+    /** What [errorText] leaves out: the technical cause, or all of an unknown failure. Null when nothing is. */
+    fun errorDetails(source: String): String? = source.takeIf { knownReason(it) != it }
+
+    /** Whether [errorText] can name the reason of [source]. */
+    fun knowsReason(source: String): Boolean = knownReason(source) != null
+
+    private fun knownReason(source: String): String? =
+        listOf(source, source.substringBefore('\n')).firstOrNull(catalogs::contains)
 
     private companion object {
         val SYSTEM_DATA_NAMES = setOf("Main Wallet", "Debt", "Loan", "Debt payment", "Loan payment")
@@ -328,7 +342,7 @@ fun LText(
     )
 }
 
-/** Displays a recognized localized error, hiding unknown engine diagnostics from user-facing UI. */
+/** The localized reason of an error; engine diagnostics are only behind the "Details" button. */
 @Composable
 fun LErrorText(
     text: String,
@@ -337,10 +351,13 @@ fun LErrorText(
     style: TextStyle = androidx.compose.material3.LocalTextStyle.current,
 ) {
     val localization = LocalAppLocalization.current
-    MaterialText(
-        text = localization.errorText(text),
-        modifier = modifier,
-        color = color,
-        style = style,
-    )
+    val details = localization.errorDetails(text)
+    if (details == null) {
+        MaterialText(localization.errorText(text), modifier, color = color, style = style)
+    } else {
+        Column(modifier) {
+            MaterialText(localization.errorText(text), color = color, style = style)
+            ErrorDetailsButton(details)
+        }
+    }
 }

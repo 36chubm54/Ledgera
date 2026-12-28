@@ -119,7 +119,7 @@ class SettingsViewModelTest {
         viewModel.testCurrencyProvider(providerTestRequest())
 
         assertEquals(false, viewModel.state.value.loading)
-        assertEquals("HTTP 401", viewModel.state.value.error)
+        assertEquals("The rates could not be loaded\nHTTP 401", viewModel.state.value.error)
         assertEquals("Provider test failed", viewModel.state.value.notice)
     }
 

@@ -109,6 +109,8 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Kotlin Desktop explains more refusals of the engine in Russian and Kazakh: forms, import of operations and templates, reports, rates, restoring a backup. A backup that cannot be read has one reason ("The file is damaged or is not a Ledgera backup"), and one from a newer version says so. Internal ids are no longer in these texts. A test finds every refusal in the engine's sources and fails when one has neither a translation nor a mark that nobody can meet it.
+- Kotlin Desktop: an unknown failure has a "Details" button with the technical text, to copy and send. The same button is next to a damaged backup, an unreadable file and rates that could not be loaded. The text is not written to a log.
 - Dashboard: a deactivated asset leaves the capital chart only from the month of its deactivation, today or an earlier date chosen in the new window; it used to vanish from the past months too. Activated again, it counts in every month as before. Assets deactivated by earlier builds have no date and stay out of the chart. New column `assets.deactivated_on`; UniFFI `dashboard_activate_asset` and `dashboard_deactivate_asset` replace `dashboard_set_asset_active`.
 - Dashboard: deleting a goal asks first, also with the `Delete` key. One row is selected at a time, an asset or a goal, and `Delete` acts on it.
 - Kotlin Desktop: while an update is being prepared the window takes no input and says "Preparing the update…"; forms left open are still there if the installation does not begin. An ordinary exit waits up to 5 seconds for a save or an import that is under way.
@@ -159,6 +161,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Settings: when no provider gave rates, the page no longer says "Currency refresh completed: 0 rates" next to the error.
 - Kotlin Desktop: messages of the Dashboard ("Dashboard updated", "Another device deleted this entry") appear over the page like on the other screens. They stood at its top, out of sight on a page scrolled down.
 - Kotlin Desktop: an operation of a deactivated wallet shows the wallet's name and icon in the journal, not "wallet #2".
 - Kotlin Desktop: the check of the distribution structure ("Sum of top-level item percentages…") is translated.
