@@ -22,8 +22,8 @@ android {
         minSdk = androidMinSdk
         targetSdk = libs.versions.android.compileSdk.get().toInt()
         // The Android client has versions of its own, apart from the desktop 3.x. The code only ever grows.
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         ndk { abiFilters += abis }
     }
     buildTypes {

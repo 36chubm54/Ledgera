@@ -2,8 +2,11 @@ package app.ledgera.runtime
 
 import android.util.Log
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -15,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.LocalAppLocalization
@@ -26,6 +30,7 @@ import app.ledgera.resources.Res
 import app.ledgera.settings.InitialSetupWizard
 import app.ledgera.settings.NoSettingsFileActions
 import app.ledgera.shell.AppShell
+import app.ledgera.shell.SectionBar
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.ui.LaunchSplash
 import java.util.Currency
@@ -33,6 +38,10 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** From here on, a tablet or a phone on its side, the sections stand beside the screen as on the desktop. */
+private val SIDE_BAR_MIN_WIDTH = 600.dp
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LedgeraAndroidApp(app: AndroidLedger) {
     val settings = app.settings
@@ -49,11 +58,11 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
             // Until the texts are there nothing is said in the wrong language.
             val loaded = catalogs ?: return@Surface
             CompositionLocalProvider(LocalAppLocalization provides AppLocalization(language, region, loaded)) {
-                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
                     val open = state as? AndroidLedgerState.Open
                     if (open == null) {
                         LaunchSplash(failed = state is AndroidLedgerState.Failed)
-                        return@Box
+                        return@BoxWithConstraints
                     }
                     val ledger = open.ledger
                     val setupPending by ledger.setupPending.collectAsState()
@@ -72,6 +81,12 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         region = chosen
                         if (chosen != previous) ledger.onRegionChanged(previous)
                     }
+                    val sectionBar = when {
+                        maxWidth >= SIDE_BAR_MIN_WIDTH -> SectionBar.Side
+                        // Over the keyboard it would take the little room that is left for the field.
+                        WindowInsets.isImeVisible -> SectionBar.Hidden
+                        else -> SectionBar.Bottom
+                    }
                     BackHandler(enabled = navigation.canGoBack && !setupPending) { ledger.navigation.goBack() }
                     AppShell(
                         ledger = ledger,
@@ -86,6 +101,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         startupNotice = notice,
                         onStartupNoticeShown = { notice = null },
                         suggestedCurrency = currency,
+                        sectionBar = sectionBar,
                     )
                     if (setupPending) {
                         InitialSetupWizard(

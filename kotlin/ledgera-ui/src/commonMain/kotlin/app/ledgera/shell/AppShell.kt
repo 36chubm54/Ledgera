@@ -164,6 +164,7 @@ fun AppShell(
     profiles: ProfilesViewModel? = null,
     /** Offered as the base currency of a new profile. */
     suggestedCurrency: String? = null,
+    sectionBar: SectionBar = SectionBar.Side,
 ) {
     val viewModel = ledger.shell
     val operationsViewModel = ledger.operations
@@ -615,7 +616,7 @@ fun AppShell(
             }
         },
         ) {
-        Row(
+        Column(
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
@@ -634,7 +635,9 @@ fun AppShell(
                     },
                 ),
         ) {
-            NavigationRail(
+            // The screen stays the same child of this row wherever the sections are, so it keeps what it remembers.
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+            if (sectionBar == SectionBar.Side) NavigationRail(
                 modifier = Modifier.fillMaxHeight().width(112.dp),
                 header = {
                     Column(
@@ -761,6 +764,14 @@ fun AppShell(
                     }
                 }
             }
+            }
+            if (sectionBar == SectionBar.Bottom) {
+                SectionBottomBar(
+                    selected = selectedSection,
+                    waitingPayments = if (ledger.viewOnly) 0 else pendingState.waitingCount,
+                    onOpen = navigation::open,
+                )
+            }
         }
         if (pendingState.open) {
             PendingPaymentsDialog(
@@ -792,17 +803,17 @@ fun AppShell(
 private const val PENDING_PAYMENTS_CHECK_MILLIS = 60_000L
 private const val PENDING_PAYMENTS_SETTLE_MILLIS = 300L
 
-private fun badgeText(count: Int): String = if (count > 99) "99+" else count.toString()
+internal fun badgeText(count: Int): String = if (count > 99) "99+" else count.toString()
 
 private fun String.isMeaningfulStatus(): Boolean =
     trim().isNotEmpty() && !equals("ready", ignoreCase = true)
 
-private data class NavigationIconResources(
+internal data class NavigationIconResources(
     val outline: DrawableResource,
     val solid: DrawableResource,
 )
 
-private fun DesktopSection.iconResources(): NavigationIconResources = when (this) {
+internal fun DesktopSection.iconResources(): NavigationIconResources = when (this) {
     DesktopSection.Operations -> NavigationIconResources(Res.drawable.ic_operations, Res.drawable.ic_operations_selected)
     DesktopSection.Reports -> NavigationIconResources(Res.drawable.ic_reports, Res.drawable.ic_reports_selected)
     DesktopSection.Analytics -> NavigationIconResources(Res.drawable.ic_analytics, Res.drawable.ic_analytics_selected)
@@ -815,7 +826,7 @@ private fun DesktopSection.iconResources(): NavigationIconResources = when (this
 }
 
 @Composable
-private fun NavigationIcon(icons: NavigationIconResources, selected: Boolean) {
+internal fun NavigationIcon(icons: NavigationIconResources, selected: Boolean) {
     val solidAlpha by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = LedgeraMotion.feedback(),

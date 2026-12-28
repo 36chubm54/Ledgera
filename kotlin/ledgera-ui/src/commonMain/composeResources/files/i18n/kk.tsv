@@ -1380,3 +1380,5 @@ row {row}: debt-linked payment exceeds remaining amount for debt {debt}	{row}-ж
 Signing in does not share the ledger by itself: add each device with a pairing code or the recovery key.	Аккаунтқа кіру есепті өздігінен ортақ етпейді: әр құрылғыны жұптау кодымен немесе қалпына келтіру кілтімен қосыңыз.
 Sum of top-level item percentages is {total}% (must be 100.00%)	Элементтер пайыздарының қосындысы: {total}% (100.00% болуы керек)
 Sum of subitem percentages for '{name}' is {total}% (must be 100.00%)	«{name}» ішкі элементтері пайыздарының қосындысы: {total}% (100.00% болуы керек)
+More	Тағы
+Payments	Төлемдер
