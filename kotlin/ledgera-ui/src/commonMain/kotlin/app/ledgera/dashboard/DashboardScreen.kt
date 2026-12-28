@@ -613,7 +613,7 @@ private fun DashboardDialogHost(
 }
 
 @Composable
-private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, close: () -> Unit) {
+internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, close: () -> Unit) {
     val initialFocus = rememberInitialFocusRequester()
     var name by remember(asset) { mutableStateOf(asset?.name ?: "") }
     var category by remember(asset) { mutableStateOf(asset?.category ?: "bank") }
@@ -635,7 +635,21 @@ private fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, c
     fun submitAsset() {
         DateValidation.formatGuiDateToYmd(date)?.let { snapshotDate ->
             if (asset == null) viewModel.createAsset(name, category, currency, value, snapshotDate, note)
-            else viewModel.updateAsset(asset.id, name, category, currency, value, snapshotDate, note)
+            else {
+                // What nobody touched here goes as it is now, not as it was when the form opened:
+                // a sync may have changed it since, and the old value would replace the new one.
+                val now = viewModel.state.value.snapshot?.assets?.firstOrNull { it.id == asset.id } ?: asset
+                val sameValue = value == asset.currentValue.toDecimalText() && snapshotDate == asset.currentSnapshotDate
+                viewModel.updateAsset(
+                    asset.id,
+                    name = if (name == asset.name) now.name else name,
+                    category = if (category == asset.category) now.category else category,
+                    currency = if (currency == asset.currency) now.currency else currency,
+                    value = if (sameValue) now.currentValue.toDecimalText() else value,
+                    snapshotDate = now.currentSnapshotDate?.takeIf { sameValue } ?: snapshotDate,
+                    note = if (note == asset.note) now.note else note,
+                )
+            }
             close()
         }
     }
@@ -703,11 +717,13 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
     val hasInvalidValue = rows.any { row ->
         row.value.isNotBlank() && !MoneyValidation.isNonNegativeMoneyAmount(row.value)
     }
-    val canSave = validDate && !hasInvalidValue
+    val canSave = validDate && !hasInvalidValue && typed.values.any { it.value.isNotBlank() }
     fun saveSnapshots() {
         DateValidation.formatGuiDateToYmd(date)?.let { snapshotDate ->
+            // Only what was typed: an untouched row saved as of today would replace, on every
+            // device, a value entered on another one that has not come here yet.
             viewModel.saveAssetSnapshots(
-                rows.map { row -> DashboardAssetSnapshotUpdate(row.asset.id, row.value, row.note) },
+                typed.map { (id, row) -> DashboardAssetSnapshotUpdate(id, row.value, row.note) },
                 snapshotDate,
             )
             close()

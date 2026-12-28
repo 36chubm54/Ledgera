@@ -35,4 +35,39 @@ class AssetRefreshDialogTest {
         clickBeside()
         assertEquals(1, closed)
     }
+
+    @Test
+    fun onlyTheTypedAssetsAreSaved() = inFormScene({ AssetRefreshDialog(viewModel) { closed++ } }) {
+        type("777", field = 3)
+        click("Save snapshots")
+        assertEquals(1, closed)
+        assertEquals(listOf(2L), engine.bulkSnapshotAssets)
+        assertEquals(listOf("777"), engine.bulkSnapshotValues)
+    }
+
+    @Test
+    fun anEditedAssetTakesNoOldValueOverASyncedOne() {
+        val opened = asset(1).copy(currentValue = money("10.00"), currentSnapshotDate = "2026-02-01")
+        inFormScene({ AssetDialog(opened, viewModel) { closed++ } }) {
+            type("Broker")
+            engine.replaceAsset(opened.copy(currentValue = money("20.00"), currentSnapshotDate = "2026-02-03", note = "there"))
+            viewModel.reloadQuietly(reportFailure = true)
+            settle()
+            click("Save")
+            assertEquals(listOf("Broker", "bank", "KZT", "20.00", "2026-02-03", "there"), engine.updatedAsset)
+        }
+    }
+
+    @Test
+    fun aTypedValueOfAnEditedAssetIsKept() {
+        val opened = asset(1).copy(currentValue = money("10.00"), currentSnapshotDate = "2026-02-01")
+        inFormScene({ AssetDialog(opened, viewModel) { closed++ } }) {
+            type("15", field = 2)
+            engine.replaceAsset(opened.copy(name = "Renamed", currentValue = money("20.00"), currentSnapshotDate = "2026-02-03"))
+            viewModel.reloadQuietly(reportFailure = true)
+            settle()
+            click("Save")
+            assertEquals(listOf("Renamed", "bank", "KZT", "15", "2026-02-01", ""), engine.updatedAsset)
+        }
+    }
 }

@@ -122,6 +122,9 @@ Scope:
   workflows.
 - Analytics uses `MetricsEngine` and `TimelineEngine` surfaces.
 - Dashboard uses `AssetEngine`, `GoalEngine`, and `NetWorthEngine` surfaces.
+  "Refresh assets" saves only the assets a value or a note was typed for. The
+  frozen Python version saves every prefilled row; with sync such a row would
+  replace a newer value entered on another device.
 - Budget, Debts, Distribution, and Mandatory screens use their Rust-backed
   planning service surfaces.
 - Distribution auto-fixes a closed month only after a reserve, 3 days by

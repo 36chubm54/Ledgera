@@ -2,6 +2,9 @@
 //! changes directly through `changes_since` / `apply`, without the network.
 
 use ledgera_engine_storage::{
+    BudgetCreatePayload, budget_create, budget_delete, budget_update_limit,
+    distribution_create_item, distribution_create_subitem, distribution_update_item_pct,
+    goal_create, goal_delete, goal_set_completed,
     asset_activate, asset_add_snapshot, asset_create, asset_deactivate, asset_delete, asset_erase,
     dashboard_payload,
     ledger_revision,
@@ -355,6 +358,77 @@ fn a_later_edit_of_an_erased_asset_ends_the_same_on_both_devices() {
     sync(&a, &b);
     assert_eq!((shown_assets(&a), shown_assets(&b)), (1, 1), "the later edit wins");
     assert_eq!(asset_state(&a), asset_state(&b));
+}
+
+#[test]
+fn values_of_an_asset_travel_both_ways_and_the_later_of_one_day_stays() {
+    let (a, b) = pair_with_asset("asset-values");
+    asset_add_snapshot(&b.path, broker(&b), "1500", "2026-06-01", "").unwrap();
+    sync(&a, &b);
+    asset_add_snapshot(&a.path, broker(&a), "1600", "2026-06-02", "").unwrap();
+    later();
+    asset_add_snapshot(&b.path, broker(&b), "1700", "2026-06-02", "").unwrap();
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert_eq!(dashboard_payload(&device.path).unwrap().assets[0].current_value_minor, 170_000);
+    }
+    assert_eq!(asset_state(&a), asset_state(&b));
+}
+
+#[test]
+fn goals_wallet_profiles_budgets_and_distribution_travel_both_ways() {
+    let (a, b) = pair("planning");
+    let planning = |device: &Device| {
+        [
+            device.rows("SELECT uuid, title, target_amount_minor, is_completed FROM goals"),
+            device.rows("SELECT uuid, name, color, icon, allow_negative FROM wallets"),
+            device.rows("SELECT uuid, category, limit_base_minor FROM budgets"),
+            device.rows("SELECT uuid, name, pct_minor FROM distribution_items"),
+            device.rows(
+                "SELECT s.uuid, i.uuid, s.name, s.pct_minor FROM distribution_subitems s \
+                 JOIN distribution_items i ON i.id = s.item_id",
+            ),
+        ]
+    };
+    let id = |device: &Device, table: &str| -> i64 {
+        device.one(&format!("SELECT MAX(id) FROM {table}"))[0].parse().unwrap()
+    };
+
+    goal_create(&a.path, "Car", "1000", "KZT", None, "", "2026-06-01").unwrap();
+    add_wallet(&a, "Card");
+    budget_create(
+        &a.path,
+        BudgetCreatePayload {
+            category: "Food",
+            scope_type: "category",
+            scope_value: "Food",
+            start_date: "2026-06-01",
+            end_date: "2026-06-30",
+            limit_base: 100.0,
+            limit_base_minor: 10_000,
+            include_mandatory: false,
+        },
+    )
+    .unwrap();
+    let item = distribution_create_item(&a.path, "Savings", "", 0, 60.0, 6_000).unwrap();
+    distribution_create_subitem(&a.path, item.id, "Fund", 0, 100.0, 10_000).unwrap();
+    sync(&a, &b);
+    assert_eq!(planning(&a), planning(&b));
+    assert!(planning(&b).iter().all(|rows| !rows.is_empty()));
+
+    goal_set_completed(&b.path, id(&b, "goals"), true).unwrap();
+    b.sql("UPDATE wallets SET name = 'Visa' WHERE name = 'Card'", &[]);
+    budget_update_limit(&b.path, id(&b, "budgets"), 200.0, 20_000).unwrap();
+    distribution_update_item_pct(&b.path, id(&b, "distribution_items"), 70.0, 7_000).unwrap();
+    let edited = planning(&b);
+    sync(&a, &b);
+    assert_eq!(planning(&a), edited);
+
+    goal_delete(&a.path, id(&a, "goals")).unwrap();
+    budget_delete(&a.path, id(&a, "budgets")).unwrap();
+    sync(&a, &b);
+    assert!(planning(&b)[0].is_empty() && planning(&b)[2].is_empty());
+    assert_eq!(planning(&a), planning(&b));
 }
 
 /// The device as a build without the days of an asset keeps it.

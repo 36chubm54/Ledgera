@@ -106,8 +106,10 @@ internal class FakeDashboardEngine(assets: List<DashboardAsset> = emptyList()) :
     private val goals = mutableListOf<DashboardGoal>()
     var createdAssetValue: String? = null
     var updatedAssetValue: String? = null
+    var updatedAsset: List<String> = emptyList()
     var snapshotValue: String? = null
     var bulkSnapshotValues: List<String> = emptyList()
+    var bulkSnapshotAssets: List<Long> = emptyList()
     var createdGoalTarget: String? = null
     var snapshotLoads = 0
 
@@ -150,6 +152,7 @@ internal class FakeDashboardEngine(assets: List<DashboardAsset> = emptyList()) :
         note: String,
     ): DashboardAsset {
         updatedAssetValue = value
+        updatedAsset = listOf(name, category, currency, value, snapshotDate, note)
         return asset()
     }
 
@@ -168,6 +171,7 @@ internal class FakeDashboardEngine(assets: List<DashboardAsset> = emptyList()) :
         snapshotDate: String,
     ): List<DashboardAsset> {
         bulkSnapshotValues = updates.map { it.value }
+        bulkSnapshotAssets = updates.map { it.assetId }
         return emptyList()
     }
 
