@@ -594,6 +594,7 @@ fun AppShell(
         message = toastNotice ?: toastError,
         isError = toastNotice == null,
         modifier = modifier.fillMaxSize(),
+        bottomBar = if (sectionBar == SectionBar.Bottom) SectionBottomBarHeight else 0.dp,
         onDismiss = {
             if (startupNotice != null) {
                 onStartupNoticeShown()
@@ -635,6 +636,7 @@ fun AppShell(
                     },
                 ),
         ) {
+            if (sectionBar != SectionBar.Side) SectionTopBar(selectedSection, onOpen = navigation::open)
             // The screen stays the same child of this row wherever the sections are, so it keeps what it remembers.
             Row(Modifier.fillMaxWidth().weight(1f)) {
             if (sectionBar == SectionBar.Side) NavigationRail(

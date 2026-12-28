@@ -1,5 +1,17 @@
 package app.ledgera.shell
 
+import app.ledgera.resources.ic_settings_selected
+import app.ledgera.resources.ic_settings
+import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.theme.LedgeraSpacing
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +54,9 @@ import app.ledgera.resources.ic_more
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 
+/** What Material gives a navigation bar. */
+internal val SectionBottomBarHeight = 80.dp
+
 /** Where the shell keeps its list of sections. */
 enum class SectionBar {
     /** Beside the screen: the desktop and wide Android windows. */
@@ -62,7 +77,8 @@ internal val BOTTOM_BAR_SECTIONS = listOf(
     DesktopSection.Analytics,
 )
 
-internal val MORE_SECTIONS = DesktopSection.entries - BOTTOM_BAR_SECTIONS.toSet()
+/** Settings are not among them: a phone keeps them in [SectionTopBar]. */
+internal val MORE_SECTIONS = DesktopSection.entries - BOTTOM_BAR_SECTIONS.toSet() - DesktopSection.Settings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,3 +171,35 @@ private fun MoreSectionsSheet(
         }
     }
 }
+
+/** The name of the open section and the way to the settings, over the screen of a phone. */
+@Composable
+internal fun SectionTopBar(selected: DesktopSection, onOpen: (DesktopSection) -> Unit) {
+    val settings = selected == DesktopSection.Settings
+    Row(
+        Modifier.fillMaxWidth().height(SectionTopBarHeight).background(MaterialTheme.colorScheme.surface).padding(start = LedgeraSpacing.page, end = LedgeraSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LText(
+            selected.label,
+            Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        IconButton(
+            onClick = { onOpen(DesktopSection.Settings) },
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = if (settings) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+            ),
+        ) {
+            Icon(
+                painterResource(if (settings) Res.drawable.ic_settings_selected else Res.drawable.ic_settings),
+                contentDescription = LocalAppLocalization.current.text(DesktopSection.Settings.label),
+                Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+private val SectionTopBarHeight = 56.dp

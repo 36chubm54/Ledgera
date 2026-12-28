@@ -79,7 +79,13 @@ fun PageScaffold(
     val base = modifier.fillMaxSize()
     Column(
         modifier = (if (scrollState != null) base.verticalScroll(scrollState) else base)
-            .padding(LedgeraSpacing.page),
+            // The bar over the screen of a phone already keeps the distance.
+            .padding(
+                start = LedgeraSpacing.page,
+                top = if (LocalPhoneLayout.current) LedgeraSpacing.xs else LedgeraSpacing.page,
+                end = LedgeraSpacing.page,
+                bottom = LedgeraSpacing.page,
+            ),
         verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
     ) {
         PageToolbar(loading = loading, content = toolbar ?: {})

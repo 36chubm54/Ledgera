@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import app.ledgera.theme.LedgeraMotion
@@ -33,6 +34,8 @@ fun ToastHost(
     message: String?,
     isError: Boolean,
     modifier: Modifier = Modifier,
+    /** The height of a bar at the bottom that the message must not cover. */
+    bottomBar: Dp = 0.dp,
     onDismiss: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -61,7 +64,7 @@ fun ToastHost(
                     ToastNotification(
                         message = text,
                         isError = isError,
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier.padding(bottom = bottomBar).padding(24.dp),
                     )
                 }
             }

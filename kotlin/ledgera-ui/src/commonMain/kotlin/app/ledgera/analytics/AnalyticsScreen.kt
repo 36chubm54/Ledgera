@@ -1,5 +1,6 @@
 package app.ledgera.analytics
 
+import app.ledgera.ui.rememberChartScrollState
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.chartPointer
 import app.ledgera.ui.LocalTouchHints
@@ -559,7 +560,7 @@ private fun LineChart(
     val axisColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
     BoxWithConstraints(modifier) {
         val chartWidth = maxOf(maxWidth, (points.size * 96).dp)
-        Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().horizontalScroll(rememberChartScrollState())) {
             Column(Modifier.width(chartWidth)) {
                 Box(Modifier.width(chartWidth).height(310.dp)) {
                     Canvas(Modifier.fillMaxSize().chartPointer(points) { at, width, _ ->
@@ -768,7 +769,7 @@ internal fun CashflowChart(
             } else {
                 maxOf(560.dp, (rows.size * 48).dp)
             }
-            val scroll = rememberScrollState()
+            val scroll = rememberChartScrollState()
             val scope = rememberCoroutineScope()
             // The upper half of a column is its income, the lower one its expenses.
             fun filterAt(position: Offset, size: IntSize): OperationFilter? {

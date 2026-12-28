@@ -1,5 +1,6 @@
 package app.ledgera.dashboard
 
+import app.ledgera.ui.rememberChartScrollState
 import app.ledgera.ui.chartPointer
 import app.ledgera.ui.LocalTouchHints
 import app.ledgera.ui.formMaxHeight
@@ -353,7 +354,7 @@ private fun CapitalChart(points: List<DashboardCapitalPoint>, hovered: Int?, onH
     val lineColor = MaterialTheme.colorScheme.primary
     val surfaceColor = MaterialTheme.colorScheme.surface
     BoxWithConstraints(modifier) {
-        val scrollState = rememberScrollState()
+        val scrollState = rememberChartScrollState()
         val contentWidth = maxOf(maxWidth, (points.size * 96).dp)
         Column(Modifier.width(contentWidth).horizontalScroll(scrollState)) {
             Box(Modifier.width(contentWidth).height(this@BoxWithConstraints.maxHeight)) {
@@ -442,6 +443,7 @@ private fun DashboardChartLabels(
 
 @Composable
 private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: String?, onSelected: (String?) -> Unit) {
+    if (LocalPhoneLayout.current) return PhoneAssetStructureCard(rows, selected, onSelected)
     SectionCard("Asset structure", Modifier.height(DashboardChartCardHeight), contentSpacing = LedgeraSpacing.xs) {
             Caption("Active assets by category")
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -460,6 +462,29 @@ private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: St
                     }
                 }
             }
+    }
+}
+
+/** The amounts under the ring: beside it a phone breaks them in the middle of the number. */
+@Composable
+private fun PhoneAssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: String?, onSelected: (String?) -> Unit) {
+    SectionCard("Asset structure") {
+        Caption("Active assets by category")
+        if (rows.isEmpty()) return@SectionCard EmptyState("No active assets")
+        Box(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.md), contentAlignment = Alignment.Center) {
+            AssetDonut(rows, selected, onSelected, Modifier.size(192.dp))
+        }
+        rows.forEach { row ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onSelected(if (selected == row.label) null else row.label) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            ) {
+                Box(Modifier.size(8.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), CircleShape))
+                Text(LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() }, Modifier.weight(1f))
+                Text(row.amountBase.regionAmount(), color = Ledgera.colors.muted, maxLines = 1, softWrap = false)
+            }
+        }
     }
 }
 
@@ -675,7 +700,8 @@ private fun DashboardAsset.toDraft() =
 internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, close: () -> Unit) {
     val state by viewModel.state.collectAsState()
     val now = asset?.let { opened -> state.snapshot?.assets?.firstOrNull { it.id == opened.id } ?: opened }
-    val form = rememberOpenForm(asset?.id, now?.toDraft() ?: AssetDraft("", "bank", "KZT", "0", "", ""), *assetFields)
+    val baseCurrency = state.snapshot?.baseCurrency.orEmpty()
+    val form = rememberOpenForm(asset?.id, now?.toDraft() ?: AssetDraft("", "bank", baseCurrency, "0", "", ""), *assetFields)
     val (name, category, currency, value, date, note) = form.draft
     val initialFocus = rememberInitialFocusRequester()
     val validValue = MoneyValidation.isNonNegativeMoneyAmount(value)
@@ -850,7 +876,8 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
 @Composable
 internal fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
     val initialFocus = rememberInitialFocusRequester()
-    var title by remember { mutableStateOf("") }; var target by remember { mutableStateOf("") }; var currency by remember { mutableStateOf("KZT") }; var date by remember { mutableStateOf("") }
+    val baseCurrency = viewModel.state.value.snapshot?.baseCurrency.orEmpty()
+    var title by remember { mutableStateOf("") }; var target by remember { mutableStateOf("") }; var currency by remember { mutableStateOf(baseCurrency) }; var date by remember { mutableStateOf("") }
     val validTarget = MoneyValidation.isPositiveMoneyAmount(target)
     val validDate = date.isBlank() || DateValidation.formatGuiDateToYmd(date) != null
     val invalid = title.isBlank() || !validTarget || !CurrencyValidation.isValidCurrencyCode(currency) || !validDate

@@ -1,5 +1,8 @@
 package app.ledgera.ui
 
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
 
@@ -97,6 +100,8 @@ fun LedgerDateField(
         },
         label = { LText(label) },
         singleLine = true,
+        // Two dates share a line of a phone: at the usual size the first digit goes out of sight.
+        textStyle = if (LocalPhoneLayout.current) MaterialTheme.typography.bodyMedium else LocalTextStyle.current,
         enabled = enabled,
         isError = showErrorOutline && error != null,
         supportingText = if (showErrorText && error != null) {
