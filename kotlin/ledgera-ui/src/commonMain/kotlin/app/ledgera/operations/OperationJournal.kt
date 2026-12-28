@@ -159,7 +159,7 @@ private fun transferJournalItem(
     )
 }
 
-private val TRANSFER_COMMISSION_MARKER = Regex("""^\[transfer:\d+]$""")
+private val TRANSFER_COMMISSION_MARKER = Regex("""^\[transfer:\d+\]$""")
 
 private fun isTransferCommissionMarker(note: String): Boolean =
     TRANSFER_COMMISSION_MARKER.matches(note.trim())

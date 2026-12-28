@@ -42,6 +42,8 @@ kotlin {
             }
         }
         getByName("desktopMain") {
+            // Everything on the JVM that desktop and Android (kotlin/ledgera-android) have in common.
+            kotlin.srcDir("src/jvmShared/kotlin")
             kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi/kotlin"))
             dependencies {
                 implementation(compose.desktop.currentOs)

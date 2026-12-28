@@ -25,7 +25,7 @@ app.ledgera.budget.BudgetUiState
 app.ledgera.analytics.AnalyticsViewModel
 app.ledgera.analytics.AnalyticsUiState
 app.ledgera.validation.DateValidation
-app.ledgera.validation.DesktopDateValidationKt
+app.ledgera.validation.JvmDateValidationKt
 app.ledgera.validation.LedgerDate
 app.ledgera.distribution.DistributionViewModel
 app.ledgera.distribution.DistributionViewModel$1

@@ -10,7 +10,7 @@ import kotlin.test.fail
 /**
  * Guards the literal-string localization system:
  * - the three TSV catalogs parse, share keys and keep placeholders;
- * - every user-facing English literal in commonMain/desktopMain has a catalog entry;
+ * - every user-facing English literal in the main source folders has a catalog entry;
  * - errorText() hides raw engine diagnostics but translates known (and nested) messages.
  */
 class LocalizationCoverageTest {
@@ -138,7 +138,7 @@ class LocalizationCoverageTest {
     }
 
     private fun sourceFiles(): List<File> =
-        listOf("src/commonMain/kotlin", "src/desktopMain/kotlin")
+        listOf("src/commonMain/kotlin", "src/jvmShared/kotlin", "src/desktopMain/kotlin", "src/androidMain/kotlin")
             .map { File(moduleDir, it) }
             .flatMap { root -> root.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList() }
 
@@ -237,6 +237,8 @@ class LocalizationCoverageTest {
             "--session", "--timeout", "--dest", "org.freedesktop.portal.Desktop", "--object-path",
             "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.Read",
             "uint32 (\\d+)", "Ledgera: tray menu failed: {x}",
+            // Android log lines
+            "engine failed to open: {x}", "localization catalogs failed to load: {x}",
             // Updates: version of a build without the packaging property, helper file name, and release notes shown as they come from the channel
             "3.0.0-beta.2", "row ", "ledgera-update-helper.exe", "[update:", "[update:unsupported]", "• {x}",
             "/var/lib/dpkg/info", "{x}.list", "/usr/bin/pkexec", "/usr/bin/apt-get",
@@ -247,8 +249,8 @@ class LocalizationCoverageTest {
             "Ledgera {x}", "Ledgera", "Library", "Application Support", "AppData", "Local", "ledgera-{x}", "{x}.new", "--label", "secret-tool: ",
             "SHA-256", "ledgera-backup.{x}",
             // Regex and date patterns
-            "\\{([A-Za-z_][A-Za-z0-9_]*)}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]",
-            "^\\[transfer:\\d+]\$", "[A-Za-z]{3}", "[A-Za-z0-9_. -]+", "custom:[a-z0-9][a-z0-9_-]{1,63}",
+            "\\{([A-Za-z_][A-Za-z0-9_]*)\\}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]",
+            "^\\[transfer:\\d+\\]\$", "[A-Za-z]{3}", "[A-Za-z0-9_. -]+", "custom:[a-z0-9][a-z0-9_-]{1,63}",
             // Engine statement title matcher in reports/ReportsScreen.kt; the title itself is translated
             // through the "Transaction statement ({period})" template.
             """^Transaction statement \((\d{4}-\d{2}-\d{2}) - (\d{4}-\d{2}-\d{2})\)$""",

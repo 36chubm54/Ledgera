@@ -5,6 +5,7 @@
 - **Python / Tkinter** — текущий production UI (`v2.6.x`), SQLite runtime. Точка входа `main.py`. **Заморожен:** новых фич нет, правки только чтобы не ломались CI-сборки (pytest, pyright, PyInstaller) после изменений в Rust/bridge.
 - **Rust** `rust/ledgera_engine` — v3 engine (workspace: `core`, `storage`, `sync`, `ffi` = PyO3 `ledgera_core`, `kotlin_ffi` = UniFFI).
 - **Kotlin Compose Desktop** `kotlin/ledgera-ui` — v3 beta.1 клиент, идёт к feature parity с Tkinter через Rust UniFFI.
+- **Android** `kotlin/ledgera-android` — клиент с собственной нумерацией версий (с 0.1.0). Интерфейс берёт из `ledgera-ui/src/commonMain`, общий с настольным код JVM — из `src/jvmShared`, своё — из `src/androidMain`.
 
 Ветка `v3.0.0-beta.2`; живой план — `docs/v3_beta_plan.md`, карта модулей — `docs/architecture.md`, клавиатура Kotlin — `docs/keyboard-architecture.md`, решения — `docs/adr/`. Читай их перед изменениями в соответствующей области вместо угадывания.
 
@@ -31,6 +32,9 @@ maturin build --out dist/wheels \
 ./gradlew :ledgera-ui:desktopRun
 ./gradlew :ledgera-ui:check                  # включает verifyLocalizationCatalogs
 ./gradlew :ledgera-ui:traceHotkeys           # самопроверка реестра шорткатов
+
+# Android (отдельная сборка Gradle; нужны Android SDK и NDK из gradle/libs.versions.toml, путь в ANDROID_HOME)
+./gradlew -p kotlin/ledgera-android :app:assembleDebug   # для эмулятора: -Pledgera.abis=arm64-v8a,x86_64
 ```
 
 `kotlin_ffi` собирает OpenSSL для SQLCipher (ADR 0013). На Windows нужны обычный Perl (`OPENSSL_SRC_PERL=<путь к perl.exe>`; Perl из Git Bash не подходит) и NASM в `PATH`. Первая сборка идёт около 16 минут.

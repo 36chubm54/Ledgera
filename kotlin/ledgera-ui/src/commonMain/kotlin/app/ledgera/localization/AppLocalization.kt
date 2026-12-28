@@ -113,7 +113,8 @@ fun LocalizationCatalogs.covers(source: String): Boolean {
     return source in english || english.keys.any { matchTemplate(it, source) != null }
 }
 
-private val TEMPLATE_TOKEN = Regex("\\{([A-Za-z_][A-Za-z0-9_]*)}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]")
+// Android's regex engine, unlike the JVM's, refuses a closing brace that is not escaped.
+private val TEMPLATE_TOKEN = Regex("\\{([A-Za-z_][A-Za-z0-9_]*)\\}|%[-#+ 0,(]*\\d*(?:\\.\\d+)?[dfis]")
 
 internal class ParsedTemplate(val template: String, val normalized: String, val tokens: List<MatchResult>)
 

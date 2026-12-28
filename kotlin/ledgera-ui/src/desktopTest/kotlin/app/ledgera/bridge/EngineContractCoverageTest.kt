@@ -15,7 +15,7 @@ class EngineContractCoverageTest {
         .first { File(it, "src/commonMain").isDirectory }
 
     private val contractSource = File(moduleDir, "src/commonMain/kotlin/app/ledgera/bridge/EngineAdapter.kt").readText()
-    private val adapterSource = File(moduleDir, "src/desktopMain/kotlin/app/ledgera/bridge/RustEngineAdapter.kt").readText()
+    private val adapterSource = File(moduleDir, "src/jvmShared/kotlin/app/ledgera/bridge/RustEngineAdapter.kt").readText()
 
     @Test
     fun `rust adapter overrides every capability method`() {

@@ -51,7 +51,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import app.ledgera.bridge.SettingsEngine
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.LText
@@ -313,7 +312,6 @@ private fun WizardDialog(
         )
     }
 
-    val defaultScrim = remember { DialogProperties().scrimColor }
     AlertDialog(
         onDismissRequest = {},
         modifier = Modifier.graphicsLayer {
@@ -322,7 +320,7 @@ private fun WizardDialog(
             scaleX = CLOSED_SCALE + (1f - CLOSED_SCALE) * shown
             scaleY = scaleX
         },
-        properties = DialogProperties(scrimColor = defaultScrim.copy(alpha = defaultScrim.alpha * visibility.value)),
+        properties = fadingDialogProperties(visibility.value),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                 StepIndicator(step, ledgerReady)

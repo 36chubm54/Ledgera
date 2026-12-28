@@ -1,5 +1,6 @@
 package app.ledgera.runtime
 
+import app.ledgera.bridge.ProviderCredentialStore
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
@@ -12,7 +13,7 @@ import com.sun.jna.platform.win32.Win32Exception
 import java.nio.charset.StandardCharsets
 
 /** Resolves provider secrets without putting them in SQLite or application state. */
-object DesktopCredentialStore {
+object DesktopCredentialStore : ProviderCredentialStore {
     private const val EXCHANGE_RATE_PROVIDER = "exchange_rate"
     private const val EXCHANGE_RATE_ENV = "LEDGERA_EXCHANGE_RATE_API_KEY"
     private const val LEGACY_EXCHANGE_RATE_ENV = "FINACCOUNTING_EXCHANGE_RATE_API_KEY"
@@ -23,7 +24,7 @@ object DesktopCredentialStore {
     private const val PERSON_KEY_PREFIX = "Ledgera.Person."
     private const val ERROR_NOT_FOUND = 1168
 
-    fun status(providerId: String): String {
+    override fun status(providerId: String): String {
         val normalized = normalizeProviderId(providerId)
         if (environmentSecret(normalized).isNotBlank()) return "Environment override"
         if (!isWindows()) {
@@ -41,7 +42,7 @@ object DesktopCredentialStore {
             )
     }
 
-    fun resolve(providerId: String): String {
+    override fun resolve(providerId: String): String {
         val normalized = normalizeProviderId(providerId)
         return environmentSecret(normalized).ifBlank {
             when {
@@ -51,7 +52,7 @@ object DesktopCredentialStore {
         }
     }
 
-    fun save(providerId: String, secret: String) {
+    override fun save(providerId: String, secret: String) {
         val normalized = normalizeProviderId(providerId)
         require(secret.isNotBlank()) { "Credential cannot be blank" }
         if (!isWindows()) {

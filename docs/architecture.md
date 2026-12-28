@@ -174,8 +174,25 @@ Deferred Kotlin scope:
   sync, updater, transfer list parity, remaining import/export slices, and
   broader operations workflows still need Rust UniFFI capability wiring before
   beta.1 parity can be claimed
-- Android, iOS, CRDT sync, and Tkinter deprecation remain later beta/RC
-  milestones
+- iOS, CRDT sync, and Tkinter deprecation remain later beta/RC milestones
+
+### Android client
+
+`kotlin/ledgera-android` is a Gradle build of its own, so the desktop build needs
+neither the Android SDK nor its plugins. It has no copy of the UI:
+
+- `ledgera-ui/src/commonMain`: screens and view models, compiled for both
+- `ledgera-ui/src/jvmShared`: the engine adapters, added to both platforms as a
+  source folder
+- `ledgera-ui/src/androidMain`: what only Android does; `src/desktopMain` is its
+  counterpart
+- `:shared` compiles these and turns the SVG icons into vector drawables, which
+  Compose needs on Android; `:app` builds the Rust engine with the NDK and packs
+  the APK
+
+The version of the Android client counts from 0.1.0, apart from the desktop one.
+Not there yet: secure storage (so no sync, cloud or encrypted ledger), file
+dialogs, currency rates (the engine calls `curl`) and phone layouts.
 
 ### Runtime currency configuration
 

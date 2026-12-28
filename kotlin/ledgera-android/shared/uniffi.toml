@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "app.ledgera.engine"
+cdylib_name = "ledgera_engine"
+android = true
