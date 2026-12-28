@@ -79,7 +79,7 @@ jobs:
           VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
           RELEASE: ${{ inputs.release }}
         run: |
-          mapfile -t files < <(find installers -name '*.msi' -o -name '*.deb')
+          mapfile -t files < <(find installers -name '*.msi' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage')
           options=()
           if [[ "$RELEASE" != true ]]; then
             options=(--report-only)
