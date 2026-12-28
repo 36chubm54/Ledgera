@@ -195,7 +195,6 @@ fun DashboardScreen(
         PageScaffold(
             loading = state.loading,
             error = state.error,
-            notice = state.notice,
             scrollState = scrollState,
             toolbar = {
                 WhenEditable {

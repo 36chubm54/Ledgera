@@ -391,7 +391,7 @@ class OperationsViewModel(
             if (!isCurrent()) return@launch
             // The rows depend only on what this load read, so they are built before the
             // write and off the UI thread; a click later only changes the selection.
-            val journal = withContext(journalContext) { buildOperationJournal(records, wallets, tagColors) }
+            val journal = withContext(journalContext) { buildOperationJournal(records, wallets + snapshot.inactiveWallets, tagColors) }
             if (!isCurrent()) return@launch
             fun follow() = FollowedRows(
                 mutableState.value.records, listedRevision, records, engine, KeyedRow.Record, { it.id }, { it.key }, { it.content() },

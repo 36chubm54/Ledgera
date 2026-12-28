@@ -159,6 +159,9 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop: messages of the Dashboard ("Dashboard updated", "Another device deleted this entry") appear over the page like on the other screens. They stood at its top, out of sight on a page scrolled down.
+- Kotlin Desktop: an operation of a deactivated wallet shows the wallet's name and icon in the journal, not "wallet #2".
+- Kotlin Desktop: the check of the distribution structure ("Sum of top-level item percentages…") is translated.
 - Kotlin Desktop: an open edit form no longer undoes in silence what another device changed. Saving a mandatory template, a wallet, a budget limit or a distribution item put back the values the form had opened with; an operation, a transfer and a debt did so after a warning. Now every edit form takes the new value of a field you have not touched, and asks only when the same field was changed on both devices. An amount with its currency and rate counts as one field.
 - Kotlin Desktop: the payment and delete windows of a debt, "Add to records" and the delete window of a template stay on their entry when its local number changes. If another device deletes the entry, every such window closes with a message.
 - Import of operations (CSV and XLSX) takes back every file this ledger exported. Operations of a deleted wallet were left out, and importing the file removed them from the journal. A file with debts was refused once an earlier-dated operation had moved the record numbers, or when a debt payment had been deleted and its operation kept. Rows of debts are now matched by type, date and amount.

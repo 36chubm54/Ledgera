@@ -1197,6 +1197,23 @@ class OperationsViewModelTest {
     }
 
     @Test
+    fun anOperationOfADeactivatedWalletStillNamesIt() {
+        val old = WalletOption(9, "Old card", "KZT")
+        val adapter = object : FakeEngineAdapter(records = mutableListOf(operationRecord(id = 8, walletId = 9))) {
+            override suspend fun operationsSnapshot(filter: OperationFilter, sparklineDays: Int) =
+                super.operationsSnapshot(filter, sparklineDays).copy(inactiveWallets = listOf(old))
+        }
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+
+        viewModel.refresh()
+
+        val row = viewModel.state.value.journal.single()
+        assertEquals("Old card", row.metaWallet)
+        assertEquals(old, row.wallet)
+        assertEquals(false, viewModel.state.value.wallets.any { it.id == 9L }, "not offered for new operations")
+    }
+
+    @Test
     fun selectDebtLinkedRecordShowsSelectiveDeleteNotice() {
         val adapter = FakeEngineAdapter(
             records = mutableListOf(operationRecord(id = 8, relatedDebtId = 1, category = "Debt"))

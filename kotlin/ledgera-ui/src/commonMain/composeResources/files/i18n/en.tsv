@@ -1378,3 +1378,5 @@ row {row}: debt-linked payment record does not match payment history for debt {d
 row {row}: debt-linked opening record does not match debt {debt}	Row {row}: debt-linked opening record does not match debt {debt}
 row {row}: debt-linked payment exceeds remaining amount for debt {debt}	Row {row}: debt-linked payment exceeds remaining amount for debt {debt}
 Signing in does not share the ledger by itself: add each device with a pairing code or the recovery key.	Signing in does not share the ledger by itself: add each device with a pairing code or the recovery key.
+Sum of top-level item percentages is {total}% (must be 100.00%)	Sum of top-level item percentages is {total}% (must be 100.00%)
+Sum of subitem percentages for '{name}' is {total}% (must be 100.00%)	Sum of subitem percentages for '{name}' is {total}% (must be 100.00%)

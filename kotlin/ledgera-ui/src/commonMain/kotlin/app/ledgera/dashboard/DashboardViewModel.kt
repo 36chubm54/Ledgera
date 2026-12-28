@@ -114,6 +114,9 @@ class DashboardViewModel(
     /** The entry of an open window is no longer in the ledger: the window has closed. */
     fun reportEntryGone() = mutableState.update { it.copy(error = null, notice = ENTRY_GONE_NOTICE) }
 
+    /** The toast has been shown; an error stays on the page until the next load. */
+    fun clearNotice() = mutableState.update { it.copy(notice = null) }
+
     fun createAsset(name: String, category: String, currency: String, value: String, date: String, note: String) = mutate {
         engine.createDashboardAsset(name, category, currency, MoneyValidation.normalizeDecimalText(value), date, note)
             .also { createdRow.remember(DashboardRow.Asset(it.id)) }

@@ -1044,6 +1044,8 @@ data class OperationsSnapshot(
     /** What the template of the filter is called; null without one or when it is deleted. */
     val filterTemplateName: String? = null,
     val wallets: List<WalletOption>,
+    /** Deactivated wallets: not to choose from, but their operations still name them. */
+    val inactiveWallets: List<WalletOption> = emptyList(),
     /** Sparkline series; empty unless [wallets] carry balances at the current rate. */
     val walletSeries: List<WalletBalanceSeries> = emptyList(),
     val suggestions: OperationSuggestions? = null,

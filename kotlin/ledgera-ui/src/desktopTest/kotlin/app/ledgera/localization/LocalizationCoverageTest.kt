@@ -91,6 +91,19 @@ class LocalizationCoverageTest {
     }
 
     @Test
+    fun theCheckOfTheDistributionStructureIsTranslated() {
+        val ru = AppLocalization(AppLanguage.RUSSIAN, "KZ", catalogs)
+        assertEquals(
+            "Сумма процентов элементов: 40.00% (должно быть 100.00%)",
+            ru.text("Sum of top-level item percentages is 40.00% (must be 100.00%)"),
+        )
+        assertEquals(
+            "Сумма процентов подэлементов «Дом и быт»: 40.00% (должно быть 100.00%)",
+            ru.text("Sum of subitem percentages for 'Дом и быт' is 40.00% (must be 100.00%)"),
+        )
+    }
+
+    @Test
     fun templateCapturesThatAreCatalogEntriesAreTranslated() {
         val kk = AppLocalization(AppLanguage.KAZAKH, "KZ", catalogs)
         assertEquals("Операцияларға өту", kk.text("Switch to Operations"))

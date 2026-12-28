@@ -207,6 +207,7 @@ fun AppShell(
     val budgetState by budgetViewModel.state.collectAsState()
     val analyticsState by analyticsViewModel.state.collectAsState()
     val distributionState by distributionViewModel.state.collectAsState()
+    val dashboardState by dashboardViewModel.state.collectAsState()
     val activity by ledger.activity.collectAsState()
     val shellModalOpen = shortcutController.isModalOpen || showShortcutHelp || pendingState.open ||
         activity != LedgerActivity.Open
@@ -575,6 +576,7 @@ fun AppShell(
             DesktopSection.Reports -> reportsState.notice
             DesktopSection.Budget -> budgetState.notice
             DesktopSection.Distribution -> distributionState.notice
+            DesktopSection.Dashboard -> dashboardState.notice
             else -> null
         }
         val toastError = when (selectedSection) {
@@ -607,6 +609,7 @@ fun AppShell(
                     DesktopSection.Reports -> reportsViewModel.clearFeedback()
                     DesktopSection.Budget -> budgetViewModel.clearFeedback()
                     DesktopSection.Distribution -> distributionViewModel.clearFeedback()
+                    DesktopSection.Dashboard -> dashboardViewModel.clearNotice()
                     else -> Unit
                 }
             }
