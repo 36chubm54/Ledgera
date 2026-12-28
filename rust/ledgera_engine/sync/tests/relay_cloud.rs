@@ -658,7 +658,11 @@ fn after_a_new_group_key_the_left_out_device_pairs_again_and_nothing_blocks() {
     assert_ne!(a.host_link().group_key(), b.host_link().group_key());
     add_record(&path_a, "Taxi");
     add_record(&path_b, "Books");
-    wait_for("B to see it is left out", || cloud_b.status().needs_pairing);
+    // The mark comes a moment before the notice.
+    wait_for("B to see it is left out", || {
+        let status = cloud_b.status();
+        status.needs_pairing && status.last_error.is_some()
+    });
     let error = cloud_b.status().last_error.unwrap();
     assert_eq!(error.code, ErrorCode::OtherGroup, "{error}");
     // A skips B's old-key change instead of stopping at it.
