@@ -18,7 +18,6 @@ on:
     branches:
       - v3.0.0-beta.1
       - v3.0.0-beta.2
-      - claude/project-thread-kuvk0d
     tags:
       - "v3.*"
     paths:
@@ -163,7 +162,8 @@ jobs:
             install: dnf install -y xorg-x11-server-Xvfb
           - system: opensuse
             image: opensuse/tumbleweed:latest
-            install: zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm xorg-x11-server-Xvfb
+            # A bare image has no fonts, which every desktop has and Compose cannot start without.
+            install: zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm xorg-x11-server-Xvfb dejavu-fonts
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
