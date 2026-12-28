@@ -1,5 +1,6 @@
 package app.ledgera.distribution
 
+import app.ledgera.ui.ENTRY_GONE_NOTICE
 import app.ledgera.bridge.DistributionEngine
 import app.ledgera.bridge.currentVersion
 import app.ledgera.model.CreateDistributionItemRequest
@@ -269,6 +270,9 @@ class DistributionViewModel(
             )
         }
     }
+
+    /** The entry of an open window is no longer in the ledger: the window has closed. */
+    fun reportEntryGone() = mutableState.update { it.copy(error = null, notice = ENTRY_GONE_NOTICE) }
 
     fun addItem(name: String, group: String, pct: Double) = mutate {
         engine.createDistributionItem(CreateDistributionItemRequest(name.trim(), group.trim(), pct = pct))

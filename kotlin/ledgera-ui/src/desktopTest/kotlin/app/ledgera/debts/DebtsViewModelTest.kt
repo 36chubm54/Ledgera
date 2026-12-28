@@ -191,6 +191,8 @@ class DebtsViewModelTest {
                 engine.replaceDebt(debtItem())
                 viewModel.reloadQuietly(reportFailure = true)
                 viewModel.openEditDialog()
+                settle()
+                type("Alisa")
                 engine.replaceDebt(debtItem(contactName = "Alicia"))
                 viewModel.reloadQuietly(reportFailure = true)
                 settle()
@@ -214,16 +216,23 @@ class DebtsViewModelTest {
         val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
         viewModel.refresh()
         viewModel.openEditDialog()
+        viewModel.updateEditDraft(viewModel.state.value.editDraft!!.copy(contactName = "Alisa"))
 
         // A payment elsewhere changes what is left, not what the dialog edits.
         engine.replaceDebt(debtItem(remainingAmount = "20.00"))
         viewModel.reloadQuietly(reportFailure = true)
         assertEquals(false, viewModel.state.value.changedElsewhere)
 
-        engine.replaceDebt(debtItem(contactName = "Alicia", remainingAmount = "20.00"))
+        // Another field: it shows its new value, and there is nothing to ask.
+        engine.replaceDebt(debtItem(totalAmount = "70.00", remainingAmount = "20.00"))
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals("70.00", viewModel.state.value.editDraft?.amount)
+        assertEquals(false, viewModel.state.value.changedElsewhere)
+
+        engine.replaceDebt(debtItem(contactName = "Alicia", totalAmount = "70.00", remainingAmount = "20.00"))
         viewModel.reloadQuietly(reportFailure = true)
         assertEquals(true, viewModel.state.value.changedElsewhere)
-        assertEquals("Alice", viewModel.state.value.editDraft?.contactName)
+        assertEquals("Alisa", viewModel.state.value.editDraft?.contactName)
         viewModel.takeChangedVersion()
         assertEquals("Alicia", viewModel.state.value.editDraft?.contactName)
         assertEquals(false, viewModel.state.value.changedElsewhere)
@@ -231,6 +240,30 @@ class DebtsViewModelTest {
         engine.removeDebt(1)
         viewModel.reloadQuietly(reportFailure = true)
         assertNull(viewModel.state.value.editDraft)
+        assertEquals(DEBT_CHANGED_ELSEWHERE_GONE_NOTICE, viewModel.state.value.notice)
+    }
+
+    @Test
+    fun aPaymentWindowStaysOnItsDebt() {
+        val alice = debtItem(id = 1).copy(key = "alice")
+        val engine = FakeDebtsEngine(debts = listOf(alice, debtItem(id = 2, contactName = "Bob").copy(key = "bob")))
+        val viewModel = DebtsViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        viewModel.selectDebt(1)
+        viewModel.openDebtAction("payment")
+        viewModel.requestDeleteSelectedDebt()
+
+        // The numbers of the two are swapped.
+        engine.replaceDebt(debtItem(id = 1, contactName = "Bob").copy(key = "bob"))
+        engine.replaceDebt(debtItem(id = 2).copy(key = "alice"))
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals(2, viewModel.state.value.actionDraft?.debtId)
+        assertEquals(2, viewModel.state.value.deleteDebtId)
+
+        engine.removeDebt(2)
+        viewModel.reloadQuietly(reportFailure = true)
+        assertNull(viewModel.state.value.actionDraft)
+        assertNull(viewModel.state.value.deleteDebtId)
         assertEquals(DEBT_CHANGED_ELSEWHERE_GONE_NOTICE, viewModel.state.value.notice)
     }
 

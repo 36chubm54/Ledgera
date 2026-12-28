@@ -21,7 +21,7 @@ internal data class DesktopInstallation(
 
     companion object {
         const val CHANNEL = "beta"
-        private const val DEFAULT_VERSION = "3.0.0-beta.1"
+        private const val DEFAULT_VERSION = "3.0.0-beta.2"
 
         val current: DesktopInstallation? by lazy { find() }
 

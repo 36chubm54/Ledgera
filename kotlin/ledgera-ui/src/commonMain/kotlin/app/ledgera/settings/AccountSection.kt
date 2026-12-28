@@ -264,6 +264,13 @@ private fun SignedInContent(
                 }
             }
         }
+        if (account.devices.size > 1) {
+            LText(
+                "Signing in does not share the ledger by itself: add each device with a pairing code or the recovery key.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ledgera.colors.muted,
+            )
+        }
         if (account.quotaBytes > 0) {
             LText(
                 "Cloud space used: ${megabytes(account.usedBytes)} of ${megabytes(account.quotaBytes)} MB",

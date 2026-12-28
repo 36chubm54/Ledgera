@@ -20,6 +20,7 @@ import app.ledgera.model.SavedLedger
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
+import app.ledgera.ui.inFormScene
 import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -425,6 +426,21 @@ class AccountViewModelTest {
         assertFalse(vm.state.value.askJoinMode)
         assertEquals("" to false, engine.restored)
         vm.hold()
+    }
+
+    @Test
+    fun severalDevicesAreToldThatSigningInIsNotEnough() {
+        for ((names, told) in listOf(listOf("me") to false, listOf("me", "laptop") to true)) {
+            val engine = FakeCloudEngine(devices = names.map { device(it, current = it == "me") })
+            val store = InMemoryCloudSettingsStore(server = "https://relay.example", email = "me@example.com", token = "t1")
+            val vm = viewModel(engine, store, FakeHost(running = true, key = true))
+            vm.start()
+            inFormScene({ AccountSection(vm) }) {
+                assertTrue(shows("Devices of the account"))
+                assertEquals(told, shows("Signing in does not share the ledger by itself"), "$names")
+            }
+            vm.hold()
+        }
     }
 
     @Test

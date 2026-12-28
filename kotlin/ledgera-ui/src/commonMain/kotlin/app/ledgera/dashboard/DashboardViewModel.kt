@@ -1,5 +1,6 @@
 package app.ledgera.dashboard
 
+import app.ledgera.ui.ENTRY_GONE_NOTICE
 import app.ledgera.bridge.DashboardEngine
 import app.ledgera.bridge.currentVersion
 import app.ledgera.model.DashboardAsset
@@ -109,6 +110,12 @@ class DashboardViewModel(
     fun selectAsset(asset: DashboardAsset) = mutableState.update { it.copy(selectedAssetId = asset.id, selectedGoalId = null) }
     fun selectCategory(category: String?) = mutableState.update { it.copy(selectedCategory = category, selectedAssetId = null) }
     fun selectGoal(goalId: Long) = mutableState.update { it.copy(selectedGoalId = goalId, selectedAssetId = null) }
+
+    /** The entry of an open window is no longer in the ledger: the window has closed. */
+    fun reportEntryGone() = mutableState.update { it.copy(error = null, notice = ENTRY_GONE_NOTICE) }
+
+    /** The toast has been shown; an error stays on the page until the next load. */
+    fun clearNotice() = mutableState.update { it.copy(notice = null) }
 
     fun createAsset(name: String, category: String, currency: String, value: String, date: String, note: String) = mutate {
         engine.createDashboardAsset(name, category, currency, MoneyValidation.normalizeDecimalText(value), date, note)

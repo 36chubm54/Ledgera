@@ -22,6 +22,9 @@ class DashboardViewModelTest {
 
         assertEquals("Dashboard updated", viewModel.state.value.notice)
         assertEquals(false, viewModel.state.value.loading)
+
+        viewModel.clearNotice()
+        assertEquals(null, viewModel.state.value.notice)
     }
 
     @Test

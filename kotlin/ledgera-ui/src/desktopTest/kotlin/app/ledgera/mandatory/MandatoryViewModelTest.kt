@@ -1,6 +1,7 @@
 package app.ledgera.mandatory
 
 import app.ledgera.bridge.MandatoryEngine
+import app.ledgera.ui.ENTRY_GONE_NOTICE
 import app.ledgera.model.money
 import app.ledgera.model.AddMandatoryToRecordsRequest
 import app.ledgera.model.CreateMandatoryTemplateRequest
@@ -440,6 +441,67 @@ class MandatoryViewModelTest {
 
         assertEquals(1, engine.exportXlsxCalls)
         assertEquals("Mandatory templates exported: 3", viewModel.state.value.notice)
+    }
+
+    @Test
+    fun anOpenTemplateTakesWhatAnotherDeviceChanged() {
+        val templates = mutableListOf(mandatoryTemplate())
+        val engine = FakeMandatoryEngine(templates)
+        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        viewModel.selectTemplate(1)
+        viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(period = "yearly"))
+
+        templates[0] = mandatoryTemplate(amountOriginal = "45.00", amountBase = "45.00")
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals("45.00", viewModel.state.value.editDraft?.amountBase)
+        assertEquals("yearly", viewModel.state.value.editDraft?.period)
+        assertEquals(false, viewModel.state.value.changedElsewhere)
+
+        viewModel.saveTemplate()
+        assertEquals("45.00", engine.lastUpdateRequest?.amountBase)
+        assertEquals("yearly", engine.lastUpdateRequest?.period)
+    }
+
+    @Test
+    fun aTemplateChangedInTheSameFieldAsks() {
+        val templates = mutableListOf(mandatoryTemplate())
+        val viewModel = MandatoryViewModel(FakeMandatoryEngine(templates), CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        viewModel.selectTemplate(1)
+        viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(period = "yearly"))
+        templates[0] = mandatoryTemplate(period = "weekly")
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals("yearly", viewModel.state.value.editDraft?.period)
+        assertEquals(true, viewModel.state.value.changedElsewhere)
+        viewModel.takeChangedVersion()
+        assertEquals("weekly", viewModel.state.value.editDraft?.period)
+
+        templates.clear()
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals(null, viewModel.state.value.editDraft)
+        assertEquals(ENTRY_GONE_NOTICE, viewModel.state.value.notice)
+    }
+
+    @Test
+    fun theWindowsOverATemplateStayOnIt() {
+        val templates = mutableListOf(mandatoryTemplate(id = 1).copy(key = "rent"), mandatoryTemplate(id = 2, note = "Gym").copy(key = "gym"))
+        val engine = FakeMandatoryEngine(templates)
+        val viewModel = MandatoryViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.refresh()
+        viewModel.selectTemplate(1)
+        viewModel.openAddToRecordsDialog()
+        viewModel.requestDeleteSelectedTemplate()
+
+        templates[0] = mandatoryTemplate(id = 1, note = "Gym").copy(key = "gym")
+        templates[1] = mandatoryTemplate(id = 2).copy(key = "rent")
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals(2, viewModel.state.value.editDraft?.id)
+        assertEquals(2, viewModel.state.value.addToRecordsDraft?.templateId)
+        assertEquals(2, viewModel.state.value.deleteTemplateId)
+
+        viewModel.addToRecords()
+        assertEquals(2, engine.lastAddToRecordsRequest?.templateId)
     }
 }
 

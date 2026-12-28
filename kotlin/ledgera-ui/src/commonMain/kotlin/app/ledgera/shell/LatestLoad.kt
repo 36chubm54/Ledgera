@@ -90,6 +90,17 @@ class LatestLoad(
     }
 
     /**
+     * Before a write that names a row by its local id or carries a form: what is on screen may be
+     * older than the ledger by a moment, so [load] reads it again. False when it still is.
+     */
+    suspend fun catchUp(load: () -> Unit): Boolean {
+        if (settled) return true
+        load()
+        join()
+        return settled
+    }
+
+    /**
      * [start] = [CoroutineStart.UNDISPATCHED] runs the block in the caller up to its first
      * suspension, so an engine call that moves to a background dispatcher begins at once
      * even while the UI thread is busy (the first composition).

@@ -116,17 +116,13 @@ pub(crate) fn import_operation_plan(
                     replace_record_tags_in_tx(tx, record_id, &record.tags, &preserved_tag_colors)?;
                     imported_records.push((record_id, record.note.clone()));
                     if let Some(debt_id) = record.related_debt_id
-                        && let Some(source_record_id) = record.source_record_id
-                        && record.debt_link_kind.is_some()
+                        && let Some(link) = &record.debt_link
                     {
                         debt_record_remaps.push(DebtRecordRemap {
-                            old_record_id: Some(source_record_id),
+                            old_record_id: link.replaced_record_id,
                             new_record_id: record_id,
                             debt_id,
-                            kind: record
-                                .debt_link_kind
-                                .clone()
-                                .unwrap_or(DebtLinkImportKind::Opening),
+                            kind: link.kind.clone(),
                             principal_paid_minor: debt_amount_of_record(
                                 tx,
                                 debt_id,
@@ -476,9 +472,19 @@ pub(crate) fn path_text(path: &Path) -> StorageResult<&str> {
         .ok_or_else(|| "Export path must be valid UTF-8".to_owned())
 }
 
+/// Excel keeps the workbook it shows open, and Windows then refuses to replace the file.
+fn export_refusal(error: &std::io::Error) -> String {
+    let in_use = cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33));
+    if in_use || error.kind() == std::io::ErrorKind::PermissionDenied {
+        "The file cannot be replaced: it is open in another program or protected".to_owned()
+    } else {
+        error.to_string()
+    }
+}
+
 #[cfg(not(windows))]
 pub(crate) fn replace_export_file(temp_path: &Path, target_path: &Path) -> StorageResult<()> {
-    fs::rename(temp_path, target_path).map_err(|error| error.to_string())
+    fs::rename(temp_path, target_path).map_err(|error| export_refusal(&error))
 }
 
 #[cfg(windows)]
@@ -503,7 +509,7 @@ pub(crate) fn replace_export_file(temp_path: &Path, target_path: &Path) -> Stora
         )
     };
     if result == 0 {
-        let error = std::io::Error::last_os_error().to_string();
+        let error = export_refusal(&std::io::Error::last_os_error());
         let _ = fs::remove_file(temp_path);
         return Err(error);
     }
@@ -688,12 +694,14 @@ pub(crate) fn parse_operation_tabular_import(
 ) -> StorageResult<OperationCsvPlan> {
     let base_currency = base_currency_code_in_conn(conn)?;
     settle_edited_template_amounts(&mut rows, &base_currency);
-    let wallet_ids = active_wallet_ids_in_conn(conn)?;
+    // Operations of a deleted wallet stay in the journal and in its export.
+    let wallet_ids = all_wallet_ids_in_conn(conn)?;
     let debt_ids = debt_ids_in_conn(conn)?;
     let aggregate_transfer_ids = valid_aggregate_transfer_ids(&rows, &base_currency, &wallet_ids);
     let mut plan = OperationCsvPlan::default();
     let mut logical_transfer_ids = HashSet::new();
     let mut debt_source_record_ids = HashSet::new();
+    let mut debt_claims = DebtLinkClaims::default();
     let mut next_implicit_transfer_id = -1_i64;
     for (row_number, values) in rows {
         let row_label = format!("row {row_number}");
@@ -711,6 +719,7 @@ pub(crate) fn parse_operation_tabular_import(
             &mut logical_transfer_ids,
             &mut next_implicit_transfer_id,
             &aggregate_transfer_ids,
+            &mut debt_claims,
         );
         match row {
             Ok(row) => {
@@ -776,6 +785,7 @@ pub(crate) fn parse_operation_csv_row(
     logical_transfer_ids: &mut HashSet<i64>,
     next_implicit_transfer_id: &mut i64,
     aggregate_transfer_ids: &HashSet<i64>,
+    debt_claims: &mut DebtLinkClaims,
 ) -> StorageResult<ParsedOperationCsvRow> {
     let row_type = csv_value(values, "type").trim().to_lowercase();
     if row_type == "transfer" {
@@ -868,9 +878,10 @@ pub(crate) fn parse_operation_csv_row(
         parse_positive_money(values, "amount_base", row_label)?;
     let (rate_text, rate) = parse_positive_rate(values, "rate_at_operation", row_label)?;
     require_base_rate_of_one(row_label, base_currency, &currency, rate)?;
-    let debt_link_kind = match (related_debt_id, source_record_id) {
-        (Some(debt_id), Some(record_id)) => Some(validate_debt_linked_import_source_in_conn(
+    let debt_link = match (related_debt_id, source_record_id) {
+        (Some(debt_id), Some(record_id)) => Some(debt_link_of_import_row(
             conn,
+            debt_claims,
             row_label,
             record_id,
             debt_id,
@@ -889,7 +900,7 @@ pub(crate) fn parse_operation_csv_row(
     Ok(ParsedOperationCsvRow::Record(ParsedOperationCsvRecord {
         source_record_id,
         related_debt_id,
-        debt_link_kind,
+        debt_link,
         record_type: row_type,
         date,
         wallet_id,
@@ -929,6 +940,133 @@ pub(crate) fn debt_amount_of_record(
         }
         _ => amount_base_minor,
     })
+}
+
+/// Records and payments of the ledger that earlier rows of the file already stand for.
+#[derive(Default)]
+pub(crate) struct DebtLinkClaims {
+    record_ids: HashSet<i64>,
+    payment_ids: HashSet<i64>,
+}
+
+/// Finds what a debt-linked row stands for in this ledger.
+///
+/// A record of the same debt with the same type, date and amount is that row, whatever number it
+/// has now; the row's `record_id` only decides between equal ones. A row without such a record is
+/// a change or a deletion since the export, and [`validate_debt_linked_import_source_in_conn`]
+/// decides on it.
+#[allow(clippy::too_many_arguments)]
+fn debt_link_of_import_row(
+    conn: &Connection,
+    claims: &mut DebtLinkClaims,
+    row_label: &str,
+    source_record_id: i64,
+    debt_id: i64,
+    record_type: &str,
+    date: &str,
+    amount_minor: i64,
+) -> StorageResult<DebtLinkImport> {
+    let validated = validate_debt_linked_import_source_in_conn(
+        conn,
+        row_label,
+        source_record_id,
+        debt_id,
+        record_type,
+        date,
+        amount_minor,
+    );
+    let mut same = Vec::new();
+    for (id, currency, original_minor, base_minor) in
+        debt_records_for_import(conn, debt_id, record_type, date)?
+    {
+        if !claims.record_ids.contains(&id)
+            && debt_amount_of_record(conn, debt_id, &currency, original_minor, base_minor)?
+                == amount_minor
+        {
+            same.push(id);
+        }
+    }
+    let replaced = same
+        .iter()
+        .copied()
+        .find(|id| *id == source_record_id)
+        .or_else(|| same.first().copied());
+    let link = if let Some(record_id) = replaced {
+        let kind = match debt_payment_rows_for_source_record(conn, debt_id, record_id)?.as_slice() {
+            // A payment that lost its record takes this one; otherwise the record stays unlinked.
+            [] => match validated {
+                Ok(kind @ DebtLinkImportKind::RemapPayment { .. })
+                    if record_id == source_record_id =>
+                {
+                    kind
+                }
+                _ => DebtLinkImportKind::Opening,
+            },
+            [payment] => DebtLinkImportKind::RemapPayment {
+                payment_id: payment.0,
+                previous_record_id: Some(record_id),
+            },
+            _ => validated?,
+        };
+        DebtLinkImport {
+            kind,
+            replaced_record_id: Some(record_id),
+        }
+    } else {
+        DebtLinkImport {
+            kind: validated?,
+            replaced_record_id: debt_record_exists_for_import(conn, debt_id, source_record_id)?
+                .then_some(source_record_id),
+        }
+    };
+    let taken = link
+        .replaced_record_id
+        .is_some_and(|id| !claims.record_ids.insert(id))
+        || matches!(&link.kind, DebtLinkImportKind::RemapPayment { payment_id, .. }
+            if !claims.payment_ids.insert(*payment_id));
+    if taken {
+        return Err(format!(
+            "{row_label}: duplicate debt-linked record_id {source_record_id}"
+        ));
+    }
+    Ok(link)
+}
+
+/// Records of a debt with this type and date: id, currency, original and base amounts (minor).
+fn debt_records_for_import(
+    conn: &Connection,
+    debt_id: i64,
+    record_type: &str,
+    date: &str,
+) -> StorageResult<Vec<(i64, String, i64, i64)>> {
+    conn.prepare(
+        "SELECT id, currency, amount_original_minor, amount_base_minor
+         FROM records
+         WHERE related_debt_id = ?1 AND transfer_id IS NULL AND type = ?2 AND date = ?3
+         ORDER BY id",
+    )
+    .map_err(sqlite_err)?
+    .query_map((debt_id, record_type, date), |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })
+    .map_err(sqlite_err)?
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(sqlite_err)
+}
+
+fn debt_record_exists_for_import(
+    conn: &Connection,
+    debt_id: i64,
+    record_id: i64,
+) -> StorageResult<bool> {
+    conn.query_row(
+        "SELECT 1 FROM records WHERE id = ?1 AND related_debt_id = ?2",
+        (record_id, debt_id),
+        |_row| Ok(()),
+    )
+    .optional()
+    .map(|value| value.is_some())
+    .map_err(sqlite_err)
 }
 
 pub(crate) fn validate_debt_linked_import_source_in_conn(
@@ -1638,9 +1776,15 @@ pub(crate) fn parse_csv_tags(value: &str) -> Vec<String> {
 }
 
 pub(crate) fn active_wallet_ids_in_conn(conn: &Connection) -> StorageResult<HashSet<i64>> {
-    let mut stmt = conn
-        .prepare("SELECT id FROM wallets WHERE is_active = 1 ORDER BY id")
-        .map_err(sqlite_err)?;
+    wallet_ids_of(conn, "SELECT id FROM wallets WHERE is_active = 1")
+}
+
+pub(crate) fn all_wallet_ids_in_conn(conn: &Connection) -> StorageResult<HashSet<i64>> {
+    wallet_ids_of(conn, "SELECT id FROM wallets")
+}
+
+fn wallet_ids_of(conn: &Connection, query: &str) -> StorageResult<HashSet<i64>> {
+    let mut stmt = conn.prepare(query).map_err(sqlite_err)?;
     let rows = stmt
         .query_map([], |row| row.get::<_, i64>(0))
         .map_err(sqlite_err)?;
@@ -2447,7 +2591,7 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
     }
 
     #[test]
-    fn import_records_csv_rejects_semantic_remap_from_existing_other_record() {
+    fn import_records_csv_leaves_a_payment_on_its_own_record_beside_an_equal_one() {
         let db_path = create_balance_test_db();
         let conn = Connection::open(&db_path).unwrap();
         insert_test_debt(&conn, 1, "Alex");
@@ -2503,31 +2647,24 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
 
         let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
 
-        assert!(preview.blocking_errors);
-        assert!(
-            preview
-                .errors
-                .iter()
-                .any(|error| { error.contains("is already linked to existing record 7") })
-        );
-        let error = import_records_csv(&db_path, path.to_str().unwrap()).unwrap_err();
-        assert!(error.contains("Operations import contains validation errors"));
-        let payment_record_id: i64 = Connection::open(&db_path)
+        assert!(!preview.blocking_errors);
+        import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+        let payment_note: String = Connection::open(&db_path)
             .unwrap()
             .query_row(
-                "SELECT record_id FROM debt_payments WHERE id = 1",
+                "SELECT note FROM records JOIN debt_payments ON record_id = records.id",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(payment_record_id, 7);
+        assert_eq!(payment_note, "Existing repay");
 
         let _ = fs::remove_file(path);
         remove_test_db(&db_path);
     }
 
     #[test]
-    fn import_records_csv_rejects_existing_payment_like_orphan_debt_record() {
+    fn import_records_csv_keeps_a_debt_record_without_a_payment_unlinked() {
         let db_path = create_balance_test_db();
         let conn = Connection::open(&db_path).unwrap();
         insert_test_debt(&conn, 1, "Alex");
@@ -2559,13 +2696,8 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
 
         let preview = preview_import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
 
-        assert!(preview.blocking_errors);
-        assert!(
-            preview
-                .errors
-                .iter()
-                .any(|error| { error.contains("is not linked to payment history") })
-        );
+        assert!(!preview.blocking_errors);
+        import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
         let payment_count: i64 = Connection::open(&db_path)
             .unwrap()
             .query_row("SELECT COUNT(*) FROM debt_payments", [], |row| row.get(0))
@@ -2606,6 +2738,108 @@ expense,,1,Food,10,KZT,1,10,Wrong,monthly\n",
             .query_row("SELECT COUNT(*) FROM debt_payments", [], |row| row.get(0))
             .unwrap();
         assert_eq!(payment_count, 0);
+
+        let _ = fs::remove_file(path);
+        remove_test_db(&db_path);
+    }
+
+    /// Every debt-linked record with its payment, by content.
+    fn debt_links(db_path: &str) -> Vec<(String, String, String, Option<i64>)> {
+        let conn = Connection::open(db_path).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT r.type, r.date, r.note, p.id FROM records r
+                 LEFT JOIN debt_payments p ON p.record_id = r.id
+                 WHERE r.related_debt_id IS NOT NULL ORDER BY r.date, r.note",
+            )
+            .unwrap();
+        stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
+    }
+
+    #[test]
+    fn debt_rows_find_their_records_after_the_numbers_moved() {
+        for moved in [1, -1] {
+            let db_path = create_balance_test_db();
+            let conn = Connection::open(&db_path).unwrap();
+            insert_test_debt(&conn, 1, "Alex");
+            conn.execute_batch(
+                "UPDATE debts SET total_amount_minor = 30000, remaining_amount_minor = 20000,
+                        created_at = '2026-01-05' WHERE id = 1;
+                 INSERT INTO records (id, type, date, wallet_id, related_debt_id, amount_original,
+                        amount_original_minor, currency, rate_at_operation, rate_at_operation_text,
+                        amount_base, amount_base_minor, category, note)
+                 VALUES (20, 'income', '2026-01-05', 1, 1, 300.0, 30000, 'KZT', 1.0, '1.000000', 300.0, 30000, 'Debt', 'Opening'),
+                        (21, 'expense', '2026-01-06', 1, 1, 50.0, 5000, 'KZT', 1.0, '1.000000', 50.0, 5000, 'Debt payment', 'First'),
+                        (22, 'expense', '2026-01-06', 1, 1, 50.0, 5000, 'KZT', 1.0, '1.000000', 50.0, 5000, 'Debt payment', 'Second');
+                 INSERT INTO debt_payments (id, debt_id, record_id, operation_type, principal_paid_minor, is_write_off, payment_date)
+                 VALUES (1, 1, 21, 'debt_repay', 5000, 0, '2026-01-06'),
+                        (2, 1, 22, 'debt_repay', 5000, 0, '2026-01-06');",
+            )
+            .unwrap();
+            let path = temp_test_path("ledgera_ops_import_moved", "csv");
+            export_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+            let exported = debt_links(&db_path);
+            // What renumbering by date does to the three records.
+            conn.execute_batch(&format!(
+                "PRAGMA foreign_keys = OFF;
+                 UPDATE records SET id = id + 100 WHERE id >= 20;
+                 UPDATE debt_payments SET record_id = record_id + 100;
+                 UPDATE records SET id = id - 100 + ({moved}) WHERE id >= 120;
+                 UPDATE debt_payments SET record_id = record_id - 100 + ({moved});"
+            ))
+            .unwrap();
+            drop(conn);
+
+            let result = import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+            assert_eq!(result.errors, Vec::<String>::new());
+            let content = |links: &[(String, String, String, Option<i64>)]| {
+                links
+                    .iter()
+                    .map(|link| (link.0.clone(), link.1.clone(), link.2.clone(), link.3.is_some()))
+                    .collect::<Vec<_>>()
+            };
+            let imported = debt_links(&db_path);
+            assert_eq!(content(&imported), content(&exported), "moved by {moved}");
+            let payments: HashSet<_> = imported.iter().filter_map(|link| link.3).collect();
+            assert_eq!(payments, HashSet::from([1, 2]));
+
+            let _ = fs::remove_file(path);
+            remove_test_db(&db_path);
+        }
+    }
+
+    #[test]
+    fn operations_of_a_deleted_wallet_survive_a_round_trip() {
+        let db_path = create_balance_test_db();
+        let path = temp_test_path("ledgera_ops_import_deleted_wallet", "csv");
+        let journal = |db_path: &str| {
+            record_list_rows(db_path)
+                .unwrap()
+                .into_iter()
+                .map(|record| (record.date, record.wallet_id, format!("{:.2}", record.amount_base)))
+                .collect::<Vec<_>>()
+        };
+        Connection::open(&db_path)
+            .unwrap()
+            .execute("UPDATE wallets SET is_active = 0 WHERE id = 2", [])
+            .unwrap();
+        let mut before = journal(&db_path);
+        assert!(before.iter().any(|record| record.1 == 2));
+        export_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        let result = import_records_csv(&db_path, path.to_str().unwrap()).unwrap();
+
+        assert_eq!(result.skipped, 0);
+        let mut after = journal(&db_path);
+        before.sort();
+        after.sort();
+        assert_eq!(after, before);
 
         let _ = fs::remove_file(path);
         remove_test_db(&db_path);

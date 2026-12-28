@@ -961,6 +961,8 @@ Secure storage is unavailable: you will have to sign in again after the app clos
 This entry was changed on another device. Saving replaces that change.	This entry was changed on another device. Saving replaces that change.
 Show the new version	Show the new version
 Another device deleted this entry or moved it out of the current filter	Another device deleted this entry or moved it out of the current filter
+Another device deleted this entry	Another device deleted this entry
+The ledger has changed. Check what is entered and try again	The ledger has changed. Check what is entered and try again
 Another device deleted this debt or loan	Another device deleted this debt or loan
 Revoke	Revoke
 Revoke access for this device?	Revoke access for this device?
@@ -1344,3 +1346,37 @@ The key file next to the ledger is missing or damaged, so your recovery key does
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page
 The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.	The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.
 The protection was not changed: something was still being saved. Try again in a moment	The protection was not changed: something was still being saved. Try again in a moment
+Enter the start date	Enter the start date
+Enter the end date	Enter the end date
+Payment amount exceeds remaining debt	Payment amount exceeds remaining debt
+Payment amount must be positive	Payment amount must be positive
+No currency rate for {currency} on {date}	No currency rate for {currency} on {date}
+Current wallet rate is unavailable for currency {currency}	Current wallet rate is unavailable for currency {currency}
+Current-rate analytics has no usable rate for currency {currency}	Current-rate analytics has no usable rate for currency {currency}
+Wallet name already exists: {name}	Wallet name already exists: {name}
+Wallet with non-zero balance cannot be deleted	Wallet with non-zero balance cannot be deleted
+System wallet cannot be deleted	System wallet cannot be deleted
+Transfer currency must match both wallet currencies	Transfer currency must match both wallet currencies
+Commission currency must match the source wallet currency	Commission currency must match the source wallet currency
+Budget for '{name}' already exists for overlapping period	Budget for '{name}' already exists for overlapping period
+Distribution item '{name}' already exists	Distribution item '{name}' already exists
+Distribution subitem '{name}' already exists	Distribution subitem '{name}' already exists
+The file cannot be replaced: it is open in another program or protected	The file cannot be replaced: it is open in another program or protected
+Operations import contains validation errors: {message}	Operations were not imported: {message}
+Mandatory import contains validation errors: {message}	Templates were not imported: {message}
+Row {row} could not be read	Row {row} could not be read
+row {row}: wallet not found ({wallet})	Row {row}: wallet not found ({wallet})
+row {row}: debt not found ({debt})	Row {row}: debt not found ({debt})
+row {row}: missing required field '{field}'	Row {row}: missing required field '{field}'
+row {row}: unsupported type '{type}'	Row {row}: unsupported type '{type}'
+row {row}: {field} must be positive	Row {row}: {field} must be positive
+row {row}: rate of {currency} is not 1, so this file is of a ledger with another base currency	Row {row}: rate of {currency} is not 1, so this file is of a ledger with another base currency
+row {row}: duplicate debt-linked record_id {id}	Row {row}: duplicate debt-linked record_id {id}
+row {row}: debt-linked source record {id} does not belong to debt {debt}	Row {row}: debt-linked source record {id} does not belong to debt {debt}
+row {row}: debt-linked source record {id} is not linked to payment history for debt {debt}	Row {row}: debt-linked source record {id} is not linked to payment history for debt {debt}
+row {row}: debt-linked payment record does not match payment history for debt {debt}	Row {row}: debt-linked payment record does not match payment history for debt {debt}
+row {row}: debt-linked opening record does not match debt {debt}	Row {row}: debt-linked opening record does not match debt {debt}
+row {row}: debt-linked payment exceeds remaining amount for debt {debt}	Row {row}: debt-linked payment exceeds remaining amount for debt {debt}
+Signing in does not share the ledger by itself: add each device with a pairing code or the recovery key.	Signing in does not share the ledger by itself: add each device with a pairing code or the recovery key.
+Sum of top-level item percentages is {total}% (must be 100.00%)	Sum of top-level item percentages is {total}% (must be 100.00%)
+Sum of subitem percentages for '{name}' is {total}% (must be 100.00%)	Sum of subitem percentages for '{name}' is {total}% (must be 100.00%)

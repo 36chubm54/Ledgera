@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.ENTRY_GONE_NOTICE
 import app.ledgera.bridge.SettingsEngine
 import app.ledgera.bridge.currentVersion
 import app.ledgera.lock.BackupSecretException
@@ -159,6 +160,11 @@ class SettingsViewModel(
 
     fun clearFeedback() {
         mutableState.value = mutableState.value.copy(error = null, notice = null)
+    }
+
+    /** The entry of an open window is no longer in the ledger: the window has closed. */
+    fun reportEntryGone() {
+        mutableState.value = mutableState.value.copy(error = null, notice = ENTRY_GONE_NOTICE)
     }
 
     fun clearNotice() {

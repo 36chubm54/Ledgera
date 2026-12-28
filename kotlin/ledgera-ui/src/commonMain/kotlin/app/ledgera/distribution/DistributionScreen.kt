@@ -11,7 +11,10 @@ import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.dialogWidth
-import app.ledgera.ui.formProperties
+import app.ledgera.ui.ChangedElsewhereNotice
+import app.ledgera.ui.FormField
+import app.ledgera.ui.openFormProperties
+import app.ledgera.ui.rememberOpenForm
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.PageScaffold
@@ -174,7 +177,8 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
         Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             LText("Distribution structure", style = MaterialTheme.typography.titleMedium)
             val validation = state.validation
-            LText(if (validation.isEmpty()) "Structure is valid" else validation.joinToString("\n") { it.message }, color = if (validation.isEmpty()) Ledgera.colors.success else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (validation.isEmpty()) LText("Structure is valid", color = Ledgera.colors.success, style = MaterialTheme.typography.bodySmall)
+            validation.forEach { LText(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             val groupedItems = state.items
                 .groupBy { it.groupName.ifBlank { "Ungrouped" } }
                 .toSortedMap()
@@ -430,13 +434,43 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
     }
 }
 
+private data class DistributionDraft(val name: String, val group: String, val pct: String)
+
+private val distributionFields = arrayOf(
+    FormField<DistributionDraft>({ it.name }, { into, from -> into.copy(name = from.name) }),
+    FormField({ it.group }, { into, from -> into.copy(group = from.group) }),
+    FormField({ it.pct }, { into, from -> into.copy(pct = from.pct) }),
+)
+
+/** The item or subitem as it is now; null when it is gone. */
+private fun DistributionDialog.EditNode.now(state: DistributionUiState): DistributionDraft? =
+    if (subitem) {
+        state.items.firstNotNullOfOrNull { item -> item.subitems.firstOrNull { it.id == id } }
+            ?.let { DistributionDraft(it.name, "", it.pct.toString()) }
+    } else {
+        state.items.firstOrNull { it.id == id }?.let { DistributionDraft(it.name, "", it.pct.toString()) }
+    }
+
 @Composable
 internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: DistributionViewModel, close: () -> Unit) {
     val initialFocus = remember(dialog) { FocusRequester() }
     val dialogFocus = remember(dialog) { FocusRequester() }
-    var name by remember(dialog) { mutableStateOf((dialog as? DistributionDialog.EditNode)?.initialName ?: "") }
-    var group by remember(dialog) { mutableStateOf("") }
-    var pct by remember(dialog) { mutableStateOf((dialog as? DistributionDialog.EditNode)?.initialPct ?: "0") }
+    val state by viewModel.state.collectAsState()
+    val edited = dialog as? DistributionDialog.EditNode
+    val now = edited?.now(state)
+    val form = rememberOpenForm(
+        dialog,
+        now ?: DistributionDraft(edited?.initialName.orEmpty(), "", edited?.initialPct ?: "0"),
+        *distributionFields,
+    )
+    val (name, group, pct) = form.draft
+    // An empty list is one not read yet; the last item of all goes with its window's save.
+    LaunchedEffect(dialog, state.items) {
+        if (edited != null && now == null && state.items.isNotEmpty()) {
+            close()
+            viewModel.reportEntryGone()
+        }
+    }
     val parsedPct = MoneyValidation.parseFiniteDecimal(pct)
     val percentageOverLimit = parsedPct != null && parsedPct > 100.0
     val percentageInvalid = parsedPct == null || parsedPct < 0.0
@@ -457,7 +491,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
         close()
     }
 
-    AlertDialog(onDismissRequest = close, properties = formProperties(name, group, pct), title = { LText(title) }, text = {
+    AlertDialog(onDismissRequest = close, properties = openFormProperties(form.touched), title = { LText(title) }, text = {
         val focusTracker = LocalShortcutFocusTracker.current
         LaunchedEffect(dialog, initialFocus, dialogFocus, focusTracker) {
             repeat(40) {
@@ -472,12 +506,13 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
                 .dialogWidth()
                 .focusRequester(dialogFocus)
                 .focusable()
-                .formKeyboardNavigation(close, ::submit),
+                .formKeyboardNavigation(onCancel = close, onConfirm = { submit() }),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (form.changedElsewhere) ChangedElsewhereNotice(form::takeChangedVersion)
             OutlinedTextField(
                 name,
-                { name = it },
+                { form.draft = form.draft.copy(name = it) },
                 label = { LText("Name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(initialFocus).shortcutTextInput(),
@@ -485,7 +520,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
             if (dialog is DistributionDialog.NewItem) {
                 OutlinedTextField(
                     group,
-                    { group = it },
+                    { form.draft = form.draft.copy(group = it) },
                     label = { LText("Group") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().shortcutTextInput(),
@@ -494,7 +529,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
             if (dialog is DistributionDialog.NewItem || dialog is DistributionDialog.NewSubitem || dialog is DistributionDialog.EditNode) {
                 OutlinedTextField(
                     value = pct,
-                    onValueChange = { pct = it },
+                    onValueChange = { form.draft = form.draft.copy(pct = it) },
                     label = { LText("Percent") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().shortcutTextInput(),
@@ -510,7 +545,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
         }
     }, confirmButton = {
         Button(
-            onClick = ::submit,
+            onClick = { submit() },
             enabled = !percentageInvalid && !percentageOverLimit && name.isNotBlank(),
         ) { LText("Save") }
     }, dismissButton = { TextButton(onClick = close) { LText("Cancel") } })

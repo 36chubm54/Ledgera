@@ -23,6 +23,9 @@ _Avoid_: "route", "URL", "screen" for it.
 **Link key** (ключ связи): what names the operation, debt or template at the other end of a link (`storage/src/record_links.rs`, ADR 0015): the uuid, or `#` and the local id in a ledger that never synced. One with a local id is kept only together with the ledger revision it was read at: `current_row_key` gives the key of now (`storage/src/id_moves.rs`).
 _Avoid_: "id" for it (local ids are renumbered).
 
+**Open form** (открытая форма): an edit form of an existing entry while the ledger can change under it (`ui/OpenForm.kt`, ADR 0010). It holds the entry as the form last saw it and goes field by field: an untouched field takes the new value, a touched one keeps what was typed. A field changed on both sides is **disputed** (спорное поле), and only then the form asks. What cannot be split, such as an amount with its currency and rate, is one field.
+_Avoid_: "conflict" for a disputed field (sync conflicts are about changes already saved).
+
 **Open ledger** (открытый учёт): one ledger while the app has it open: the models of its screens, the order they start in, its sync, cloud and rates, the pause before an update and the closing (`shell/OpenLedger.kt`, ADR 0012). The window, the tray and the updater use it and know nothing about the order.
 _Avoid_: "session", "engine" for the whole of it (the engine is what it works on), "profile" (a profile is a ledger the app can open).
 

@@ -1,6 +1,7 @@
 package app.ledgera.budget
 
 import app.ledgera.bridge.BudgetEngine
+import app.ledgera.ui.ENTRY_GONE_NOTICE
 import app.ledgera.model.money
 import app.ledgera.model.BudgetItem
 import app.ledgera.model.BudgetResultItem
@@ -57,6 +58,22 @@ class BudgetViewModelTest {
     }
 
     @Test
+    fun anEmptyDateIsNamedInsteadOfItsFormat() {
+        val viewModel = BudgetViewModel(FakeBudgetEngine(), CoroutineScope(Dispatchers.Unconfined))
+        val draft = BudgetDraft(scopeValue = "Travel", startDate = "01.12.2026", endDate = "31.12.2026", limitBase = "1000")
+        fun refusal(draft: BudgetDraft): String? {
+            viewModel.openCreateDialog()
+            viewModel.updateDraft(draft)
+            viewModel.createBudget()
+            return viewModel.state.value.error
+        }
+
+        assertEquals("Enter the start date", refusal(draft.copy(startDate = "")))
+        assertEquals("Enter the end date", refusal(draft.copy(endDate = " ")))
+        assertEquals("Dates must use the selected regional date format", refusal(draft.copy(endDate = "31.12")))
+    }
+
+    @Test
     fun localizedLimitIsCanonicalizedBeforeCreate() {
         val engine = FakeBudgetEngine()
         val viewModel = BudgetViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
@@ -100,16 +117,49 @@ class BudgetViewModelTest {
 
         assertEquals(initialCalls, engine.suggestionCalls)
     }
+
+    @Test
+    fun anOpenLimitFollowsAnotherDevice() {
+        val engine = FakeBudgetEngine()
+        fun limit(value: String) {
+            engine.budgets = listOf(BudgetItem(1, "Food", "category", "Food", "2026-01-01", "2026-01-31", money(value), false))
+        }
+        limit("100.00")
+        val viewModel = BudgetViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        viewModel.selectBudget(1)
+        viewModel.openEditLimit()
+
+        limit("200.00")
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals("200.00", viewModel.state.value.editLimit)
+        assertEquals(false, viewModel.state.value.changedElsewhere)
+
+        viewModel.updateEditLimit("250")
+        limit("300.00")
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals("250", viewModel.state.value.editLimit)
+        assertEquals(true, viewModel.state.value.changedElsewhere)
+        viewModel.takeChangedLimit()
+        assertEquals("300.00", viewModel.state.value.editLimit)
+
+        engine.budgets = emptyList()
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals(null, viewModel.state.value.editLimitBudgetId)
+        assertEquals(ENTRY_GONE_NOTICE, viewModel.state.value.notice)
+        assertEquals(emptyList(), engine.limits)
+    }
 }
 
 private class FakeBudgetEngine : BudgetEngine {
+    var budgets = emptyList<BudgetItem>()
+    val limits = mutableListOf<String>()
     var created: CreateBudgetRequest? = null
     var suggestionCalls: Int = 0
     var listGate: CompletableDeferred<Unit>? = null
 
     override suspend fun listBudgets(): List<BudgetItem> {
         listGate?.await()
-        return emptyList()
+        return budgets
     }
     override suspend fun listBudgetResults(today: String?): List<BudgetResultItem> = emptyList()
     override suspend fun budgetScopeSuggestions(scopeType: String): List<String> {
@@ -120,6 +170,9 @@ private class FakeBudgetEngine : BudgetEngine {
         created = request
         return BudgetItem(1, request.category, request.scopeType, request.scopeValue, request.startDate, request.endDate, money(request.limitBase), request.includeMandatory)
     }
-    override suspend fun updateBudgetLimit(budgetId: Long, limitBase: String): BudgetItem = error("unused")
+    override suspend fun updateBudgetLimit(budgetId: Long, limitBase: String): BudgetItem {
+        limits += limitBase
+        return budgets.first { it.id == budgetId }
+    }
     override suspend fun deleteBudget(budgetId: Long): Boolean = true
 }

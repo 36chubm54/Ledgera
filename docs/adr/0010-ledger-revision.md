@@ -30,6 +30,10 @@ nothing failed when it was not.
 - An automatic reload is quiet: no loading state, no disabled buttons; dialogs, drafts,
   filters, selection and messages stay. If it fails, the old numbers stay, it is tried again
   after a few seconds, and only the second failure is shown.
+- An edit form stays open too, and follows its entry field by field (`ui/OpenForm.kt`): what
+  nobody touched here takes the new value, because saving the old one would undo the other
+  device's change in silence. It asks only when both changed the same field. A window whose
+  entry was deleted closes and says so. A save reads the ledger again first if it is out of date.
 - A built report is a document the user asked for, so it is not replaced: a line says that the
   ledger has changed, with a button that builds it again.
 - While the window is hidden in the tray, only the number of waiting payments follows the
