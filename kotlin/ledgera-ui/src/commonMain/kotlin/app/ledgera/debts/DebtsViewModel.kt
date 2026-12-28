@@ -3,6 +3,7 @@ package app.ledgera.debts
 import app.ledgera.bridge.DebtsEngine
 import app.ledgera.bridge.KeyedRow
 import app.ledgera.bridge.currentVersion
+import app.ledgera.bridge.overdraftWarnings
 import app.ledgera.model.CreateDebtRequest
 import app.ledgera.model.DebtActionDraft
 import app.ledgera.model.DebtDraft
@@ -12,6 +13,7 @@ import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.RegisterDebtPaymentRequest
 import app.ledgera.model.UpdateDebtRequest
 import app.ledgera.model.WalletOption
+import app.ledgera.model.WalletOverdraft
 import app.ledgera.operations.RowHighlight
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
@@ -551,6 +553,10 @@ class DebtsViewModel(
     fun updateDeleteLinkedRecord(deleteLinkedRecord: Boolean) {
         mutableState.value = mutableState.value.copy(deleteLinkedRecord = deleteLinkedRecord, error = null)
     }
+
+    /** The wallets to warn about when a payment is deleted together with its [recordId] operation. */
+    suspend fun overdraftsAfterDelete(recordId: Long): List<WalletOverdraft> =
+        engine.overdraftWarnings(listOf(recordId))
 
     fun closeDeletePaymentDialog() {
         mutableState.value = mutableState.value.copy(

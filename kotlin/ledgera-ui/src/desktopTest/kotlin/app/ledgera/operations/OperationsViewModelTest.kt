@@ -396,6 +396,31 @@ class OperationsViewModelTest {
     }
 
     @Test
+    fun ticksAndAnOpenEditFollowTheUuidOfTheirOperation() {
+        val records = mutableListOf(operationRecord(id = 1).copy(key = "a"), operationRecord(id = 2).copy(key = "b"))
+        val adapter = FakeEngineAdapter(records = records)
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+        viewModel.refresh()
+        viewModel.select(2)
+        viewModel.toggleBulkRecord(2)
+
+        records[0] = records[0].copy(key = "older")
+        records[1] = records[1].copy(key = "a")
+        records += operationRecord(id = 3).copy(key = "b")
+        viewModel.refresh()
+        val state = viewModel.state.value
+        assertEquals(setOf(3L), state.selectedBulkRecordIds)
+        assertEquals(3L, state.selectedRecordId)
+        assertEquals(3L, state.editDraft?.id)
+        assertEquals(false, state.changedElsewhere)
+
+        records.removeLast()
+        viewModel.refresh()
+        assertEquals(emptySet(), viewModel.state.value.selectedBulkRecordIds)
+        assertEquals(null, viewModel.state.value.editDraft)
+    }
+
+    @Test
     fun reloadAfterAMutationUpdatesTheJournal() {
         val adapter = FakeEngineAdapter(records = mutableListOf(operationRecord(id = 1)))
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)

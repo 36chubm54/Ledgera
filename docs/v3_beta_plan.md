@@ -68,6 +68,10 @@ Current status:
   A debt in another currency is booked at the rate of the operation date and
   its funds check runs in the wallet's currency. This intentionally differs
   from the frozen Python `DebtService`, which books every debt at rate 1.
+- Editing an operation or a transfer is refused when it takes money out of a
+  wallet that may not go below zero and leaves it there; edits that take
+  nothing pass. This intentionally differs from the frozen Python, whose
+  record edit has no funds check.
 - Mandatory wiring has started: Kotlin Desktop can list/create/update/delete
   mandatory templates, add a template to Operations records, confirm
   or skip waiting auto-payments, and run CSV/XLSX previewed replace-import/export through

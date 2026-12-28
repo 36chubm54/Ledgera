@@ -1,5 +1,6 @@
 package app.ledgera.operations
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -13,6 +14,8 @@ import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.buildLocalizationCatalogs
 import app.ledgera.localization.parseLocalizationCatalog
+import app.ledgera.debts.DeletePaymentConfirmDialog
+import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.Money
 import app.ledgera.model.WalletOverdraft
 import app.ledgera.shortcuts.ProvideShortcutController
@@ -23,7 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The delete confirmation names the wallets that will go below zero. */
+/** The delete confirmation names what is deleted and the wallets that will go below zero. */
 @OptIn(ExperimentalComposeUiApi::class)
 class DeleteWarningTest {
     @Test
@@ -39,13 +42,47 @@ class DeleteWarningTest {
         assertEquals(0, shownFor(emptyList()).count { "минус" in it })
     }
 
-    private fun shownFor(overdrafts: List<WalletOverdraft>): List<String> =
+    @Test
+    fun theOperationIsNamed() {
+        val row = shownFor(emptyList()).single { "Продукты" in it }
+        assertTrue("07.01.2026" in row && "-150" in row, row)
+    }
+
+    @Test
+    fun ofManyOperationsTheFirstAreNamedAndTheRestCounted() {
+        val items = buildOperationJournal((1L..7L).map { operationRecord(id = it, category = "Продукты") })
+        val texts = shown { DeleteSelectedOperationsConfirmDialog(items, items.size, emptyList(), onConfirm = {}, onCancel = {}) }
+        assertEquals(5, texts.count { "Продукты" in it })
+        assertTrue("И ещё 2" in texts, "$texts")
+    }
+
+    @Test
+    fun aDebtPaymentDeletedWithItsOperationWarnsToo() {
+        val payment = DebtPaymentItem(
+            id = 1, debtId = 1, recordId = 5, operationType = "loan_collect", principalPaid = Money(10_000, "KZT"),
+            isWriteOff = false, paymentDate = "2026-01-07",
+        )
+        val texts = shown {
+            DeletePaymentConfirmDialog(
+                payment, listOf(WalletOverdraft("Наличные", Money(-300_000, "KZT"))), deleteLinkedRecord = true,
+                engineError = null, submitting = false, onDeleteLinkedRecordChange = {}, onConfirm = {}, onCancel = {},
+            )
+        }
+        assertEquals(1, texts.count { "Кошелёк «Наличные» уйдёт в минус: " in it }, "$texts")
+    }
+
+    private fun shownFor(overdrafts: List<WalletOverdraft>): List<String> = shown {
+        val item = operationRecord(id = 1, type = "expense", date = "2026-01-07", amountOriginal = "150", category = "Продукты")
+        DeleteConfirmDialog(buildOperationJournal(listOf(item)), overdrafts, onConfirm = {}, onCancel = {})
+    }
+
+    private fun shown(dialog: @Composable () -> Unit): List<String> =
         ImageComposeScene(1200, 640, Density(2f)).use { scene ->
             scene.setContent {
                 CompositionLocalProvider(LocalAppLocalization provides russian()) {
                     LedgeraTheme {
                         ProvideShortcutController(ShortcutController()) {
-                            DeleteConfirmDialog(overdrafts, onConfirm = {}, onCancel = {})
+                            dialog()
                         }
                     }
                 }

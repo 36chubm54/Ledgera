@@ -98,6 +98,7 @@ import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentLedgerDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -177,7 +178,23 @@ interface DashboardEngine : LedgerSource {
     suspend fun deleteDashboardGoal(goalId: Long) = Unit
 }
 
-interface OperationsEngine : LedgerSource {
+/** Warns before operations are deleted. */
+interface DeletionEngine : LedgerSource {
+    /** The wallets that may not go below zero and will, once these operations are deleted. */
+    suspend fun overdraftsAfterDelete(recordIds: List<Long>, transferIds: List<Long>): List<WalletOverdraft> = emptyList()
+}
+
+/** Nothing when the balance cannot be told (a currency without a rate): the warning never stands in the way of deleting. */
+suspend fun DeletionEngine.overdraftWarnings(recordIds: List<Long>, transferIds: List<Long> = emptyList()): List<WalletOverdraft> =
+    try {
+        overdraftsAfterDelete(recordIds, transferIds)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+interface OperationsEngine : DeletionEngine {
     suspend fun baseCurrency(): String
     suspend fun listRecords(filter: OperationFilter): List<OperationRecord>
     suspend fun getRecord(recordId: Long): OperationRecord?
@@ -193,8 +210,6 @@ interface OperationsEngine : LedgerSource {
     suspend fun updateTransfer(transferId: Long, request: UpdateTransferRequest): UpdateTransferResult
     suspend fun deleteTransfer(transferId: Long): Boolean
     suspend fun deleteAllOperations(): OperationDeleteResult
-    /** The wallets to warn about before these operations are deleted. */
-    suspend fun overdraftsAfterDelete(recordIds: List<Long>, transferIds: List<Long>): List<WalletOverdraft> = emptyList()
     suspend fun deleteOperationsSelection(recordIds: List<Long>, transferIds: List<Long>): OperationDeleteResult
     suspend fun previewImportRecordsCsv(path: String): OperationImportResult
     suspend fun importRecordsCsv(path: String): OperationImportResult
@@ -338,7 +353,7 @@ interface BudgetEngine : LedgerSource {
     suspend fun deleteBudget(budgetId: Long): Boolean = false
 }
 
-interface DebtsEngine : LedgerSource {
+interface DebtsEngine : DeletionEngine {
     suspend fun baseCurrency(): String
     suspend fun listWallets(): List<WalletOption>
     suspend fun listDebts(): List<DebtItem>

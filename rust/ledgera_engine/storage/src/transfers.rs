@@ -1,6 +1,7 @@
 //! Transfers between wallets, in the base currency and across currencies, with commission records.
 
 use super::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn transfer_list_rows(db_path: &str) -> StorageResult<Vec<TransferRow>> {
     let conn = open_sqlite_connection(db_path)?;
@@ -317,27 +318,7 @@ pub fn update_transfer(
 
         let linked = transfer_linked_record_ids_in_tx(tx, transfer_id)?;
         let commission_marker = format!("[transfer:{transfer_id}]");
-        let commission_minor = tx
-            .query_row(
-                "SELECT COALESCE(SUM(COALESCE(amount_original_minor, CAST(ROUND(amount_original * 100.0) AS INTEGER))), 0)
-                 FROM records
-                 WHERE transfer_id IS NULL
-                   AND note = ?1",
-                [commission_marker.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .map_err(sqlite_err)?;
-
-        if !from_wallet.allow_negative {
-            let balance_minor = wallet_native_balance_minor_excluding_transfer_in_tx(
-                tx,
-                payload.from_wallet_id,
-                transfer_id,
-            )?;
-            if balance_minor - amount_minor - commission_minor < 0 {
-                return Err("Insufficient funds in source wallet".to_owned());
-            }
-        }
+        let money_before = transfer_money_by_wallet_in_tx(tx, transfer_id, &commission_marker)?;
 
         tx.execute(
             "UPDATE transfers
@@ -479,6 +460,8 @@ pub fn update_transfer(
             )
             .map_err(sqlite_err)?;
         }
+
+        ensure_transfer_edit_is_funded_in_tx(tx, transfer_id, &commission_marker, &money_before)?;
 
         // A transfer first made as a currency transfer keeps its own source/target
         // columns; both wallets now share one currency, so they mirror the amount.
@@ -1040,12 +1023,58 @@ pub(crate) fn validate_transfer_commission_update(
     Ok(())
 }
 
-pub(crate) fn wallet_native_balance_minor_excluding_transfer_in_tx(
+/// What a transfer with its commission adds to each wallet, in the wallet's own currency.
+fn transfer_money_by_wallet_in_tx(
     tx: &rusqlite::Transaction<'_>,
-    wallet_id: i64,
     transfer_id: i64,
-) -> StorageResult<i64> {
-    wallet_native_balance_minor_filtered_in_tx(tx, wallet_id, Some(transfer_id))
+    commission_marker: &str,
+) -> StorageResult<BTreeMap<i64, i64>> {
+    let signed_expr = signed_minor_amount_expr("amount_original", "type");
+    let mut stmt = tx
+        .prepare(&format!(
+            "SELECT wallet_id, currency, {signed_expr} FROM records
+             WHERE transfer_id = ?1 OR (transfer_id IS NULL AND note = ?2)"
+        ))
+        .map_err(sqlite_err)?;
+    let rows = stmt
+        .query_map((transfer_id, commission_marker), |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?))
+        })
+        .map_err(sqlite_err)?;
+    let mut money = BTreeMap::new();
+    for row in rows {
+        let (wallet_id, currency, signed_minor) = row.map_err(sqlite_err)?;
+        let wallet_currency = wallet_currency_in_tx(tx, wallet_id)?;
+        *money.entry(wallet_id).or_insert(0) +=
+            amount_in_wallet_currency(tx, signed_minor, &currency, &wallet_currency)?;
+    }
+    Ok(money)
+}
+
+/// Fails when editing a transfer took money out of a wallet that must not go below zero and
+/// left it there: the source, or the wallet that received the transfer before. Call it after
+/// the records are written. As with a standalone record, a change that takes nothing passes.
+fn ensure_transfer_edit_is_funded_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    transfer_id: i64,
+    commission_marker: &str,
+    before: &BTreeMap<i64, i64>,
+) -> StorageResult<()> {
+    let after = transfer_money_by_wallet_in_tx(tx, transfer_id, commission_marker)?;
+    let touched: BTreeSet<i64> = before.keys().chain(after.keys()).copied().collect();
+    for wallet_id in touched {
+        let of = |money: &BTreeMap<i64, i64>| money.get(&wallet_id).copied().unwrap_or(0);
+        if of(&after) < of(before) && is_wallet_overdrawn_in_tx(tx, wallet_id)? {
+            // A wallet the transfer does not take from can only be the one that received it before.
+            return Err(if of(&after) < 0 {
+                "Insufficient funds in source wallet"
+            } else {
+                "The wallet that received the transfer has already spent the money"
+            }
+            .to_owned());
+        }
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2155,6 +2184,88 @@ mod tests {
             record_get_row(&db_path, 1).unwrap().unwrap().category,
             "Salary"
         );
+        remove_test_db(&db_path);
+    }
+
+    /// 100 went from wallet 101 to 102, which has spent it; 103 is empty. None may go below zero.
+    fn spent_transfer(name: &str) -> (String, i64) {
+        let db_path = wallet_series_test_db(name);
+        for (id, balance) in [(101, 100.0), (102, 0.0), (103, 0.0)] {
+            insert_series_wallet(&db_path, id, "KZT", balance, true);
+        }
+        let transfer = create_transfer(
+            &db_path,
+            &TransferCreatePayload {
+                from_wallet_id: 101,
+                to_wallet_id: 102,
+                date: "2026-02-01".to_owned(),
+                amount: "100".to_owned(),
+                currency: "KZT".to_owned(),
+                note: String::new(),
+                commission_amount: "0".to_owned(),
+                commission_currency: "KZT".to_owned(),
+            },
+        )
+        .unwrap();
+        insert_series_record(&db_path, 102, "expense", "2026-02-02", 100.0, "KZT");
+        (db_path, transfer.id)
+    }
+
+    fn edited(to_wallet_id: i64, amount: &str, note: &str) -> TransferUpdatePayload {
+        TransferUpdatePayload {
+            from_wallet_id: 101,
+            to_wallet_id,
+            date: "2026-02-01".to_owned(),
+            amount: amount.to_owned(),
+            currency: "KZT".to_owned(),
+            note: note.to_owned(),
+        }
+    }
+
+    fn balance(db_path: &str, wallet_id: i64) -> i64 {
+        let conn = Connection::open(db_path).unwrap();
+        wallet_native_balance_minor_in_tx(&conn, wallet_id).unwrap()
+    }
+
+    #[test]
+    fn a_transfer_edit_does_not_take_money_the_receiver_has_spent() {
+        let (db_path, id) = spent_transfer("transfer_receiver");
+        for change in [edited(102, "10", ""), edited(103, "100", "")] {
+            assert_eq!(
+                update_transfer(&db_path, id, &change).unwrap_err(),
+                "The wallet that received the transfer has already spent the money"
+            );
+        }
+        assert_eq!([101, 102, 103].map(|wallet| balance(&db_path, wallet)), [0, 0, 0]);
+        // Where a negative balance is allowed, the same edit passes.
+        Connection::open(&db_path)
+            .unwrap()
+            .execute("UPDATE wallets SET allow_negative = 1 WHERE id = 102", [])
+            .unwrap();
+        update_transfer(&db_path, id, &edited(103, "100", "")).unwrap();
+        assert_eq!([101, 102, 103].map(|wallet| balance(&db_path, wallet)), [0, -10_000, 10_000]);
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn a_transfer_edit_that_takes_nothing_passes_from_an_overdrawn_wallet() {
+        let (db_path, id) = spent_transfer("transfer_source");
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(
+                "UPDATE wallets SET initial_balance = 50, initial_balance_minor = 5000 WHERE id = 101;
+                 UPDATE wallets SET allow_negative = 1 WHERE id = 102;",
+            )
+            .unwrap();
+        assert_eq!(balance(&db_path, 101), -5_000);
+        assert_eq!(update_transfer(&db_path, id, &edited(102, "100", "rent")).unwrap().note, "rent");
+        update_transfer(&db_path, id, &edited(102, "90", "")).unwrap();
+        assert_eq!(balance(&db_path, 101), -4_000);
+        assert_eq!(
+            update_transfer(&db_path, id, &edited(102, "95", "")).unwrap_err(),
+            "Insufficient funds in source wallet"
+        );
+        assert_eq!(balance(&db_path, 101), -4_000);
         remove_test_db(&db_path);
     }
 }

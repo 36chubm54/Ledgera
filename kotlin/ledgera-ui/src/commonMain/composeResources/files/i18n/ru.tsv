@@ -121,6 +121,9 @@ No auto-payments are waiting	Нет автоплатежей, которые ж�
 No currency rate for this payment. Add one in Settings or change the date.	Для этого платежа нет курса валюты. Добавьте его в Настройках или измените дату.
 Insufficient funds in wallet	В кошельке недостаточно средств, а отрицательный остаток для него запрещён
 Insufficient funds in source wallet	В кошельке-источнике недостаточно средств, а отрицательный остаток для него запрещён
+The wallet that received the transfer has already spent the money	Кошелёк, получивший перевод, уже потратил эти деньги, а отрицательный остаток для него запрещён
+And {count} more	И ещё {count}
+The journal has changed. Check what is selected and try again	Журнал изменился. Проверьте, что выбрано, и повторите
 Not enough money in the wallet. Choose another wallet, change the amount or top it up.	В кошельке не хватает денег. Выберите другой кошелёк, измените сумму или пополните его.
 Nothing is booked until you confirm it. Unchecked payments stay in this list.	Без вашего подтверждения ничего не проводится. Неотмеченные платежи останутся в этом списке.
 Planned for {date}	Запланировано на {date}

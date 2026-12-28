@@ -4,6 +4,7 @@ import app.ledgera.bridge.KeyedRow
 import app.ledgera.bridge.LedgerVersion
 import app.ledgera.bridge.OperationsEngine
 import app.ledgera.bridge.currentVersion
+import app.ledgera.bridge.overdraftWarnings
 import app.ledgera.model.CreateOperationRequest
 import app.ledgera.model.CreateTransferRequest
 import app.ledgera.model.CurrencyTransferQuote
@@ -21,6 +22,7 @@ import app.ledgera.model.UpdateTransferRequest
 import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.WalletOption
 import app.ledgera.model.WalletOverdraft
+import app.ledgera.shell.LOCAL_KEY_PREFIX
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
 import app.ledgera.shell.PlaceRow
@@ -30,7 +32,6 @@ import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -104,10 +105,44 @@ data class OperationsUiState(
 internal const val OPERATION_ADDED_NOTICE = "Operation added"
 internal const val OPERATION_ADDED_HIDDEN_NOTICE = "Operation added, but hidden by the current filter"
 internal const val DELETE_ALL_FILTERED_NOTICE = "Reset the filter to delete all operations"
+internal const val JOURNAL_CHANGED_ERROR = "The journal has changed. Check what is selected and try again"
 internal const val SAVED_HIDDEN_NOTICE = "Saved, but hidden by the current filter"
 
 internal const val CHANGED_ELSEWHERE_GONE_NOTICE =
     "Another device deleted this entry or moved it out of the current filter"
+
+/** What a person sees of the operation: neither its local id nor how links name it. */
+private fun OperationRecord.content(): OperationRecord = copy(id = 0, key = null, debtKey = null, templateKey = null)
+
+/**
+ * The operations of the [before] list, read at the ledger revision [since], in the [now] list:
+ * a change can give their local ids to other operations.
+ */
+private class FollowedRows(
+    before: List<OperationRecord>,
+    private val since: Long,
+    now: List<OperationRecord>,
+    private val engine: OperationsEngine,
+) {
+    private val beforeById by lazy { before.associateBy { it.id } }
+    private val nowById by lazy { now.associateBy { it.id } }
+    private val nowByKey by lazy { now.filter { it.key != null }.associateBy { it.key } }
+
+    /** The operation that had [id], also when its content changed since; null when it is gone. */
+    fun latest(id: Long): OperationRecord? {
+        val key = beforeById[id]?.key
+        if (key != null && !key.startsWith(LOCAL_KEY_PREFIX)) return nowByKey[key]
+        val moved = engine.currentRowKey(KeyedRow.Record, "$LOCAL_KEY_PREFIX$id", since)
+        return moved?.removePrefix(LOCAL_KEY_PREFIX)?.toLongOrNull()?.let(nowById::get)
+    }
+
+    /** [latest] for a mark to delete by: never another operation that merely took the id. */
+    fun same(id: Long): OperationRecord? {
+        val was = beforeById[id] ?: return null
+        val byUuid = was.key?.startsWith(LOCAL_KEY_PREFIX) == false
+        return latest(id)?.takeIf { byUuid || it.content() == was.content() }
+    }
+}
 
 internal fun recordJournalKey(recordId: Long): String = "record:$recordId"
 
@@ -152,6 +187,12 @@ class OperationsViewModel(
     /** The operation a link leads to, looked up in the records of the next load. */
     private var pendingReveal: ((OperationRecord) -> Boolean)? = null
     private var highlightSeq = 0L
+
+    /** The operation just saved in the edit dialog, selected in the list that shows its new id. */
+    private var savedRecordId: Long? = null
+
+    /** The ledger revision the records on screen were read at: their ids are the ones of then. */
+    private var listedRevision = 0L
 
     /** The operation Back or Forward returns to, waiting for a list that is up to date. */
     private var pendingReturn: PlaceRow? = null
@@ -243,6 +284,7 @@ class OperationsViewModel(
         fullJournal = null
         if (kept.version != refreshLoads.currentVersion || kept.invalidations != refreshLoads.invalidations) return false
         refreshLoads.adopt()
+        listedRevision = kept.version?.revision ?: listedRevision
         mutableState.value = current.copy(
             loading = false,
             error = null,
@@ -300,6 +342,7 @@ class OperationsViewModel(
             },
             start = start,
         ) { isCurrent ->
+            val revision = engine.ledgerRevision.value
             val snapshot = engine.operationsSnapshot(engineFilter, WALLET_SPARKLINE_DAYS)
             val records = snapshot.records
             val wallets = snapshot.wallets
@@ -344,10 +387,15 @@ class OperationsViewModel(
                 savedShown -> RowHighlight(savedKey, ++highlightSeq)
                 else -> null
             }
+            val follow = FollowedRows(currentState.records, listedRevision, records, engine)
+            listedRevision = revision
+            val selectedNow = savedRecordId?.takeIf { id -> records.any { it.id == id } }
+                ?: currentState.selectedRecordId?.let { follow.same(it)?.id }
+            savedRecordId = null
             val edited = currentState.editDraft?.id?.let { id ->
                 editSource?.takeIf { it.id == id }
             }
-            val editNow = edited?.let { source -> records.firstOrNull { it.id == source.id } }
+            val editNow = edited?.let { source -> follow.latest(source.id) }
             val editedTransfer = currentState.transferDraft?.id?.let { id ->
                 transferSource?.takeIf { rows -> rows.isNotEmpty() && rows.all { it.transferId == id } }
             }
@@ -357,8 +405,9 @@ class OperationsViewModel(
             val editGone = (edited != null && editNow == null) ||
                 (editedTransfer != null && transferNow.isNullOrEmpty())
             val changedElsewhere = currentState.changedElsewhere ||
-                (edited != null && editNow != null && editNow != edited) ||
-                (editedTransfer != null && !transferNow.isNullOrEmpty() && transferNow != editedTransfer)
+                (edited != null && editNow != null && editNow.content() != edited.content()) ||
+                (editedTransfer != null && !transferNow.isNullOrEmpty() &&
+                    transferNow.map { it.content() } != editedTransfer.map { it.content() })
             if (editNow != null) editSource = editNow
             if (!transferNow.isNullOrEmpty()) transferSource = transferNow
             val loadedNotice = when {
@@ -386,21 +435,14 @@ class OperationsViewModel(
                 expenseCategories = suggestions.expenseCategories,
                 incomeNoteSuggestions = suggestions.incomeNotes,
                 expenseNoteSuggestions = suggestions.expenseNotes,
-                selectedRecordId = currentState.selectedRecordId?.takeIf { selectedId ->
-                    records.any { it.id == selectedId }
-                },
+                selectedRecordId = selectedNow,
                 selectiveDeleteMode = currentState.selectiveDeleteMode,
-                selectedBulkRecordIds = currentState.selectedBulkRecordIds
-                    .filterTo(mutableSetOf()) { selectedId ->
-                        records.any { it.id == selectedId }
-                    },
+                selectedBulkRecordIds = currentState.selectedBulkRecordIds.mapNotNullTo(mutableSetOf()) { follow.same(it)?.id },
                 selectedBulkTransferIds = currentState.selectedBulkTransferIds
                     .filterTo(mutableSetOf()) { selectedId ->
                         records.any { it.transferId == selectedId }
                     },
-                editDraft = currentState.editDraft?.takeIf { draft ->
-                    draft.id != null && records.any { it.id == draft.id }
-                },
+                editDraft = editNow?.let { currentState.editDraft?.copy(id = it.id) },
                 transferDraft = currentState.transferDraft?.takeIf { editedTransfer == null || !editGone },
                 changedElsewhere = changedElsewhere && !editGone &&
                     (currentState.editDraft != null || currentState.transferDraft != null),
@@ -452,6 +494,7 @@ class OperationsViewModel(
             return
         }
         editSource = record
+        savedRecordId = null
         mutableState.value = mutableState.value.copy(
             selectedRecordId = recordId,
             editDraft = record?.toDraft(),
@@ -463,6 +506,7 @@ class OperationsViewModel(
     }
 
     fun clearSelection() {
+        savedRecordId = null
         mutableState.value = mutableState.value.copy(
             selectedRecordId = null,
             selectiveDeleteMode = false,
@@ -1007,9 +1051,10 @@ class OperationsViewModel(
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                // A date change renumbers record ids, so select the id the engine returns.
+                // A date change renumbers record ids, so the list to come selects the id the engine returns.
                 val updated = engine.updateRecordWithTagColors(draft.id, request)
-                mutableState.value = mutableState.value.copy(selectedRecordId = updated.id, editDraft = null)
+                savedRecordId = updated.id
+                mutableState.value = mutableState.value.copy(selectedRecordId = null, editDraft = null)
                 refresh(notice = "Operation updated", highlightKey = recordJournalKey(updated.id))
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(
@@ -1052,16 +1097,27 @@ class OperationsViewModel(
         }
     }
 
+    /**
+     * Before what is selected is deleted by its ids: they are the ones of the list on screen,
+     * and a change since may have given them to other operations.
+     */
+    private suspend fun catchUp() {
+        if (refreshLoads.settled) return
+        load(settledFilter(), quiet = true)
+        refreshLoads.join()
+        check(refreshLoads.settled) { JOURNAL_CHANGED_ERROR }
+    }
+
     fun deleteSelected() {
-        val recordId = mutableState.value.selectedRecordId
-        if (recordId == null) {
+        if (mutableState.value.selectedRecordId == null) {
             mutableState.value = mutableState.value.copy(error = "Select a record first", notice = null)
             return
         }
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                engine.deleteRecord(recordId)
+                catchUp()
+                engine.deleteRecord(checkNotNull(mutableState.value.selectedRecordId) { JOURNAL_CHANGED_ERROR })
                 mutableState.value = mutableState.value.copy(selectedRecordId = null, editDraft = null)
                 refresh(notice = "Operation deleted")
             }.onFailure { error ->
@@ -1096,18 +1152,9 @@ class OperationsViewModel(
         }
     }
 
-    /**
-     * The wallets to warn about in a delete confirmation. Nothing when the balance cannot be
-     * told (a currency without a rate): the warning never stands in the way of deleting.
-     */
+    /** The wallets to warn about in a delete confirmation. */
     suspend fun overdraftsAfterDelete(recordIds: List<Long>, transferIds: List<Long>): List<WalletOverdraft> =
-        try {
-            engine.overdraftsAfterDelete(recordIds, transferIds)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            emptyList()
-        }
+        engine.overdraftWarnings(recordIds, transferIds)
 
     fun deleteAllOperations() {
         if (mutableState.value.filterActive) {
@@ -1145,16 +1192,18 @@ class OperationsViewModel(
     }
 
     fun deleteSelectedOperations() {
-        val recordIds = mutableState.value.selectedBulkRecordIds.toList().sorted()
-        val transferIds = mutableState.value.selectedBulkTransferIds.toList().sorted()
-        if (recordIds.isEmpty() && transferIds.isEmpty()) {
+        fun recordIds() = mutableState.value.selectedBulkRecordIds.toList().sorted()
+        fun transferIds() = mutableState.value.selectedBulkTransferIds.toList().sorted()
+        if (recordIds().isEmpty() && transferIds().isEmpty()) {
             mutableState.value = mutableState.value.copy(error = "Select at least one operation or transfer", notice = null)
             return
         }
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                val result = engine.deleteOperationsSelection(recordIds, transferIds)
+                catchUp()
+                check(recordIds().isNotEmpty() || transferIds().isNotEmpty()) { JOURNAL_CHANGED_ERROR }
+                val result = engine.deleteOperationsSelection(recordIds(), transferIds())
                 mutableState.value = mutableState.value.copy(
                     selectedRecordId = null,
                     editDraft = null,

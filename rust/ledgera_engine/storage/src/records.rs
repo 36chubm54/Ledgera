@@ -515,6 +515,17 @@ fn ensure_wallet_not_overdrawn_in_tx(
     tx: &rusqlite::Transaction<'_>,
     wallet_id: i64,
 ) -> StorageResult<()> {
+    if is_wallet_overdrawn_in_tx(tx, wallet_id)? {
+        return Err("Insufficient funds in wallet".to_owned());
+    }
+    Ok(())
+}
+
+/// The wallet is below zero and may not be.
+pub(crate) fn is_wallet_overdrawn_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    wallet_id: i64,
+) -> StorageResult<bool> {
     let allow_negative = tx
         .query_row(
             "SELECT allow_negative FROM wallets WHERE id = ?1",
@@ -522,10 +533,7 @@ fn ensure_wallet_not_overdrawn_in_tx(
             |row| Ok(row.get::<_, i64>(0)? != 0),
         )
         .map_err(sqlite_err)?;
-    if !allow_negative && wallet_native_balance_minor_in_tx(tx, wallet_id)? < 0 {
-        return Err("Insufficient funds in wallet".to_owned());
-    }
-    Ok(())
+    Ok(!allow_negative && wallet_native_balance_minor_in_tx(tx, wallet_id)? < 0)
 }
 
 pub(crate) fn ensure_standalone_record_exists_in_tx(

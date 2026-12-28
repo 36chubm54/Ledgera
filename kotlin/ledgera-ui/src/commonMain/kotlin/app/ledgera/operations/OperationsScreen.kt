@@ -24,6 +24,7 @@ import app.ledgera.ui.formProperties
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.MoreActionsButton
+import app.ledgera.ui.OverdraftWarning
 import app.ledgera.ui.LinkText
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
@@ -431,6 +432,7 @@ fun OperationsScreen(
     }
     if (confirmTransferDelete && state.transferDraft != null) {
         DeleteTransferConfirmDialog(
+            items = journalItems.filter { it.transferId == state.transferDraft?.id },
             overdrafts = overdraftsAfterDelete(viewModel, transferIds = listOfNotNull(state.transferDraft?.id)),
             onConfirm = {
                 confirmTransferDelete = false
@@ -441,6 +443,7 @@ fun OperationsScreen(
     }
     if (confirmDelete && state.selectedRecordId != null) {
         DeleteConfirmDialog(
+            items = journalItems.filter { it.selectableRecordId == state.selectedRecordId && it.transferId == null },
             overdrafts = overdraftsAfterDelete(viewModel, recordIds = listOfNotNull(state.selectedRecordId)),
             onConfirm = {
                 confirmDelete = false
@@ -460,6 +463,7 @@ fun OperationsScreen(
     }
     if (confirmSelectiveDelete) {
         DeleteSelectedOperationsConfirmDialog(
+            items = journalItems.filter { it.isSelected(null, state.selectedBulkRecordIds, state.selectedBulkTransferIds) },
             selectedCount = state.selectedBulkRecordIds.size + state.selectedBulkTransferIds.size,
             overdrafts = overdraftsAfterDelete(
                 viewModel,
@@ -1346,21 +1350,28 @@ private fun overdraftsAfterDelete(
     return overdrafts
 }
 
-private fun overdraftWarning(overdrafts: List<WalletOverdraft>): (@Composable ColumnScope.() -> Unit)? {
-    if (overdrafts.isEmpty()) return null
-    return {
-        overdrafts.forEach { overdraft ->
-            val amount = "${overdraft.balanceAfter.regionAmount()} ${overdraft.balanceAfter.currency}"
-            LText(
-                "Wallet \"${overdraft.walletName.systemDisplayName()}\" will go below zero: $amount",
-                color = Ledgera.colors.warning,
-            )
-        }
+private const val DELETED_ROWS_SHOWN = 5
+
+/** Which operations a confirmation is about, and the wallets they leave below zero. */
+@Composable
+private fun DeletedOperations(items: List<OperationJournalItem>, overdrafts: List<WalletOverdraft>) {
+    items.take(DELETED_ROWS_SHOWN).forEach { item ->
+        // A transfer is known by its wallets, an operation by its category.
+        val name = if (item.transferId != null) item.metaWallet else item.title
+        Text(
+            "${DateValidation.formatForDisplay(item.metaDate)} · ${name.systemDisplayName()} · " +
+                RegionFormatRuntime.localizeNumbersIn(journalAmountText(item)),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
+    if (items.size > DELETED_ROWS_SHOWN) Caption("And ${items.size - DELETED_ROWS_SHOWN} more")
+    OverdraftWarning(overdrafts)
 }
 
 @Composable
 internal fun DeleteConfirmDialog(
+    items: List<OperationJournalItem>,
     overdrafts: List<WalletOverdraft>,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
@@ -1368,7 +1379,7 @@ internal fun DeleteConfirmDialog(
     ConfirmDeleteDialog(
         title = "Delete operation",
         message = "Delete selected standalone operation?",
-        extraContent = overdraftWarning(overdrafts),
+        extraContent = { DeletedOperations(items, overdrafts) },
         onConfirm = onConfirm,
         onDismiss = onCancel,
     )
@@ -1376,6 +1387,7 @@ internal fun DeleteConfirmDialog(
 
 @Composable
 private fun DeleteTransferConfirmDialog(
+    items: List<OperationJournalItem>,
     overdrafts: List<WalletOverdraft>,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
@@ -1383,7 +1395,7 @@ private fun DeleteTransferConfirmDialog(
     ConfirmDeleteDialog(
         title = "Delete transfer",
         message = "Delete selected transfer and linked operation rows?",
-        extraContent = overdraftWarning(overdrafts),
+        extraContent = { DeletedOperations(items, overdrafts) },
         onConfirm = onConfirm,
         onDismiss = onCancel,
     )
@@ -1401,7 +1413,8 @@ private fun DeleteAllConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) 
 }
 
 @Composable
-private fun DeleteSelectedOperationsConfirmDialog(
+internal fun DeleteSelectedOperationsConfirmDialog(
+    items: List<OperationJournalItem>,
     selectedCount: Int,
     overdrafts: List<WalletOverdraft>,
     onConfirm: () -> Unit,
@@ -1410,7 +1423,7 @@ private fun DeleteSelectedOperationsConfirmDialog(
     ConfirmDeleteDialog(
         title = "Delete selected operations",
         message = "Delete $selectedCount selected operations and transfers?",
-        extraContent = overdraftWarning(overdrafts),
+        extraContent = { DeletedOperations(items, overdrafts) },
         confirmLabel = "Delete selected",
         confirmEnabled = selectedCount > 0,
         onConfirm = onConfirm,

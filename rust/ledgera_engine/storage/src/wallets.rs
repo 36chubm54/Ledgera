@@ -846,22 +846,14 @@ pub(crate) fn active_wallet_in_tx(
     Ok(TransferWallet { id, allow_negative })
 }
 
-pub(crate) fn wallet_native_balance_minor_in_tx(
-    tx: &Connection,
-    wallet_id: i64,
-) -> StorageResult<i64> {
-    wallet_native_balance_minor_filtered_in_tx(tx, wallet_id, None)
-}
-
 /// Balance of a wallet in its own currency, in minor units.
 ///
 /// Records in the wallet's currency count exactly. A record in another
 /// currency is converted at the current rates, as `wallet_current_balance_rows`
 /// does, so the funds check agrees with the balance the user sees.
-pub(crate) fn wallet_native_balance_minor_filtered_in_tx(
+pub(crate) fn wallet_native_balance_minor_in_tx(
     tx: &Connection,
     wallet_id: i64,
-    excluded_transfer_id: Option<i64>,
 ) -> StorageResult<i64> {
     let (initial_minor, wallet_currency) = tx
         .query_row(
@@ -874,19 +866,15 @@ pub(crate) fn wallet_native_balance_minor_filtered_in_tx(
         )
         .map_err(sqlite_err)?;
     let signed_expr = signed_minor_amount_expr("amount_original", "type");
-    let transfer_id = excluded_transfer_id.unwrap_or(0);
-    let marker = format!("[transfer:{transfer_id}]");
     let sql = format!(
         "SELECT UPPER(TRIM(currency)), COALESCE(SUM({signed_expr}), 0)
          FROM records
          WHERE wallet_id = ?1
-           AND (?2 = 0 OR transfer_id IS NULL OR transfer_id != ?2)
-           AND (?2 = 0 OR NOT (transfer_id IS NULL AND note = ?3))
          GROUP BY UPPER(TRIM(currency))"
     );
     let sums = {
         let mut stmt = tx.prepare(&sql).map_err(sqlite_err)?;
-        stmt.query_map((wallet_id, transfer_id, marker.as_str()), |row| {
+        stmt.query_map([wallet_id], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
         })
         .map_err(sqlite_err)?

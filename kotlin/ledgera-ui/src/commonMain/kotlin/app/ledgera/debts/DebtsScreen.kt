@@ -26,6 +26,7 @@ import app.ledgera.operations.revealCentered
 import app.ledgera.operations.RowHighlight
 import app.ledgera.operations.flashedColor
 import app.ledgera.operations.rememberRowFlash
+import app.ledgera.ui.OverdraftWarning
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.wideDialogWidth
@@ -70,6 +71,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,6 +88,7 @@ import app.ledgera.model.DebtEditDraft
 import app.ledgera.model.DebtItem
 import app.ledgera.model.DebtPaymentItem
 import app.ledgera.model.WalletOption
+import app.ledgera.model.WalletOverdraft
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
@@ -206,8 +209,13 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
         }
 
         state.deletePayment?.let { payment ->
+            val deletedRecordId = payment.recordId.takeIf { state.deleteLinkedRecord }
+            val overdrafts by produceState(emptyList<WalletOverdraft>(), deletedRecordId) {
+                value = deletedRecordId?.let { viewModel.overdraftsAfterDelete(it) }.orEmpty()
+            }
             DeletePaymentConfirmDialog(
                 payment = payment,
+                overdrafts = overdrafts,
                 deleteLinkedRecord = state.deleteLinkedRecord,
                 engineError = state.error,
                 submitting = state.deleteInProgress,
@@ -413,8 +421,9 @@ private fun DeleteDebtConfirmDialog(
 }
 
 @Composable
-private fun DeletePaymentConfirmDialog(
+internal fun DeletePaymentConfirmDialog(
     payment: DebtPaymentItem,
+    overdrafts: List<WalletOverdraft>,
     deleteLinkedRecord: Boolean,
     engineError: String?,
     submitting: Boolean,
@@ -441,6 +450,7 @@ private fun DeletePaymentConfirmDialog(
                 )
                 LText("Delete linked operation row too")
             }
+            OverdraftWarning(overdrafts)
         } else {
             Caption("This payment has no linked operation row")
         }
