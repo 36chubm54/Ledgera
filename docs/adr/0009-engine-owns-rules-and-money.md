@@ -28,6 +28,14 @@ name limit, and it kept Save disabled without saying why.
   (ADR 0008), and helpers that fill fields in, such as the provider slug made from its name.
   Where such a check repeats an engine rule, it uses the engine's message text, so both
   read the same in every language.
+- The engine refuses with an English phrase, and the app translates the phrase; there are no
+  error codes for that. `EngineRefusalsTest` reads the phrases from the engine's sources: each
+  has a translation or is listed in `engine-internal-refusals.tsv`, for the ones a person cannot
+  meet by using the program or can do nothing about.
+- The first line of a refusal is for the person. A technical cause goes on the lines below it
+  (`storage/src/refusal.rs`). The app shows the cause, or the whole text of an unknown failure,
+  only under "Details", where it can be copied. It is not written to a log: it may hold amounts
+  and names.
 - The engine stays the last word. A Kotlin check may reject early, but it never accepts
   anything the engine would refuse, and it never computes a stored value.
 

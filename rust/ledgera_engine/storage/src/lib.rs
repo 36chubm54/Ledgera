@@ -27,6 +27,7 @@ mod currency;
 mod tags;
 mod tkinter_backup;
 mod protected_backup;
+mod refusal;
 mod renumber;
 mod dates;
 mod money;

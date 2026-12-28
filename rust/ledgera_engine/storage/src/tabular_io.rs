@@ -1,5 +1,6 @@
 //! CSV/XLSX import and export of operations and mandatory templates (legacy Python formats).
 
+use crate::refusal::{unreadable_file, unsaved_file};
 use crate::tkinter_backup::operations_at_rate_one;
 use super::*;
 use calamine::{Cell, Range, Xlsx, XlsxError, open_workbook};
@@ -243,15 +244,15 @@ pub fn export_records_xlsx(db_path: &str, path: &str) -> StorageResult<Operation
         &OPERATION_XLSX_AMOUNT_COLUMNS,
         &OPERATION_XLSX_INTEGER_COLUMNS,
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(unsaved_file)?;
     for row in &rows {
         worksheet
             .append_row(row)
-            .map_err(|error| error.to_string())?;
+            .map_err(unsaved_file)?;
     }
     if let Err(error) = worksheet.save(path_text(&temp_path)?) {
         let _ = fs::remove_file(&temp_path);
-        return Err(error.to_string());
+        return Err(unsaved_file(error));
     }
     replace_export_file(&temp_path, Path::new(path))?;
     Ok(OperationExportResult {
@@ -337,15 +338,15 @@ pub fn export_mandatory_xlsx(db_path: &str, path: &str) -> StorageResult<Mandato
         &MANDATORY_XLSX_AMOUNT_COLUMNS,
         &MANDATORY_XLSX_INTEGER_COLUMNS,
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(unsaved_file)?;
     for row in &rows {
         worksheet
             .append_row(row)
-            .map_err(|error| error.to_string())?;
+            .map_err(unsaved_file)?;
     }
     if let Err(error) = worksheet.save(path_text(&temp_path)?) {
         let _ = fs::remove_file(&temp_path);
-        return Err(error.to_string());
+        return Err(unsaved_file(error));
     }
     replace_export_file(&temp_path, Path::new(path))?;
     Ok(MandatoryExportResult {
@@ -478,7 +479,7 @@ fn export_refusal(error: &std::io::Error) -> String {
     if in_use || error.kind() == std::io::ErrorKind::PermissionDenied {
         "The file cannot be replaced: it is open in another program or protected".to_owned()
     } else {
-        error.to_string()
+        unsaved_file(error)
     }
 }
 
@@ -821,7 +822,7 @@ pub(crate) fn parse_operation_csv_row(
             return Err(format!("{row_label}: mandatory_expense requires period"));
         }
         validate_mandatory_period(&period_value)
-            .map_err(|error| format!("{row_label}: {error}"))?;
+            .map_err(|error| format!("{row_label}: invalid period '{period_value}'\n{error}"))?;
         Some(period_value)
     } else if !period_value.is_empty() {
         return Err(format!(
@@ -856,7 +857,8 @@ pub(crate) fn parse_operation_csv_row(
         ));
     }
     let date = required_csv_value(values, "date", row_label)?;
-    validate_ymd_date(&date)?;
+    validate_ymd_date(&date)
+        .map_err(|error| format!("{row_label}: invalid date '{date}'\n{error}"))?;
     let wallet_id = parse_required_positive_i64(values, "wallet_id", row_label)?;
     if !wallet_ids.contains(&wallet_id) {
         return Err(format!("{row_label}: wallet not found ({wallet_id})"));
@@ -1411,7 +1413,8 @@ pub(crate) fn parse_operation_csv_transfer(
         ));
     }
     let date = required_csv_value(values, "date", row_label)?;
-    validate_ymd_date(&date)?;
+    validate_ymd_date(&date)
+        .map_err(|error| format!("{row_label}: invalid date '{date}'\n{error}"))?;
     let from_wallet_id = parse_required_positive_i64(values, "from_wallet_id", row_label)?;
     let to_wallet_id = parse_required_positive_i64(values, "to_wallet_id", row_label)?;
     if from_wallet_id == to_wallet_id {
@@ -1509,7 +1512,7 @@ fn parse_transfer_target(
         conversion
     };
     let conversion_rate_text = normalize_currency_rate_text(&conversion_rate_text)
-        .map_err(|error| format!("{row_label}: conversion_rate: {error}"))?;
+        .map_err(|error| format!("{row_label}: invalid conversion_rate\n{error}"))?;
     Ok(Some(ParsedTransferTarget {
         amount,
         amount_minor,
@@ -1537,12 +1540,12 @@ fn read_xlsx_rows(
     max_rows: usize,
     label: &str,
 ) -> StorageResult<Option<SheetRows>> {
-    let file_size = fs::metadata(path).map_err(|error| error.to_string())?.len();
+    let file_size = fs::metadata(path).map_err(unreadable_file)?.len();
     if file_size > max_file_size {
         return Err(format!("{label} file is too large: {file_size} bytes"));
     }
     check_xlsx_unpacked_size(path, MAX_XLSX_UNPACKED_BYTES, label)?;
-    let mut workbook: Xlsx<_> = open_workbook(path).map_err(|error: XlsxError| error.to_string())?;
+    let mut workbook: Xlsx<_> = open_workbook(path).map_err(|error: XlsxError| unreadable_file(error))?;
     let Some(sheet_name) = workbook.sheet_names().first().cloned() else {
         return Ok(None);
     };
@@ -1565,14 +1568,14 @@ fn read_xlsx_rows(
 
 /// Unpacks every part once without keeping it: the sizes written in the file may lie.
 fn check_xlsx_unpacked_size(path: &str, limit: u64, label: &str) -> StorageResult<()> {
-    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let file = fs::File::open(path).map_err(unreadable_file)?;
     let mut archive =
-        zip::ZipArchive::new(io::BufReader::new(file)).map_err(|error| error.to_string())?;
+        zip::ZipArchive::new(io::BufReader::new(file)).map_err(unreadable_file)?;
     let mut left = limit;
     for index in 0..archive.len() {
-        let part = archive.by_index(index).map_err(|error| error.to_string())?;
+        let part = archive.by_index(index).map_err(unreadable_file)?;
         let size = io::copy(&mut part.take(left + 1), &mut io::sink())
-            .map_err(|error| error.to_string())?;
+            .map_err(unreadable_file)?;
         left = left
             .checked_sub(size)
             .ok_or_else(|| format!("{label} file is too large when unpacked"))?;
@@ -1588,10 +1591,10 @@ fn read_xlsx_range<RS: io::Read + io::Seek>(
 ) -> StorageResult<Range<Data>> {
     let mut reader = workbook
         .worksheet_cells_reader(sheet_name)
-        .map_err(|error| error.to_string())?;
+        .map_err(unreadable_file)?;
     let mut cells = Vec::new();
     let (mut first, mut last) = ((u32::MAX, u32::MAX), (0, 0));
-    while let Some(cell) = reader.next_cell().map_err(|error| error.to_string())? {
+    while let Some(cell) = reader.next_cell().map_err(unreadable_file)? {
         let value = Data::from(cell.get_value().clone());
         if value == Data::Empty {
             continue;
@@ -1611,7 +1614,7 @@ fn read_xlsx_range<RS: io::Read + io::Seek>(
         cells.push(Cell::new((row, column), value));
     }
     cells.sort_by_key(Cell::get_position);
-    Range::from_sparse(cells).map_err(|error| error.to_string())
+    Range::from_sparse(cells).map_err(unreadable_file)
 }
 
 pub(crate) fn xlsx_row_values(headers: &[String], row: &[Data]) -> HashMap<String, String> {
@@ -1716,8 +1719,8 @@ pub(crate) fn parse_positive_money(
     row_label: &str,
 ) -> StorageResult<(String, f64, i64)> {
     let raw = required_csv_value(values, key, row_label)?;
-    let text = quantize_money_text(&raw).map_err(|error| format!("{row_label}: {key}: {error}"))?;
-    let minor = to_minor_units(&text).map_err(|error| format!("{row_label}: {key}: {error}"))?;
+    let text = quantize_money_text(&raw).map_err(|error| format!("{row_label}: invalid {key}\n{error}"))?;
+    let minor = to_minor_units(&text).map_err(|error| format!("{row_label}: invalid {key}\n{error}"))?;
     if minor <= 0 {
         return Err(format!("{row_label}: {key} must be positive"));
     }
@@ -1733,8 +1736,8 @@ pub(crate) fn parse_abs_positive_money(
     row_label: &str,
 ) -> StorageResult<(String, f64, i64)> {
     let raw = required_csv_value(values, key, row_label)?;
-    let text = quantize_money_text(&raw).map_err(|error| format!("{row_label}: {key}: {error}"))?;
-    let minor = to_minor_units(&text).map_err(|error| format!("{row_label}: {key}: {error}"))?;
+    let text = quantize_money_text(&raw).map_err(|error| format!("{row_label}: invalid {key}\n{error}"))?;
+    let minor = to_minor_units(&text).map_err(|error| format!("{row_label}: invalid {key}\n{error}"))?;
     let abs_minor = minor.abs();
     if abs_minor <= 0 {
         return Err(format!("{row_label}: {key} must be positive"));
@@ -1749,7 +1752,7 @@ pub(crate) fn parse_positive_rate(
     row_label: &str,
 ) -> StorageResult<(String, f64)> {
     let raw = required_csv_value(values, key, row_label)?;
-    let text = quantize_rate_text(&raw).map_err(|error| format!("{row_label}: {key}: {error}"))?;
+    let text = quantize_rate_text(&raw).map_err(|error| format!("{row_label}: invalid {key}\n{error}"))?;
     let value = text
         .parse::<f64>()
         .map_err(|_| format!("{row_label}: invalid {key}"))?;

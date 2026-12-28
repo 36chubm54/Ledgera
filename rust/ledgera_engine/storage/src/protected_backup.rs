@@ -20,6 +20,7 @@ use zeroize::Zeroizing;
 
 use crate::backup::{MAX_BACKUP_BYTES, export_backup, import_content, preview_content, read_file};
 use crate::ledger_access::{LedgerFileState, key_of, ledger_file_state};
+use crate::refusal::damaged_backup;
 use crate::tabular_io::{export_temp_path, replace_export_file};
 use crate::{FullBackupResult, StorageResult};
 
@@ -226,13 +227,13 @@ fn read_content(
     }
     .map_err(|error| match error {
         VaultError::CopyWrong => BackupError::WrongKey,
-        error => BackupError::Failed(vault_err(error)),
+        error => BackupError::Failed(damaged_backup(vault_err(error))),
     })?;
     let mut content = Zeroizing::new(Vec::new());
     ZlibDecoder::new(packed.as_slice())
         .take(MAX_BACKUP_BYTES + 1)
         .read_to_end(&mut content)
-        .map_err(|error| format!("Invalid backup: {error}"))?;
+        .map_err(|error| damaged_backup(error.to_string()))?;
     if content.len() as u64 > MAX_BACKUP_BYTES {
         return Err(format!("Backup file exceeds {MAX_BACKUP_BYTES} bytes").into());
     }

@@ -1,3 +1,4 @@
+use crate::refusal::{NEWER_BACKUP, damaged_backup, unreadable_file, unsaved_file};
 use crate::tkinter_backup::{self, TkinterBackup};
 use crate::write_unit::{self, Setup};
 use crate::{
@@ -194,6 +195,9 @@ fn sections(payload: &JsonValue) -> StorageResult<&Map<String, JsonValue>> {
         return Err("Unsupported backup format".to_owned());
     }
     let version = object.get("version").and_then(JsonValue::as_i64);
+    if version.is_some_and(|version| version > BACKUP_VERSION) {
+        return Err(NEWER_BACKUP.to_owned());
+    }
     if !matches!(
         version,
         Some(1)
@@ -954,11 +958,11 @@ pub(crate) fn export_backup(
     );
     let temp_path = export_temp_path(path)?;
     let bytes = serde_json::to_vec_pretty(&JsonValue::Object(object.clone()))
-        .map_err(|error| error.to_string())
+        .map_err(unsaved_file)
         .and_then(seal)?;
     if let Err(error) = fs::write(&temp_path, bytes) {
         let _ = fs::remove_file(&temp_path);
-        return Err(error.to_string());
+        return Err(unsaved_file(error));
     }
     if let Err(error) = replace_export_file(&temp_path, Path::new(path)) {
         let _ = fs::remove_file(&temp_path);
@@ -1060,11 +1064,11 @@ pub fn preview_full_backup_json(db_path: &str, path: &str) -> StorageResult<Full
 
 /// The file whole, unless it is too big to be a backup.
 pub(crate) fn read_file(path: &str) -> StorageResult<Vec<u8>> {
-    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
+    let metadata = fs::metadata(path).map_err(unreadable_file)?;
     if metadata.len() > MAX_BACKUP_BYTES {
         return Err(format!("Backup file exceeds {MAX_BACKUP_BYTES} bytes"));
     }
-    fs::read(path).map_err(|error| error.to_string())
+    fs::read(path).map_err(unreadable_file)
 }
 
 pub(crate) fn preview_content(
@@ -1073,8 +1077,8 @@ pub(crate) fn preview_content(
     content: &[u8],
 ) -> StorageResult<FullBackupResult> {
     let conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
-    let LoadedBackup { payload, checksum, .. } = load_backup(content)?;
-    let budgets = validate_payload(&conn, &payload)?;
+    let LoadedBackup { payload, checksum, .. } = load_backup(content).map_err(damaged_backup)?;
+    let budgets = validate_payload(&conn, &payload).map_err(damaged_backup)?;
     let object = sections(&payload)?;
     let imported_rows = BACKUP_TABLES
         .iter()
@@ -1120,12 +1124,12 @@ pub(crate) fn import_content(
         payload,
         checksum,
         from_tkinter,
-    } = load_backup(content)?;
+    } = load_backup(content).map_err(damaged_backup)?;
     let read_conn = crate::open_ledger(db_path).map_err(sqlite_err)?;
     read_conn
         .pragma_update(None, "foreign_keys", "ON")
         .map_err(sqlite_err)?;
-    let budgets = validate_payload(&read_conn, &payload)?;
+    let budgets = validate_payload(&read_conn, &payload).map_err(damaged_backup)?;
     let object = sections(&payload)?;
     let keeps_rates = from_tkinter
         && object.get("base_currency").and_then(JsonValue::as_str)
