@@ -933,7 +933,9 @@ Delete account	Удалить аккаунт
 Cloud sync starts when sync between devices is on	Облачная синхронизация запустится, когда включена синхронизация между устройствами
 The cloud server is not reachable: changes wait on this device	Облачный сервер недоступен: изменения ждут на этом устройстве
 Exchange now	Обменяться сейчас
-On the other device sign in to the same account and enter this code. Expires in {seconds} s	На другом устройстве войдите в тот же аккаунт и введите этот код. Истекает через {seconds} с
+On the other device sign in to the same account, choose Join a group in the Account card and enter this code. Expires in {seconds} s	На другом устройстве войдите в тот же аккаунт, выберите «Присоединиться к группе» в карточке «Аккаунт» и введите этот код. Истекает через {seconds} с
+On the other device open Settings, choose Add a device in the Account card and enter the code it shows here.	На другом устройстве откройте Настройки, выберите «Добавить устройство» в карточке «Аккаунт» и введите здесь показанный код.
+This profile will sync with that group. Devices it synced with before stay in the old group until they join the new one.	Этот профиль будет синхронизироваться с той группой. Устройства, с которыми он синхронизировался раньше, останутся в старой группе, пока не присоединятся к новой.
 Devices of the account: {count} of {max}	Устройства аккаунта: {count} из {max}
 This device	Это устройство
 Last seen {time}	Был в сети {time}

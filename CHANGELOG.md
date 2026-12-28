@@ -159,6 +159,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop: a device that is in a sync group already can enter the code of another device of the cloud account: "Join a group" next to "Add a device" in the Account card. The code field was shown only to a device without a group, so after a local pairing, or in a new profile, there was nowhere to type it.
 - Dashboard opens when there is no rate for the currency of a deleted or deactivated asset; the past months of the capital chart are then without that asset. It used to show only an error, since such an asset still counts in the months before it was deleted or deactivated.
 - Sync: a device updated after an asset was deleted or deactivated on another one learns the date. The earlier build took the edit without it, and after the update the asset stayed in the list and in net worth on that device for good.
 - Kotlin Desktop updates: the copy made before an update takes the `-journal` file of a closed profile along. After a crash in the middle of a write the ledger could not be brought back whole without it.
