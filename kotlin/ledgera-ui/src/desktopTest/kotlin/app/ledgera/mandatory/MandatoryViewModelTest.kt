@@ -67,7 +67,7 @@ class MandatoryViewModelTest {
 
         assertEquals(1, engine.createCalls)
         assertNull(viewModel.state.value.editDraft)
-        assertEquals("Mandatory template created (id=1)", viewModel.state.value.notice)
+        assertEquals("Mandatory template created", viewModel.state.value.notice)
         assertEquals(listOf("Internet"), viewModel.state.value.templates.map { it.note })
 
         val highlight = viewModel.state.value.highlight!!
@@ -175,7 +175,7 @@ class MandatoryViewModelTest {
 
         assertEquals(1, engine.updateCalls)
         assertNull(viewModel.state.value.editDraft)
-        assertEquals("Mandatory template updated (id=1)", viewModel.state.value.notice)
+        assertEquals("Mandatory template updated", viewModel.state.value.notice)
         assertEquals("weekly", viewModel.state.value.templates.first().period)
     }
 
@@ -266,7 +266,7 @@ class MandatoryViewModelTest {
         assertEquals(1, engine.addToRecordsCalls)
         assertEquals("2026-03-05", engine.lastAddToRecordsRequest?.date)
         assertNull(viewModel.state.value.addToRecordsDraft)
-        assertEquals("Mandatory record added (id=7)", viewModel.state.value.notice)
+        assertEquals("Mandatory record added", viewModel.state.value.notice)
     }
 
     @Test
@@ -336,7 +336,7 @@ class MandatoryViewModelTest {
         viewModel.deleteSelectedTemplate()
 
         assertEquals(1, engine.deleteCalls)
-        assertEquals("Mandatory template deleted (id=1)", viewModel.state.value.notice)
+        assertEquals("Mandatory template deleted", viewModel.state.value.notice)
         assertEquals(emptyList(), viewModel.state.value.templates)
     }
 

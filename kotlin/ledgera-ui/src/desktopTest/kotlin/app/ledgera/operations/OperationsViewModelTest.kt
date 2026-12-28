@@ -564,7 +564,7 @@ class OperationsViewModelTest {
 
         assertEquals(true, closed)
         assertEquals(1, adapter.createCurrencyTransferCalls)
-        assertEquals("Currency transfer created (id=42)", viewModel.state.value.notice)
+        assertEquals("Currency transfer created", viewModel.state.value.notice)
         assertEquals("transfer:42", viewModel.state.value.journalHighlight?.key)
     }
 
@@ -1053,7 +1053,7 @@ class OperationsViewModelTest {
 
         assertEquals(1, adapter.createTransferCalls)
         assertEquals("2026-01-01", adapter.lastCreateTransferRequest?.date)
-        assertEquals("Transfer created (id=42): Cash -> Card, 10 KZT", viewModel.state.value.notice)
+        assertEquals("Transfer created: Cash -> Card, 10 KZT", viewModel.state.value.notice)
         assertEquals(
             listOf("90.00", "10.00"),
             viewModel.state.value.wallets.map { it.balance.toDecimalText() },
@@ -1221,7 +1221,7 @@ class OperationsViewModelTest {
 
         assertEquals(1, adapter.updateTransferCalls)
         assertEquals(null, viewModel.state.value.transferDraft)
-        assertEquals("Transfer updated (id=42)", viewModel.state.value.notice)
+        assertEquals("Transfer updated", viewModel.state.value.notice)
         assertEquals(
             listOf("income:42:1:5.25", "expense:42:2:5.25"),
             viewModel.state.value.records.map { "${it.type}:${it.transferId}:${it.walletId}:${it.amountOriginal.toDecimalText()}" },
@@ -1269,7 +1269,7 @@ class OperationsViewModelTest {
 
         assertEquals(1, adapter.deleteTransferCalls)
         assertEquals(null, viewModel.state.value.transferDraft)
-        assertEquals("Transfer deleted (id=42)", viewModel.state.value.notice)
+        assertEquals("Transfer deleted", viewModel.state.value.notice)
         assertEquals(emptyList(), viewModel.state.value.records.mapNotNull { it.transferId })
         assertEquals(emptyList(), viewModel.state.value.records.filter { it.note == "[transfer:42]" })
         assertEquals(2, adapter.refreshCalls)

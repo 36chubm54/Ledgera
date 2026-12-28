@@ -109,13 +109,13 @@ Close	Жабу
 Close debt	Қарызды жабу
 Closed	Жабық
 Debt payment	Қарыз бойынша төлем
-Debt updated (id={id})	Қарыз өзгертілді (id={id})
+Debt updated	Қарыз өзгертілді
 Enter a valid date that is not in the future	Бүгіннен кеш емес күнді енгізіңіз
 Final balance	Соңғы қалдық
 Forward to the next tab	Келесі қойындыға өту
 Later	Кейінірек
 Loan payment	Заём бойынша төлем
-Loan updated (id={id})	Несие өзгертілді (id={id})
+Loan updated	Несие өзгертілді
 Looks already entered: {date} · {category}	Енгізілген сияқты: {date} · {category}
 No auto-payments are waiting	Шешімді күтіп тұрған автотөлем жоқ
 No currency rate for this payment. Add one in Settings or change the date.	Бұл төлем үшін валюта бағамы жоқ. Оны Баптауларда қосыңыз немесе күнді өзгертіңіз.
@@ -177,7 +177,7 @@ Currency refresh completed: {count} rates	Валюта бағамдарын жа
 Currency refresh is unavailable	Бағамдарды жаңарту қолжетімсіз
 Currency refresh status is unavailable	Бағамдарды жаңарту күйі қолжетімсіз
 Currency settings are unavailable	Валюта баптаулары қолжетімсіз
-Currency transfer created (id={id})	Валюта аударымы жасалды (id={id})
+Currency transfer created	Валюта аударымы жасалды
 Currency transfer quotes are unavailable	Валюта аударымын есептеу қолжетімсіз
 Currency transfers are unavailable	Валюта аударымдары қолжетімсіз
 Current	Ағымдағы
@@ -216,9 +216,9 @@ Day cost	Күндік шығын
 Deactivate	Белсенділіктен шығару
 Debt	Қарыз
 Debt action must be payment, write_off, or close	Қарыз әрекеті төлем, есептен шығару немесе жабу болуы керек
-Debt closed (id={id})	Берешек жабылды (id={id})
-Debt created (id={id})	Қарыз жасалды (id={id})
-Debt deleted (id={id})	Қарыз жойылды (id={id})
+Debt closed	Берешек жабылды
+Debt created	Қарыз жасалды
+Debt deleted	Қарыз жойылды
 Debt is already closed	Берешек әлдеқашан жабылған
 Debt is required	Қарызды таңдаңыз
 Debt kind must be debt or loan	Түрі «қарыз» немесе «несие» болуы керек
@@ -393,17 +393,17 @@ Limit	Шек
 Linked record is kept	Байланыстырылған жазба сақталады
 Live	Ағымдағы
 Loan	Несие
-Loan closed (id={id})	Қарыз жабылды (id={id})
-Loan created (id={id})	Несие жасалды (id={id})
-Loan deleted (id={id})	Несие жойылды (id={id})
+Loan closed	Қарыз жабылды
+Loan created	Несие жасалды
+Loan deleted	Несие жойылды
 Main Wallet	Негізгі әмиян
 Mandatory	Міндетті
-Mandatory record added (id={id})	Міндетті шығыс жазбасы қосылды (id={id})
-Mandatory template created (id={id})	Міндетті үлгі жасалды (id={id})
-Mandatory template deleted (id={id})	Міндетті шығыс үлгісі жойылды (id={id})
+Mandatory record added	Міндетті шығыс жазбасы қосылды
+Mandatory template created	Міндетті үлгі жасалды
+Mandatory template deleted	Міндетті шығыс үлгісі жойылды
 Mandatory template is required	Міндетті үлгіні таңдаңыз
 Mandatory template not found	Міндетті шығыс үлгісі табылмады
-Mandatory template updated (id={id})	Міндетті үлгі жаңартылды (id={id})
+Mandatory template updated	Міндетті үлгі жаңартылды
 Mandatory templates	Міндетті үлгілер
 Mandatory templates exported: {count}	Міндетті шығыс үлгілері экспортталды: {count}
 Mandatory templates imported: {count}	Міндетті шығыс үлгілері импортталды: {count}
@@ -483,8 +483,8 @@ Overview	Шолу
 Passed	Өтті
 Pay	Төлеу
 Payment	Төлем
-Payment deleted (id={id})	Төлем жойылды (id={id})
-Payment registered (id={id})	Төлем тіркелді (id={id})
+Payment deleted	Төлем жойылды
+Payment registered	Төлем тіркелді
 Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too.	Төлемдер өзгермейді: қалдық сол айырмаға өзгереді. Ашу операциясы да бірге жаңартылады.
 PDF	PDF
 Pending	Күтуде
@@ -636,14 +636,14 @@ Transaction statement ({period})	Операциялар көшірмесі ({per
 Transfer	Аударым
 Transfer amount must be positive	Аударым сомасы нөлден үлкен болуы керек
 Transfer commission is edited as a standalone operation and deleted with the transfer.	Аударым комиссиясы бөлек операция ретінде өңделеді және аударыммен бірге жойылады.
-Transfer created (id={id}): {from} -> {to}, {amount} {currency}	Аударым жасалды (id={id}): {from} → {to}, {amount} {currency}
-Transfer deleted (id={id})	Аударым жойылды (id={id})
+Transfer created: {from} -> {to}, {amount} {currency}	Аударым жасалды: {from} → {to}, {amount} {currency}
+Transfer deleted	Аударым жойылды
 Transfer flow currently supports base-currency transfers only ({currency})	Қазір тек базалық валютадағы аударымдарға қолдау көрсетіледі ({currency})
 Transfer is required	Аударым қажет
 Transfer net: {amount} {currency}	Аударымдардың таза сомасы: {amount} {currency}
 Transfer not found	Аударым табылмады
 Transfer not found: {id}	Аударым табылмады: {id}
-Transfer updated (id={id})	Аударым жаңартылды (id={id})
+Transfer updated	Аударым жаңартылды
 Transfer wallets must be different	Аударым әмияндары әртүрлі болуы керек
 Transfer · transfer #{id}	Аударым · аударым №{id}
 Transfer-linked	Аударымға байланысты
@@ -672,23 +672,23 @@ View report	Есепті көру
 Waiting auto-payments: {count}	Күтіп тұрған автотөлемдер: {count}
 Wallet	Әмиян
 wallet #{id}	№{id} әмиян
-Wallet created (id={id})	Әмиян құрылды (id={id})
-Wallet deactivated (id={id})	Әмиян өшірілді (id={id})
-Wallet deleted (id={id})	Әмиян жойылды (id={id})
+Wallet created	Әмиян құрылды
+Wallet deactivated	Әмиян өшірілді
+Wallet deleted	Әмиян жойылды
 Wallet is required	Әмиян қажет
 Wallet name	Әмиян атауы
 Wallet name is required	Әмиян атауын енгізіңіз
 Wallet name must be 100 characters or fewer	Әмиян атауы 100 таңбадан аспауы керек
 Wallet profile editing is unavailable	Әмиянды өңдеу қолжетімсіз
-Wallet profile saved (id={id})	Әмиян профилі сақталды (id={id})
-Wallet updated (id={id})	Әмиян жаңартылды (id={id})
+Wallet profile saved	Әмиян профилі сақталды
+Wallet updated	Әмиян жаңартылды
 Wallets	Әмияндар
 Warnings	Ескертулер
 weekly	Апта сайын
 Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})	{sourceAmount} {sourceCurrency} алынып, {targetAmount} {targetCurrency} есептеледі (бағам {rate})
 Write off	Есептен шығару
 Write off debt	Қарызды есептен шығару
-Write-off registered (id={id})	Есептен шығару тіркелді (id={id})
+Write-off registered	Есептен шығару тіркелді
 XLSX	XLSX
 Year	Жыл
 Year expenses	Жылдық шығыс

@@ -337,9 +337,9 @@ class MandatoryViewModel(
                 if (draft.id == null) createdTemplateId = saved.id
                 refresh(
                     if (draft.id == null) {
-                        "Mandatory template created (id=${saved.id})"
+                        "Mandatory template created"
                     } else {
-                        "Mandatory template updated (id=${saved.id})"
+                        "Mandatory template updated"
                     }
                 )
             }.onFailure { error ->
@@ -392,7 +392,7 @@ class MandatoryViewModel(
         mutableState.value = state.copy(inProgress = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                val record = engine.addMandatoryToRecords(
+                engine.addMandatoryToRecords(
                     AddMandatoryToRecordsRequest(
                         templateId = draft.templateId,
                         date = draft.date.toStorageDate(),
@@ -405,7 +405,7 @@ class MandatoryViewModel(
                     inProgress = false,
                     selectedTemplateId = draft.templateId,
                 )
-                refresh("Mandatory record added (id=${record.id})")
+                refresh("Mandatory record added")
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(
                     inProgress = false,
@@ -448,7 +448,7 @@ class MandatoryViewModel(
                     selectedTemplateId = null,
                     inProgress = false,
                 )
-                refresh("Mandatory template deleted (id=$templateId)")
+                refresh("Mandatory template deleted")
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(
                     inProgress = false,

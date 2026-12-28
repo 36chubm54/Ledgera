@@ -308,9 +308,9 @@ class DebtsViewModel(
                 createdDebtId = created.id
                 refresh(
                     notice = if (created.kind == "loan") {
-                        "Loan created (id=${created.id})"
+                        "Loan created"
                     } else {
-                        "Debt created (id=${created.id})"
+                        "Debt created"
                     }
                 )
             }.onFailure { error ->
@@ -385,9 +385,9 @@ class DebtsViewModel(
                 )
                 refresh(
                     notice = if (updated.kind == "loan") {
-                        "Loan updated (id=${updated.id})"
+                        "Loan updated"
                     } else {
-                        "Debt updated (id=${updated.id})"
+                        "Debt updated"
                     }
                 )
             }.onFailure { error ->
@@ -451,20 +451,20 @@ class DebtsViewModel(
                 )
                 val notice = when (draft.action) {
                     "write_off" -> {
-                        val payment = engine.registerDebtWriteOff(request)
-                        "Write-off registered (id=${payment.id})"
+                        engine.registerDebtWriteOff(request)
+                        "Write-off registered"
                     }
                     "close" -> {
                         val closed = engine.closeDebt(request)
                         if (closed.kind == "loan") {
-                            "Loan closed (id=${closed.id})"
+                            "Loan closed"
                         } else {
-                            "Debt closed (id=${closed.id})"
+                            "Debt closed"
                         }
                     }
                     else -> {
-                        val payment = engine.registerDebtPayment(request)
-                        "Payment registered (id=${payment.id})"
+                        engine.registerDebtPayment(request)
+                        "Payment registered"
                     }
                 }
                 mutableState.value = mutableState.value.copy(
@@ -516,9 +516,9 @@ class DebtsViewModel(
             runCatching {
                 engine.deleteDebt(debtId)
                 val notice = if (debt.kind == "loan") {
-                    "Loan deleted (id=$debtId)"
+                    "Loan deleted"
                 } else {
-                    "Debt deleted (id=$debtId)"
+                    "Debt deleted"
                 }
                 mutableState.value = mutableState.value.copy(
                     deleteDebtId = null,
@@ -574,7 +574,7 @@ class DebtsViewModel(
                     deleteInProgress = false,
                     selectedDebtId = updated.id,
                 )
-                refresh(notice = "Payment deleted (id=${payment.id})")
+                refresh(notice = "Payment deleted")
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(
                     deleteInProgress = false,

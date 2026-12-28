@@ -381,8 +381,8 @@ class SettingsViewModel(
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                val created = engine.createWallet(request.copy(initialBalance = request.initialBalance.ifBlank { "0" }))
-                refresh("Wallet created (id=${created.id})")
+                engine.createWallet(request.copy(initialBalance = request.initialBalance.ifBlank { "0" }))
+                refresh("Wallet created")
             }.onFailure(::showError)
         }
     }
@@ -391,8 +391,8 @@ class SettingsViewModel(
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                val updated = engine.updateWalletProfile(request)
-                refresh("Wallet profile saved (id=${updated.id})")
+                engine.updateWalletProfile(request)
+                refresh("Wallet profile saved")
             }.onFailure(::showError)
         }
     }
@@ -406,7 +406,7 @@ class SettingsViewModel(
         launchSafely {
             runCatching {
                 val result = engine.deleteWallet(walletId)
-                refresh(walletDeleteNotice(result.walletId, result.action))
+                refresh(walletDeleteNotice(result.action))
             }.onFailure(::showError)
         }
     }
@@ -499,11 +499,11 @@ class SettingsViewModel(
         }
     }
 
-    private fun walletDeleteNotice(walletId: Long, action: String): String =
+    private fun walletDeleteNotice(action: String): String =
         when (action) {
-            "hard_deleted" -> "Wallet deleted (id=$walletId)"
-            "soft_deleted" -> "Wallet deactivated (id=$walletId)"
-            else -> "Wallet updated (id=$walletId)"
+            "hard_deleted" -> "Wallet deleted"
+            "soft_deleted" -> "Wallet deactivated"
+            else -> "Wallet updated"
         }
 }
 

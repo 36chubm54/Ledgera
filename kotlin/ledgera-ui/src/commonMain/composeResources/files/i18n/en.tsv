@@ -109,13 +109,13 @@ Close	Close
 Close debt	Close debt
 Closed	Closed
 Debt payment	Debt payment
-Debt updated (id={id})	Debt updated (id={id})
+Debt updated	Debt updated
 Enter a valid date that is not in the future	Enter a valid date that is not in the future
 Final balance	Final balance
 Forward to the next tab	Forward to the next tab
 Later	Later
 Loan payment	Loan payment
-Loan updated (id={id})	Loan updated (id={id})
+Loan updated	Loan updated
 Looks already entered: {date} · {category}	Looks already entered: {date} · {category}
 No auto-payments are waiting	No auto-payments are waiting
 No currency rate for this payment. Add one in Settings or change the date.	No currency rate for this payment. Add one in Settings or change the date.
@@ -177,7 +177,7 @@ Currency refresh completed: {count} rates	Currency refresh completed: {count} ra
 Currency refresh is unavailable	Currency refresh is unavailable
 Currency refresh status is unavailable	Currency refresh status is unavailable
 Currency settings are unavailable	Currency settings are unavailable
-Currency transfer created (id={id})	Currency transfer created (id={id})
+Currency transfer created	Currency transfer created
 Currency transfer quotes are unavailable	Currency transfer quotes are unavailable
 Currency transfers are unavailable	Currency transfers are unavailable
 Current	Current
@@ -216,9 +216,9 @@ Day cost	Day cost
 Deactivate	Deactivate
 Debt	Debt
 Debt action must be payment, write_off, or close	Debt action must be payment, write_off, or close
-Debt closed (id={id})	Debt closed (id={id})
-Debt created (id={id})	Debt created (id={id})
-Debt deleted (id={id})	Debt deleted (id={id})
+Debt closed	Debt closed
+Debt created	Debt created
+Debt deleted	Debt deleted
 Debt is already closed	Debt is already closed
 Debt is required	Debt is required
 Debt kind must be debt or loan	Debt kind must be debt or loan
@@ -393,17 +393,17 @@ Limit	Limit
 Linked record is kept	Linked record is kept
 Live	Live
 Loan	Loan
-Loan closed (id={id})	Loan closed (id={id})
-Loan created (id={id})	Loan created (id={id})
-Loan deleted (id={id})	Loan deleted (id={id})
+Loan closed	Loan closed
+Loan created	Loan created
+Loan deleted	Loan deleted
 Main Wallet	Main Wallet
 Mandatory	Mandatory
-Mandatory record added (id={id})	Mandatory record added (id={id})
-Mandatory template created (id={id})	Mandatory template created (id={id})
-Mandatory template deleted (id={id})	Mandatory template deleted (id={id})
+Mandatory record added	Mandatory record added
+Mandatory template created	Mandatory template created
+Mandatory template deleted	Mandatory template deleted
 Mandatory template is required	Mandatory template is required
 Mandatory template not found	Mandatory template not found
-Mandatory template updated (id={id})	Mandatory template updated (id={id})
+Mandatory template updated	Mandatory template updated
 Mandatory templates	Mandatory templates
 Mandatory templates exported: {count}	Mandatory templates exported: {count}
 Mandatory templates imported: {count}	Mandatory templates imported: {count}
@@ -483,8 +483,8 @@ Overview	Overview
 Passed	Passed
 Pay	Pay
 Payment	Payment
-Payment deleted (id={id})	Payment deleted (id={id})
-Payment registered (id={id})	Payment registered (id={id})
+Payment deleted	Payment deleted
+Payment registered	Payment registered
 Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too.	Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too.
 PDF	PDF
 Pending	Pending
@@ -636,14 +636,14 @@ Transaction statement ({period})	Transaction statement ({period})
 Transfer	Transfer
 Transfer amount must be positive	Transfer amount must be positive
 Transfer commission is edited as a standalone operation and deleted with the transfer.	Transfer commission is edited as a standalone operation and deleted with the transfer.
-Transfer created (id={id}): {from} -> {to}, {amount} {currency}	Transfer created (id={id}): {from} -> {to}, {amount} {currency}
-Transfer deleted (id={id})	Transfer deleted (id={id})
+Transfer created: {from} -> {to}, {amount} {currency}	Transfer created: {from} -> {to}, {amount} {currency}
+Transfer deleted	Transfer deleted
 Transfer flow currently supports base-currency transfers only ({currency})	Transfer flow currently supports base-currency transfers only ({currency})
 Transfer is required	Transfer is required
 Transfer net: {amount} {currency}	Transfer net: {amount} {currency}
 Transfer not found	Transfer not found
 Transfer not found: {id}	Transfer not found: {id}
-Transfer updated (id={id})	Transfer updated (id={id})
+Transfer updated	Transfer updated
 Transfer wallets must be different	Transfer wallets must be different
 Transfer · transfer #{id}	Transfer · transfer #{id}
 Transfer-linked	Transfer-linked
@@ -672,23 +672,23 @@ View report	View report
 Waiting auto-payments: {count}	Waiting auto-payments: {count}
 Wallet	Wallet
 wallet #{id}	wallet #{id}
-Wallet created (id={id})	Wallet created (id={id})
-Wallet deactivated (id={id})	Wallet deactivated (id={id})
-Wallet deleted (id={id})	Wallet deleted (id={id})
+Wallet created	Wallet created
+Wallet deactivated	Wallet deactivated
+Wallet deleted	Wallet deleted
 Wallet is required	Wallet is required
 Wallet name	Wallet name
 Wallet name is required	Wallet name is required
 Wallet name must be 100 characters or fewer	Wallet name must be 100 characters or fewer
 Wallet profile editing is unavailable	Wallet profile editing is unavailable
-Wallet profile saved (id={id})	Wallet profile saved (id={id})
-Wallet updated (id={id})	Wallet updated (id={id})
+Wallet profile saved	Wallet profile saved
+Wallet updated	Wallet updated
 Wallets	Wallets
 Warnings	Warnings
 weekly	weekly
 Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})	Will debit {sourceAmount} {sourceCurrency} and credit {targetAmount} {targetCurrency} (rate {rate})
 Write off	Write off
 Write off debt	Write off debt
-Write-off registered (id={id})	Write-off registered (id={id})
+Write-off registered	Write-off registered
 XLSX	XLSX
 Year	Year
 Year expenses	Year expenses

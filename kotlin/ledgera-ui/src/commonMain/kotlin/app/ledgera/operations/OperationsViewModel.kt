@@ -912,7 +912,7 @@ class OperationsViewModel(
             runCatching {
                 val result = engine.createTransfer(normalizedRequest)
                 refresh(
-                    notice = transferNotice(result.transferId, normalizedRequest, mutableState.value.wallets),
+                    notice = transferNotice(normalizedRequest, mutableState.value.wallets),
                     highlightKey = transferJournalKey(result.transferId),
                 )
             }.onFailure { error ->
@@ -953,7 +953,7 @@ class OperationsViewModel(
                 val result = engine.createCurrencyTransfer(normalizedRequest)
                 onSuccess()
                 refresh(
-                    notice = "Currency transfer created (id=${result.id})",
+                    notice = "Currency transfer created",
                     highlightKey = transferJournalKey(result.id),
                 )
             }.onFailure { failure ->
@@ -1039,7 +1039,7 @@ class OperationsViewModel(
                 val result = engine.updateTransfer(draft.id, request)
                 mutableState.value = mutableState.value.copy(transferDraft = null)
                 refresh(
-                    notice = "Transfer updated (id=${result.transferId})",
+                    notice = "Transfer updated",
                     highlightKey = transferJournalKey(result.transferId),
                 )
             }.onFailure { error ->
@@ -1085,7 +1085,7 @@ class OperationsViewModel(
             runCatching {
                 engine.deleteTransfer(draft.id)
                 mutableState.value = mutableState.value.copy(transferDraft = null)
-                refresh(notice = "Transfer deleted (id=${draft.id})")
+                refresh(notice = "Transfer deleted")
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(
                     loading = false,
@@ -1237,13 +1237,12 @@ class OperationsViewModel(
         )
 
     private fun transferNotice(
-        transferId: Long,
         request: CreateTransferRequest,
         wallets: List<WalletOption>,
     ): String {
         val fromWallet = wallets.firstOrNull { it.id == request.fromWalletId }?.name ?: "wallet #${request.fromWalletId}"
         val toWallet = wallets.firstOrNull { it.id == request.toWalletId }?.name ?: "wallet #${request.toWalletId}"
-        return "Transfer created (id=$transferId): $fromWallet -> $toWallet, ${request.amount} ${request.currency}"
+        return "Transfer created: $fromWallet -> $toWallet, ${request.amount} ${request.currency}"
     }
 
     private fun importNotice(result: OperationImportResult): String {

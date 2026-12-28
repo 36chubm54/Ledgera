@@ -192,7 +192,7 @@ class SettingsViewModelTest {
         viewModel.createWallet(validWalletRequest())
 
         assertEquals(1, engine.createCalls)
-        assertEquals("Wallet created (id=1)", viewModel.state.value.notice)
+        assertEquals("Wallet created", viewModel.state.value.notice)
         assertEquals(listOf("Savings"), viewModel.state.value.wallets.map { it.name })
     }
 
@@ -229,7 +229,7 @@ class SettingsViewModelTest {
         viewModel.deleteWallet(1)
 
         assertEquals(1, engine.deleteCalls)
-        assertEquals("Wallet deleted (id=1)", viewModel.state.value.notice)
+        assertEquals("Wallet deleted", viewModel.state.value.notice)
         assertEquals(emptyList(), viewModel.state.value.wallets)
     }
 
@@ -243,7 +243,7 @@ class SettingsViewModelTest {
 
         viewModel.deleteWallet(1)
 
-        assertEquals("Wallet deactivated (id=1)", viewModel.state.value.notice)
+        assertEquals("Wallet deactivated", viewModel.state.value.notice)
         assertEquals(false, viewModel.state.value.wallets.single().active)
     }
 

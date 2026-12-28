@@ -115,7 +115,7 @@ class DebtsViewModelTest {
         assertEquals(1, engine.createCalls)
         assertEquals("2026-03-01", engine.lastCreateRequest?.createdAt)
         assertNull(viewModel.state.value.createDraft)
-        assertEquals("Loan created (id=1)", viewModel.state.value.notice)
+        assertEquals("Loan created", viewModel.state.value.notice)
         assertEquals(listOf("Bob"), viewModel.state.value.debts.map { it.contactName })
 
         val highlight = viewModel.state.value.highlight!!
@@ -252,7 +252,7 @@ class DebtsViewModelTest {
 
         assertEquals(UpdateDebtRequest(debtId = 2, contactName = "Bobby", amount = "75.50", createdAt = "2026-02-01"), engine.lastUpdateRequest)
         assertNull(viewModel.state.value.editDraft)
-        assertEquals("Debt updated (id=1)", viewModel.state.value.notice)
+        assertEquals("Debt updated", viewModel.state.value.notice)
         // The earlier date moved Bob to id 1; the selection follows the edited card.
         assertEquals(1, viewModel.state.value.selectedDebtId)
         assertEquals("Bobby", viewModel.state.value.debts.first { it.id == 1L }.contactName)
@@ -317,7 +317,7 @@ class DebtsViewModelTest {
         assertEquals(1, engine.paymentCalls)
         assertEquals("2026-03-05", engine.lastPaymentRequest?.paymentDate)
         assertNull(viewModel.state.value.actionDraft)
-        assertEquals("Payment registered (id=1)", viewModel.state.value.notice)
+        assertEquals("Payment registered", viewModel.state.value.notice)
         assertEquals(listOf(1L), viewModel.state.value.selectedHistory.map { it.id })
     }
 
@@ -366,7 +366,7 @@ class DebtsViewModelTest {
         assertEquals(1, engine.closeCalls)
         assertEquals("2026-03-05", engine.lastCloseRequest?.paymentDate)
         assertNull(viewModel.state.value.actionDraft)
-        assertEquals("Debt closed (id=1)", viewModel.state.value.notice)
+        assertEquals("Debt closed", viewModel.state.value.notice)
         assertEquals("closed", viewModel.state.value.debts.single().status)
     }
 
@@ -395,7 +395,7 @@ class DebtsViewModelTest {
 
         assertEquals(1, engine.deleteDebtCalls)
         assertNull(viewModel.state.value.deleteDebtId)
-        assertEquals("Debt deleted (id=1)", viewModel.state.value.notice)
+        assertEquals("Debt deleted", viewModel.state.value.notice)
         assertEquals(emptyList(), viewModel.state.value.debts)
     }
 
@@ -427,7 +427,7 @@ class DebtsViewModelTest {
         assertEquals(1, engine.deletePaymentCalls)
         assertEquals(true, engine.lastDeleteLinkedRecord)
         assertNull(viewModel.state.value.deletePayment)
-        assertEquals("Payment deleted (id=1)", viewModel.state.value.notice)
+        assertEquals("Payment deleted", viewModel.state.value.notice)
         assertEquals(emptyList(), viewModel.state.value.selectedHistory)
     }
 
@@ -444,7 +444,7 @@ class DebtsViewModelTest {
 
         assertEquals(1, engine.deletePaymentCalls)
         assertEquals(false, engine.lastDeleteLinkedRecord)
-        assertEquals("Payment deleted (id=1)", viewModel.state.value.notice)
+        assertEquals("Payment deleted", viewModel.state.value.notice)
     }
 }
 
