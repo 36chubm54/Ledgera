@@ -10,6 +10,9 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -17,7 +20,7 @@ import kotlin.test.assertNull
 @OptIn(ExperimentalComposeUiApi::class)
 class PlaceScrollTest {
     @Test
-    fun aListGoesBackToItsPlaceOnceItHasRows() {
+    fun aListGoesBackToItsPlaceOnceItHasRows() = onUiThread {
         val scroll = PlaceScroll().apply { wanted = ListPosition(index = 30, offset = 5) }
         var rows by mutableStateOf(0)
         var shown by mutableStateOf(true)
@@ -50,6 +53,20 @@ class PlaceScrollTest {
             assertEquals(ListPosition(0, 0), scroll.read?.invoke(), "opened anew, from the top")
         } finally {
             scene.close()
+        }
+    }
+
+    /**
+     * Compose announces changed state on the UI thread. A scene driven from another one can then
+     * recompose on both at once and lose a change.
+     */
+    private fun onUiThread(test: () -> Unit) {
+        val run = FutureTask(test)
+        SwingUtilities.invokeLater(run)
+        try {
+            run.get()
+        } catch (failure: ExecutionException) {
+            throw failure.cause ?: failure
         }
     }
 }
