@@ -678,21 +678,22 @@ class OperationsViewModelTest {
         viewModel.select(1)
         viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(note = "typed here"))
 
-        // Nothing changed elsewhere: no warning.
-        viewModel.reloadQuietly(reportFailure = true)
-        assertEquals(false, viewModel.state.value.changedElsewhere)
-
+        // A field nobody touched here takes the new value, without a question.
         records[0] = operationRecord(id = 1, category = "Groceries")
         viewModel.reloadQuietly(reportFailure = true)
-        val state = viewModel.state.value
-        assertEquals(true, state.changedElsewhere)
-        // What the user typed stays until they choose.
-        assertEquals("typed here", state.editDraft?.note)
-        assertEquals("Food", state.editDraft?.category)
+        assertEquals("Groceries", viewModel.state.value.editDraft?.category)
+        assertEquals("typed here", viewModel.state.value.editDraft?.note)
+        assertEquals(false, viewModel.state.value.changedElsewhere)
+
+        // The same field: what was typed stays until they choose.
+        records[0] = operationRecord(id = 1, category = "Groceries").copy(note = "typed there")
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals(true, viewModel.state.value.changedElsewhere)
+        assertEquals("typed here", viewModel.state.value.editDraft?.note)
 
         viewModel.takeChangedVersion()
-        assertEquals("Groceries", viewModel.state.value.editDraft?.category)
-        assertEquals("", viewModel.state.value.editDraft?.note)
+        assertEquals("typed there", viewModel.state.value.editDraft?.note)
+        assertEquals(false, viewModel.state.value.formTouched)
         assertEquals(false, viewModel.state.value.changedElsewhere)
 
         // Deleted elsewhere: the dialog closes and says why.
@@ -1274,6 +1275,49 @@ class OperationsViewModelTest {
     }
 
     @Test
+    fun anOpenTransferTakesWhatAnotherDeviceChanged() {
+        val adapter = FakeEngineAdapter()
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+        viewModel.selectTransfer(42)
+        viewModel.updateTransferDraft(viewModel.state.value.transferDraft!!.copy(note = "mine"))
+
+        adapter.changeTransfer = { it.copy(amountOriginal = money("12.00")) }
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals("12.00", viewModel.state.value.transferDraft?.amount)
+        assertEquals("mine", viewModel.state.value.transferDraft?.note)
+        assertEquals(false, viewModel.state.value.changedElsewhere)
+
+        adapter.changeTransfer = { it.copy(amountOriginal = money("12.00"), note = "theirs") }
+        viewModel.reloadQuietly(reportFailure = true)
+        assertEquals("mine", viewModel.state.value.transferDraft?.note)
+        assertEquals(true, viewModel.state.value.changedElsewhere)
+        viewModel.takeChangedVersion()
+        assertEquals("theirs", viewModel.state.value.transferDraft?.note)
+    }
+
+    /** The other device's change is in the ledger, and the reload it causes has not come yet. */
+    @Test
+    fun aSaveFirstBringsTheFormUpToDate() {
+        val records = mutableListOf(operationRecord(id = 1, category = "Food"))
+        val adapter = FakeEngineAdapter(records = records)
+        val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+        viewModel.refresh()
+        viewModel.select(1)
+        viewModel.updateDraft(viewModel.state.value.editDraft!!.copy(note = "mine"))
+        records[0] = operationRecord(id = 1, category = "Food").copy(note = "theirs")
+        viewModel.ledgerLoads.invalidate()
+
+        viewModel.updateSelected()
+        assertEquals(0, adapter.updateCalls)
+        assertEquals(true, viewModel.state.value.changedElsewhere)
+        assertEquals(false, viewModel.state.value.loading)
+
+        // Seen and saved all the same.
+        viewModel.updateSelected()
+        assertEquals(1, adapter.updateCalls)
+    }
+
+    @Test
     fun updateTransferEngineErrorStaysVisible() {
         val adapter = FakeEngineAdapter(updateTransferError = IllegalStateException("insufficient funds"))
         val viewModel = OperationsViewModel(adapter, CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
@@ -1678,6 +1722,7 @@ internal open class FakeEngineAdapter(
     var createTransferCalls = 0
     var createCurrencyTransferCalls = 0
     var getTransferCalls = 0
+    var changeTransfer: (TransferDetails) -> TransferDetails = { it }
     var updateTransferCalls = 0
     var deleteTransferCalls = 0
     var deleteAllOperationsCalls = 0
@@ -1842,7 +1887,7 @@ internal open class FakeEngineAdapter(
 
     override suspend fun getTransfer(transferId: Long): TransferDetails? {
         getTransferCalls += 1
-        return TransferDetails(
+        return changeTransfer(TransferDetails(
             id = transferId,
             fromWalletId = 1,
             toWalletId = 2,
@@ -1852,7 +1897,7 @@ internal open class FakeEngineAdapter(
             rateAtOperation = "1.000000",
             amountBase = money("10.00"),
             note = "Move",
-        )
+        ))
     }
 
     override suspend fun updateTransfer(

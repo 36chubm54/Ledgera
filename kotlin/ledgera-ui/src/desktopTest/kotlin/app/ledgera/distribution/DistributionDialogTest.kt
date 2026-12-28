@@ -1,5 +1,6 @@
 package app.ledgera.distribution
 
+import app.ledgera.ui.ENTRY_GONE_NOTICE
 import app.ledgera.ui.inFormScene
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,5 +22,34 @@ class DistributionDialogTest {
 
         assertEquals(listOf("Food" to 25.0), engine.updatedItems.toList())
         assertEquals(1, closed)
+    }
+
+    @Test
+    fun theFormFollowsAnotherDevice() {
+        val engine = FakeDistributionEngine(listOf(item(1, "Food").copy(name = "Food", pct = 10.0), item(2, "")))
+        val viewModel = DistributionViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+        val dialog = DistributionDialog.EditNode(id = 1, subitem = false, initialName = "Food", initialPct = "10.0")
+        var closed = 0
+
+        inFormScene({ DistributionDialogHost(dialog, viewModel) { closed++ } }) {
+            type("Meals")
+            engine.items = listOf(engine.items[0].copy(pct = 30.0), engine.items[1])
+            viewModel.reloadQuietly(reportFailure = true)
+            settle()
+            assertEquals(listOf("Meals", "30.0"), fields())
+
+            engine.items = listOf(engine.items[0].copy(name = "Groceries"), engine.items[1])
+            viewModel.reloadQuietly(reportFailure = true)
+            settle()
+            assertEquals("Meals", fields()[0])
+            click("Show the new version")
+            assertEquals("Groceries", fields()[0])
+
+            engine.items = engine.items.drop(1)
+            viewModel.reloadQuietly(reportFailure = true)
+            settle()
+        }
+        assertEquals(1, closed)
+        assertEquals(ENTRY_GONE_NOTICE, viewModel.state.value.notice)
     }
 }

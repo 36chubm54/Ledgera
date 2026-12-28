@@ -2,6 +2,9 @@ package app.ledgera.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
@@ -22,6 +25,7 @@ import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.model.Money
+import app.ledgera.model.UpdateWalletProfileRequest
 import app.ledgera.model.WalletSettingsItem
 import app.ledgera.settings.WalletProfileDialog
 import app.ledgera.shortcuts.ProvideShortcutController
@@ -60,6 +64,31 @@ class FormPropertiesTest {
         type("Kaspi")
         clickBeside()
         assertEquals(1, closed())
+    }
+
+    @Test
+    fun aWalletFormFollowsAnotherDevice() {
+        var now by mutableStateOf(wallet)
+        val saved = mutableListOf<UpdateWalletProfileRequest>()
+        inFormScene({
+            WalletProfileDialog(
+                now, listOf("#2acbb9"), listOf("wallet", "card"), engineError = null,
+                submitting = false, onSave = { saved += it }, onCancel = {},
+            )
+        }) {
+            type("Mine")
+            now = wallet.copy(iconKey = "card", allowNegative = true)
+            settle()
+            assertEquals(false, shows("This entry was changed on another device"))
+            click("Save")
+            assertEquals(UpdateWalletProfileRequest(7, "Mine", "#2acbb9", "card", true), saved.single())
+
+            now = now.copy(name = "Theirs")
+            settle()
+            assertEquals("Mine", fields()[0])
+            click("Show the new version")
+            assertEquals("Theirs", fields()[0])
+        }
     }
 
     private fun form(check: FormScene.(closed: () -> Int) -> Unit) {

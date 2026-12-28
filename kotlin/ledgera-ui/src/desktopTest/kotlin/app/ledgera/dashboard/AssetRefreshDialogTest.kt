@@ -62,12 +62,14 @@ class AssetRefreshDialogTest {
 
     @Test
     fun anEditedAssetTakesNoOldValueOverASyncedOne() {
-        val opened = asset(1).copy(currentValue = money("10.00"), currentSnapshotDate = "2026-02-01")
+        val opened = opened()
         inFormScene({ AssetDialog(opened, viewModel) { closed++ } }) {
             type("Broker")
             engine.replaceAsset(opened.copy(currentValue = money("20.00"), currentSnapshotDate = "2026-02-03", note = "there"))
             viewModel.reloadQuietly(reportFailure = true)
             settle()
+            assertFalse(shows(CHANGED))
+            assertEquals("20.00", fields()[2])
             click("Save")
             assertEquals(listOf("Broker", "bank", "KZT", "20.00", "2026-02-03", "there"), engine.updatedAsset)
         }
@@ -75,14 +77,24 @@ class AssetRefreshDialogTest {
 
     @Test
     fun aTypedValueOfAnEditedAssetIsKept() {
-        val opened = asset(1).copy(currentValue = money("10.00"), currentSnapshotDate = "2026-02-01")
+        val opened = opened()
         inFormScene({ AssetDialog(opened, viewModel) { closed++ } }) {
             type("15", field = 2)
             engine.replaceAsset(opened.copy(name = "Renamed", currentValue = money("20.00"), currentSnapshotDate = "2026-02-03"))
             viewModel.reloadQuietly(reportFailure = true)
             settle()
+            assertTrue(shows(CHANGED), "the other device set a value too")
             click("Save")
             assertEquals(listOf("Renamed", "bank", "KZT", "15", "2026-02-01", ""), engine.updatedAsset)
         }
+    }
+
+    private fun opened() = asset(1).copy(currentValue = money("10.00"), currentSnapshotDate = "2026-02-01").also {
+        engine.replaceAsset(it)
+        viewModel.refresh()
+    }
+
+    private companion object {
+        const val CHANGED = "This entry was changed on another device"
     }
 }

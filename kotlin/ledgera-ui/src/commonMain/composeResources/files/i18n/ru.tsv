@@ -961,6 +961,8 @@ Secure storage is unavailable: you will have to sign in again after the app clos
 This entry was changed on another device. Saving replaces that change.	Эту запись изменили на другом устройстве. Сохранение заменит то изменение.
 Show the new version	Показать новую версию
 Another device deleted this entry or moved it out of the current filter	Другое устройство удалило эту запись или она больше не подходит под фильтр
+Another device deleted this entry	Другое устройство удалило эту запись
+The ledger has changed. Check what is entered and try again	Учёт изменился. Проверьте введённое и повторите
 Another device deleted this debt or loan	Другое устройство удалило этот долг или займ
 Revoke	Отозвать
 Revoke access for this device?	Отозвать доступ у этого устройства?

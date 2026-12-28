@@ -98,7 +98,11 @@ import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.WalletBadge
 import app.ledgera.ui.WalletIconKeys
 import app.ledgera.ui.WhenEditable
+import app.ledgera.ui.ChangedElsewhereNotice
+import app.ledgera.ui.FormField
 import app.ledgera.ui.formProperties
+import app.ledgera.ui.openFormProperties
+import app.ledgera.ui.rememberOpenForm
 import app.ledgera.ui.toComposeTagColor
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
@@ -389,9 +393,22 @@ fun SettingsScreen(
             iconCatalog = state.walletIconCatalog,
         )
     }
-    walletPendingEdit?.let { wallet ->
+    // The wallets as they are now: another device may change or delete the one in the window.
+    val walletInWindow = (walletPendingEdit ?: walletPendingDelete)
+        ?.let { opened -> state.wallets.firstOrNull { it.id == opened.id } }
+    LaunchedEffect(walletPendingEdit, walletPendingDelete, state.wallets, state.loading) {
+        // While a deletion of this device is on its way, its own notice closes the window.
+        if ((walletPendingEdit != null || walletPendingDelete != null) && walletInWindow == null && !state.loading &&
+            state.notice?.startsWith("Wallet deleted") != true && state.notice?.startsWith("Wallet deactivated") != true
+        ) {
+            walletPendingEdit = null
+            walletPendingDelete = null
+            viewModel.reportEntryGone()
+        }
+    }
+    walletPendingEdit?.let { opened ->
         WalletProfileDialog(
-            wallet = wallet,
+            wallet = walletInWindow ?: opened,
             colorPalette = state.walletColorPalette,
             iconCatalog = state.walletIconCatalog,
             engineError = state.error,
@@ -461,7 +478,7 @@ fun SettingsScreen(
     }
     walletPendingDelete?.let { wallet ->
         DeleteWalletConfirmDialog(
-            wallet = wallet,
+            wallet = walletInWindow ?: wallet,
             engineError = state.error,
             submitting = state.loading,
             onConfirm = { viewModel.deleteWallet(wallet.id) },
@@ -1605,6 +1622,16 @@ private fun AllowNegativeRow(checked: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
+private data class WalletProfileDraft(val name: String, val color: String, val iconKey: String, val allowNegative: Boolean)
+
+private val walletProfileFields = arrayOf(
+    FormField<WalletProfileDraft>({ it.name }, { into, from -> into.copy(name = from.name) }),
+    FormField({ it.color }, { into, from -> into.copy(color = from.color) }),
+    FormField({ it.iconKey }, { into, from -> into.copy(iconKey = from.iconKey) }),
+    FormField({ it.allowNegative }, { into, from -> into.copy(allowNegative = from.allowNegative) }),
+)
+
+/** [wallet] is the wallet as it is now: what another device changes in it comes into the open form. */
 @Composable
 internal fun WalletProfileDialog(
     wallet: WalletSettingsItem,
@@ -1615,10 +1642,12 @@ internal fun WalletProfileDialog(
     onSave: (UpdateWalletProfileRequest) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var name by remember(wallet.id) { mutableStateOf(wallet.name) }
-    var color by remember(wallet.id) { mutableStateOf(wallet.color) }
-    var iconKey by remember(wallet.id) { mutableStateOf(wallet.iconKey) }
-    var allowNegative by remember(wallet.id) { mutableStateOf(wallet.allowNegative) }
+    val form = rememberOpenForm(
+        wallet.id,
+        WalletProfileDraft(wallet.name, wallet.color, wallet.iconKey, wallet.allowNegative),
+        *walletProfileFields,
+    )
+    val (name, color, iconKey, allowNegative) = form.draft
     val nameError = SettingsValidation.validateWalletName(name)
     val selectedColor = color.takeIf { it in colorPalette } ?: colorPalette.firstOrNull().orEmpty()
     val selectedIcon = iconKey.takeIf { it in iconCatalog } ?: "wallet"
@@ -1626,7 +1655,7 @@ internal fun WalletProfileDialog(
     fun submit() { onSave(UpdateWalletProfileRequest(wallet.id, name.trim(), selectedColor, selectedIcon, allowNegative)) }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
-        properties = formProperties(name, color, iconKey, allowNegative),
+        properties = openFormProperties(form.touched),
         title = { LText("Edit wallet") },
         text = {
             Column(
@@ -1635,24 +1664,25 @@ internal fun WalletProfileDialog(
                     .formKeyboardNavigation(onCancel, { if (nameError == null && !submitting) submit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
+                if (form.changedElsewhere) ChangedElsewhereNotice(form::takeChangedVersion)
                 WalletBadge(name.ifBlank { wallet.name }, selectedColor, selectedIcon, 48.dp)
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = { form.draft = form.draft.copy(name = it) },
                     label = { LText("Name") },
                     modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                     singleLine = true,
                     isError = nameError != null,
                 )
-                AllowNegativeRow(allowNegative) { allowNegative = it }
+                AllowNegativeRow(allowNegative) { form.draft = form.draft.copy(allowNegative = it) }
                 WalletAppearanceControls(
                     previewName = name.ifBlank { wallet.name },
                     color = selectedColor,
                     iconKey = selectedIcon,
                     colorPalette = colorPalette,
                     iconCatalog = iconCatalog,
-                    onColorSelected = { color = it },
-                    onIconSelected = { iconKey = it },
+                    onColorSelected = { form.draft = form.draft.copy(color = it) },
+                    onIconSelected = { form.draft = form.draft.copy(iconKey = it) },
                     showPreview = false,
                 )
                 FormErrors(nameError)

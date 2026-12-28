@@ -21,7 +21,11 @@ import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.dialogWidth
+import app.ledgera.ui.ChangedElsewhereNotice
+import app.ledgera.ui.FormField
 import app.ledgera.ui.formProperties
+import app.ledgera.ui.openFormProperties
+import app.ledgera.ui.rememberOpenForm
 import app.ledgera.ui.wideDialogWidth
 import app.ledgera.ui.parseHexColor
 import androidx.compose.foundation.Canvas
@@ -90,6 +94,7 @@ import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardAssetBreakdown
 import app.ledgera.model.DashboardCapitalPoint
 import app.ledgera.model.DashboardGoal
+import app.ledgera.model.DashboardSnapshot
 import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.shortcuts.LocalShortcutController
@@ -120,6 +125,18 @@ private sealed class DashboardDialog {
     data class DeleteAsset(val asset: DashboardAsset) : DashboardDialog()
     data class DeleteGoal(val goal: DashboardGoal) : DashboardDialog()
     data object CreateGoal : DashboardDialog()
+
+    /** Another device deleted what the window is about. */
+    fun isGone(snapshot: DashboardSnapshot): Boolean {
+        val assetId = when (this) {
+            is EditAsset -> asset.id
+            is DeactivateAsset -> asset.id
+            is DeleteAsset -> asset.id
+            is DeleteGoal -> return snapshot.goals.none { it.id == goal.id }
+            CreateAsset, RefreshAssets, CreateGoal -> return false
+        }
+        return snapshot.assets.none { it.id == assetId }
+    }
 }
 
 private data class TypedSnapshot(val value: String, val note: String)
@@ -222,6 +239,13 @@ fun DashboardScreen(
                     onRefresh = { dialog = DashboardDialog.RefreshAssets },
                 )
             }
+        }
+    }
+    val snapshotNow = state.snapshot
+    LaunchedEffect(dialog, snapshotNow) {
+        if (snapshotNow != null && dialog?.isGone(snapshotNow) == true) {
+            dialog = null
+            viewModel.reportEntryGone()
         }
     }
     dialog?.let {
@@ -622,15 +646,36 @@ private fun DashboardDialogHost(
     }
 }
 
+private data class AssetDraft(
+    val name: String,
+    val category: String,
+    val currency: String,
+    val value: String,
+    val date: String,
+    val note: String,
+)
+
+private val assetFields = arrayOf(
+    FormField<AssetDraft>({ it.name }, { into, from -> into.copy(name = from.name) }),
+    FormField({ it.category }, { into, from -> into.copy(category = from.category) }),
+    // A value belongs to its day and its currency.
+    FormField(
+        { Triple(it.value, it.date, it.currency) },
+        { into, from -> into.copy(value = from.value, date = from.date, currency = from.currency) },
+    ),
+    FormField({ it.note }, { into, from -> into.copy(note = from.note) }),
+)
+
+private fun DashboardAsset.toDraft() =
+    AssetDraft(name, category, currency, currentValue.toDecimalText(), currentSnapshotDate.orEmpty(), note)
+
 @Composable
 internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, close: () -> Unit) {
+    val state by viewModel.state.collectAsState()
+    val now = asset?.let { opened -> state.snapshot?.assets?.firstOrNull { it.id == opened.id } ?: opened }
+    val form = rememberOpenForm(asset?.id, now?.toDraft() ?: AssetDraft("", "bank", "KZT", "0", "", ""), *assetFields)
+    val (name, category, currency, value, date, note) = form.draft
     val initialFocus = rememberInitialFocusRequester()
-    var name by remember(asset) { mutableStateOf(asset?.name ?: "") }
-    var category by remember(asset) { mutableStateOf(asset?.category ?: "bank") }
-    var currency by remember(asset) { mutableStateOf(asset?.currency ?: "KZT") }
-    var value by remember(asset) { mutableStateOf(asset?.currentValue?.toDecimalText() ?: "0") }
-    var date by remember(asset) { mutableStateOf(asset?.currentSnapshotDate ?: "") }
-    var note by remember(asset) { mutableStateOf(asset?.note ?: "") }
     val validValue = MoneyValidation.isNonNegativeMoneyAmount(value)
     val validCurrency = CurrencyValidation.isValidCurrencyCode(currency)
     val dateError = DateValidation.validateGuiNotFuture(date)
@@ -644,28 +689,17 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
     }
     fun submitAsset() {
         DateValidation.formatGuiDateToYmd(date)?.let { snapshotDate ->
-            if (asset == null) viewModel.createAsset(name, category, currency, value, snapshotDate, note)
-            else {
-                // What nobody touched here goes as it is now, not as it was when the form opened:
-                // a sync may have changed it since, and the old value would replace the new one.
-                val now = viewModel.state.value.snapshot?.assets?.firstOrNull { it.id == asset.id } ?: asset
-                val sameValue = value == asset.currentValue.toDecimalText() && snapshotDate == asset.currentSnapshotDate
-                viewModel.updateAsset(
-                    asset.id,
-                    name = if (name == asset.name) now.name else name,
-                    category = if (category == asset.category) now.category else category,
-                    currency = if (currency == asset.currency) now.currency else currency,
-                    value = if (sameValue) now.currentValue.toDecimalText() else value,
-                    snapshotDate = now.currentSnapshotDate?.takeIf { sameValue } ?: snapshotDate,
-                    note = if (note == asset.note) now.note else note,
-                )
+            if (asset == null) {
+                viewModel.createAsset(name, category, currency, value, snapshotDate, note)
+            } else {
+                viewModel.updateAsset(asset.id, name, category, currency, value, snapshotDate, note)
             }
             close()
         }
     }
     AlertDialog(
         onDismissRequest = close,
-        properties = formProperties(name, category, currency, value, date, note),
+        properties = openFormProperties(form.touched),
         title = { LText(if (asset == null) "Create asset" else "Edit asset") },
         text = {
             Column(
@@ -673,20 +707,21 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
                     .formKeyboardNavigation(close, { if (!invalid) submitAsset() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
-                OutlinedTextField(name, { name = it }, label = { LText("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
+                if (form.changedElsewhere) ChangedElsewhereNotice(form::takeChangedVersion)
+                OutlinedTextField(name, { form.draft = form.draft.copy(name = it) }, label = { LText("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                 ) {
                     listOf("bank", "crypto", "cash", "other").forEach { option ->
-                        FilterChip(category == option, { category = option }, label = { LText(option) })
+                        FilterChip(category == option, { form.draft = form.draft.copy(category = option) }, label = { LText(option) })
                     }
                 }
-                OutlinedTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value, { value = it }, label = { LText("Value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(currency, { form.draft = form.draft.copy(currency = it.uppercase()) }, label = { LText("Currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value, { form.draft = form.draft.copy(value = it) }, label = { LText("Value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 LedgerDateField(
                     value = date,
-                    onValueChange = { date = it },
+                    onValueChange = { form.draft = form.draft.copy(date = it) },
                     label = "Snapshot date",
                     modifier = Modifier.fillMaxWidth(),
                     required = true,
@@ -695,7 +730,7 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                OutlinedTextField(note, { note = it }, label = { LText("Note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(note, { form.draft = form.draft.copy(note = it) }, label = { LText("Note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 validationMessages.forEach { message ->
                     LErrorText(message, color = MaterialTheme.colorScheme.error)
                 }

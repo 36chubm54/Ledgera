@@ -23,10 +23,14 @@ import app.ledgera.model.WalletBalanceSeries
 import app.ledgera.model.WalletOption
 import app.ledgera.model.WalletOverdraft
 import app.ledgera.shell.LOCAL_KEY_PREFIX
+import app.ledgera.shell.FollowedRows
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
 import app.ledgera.shell.PlaceRow
 import app.ledgera.shell.findIn
+import app.ledgera.ui.FormField
+import app.ledgera.ui.LEDGER_CHANGED_ERROR
+import app.ledgera.ui.OpenForm
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
@@ -88,6 +92,8 @@ data class OperationsUiState(
      * saving would replace that change.
      */
     val changedElsewhere: Boolean = false,
+    /** Something is typed in the open edit dialog. */
+    val formTouched: Boolean = false,
 ) {
     /** True while a filter narrows the list; the whole ledger cannot be deleted from it. */
     /** The filter in effect: a date still being typed leaves the period as it was. */
@@ -125,35 +131,36 @@ internal const val CHANGED_ELSEWHERE_GONE_NOTICE =
 /** What a person sees of the operation: neither its local id nor how links name it. */
 private fun OperationRecord.content(): OperationRecord = copy(id = 0, key = null, debtKey = null, templateKey = null)
 
-/**
- * The operations of the [before] list, read at the ledger revision [since], in the [now] list:
- * a change can give their local ids to other operations.
- */
-private class FollowedRows(
-    before: List<OperationRecord>,
-    private val since: Long,
-    now: List<OperationRecord>,
-    private val engine: OperationsEngine,
-) {
-    private val beforeById by lazy { before.associateBy { it.id } }
-    private val nowById by lazy { now.associateBy { it.id } }
-    private val nowByKey by lazy { now.filter { it.key != null }.associateBy { it.key } }
+private val operationFields = arrayOf(
+    FormField<OperationDraft>({ it.type }, { into, from -> into.copy(type = from.type) }),
+    FormField({ it.date }, { into, from -> into.copy(date = from.date) }),
+    FormField({ it.walletId }, { into, from -> into.copy(walletId = from.walletId) }),
+    FormField(
+        { listOf(it.amountOriginal, it.currency, it.rateAtOperation, it.amountBase) },
+        { into, from ->
+            into.copy(
+                amountOriginal = from.amountOriginal,
+                currency = from.currency,
+                rateAtOperation = from.rateAtOperation,
+                amountBase = from.amountBase,
+            )
+        },
+    ),
+    FormField({ it.category }, { into, from -> into.copy(category = from.category) }),
+    FormField({ it.note }, { into, from -> into.copy(note = from.note) }),
+    FormField(
+        { it.tagsText to it.tagColors },
+        { into, from -> into.copy(tagsText = from.tagsText, tagColors = from.tagColors) },
+    ),
+)
 
-    /** The operation that had [id], also when its content changed since; null when it is gone. */
-    fun latest(id: Long): OperationRecord? {
-        val key = beforeById[id]?.key
-        if (key != null && !key.startsWith(LOCAL_KEY_PREFIX)) return nowByKey[key]
-        val moved = engine.currentRowKey(KeyedRow.Record, "$LOCAL_KEY_PREFIX$id", since)
-        return moved?.removePrefix(LOCAL_KEY_PREFIX)?.toLongOrNull()?.let(nowById::get)
-    }
-
-    /** [latest] for a mark to delete by: never another operation that merely took the id. */
-    fun same(id: Long): OperationRecord? {
-        val was = beforeById[id] ?: return null
-        val byUuid = was.key?.startsWith(LOCAL_KEY_PREFIX) == false
-        return latest(id)?.takeIf { byUuid || it.content() == was.content() }
-    }
-}
+private val transferFields = arrayOf(
+    FormField<TransferDraft>({ it.fromWalletId }, { into, from -> into.copy(fromWalletId = from.fromWalletId) }),
+    FormField({ it.toWalletId }, { into, from -> into.copy(toWalletId = from.toWalletId) }),
+    FormField({ it.date }, { into, from -> into.copy(date = from.date) }),
+    FormField({ it.amount to it.currency }, { into, from -> into.copy(amount = from.amount, currency = from.currency) }),
+    FormField({ it.note }, { into, from -> into.copy(note = from.note) }),
+)
 
 internal fun recordJournalKey(recordId: Long): String = "record:$recordId"
 
@@ -213,17 +220,15 @@ class OperationsViewModel(
 
     private var fullJournal: FullJournal? = null
 
-    /**
-     * The entry as it was when its edit dialog opened (or when the dialog last took the newer
-     * version), to tell when another device changes it underneath. For a transfer, its rows.
-     */
-    private var editSource: OperationRecord? = null
-    private var transferSource: List<OperationRecord>? = null
+    private val editForm = OpenForm(*operationFields)
+    private val transferForm = OpenForm(*transferFields)
     val state: StateFlow<OperationsUiState> = mutableState.asStateFlow()
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
         fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
+        editForm.restate { it.copy(date = it.date.reformat()) }
+        transferForm.restate { it.copy(date = it.date.reformat()) }
         val current = mutableState.value
         fun OperationFilter.reformat() = copy(startDate = startDate?.reformat(), endDate = endDate?.reformat())
         mutableState.value = current.copy(
@@ -388,6 +393,18 @@ class OperationsViewModel(
             // write and off the UI thread; a click later only changes the selection.
             val journal = withContext(journalContext) { buildOperationJournal(records, wallets, tagColors) }
             if (!isCurrent()) return@launch
+            fun follow() = FollowedRows(
+                mutableState.value.records, listedRevision, records, engine, KeyedRow.Record, { it.id }, { it.key }, { it.content() },
+            )
+            // The rows of a transfer follow their keys, and it follows them.
+            val openTransferId = mutableState.value.transferDraft?.id
+            val transferNow = openTransferId?.let { id ->
+                val follow = follow()
+                val rows = mutableState.value.records.filter { it.transferId == id }
+                val idNow = if (rows.isEmpty()) id else rows.firstNotNullOfOrNull { follow.latest(it.id)?.transferId }
+                idNow?.let { engine.getTransfer(it) }
+            }
+            if (!isCurrent()) return@launch
             // Merge into the state as it is now: dialogs, drafts, the transfer quote
             // and imports opened while loading must survive the refresh.
             val currentState = mutableState.value
@@ -404,29 +421,21 @@ class OperationsViewModel(
                 savedShown -> RowHighlight(savedKey, ++highlightSeq)
                 else -> null
             }
-            val follow = FollowedRows(currentState.records, listedRevision, records, engine)
+            val follow = follow()
             listedRevision = revision
             val selectedNow = savedRecordId?.takeIf { id -> records.any { it.id == id } }
                 ?: currentState.selectedRecordId?.let { follow.same(it)?.id }
             savedRecordId = null
-            val edited = currentState.editDraft?.id?.let { id ->
-                editSource?.takeIf { it.id == id }
+            val edited = currentState.editDraft?.takeIf { it.id != null }
+            val editNow = edited?.id?.let(follow::latest)?.toDraft(tagColors)?.let { editForm.follow(edited, it) }
+            val movedTransfer = currentState.transferDraft
+            // One opened during this load was read just now: the next load follows it.
+            val transferDraft = if (movedTransfer == null || movedTransfer.id != openTransferId) {
+                movedTransfer
+            } else {
+                transferNow?.let { transferForm.follow(movedTransfer, it.toDraft()) }
             }
-            val editNow = edited?.let { source -> follow.latest(source.id) }
-            val editedTransfer = currentState.transferDraft?.id?.let { id ->
-                transferSource?.takeIf { rows -> rows.isNotEmpty() && rows.all { it.transferId == id } }
-            }
-            val transferNow = editedTransfer?.let { rows ->
-                records.filter { it.transferId == rows.first().transferId }
-            }
-            val editGone = (edited != null && editNow == null) ||
-                (editedTransfer != null && transferNow.isNullOrEmpty())
-            val changedElsewhere = currentState.changedElsewhere ||
-                (edited != null && editNow != null && editNow.content() != edited.content()) ||
-                (editedTransfer != null && !transferNow.isNullOrEmpty() &&
-                    transferNow.map { it.content() } != editedTransfer.map { it.content() })
-            if (editNow != null) editSource = editNow
-            if (!transferNow.isNullOrEmpty()) transferSource = transferNow
+            val editGone = (edited != null && editNow == null) || (movedTransfer != null && transferDraft == null)
             val loadedNotice = when {
                 editGone -> CHANGED_ELSEWHERE_GONE_NOTICE
                 savedKey == null || savedShown -> currentState.notice
@@ -460,13 +469,9 @@ class OperationsViewModel(
                     .filterTo(mutableSetOf()) { selectedId ->
                         records.any { it.transferId == selectedId }
                     },
-                editDraft = editNow?.let { currentState.editDraft?.copy(id = it.id) },
-                transferDraft = currentState.transferDraft?.takeIf { editedTransfer == null || !editGone },
-                changedElsewhere = changedElsewhere && !editGone &&
-                    (currentState.editDraft != null || currentState.transferDraft != null),
                 notice = loadedNotice,
                 journalHighlight = journalHighlight,
-            )
+            ).withForms(editNow, transferDraft)
         }
     }
 
@@ -511,13 +516,11 @@ class OperationsViewModel(
             )
             return
         }
-        editSource = record
+        val draft = record?.toDraft()
+        editForm.open(draft)
         savedRecordId = null
-        mutableState.value = mutableState.value.copy(
+        mutableState.value = mutableState.value.withForms(draft, null).copy(
             selectedRecordId = recordId,
-            editDraft = record?.toDraft(),
-            transferDraft = null,
-            changedElsewhere = false,
             error = if (record == null) "Record not found" else null,
             notice = null,
         )
@@ -556,15 +559,18 @@ class OperationsViewModel(
      */
     fun takeChangedVersion() {
         val current = mutableState.value
-        val transferId = current.transferDraft?.id
-        when {
-            current.editDraft != null -> {
-                val record = editSource?.takeIf { it.id == current.editDraft.id } ?: return
-                mutableState.value = current.copy(editDraft = record.toDraft(), changedElsewhere = false)
-            }
-            transferId != null -> selectTransfer(transferId)
-        }
+        mutableState.value = current.withForms(
+            current.editDraft?.let { editForm.takeEntry() },
+            current.transferDraft?.let { transferForm.takeEntry() },
+        )
     }
+
+    private fun OperationsUiState.withForms(edit: OperationDraft?, transfer: TransferDraft?) = copy(
+        editDraft = edit,
+        transferDraft = transfer,
+        formTouched = edit?.let(editForm::touched) ?: transfer?.let(transferForm::touched) ?: false,
+        changedElsewhere = edit?.let(editForm::disputed) ?: transfer?.let(transferForm::disputed) ?: false,
+    )
 
     /**
      * Shows the journal narrowed to [filter] instead of whatever it showed. The old rows go at
@@ -887,11 +893,10 @@ class OperationsViewModel(
     }
 
     fun updateDraft(draft: OperationDraft) {
-        mutableState.value = mutableState.value.copy(editDraft = draft, error = null, notice = null)
+        mutableState.value = mutableState.value.withForms(draft, null).copy(error = null, notice = null)
     }
 
     fun selectTransfer(transferId: Long) {
-        transferSource = mutableState.value.records.filter { it.transferId == transferId }
         mutableState.value = mutableState.value.copy(
             loading = true,
             selectedRecordId = null,
@@ -905,9 +910,10 @@ class OperationsViewModel(
             runCatching {
                 val transfer = engine.getTransfer(transferId)
                     ?: error("Transfer not found: $transferId")
-                mutableState.value = mutableState.value.copy(
+                val draft = transfer.toDraft()
+                transferForm.open(draft)
+                mutableState.value = mutableState.value.withForms(null, draft).copy(
                     loading = false,
-                    transferDraft = transfer.toDraft(),
                     error = null,
                     notice = null,
                 )
@@ -922,7 +928,7 @@ class OperationsViewModel(
     }
 
     fun updateTransferDraft(draft: TransferDraft) {
-        mutableState.value = mutableState.value.copy(transferDraft = draft, error = null, notice = null)
+        mutableState.value = mutableState.value.withForms(null, draft).copy(error = null, notice = null)
     }
 
     fun create(request: CreateOperationRequest) {
@@ -1049,22 +1055,24 @@ class OperationsViewModel(
     }
 
     fun updateSelected() {
-        val draft = mutableState.value.editDraft
-        if (draft?.id == null) {
+        if (mutableState.value.editDraft?.id == null) {
             mutableState.value = mutableState.value.copy(error = "Select a record first", notice = null)
             return
         }
-        val validationError = validate(draft)
+        val validationError = mutableState.value.editDraft?.let(::validate)
         if (validationError != null) {
             mutableState.value = mutableState.value.copy(error = validationError, notice = null)
             return
         }
-        val request = draft.withHistoricalRate().toUpdateRequest()
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
+                if (!formReadyToSave()) return@launchSafely
+                val draft = mutableState.value.editDraft
+                val id = draft?.id ?: return@launchSafely
+                val request = draft.withHistoricalRate().toUpdateRequest()
                 // A date change renumbers record ids, so the list to come selects the id the engine returns.
-                val updated = engine.updateRecordWithTagColors(draft.id, request)
+                val updated = engine.updateRecordWithTagColors(id, request)
                 savedRecordId = updated.id
                 mutableState.value = mutableState.value.copy(selectedRecordId = null, editDraft = null)
                 refresh(notice = "Operation updated", highlightKey = recordJournalKey(updated.id))
@@ -1089,11 +1097,12 @@ class OperationsViewModel(
             mutableState.value = mutableState.value.copy(error = validationError, notice = null)
             return
         }
-        val request = draft.toUpdateRequest()
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                val result = engine.updateTransfer(draft.id, request)
+                if (!formReadyToSave()) return@launchSafely
+                val current = mutableState.value.transferDraft ?: return@launchSafely
+                val result = engine.updateTransfer(current.id, current.toUpdateRequest())
                 mutableState.value = mutableState.value.copy(transferDraft = null)
                 refresh(
                     notice = "Transfer updated",
@@ -1114,10 +1123,21 @@ class OperationsViewModel(
      * and a change since may have given them to other operations.
      */
     private suspend fun catchUp() {
-        if (refreshLoads.settled) return
-        load(mutableState.value.filterInEffect, quiet = true)
-        refreshLoads.join()
-        check(refreshLoads.settled) { JOURNAL_CHANGED_ERROR }
+        check(refreshLoads.catchUp { load(mutableState.value.filterInEffect, quiet = true) }) { JOURNAL_CHANGED_ERROR }
+    }
+
+    /**
+     * Before the open form is saved. False when a change that arrived just now ends the save: the
+     * entry is gone, or the same field changed and the person has not seen that yet.
+     */
+    private suspend fun formReadyToSave(): Boolean {
+        val known = mutableState.value.changedElsewhere
+        check(refreshLoads.catchUp { load(mutableState.value.filterInEffect, quiet = true) }) { LEDGER_CHANGED_ERROR }
+        val current = mutableState.value
+        val open = current.editDraft != null || current.transferDraft != null
+        if (open && (known || !current.changedElsewhere)) return true
+        mutableState.value = current.copy(loading = false)
+        return false
     }
 
     fun deleteSelected() {
@@ -1143,15 +1163,15 @@ class OperationsViewModel(
     }
 
     fun deleteSelectedTransfer() {
-        val draft = mutableState.value.transferDraft
-        if (draft == null) {
+        if (mutableState.value.transferDraft == null) {
             mutableState.value = mutableState.value.copy(error = "Select a transfer first", notice = null)
             return
         }
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                engine.deleteTransfer(draft.id)
+                catchUp()
+                engine.deleteTransfer(checkNotNull(mutableState.value.transferDraft) { JOURNAL_CHANGED_ERROR }.id)
                 mutableState.value = mutableState.value.copy(transferDraft = null)
                 refresh(notice = "Transfer deleted")
             }.onFailure { error ->
@@ -1333,7 +1353,7 @@ class OperationsViewModel(
     private fun toggleId(ids: Set<Long>, id: Long): Set<Long> =
         if (ids.contains(id)) ids - id else ids + id
 
-    private fun OperationRecord.toDraft(): OperationDraft =
+    private fun OperationRecord.toDraft(colors: Map<String, String> = mutableState.value.tagColors): OperationDraft =
         OperationDraft(
             id = id,
             type = type,
@@ -1346,7 +1366,7 @@ class OperationsViewModel(
             category = category,
             note = note,
             tagsText = tags.joinToString(", "),
-            tagColors = tags.associateWith { tag -> mutableState.value.tagColors[tag.lowercase()].orEmpty() },
+            tagColors = tags.associateWith { tag -> colors[tag.lowercase()].orEmpty() },
         )
 
     private fun app.ledgera.model.TransferDetails.toDraft(): TransferDraft =

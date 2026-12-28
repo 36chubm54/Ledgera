@@ -23,6 +23,11 @@ import app.ledgera.shell.PlaceRows
 import app.ledgera.shell.findIn
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
+import app.ledgera.shell.FollowedRows
+import app.ledgera.ui.ENTRY_GONE_NOTICE
+import app.ledgera.ui.FormField
+import app.ledgera.ui.LEDGER_CHANGED_ERROR
+import app.ledgera.ui.OpenForm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,6 +62,8 @@ data class DebtsUiState(
     val notice: String? = null,
     /** The debt open in the edit dialog changed on another device since the dialog opened. */
     val changedElsewhere: Boolean = false,
+    /** Something is typed in the edit dialog. */
+    val formTouched: Boolean = false,
 )
 
 private fun DebtItem.toEditDraft(): DebtEditDraft = DebtEditDraft(
@@ -68,8 +75,13 @@ private fun DebtItem.toEditDraft(): DebtEditDraft = DebtEditDraft(
     closed = status == "closed",
 )
 
-/** What the edit dialog shows of a debt: a payment elsewhere changes none of it. */
-private fun DebtItem.editedFields(): List<Any?> = listOf(contactName, kind, totalAmount, createdAt, status)
+/** A payment elsewhere changes none of it. */
+private val debtFields = arrayOf(
+    FormField<DebtEditDraft>({ it.contactName }, { into, from -> into.copy(contactName = from.contactName) }),
+    // A closed debt keeps its amount.
+    FormField({ it.amount to it.closed }, { into, from -> into.copy(amount = from.amount) }),
+    FormField({ it.createdAt }, { into, from -> into.copy(createdAt = from.createdAt) }),
+)
 
 internal const val DEBT_CHANGED_ELSEWHERE_GONE_NOTICE = "Another device deleted this debt or loan"
 
@@ -80,8 +92,10 @@ class DebtsViewModel(
     private val mutableState = MutableStateFlow(DebtsUiState(loading = true))
     val state: StateFlow<DebtsUiState> = mutableState.asStateFlow()
 
-    /** The debt as its edit dialog last showed it, to tell when another device changes it. */
-    private var editSource: DebtItem? = null
+    private val editForm = OpenForm(*debtFields)
+
+    /** The ledger revision the debts on screen were read at: their ids are the ones of then. */
+    private var listedRevision = 0L
     private val listLoads = LatestLoad(scope, engine::currentVersion)
     override val ledgerLoads get() = listLoads
     private val historyLoads = LatestLoad(scope)
@@ -95,6 +109,7 @@ class DebtsViewModel(
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
         fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
+        editForm.restate { it.copy(createdAt = it.createdAt.reformat()) }
         val current = mutableState.value
         mutableState.value = current.copy(
             createDraft = current.createDraft?.let { it.copy(createdAt = it.createdAt.reformat()) },
@@ -126,6 +141,7 @@ class DebtsViewModel(
             reportFailure = reportFailure,
             onFailure = { error -> showLoadError(error, listLoads.loadingAfter(mutableState.value.loading)) },
         ) { isCurrent ->
+            val revision = engine.ledgerRevision.value
             val baseCurrency = engine.baseCurrency()
             val wallets = engine.listWallets()
             val debts = engine.listDebts()
@@ -146,14 +162,21 @@ class DebtsViewModel(
                 debts.any { it.id == selectedId }
             } ?: wanted
             val selectedHistory = if (selectedDebtId == wanted) history else current.selectedHistory
-            val edited = current.editDraft?.let { draft -> editSource?.takeIf { it.id == draft.debtId } }
-            val editNow = edited?.let { source -> debts.firstOrNull { it.id == source.id } }
-            val editGone = edited != null && editNow == null
-            val changedElsewhere = current.editDraft != null && (
-                current.changedElsewhere ||
-                    (edited != null && editNow != null && editNow.editedFields() != edited.editedFields())
-                )
-            if (editNow != null) editSource = editNow
+            val follow = FollowedRows(
+                current.debts, listedRevision, debts, engine, KeyedRow.Debt, { it.id }, { it.key }, { it.looks() },
+            )
+            listedRevision = revision
+            val editDraft = current.editDraft?.let { draft ->
+                follow.latest(draft.debtId)?.let { editForm.follow(draft, it.toEditDraft()) }
+            }
+            val actionDraft = current.actionDraft?.let { draft ->
+                follow.same(draft.debtId)?.let { draft.copy(debtId = it.id) }
+            }
+            val deleteDebtId = current.deleteDebtId?.let { follow.same(it)?.id }
+            val deletePayment = current.deletePayment?.let { payment -> selectedHistory.firstOrNull { it.id == payment.id } }
+            val debtGone = (current.editDraft != null && editDraft == null) ||
+                (current.actionDraft != null && actionDraft == null) ||
+                (current.deleteDebtId != null && deleteDebtId == null)
             val highlight = createdDebt.take { id -> debts.any { it.id == id } }
             mutableState.value = current.copy(
                 loading = listLoads.loadingAfter(current.loading),
@@ -165,18 +188,15 @@ class DebtsViewModel(
                 highlight = highlight ?: current.highlight,
                 wallets = wallets,
                 baseCurrency = baseCurrency,
-                editDraft = current.editDraft?.takeIf { draft ->
-                    debts.any { it.id == draft.debtId }
+                actionDraft = actionDraft,
+                deleteDebtId = deleteDebtId,
+                deletePayment = deletePayment,
+                notice = when {
+                    debtGone -> DEBT_CHANGED_ELSEWHERE_GONE_NOTICE
+                    current.deletePayment != null && deletePayment == null -> ENTRY_GONE_NOTICE
+                    else -> current.notice
                 },
-                changedElsewhere = changedElsewhere && !editGone,
-                deleteDebtId = current.deleteDebtId?.takeIf { deleteId ->
-                    debts.any { it.id == deleteId }
-                },
-                deletePayment = current.deletePayment?.takeIf { payment ->
-                    selectedHistory.any { it.id == payment.id }
-                },
-                notice = if (editGone) DEBT_CHANGED_ELSEWHERE_GONE_NOTICE else current.notice,
-            )
+            ).withForm(editDraft)
             // Asked for while the payments were being read.
             showPendingDebt()
         }
@@ -329,10 +349,9 @@ class DebtsViewModel(
             mutableState.value = state.copy(error = "Select a debt or loan first", notice = null)
             return
         }
-        editSource = debt
-        mutableState.value = state.copy(
-            editDraft = debt.toEditDraft(),
-            changedElsewhere = false,
+        val draft = debt.toEditDraft()
+        editForm.open(draft)
+        mutableState.value = state.withForm(draft).copy(
             error = null,
             notice = null,
         )
@@ -350,24 +369,34 @@ class DebtsViewModel(
     /** The open dialog drops what was typed and shows the debt as another device changed it. */
     fun takeChangedVersion() {
         val current = mutableState.value
-        val draft = current.editDraft ?: return
-        val debt = editSource?.takeIf { it.id == draft.debtId } ?: return
-        mutableState.value = current.copy(editDraft = debt.toEditDraft(), changedElsewhere = false)
+        if (current.editDraft != null) mutableState.value = current.withForm(editForm.takeEntry())
     }
 
+    private fun DebtsUiState.withForm(draft: DebtEditDraft?) = copy(
+        editDraft = draft,
+        formTouched = draft != null && editForm.touched(draft),
+        changedElsewhere = draft != null && editForm.disputed(draft),
+    )
+
     fun updateEditDraft(draft: DebtEditDraft) {
-        mutableState.value = mutableState.value.copy(editDraft = draft, error = null, notice = null)
+        mutableState.value = mutableState.value.withForm(draft).copy(error = null, notice = null)
     }
 
     fun saveDebtEdit() {
-        val draft = mutableState.value.editDraft ?: return
-        DebtsValidation.validateEditDraft(draft)?.let { validationError ->
+        DebtsValidation.validateEditDraft(mutableState.value.editDraft ?: return)?.let { validationError ->
             mutableState.value = mutableState.value.copy(error = validationError, notice = null)
             return
         }
         mutableState.value = mutableState.value.copy(editInProgress = true, error = null, notice = null)
         launchSafely {
             runCatching {
+                val known = mutableState.value.changedElsewhere
+                catchUp()
+                val draft = mutableState.value.editDraft
+                if (draft == null || (mutableState.value.changedElsewhere && !known)) {
+                    mutableState.value = mutableState.value.copy(editInProgress = false)
+                    return@launchSafely
+                }
                 val updated = engine.updateDebt(
                     UpdateDebtRequest(
                         debtId = draft.debtId,
@@ -398,6 +427,9 @@ class DebtsViewModel(
             }
         }
     }
+
+    /** A change that arrived just now may have given the debt another id, or taken it away. */
+    private suspend fun catchUp() = check(listLoads.catchUp { load(quiet = true) }) { LEDGER_CHANGED_ERROR }
 
     fun openDebtAction(action: String) {
         val state = mutableState.value
@@ -432,15 +464,21 @@ class DebtsViewModel(
     }
 
     fun submitDebtAction() {
-        val draft = mutableState.value.actionDraft ?: return
-        val requiresWallet = draft.action != "write_off"
-        DebtsValidation.validateActionDraft(draft, requiresWallet)?.let { validationError ->
+        val typed = mutableState.value.actionDraft ?: return
+        val requiresWallet = typed.action != "write_off"
+        DebtsValidation.validateActionDraft(typed, requiresWallet)?.let { validationError ->
             mutableState.value = mutableState.value.copy(error = validationError, notice = null)
             return
         }
         mutableState.value = mutableState.value.copy(actionInProgress = true, error = null, notice = null)
         launchSafely {
             runCatching {
+                catchUp()
+                val draft = mutableState.value.actionDraft
+                if (draft == null) {
+                    mutableState.value = mutableState.value.copy(actionInProgress = false)
+                    return@launchSafely
+                }
                 val request = RegisterDebtPaymentRequest(
                     debtId = draft.debtId,
                     walletId = if (requiresWallet) draft.walletId else null,
@@ -504,16 +542,17 @@ class DebtsViewModel(
 
     fun deleteSelectedDebt() {
         val state = mutableState.value
-        val debtId = state.deleteDebtId ?: return
-        val debt = state.debts.firstOrNull { it.id == debtId }
-        if (debt == null) {
-            mutableState.value = state.copy(error = "Debt not found", notice = null)
-            return
-        }
+        if (state.deleteDebtId == null) return
         mutableState.value = state.copy(deleteInProgress = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                engine.deleteDebt(debtId)
+                catchUp()
+                val debt = mutableState.value.let { now -> now.debts.firstOrNull { it.id == now.deleteDebtId } }
+                if (debt == null) {
+                    mutableState.value = mutableState.value.copy(deleteInProgress = false)
+                    return@launchSafely
+                }
+                engine.deleteDebt(debt.id)
                 val notice = if (debt.kind == "loan") {
                     "Loan deleted"
                 } else {

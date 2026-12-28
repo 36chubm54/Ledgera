@@ -961,6 +961,8 @@ Secure storage is unavailable: you will have to sign in again after the app clos
 This entry was changed on another device. Saving replaces that change.	Бұл жазба басқа құрылғыда өзгертілді. Сақтау сол өзгерісті ауыстырады.
 Show the new version	Жаңа нұсқасын көрсету
 Another device deleted this entry or moved it out of the current filter	Басқа құрылғы бұл жазбаны жойды немесе ол енді сүзгіге сай келмейді
+Another device deleted this entry	Басқа құрылғы бұл жазбаны жойды
+The ledger has changed. Check what is entered and try again	Есеп өзгерді. Енгізілгенді тексеріп, қайталап көріңіз
 Another device deleted this debt or loan	Басқа құрылғы бұл қарызды немесе несиені жойды
 Revoke	Кері қайтару
 Revoke access for this device?	Бұл құрылғының қолжетімділігін кері қайтару керек пе?

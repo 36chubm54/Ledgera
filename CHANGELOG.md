@@ -159,6 +159,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop: an open edit form no longer undoes in silence what another device changed. Saving a mandatory template, a wallet, a budget limit or a distribution item put back the values the form had opened with; an operation, a transfer and a debt did so after a warning. Now every edit form takes the new value of a field you have not touched, and asks only when the same field was changed on both devices. An amount with its currency and rate counts as one field.
+- Kotlin Desktop: the payment and delete windows of a debt, "Add to records" and the delete window of a template stay on their entry when its local number changes. If another device deletes the entry, every such window closes with a message.
 - Import of operations (CSV and XLSX) takes back every file this ledger exported. Operations of a deleted wallet were left out, and importing the file removed them from the journal. A file with debts was refused once an earlier-dated operation had moved the record numbers, or when a debt payment had been deleted and its operation kept. Rows of debts are now matched by type, date and amount.
 - Kotlin Desktop: Enter in the dialog of a distribution item saves the percent that is typed. It closed the dialog with the old one.
 - Kotlin Desktop: common refusals say what is wrong instead of "Unable to complete the request": a payment above the remaining debt, a missing rate, a taken wallet name, an overlapping budget, an export over a file open in another program, and each refused row of an imported file. The message at the bottom of the window is no longer in English.

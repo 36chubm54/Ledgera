@@ -22,6 +22,7 @@ import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.formProperties
+import app.ledgera.ui.openFormProperties
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.MoreActionsButton
@@ -387,31 +388,28 @@ fun OperationsScreen(
         )
     }
     state.editDraft?.let { draft ->
-        var version by remember { mutableStateOf(0) }
-        // The version of another device is a form of its own: nothing is typed in it yet.
-        key(version) {
-            EditOperationDialog(
-                draft = draft,
-                wallets = state.wallets,
-                baseCurrency = state.baseCurrency,
-                incomeCategorySuggestions = state.incomeCategories,
-                expenseCategorySuggestions = state.expenseCategories,
-                incomeNoteSuggestions = state.incomeNoteSuggestions,
-                expenseNoteSuggestions = state.expenseNoteSuggestions,
-                tagSuggestions = state.tags,
-                tagColors = state.tagColors,
-                tagPalette = state.tagPalette,
-                changedElsewhere = state.changedElsewhere,
-                onTakeChangedVersion = { viewModel.takeChangedVersion(); version++ },
-                onDraftChanged = viewModel::updateDraft,
-                onSave = viewModel::updateSelected,
-                onCancel = {
-                    confirmDelete = false
-                    viewModel.closeEditDialog()
-                },
-                onDelete = { confirmDelete = true },
-            )
-        }
+        EditOperationDialog(
+            draft = draft,
+            wallets = state.wallets,
+            baseCurrency = state.baseCurrency,
+            incomeCategorySuggestions = state.incomeCategories,
+            expenseCategorySuggestions = state.expenseCategories,
+            incomeNoteSuggestions = state.incomeNoteSuggestions,
+            expenseNoteSuggestions = state.expenseNoteSuggestions,
+            tagSuggestions = state.tags,
+            tagColors = state.tagColors,
+            tagPalette = state.tagPalette,
+            touched = state.formTouched,
+            changedElsewhere = state.changedElsewhere,
+            onTakeChangedVersion = viewModel::takeChangedVersion,
+            onDraftChanged = viewModel::updateDraft,
+            onSave = viewModel::updateSelected,
+            onCancel = {
+                confirmDelete = false
+                viewModel.closeEditDialog()
+            },
+            onDelete = { confirmDelete = true },
+        )
     }
     state.transferDraft?.let { draft ->
         EditTransferDialog(
@@ -421,6 +419,7 @@ fun OperationsScreen(
             noteSuggestions = state.noteSuggestions,
             engineError = state.error,
             submitting = state.loading,
+            touched = state.formTouched,
             changedElsewhere = state.changedElsewhere,
             onTakeChangedVersion = viewModel::takeChangedVersion,
             onDraftChanged = viewModel::updateTransferDraft,
@@ -432,6 +431,9 @@ fun OperationsScreen(
             onDelete = { confirmTransferDelete = true },
         )
     }
+    // Another device can take the entry away under the question whether to delete it.
+    LaunchedEffect(state.transferDraft == null) { if (state.transferDraft == null) confirmTransferDelete = false }
+    LaunchedEffect(state.selectedRecordId == null) { if (state.selectedRecordId == null) confirmDelete = false }
     if (confirmTransferDelete && state.transferDraft != null) {
         DeleteTransferConfirmDialog(
             items = journalItems.filter { it.transferId == state.transferDraft?.id },
@@ -1056,6 +1058,7 @@ private fun EditOperationDialog(
     tagSuggestions: List<String>,
     tagColors: Map<String, String>,
     tagPalette: List<String>,
+    touched: Boolean,
     changedElsewhere: Boolean,
     onTakeChangedVersion: () -> Unit,
     onDraftChanged: (OperationDraft) -> Unit,
@@ -1077,7 +1080,7 @@ private fun EditOperationDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        properties = formProperties(draft),
+        properties = openFormProperties(touched),
         title = { LText(if (LocalViewOnly.current) "View only" else "Edit operation") },
         text = {
             Column(
@@ -1224,6 +1227,7 @@ private fun EditTransferDialog(
     noteSuggestions: List<String>,
     engineError: String?,
     submitting: Boolean,
+    touched: Boolean,
     changedElsewhere: Boolean,
     onTakeChangedVersion: () -> Unit,
     onDraftChanged: (TransferDraft) -> Unit,
@@ -1246,7 +1250,7 @@ private fun EditTransferDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        properties = formProperties(draft),
+        properties = openFormProperties(touched),
         title = { LText(if (LocalViewOnly.current) "View only" else "Edit transfer #${draft.id}") },
         text = {
             Column(

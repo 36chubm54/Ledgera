@@ -254,7 +254,7 @@ internal class FakeDistributionEngine(
     }
 }
 
-private fun item(id: Long, group: String, subitems: List<DistributionSubitem> = emptyList()): DistributionItem =
+internal fun item(id: Long, group: String, subitems: List<DistributionSubitem> = emptyList()): DistributionItem =
     DistributionItem(
         id = id,
         name = "item-$id",
