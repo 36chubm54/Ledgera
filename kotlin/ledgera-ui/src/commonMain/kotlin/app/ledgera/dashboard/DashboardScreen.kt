@@ -243,7 +243,7 @@ private val OverviewOneLineMinWidth = 600.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SummaryCard(snapshot: app.ledgera.model.DashboardSnapshot) {
+internal fun SummaryCard(snapshot: app.ledgera.model.DashboardSnapshot) {
     SectionCard("Overview") {
             // Wide: the tiles share one line by weight. Narrow: they keep their natural width and wrap,
             // so a figure is never broken across lines.
@@ -274,6 +274,13 @@ private fun SummaryCard(snapshot: app.ledgera.model.DashboardSnapshot) {
                 }
             }
             Caption("Assets: ${snapshot.activeAssetCount} active / ${snapshot.totalAssetCount} total")
+            if (snapshot.missingRates.isNotEmpty()) {
+                LText(
+                    "No rate on this device: ${snapshot.missingRates.joinToString(", ")}. These amounts are not in the totals. Add the rate in Settings, Currencies.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
     }
 }
 

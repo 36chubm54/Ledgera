@@ -582,14 +582,23 @@ fn signed_current_amount(record_type: &str, amount_minor: i64, rate: f64) -> Cur
 /// Active wallets' balances in the base currency at the current rates, unrounded, so
 /// callers that add several wallets round only the total.
 pub(crate) fn wallet_current_balances(db_path: &str) -> StorageResult<Vec<WalletCurrentBalance>> {
+    wallet_current_balances_with(db_path, |currency| {
+        Err(format!("Current wallet rate is unavailable for currency {currency}"))
+    })
+}
+
+/// The same; `without_rate` hears of every currency that has no rate and decides whether
+/// to stop or to go on without the amounts in it.
+pub(crate) fn wallet_current_balances_with(
+    db_path: &str,
+    mut without_rate: impl FnMut(&str) -> StorageResult<()>,
+) -> StorageResult<Vec<WalletCurrentBalance>> {
     let rates = current_currency_rates(db_path)?;
     let conn = open_sqlite_connection(db_path)?;
     let wallets = wallet_list_rows(db_path)?
         .into_iter()
         .filter(|wallet| wallet.is_active)
         .collect::<Vec<_>>();
-    let unavailable =
-        |currency: &str| format!("Current wallet rate is unavailable for currency {currency}");
     let mut stmt = conn
         .prepare(
             "SELECT type, amount_original, amount_original_minor, currency FROM records WHERE wallet_id = ?1",
@@ -597,9 +606,13 @@ pub(crate) fn wallet_current_balances(db_path: &str) -> StorageResult<Vec<Wallet
         .map_err(sqlite_err)?;
     let mut result = Vec::with_capacity(wallets.len());
     for wallet in wallets {
-        let wallet_rate =
-            current_rate_of(&rates, &wallet.currency).ok_or_else(|| unavailable(&wallet.currency))?;
-        let initial = CurrentAmount::at_rate(wallet.initial_balance, wallet_rate);
+        let initial = match current_rate_of(&rates, &wallet.currency) {
+            Some(rate) => CurrentAmount::at_rate(wallet.initial_balance, rate),
+            None => {
+                without_rate(&wallet.currency)?;
+                CurrentAmount::base(0)
+            }
+        };
         let mut total = CurrentSum::default();
         total.add(initial);
         let rows = stmt
@@ -613,8 +626,10 @@ pub(crate) fn wallet_current_balances(db_path: &str) -> StorageResult<Vec<Wallet
             .map_err(sqlite_err)?;
         for row in rows {
             let (record_type, amount, currency) = row.map_err(sqlite_err)?;
-            let rate = current_rate_of(&rates, &currency).ok_or_else(|| unavailable(&currency))?;
-            total.add(signed_current_amount(&record_type, amount, rate));
+            match current_rate_of(&rates, &currency) {
+                Some(rate) => total.add(signed_current_amount(&record_type, amount, rate)),
+                None => without_rate(&currency)?,
+            }
         }
         result.push(WalletCurrentBalance {
             id: wallet.id,

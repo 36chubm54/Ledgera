@@ -1226,6 +1226,8 @@ pub struct GoalDto {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DashboardDto {
     pub base_currency: String,
+    /// Currencies in use without a rate here; the totals are without them.
+    pub missing_rates: Vec<String>,
     pub net_worth: MoneyDto,
     pub total_assets: MoneyDto,
     pub active_asset_count: i64,
@@ -1250,7 +1252,8 @@ pub struct OperationsSnapshotDto {
     /// What the template of the filter is called; `None` without one or when it is deleted.
     pub filter_template_name: Option<String>,
     pub wallets: Vec<WalletDto>,
-    /// Balances at the current rate, in the order wallets are listed.
+    /// Balances at the current rate, in the order wallets are listed; empty when a rate is
+    /// missing.
     pub wallet_balances: Vec<WalletBalanceDto>,
     /// Sparkline series; empty when they cannot be computed.
     pub wallet_series: Vec<WalletBalanceSeriesDto>,
@@ -1462,7 +1465,8 @@ impl LedgeraEngine {
                 }
             }),
             wallets: self.list_wallets()?,
-            wallet_balances: self.wallet_current_balances()?,
+            // A wallet synced from another device may be in a currency without a rate here.
+            wallet_balances: self.wallet_current_balances().unwrap_or_default(),
             wallet_series: self
                 .wallet_balance_series(sparkline_days)
                 .unwrap_or_default(),
@@ -4113,6 +4117,7 @@ fn goal_to_dto(row: GoalPayload) -> GoalDto {
 
 fn dashboard_to_dto(row: DashboardPayload) -> DashboardDto {
     DashboardDto {
+        missing_rates: row.missing_rates,
         net_worth: minor_money(row.net_worth_base, &row.base_currency),
         total_assets: minor_money(row.total_assets_base, &row.base_currency),
         active_asset_count: row.active_asset_count,
@@ -4610,6 +4615,33 @@ mod tests {
         let dto = wallet_balance_series_to_dto(row(110, 220));
         assert_eq!(dto.change, Some(money_of(110, "KZT")));
         assert_eq!(dto.balances, vec![1.1, 2.2]);
+    }
+
+    /// As a sync brings it to a device that never had the currency.
+    #[test]
+    fn a_wallet_without_a_rate_does_not_stop_the_screens() {
+        let path = std::env::temp_dir()
+            .join(format!("ledgera_kotlin_ffi_no_rate_{}.db", unique_number()));
+        let db_path = path.to_string_lossy().into_owned();
+        let engine = LedgeraEngine::new(db_path.clone());
+        engine.list_wallets().unwrap();
+        ledgera_engine_storage::open_ledger(&db_path)
+            .unwrap()
+            .execute(
+                "INSERT INTO wallets (name, currency, initial_balance, initial_balance_minor)
+                 VALUES ('Travel', 'USD', 50, 5000)",
+                [],
+            )
+            .unwrap();
+        assert!(engine.wallet_current_balances().is_err());
+        let operations = engine
+            .operations_snapshot(RecordFilterDto::default(), 30)
+            .unwrap();
+        assert_eq!(operations.wallets.len(), 2);
+        assert!(operations.wallet_balances.is_empty());
+        assert_eq!(engine.wallet_balances().unwrap().len(), 2);
+        assert_eq!(engine.dashboard_snapshot().unwrap().missing_rates, ["USD"]);
+        fs::remove_file(&path).ok();
     }
 
     #[test]

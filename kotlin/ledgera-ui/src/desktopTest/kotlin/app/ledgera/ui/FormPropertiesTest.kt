@@ -82,6 +82,9 @@ internal class FormScene(private val scene: ImageComposeScene) {
     /** What the text fields hold, in order. */
     fun fields(): List<String> = textFields().map { it.config[SemanticsProperties.EditableText].text }
 
+    fun shows(text: String): Boolean =
+        nodes().any { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { text in it.text } == true }
+
     fun type(text: String, field: Int = 0) {
         textFields()[field].config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
         settle()

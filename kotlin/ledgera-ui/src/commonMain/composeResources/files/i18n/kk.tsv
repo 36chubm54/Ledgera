@@ -1333,3 +1333,4 @@ Its snapshots will be erased, and the past months of the capital chart will chan
 Erase it from the history too	Тарихтан да жою
 Delete goal?	Мақсатты жою керек пе?
 The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	«{name}» мақсаты жойылады, синхрондалған құрылғыларда да. Мұны қайтару мүмкін емес.
+No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.	Бұл құрылғыда бағам жоқ: {currencies}. Бұл сомалар қорытындыға кірмейді. Бағамды Баптаулардағы «Валюталар» бетінде қосыңыз.

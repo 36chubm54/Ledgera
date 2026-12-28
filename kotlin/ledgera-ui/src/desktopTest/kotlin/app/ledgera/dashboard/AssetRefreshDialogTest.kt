@@ -4,8 +4,23 @@ import app.ledgera.model.money
 import app.ledgera.ui.inFormScene
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+
+/** A currency that came with a sync and has no rate here is named beside the totals. */
+class MissingRateTest {
+    @Test
+    fun theOverviewNamesTheCurrency() {
+        val snapshot = runBlocking { FakeDashboardEngine().dashboardSnapshot() }
+        inFormScene({ SummaryCard(snapshot) }) { assertFalse(shows("No rate on this device")) }
+        inFormScene({ SummaryCard(snapshot.copy(missingRates = listOf("EUR", "USD"))) }) {
+            assertTrue(shows("No rate on this device: EUR, USD."))
+        }
+    }
+}
 
 /** Values typed for several assets outlive a sync that changes some of them. */
 class AssetRefreshDialogTest {

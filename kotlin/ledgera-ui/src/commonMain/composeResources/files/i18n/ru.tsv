@@ -1333,3 +1333,4 @@ Its snapshots will be erased, and the past months of the capital chart will chan
 Erase it from the history too	Удалить и из истории
 Delete goal?	Удалить цель?
 The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	Цель «{name}» будет удалена, в том числе на синхронизированных устройствах. Это нельзя отменить.
+No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.	На этом устройстве нет курса: {currencies}. Эти суммы не входят в итоги. Добавьте курс в Настройках на странице «Валюты».

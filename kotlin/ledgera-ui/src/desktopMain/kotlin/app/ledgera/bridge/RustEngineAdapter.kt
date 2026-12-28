@@ -1732,6 +1732,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         assetBreakdown = assetBreakdown.map { DashboardAssetBreakdown(it.label, it.amountBase.toMoney(), it.assetCount, it.color) },
         assets = assets.map(::toDashboardAsset),
         goals = goals.map(::toDashboardGoal),
+        missingRates = missingRates,
     )
 }
 

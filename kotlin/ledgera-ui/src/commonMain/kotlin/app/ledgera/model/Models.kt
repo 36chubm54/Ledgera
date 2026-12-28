@@ -1079,6 +1079,8 @@ data class DashboardSnapshot(
     val assetBreakdown: List<DashboardAssetBreakdown>,
     val assets: List<DashboardAsset>,
     val goals: List<DashboardGoal>,
+    /** Currencies in use without a rate on this device; the totals are without them. */
+    val missingRates: List<String> = emptyList(),
 )
 
 /** Local-network sync (P2P). The group key belongs in secure storage, never in settings. */

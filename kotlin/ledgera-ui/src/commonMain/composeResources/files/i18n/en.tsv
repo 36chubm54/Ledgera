@@ -1333,3 +1333,4 @@ Its snapshots will be erased, and the past months of the capital chart will chan
 Erase it from the history too	Erase it from the history too
 Delete goal?	Delete goal?
 The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	The goal "{name}" will be deleted, on synced devices too. This cannot be undone.
+No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.	No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.

@@ -3,7 +3,8 @@ use crate::{StorageResult, sqlite_err, with_cached_read_connection};
 use crate::money::{CurrentAmount, CurrentSum};
 use ledgera_engine_core::to_minor_units;
 use rusqlite::{Connection, OptionalExtension, params};
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 
 /// The days an asset stopped counting; the capital of the months before them keeps it.
 ///
@@ -65,6 +66,9 @@ pub struct GoalPayload {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DashboardPayload {
     pub base_currency: String,
+    /// Currencies in use that have no rate on this device: rates do not travel with sync, an
+    /// asset or a wallet does. The totals are without the amounts in them.
+    pub missing_rates: Vec<String>,
     pub net_worth_base: i64,
     pub total_assets_base: i64,
     pub active_asset_count: i64,
@@ -463,43 +467,52 @@ pub fn goal_delete(db_path: &str, goal_id: i64) -> StorageResult<()> {
     Ok(())
 }
 
-fn current_currency_rates(db_path: &str) -> StorageResult<HashMap<String, f64>> {
-    crate::current_currency_rates(db_path)
+/// The current rates, and the currencies that turned out to have none.
+struct Rates {
+    known: HashMap<String, f64>,
+    missing: RefCell<BTreeSet<String>>,
 }
 
-fn convert_minor(
-    value_minor: i64,
-    currency: &str,
-    rates: &HashMap<String, f64>,
-) -> StorageResult<CurrentAmount> {
-    let rate = rates
-        .get(&currency.trim().to_uppercase())
-        .copied()
-        .ok_or_else(|| {
-            format!(
-                "Dashboard has no usable rate for currency {}",
-                currency.trim().to_uppercase()
-            )
-        })?;
-    Ok(CurrentAmount::at_rate(value_minor, rate))
-}
-
-fn sum_amounts(amounts: impl IntoIterator<Item = StorageResult<CurrentAmount>>) -> StorageResult<CurrentSum> {
-    let mut sum = CurrentSum::default();
-    for amount in amounts {
-        sum.add(amount?);
+impl Rates {
+    fn load(db_path: &str) -> StorageResult<Self> {
+        Ok(Self {
+            known: crate::current_currency_rates(db_path)?,
+            missing: RefCell::default(),
+        })
     }
-    Ok(sum)
+
+    fn convert(&self, value_minor: i64, currency: &str) -> Option<CurrentAmount> {
+        self.known
+            .get(&currency.trim().to_uppercase())
+            .map(|rate| CurrentAmount::at_rate(value_minor, *rate))
+    }
+
+    /// An amount that counts: without a rate it is left out and its currency noted.
+    fn add_to(&self, sum: &mut CurrentSum, value_minor: i64, currency: &str) {
+        match self.convert(value_minor, currency) {
+            Some(amount) => sum.add(amount),
+            None if value_minor == 0 => {}
+            None => self.note_missing(currency),
+        }
+    }
+
+    fn note_missing(&self, currency: &str) {
+        self.missing.borrow_mut().insert(currency.trim().to_uppercase());
+    }
 }
 
 fn wallet_total_base(
     db_path: &str,
-    rates: &HashMap<String, f64>,
+    rates: &Rates,
     up_to_date: Option<&str>,
 ) -> StorageResult<CurrentSum> {
     let mut total = CurrentSum::default();
     if up_to_date.is_none() {
-        for wallet in crate::wallets::wallet_current_balances(db_path)? {
+        let wallets = crate::wallets::wallet_current_balances_with(db_path, |currency| {
+            rates.note_missing(currency);
+            Ok(())
+        })?;
+        for wallet in wallets {
             total.add_sum(wallet.total);
         }
         return Ok(total);
@@ -508,18 +521,18 @@ fn wallet_total_base(
     // Records count at their operation rate (`amount_base`); the opening balance at the
     // current rate, as the current balance does.
     for row in crate::wallet_balance_rows(db_path, up_to_date)? {
-        total.add(convert_minor(row.3, &row.2, rates)?);
+        rates.add_to(&mut total, row.3, &row.2);
         total.add(CurrentAmount::base(row.4));
     }
     Ok(total)
 }
 
 /// Capital of the assets in a past month. An asset that has since been deleted or deactivated
-/// is left out when its currency has no rate any more: nobody keeps the rate of a currency that
-/// is not in use, and the rest of the dashboard does not depend on it.
+/// is left out without a word when its currency has no rate any more: nobody keeps the rate of
+/// a currency that is not in use.
 fn asset_total_base_at(
     db_path: &str,
-    rates: &HashMap<String, f64>,
+    rates: &Rates,
     up_to_date: &str,
 ) -> StorageResult<CurrentSum> {
     with_cached_read_connection(db_path, |conn| {
@@ -545,10 +558,10 @@ fn asset_total_base_at(
         let mut sum = CurrentSum::default();
         for row in rows {
             let (minor, currency, still_counts) = row.map_err(sqlite_err)?;
-            match convert_minor(minor, &currency, rates) {
-                Ok(amount) => sum.add(amount),
-                Err(error) if still_counts => return Err(error),
-                Err(_) => {}
+            if still_counts {
+                rates.add_to(&mut sum, minor, &currency);
+            } else if let Some(amount) = rates.convert(minor, &currency) {
+                sum.add(amount);
             }
         }
         Ok(sum)
@@ -557,18 +570,18 @@ fn asset_total_base_at(
 
 fn current_asset_total_base(
     db_path: &str,
-    rates: &HashMap<String, f64>,
+    rates: &Rates,
 ) -> StorageResult<CurrentSum> {
-    sum_amounts(
-        asset_rows(db_path, true)?
-            .iter()
-            .map(|asset| convert_minor(asset.current_value_minor, &asset.currency, rates)),
-    )
+    let mut sum = CurrentSum::default();
+    for asset in asset_rows(db_path, true)? {
+        rates.add_to(&mut sum, asset.current_value_minor, &asset.currency);
+    }
+    Ok(sum)
 }
 
 fn net_worth_base_at(
     db_path: &str,
-    rates: &HashMap<String, f64>,
+    rates: &Rates,
     up_to_date: Option<&str>,
 ) -> StorageResult<i64> {
     let mut total = wallet_total_base(db_path, rates, up_to_date)?;
@@ -581,7 +594,7 @@ fn net_worth_base_at(
 
 fn capital_points(
     db_path: &str,
-    rates: &HashMap<String, f64>,
+    rates: &Rates,
 ) -> StorageResult<Vec<CapitalPointPayload>> {
     let months = with_cached_read_connection(db_path, |conn| {
         let mut stmt = conn
@@ -626,7 +639,7 @@ fn capital_points(
 
 pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
     let base_currency = crate::base_currency_code(db_path)?;
-    let rates = current_currency_rates(db_path)?;
+    let rates = Rates::load(db_path)?;
     let assets = asset_rows(db_path, false)?;
     let active_assets: Vec<_> = assets.iter().filter(|asset| asset.is_active).collect();
     let total_assets_base = current_asset_total_base(db_path, &rates)?.minor();
@@ -636,15 +649,14 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
             .iter()
             .filter(|asset| asset.category == category)
             .collect();
-        let amount = sum_amounts(
-            rows.iter()
-                .map(|asset| convert_minor(asset.current_value_minor, &asset.currency, &rates)),
-        )?
-        .minor();
+        let mut amount = CurrentSum::default();
+        for asset in &rows {
+            rates.add_to(&mut amount, asset.current_value_minor, &asset.currency);
+        }
         if !rows.is_empty() {
             breakdown.push(AssetBreakdownPayload {
                 label: category.to_owned(),
-                amount_base: amount,
+                amount_base: amount.minor(),
                 asset_count: rows.len() as i64,
                 color: category_color(category),
             });
@@ -667,9 +679,11 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
     }
     let completed_goal_count = goals.iter().filter(|goal| goal.is_completed).count() as i64;
     let capital = capital_points(db_path, &rates)?;
+    let net_worth_base = net_worth_base_at(db_path, &rates, None)?;
     Ok(DashboardPayload {
         base_currency,
-        net_worth_base: net_worth_base_at(db_path, &rates, None)?,
+        missing_rates: rates.missing.into_inner().into_iter().collect(),
+        net_worth_base,
         total_assets_base,
         active_asset_count: active_assets.len() as i64,
         total_asset_count: assets.len() as i64,
@@ -890,12 +904,57 @@ mod tests {
         assert_eq!(balance_of(&dashboard_payload(&db_path).unwrap(), "2026-01"), 150_100_000);
 
         crate::delete_currency_rate(&db_path, rate.id).unwrap();
-        assert!(dashboard_payload(&db_path).is_err(), "an asset in use needs its rate");
+        let snapshot = dashboard_payload(&db_path).unwrap();
+        assert_eq!(snapshot.missing_rates, ["USD"], "an asset in use needs its rate");
 
         asset_delete(&db_path, held, &today()).unwrap();
         let snapshot = dashboard_payload(&db_path).unwrap();
         assert_eq!(balance_of(&snapshot, "2026-01"), 100_000);
         assert_eq!(snapshot.net_worth_base, 100_000);
+        assert!(snapshot.missing_rates.is_empty());
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    /// As a sync leaves it on a device that never had the currency.
+    #[test]
+    fn assets_and_wallets_without_a_rate_are_listed_and_named() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        for (name, currency) in [("Reserve", "KZT"), ("Broker", "USD")] {
+            asset_create(&db_path, name, "bank", currency, "1000", "2026-01-01", "").unwrap();
+        }
+        create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Travel".to_owned(),
+                currency: "EUR".to_owned(),
+                initial_balance: "50".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+        let snapshot = dashboard_payload(&db_path).unwrap();
+        assert_eq!(snapshot.assets.len(), 2);
+        assert_eq!(snapshot.missing_rates, ["EUR", "USD"]);
+        assert_eq!((snapshot.net_worth_base, snapshot.total_assets_base), (100_000, 100_000));
+
+        for (currency, rate) in [("USD", "500"), ("EUR", "600")] {
+            upsert_currency_rate(
+                &db_path,
+                &CurrencyRatePayload {
+                    base_currency: "KZT".to_owned(),
+                    currency: currency.to_owned(),
+                    rate: rate.to_owned(),
+                    effective_date: "2026-01-01".to_owned(),
+                    source: "manual".to_owned(),
+                },
+            )
+            .unwrap();
+        }
+        let snapshot = dashboard_payload(&db_path).unwrap();
+        assert!(snapshot.missing_rates.is_empty());
+        assert_eq!(snapshot.net_worth_base, 100_000 + 50_000_000 + 3_000_000);
 
         let _ = std::fs::remove_file(db_path);
     }

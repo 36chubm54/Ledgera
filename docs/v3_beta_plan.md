@@ -125,6 +125,9 @@ Scope:
   "Refresh assets" saves only the assets a value or a note was typed for. The
   frozen Python version saves every prefilled row; with sync such a row would
   replace a newer value entered on another device.
+  Rates do not travel with sync, so a currency in use may have no rate on this
+  device. The Dashboard then leaves its amounts out of the totals and names it
+  (`missing_rates`), and Operations shows balances in the wallets' currencies.
 - Budget, Debts, Distribution, and Mandatory screens use their Rust-backed
   planning service surfaces.
 - Distribution auto-fixes a closed month only after a reserve, 3 days by
