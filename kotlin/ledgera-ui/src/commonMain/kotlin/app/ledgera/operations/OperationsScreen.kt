@@ -1361,9 +1361,8 @@ private fun DeletedOperations(items: List<OperationJournalItem>, overdrafts: Lis
         val name = if (item.transferId != null) item.metaWallet else item.title
         Text(
             "${DateValidation.formatForDisplay(item.metaDate)} · ${name.systemDisplayName()} · " +
-                RegionFormatRuntime.localizeNumbersIn(journalAmountText(item)),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+                // A wrapped line keeps the amount and its currency together.
+                RegionFormatRuntime.localizeNumbersIn(journalAmountText(item)).replace(' ', '\u00A0'),
         )
     }
     if (items.size > DELETED_ROWS_SHOWN) Caption("And ${items.size - DELETED_ROWS_SHOWN} more")

@@ -437,7 +437,9 @@ fun ConfirmDeleteDialog(
         title = { LText(title) },
         text = {
             Column(
-                Modifier.dialogWidth(LedgeraDialogWidth.confirm).confirmationKeyboardNavigation(onDismiss, onConfirm),
+                // Long names wrap; in a low window the text then scrolls instead of being cut.
+                Modifier.dialogWidth(LedgeraDialogWidth.confirm).confirmationKeyboardNavigation(onDismiss, onConfirm)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
                 LText(message)
