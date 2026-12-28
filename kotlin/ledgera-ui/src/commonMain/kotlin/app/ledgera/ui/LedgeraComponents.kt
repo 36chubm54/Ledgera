@@ -188,7 +188,8 @@ private val AdaptiveRowMinLeadingWidth = 160.dp
  * line under [leading], aligned to the start, instead of letting the text collapse letter by letter.
  *
  * Put a [FlowRow] into [trailing] when it holds several buttons, so they also wrap on a very narrow
- * line.
+ * line. Buttons that would wrap beside the text go under it as well: a title in the middle of a
+ * column of buttons reads as misplaced.
  */
 @Composable
 fun AdaptiveRow(
@@ -209,6 +210,7 @@ fun AdaptiveRow(
         val (leadingMeasurable, trailingMeasurable) = measurables
         val spacingPx = spacing.roundToPx()
         val lineSpacingPx = lineSpacing.roundToPx()
+        val trailingNatural = trailingMeasurable.maxIntrinsicWidth(Constraints.Infinity)
         val trailingPlaceable = trailingMeasurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
         val leadingNatural = leadingMeasurable.maxIntrinsicWidth(Constraints.Infinity)
         val fullWidth = if (constraints.hasBoundedWidth) {
@@ -218,7 +220,7 @@ fun AdaptiveRow(
         }
         val leadingNeed = minOf(leadingNatural, minLeadingWidth.roundToPx())
         val trailingInline = trailingPlaceable.width == 0 ||
-            leadingNeed + spacingPx + trailingPlaceable.width <= fullWidth
+            leadingNeed + spacingPx + maxOf(trailingPlaceable.width, trailingNatural) <= fullWidth
         if (trailingInline) {
             val leadingWidth = (fullWidth - trailingPlaceable.width - spacingPx).coerceAtLeast(0)
             val leadingPlaceable = leadingMeasurable.measure(Constraints(maxWidth = leadingWidth))

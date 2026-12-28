@@ -472,7 +472,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
                 .dialogWidth()
                 .focusRequester(dialogFocus)
                 .focusable()
-                .formKeyboardNavigation(close, ::submit),
+                .formKeyboardNavigation(onCancel = close, onConfirm = { submit() }),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OutlinedTextField(
@@ -510,7 +510,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
         }
     }, confirmButton = {
         Button(
-            onClick = ::submit,
+            onClick = { submit() },
             enabled = !percentageInvalid && !percentageOverLimit && name.isNotBlank(),
         ) { LText("Save") }
     }, dismissButton = { TextButton(onClick = close) { LText("Cancel") } })

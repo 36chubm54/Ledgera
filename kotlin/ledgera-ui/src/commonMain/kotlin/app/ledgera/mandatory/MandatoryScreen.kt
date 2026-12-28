@@ -1,5 +1,6 @@
 package app.ledgera.mandatory
 
+import app.ledgera.ui.LImportRowError
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
@@ -586,7 +587,7 @@ private fun ImportMandatoryPreviewDialog(
                 if (preview.errors.isNotEmpty()) {
                     LText("First errors", fontWeight = FontWeight.Medium)
                     preview.errors.take(5).forEach { error ->
-                        LErrorText(error, color = MaterialTheme.colorScheme.error)
+                        LImportRowError(error)
                     }
                 }
                 if (preview.blockingErrors) {

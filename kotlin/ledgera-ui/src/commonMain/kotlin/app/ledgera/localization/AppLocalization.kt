@@ -44,8 +44,12 @@ data class LocalizationCatalogs(
             val values = matchParsedTemplate(parsed, source) ?: continue
             val translated = selected[template] ?: russian[template] ?: continue
             // A captured value that is itself a catalog entry (a nested validation message,
-            // a section name, an action label) is translated too; anything else stays verbatim.
-            val localizedValues = values.mapValues { (_, value) -> selected[value] ?: russian[value] ?: value }
+            // a section name, an action label) is translated too, and so is one that fills a template
+            // (`row 5: wallet not found (2)`); anything else stays verbatim.
+            val localizedValues = values.mapValues { (_, value) ->
+                selected[value] ?: russian[value]
+                    ?: if (':' in value && contains(value)) translate(value, language) else value
+            }
             return renderTemplate(translated, localizedValues)
         }
         return source

@@ -57,6 +57,22 @@ class BudgetViewModelTest {
     }
 
     @Test
+    fun anEmptyDateIsNamedInsteadOfItsFormat() {
+        val viewModel = BudgetViewModel(FakeBudgetEngine(), CoroutineScope(Dispatchers.Unconfined))
+        val draft = BudgetDraft(scopeValue = "Travel", startDate = "01.12.2026", endDate = "31.12.2026", limitBase = "1000")
+        fun refusal(draft: BudgetDraft): String? {
+            viewModel.openCreateDialog()
+            viewModel.updateDraft(draft)
+            viewModel.createBudget()
+            return viewModel.state.value.error
+        }
+
+        assertEquals("Enter the start date", refusal(draft.copy(startDate = "")))
+        assertEquals("Enter the end date", refusal(draft.copy(endDate = " ")))
+        assertEquals("Dates must use the selected regional date format", refusal(draft.copy(endDate = "31.12")))
+    }
+
+    @Test
     fun localizedLimitIsCanonicalizedBeforeCreate() {
         val engine = FakeBudgetEngine()
         val viewModel = BudgetViewModel(engine, CoroutineScope(Dispatchers.Unconfined))

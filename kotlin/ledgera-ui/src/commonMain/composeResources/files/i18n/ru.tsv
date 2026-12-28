@@ -1344,3 +1344,34 @@ The key file next to the ledger is missing or damaged, so your recovery key does
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	Ключ восстановления больше не открывает базу. Создайте новый в Настройках на странице «Данные»
 The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.	Ключ восстановления базы создан, когда на этом устройстве не был выполнен вход, поэтому копия в облаке может открываться другим ключом. Введите ключ базы: тогда один ключ откроет и то и другое.
 The protection was not changed: something was still being saved. Try again in a moment	Защита не изменена: ещё шла запись. Повторите чуть позже
+Enter the start date	Укажите дату начала
+Enter the end date	Укажите дату окончания
+Payment amount exceeds remaining debt	Сумма платежа больше остатка долга
+Payment amount must be positive	Сумма платежа должна быть больше нуля
+No currency rate for {currency} on {date}	Нет курса {currency} на {date}: добавьте его в настройках
+Current wallet rate is unavailable for currency {currency}	Нет текущего курса {currency}: добавьте его в настройках
+Current-rate analytics has no usable rate for currency {currency}	Нет текущего курса {currency}: добавьте его в настройках
+Wallet name already exists: {name}	Кошелёк с названием «{name}» уже есть
+Wallet with non-zero balance cannot be deleted	Нельзя удалить кошелёк с остатком: сначала сделайте остаток нулевым
+System wallet cannot be deleted	Основной кошелёк удалить нельзя
+Transfer currency must match both wallet currencies	Валюта перевода должна совпадать с валютой обоих кошельков
+Commission currency must match the source wallet currency	Валюта комиссии должна совпадать с валютой кошелька-источника
+Budget for '{name}' already exists for overlapping period	Для «{name}» уже есть бюджет на пересекающийся период
+Distribution item '{name}' already exists	Статья «{name}» уже есть
+Distribution subitem '{name}' already exists	Подстатья «{name}» уже есть
+The file cannot be replaced: it is open in another program or protected	Файл не заменён: он открыт в другой программе или защищён от записи. Закройте его и повторите
+Operations import contains validation errors: {message}	Операции не импортированы. {message}
+Mandatory import contains validation errors: {message}	Шаблоны не импортированы. {message}
+Row {row} could not be read	Строку {row} не удалось прочитать
+row {row}: wallet not found ({wallet})	Строка {row}: кошелька №{wallet} нет
+row {row}: debt not found ({debt})	Строка {row}: долга №{debt} нет
+row {row}: missing required field '{field}'	Строка {row}: не заполнен столбец {field}
+row {row}: unsupported type '{type}'	Строка {row}: неизвестный тип операции «{type}»
+row {row}: {field} must be positive	Строка {row}: значение {field} должно быть больше нуля
+row {row}: rate of {currency} is not 1, so this file is of a ledger with another base currency	Строка {row}: курс {currency} не равен 1, значит файл из учёта с другой базовой валютой
+row {row}: duplicate debt-linked record_id {id}	Строка {row}: операция №{id} по долгу повторяется
+row {row}: debt-linked source record {id} does not belong to debt {debt}	Строка {row}: операции №{id} нет у долга №{debt}
+row {row}: debt-linked source record {id} is not linked to payment history for debt {debt}	Строка {row}: операция №{id} не связана с платежом по долгу №{debt}
+row {row}: debt-linked payment record does not match payment history for debt {debt}	Строка {row}: дата или сумма отличается от платежа по долгу №{debt}
+row {row}: debt-linked opening record does not match debt {debt}	Строка {row}: дата или сумма отличается от долга №{debt}
+row {row}: debt-linked payment exceeds remaining amount for debt {debt}	Строка {row}: сумма платежа больше остатка долга №{debt}

@@ -276,6 +276,8 @@ class BudgetViewModel(
 
     private fun validateDraft(draft: BudgetDraft): String? {
         if (draft.scopeValue.trim().isEmpty()) return "Category or tag is required"
+        if (draft.startDate.isBlank()) return "Enter the start date"
+        if (draft.endDate.isBlank()) return "Enter the end date"
         val start = DateValidation.parseDmyStrict(draft.startDate.trim())
         val end = DateValidation.parseDmyStrict(draft.endDate.trim())
         if (start == null || end == null) return "Dates must use the selected regional date format"

@@ -6,6 +6,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -106,11 +107,20 @@ internal class FormScene(private val scene: ImageComposeScene) {
         settle()
     }
 
-    fun pressEscape() {
-        scene.sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyDown))
-        scene.sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyUp))
+    fun pressEscape() = press(Key.Escape)
+
+    fun pressEnter() = press(Key.Enter)
+
+    private fun press(key: Key) {
+        scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown))
+        scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp))
         settle()
     }
+
+    /** Where the text [label] is on screen. */
+    fun boundsOf(label: String): Rect =
+        nodes().first { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
+            .boundsInRoot
 
     private fun textFields() = nodes().filter { SemanticsActions.SetText in it.config }
 

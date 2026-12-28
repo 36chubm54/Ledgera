@@ -222,6 +222,12 @@ internal class FakeDistributionEngine(
 ) : DistributionEngine {
     var freezeCalls = 0
     val freezeCutoffs = mutableListOf<String>()
+    val updatedItems = mutableListOf<Pair<String, Double>>()
+
+    override suspend fun updateDistributionItem(itemId: Long, name: String, pct: Double): DistributionItem {
+        updatedItems += name to pct
+        return item(itemId, "")
+    }
 
     override suspend fun freezeClosedDistributionMonths(cutoffMonth: String): List<String> {
         freezeCalls += 1

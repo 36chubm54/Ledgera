@@ -898,7 +898,7 @@ const MAX_MANDATORY_IMPORT_ROWS: usize = 200_000;
 struct ParsedOperationCsvRecord {
     source_record_id: Option<i64>,
     related_debt_id: Option<i64>,
-    debt_link_kind: Option<DebtLinkImportKind>,
+    debt_link: Option<DebtLinkImport>,
     record_type: String,
     date: String,
     wallet_id: i64,
@@ -993,6 +993,15 @@ enum DebtLinkImportKind {
     RecreateDeletedPayment {
         operation_type: String,
     },
+}
+
+/// What a debt-linked row is in this ledger.
+#[derive(Debug, Clone)]
+struct DebtLinkImport {
+    kind: DebtLinkImportKind,
+    /// The record the row takes the place of. The row's own `record_id` may be out of date:
+    /// records are renumbered by date, so an earlier-dated operation moves every later one.
+    replaced_record_id: Option<i64>,
 }
 
 struct DebtRecordRemap {

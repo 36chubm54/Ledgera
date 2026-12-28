@@ -12,6 +12,7 @@ import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.ui.LImportRowError
 import app.ledgera.ui.Caption
 import app.ledgera.ui.ChangedElsewhereNotice
 import app.ledgera.ui.ConfirmDeleteDialog
@@ -1477,7 +1478,7 @@ private fun ImportPreviewDialog(
                 if (preview.errors.isNotEmpty()) {
                     LText("First errors", fontWeight = FontWeight.Medium)
                     preview.errors.take(5).forEach { error ->
-                        LErrorText(error, color = MaterialTheme.colorScheme.error)
+                        LImportRowError(error)
                     }
                 }
                 if (preview.blockingErrors) {

@@ -25,12 +25,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import app.ledgera.localization.LText
+import app.ledgera.localization.LocalAppLocalization
 import kotlinx.coroutines.delay
 
 @Composable
 fun ToastHost(
     message: String?,
+    isError: Boolean,
     modifier: Modifier = Modifier,
     onDismiss: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
@@ -59,6 +60,7 @@ fun ToastHost(
                 ) {
                     ToastNotification(
                         message = text,
+                        isError = isError,
                         modifier = Modifier.padding(24.dp),
                     )
                 }
@@ -68,7 +70,7 @@ fun ToastHost(
 }
 
 @Composable
-private fun ToastNotification(message: String, modifier: Modifier = Modifier) {
+private fun ToastNotification(message: String, isError: Boolean, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.widthIn(max = 560.dp),
         shape = MaterialTheme.shapes.medium,
@@ -77,8 +79,9 @@ private fun ToastNotification(message: String, modifier: Modifier = Modifier) {
         tonalElevation = 6.dp,
         shadowElevation = 6.dp,
     ) {
-        LText(
-            text = message,
+        val localization = LocalAppLocalization.current
+        Text(
+            text = if (isError) localization.errorText(message) else localization.text(message),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             style = MaterialTheme.typography.bodyMedium,
         )

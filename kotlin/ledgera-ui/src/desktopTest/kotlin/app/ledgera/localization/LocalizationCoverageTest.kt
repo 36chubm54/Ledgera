@@ -74,6 +74,23 @@ class LocalizationCoverageTest {
     }
 
     @Test
+    fun commonRefusalsOfTheEngineAreExplained() {
+        val ru = AppLocalization(AppLanguage.RUSSIAN, "KZ", catalogs)
+
+        assertEquals("Сумма платежа больше остатка долга", ru.errorText("Payment amount exceeds remaining debt"))
+        assertEquals("Кошелёк с названием «Kaspi» уже есть", ru.errorText("Wallet name already exists: Kaspi"))
+        assertEquals(
+            "Нет курса USD на 2026-12-28: добавьте его в настройках",
+            ru.errorText("No currency rate for USD on 2026-12-28"),
+        )
+        assertEquals("Строка 5: кошелька №2 нет", ru.errorText("row 5: wallet not found (2)"))
+        assertEquals(
+            "Операции не импортированы. Строка 5: кошелька №2 нет",
+            ru.errorText("Operations import contains validation errors: row 5: wallet not found (2)"),
+        )
+    }
+
+    @Test
     fun templateCapturesThatAreCatalogEntriesAreTranslated() {
         val kk = AppLocalization(AppLanguage.KAZAKH, "KZ", catalogs)
         assertEquals("Операцияларға өту", kk.text("Switch to Operations"))
@@ -208,7 +225,7 @@ class LocalizationCoverageTest {
             "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.Read",
             "uint32 (\\d+)", "Ledgera: tray menu failed: {x}",
             // Updates: version of a build without the packaging property, helper file name, and release notes shown as they come from the channel
-            "3.0.0-beta.1", "ledgera-update-helper.exe", "[update:", "[update:unsupported]", "• {x}",
+            "3.0.0-beta.2", "row ", "ledgera-update-helper.exe", "[update:", "[update:unsupported]", "• {x}",
             "/var/lib/dpkg/info", "{x}.list", "/usr/bin/pkexec", "/usr/bin/apt-get",
             // The JVM class archive of an installed build
             "ledgera.classArchive", "ledgera-[0-9a-f]+\\.jsa", "-XX:+AutoCreateSharedArchive", "-XX:SharedArchiveFile={x}",
