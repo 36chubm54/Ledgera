@@ -961,6 +961,8 @@ Secure storage is unavailable: you will have to sign in again after the app clos
 This entry was changed on another device. Saving replaces that change.	Бұл жазба басқа құрылғыда өзгертілді. Сақтау сол өзгерісті ауыстырады.
 Show the new version	Жаңа нұсқасын көрсету
 Another device deleted this entry or moved it out of the current filter	Басқа құрылғы бұл жазбаны жойды немесе ол енді сүзгіге сай келмейді
+Another device deleted this entry	Басқа құрылғы бұл жазбаны жойды
+The ledger has changed. Check what is entered and try again	Есеп өзгерді. Енгізілгенді тексеріп, қайталап көріңіз
 Another device deleted this debt or loan	Басқа құрылғы бұл қарызды немесе несиені жойды
 Revoke	Кері қайтару
 Revoke access for this device?	Бұл құрылғының қолжетімділігін кері қайтару керек пе?
@@ -1344,3 +1346,37 @@ The key file next to the ledger is missing or damaged, so your recovery key does
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	Қалпына келтіру кілті базаны енді ашпайды. Баптаулардағы «Деректер» бетінде жаңасын жасаңыз
 The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.	Базаның қалпына келтіру кілті бұл құрылғы аккаунтқа кірмеген кезде жасалған, сондықтан бұлттағы көшірме басқа кілтпен ашылуы мүмкін. Базаның кілтін енгізіңіз: сонда бір кілт екеуін де ашады.
 The protection was not changed: something was still being saved. Try again in a moment	Қорғау өзгертілмеді: жазу әлі жүріп жатқан. Сәл кейінірек қайталаңыз
+Enter the start date	Басталу күнін енгізіңіз
+Enter the end date	Аяқталу күнін енгізіңіз
+Payment amount exceeds remaining debt	Төлем сомасы берешек қалдығынан көп
+Payment amount must be positive	Төлем сомасы нөлден үлкен болуы керек
+No currency rate for {currency} on {date}	{date} күніне {currency} бағамы жоқ: оны баптауларда қосыңыз
+Current wallet rate is unavailable for currency {currency}	{currency} ағымдағы бағамы жоқ: оны баптауларда қосыңыз
+Current-rate analytics has no usable rate for currency {currency}	{currency} ағымдағы бағамы жоқ: оны баптауларда қосыңыз
+Wallet name already exists: {name}	«{name}» атаулы әмиян бар
+Wallet with non-zero balance cannot be deleted	Қалдығы бар әмиянды жоюға болмайды: алдымен қалдықты нөлге келтіріңіз
+System wallet cannot be deleted	Негізгі әмиянды жоюға болмайды
+Transfer currency must match both wallet currencies	Аударым валютасы екі әмиянның да валютасымен сәйкес болуы керек
+Commission currency must match the source wallet currency	Комиссия валютасы бастапқы әмиян валютасымен сәйкес болуы керек
+Budget for '{name}' already exists for overlapping period	«{name}» үшін қиылысатын кезеңге бюджет бар
+Distribution item '{name}' already exists	«{name}» бабы бар
+Distribution subitem '{name}' already exists	«{name}» ішкі бабы бар
+The file cannot be replaced: it is open in another program or protected	Файл ауыстырылмады: ол басқа бағдарламада ашық немесе жазудан қорғалған. Оны жауып, қайталаңыз
+Operations import contains validation errors: {message}	Операциялар импортталмады. {message}
+Mandatory import contains validation errors: {message}	Үлгілер импортталмады. {message}
+Row {row} could not be read	{row}-жолды оқу мүмкін болмады
+row {row}: wallet not found ({wallet})	{row}-жол: №{wallet} әмиян жоқ
+row {row}: debt not found ({debt})	{row}-жол: №{debt} берешек жоқ
+row {row}: missing required field '{field}'	{row}-жол: {field} бағаны толтырылмаған
+row {row}: unsupported type '{type}'	{row}-жол: операция түрі белгісіз «{type}»
+row {row}: {field} must be positive	{row}-жол: {field} мәні нөлден үлкен болуы керек
+row {row}: rate of {currency} is not 1, so this file is of a ledger with another base currency	{row}-жол: {currency} бағамы 1-ге тең емес, демек файл базалық валютасы басқа есептен алынған
+row {row}: duplicate debt-linked record_id {id}	{row}-жол: берешек бойынша №{id} операция қайталанады
+row {row}: debt-linked source record {id} does not belong to debt {debt}	{row}-жол: №{debt} берешекте №{id} операция жоқ
+row {row}: debt-linked source record {id} is not linked to payment history for debt {debt}	{row}-жол: №{id} операция №{debt} берешек төлемімен байланыспаған
+row {row}: debt-linked payment record does not match payment history for debt {debt}	{row}-жол: күні немесе сомасы №{debt} берешек төлемінен өзгеше
+row {row}: debt-linked opening record does not match debt {debt}	{row}-жол: күні немесе сомасы №{debt} берешектен өзгеше
+row {row}: debt-linked payment exceeds remaining amount for debt {debt}	{row}-жол: төлем сомасы №{debt} берешек қалдығынан көп
+Signing in does not share the ledger by itself: add each device with a pairing code or the recovery key.	Аккаунтқа кіру есепті өздігінен ортақ етпейді: әр құрылғыны жұптау кодымен немесе қалпына келтіру кілтімен қосыңыз.
+Sum of top-level item percentages is {total}% (must be 100.00%)	Элементтер пайыздарының қосындысы: {total}% (100.00% болуы керек)
+Sum of subitem percentages for '{name}' is {total}% (must be 100.00%)	«{name}» ішкі элементтері пайыздарының қосындысы: {total}% (100.00% болуы керек)

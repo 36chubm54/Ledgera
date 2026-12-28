@@ -17,6 +17,10 @@ import app.ledgera.validation.MoneyValidation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import app.ledgera.ui.ENTRY_GONE_NOTICE
+import app.ledgera.ui.FormField
+import app.ledgera.ui.LEDGER_CHANGED_ERROR
+import app.ledgera.ui.OpenForm
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +48,10 @@ data class BudgetUiState(
     val createDraft: BudgetDraft? = null,
     val editLimitBudgetId: Long? = null,
     val editLimit: String = "",
+    /** The limit open in its dialog changed on another device, and another one is typed here. */
+    val changedElsewhere: Boolean = false,
+    /** Another limit is typed than the budget has. */
+    val formTouched: Boolean = false,
     val deleteBudgetId: Long? = null,
     val error: String? = null,
     val notice: String? = null,
@@ -58,6 +66,7 @@ class BudgetViewModel(
     val state: StateFlow<BudgetUiState> = mutableState.asStateFlow()
     private val loads = LatestLoad(scope, engine::currentVersion)
     override val ledgerLoads get() = loads
+    private val limitForm = OpenForm(FormField<String>({ it }, { _, from -> from }))
 
     /** Finds the budget Back returns to in a list that is up to date. */
     private var pendingBudget: ((List<BudgetItem>) -> BudgetItem?)? = null
@@ -111,17 +120,23 @@ class BudgetViewModel(
             val back = pendingBudget
             pendingBudget = null
             val returned = back?.invoke(budgets)?.id
+            val edited = current.editLimitBudgetId?.let { id -> budgets.firstOrNull { it.id == id } }
+            val editLimit = edited?.let { limitForm.follow(current.editLimit, it.limitBase.toDecimalText()) }
+            val deleteBudgetId = current.deleteBudgetId?.takeIf { id -> budgets.any { it.id == id } }
+            val gone = (current.editLimitBudgetId != null && edited == null) ||
+                (current.deleteBudgetId != null && deleteBudgetId == null)
             mutableState.value = current.copy(
                 loading = loads.loadingAfter(current.loading),
                 error = loads.errorAfter(current.error),
+                notice = if (gone) ENTRY_GONE_NOTICE else current.notice,
                 budgets = budgets,
                 results = results,
                 suggestions = suggestions ?: current.suggestions,
                 selectedBudgetId = if (back != null) returned else current.selectedBudgetId?.takeIf { id -> budgets.any { it.id == id } },
                 scrollToBudgetId = if (back != null) returned else current.scrollToBudgetId,
-                editLimitBudgetId = current.editLimitBudgetId?.takeIf { id -> budgets.any { it.id == id } },
-                deleteBudgetId = current.deleteBudgetId?.takeIf { id -> budgets.any { it.id == id } },
-            )
+                editLimitBudgetId = edited?.id,
+                deleteBudgetId = deleteBudgetId,
+            ).withLimit(editLimit ?: current.editLimit)
         }
     }
 
@@ -243,17 +258,35 @@ class BudgetViewModel(
 
     fun openEditLimit() {
         val selected = mutableState.value.budgets.firstOrNull { it.id == mutableState.value.selectedBudgetId } ?: return fail("Select a budget first")
-        mutableState.value = mutableState.value.copy(editLimitBudgetId = selected.id, editLimit = selected.limitBase.toDecimalText(), error = null)
+        val limit = selected.limitBase.toDecimalText()
+        limitForm.open(limit)
+        mutableState.value = mutableState.value.withLimit(limit).copy(editLimitBudgetId = selected.id, error = null)
     }
     fun closeEditLimit() { mutableState.value = mutableState.value.copy(editLimitBudgetId = null, error = null) }
-    fun updateEditLimit(value: String) { mutableState.value = mutableState.value.copy(editLimit = value, error = null) }
+    fun updateEditLimit(value: String) { mutableState.value = mutableState.value.withLimit(value).copy(error = null) }
+
+    /** The open dialog drops what was typed and shows the limit another device set. */
+    fun takeChangedLimit() { limitForm.takeEntry()?.let { mutableState.value = mutableState.value.withLimit(it) } }
+
+    private fun BudgetUiState.withLimit(limit: String) =
+        copy(editLimit = limit, formTouched = limitForm.touched(limit), changedElsewhere = limitForm.disputed(limit))
+
     fun saveEditLimit() {
         val state = mutableState.value
-        val id = state.editLimitBudgetId ?: return
+        if (state.editLimitBudgetId == null) return
         if (MoneyValidation.validatePositiveAmount(state.editLimit) != null) return fail("Budget limit must be positive")
         mutableState.value = state.copy(loading = true, error = null)
         scope.launch {
-            runCatching { engine.updateBudgetLimit(id, MoneyValidation.normalizeDecimalText(state.editLimit)) }
+            runCatching {
+                check(loads.catchUp { load(quiet = true) }) { LEDGER_CHANGED_ERROR }
+                val now = mutableState.value
+                val id = now.editLimitBudgetId
+                if (id == null || (now.changedElsewhere && !state.changedElsewhere)) {
+                    mutableState.value = now.copy(loading = false)
+                    return@launch
+                }
+                engine.updateBudgetLimit(id, MoneyValidation.normalizeDecimalText(now.editLimit))
+            }
                 .onSuccess { mutableState.value = mutableState.value.copy(editLimitBudgetId = null, loading = false, notice = "Budget limit updated"); refresh() }
                 .onFailure { error -> mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Failed to update budget") }
         }
@@ -276,6 +309,8 @@ class BudgetViewModel(
 
     private fun validateDraft(draft: BudgetDraft): String? {
         if (draft.scopeValue.trim().isEmpty()) return "Category or tag is required"
+        if (draft.startDate.isBlank()) return "Enter the start date"
+        if (draft.endDate.isBlank()) return "Enter the end date"
         val start = DateValidation.parseDmyStrict(draft.startDate.trim())
         val end = DateValidation.parseDmyStrict(draft.endDate.trim())
         if (start == null || end == null) return "Dates must use the selected regional date format"

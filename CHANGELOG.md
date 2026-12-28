@@ -160,6 +160,18 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop: messages of the Dashboard ("Dashboard updated", "Another device deleted this entry") appear over the page like on the other screens. They stood at its top, out of sight on a page scrolled down.
+- Kotlin Desktop: an operation of a deactivated wallet shows the wallet's name and icon in the journal, not "wallet #2".
+- Kotlin Desktop: the check of the distribution structure ("Sum of top-level item percentages…") is translated.
+- Kotlin Desktop: an open edit form no longer undoes in silence what another device changed. Saving a mandatory template, a wallet, a budget limit or a distribution item put back the values the form had opened with; an operation, a transfer and a debt did so after a warning. Now every edit form takes the new value of a field you have not touched, and asks only when the same field was changed on both devices. An amount with its currency and rate counts as one field.
+- Kotlin Desktop: the payment and delete windows of a debt, "Add to records" and the delete window of a template stay on their entry when its local number changes. If another device deletes the entry, every such window closes with a message.
+- Import of operations (CSV and XLSX) takes back every file this ledger exported. Operations of a deleted wallet were left out, and importing the file removed them from the journal. A file with debts was refused once an earlier-dated operation had moved the record numbers, or when a debt payment had been deleted and its operation kept. Rows of debts are now matched by type, date and amount.
+- Kotlin Desktop: Enter in the dialog of a distribution item saves the percent that is typed. It closed the dialog with the old one.
+- Kotlin Desktop: common refusals say what is wrong instead of "Unable to complete the request": a payment above the remaining debt, a missing rate, a taken wallet name, an overlapping budget, an export over a file open in another program, and each refused row of an imported file. The message at the bottom of the window is no longer in English.
+- Kotlin Desktop: a budget with an empty date asks for that date instead of its format.
+- Kotlin Desktop: the title of a card stays above its buttons when they take several lines in a narrow window.
+- Kotlin Desktop: with several devices in the account, the Account card says that signing in alone does not share the ledger. It listed the other device as if they were exchanging.
+- Kotlin Desktop: builds of this branch call themselves 3.0.0-beta.2, not beta.1.
 - A backup restored in the place of a locked ledger is there after a crash half way: the next start finishes the replacement. It used to open an empty ledger. When the disk refuses both the replacement and the way back, the locked ledger keeps its key file and journal beside it.
 - Kotlin Desktop on Linux: "Protect the ledger" is off when `secret-tool` is installed but no keyring answers. It said so only after the recovery key was written down.
 - Kotlin Desktop: turning protection on or off and making a new key wait up to 30 seconds for a save that has begun, and leave the ledger as it is if that is not enough. They waited 5, after which a save of several steps could be cut off.

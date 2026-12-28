@@ -9,7 +9,9 @@ import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
 
 import app.ledgera.ui.WhenEditable
+import app.ledgera.ui.ChangedElsewhereNotice
 import app.ledgera.ui.formProperties
+import app.ledgera.ui.openFormProperties
 import app.ledgera.validation.DateValidation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -109,13 +111,14 @@ fun BudgetScreen(
         val initialFocus = rememberInitialFocusRequester()
         AlertDialog(
             onDismissRequest = viewModel::closeEditLimit,
-            properties = formProperties(state.editLimit),
+            properties = openFormProperties(state.formTouched),
             title = { LText("Edit budget limit") },
             text = {
                 Column(
                     modifier = Modifier.dialogWidth(LedgeraDialogWidth.confirm).formKeyboardNavigation(viewModel::closeEditLimit, viewModel::saveEditLimit),
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
                 ) {
+                    if (state.changedElsewhere) ChangedElsewhereNotice(viewModel::takeChangedLimit)
                     OutlinedTextField(
                         state.editLimit,
                         viewModel::updateEditLimit,

@@ -322,7 +322,7 @@ compose.resources {
 val splashImage = layout.projectDirectory.file("appResources/common/splash.png")
 
 // Shown to people; updates compare the third number of packageVersion.
-val appVersion = providers.gradleProperty("ledgera.version").orElse("3.0.0-beta.1").get()
+val appVersion = providers.gradleProperty("ledgera.version").orElse("3.0.0-beta.2").get()
 
 compose.desktop {
     application {

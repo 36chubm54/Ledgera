@@ -1,5 +1,6 @@
 package app.ledgera.mandatory
 
+import app.ledgera.ui.LImportRowError
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
@@ -20,7 +21,9 @@ import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.dialogWidth
+import app.ledgera.ui.ChangedElsewhereNotice
 import app.ledgera.ui.formProperties
+import app.ledgera.ui.openFormProperties
 import app.ledgera.ui.wideDialogWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -168,6 +171,9 @@ fun MandatoryScreen(
                 wallets = state.wallets,
                 baseCurrency = state.baseCurrency,
                 categorySuggestions = state.categorySuggestions,
+                touched = state.formTouched,
+                changedElsewhere = state.changedElsewhere,
+                onTakeChangedVersion = viewModel::takeChangedVersion,
                 engineError = state.error,
                 submitting = state.inProgress,
                 onDraftChange = viewModel::updateDraft,
@@ -329,6 +335,9 @@ internal fun MandatoryTemplateDialog(
     wallets: List<WalletOption>,
     baseCurrency: String,
     categorySuggestions: List<String>,
+    touched: Boolean = false,
+    changedElsewhere: Boolean = false,
+    onTakeChangedVersion: () -> Unit = {},
     engineError: String?,
     submitting: Boolean,
     onDraftChange: (MandatoryTemplateDraft) -> Unit,
@@ -345,7 +354,7 @@ internal fun MandatoryTemplateDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
-        properties = formProperties(draft.typed),
+        properties = if (draft.id == null) formProperties(draft.typed) else openFormProperties(touched),
         title = {
             LText(
                 when {
@@ -362,6 +371,7 @@ internal fun MandatoryTemplateDialog(
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
+                if (changedElsewhere) ChangedElsewhereNotice(onTakeChangedVersion)
                 WalletChips(
                     title = "Wallet",
                     wallets = wallets,
@@ -586,7 +596,7 @@ private fun ImportMandatoryPreviewDialog(
                 if (preview.errors.isNotEmpty()) {
                     LText("First errors", fontWeight = FontWeight.Medium)
                     preview.errors.take(5).forEach { error ->
-                        LErrorText(error, color = MaterialTheme.colorScheme.error)
+                        LImportRowError(error)
                     }
                 }
                 if (preview.blockingErrors) {

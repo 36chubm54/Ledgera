@@ -23,6 +23,11 @@ import app.ledgera.shell.findIn
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.MoneyValidation
+import app.ledgera.shell.FollowedRows
+import app.ledgera.ui.ENTRY_GONE_NOTICE
+import app.ledgera.ui.FormField
+import app.ledgera.ui.LEDGER_CHANGED_ERROR
+import app.ledgera.ui.OpenForm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +58,29 @@ data class MandatoryUiState(
     val inProgress: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
+    /** The template open in its form changed on another device in a field that is typed here. */
+    val changedElsewhere: Boolean = false,
+    /** Something is typed in the form of an existing template. */
+    val formTouched: Boolean = false,
+)
+
+private val templateFields = arrayOf(
+    FormField<MandatoryTemplateDraft>({ it.walletId }, { into, from -> into.copy(walletId = from.walletId) }),
+    FormField(
+        { listOf(it.amountOriginal, it.currency, it.rateAtOperation, it.amountBase) },
+        { into, from ->
+            into.copy(
+                amountOriginal = from.amountOriginal,
+                currency = from.currency,
+                rateAtOperation = from.rateAtOperation,
+                amountBase = from.amountBase,
+            )
+        },
+    ),
+    FormField({ it.category }, { into, from -> into.copy(category = from.category) }),
+    FormField({ it.note }, { into, from -> into.copy(note = from.note) }),
+    FormField({ it.period }, { into, from -> into.copy(period = from.period) }),
+    FormField({ it.date }, { into, from -> into.copy(date = from.date) }),
 )
 
 class MandatoryViewModel(
@@ -65,6 +93,10 @@ class MandatoryViewModel(
     private val loads = LatestLoad(scope, engine::currentVersion)
     override val ledgerLoads get() = loads
     private val quoteLoads = LatestLoad(scope)
+    private val editForm = OpenForm(*templateFields)
+
+    /** The ledger revision the templates on screen were read at: their ids are the ones of then. */
+    private var listedRevision = 0L
 
     /** Finds the template a link or Back leads to in the next load: ids may have changed since. */
     private var pendingTemplate: ((List<MandatoryTemplateItem>) -> MandatoryTemplateItem?)? = null
@@ -79,6 +111,7 @@ class MandatoryViewModel(
     fun onRegionChanged(previousRegion: String) {
         fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
         pendingPayments.onRegionChanged(previousRegion)
+        editForm.restate { it.copy(date = it.date.reformat()) }
         val current = mutableState.value
         mutableState.value = current.copy(
             editDraft = current.editDraft?.let { it.copy(date = it.date.reformat()) },
@@ -113,6 +146,7 @@ class MandatoryViewModel(
                 notice = null,
             )
         }) { isCurrent ->
+            val revision = engine.ledgerRevision.value
             val baseCurrency = engine.baseCurrency()
             val wallets = engine.listWallets()
             val templates = engine.listMandatoryTemplates()
@@ -124,6 +158,22 @@ class MandatoryViewModel(
             val link = pendingTemplate
             pendingTemplate = null
             val linked = link?.invoke(templates)?.id
+            val follow = FollowedRows(
+                current.templates, listedRevision, templates, engine,
+                KeyedRow.MandatoryTemplate, { it.id }, { it.key }, { it.looks() },
+            )
+            listedRevision = revision
+            // The form of a new template has no entry to follow.
+            val editDraft = current.editDraft?.let { draft ->
+                if (draft.id == null) draft else follow.latest(draft.id)?.let { editForm.follow(draft, it.toDraft()) }
+            }
+            val addToRecordsDraft = current.addToRecordsDraft?.let { draft ->
+                follow.same(draft.templateId)?.let { draft.copy(templateId = it.id) }
+            }
+            val deleteTemplateId = current.deleteTemplateId?.let { follow.same(it)?.id }
+            val gone = (current.editDraft != null && editDraft == null) ||
+                (current.addToRecordsDraft != null && addToRecordsDraft == null) ||
+                (current.deleteTemplateId != null && deleteTemplateId == null)
             val highlight = createdTemplate.take { id -> templates.any { it.id == id } }
             mutableState.value = current.copy(
                 loading = loads.loadingAfter(current.loading),
@@ -142,10 +192,10 @@ class MandatoryViewModel(
                     .filter(String::isNotEmpty)
                     .distinct()
                     .sorted(),
-                deleteTemplateId = current.deleteTemplateId?.takeIf { id ->
-                    templates.any { it.id == id }
-                },
-            )
+                addToRecordsDraft = addToRecordsDraft,
+                deleteTemplateId = deleteTemplateId,
+                notice = if (gone) ENTRY_GONE_NOTICE else current.notice,
+            ).withForm(editDraft)
         }
     }
 
@@ -192,9 +242,10 @@ class MandatoryViewModel(
             mutableState.value = mutableState.value.copy(error = "Mandatory template not found", notice = null)
             return
         }
-        mutableState.value = mutableState.value.copy(
+        val draft = template.toDraft()
+        editForm.open(draft)
+        mutableState.value = mutableState.value.withForm(draft).copy(
             selectedTemplateId = templateId,
-            editDraft = template.toDraft(),
             error = null,
             notice = null,
         )
@@ -202,7 +253,10 @@ class MandatoryViewModel(
 
     fun openCreateDialog() {
         val state = mutableState.value
+        editForm.open(null)
         mutableState.value = state.copy(
+            changedElsewhere = false,
+            formTouched = false,
             editDraft = MandatoryTemplateDraft(
                 walletId = state.wallets.firstOrNull()?.id ?: 0,
                 currency = state.baseCurrency,
@@ -220,9 +274,22 @@ class MandatoryViewModel(
         mutableState.value = mutableState.value.copy(editDraft = null, inProgress = false, error = null)
     }
 
+    /** The open form drops what was typed and shows the template as another device changed it. */
+    fun takeChangedVersion() {
+        quoteLoads.cancel()
+        val current = mutableState.value
+        if (current.editDraft != null) mutableState.value = current.withForm(editForm.takeEntry())
+    }
+
+    private fun MandatoryUiState.withForm(draft: MandatoryTemplateDraft?) = copy(
+        editDraft = draft,
+        formTouched = draft != null && editForm.touched(draft),
+        changedElsewhere = draft != null && editForm.disputed(draft),
+    )
+
     fun updateDraft(draft: MandatoryTemplateDraft) {
         val before = mutableState.value.editDraft
-        mutableState.value = mutableState.value.copy(editDraft = draft, error = null, notice = null)
+        mutableState.value = mutableState.value.withForm(draft).copy(error = null, notice = null)
         when {
             draft.id == null || draft.amountOriginal != before?.amountOriginal -> quoteDraft(draft)
             // Typed by hand: an answer still on its way must not replace it.
@@ -240,8 +307,8 @@ class MandatoryViewModel(
         fun applyQuote(rateAtOperation: String, amountBase: String) {
             val current = mutableState.value.editDraft ?: return
             if (current.id != draft.id || !current.hasSameQuoteInputs(draft)) return
-            mutableState.value = mutableState.value.copy(
-                editDraft = current.copy(
+            mutableState.value = mutableState.value.withForm(
+                current.copy(
                     rateAtOperation = if (draft.id == null) rateAtOperation else current.rateAtOperation,
                     amountBase = amountBase,
                 ),
@@ -275,14 +342,19 @@ class MandatoryViewModel(
 
     fun saveTemplate() {
         val editing = mutableState.value.editDraft ?: return
-        if (editing.id == null || !quoteLoads.running) return saveDraft()
-        // The base amount shown is still that of the old amount.
+        if (editing.id == null || (!quoteLoads.running && loads.settled)) return saveDraft()
+        val known = mutableState.value.changedElsewhere
         mutableState.value = mutableState.value.copy(inProgress = true, error = null, notice = null)
         launchSafely {
+            // The base amount shown may still be that of the old amount, and the template older than the ledger.
             quoteLoads.join()
-            if (mutableState.value.editDraft?.id != editing.id) return@launchSafely
+            val upToDate = loads.catchUp { load(quiet = true) }
             mutableState.value = mutableState.value.copy(inProgress = false)
-            saveDraft()
+            val now = mutableState.value
+            when {
+                !upToDate -> mutableState.value = now.copy(error = LEDGER_CHANGED_ERROR)
+                now.editDraft?.id != null && (known || !now.changedElsewhere) -> saveDraft()
+            }
         }
     }
 
@@ -349,8 +421,8 @@ class MandatoryViewModel(
         }
     }
 
-    private fun MandatoryTemplateDraft.isEdited(): Boolean =
-        mutableState.value.templates.firstOrNull { it.id == id }?.toDraft() != this
+    /** A change that arrived just now may have given the template another id, or taken it away. */
+    private suspend fun catchUp() = check(loads.catchUp { load(quiet = true) }) { LEDGER_CHANGED_ERROR }
 
     /** Over the open form of the template, if any: what was typed there stays. */
     fun openAddToRecordsDialog() {
@@ -381,14 +453,19 @@ class MandatoryViewModel(
 
     fun addToRecords() {
         val state = mutableState.value
-        val draft = state.addToRecordsDraft ?: return
-        MandatoryValidation.validateAddToRecordsDraft(draft)?.let { validationError ->
+        MandatoryValidation.validateAddToRecordsDraft(state.addToRecordsDraft ?: return)?.let { validationError ->
             mutableState.value = state.copy(error = validationError, notice = null)
             return
         }
         mutableState.value = state.copy(inProgress = true, error = null, notice = null)
         launchSafely {
             runCatching {
+                catchUp()
+                val draft = mutableState.value.addToRecordsDraft
+                if (draft == null) {
+                    mutableState.value = mutableState.value.copy(inProgress = false)
+                    return@launchSafely
+                }
                 engine.addMandatoryToRecords(
                     AddMandatoryToRecordsRequest(
                         templateId = draft.templateId,
@@ -398,7 +475,7 @@ class MandatoryViewModel(
                 )
                 mutableState.value = mutableState.value.copy(
                     addToRecordsDraft = null,
-                    editDraft = mutableState.value.editDraft?.takeIf { it.isEdited() },
+                    editDraft = mutableState.value.editDraft?.takeIf(editForm::touched),
                     inProgress = false,
                     selectedTemplateId = draft.templateId,
                 )
@@ -434,10 +511,16 @@ class MandatoryViewModel(
 
     fun deleteSelectedTemplate() {
         val state = mutableState.value
-        val templateId = state.deleteTemplateId ?: return
+        if (state.deleteTemplateId == null) return
         mutableState.value = state.copy(inProgress = true, error = null, notice = null)
         launchSafely {
             runCatching {
+                catchUp()
+                val templateId = mutableState.value.deleteTemplateId
+                if (templateId == null) {
+                    mutableState.value = mutableState.value.copy(inProgress = false)
+                    return@launchSafely
+                }
                 engine.deleteMandatoryTemplate(templateId)
                 mutableState.value = mutableState.value.copy(
                     deleteTemplateId = null,

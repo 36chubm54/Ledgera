@@ -5,7 +5,9 @@ import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.buildLocalizationCatalogs
 import app.ledgera.localization.parseLocalizationCatalog
 import app.ledgera.model.CreateOperationRequest
+import app.ledgera.model.CreateWalletRequest
 import app.ledgera.model.Money
+import app.ledgera.model.OperationFilter
 import app.ledgera.model.UpdateOperationRequest
 import app.ledgera.model.WalletOverdraft
 import app.ledgera.settings.InitialSetupInput
@@ -56,6 +58,32 @@ class RustWalletFundsTest {
                 engine.overdraftsAfterDelete(listOf(income.id), emptyList()),
             )
             assertTrue(engine.deleteRecord(income.id), "a warning, not a ban")
+        } finally {
+            engine.close()
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aDeactivatedWalletComesWithTheOperationsThatNameIt() = runBlocking {
+        val folder = Files.createTempDirectory("ledgera-inactive")
+        val engine = RustEngineAdapter(folder.resolve("ledger.db").toString())
+        try {
+            engine.completeInitialSetup(InitialSetupInput("KZT", "Cash", "0"))
+            val card = engine.createWallet(CreateWalletRequest("Card", "KZT", "0", allowNegative = false))
+            listOf("income" to "Salary", "expense" to "Food").forEach { (type, category) ->
+                engine.createRecord(
+                    CreateOperationRequest(
+                        type = type, date = "2026-01-05", walletId = card.id, amountOriginal = "100", currency = "KZT",
+                        rateAtOperation = "1", amountBase = "100", category = category, note = "",
+                    ),
+                )
+            }
+            engine.deleteWallet(card.id)
+
+            val snapshot = engine.operationsSnapshot(OperationFilter(), 30)
+            assertEquals(listOf("Cash"), snapshot.wallets.map { it.name })
+            assertEquals(listOf(card.id to "Card"), snapshot.inactiveWallets.map { it.id to it.name })
         } finally {
             engine.close()
             folder.toFile().deleteRecursively()

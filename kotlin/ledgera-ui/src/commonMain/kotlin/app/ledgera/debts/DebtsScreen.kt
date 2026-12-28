@@ -9,6 +9,7 @@ import app.ledgera.localization.LocalAppLocalization
 
 import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.formProperties
+import app.ledgera.ui.openFormProperties
 import app.ledgera.validation.DateValidation
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
@@ -167,20 +168,17 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
         }
 
         state.editDraft?.let { draft ->
-            var version by remember { mutableStateOf(0) }
-            // The version of another device is a form of its own: nothing is typed in it yet.
-            key(version) {
-                EditDebtDialog(
-                    draft = draft,
-                    engineError = state.error,
-                    submitting = state.editInProgress,
-                    changedElsewhere = state.changedElsewhere,
-                    onTakeChangedVersion = { viewModel.takeChangedVersion(); version++ },
-                    onDraftChange = viewModel::updateEditDraft,
-                    onSubmit = viewModel::saveDebtEdit,
-                    onCancel = viewModel::closeEditDialog,
-                )
-            }
+            EditDebtDialog(
+                draft = draft,
+                engineError = state.error,
+                submitting = state.editInProgress,
+                touched = state.formTouched,
+                changedElsewhere = state.changedElsewhere,
+                onTakeChangedVersion = viewModel::takeChangedVersion,
+                onDraftChange = viewModel::updateEditDraft,
+                onSubmit = viewModel::saveDebtEdit,
+                onCancel = viewModel::closeEditDialog,
+            )
         }
 
         state.actionDraft?.let { draft ->
@@ -559,6 +557,7 @@ private fun EditDebtDialog(
     draft: DebtEditDraft,
     engineError: String?,
     submitting: Boolean,
+    touched: Boolean,
     changedElsewhere: Boolean,
     onTakeChangedVersion: () -> Unit,
     onDraftChange: (DebtEditDraft) -> Unit,
@@ -569,7 +568,7 @@ private fun EditDebtDialog(
     val validationError = DebtsValidation.validateEditDraft(draft)
     AlertDialog(
         onDismissRequest = { if (!submitting) onCancel() },
-        properties = formProperties(draft),
+        properties = openFormProperties(touched),
         title = { LText(if (draft.kind == "loan") "Edit loan" else "Edit debt") },
         text = {
             Column(

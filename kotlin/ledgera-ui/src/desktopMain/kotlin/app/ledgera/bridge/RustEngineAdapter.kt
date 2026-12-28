@@ -912,9 +912,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     }
 
     override suspend fun listWallets(): List<WalletOption> = onEngine {
-        engine.listWallets().filter { it.isActive }.map {
-            WalletOption(id = it.id, name = it.name, currency = it.currency, color = it.color, iconKey = it.icon)
-        }
+        engine.listWallets().filter { it.isActive }.map { it.toWalletOption() }
     }
 
     override suspend fun walletBalances(): List<WalletOption> = onEngine {
@@ -953,6 +951,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                 // Same fallback as the composed default: without current-rate balances
                 // the screen still lists wallets, but without sparklines.
                 wallets = currentWallets.ifEmpty { walletBalances().ifEmpty { listWallets() } },
+                inactiveWallets = snapshot.wallets.filterNot { it.isActive }.map { it.toWalletOption() },
                 walletSeries = if (currentWallets.isEmpty()) {
                     emptyList()
                 } else {
@@ -1541,6 +1540,9 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
 
     private fun app.ledgera.engine.CurrencyProviderStatusDto.toCurrencyProviderStatus(): CurrencyProviderStatus =
         CurrencyProviderStatus(name, configured, selected, lastStatus, diagnostic)
+
+    private fun app.ledgera.engine.WalletDto.toWalletOption(): WalletOption =
+        WalletOption(id = id, name = name, currency = currency, color = color, iconKey = icon)
 
     /** Current-rate balances as wallet options; a wallet keeps its own currency, the balance its rate's. */
     private fun currentWalletOptions(

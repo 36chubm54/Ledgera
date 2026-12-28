@@ -207,6 +207,7 @@ fun AppShell(
     val budgetState by budgetViewModel.state.collectAsState()
     val analyticsState by analyticsViewModel.state.collectAsState()
     val distributionState by distributionViewModel.state.collectAsState()
+    val dashboardState by dashboardViewModel.state.collectAsState()
     val activity by ledger.activity.collectAsState()
     val shellModalOpen = shortcutController.isModalOpen || showShortcutHelp || pendingState.open ||
         activity != LedgerActivity.Open
@@ -567,17 +568,30 @@ fun AppShell(
 
     ProvideShortcutController(shortcutController) {
         CompositionLocalProvider(LocalViewOnly provides ledger.viewOnly) {
-        ToastHost(
-        message = startupNotice ?: shortcutFeedback ?: pendingState.notice ?: when (selectedSection) {
-            DesktopSection.Operations -> operationsState.notice ?: operationsState.error
-            DesktopSection.Debts -> debtsState.notice ?: debtsState.error
-            DesktopSection.Mandatory -> mandatoryState.notice ?: mandatoryState.error
-            DesktopSection.Settings -> settingsState.notice ?: settingsState.error
-            DesktopSection.Reports -> reportsState.notice ?: reportsState.error
-            DesktopSection.Budget -> budgetState.notice ?: budgetState.error
-            DesktopSection.Distribution -> distributionState.notice ?: distributionState.error
+        val toastNotice = startupNotice ?: shortcutFeedback ?: pendingState.notice ?: when (selectedSection) {
+            DesktopSection.Operations -> operationsState.notice
+            DesktopSection.Debts -> debtsState.notice
+            DesktopSection.Mandatory -> mandatoryState.notice
+            DesktopSection.Settings -> settingsState.notice
+            DesktopSection.Reports -> reportsState.notice
+            DesktopSection.Budget -> budgetState.notice
+            DesktopSection.Distribution -> distributionState.notice
+            DesktopSection.Dashboard -> dashboardState.notice
             else -> null
-        },
+        }
+        val toastError = when (selectedSection) {
+            DesktopSection.Operations -> operationsState.error
+            DesktopSection.Debts -> debtsState.error
+            DesktopSection.Mandatory -> mandatoryState.error
+            DesktopSection.Settings -> settingsState.error
+            DesktopSection.Reports -> reportsState.error
+            DesktopSection.Budget -> budgetState.error
+            DesktopSection.Distribution -> distributionState.error
+            else -> null
+        }
+        ToastHost(
+        message = toastNotice ?: toastError,
+        isError = toastNotice == null,
         modifier = modifier.fillMaxSize(),
         onDismiss = {
             if (startupNotice != null) {
@@ -595,6 +609,7 @@ fun AppShell(
                     DesktopSection.Reports -> reportsViewModel.clearFeedback()
                     DesktopSection.Budget -> budgetViewModel.clearFeedback()
                     DesktopSection.Distribution -> distributionViewModel.clearFeedback()
+                    DesktopSection.Dashboard -> dashboardViewModel.clearNotice()
                     else -> Unit
                 }
             }
