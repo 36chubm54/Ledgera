@@ -164,6 +164,7 @@ This project adheres to Semantic Versioning.
 - Kotlin Desktop: common refusals say what is wrong instead of "Unable to complete the request": a payment above the remaining debt, a missing rate, a taken wallet name, an overlapping budget, an export over a file open in another program, and each refused row of an imported file. The message at the bottom of the window is no longer in English.
 - Kotlin Desktop: a budget with an empty date asks for that date instead of its format.
 - Kotlin Desktop: the title of a card stays above its buttons when they take several lines in a narrow window.
+- Kotlin Desktop: with several devices in the account, the Account card says that signing in alone does not share the ledger. It listed the other device as if they were exchanging.
 - Kotlin Desktop: builds of this branch call themselves 3.0.0-beta.2, not beta.1.
 - A backup restored in the place of a locked ledger is there after a crash half way: the next start finishes the replacement. It used to open an empty ledger. When the disk refuses both the replacement and the way back, the locked ledger keeps its key file and journal beside it.
 - Kotlin Desktop on Linux: "Protect the ledger" is off when `secret-tool` is installed but no keyring answers. It said so only after the recovery key was written down.

@@ -1375,3 +1375,4 @@ row {row}: debt-linked source record {id} is not linked to payment history for d
 row {row}: debt-linked payment record does not match payment history for debt {debt}	Строка {row}: дата или сумма отличается от платежа по долгу №{debt}
 row {row}: debt-linked opening record does not match debt {debt}	Строка {row}: дата или сумма отличается от долга №{debt}
 row {row}: debt-linked payment exceeds remaining amount for debt {debt}	Строка {row}: сумма платежа больше остатка долга №{debt}
+Signing in does not share the ledger by itself: add each device with a pairing code or the recovery key.	Вход в аккаунт сам не делает учёт общим: добавьте каждое устройство по коду сопряжения или ключу восстановления.
