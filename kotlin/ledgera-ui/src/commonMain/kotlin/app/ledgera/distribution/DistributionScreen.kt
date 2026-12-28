@@ -10,6 +10,7 @@ import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.WhenEditable
+import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.formProperties
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
@@ -154,7 +155,7 @@ fun DistributionScreen(
     dialog?.let { DistributionDialogHost(it, viewModel) { dialog = null } }
 }
 
-private sealed class DistributionDialog {
+internal sealed class DistributionDialog {
     data object NewItem : DistributionDialog()
     data class NewSubitem(val parentItemId: Long) : DistributionDialog()
     data class EditNode(val id: Long, val subitem: Boolean, val initialName: String, val initialPct: String) : DistributionDialog()
@@ -430,7 +431,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
 }
 
 @Composable
-private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: DistributionViewModel, close: () -> Unit) {
+internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: DistributionViewModel, close: () -> Unit) {
     val initialFocus = remember(dialog) { FocusRequester() }
     val dialogFocus = remember(dialog) { FocusRequester() }
     var name by remember(dialog) { mutableStateOf((dialog as? DistributionDialog.EditNode)?.initialName ?: "") }
@@ -468,6 +469,7 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
         }
         Column(
             modifier = Modifier
+                .dialogWidth()
                 .focusRequester(dialogFocus)
                 .focusable()
                 .formKeyboardNavigation(close, ::submit),
@@ -478,7 +480,7 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
                 { name = it },
                 label = { LText("Name") },
                 singleLine = true,
-                modifier = Modifier.focusRequester(initialFocus).shortcutTextInput(),
+                modifier = Modifier.fillMaxWidth().focusRequester(initialFocus).shortcutTextInput(),
             )
             if (dialog is DistributionDialog.NewItem) {
                 OutlinedTextField(
@@ -486,7 +488,7 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
                     { group = it },
                     label = { LText("Group") },
                     singleLine = true,
-                    modifier = Modifier.shortcutTextInput(),
+                    modifier = Modifier.fillMaxWidth().shortcutTextInput(),
                 )
             }
             if (dialog is DistributionDialog.NewItem || dialog is DistributionDialog.NewSubitem || dialog is DistributionDialog.EditNode) {
@@ -495,7 +497,7 @@ private fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distri
                     onValueChange = { pct = it },
                     label = { LText("Percent") },
                     singleLine = true,
-                    modifier = Modifier.shortcutTextInput(),
+                    modifier = Modifier.fillMaxWidth().shortcutTextInput(),
                 )
             }
             if (name.isBlank()) {

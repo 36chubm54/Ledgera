@@ -20,7 +20,9 @@ import app.ledgera.ui.EmptyState
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.WhenEditable
+import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.formProperties
+import app.ledgera.ui.wideDialogWidth
 import app.ledgera.ui.parseHexColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -666,32 +669,33 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
         title = { LText(if (asset == null) "Create asset" else "Edit asset") },
         text = {
             Column(
-                modifier = Modifier.formKeyboardNavigation(close, { if (!invalid) submitAsset() }),
+                modifier = Modifier.dialogWidth().verticalScroll(rememberScrollState())
+                    .formKeyboardNavigation(close, { if (!invalid) submitAsset() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
-                OutlinedTextField(name, { name = it }, label = { LText("Name") }, singleLine = true, modifier = Modifier.focusOnOpen(initialFocus))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                OutlinedTextField(name, { name = it }, label = { LText("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                 ) {
                     listOf("bank", "crypto", "cash", "other").forEach { option ->
                         FilterChip(category == option, { category = option }, label = { LText(option) })
                     }
                 }
-                OutlinedTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true)
-                OutlinedTextField(value, { value = it }, label = { LText("Value") }, singleLine = true)
+                OutlinedTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value, { value = it }, label = { LText("Value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 LedgerDateField(
                     value = date,
                     onValueChange = { date = it },
                     label = "Snapshot date",
-                    modifier = Modifier.fillMaxWidth(.55f),
+                    modifier = Modifier.fillMaxWidth(),
                     required = true,
                     allowFuture = false,
                     externalError = dateError,
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                OutlinedTextField(note, { note = it }, label = { LText("Note") }, singleLine = true)
+                OutlinedTextField(note, { note = it }, label = { LText("Note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 validationMessages.forEach { message ->
                     LErrorText(message, color = MaterialTheme.colorScheme.error)
                 }
@@ -743,7 +747,8 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
         text = {
             Column(
                 Modifier
-                    .height(480.dp)
+                    .wideDialogWidth()
+                    .heightIn(max = 480.dp)
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(close, { if (canSave) saveSnapshots() }),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -753,16 +758,17 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
                     value = date,
                     onValueChange = { date = it },
                     label = "Snapshot date",
+                    modifier = Modifier.fillMaxWidth(),
                     required = true,
                     allowFuture = false,
                     externalError = dateError,
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                Row(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.xs), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     LText("Asset", Modifier.weight(1.1f), color = MaterialTheme.colorScheme.primary)
                     LText("Current", Modifier.weight(.9f), color = MaterialTheme.colorScheme.primary)
-                    LText("Currency", Modifier.weight(.55f), color = MaterialTheme.colorScheme.primary)
+                    LText("Currency", Modifier.weight(.75f), color = MaterialTheme.colorScheme.primary)
                     LText("New value", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
                     LText("Note", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
                 }
@@ -770,7 +776,7 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                         Text(row.asset.name, Modifier.weight(1.1f))
                         Text(row.asset.currentValue.regionAmount(), Modifier.weight(.9f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(row.asset.currency, Modifier.weight(.55f))
+                        Text(row.asset.currency, Modifier.weight(.75f))
                         OutlinedTextField(
                             value = row.value,
                             onValueChange = { value -> type(row.asset, row.snapshot.copy(value = value)) },
@@ -805,7 +811,7 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
 }
 
 @Composable
-private fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
+internal fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
     val initialFocus = rememberInitialFocusRequester()
     var title by remember { mutableStateOf("") }; var target by remember { mutableStateOf("") }; var currency by remember { mutableStateOf("KZT") }; var date by remember { mutableStateOf("") }
     val validTarget = MoneyValidation.isPositiveMoneyAmount(target)
@@ -815,15 +821,15 @@ private fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
         viewModel.createGoal(title, target, currency, DateValidation.formatGuiDateToYmd(date), "")
         close()
     }
-    AlertDialog(onDismissRequest = close, properties = formProperties(title, target, currency, date), title = { LText("Create goal") }, text = { Column(Modifier.formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
-        OutlinedTextField(title, { title = it }, label = { LText("Title") }, singleLine = true, modifier = Modifier.focusOnOpen(initialFocus))
-        OutlinedTextField(target, { target = it }, label = { LText("Target amount") }, singleLine = true)
-        OutlinedTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true)
+    AlertDialog(onDismissRequest = close, properties = formProperties(title, target, currency, date), title = { LText("Create goal") }, text = { Column(Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
+        OutlinedTextField(title, { title = it }, label = { LText("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
+        OutlinedTextField(target, { target = it }, label = { LText("Target amount") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         LedgerDateField(
             value = date,
             onValueChange = { date = it },
             label = "Target date",
-            modifier = Modifier.fillMaxWidth(.55f),
+            modifier = Modifier.fillMaxWidth(),
             required = false,
             allowFuture = true,
             externalError = if (!validDate) "Date must use the selected regional date format" else null,

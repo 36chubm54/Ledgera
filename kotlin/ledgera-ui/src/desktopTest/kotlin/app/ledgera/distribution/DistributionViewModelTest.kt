@@ -217,7 +217,7 @@ class DistributionViewModelTest {
     }
 }
 
-private class FakeDistributionEngine(
+internal class FakeDistributionEngine(
     var items: List<DistributionItem> = emptyList(),
 ) : DistributionEngine {
     var freezeCalls = 0

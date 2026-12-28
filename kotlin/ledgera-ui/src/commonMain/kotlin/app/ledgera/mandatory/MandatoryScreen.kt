@@ -324,7 +324,7 @@ private fun MandatoryTemplateRow(
 }
 
 @Composable
-private fun MandatoryTemplateDialog(
+internal fun MandatoryTemplateDialog(
     draft: MandatoryTemplateDraft,
     wallets: List<WalletOption>,
     baseCurrency: String,
@@ -408,6 +408,7 @@ private fun MandatoryTemplateDialog(
                     value = draft.date,
                     onValueChange = { onDraftChange(draft.copy(date = it)) },
                     label = "Auto-pay anchor",
+                    modifier = Modifier.fillMaxWidth(),
                     required = false,
                     allowFuture = true,
                     showErrorOutline = false,
@@ -454,7 +455,7 @@ private fun MandatoryTemplateDialog(
 }
 
 @Composable
-private fun AddMandatoryToRecordsDialog(
+internal fun AddMandatoryToRecordsDialog(
     draft: MandatoryAddToRecordsDraft,
     wallets: List<WalletOption>,
     engineError: String?,
@@ -483,7 +484,7 @@ private fun AddMandatoryToRecordsDialog(
                     onSelected = { onDraftChange(draft.copy(walletId = it)) },
                 )
                 LedgerDateField(
-                    modifier = Modifier.focusOnOpen(initialFocus),
+                    modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                     value = draft.date,
                     onValueChange = { onDraftChange(draft.copy(date = it)) },
                     label = "Date",

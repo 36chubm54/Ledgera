@@ -82,6 +82,9 @@ internal class FormScene(private val scene: ImageComposeScene) {
     /** What the text fields hold, in order. */
     fun fields(): List<String> = textFields().map { it.config[SemanticsProperties.EditableText].text }
 
+    /** How wide the text fields are, in order; at density 1 these are dp. */
+    fun fieldWidths(): List<Int> = textFields().map { it.size.width }
+
     fun shows(text: String): Boolean =
         nodes().any { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { text in it.text } == true }
 

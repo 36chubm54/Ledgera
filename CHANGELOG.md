@@ -159,6 +159,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin Desktop: the fields of a form are as wide as the form in the asset, goal, distribution item, mandatory template, mandatory payment, currency rate and API key windows; some ended halfway. The asset categories go to a second line instead of being cut off, and "Refresh assets" is no taller than its rows.
 - Kotlin Desktop: a click beside a form with something typed in it no longer closes it. What was typed was lost without a question, on every tab. Cancel and `Escape` close it as before, and an untouched form still closes by such a click.
 - Kotlin Desktop: values typed in "Refresh assets" stay when a sync changes an asset meanwhile. They were all reset.
 - Kotlin Desktop: "Refresh assets" saves only the assets a value or a note was typed for. It saved all of them as of today, so on every synced device the old value replaced one just entered on another device. "Edit asset" no longer puts back values that a sync changed while the form was open.

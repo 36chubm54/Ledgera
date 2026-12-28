@@ -914,7 +914,7 @@ internal fun otherProviderModes(current: String?): List<Pair<String, String>> =
         .filter { (mode, _) -> mode != (current ?: "manual-only") }
 
 @Composable
-private fun ExchangeRateCredentialDialog(
+internal fun ExchangeRateCredentialDialog(
     status: String,
     loading: Boolean,
     error: String?,
@@ -931,7 +931,7 @@ private fun ExchangeRateCredentialDialog(
         properties = formProperties(secret),
         title = { LText(title) },
         text = {
-            Column(Modifier.formKeyboardNavigation(onCancel, { if (secret.isNotBlank() && !loading) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onCancel, { if (secret.isNotBlank() && !loading) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LText("Status: ${localization.text(status)}", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = secret,
@@ -1210,7 +1210,7 @@ private fun CurrencyRateHistoryDialog(
 }
 
 @Composable
-private fun CurrencyRateDialog(
+internal fun CurrencyRateDialog(
     baseCurrency: String,
     existingRate: CurrencyRate? = null,
     existingRates: List<CurrencyRate> = emptyList(),
@@ -1259,6 +1259,7 @@ private fun CurrencyRateDialog(
                     value = date,
                     onValueChange = { date = it },
                     label = "Effective date",
+                    modifier = Modifier.fillMaxWidth(),
                     externalError = dateError,
                     showErrorOutline = false,
                     showErrorText = false,
