@@ -27,10 +27,10 @@ import app.ledgera.ui.formProperties
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.currentLedgerDate
 
-/** A goal's progress is what the active assets and the wallets of its currency hold. */
+/** The goals still being saved for that count this asset's money. */
 internal fun goalsLosingProgress(asset: DashboardAsset, goals: List<DashboardGoal>): List<String> =
-    if (!asset.isActive || asset.currentValue.minor <= 0) emptyList()
-    else goals.filter { !it.isCompleted && it.currency == asset.currency }.map { it.title }
+    if (asset.currentValue.minor <= 0) emptyList()
+    else goals.filter { !it.isCompleted && asset.id in it.assetIds }.map { it.title }
 
 /** The day from which an asset no longer counts: today, or an earlier one. */
 private class LastDay {

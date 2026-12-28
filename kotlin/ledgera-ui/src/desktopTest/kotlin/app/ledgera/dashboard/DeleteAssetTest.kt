@@ -216,6 +216,7 @@ class DeleteAssetTest {
         private fun goal(id: Long, title: String, currency: String = "KZT", completed: Boolean = false) = DashboardGoal(
             id = id, title = title, targetAmount = money("5000.00", currency), currency = currency, targetDate = null,
             isCompleted = completed, createdAt = "2026-01-01", note = "", currentAmount = money("1000.00", currency),
+            assetIds = if (currency == "KZT") listOf(1L) else emptyList(),
         )
 
         private fun asset(id: Long, name: String, active: Boolean) = DashboardAsset(

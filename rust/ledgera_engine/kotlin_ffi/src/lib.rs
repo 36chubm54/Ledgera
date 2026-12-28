@@ -1221,6 +1221,8 @@ pub struct GoalDto {
     pub created_at: String,
     pub note: String,
     pub current_amount: MoneyDto,
+    /// The assets counted in `current_amount`.
+    pub asset_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -4107,6 +4109,7 @@ fn goal_to_dto(row: GoalPayload) -> GoalDto {
         title: row.title,
         target_amount: minor_money(row.target_amount_minor, &row.currency),
         current_amount: minor_money(row.current_amount_minor, &row.currency),
+        asset_ids: row.asset_ids,
         currency: row.currency,
         target_date: row.target_date,
         is_completed: row.is_completed,

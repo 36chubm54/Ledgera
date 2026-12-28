@@ -58,7 +58,10 @@ pub struct GoalPayload {
     pub is_completed: bool,
     pub created_at: String,
     pub note: String,
+    /// The money of its currency held now; only `dashboard_payload` fills this and `asset_ids`.
     pub current_amount_minor: i64,
+    /// The active assets counted in `current_amount_minor`.
+    pub asset_ids: Vec<i64>,
 }
 
 /// Base-currency totals are minor units at the current rates, each rounded once from the
@@ -401,6 +404,7 @@ pub fn goal_rows(db_path: &str) -> StorageResult<Vec<GoalPayload>> {
                     created_at: row.get(6)?,
                     note: row.get(7)?,
                     current_amount_minor: 0,
+                    asset_ids: Vec::new(),
                 })
             })
             .map_err(sqlite_err)?;
@@ -665,11 +669,11 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
     let wallet_rows = crate::wallet_balance_rows(db_path, None)?;
     let mut goals = goal_rows(db_path)?;
     for goal in &mut goals {
-        let asset_minor = active_assets
+        let counted = active_assets
             .iter()
-            .filter(|asset| asset.currency == goal.currency)
-            .map(|asset| asset.current_value_minor)
-            .sum::<i64>();
+            .filter(|asset| asset.currency == goal.currency);
+        goal.asset_ids = counted.clone().map(|asset| asset.id).collect();
+        let asset_minor = counted.map(|asset| asset.current_value_minor).sum::<i64>();
         let wallet_minor = wallet_rows
             .iter()
             .filter(|row| row.2 == goal.currency)
@@ -742,10 +746,14 @@ mod tests {
             "2026-01-01",
         )
         .expect("goal creation");
-        assert_eq!(
-            dashboard_payload(&db_path).unwrap().goals[0].current_amount_minor,
-            125000
-        );
+        asset_create(&db_path, "Broker", "bank", "USD", "10", "2026-01-01", "")
+            .expect("asset in another currency");
+        let counted = dashboard_payload(&db_path).unwrap().goals.remove(0);
+        assert_eq!(counted.current_amount_minor, 125000);
+        assert_eq!(counted.asset_ids, [asset.id]);
+        asset_deactivate(&db_path, asset.id, "2026-03-01").expect("asset deactivation");
+        let left = dashboard_payload(&db_path).unwrap().goals.remove(0);
+        assert_eq!((left.current_amount_minor, left.asset_ids), (0, Vec::new()));
         goal_set_completed(&db_path, goal.id, true).expect("goal completion");
         assert_eq!(dashboard_payload(&db_path).unwrap().completed_goal_count, 1);
         goal_delete(&db_path, goal.id).expect("goal deletion");

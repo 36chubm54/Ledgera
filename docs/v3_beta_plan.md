@@ -138,7 +138,7 @@ Scope:
   default (`DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS`): May is fixed from
   June 4, so late entries for the month can still land. Users set the reserve
   in Settings within 0–7 days (`MAX_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS`); it is
-  a per-user desktop preference, not stored in the database. This intentionally
+  a desktop preference of each profile, not stored in the database. This intentionally
   differs from the frozen Python `freeze_closed_months`, which fixes on June 1.
 - Settings exposes `SettingsEngine`, `UpdaterEngine`, `AuditEngine`,
   persistence, and runtime configuration controls without moving business rules

@@ -75,7 +75,7 @@ class LedgerNavigation(
     fun openRecords(filter: OperationFilter) {
         val wanted = filter.fromEngineDates()
         val current = state.value
-        if (current.section != DesktopSection.Operations || journal.settledFilter() != wanted) {
+        if (current.section != DesktopSection.Operations || journal.state.value.filterInEffect != wanted) {
             step(LedgerPlace(DesktopSection.Operations), replacesFilter = true)
         }
         journal.show(wanted)
@@ -88,7 +88,7 @@ class LedgerNavigation(
     fun openRecord(key: String) = openRecord { it.key == key }
 
     private fun openRecord(wanted: (OperationRecord) -> Boolean) {
-        if (state.value.section != DesktopSection.Operations || journal.filterShowing(wanted) != journal.settledFilter()) {
+        if (state.value.section != DesktopSection.Operations || journal.filterShowing(wanted) != journal.state.value.filterInEffect) {
             step(LedgerPlace(DesktopSection.Operations), replacesFilter = true)
         }
         journal.reveal(wanted)
@@ -167,14 +167,14 @@ class LedgerNavigation(
         val keepsFilter = replacesFilter || section == DesktopSection.Operations
         return LedgerPlace(
             section = section,
-            journal = if (keepsFilter) journal.settledFilter() else null,
+            journal = if (keepsFilter) journal.state.value.filterInEffect else null,
             row = row ?: markedRows[section]?.markedRow(),
             position = scrolls[section]?.read?.invoke(),
         )
     }
 
     private fun restore(place: LedgerPlace) {
-        place.journal?.takeIf { it != journal.settledFilter() }?.let(journal::show)
+        place.journal?.takeIf { it != journal.state.value.filterInEffect }?.let(journal::show)
         scrolls[place.section]?.wanted = place.position
         val row = place.row ?: return
         if (place.section == DesktopSection.Operations) journal.returnTo(row) else markedRows[place.section]?.returnTo(row)

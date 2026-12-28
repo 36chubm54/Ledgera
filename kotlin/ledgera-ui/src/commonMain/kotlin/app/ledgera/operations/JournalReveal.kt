@@ -31,6 +31,23 @@ import kotlinx.coroutines.isActive
  */
 data class RowHighlight<out K : Any>(val key: K, val seq: Long)
 
+/** The row just created in a dialog, until the reloaded list has it and can flash it. */
+internal class CreatedRow<K : Any> {
+    private var key: K? = null
+    private var seq = 0L
+
+    fun remember(created: K) {
+        key = created
+    }
+
+    /** The flash for the created row, once; null when nothing was created or it is not [listed]. */
+    fun take(listed: (K) -> Boolean): RowHighlight<K>? {
+        val created = key
+        key = null
+        return created?.takeIf(listed)?.let { RowHighlight(it, ++seq) }
+    }
+}
+
 /** Rows the journal scrolls smoothly; a saved row further away is first jumped closer. */
 internal const val JOURNAL_SMOOTH_SCROLL_ROWS = 30
 

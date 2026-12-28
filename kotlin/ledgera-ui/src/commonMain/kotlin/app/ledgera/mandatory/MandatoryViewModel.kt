@@ -13,6 +13,7 @@ import app.ledgera.model.MandatoryTemplateQuoteRequest
 import app.ledgera.model.UpdateMandatoryTemplateRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.operations.ImportFileSnapshotProvider
+import app.ledgera.operations.CreatedRow
 import app.ledgera.operations.RowHighlight
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
@@ -28,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class MandatoryUiState(
@@ -68,8 +70,7 @@ class MandatoryViewModel(
     private var pendingTemplate: ((List<MandatoryTemplateItem>) -> MandatoryTemplateItem?)? = null
 
     /** The template just created, until the reloaded list has it. */
-    private var createdTemplateId: Long? = null
-    private var highlightSeq = 0L
+    private val createdTemplate = CreatedRow<Long>()
 
     /** Auto-payments of these templates that wait for the user's decision. */
     val pendingPayments = PendingPaymentsViewModel(engine, scope)
@@ -123,8 +124,7 @@ class MandatoryViewModel(
             val link = pendingTemplate
             pendingTemplate = null
             val linked = link?.invoke(templates)?.id
-            val created = createdTemplateId?.takeIf { id -> templates.any { it.id == id } }
-            createdTemplateId = null
+            val highlight = createdTemplate.take { id -> templates.any { it.id == id } }
             mutableState.value = current.copy(
                 loading = loads.loadingAfter(current.loading),
                 error = loads.errorAfter(current.error),
@@ -134,7 +134,7 @@ class MandatoryViewModel(
                     templates.any { it.id == id }
                 } ?: templates.firstOrNull()?.id,
                 scrollToTemplateId = if (link != null) linked else current.scrollToTemplateId,
-                highlight = created?.let { RowHighlight(it, ++highlightSeq) } ?: current.highlight,
+                highlight = highlight ?: current.highlight,
                 wallets = wallets,
                 baseCurrency = baseCurrency,
                 categorySuggestions = (suggestions.expenseCategories + templates.map { it.category })
@@ -182,11 +182,8 @@ class MandatoryViewModel(
     }
 
     /** The screen has started showing [highlight]; it is not shown again on recomposition. */
-    fun highlightShown(highlight: RowHighlight<Long>) {
-        if (mutableState.value.highlight == highlight) {
-            mutableState.value = mutableState.value.copy(highlight = null)
-        }
-    }
+    fun highlightShown(highlight: RowHighlight<Long>) =
+        mutableState.update { if (it.highlight == highlight) it.copy(highlight = null) else it }
 
     fun selectTemplate(templateId: Long) {
         pendingTemplate = null
@@ -334,7 +331,7 @@ class MandatoryViewModel(
                     editDraft = null,
                     inProgress = false,
                 )
-                if (draft.id == null) createdTemplateId = saved.id
+                if (draft.id == null) createdTemplate.remember(saved.id)
                 refresh(
                     if (draft.id == null) {
                         "Mandatory template created"

@@ -63,6 +63,8 @@ data class OperationsUiState(
     val incomeNoteSuggestions: List<String> = emptyList(),
     val expenseNoteSuggestions: List<String> = emptyList(),
     val filter: OperationFilter = OperationFilter(),
+    /** The filter [records] were read with; [filter] may hold a date that is still being typed. */
+    val listedFilter: OperationFilter = OperationFilter(),
     /** What the mandatory template of [filter] is called, when it has one. */
     val filterTemplateName: String? = null,
     /** What [records] add up to, from the engine. */
@@ -88,6 +90,15 @@ data class OperationsUiState(
     val changedElsewhere: Boolean = false,
 ) {
     /** True while a filter narrows the list; the whole ledger cannot be deleted from it. */
+    /** The filter in effect: a date still being typed leaves the period as it was. */
+    val filterInEffect: OperationFilter
+        get() {
+            fun String?.orListed(listed: String?) = if (DateValidation.validateOptionalDmy(orEmpty()) == null) this else listed
+            return filter.copy(
+                startDate = filter.startDate.orListed(listedFilter.startDate),
+                endDate = filter.endDate.orListed(listedFilter.endDate),
+            )
+        }
     val filterActive: Boolean
         get() = filter != OperationFilter()
 
@@ -214,11 +225,10 @@ class OperationsViewModel(
     fun onRegionChanged(previousRegion: String) {
         fun String.reformat(): String = DateValidation.reformatDisplayDate(this, previousRegion)
         val current = mutableState.value
+        fun OperationFilter.reformat() = copy(startDate = startDate?.reformat(), endDate = endDate?.reformat())
         mutableState.value = current.copy(
-            filter = current.filter.copy(
-                startDate = current.filter.startDate?.reformat(),
-                endDate = current.filter.endDate?.reformat(),
-            ),
+            filter = current.filter.reformat(),
+            listedFilter = current.listedFilter.reformat(),
             editDraft = current.editDraft?.let { it.copy(date = it.date.reformat()) },
             transferDraft = current.transferDraft?.let { it.copy(date = it.date.reformat()) },
         )
@@ -257,14 +267,20 @@ class OperationsViewModel(
 
     /**
      * Filter edits arrive on every keystroke. A half-typed date is kept without an error
-     * toast (the date field shows its own hint) and does not reload; a complete filter
-     * reloads and supersedes any load still running for an older filter.
+     * toast (the date field shows its own hint), and the list keeps its period while the other
+     * conditions apply; a complete filter reloads and supersedes any load still running for an
+     * older filter.
      */
     fun changeFilter(filter: OperationFilter) {
         pendingReturn = null
         keepFullJournal()
         if (validateFilter(filter) != null) {
             mutableState.value = mutableState.value.copy(filter = filter)
+            val inEffect = mutableState.value.filterInEffect
+            if (inEffect != mutableState.value.listedFilter) {
+                mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
+                load(inEffect)
+            }
             return
         }
         if (!showFullJournal(filter)) refresh(filter = filter, notice = null)
@@ -290,6 +306,7 @@ class OperationsViewModel(
             error = null,
             notice = null,
             filter = filter,
+            listedFilter = filter,
             filterTemplateName = null,
             records = kept.shown.records,
             journal = kept.shown.journal,
@@ -423,6 +440,7 @@ class OperationsViewModel(
                 totals = snapshot.totals,
                 filterTemplateName = snapshot.filterTemplateName,
                 journal = journal,
+                listedFilter = filter,
                 wallets = wallets,
                 walletSeries = walletSeries,
                 baseCurrency = baseCurrency,
@@ -596,12 +614,6 @@ class OperationsViewModel(
         pendingReturn?.findIn(records, engine, KeyedRow.Record, { it.key }, { it.looks() })
 
     private fun OperationRecord.looks(): List<Any?> = listOf(type, date, walletId, amountOriginal, currency, note)
-
-    /** The filter in effect: without a date that is still being typed. */
-    fun settledFilter(): OperationFilter = mutableState.value.filter.let { filter ->
-        fun String.settled() = takeIf { DateValidation.validateOptionalDmy(it) == null }
-        filter.copy(startDate = filter.startDate?.settled(), endDate = filter.endDate?.settled())
-    }
 
     /** The filter under which [wanted] is listed: the one in effect, or none if that hides it. */
     fun filterShowing(wanted: (OperationRecord) -> Boolean): OperationFilter =
@@ -1103,7 +1115,7 @@ class OperationsViewModel(
      */
     private suspend fun catchUp() {
         if (refreshLoads.settled) return
-        load(settledFilter(), quiet = true)
+        load(mutableState.value.filterInEffect, quiet = true)
         refreshLoads.join()
         check(refreshLoads.settled) { JOURNAL_CHANGED_ERROR }
     }

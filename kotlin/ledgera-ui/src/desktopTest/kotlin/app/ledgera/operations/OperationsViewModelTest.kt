@@ -396,6 +396,25 @@ class OperationsViewModelTest {
     }
 
     @Test
+    fun aHalfTypedDateLeavesThePeriodInEffect() {
+        val viewModel = OperationsViewModel(FakeEngineAdapter(), CoroutineScope(Dispatchers.Unconfined), journalContext = EmptyCoroutineContext)
+        val january = OperationFilter(startDate = "01.01.2026", endDate = "31.01.2026")
+        viewModel.changeFilter(january)
+
+        viewModel.changeFilter(january.copy(endDate = "31.0"))
+        assertEquals("31.0", viewModel.state.value.filter.endDate)
+        assertEquals(january, viewModel.state.value.filterInEffect)
+
+        // Another condition does not wait for the date.
+        viewModel.changeFilter(january.copy(endDate = "31.0", recordType = "income"))
+        assertEquals(january.copy(recordType = "income"), viewModel.state.value.listedFilter)
+        assertEquals("31.0", viewModel.state.value.filter.endDate)
+
+        viewModel.changeFilter(viewModel.state.value.filter.without(OperationCondition.Period))
+        assertEquals(OperationFilter(recordType = "income"), viewModel.state.value.listedFilter)
+    }
+
+    @Test
     fun ticksAndAnOpenEditFollowTheUuidOfTheirOperation() {
         val records = mutableListOf(operationRecord(id = 1).copy(key = "a"), operationRecord(id = 2).copy(key = "b"))
         val adapter = FakeEngineAdapter(records = records)

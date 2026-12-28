@@ -5,6 +5,7 @@ import app.ledgera.bridge.currentVersion
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardAssetSnapshotUpdate
 import app.ledgera.model.DashboardSnapshot
+import app.ledgera.operations.CreatedRow
 import app.ledgera.operations.RowHighlight
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
@@ -50,8 +51,7 @@ class DashboardViewModel(
     val state: StateFlow<DashboardUiState> = mutableState.asStateFlow()
 
     /** The asset or goal just created, until the reloaded dashboard has it. */
-    private var createdRow: DashboardRow? = null
-    private var highlightSeq = 0L
+    private val createdRow = CreatedRow<DashboardRow>()
 
     init { if (loadOnStart) refresh() }
 
@@ -79,17 +79,18 @@ class DashboardViewModel(
         ) { isCurrent ->
             val snapshot = engine.dashboardSnapshot()
             if (!isCurrent()) return@launch
-            val created = createdRow
-            createdRow = null
-            val createdAsset = (created as? DashboardRow.Asset)?.let { row -> snapshot.assets.firstOrNull { it.id == row.id } }
-            val createdGoal = (created as? DashboardRow.Goal)?.takeIf { row -> snapshot.goals.any { it.id == row.id } }
-            val seq = if (created != null) ++highlightSeq else highlightSeq
+            val created = createdRow.take { row ->
+                when (row) {
+                    is DashboardRow.Asset -> snapshot.assets.any { it.id == row.id }
+                    is DashboardRow.Goal -> snapshot.goals.any { it.id == row.id }
+                }
+            }
+            val createdAsset = (created?.key as? DashboardRow.Asset)?.let { row -> snapshot.assets.first { it.id == row.id } }
             mutableState.update { current ->
                 val hidden = createdAsset != null && !createdAsset.shownIn(current.selectedCategory)
-                val shown = createdGoal ?: created.takeIf { createdAsset != null && !hidden }
                 current.copy(
                     snapshot = snapshot,
-                    highlight = shown?.let { RowHighlight(it, seq) } ?: current.highlight,
+                    highlight = created?.takeUnless { hidden } ?: current.highlight,
                     notice = if (hidden) ASSET_ADDED_HIDDEN_NOTICE else current.notice,
                     selectedAssetId = current.selectedAssetId?.takeIf { id -> snapshot.assets.any { it.id == id } },
                     selectedGoalId = current.selectedGoalId?.takeIf { id -> snapshot.goals.any { it.id == id } },
@@ -111,7 +112,7 @@ class DashboardViewModel(
 
     fun createAsset(name: String, category: String, currency: String, value: String, date: String, note: String) = mutate {
         engine.createDashboardAsset(name, category, currency, MoneyValidation.normalizeDecimalText(value), date, note)
-            .also { createdRow = DashboardRow.Asset(it.id) }
+            .also { createdRow.remember(DashboardRow.Asset(it.id)) }
     }
     fun updateAsset(assetId: Long, name: String, category: String, currency: String, value: String, snapshotDate: String, note: String) = mutate {
         engine.updateDashboardAsset(assetId, name, category, currency, MoneyValidation.normalizeDecimalText(value), snapshotDate, note)
@@ -133,7 +134,7 @@ class DashboardViewModel(
     fun eraseAsset(assetId: Long) = mutate { engine.eraseDashboardAsset(assetId) }
     fun createGoal(title: String, target: String, currency: String, date: String?, note: String) = mutate {
         engine.createDashboardGoal(title, MoneyValidation.normalizeDecimalText(target), currency, date, note)
-            .also { createdRow = DashboardRow.Goal(it.id) }
+            .also { createdRow.remember(DashboardRow.Goal(it.id)) }
     }
     fun setGoalCompleted(goalId: Long, completed: Boolean) = mutate { engine.setDashboardGoalCompleted(goalId, completed) }
     fun deleteGoal(goalId: Long) = mutate { engine.deleteDashboardGoal(goalId) }

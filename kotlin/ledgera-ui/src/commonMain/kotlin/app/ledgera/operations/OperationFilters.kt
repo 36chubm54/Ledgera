@@ -58,6 +58,8 @@ private const val SEARCHABLE_MENU_SIZE = 8
 @Composable
 internal fun OperationFilters(
     filter: OperationFilter,
+    /** What the list is narrowed to while a date of [filter] is still being typed. */
+    inEffect: OperationFilter,
     wallets: List<WalletOption>,
     categories: List<String>,
     tags: List<String>,
@@ -150,7 +152,7 @@ internal fun OperationFilters(
             }
         }
         if (filter != OperationFilter()) {
-            FilterStrip(filter, wallets, totals, templateName, onFilterChanged)
+            FilterStrip(filter, inEffect, wallets, totals, templateName, onFilterChanged)
             if (filter.templateDecisionId != null) Caption("Earlier payments of this template may be missing here")
         }
     }
@@ -247,6 +249,7 @@ private fun FilterMenu(
 @Composable
 private fun FilterStrip(
     filter: OperationFilter,
+    inEffect: OperationFilter,
     wallets: List<WalletOption>,
     totals: OperationTotals?,
     templateName: String?,
@@ -258,13 +261,13 @@ private fun FilterStrip(
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         val removeLabel = LocalAppLocalization.current.text("Remove condition")
-        filter.conditions().forEach { condition ->
+        inEffect.conditions().forEach { condition ->
             InputChip(
                 selected = false,
                 onClick = { onFilterChanged(filter.without(condition)) },
                 label = {
                     Text(
-                        conditionLabel(condition, filter, wallets, templateName),
+                        conditionLabel(condition, inEffect, wallets, templateName),
                         modifier = Modifier.widthInChip(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

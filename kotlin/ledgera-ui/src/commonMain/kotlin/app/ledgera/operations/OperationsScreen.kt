@@ -260,6 +260,7 @@ fun OperationsScreen(
             SectionCard(null) {
                 OperationFilters(
                     filter = state.filter,
+                    inEffect = state.filterInEffect,
                     wallets = state.wallets,
                     categories = state.categories,
                     tags = state.tags,

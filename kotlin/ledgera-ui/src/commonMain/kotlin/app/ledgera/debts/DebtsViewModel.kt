@@ -14,6 +14,7 @@ import app.ledgera.model.RegisterDebtPaymentRequest
 import app.ledgera.model.UpdateDebtRequest
 import app.ledgera.model.WalletOption
 import app.ledgera.model.WalletOverdraft
+import app.ledgera.operations.CreatedRow
 import app.ledgera.operations.RowHighlight
 import app.ledgera.shell.LatestLoad
 import app.ledgera.shell.LedgerScreen
@@ -28,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class DebtsUiState(
@@ -88,8 +90,7 @@ class DebtsViewModel(
     private var pendingDebt: ((List<DebtItem>) -> DebtItem?)? = null
 
     /** The debt just created, until the reloaded list has it. */
-    private var createdDebtId: Long? = null
-    private var highlightSeq = 0L
+    private val createdDebt = CreatedRow<Long>()
 
     /** Keeps typed dates meaning the same calendar day after the format region changes. */
     fun onRegionChanged(previousRegion: String) {
@@ -153,8 +154,7 @@ class DebtsViewModel(
                     (edited != null && editNow != null && editNow.editedFields() != edited.editedFields())
                 )
             if (editNow != null) editSource = editNow
-            val created = createdDebtId?.takeIf { id -> debts.any { it.id == id } }
-            createdDebtId = null
+            val highlight = createdDebt.take { id -> debts.any { it.id == id } }
             mutableState.value = current.copy(
                 loading = listLoads.loadingAfter(current.loading),
                 error = listLoads.errorAfter(current.error),
@@ -162,7 +162,7 @@ class DebtsViewModel(
                 selectedDebtId = selectedDebtId,
                 selectedHistory = selectedHistory,
                 scrollToDebtId = if (followsLink) linked else current.scrollToDebtId,
-                highlight = created?.let { RowHighlight(it, ++highlightSeq) } ?: current.highlight,
+                highlight = highlight ?: current.highlight,
                 wallets = wallets,
                 baseCurrency = baseCurrency,
                 editDraft = current.editDraft?.takeIf { draft ->
@@ -220,11 +220,8 @@ class DebtsViewModel(
     }
 
     /** The screen has started showing [highlight]; it is not shown again on recomposition. */
-    fun highlightShown(highlight: RowHighlight<Long>) {
-        if (mutableState.value.highlight == highlight) {
-            mutableState.value = mutableState.value.copy(highlight = null)
-        }
-    }
+    fun highlightShown(highlight: RowHighlight<Long>) =
+        mutableState.update { if (it.highlight == highlight) it.copy(highlight = null) else it }
 
     fun selectDebt(debtId: Long) {
         pendingDebt = null
@@ -307,7 +304,7 @@ class DebtsViewModel(
                     createInProgress = false,
                     selectedDebtId = created.id,
                 )
-                createdDebtId = created.id
+                createdDebt.remember(created.id)
                 refresh(
                     notice = if (created.kind == "loan") {
                         "Loan created"

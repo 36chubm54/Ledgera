@@ -1029,6 +1029,8 @@ data class DashboardGoal(
     val createdAt: String,
     val note: String,
     val currentAmount: Money,
+    /** The assets counted in [currentAmount]. */
+    val assetIds: List<Long> = emptyList(),
 )
 /**
  * What the Operations screen reads from the engine, in one call. A null part could not
