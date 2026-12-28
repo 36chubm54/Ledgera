@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LText
+import app.ledgera.lock.RecoveryKeyText
 import app.ledgera.localization.regionNumber
 import app.ledgera.model.CloudDevice
 import app.ledgera.model.RecoveryKeyState
@@ -57,7 +58,6 @@ import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LedgeraCard
-import app.ledgera.ui.RECOVERY_KEY_LENGTH
 import app.ledgera.ui.RecoveryKeyField
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
@@ -327,7 +327,7 @@ private fun RestoreProfilesForm(state: AccountUiState, viewModel: AccountViewMod
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             onClick = { viewModel.restore(recoveryKey) },
-            enabled = recoveryKey.length == RECOVERY_KEY_LENGTH && !state.busy,
+            enabled = recoveryKey.length == RecoveryKeyText.LENGTH && !state.busy,
         ) { LText("Show the profiles") }
         TextButton(onClick = { open = false }) { LText("Cancel") }
     }
@@ -516,7 +516,7 @@ fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
             RecoveryKeyField(recoveryKey, busy = state.busy) { recoveryKey = it }
             OutlinedButton(
                 onClick = { viewModel.restore(recoveryKey) },
-                enabled = recoveryKey.length == RECOVERY_KEY_LENGTH && !state.busy,
+                enabled = recoveryKey.length == RecoveryKeyText.LENGTH && !state.busy,
             ) { LText("Restore with the key") }
         }
         TextButton(onClick = { confirmNewGroup = true }, enabled = !state.busy) { LText("Start a new group") }
@@ -680,7 +680,7 @@ internal fun RecoveryKeyPrompt(
 ) {
     var typed by remember { mutableStateOf("") }
     val initialFocus = rememberInitialFocusRequester()
-    val submit = { if (!busy && typed.length == RECOVERY_KEY_LENGTH) onSubmit(typed) }
+    val submit = { if (!busy && typed.length == RecoveryKeyText.LENGTH) onSubmit(typed) }
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
         properties = formProperties(typed),
@@ -696,7 +696,7 @@ internal fun RecoveryKeyPrompt(
             }
         },
         confirmButton = {
-            Button(onClick = submit, enabled = !busy && typed.length == RECOVERY_KEY_LENGTH) {
+            Button(onClick = submit, enabled = !busy && typed.length == RecoveryKeyText.LENGTH) {
                 LText(if (busy) "Checking…" else action)
             }
         },

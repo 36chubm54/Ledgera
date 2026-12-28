@@ -47,10 +47,12 @@ profile, a reinstalled Linux, a keyring that does not answer.
   new ledger. A locked ledger is never deleted: it becomes `ledgera.db.locked-<time>` with its key
   file and its journal. The new ledger starts with sync off, without the group key and out of the
   cloud, or it would exchange with the group of the locked one. A mark set before the replacement
-  finishes this at the next opening if the app ends in between.
+  finishes this at the next opening if the app ends in between. A backup is restored into `.restored`
+  before the locked ledger leaves its place, so a start that finds only that file puts it there.
 - **Turning it on and off** (`LedgerProtection`, `ProtectionViewModel` in `lock/`, the card on the
   Data page). The window closes the ledger, the change is made, and the ledger opens again, as after
-  a restart. The key is put in the password store and read back before anything is written; then
+  a restart. A save that has begun gets 30 seconds, as before an update; if it takes longer, nothing
+  is changed. The key is put in the password store and read back before anything is written; then
   come `.key`, the encrypted copy, its check and the rename. Without a working password store the
   ledger cannot be encrypted: it would ask for the recovery key at every start. Turning it off
   needs only a confirmation, because the ledger is open already.

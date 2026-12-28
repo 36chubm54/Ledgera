@@ -1035,7 +1035,7 @@ Restored with the recovery key. The ledger arrives when another device of the ac
 The recovery key could not be saved to the file	Не удалось сохранить ключ восстановления в файл
 The recovery key was saved to {path}	Ключ восстановления сохранён в {path}
 The recovery key was deleted	Ключ восстановления удалён
-Wrong recovery key	Неверный ключ восстановления
+Wrong recovery key. One mistyped character is enough: compare it with what you saved	Неверный ключ восстановления. Достаточно одной опечатки: сверьте его с тем, что вы сохранили
 A recovery key has 24 letters and digits: check it for typos	В ключе восстановления 24 буквы и цифры: проверьте, нет ли опечатки
 This account has no recovery key: join with a code from another device	У аккаунта нет ключа восстановления: подключитесь по коду с другого устройства
 Delete the recovery key?	Удалить ключ восстановления?
@@ -1094,7 +1094,7 @@ The key could not be saved in the system password store. Next time Ledgera will 
 The backup could not be restored. The locked ledger was not changed	Не удалось восстановить резервную копию. Запертая база не изменилась
 A new ledger could not be started. The locked ledger was not changed	Не удалось начать новую базу. Запертая база не изменилась
 The key file next to the ledger is missing or belongs to another ledger	Файл ключа рядом с базой пропал или относится к другой базе
-Wrong password or recovery key	Неверный пароль или ключ восстановления
+Wrong password or recovery key. One mistyped character is enough: compare it with what you saved	Неверный пароль или ключ восстановления. Достаточно одной опечатки: сверьте его с тем, что вы сохранили
 This backup is protected	Эта копия защищена
 The system password store did not keep the key. The ledger was not changed	Системное хранилище паролей не сохранило ключ. База не изменилась
 The ledger could not be encrypted. It was not changed	Не удалось зашифровать базу. Она не изменилась
@@ -1338,3 +1338,4 @@ The ledger file is encrypted. It opens by itself on this computer only.	Файл
 The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	Файл ключа рядом с базой пропал или повреждён, поэтому ваш ключ восстановления её больше не откроет. Создайте новый ключ: без него база пропадёт вместе с этим компьютером.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	Ключ восстановления больше не открывает базу. Создайте новый в Настройках на странице «Данные»
 The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.	Ключ восстановления базы создан, когда на этом устройстве не был выполнен вход, поэтому копия в облаке может открываться другим ключом. Введите ключ базы: тогда один ключ откроет и то и другое.
+The protection was not changed: something was still being saved. Try again in a moment	Защита не изменена: ещё шла запись. Повторите чуть позже

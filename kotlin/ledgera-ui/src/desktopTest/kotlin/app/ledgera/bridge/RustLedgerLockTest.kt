@@ -49,10 +49,10 @@ class RustLedgerLockTest {
             val path = folder.resolve("ledgera.db").toString()
             val store = FakeStore()
             fun change(change: ProtectionChange) = assertFalse(
-                LedgerProtection(path, RustLedgerLock, store, forgetUpdateCopies = {}, nowSeconds = { 0 }).apply(change).failed,
+                LedgerProtection(path, RustLedgerLock, store, store, forgetUpdateCopies = {}, nowSeconds = { 0 }).apply(change).failed,
             )
             suspend fun <T> opened(use: suspend (RustEngineAdapter) -> T): T {
-                assertEquals(LedgerDoor.Open, LedgerGate(path, RustLedgerLock, store).open())
+                assertEquals(LedgerDoor.Open, LedgerGate(path, RustLedgerLock, store, store).open())
                 val engine = RustEngineAdapter(path)
                 return try { use(engine) } finally { engine.close() }
             }

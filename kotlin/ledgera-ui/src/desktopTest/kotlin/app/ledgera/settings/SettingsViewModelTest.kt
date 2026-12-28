@@ -64,7 +64,7 @@ class SettingsViewModelTest {
         assertEquals("copy.ledgera", viewModel.state.value.protectedBackup)
         assertEquals(null, viewModel.state.value.backupSecretError)
         viewModel.previewBackup("copy.ledgera", "guess")
-        assertEquals("Wrong password or recovery key", viewModel.state.value.backupSecretError)
+        assertEquals("Wrong password or recovery key. One mistyped character is enough: compare it with what you saved", viewModel.state.value.backupSecretError)
         assertEquals(null, viewModel.state.value.backupPreview)
         viewModel.previewBackup("copy.ledgera", "password")
         assertEquals(null, viewModel.state.value.protectedBackup)

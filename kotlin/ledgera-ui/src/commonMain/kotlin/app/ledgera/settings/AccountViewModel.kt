@@ -4,6 +4,7 @@ import app.ledgera.bridge.CloudSyncEngine
 import app.ledgera.lock.CloudRecovery
 import app.ledgera.lock.LedgerProtection
 import app.ledgera.lock.LedgerRecoveryException
+import app.ledgera.lock.RecoveryKeyText
 import app.ledgera.model.CloudAccess
 import app.ledgera.model.CloudAccount
 import app.ledgera.model.CloudPairing
@@ -543,8 +544,8 @@ class AccountViewModel(
     }
 
     private fun checked(recoveryKey: String): String {
-        val normalized = recoveryKey.filter { it.isLetterOrDigit() }.uppercase()
-        if (normalized.length != RECOVERY_KEY_LENGTH) throw SyncException(SyncErrorCode.RECOVERY_INVALID)
+        val normalized = RecoveryKeyText.input(recoveryKey, recoveryKey.length)
+        if (normalized.length != RecoveryKeyText.LENGTH) throw SyncException(SyncErrorCode.RECOVERY_INVALID)
         return normalized
     }
 
@@ -863,7 +864,6 @@ class AccountViewModel(
         const val SIGNED_OUT_NOTICE = "This device was signed out of the cloud. Sign in again to sync through it"
         const val RESEND_SECONDS = 60L
         const val RECEIVE_ATTEMPTS = 15
-        const val RECOVERY_KEY_LENGTH = 24
         /** The server's rule: one "@", and a domain with a dot that neither starts nor ends it. */
         val EMAIL_PATTERN = Regex("[^@\\s]+@[^@\\s.][^@\\s]*\\.[^@\\s]*[^@\\s.]")
         const val MAX_EMAIL_LENGTH = 254

@@ -58,7 +58,7 @@ internal fun syncErrorText(code: SyncErrorCode, cloud: Boolean = false): String 
     SyncErrorCode.GOOGLE_REFUSED -> "Google did not confirm the sign-in: try again"
     SyncErrorCode.GOOGLE_EMAIL_UNVERIFIED -> "The email address of this Google account is not verified"
     SyncErrorCode.GOOGLE_UNAVAILABLE -> "Google could not be reached from the server: try again later"
-    SyncErrorCode.RECOVERY_WRONG -> "Wrong recovery key"
+    SyncErrorCode.RECOVERY_WRONG -> "Wrong recovery key. One mistyped character is enough: compare it with what you saved"
     SyncErrorCode.RECOVERY_INVALID -> "A recovery key has 24 letters and digits: check it for typos"
     SyncErrorCode.RECOVERY_MISSING -> "This account has no recovery key: join with a code from another device"
     SyncErrorCode.LEDGER_ERASED -> "This profile was erased from the cloud on another device. Its data stays here"

@@ -257,6 +257,27 @@ class OpenLedger(
     /** Ends everything that runs on this ledger and lets go of its file. It cannot be used after. */
     suspend fun close(activity: LedgerActivity = LedgerActivity.Closing) = withContext(NonCancellable) {
         finishWork(activity)
+        shutDown()
+    }
+
+    /**
+     * [close] for a change nobody is waiting to leave for: false when something begun is still
+     * being saved after [HAND_OVER_WAIT_MILLIS], and then the ledger stays open.
+     */
+    suspend fun closeWhenDone(activity: LedgerActivity): Boolean = withContext(NonCancellable) {
+        mutableActivity.value = activity
+        holdBackground()
+        val done = begunWorkEnds(HAND_OVER_WAIT_MILLIS, stoppedToo = false)
+        if (done) {
+            shutDown()
+        } else {
+            releaseBackground()
+            mutableActivity.value = LedgerActivity.Open
+        }
+        done
+    }
+
+    private suspend fun shutDown() {
         background.cancelAndJoin()
         stopServices()
         work.cancelAndJoin()

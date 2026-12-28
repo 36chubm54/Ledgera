@@ -22,6 +22,7 @@ class LedgerProtection(
     private val ledger: String,
     private val engine: LedgerLockEngine,
     private val store: LedgerKeyStore,
+    private val marks: LedgerMarks,
     /** Deletes the copies of the ledgers kept from earlier updates. */
     private val forgetUpdateCopies: () -> Unit,
     private val nowSeconds: () -> Long,
@@ -47,37 +48,37 @@ class LedgerProtection(
     /** Throws [LedgerRecoveryException] when [recoveryKey] does not open this ledger. */
     fun checkRecoveryKey(recoveryKey: String) {
         engine.recover(ledger, recoveryKey)
-        store.setReminder(ledger, null)
+        marks.setReminder(ledger, null)
     }
 
     /** The recovery key has not been checked since the reminder came. */
-    fun reminderDue(): Boolean = encrypted && !keyFileLost && store.reminder(ledger)?.let { it <= nowSeconds() } == true
+    fun reminderDue(): Boolean = encrypted && !keyFileLost && marks.reminder(ledger)?.let { it <= nowSeconds() } == true
 
     /** Whether to say so now; true once. */
     fun takeReminder(): Boolean {
-        val due = reminderDue() && store.reminder(ledger) != REMINDED
-        if (due) store.setReminder(ledger, REMINDED)
+        val due = reminderDue() && marks.reminder(ledger) != REMINDED
+        if (due) marks.setReminder(ledger, REMINDED)
         return due
     }
 
-    fun dropReminder() = store.setReminder(ledger, null)
+    fun dropReminder() = marks.setReminder(ledger, null)
 
     /** Call when the cloud has a new recovery key and the ledger does not yet. Outlives a crash before it does. */
-    fun cloudTookNewKey() = store.setCloudAhead(ledger, store.rememberedLedger(ledger))
+    fun cloudTookNewKey() = marks.setCloudAhead(ledger, marks.rememberedLedger(ledger))
 
     /** The recovery key of the ledger opens the cloud copies again. */
     fun cloudHasLedgerKey() {
-        store.setCloudAhead(ledger, null)
-        store.setCloudBehind(false)
+        marks.setCloudAhead(ledger, null)
+        marks.setCloudBehind(false)
     }
 
     /** The ledger got its recovery key while the account was out of reach: the cloud may still have another one. */
-    fun cloudBehind(): Boolean = encrypted && store.cloudBehind()
+    fun cloudBehind(): Boolean = encrypted && marks.cloudBehind()
 
     /** What to tell while the cloud has a newer recovery key than the ledger; null: they are the same. */
     fun cloudAhead(): String? = CLOUD_AHEAD.takeIf {
         // With another key in the ledger the change went through after all.
-        store.cloudAhead(ledger)?.let { it == store.rememberedLedger(ledger) } == true
+        marks.cloudAhead(ledger)?.let { it == marks.rememberedLedger(ledger) } == true
     }
 
     /** Nothing may use the ledger meanwhile. After a failure it is as it was. */
@@ -153,7 +154,7 @@ class LedgerProtection(
         }
         if (!encrypted) return
         // The program ended, or a file was in use, right after the ledger was encrypted.
-        if (store.plainCopies(ledger)) {
+        if (marks.plainCopies(ledger)) {
             protectCopies()
         } else {
             // Ledgers encrypted by an earlier build, which did not know every copy, have no mark.
@@ -169,15 +170,15 @@ class LedgerProtection(
 
     /** Marked first: a crash in between then asks for the key once too often, not once too seldom. */
     private fun knownToCloud(hasKey: Boolean, change: () -> ProtectionOutcome): ProtectionOutcome {
-        val before = store.cloudBehind()
-        if (!hasKey) store.setCloudBehind(true)
+        val before = marks.cloudBehind()
+        if (!hasKey) marks.setCloudBehind(true)
         val outcome = try {
             change()
         } catch (failure: Exception) {
-            store.setCloudBehind(before)
+            marks.setCloudBehind(before)
             throw failure
         }
-        if (hasKey) store.setCloudBehind(false)
+        if (hasKey) marks.setCloudBehind(false)
         return outcome
     }
 
@@ -200,14 +201,14 @@ class LedgerProtection(
      */
     fun forgetDeleted(): () -> Boolean {
         val names = runCatching { engine.lock(ledger).names }.getOrDefault(emptyList())
-        val keys = (names.map { it.ledger } + listOfNotNull(store.rememberedLedger(ledger))).distinct()
+        val keys = (names.map { it.ledger } + listOfNotNull(marks.rememberedLedger(ledger))).distinct()
         return {
             val results = keys.map { runCatching { store.deleteLedgerKey(it) } } + runCatching(forgetUpdateCopies)
             names.map { it.person }.distinct().forEach(::forgetPerson)
-            store.rememberLedger(ledger, null)
-            store.setReminder(ledger, null)
-            store.setCloudAhead(ledger, null)
-            store.setPlainCopies(ledger, false)
+            marks.rememberLedger(ledger, null)
+            marks.setReminder(ledger, null)
+            marks.setCloudAhead(ledger, null)
+            marks.setPlainCopies(ledger, false)
             results.all { it.isSuccess }
         }
     }
@@ -226,11 +227,11 @@ class LedgerProtection(
     }
 
     private fun encrypt(convert: () -> Unit): ProtectionOutcome {
-        store.setPlainCopies(ledger, true)
+        marks.setPlainCopies(ledger, true)
         try {
             convert()
         } catch (failure: Exception) {
-            store.setPlainCopies(ledger, false)
+            marks.setPlainCopies(ledger, false)
             throw failure
         }
         return ProtectionOutcome(
@@ -247,7 +248,7 @@ class LedgerProtection(
         val backups = runCatching { engine.protectBackups(ledger) }.getOrDefault(1) == 0
         val updates = runCatching(forgetUpdateCopies).isSuccess
         val done = backups && updates
-        store.setPlainCopies(ledger, !done)
+        marks.setPlainCopies(ledger, !done)
         return done
     }
 
@@ -255,7 +256,7 @@ class LedgerProtection(
         unlock()
         val forgetOld = oldKeys()
         withNewKeys(recoveryKey) { it.change(ledger) }
-        store.setCloudAhead(ledger, null)
+        marks.setCloudAhead(ledger, null)
         // Needs the old key too, which goes once no profile is behind it any more.
         followNewKey()
         forgetOld()
@@ -266,20 +267,20 @@ class LedgerProtection(
         unlock()
         val forgetOld = oldKeys()
         engine.decrypt(ledger)
-        store.rememberLedger(ledger, null)
+        marks.rememberLedger(ledger, null)
         forgetOld()
-        store.setReminder(ledger, null)
-        store.setCloudAhead(ledger, null)
-        store.setPlainCopies(ledger, false)
+        marks.setReminder(ledger, null)
+        marks.setCloudAhead(ledger, null)
+        marks.setPlainCopies(ledger, false)
         return ProtectionOutcome("Encryption is off")
     }
 
     /** Closing the ledger has locked it. */
-    private fun unlock() = check(LedgerGate(ledger, engine, store).open() == LedgerDoor.Open) { "locked" }
+    private fun unlock() = check(LedgerGate(ledger, engine, store, marks).open() == LedgerDoor.Open) { "locked" }
 
     private fun withNewKeys(recoveryKey: String, use: (LedgerNewKeys) -> Unit) {
         withKeys(engine.newKeys(recoveryKey), use)
-        store.setReminder(ledger, nowSeconds() + REMIND_AFTER_SECONDS)
+        marks.setReminder(ledger, nowSeconds() + REMIND_AFTER_SECONDS)
     }
 
     private fun withKeys(new: LedgerNewKeys, use: (LedgerNewKeys) -> Unit) {
@@ -293,7 +294,7 @@ class LedgerProtection(
             if (!inUse) forget(listOf(keys.names))
             throw failure
         }
-        store.rememberLedger(ledger, keys.names.ledger)
+        marks.rememberLedger(ledger, keys.names.ledger)
     }
 
     /** A store that takes a key and does not give it back would lock the person out at the next start. */
@@ -310,10 +311,10 @@ class LedgerProtection(
     private fun oldKeys(): () -> Unit {
         val names = engine.lock(ledger).names
         // Without the key file only this much is known.
-        val remembered = store.rememberedLedger(ledger).takeIf { names.isEmpty() }
+        val remembered = marks.rememberedLedger(ledger).takeIf { names.isEmpty() }
         return {
             forget(names)
-            if (remembered != null && remembered != store.rememberedLedger(ledger)) {
+            if (remembered != null && remembered != marks.rememberedLedger(ledger)) {
                 runCatching { store.deleteLedgerKey(remembered) }
             }
         }

@@ -27,6 +27,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import app.ledgera.lock.RecoveryKeyText
 import app.ledgera.shortcuts.ProvideShortcutController
 import app.ledgera.shortcuts.rememberShortcutController
 import kotlin.test.Test
@@ -41,7 +42,7 @@ private const val HIDDEN_KEY = "••••••••••••••••
 class SecretFieldTest {
     @Test
     fun aRecoveryKeyKeepsNoSeparatorsAndIsShownInGroups() {
-        assertEquals(KEY, recoveryKeyInput("abcd-2345 efgh-6789-jkmn-2345-"))
+        assertEquals(KEY, RecoveryKeyText.input("abcd-2345 efgh-6789-jkmn-2345-"))
         assertEquals("ABCD-2345-EFGH-6789-JKMN-2345", RecoveryKeyGroups.filter(AnnotatedString(KEY)).text.text)
         assertEquals("ABCD", RecoveryKeyGroups.filter(AnnotatedString("ABCD")).text.text)
         assertEquals("", RecoveryKeyGroups.filter(AnnotatedString("")).text.text)

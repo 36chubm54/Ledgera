@@ -117,8 +117,8 @@ object DesktopCredentialStore {
 
     fun deletePersonKey(personId: String) = deleteTarget(DesktopProfile.target("$PERSON_KEY_PREFIX$personId"))
 
-    /** Whether there is a store at all; a locked one counts. */
-    fun isAvailable(): Boolean = isWindows() || commandLineStore?.isAvailable == true
+    /** Whether there is a store that answers; a locked one counts. Asks it, so not on the UI thread. */
+    fun isAvailable(): Boolean = isWindows() || commandLineStore?.answers() == true
 
     private fun readTarget(target: String): String? = when {
         isWindows() -> readWindowsTarget(target)

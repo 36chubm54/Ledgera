@@ -27,6 +27,7 @@ import app.ledgera.localization.LText
 import app.ledgera.lock.ProtectionDialog
 import app.ledgera.lock.ProtectionUiState
 import app.ledgera.lock.ProtectionViewModel
+import app.ledgera.lock.RecoveryKeyText
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.shortcutTextInput
@@ -36,8 +37,6 @@ import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
-
-private const val KEY_GROUP_LENGTH = 4
 
 /** Settings card for the encryption of the ledger file. */
 @Composable
@@ -196,7 +195,7 @@ private fun NewKeyDialog(
     fileActions: SettingsFileActions,
 ) {
     var typed by remember(dialog) { mutableStateOf("") }
-    val complete = typed.length == KEY_GROUP_LENGTH && !state.busy
+    val complete = typed.length == RecoveryKeyText.GROUP && !state.busy
     val confirm = { if (complete) viewModel.confirmNewKey(typed) }
     AlertDialog(
         // Closing by a click outside would lose a key that is never shown again.
@@ -220,7 +219,7 @@ private fun NewKeyDialog(
                 LText("To make sure you have it, type group ${dialog.group} of the key.")
                 OutlinedTextField(
                     typed,
-                    { text -> typed = text.uppercase().filter { it.isLetterOrDigit() }.take(KEY_GROUP_LENGTH) },
+                    { text -> typed = RecoveryKeyText.input(text, RecoveryKeyText.GROUP) },
                     label = { LText("Four characters") },
                     singleLine = true,
                     enabled = !state.busy,

@@ -157,8 +157,12 @@ class LedgerHost(
 
     /** Closes the ledger, changes its protection and opens it again. */
     fun changeProtection(change: ProtectionChange) = work {
-        val protection = open?.protection ?: return@work
-        close(LedgerActivity.ChangingProtection)
+        val open = open ?: return@work
+        val protection = open.protection ?: return@work
+        if (!runCatching { open.ledger.closeWhenDone(LedgerActivity.ChangingProtection) }.getOrDefault(true)) {
+            open.ledger.protection?.notChanged()
+            return@work
+        }
         val outcome = withContext(dispatcher) { protection.apply(change) }
         mutableState.update { it.copy(view = LedgerView.Opening) }
         open(state.value.current, change = outcome)

@@ -1035,7 +1035,7 @@ Restored with the recovery key. The ledger arrives when another device of the ac
 The recovery key could not be saved to the file	The recovery key could not be saved to the file
 The recovery key was saved to {path}	The recovery key was saved to {path}
 The recovery key was deleted	The recovery key was deleted
-Wrong recovery key	Wrong recovery key
+Wrong recovery key. One mistyped character is enough: compare it with what you saved	Wrong recovery key. One mistyped character is enough: compare it with what you saved
 A recovery key has 24 letters and digits: check it for typos	A recovery key has 24 letters and digits: check it for typos
 This account has no recovery key: join with a code from another device	This account has no recovery key: join with a code from another device
 Delete the recovery key?	Delete the recovery key?
@@ -1094,7 +1094,7 @@ The key could not be saved in the system password store. Next time Ledgera will 
 The backup could not be restored. The locked ledger was not changed	The backup could not be restored. The locked ledger was not changed
 A new ledger could not be started. The locked ledger was not changed	A new ledger could not be started. The locked ledger was not changed
 The key file next to the ledger is missing or belongs to another ledger	The key file next to the ledger is missing or belongs to another ledger
-Wrong password or recovery key	Wrong password or recovery key
+Wrong password or recovery key. One mistyped character is enough: compare it with what you saved	Wrong password or recovery key. One mistyped character is enough: compare it with what you saved
 This backup is protected	This backup is protected
 The system password store did not keep the key. The ledger was not changed	The system password store did not keep the key. The ledger was not changed
 The ledger could not be encrypted. It was not changed	The ledger could not be encrypted. It was not changed
@@ -1338,3 +1338,4 @@ The ledger file is encrypted. It opens by itself on this computer only.	The ledg
 The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page
 The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.	The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.
+The protection was not changed: something was still being saved. Try again in a moment	The protection was not changed: something was still being saved. Try again in a moment

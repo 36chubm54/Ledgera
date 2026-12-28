@@ -1035,7 +1035,7 @@ Restored with the recovery key. The ledger arrives when another device of the ac
 The recovery key could not be saved to the file	Қалпына келтіру кілтін файлға сақтау мүмкін болмады
 The recovery key was saved to {path}	Қалпына келтіру кілті {path} файлына сақталды
 The recovery key was deleted	Қалпына келтіру кілті жойылды
-Wrong recovery key	Қалпына келтіру кілті қате
+Wrong recovery key. One mistyped character is enough: compare it with what you saved	Қалпына келтіру кілті қате. Бір таңбаның қатесі жеткілікті: оны сақтағаныңызбен салыстырыңыз
 A recovery key has 24 letters and digits: check it for typos	Қалпына келтіру кілтінде 24 әріп пен сан бар: қате жоқ па, тексеріңіз
 This account has no recovery key: join with a code from another device	Аккаунтта қалпына келтіру кілті жоқ: басқа құрылғыдағы кодпен қосылыңыз
 Delete the recovery key?	Қалпына келтіру кілтін жою керек пе?
@@ -1094,7 +1094,7 @@ The key could not be saved in the system password store. Next time Ledgera will 
 The backup could not be restored. The locked ledger was not changed	Сақтық көшірмені қалпына келтіру мүмкін болмады. Құлыптаулы база өзгерген жоқ
 A new ledger could not be started. The locked ledger was not changed	Жаңа база бастау мүмкін болмады. Құлыптаулы база өзгерген жоқ
 The key file next to the ledger is missing or belongs to another ledger	База жанындағы кілт файлы жоқ немесе басқа базаға тиесілі
-Wrong password or recovery key	Құпиясөз немесе қалпына келтіру кілті қате
+Wrong password or recovery key. One mistyped character is enough: compare it with what you saved	Құпиясөз немесе қалпына келтіру кілті қате. Бір таңбаның қатесі жеткілікті: оны сақтағаныңызбен салыстырыңыз
 This backup is protected	Бұл көшірме қорғалған
 The system password store did not keep the key. The ledger was not changed	Жүйенің құпиясөз қоймасы кілтті сақтамады. База өзгерген жоқ
 The ledger could not be encrypted. It was not changed	Базаны шифрлау мүмкін болмады. Ол өзгерген жоқ
@@ -1338,3 +1338,4 @@ The ledger file is encrypted. It opens by itself on this computer only.	База
 The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	База жанындағы кілт файлы жоғалған немесе бүлінген, сондықтан қалпына келтіру кілтіңіз оны енді ашпайды. Жаңа кілт жасаңыз: онсыз база осы компьютермен бірге жоғалады.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	Қалпына келтіру кілті базаны енді ашпайды. Баптаулардағы «Деректер» бетінде жаңасын жасаңыз
 The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.	Базаның қалпына келтіру кілті бұл құрылғы аккаунтқа кірмеген кезде жасалған, сондықтан бұлттағы көшірме басқа кілтпен ашылуы мүмкін. Базаның кілтін енгізіңіз: сонда бір кілт екеуін де ашады.
+The protection was not changed: something was still being saved. Try again in a moment	Қорғау өзгертілмеді: жазу әлі жүріп жатқан. Сәл кейінірек қайталаңыз

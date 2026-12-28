@@ -303,7 +303,7 @@ class AccountViewModelTest {
         val engine = FakeCloudEngine(devices = listOf(device("me", current = true)))
         val lock = FakeLock(LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES)))
         val store = FakeStore()
-        val protection = LedgerProtection("ledgera.db", lock, store, forgetUpdateCopies = {}, nowSeconds = { 0 })
+        val protection = LedgerProtection("ledgera.db", lock, store, store, forgetUpdateCopies = {}, nowSeconds = { 0 })
         val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example", token = "token"), protection = protection)
         vm.start()
         vm.createRecoveryKey()

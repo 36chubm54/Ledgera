@@ -16,6 +16,7 @@ internal class CommandLineSecretStore(
     private val platform: Platform,
     private val runner: CommandRunner = ProcessCommandRunner(KEYRING_TIMEOUT_MILLIS),
     private val userName: String = System.getProperty("user.name").orEmpty(),
+    private val searchPath: String = System.getenv("PATH").orEmpty(),
 ) {
     enum class Platform { LINUX, MAC }
 
@@ -26,11 +27,18 @@ internal class CommandLineSecretStore(
 
     data class CommandResult(val exitCode: Int, val stdout: String, val stderr: String = "")
 
+    /** The command is there; see [answers]. */
     val isAvailable: Boolean
         get() = when (platform) {
             Platform.LINUX -> isOnPath("secret-tool")
             Platform.MAC -> isOnPath("security")
         }
+
+    /**
+     * Whether a keyring stands behind the command: `secret-tool` is often installed without one.
+     * Asks for something that is never stored, so a locked keyring does not ask for its password.
+     */
+    fun answers(): Boolean = isAvailable && runCatching { read("ledgera.probe") }.isSuccess
 
     /** The stored secret, or null when nothing is stored. Throws when the store fails. */
     fun read(service: String): String? {
@@ -96,7 +104,7 @@ internal class CommandLineSecretStore(
     }
 
     private fun isOnPath(tool: String): Boolean =
-        System.getenv("PATH").orEmpty().split(File.pathSeparator)
+        searchPath.split(File.pathSeparator)
             .any { directory -> directory.isNotBlank() && File(directory, tool).canExecute() }
 
     companion object {

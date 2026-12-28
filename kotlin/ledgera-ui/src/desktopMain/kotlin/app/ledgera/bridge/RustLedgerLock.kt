@@ -55,7 +55,7 @@ internal object RustLedgerLock : LedgerLockEngine {
     } catch (_: LedgerLockException.RecoveryInvalid) {
         throw LedgerRecoveryException("A recovery key has 24 letters and digits: check it for typos")
     } catch (_: LedgerLockException.RecoveryWrong) {
-        throw LedgerRecoveryException("Wrong recovery key")
+        throw LedgerRecoveryException("Wrong recovery key. One mistyped character is enough: compare it with what you saved")
     } catch (_: LedgerLockException.NoKeyFile) {
         throw LedgerRecoveryException("The key file next to the ledger is missing or belongs to another ledger")
     }

@@ -33,6 +33,24 @@ The **archive** (архив) holds profiles that are only for viewing: the engin
 The **ledger host** (`profiles/LedgerHost.kt`) puts one in the place of another.
 _Avoid_: "account" (that is the cloud), "user", "workspace"; `DesktopProfile` / `-Dledgera.profile` is not one (it is a copy of all the app's data for tests).
 
+## Protection
+
+**Protection** (защита): the ledger file and its automatic copies are encrypted (`lock/LedgerProtection.kt`, ADR 0013). It is said of one ledger on one computer; sync does not carry it.
+_Avoid_: "password" for it (only a copy can have one).
+
+**Locked** (заперт): an encrypted ledger whose key this computer does not have at hand. The **ledger gate** (`lock/LedgerGate.kt`) stands before every opening and finds the key, or says that the ledger is locked.
+_Avoid_: "closed" (a closed ledger opens by itself), "damaged".
+
+**Ledger key**, **person key**, **recovery key** (ключ восстановления): the first encrypts one ledger file, the second opens the ledger keys of all profiles, the third opens the person key and is the only one a person sees (crate `vault`). The first two are in the system's password store; the recovery key is nowhere.
+_Avoid_: "password" for any of them, "group key" (that is sync).
+
+**Key file** (файл ключа): `<ledger>.key`, the ledger key and the person key wrapped for the recovery key. Without it the recovery key opens nothing.
+
+**Protected copy** (защищённая копия): a `.ledgera` backup, sealed under a password, the ledger key or both (`storage/src/protected_backup.rs`).
+_Avoid_: "encrypted backup" for a plain JSON one lying beside an encrypted ledger.
+
+**Ledger marks** (`LedgerMarks`): what the app remembers about a ledger file outside it, by its path: which key opened it last, when to remind of the recovery key, what a change left undone. No secrets.
+
 ## Sync
 
 **Sync group** (группа синхронизации): the devices that hold one **group key** and so exchange one ledger, over the local network, through the cloud, or both. `sync/src/group.rs` is the only place that decides membership: starting a group, entering one, entering again after the key changed, revoking a device, leaving. The network and the relay ask it; the app only stores the key it returns (ADR 0011). The cloud account is not the group: signing in gives no key.

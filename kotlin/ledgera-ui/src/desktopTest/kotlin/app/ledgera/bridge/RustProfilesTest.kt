@@ -52,7 +52,7 @@ class RustProfilesTest {
     }
 
     private fun protection(ledger: String) = LedgerProtection(
-        ledger, RustLedgerLock, store, forgetUpdateCopies = {}, nowSeconds = { 0 },
+        ledger, RustLedgerLock, store, store, forgetUpdateCopies = {}, nowSeconds = { 0 },
         others = { profiles.list().profiles.map { it.ledger } - ledger },
     )
 
@@ -62,7 +62,7 @@ class RustProfilesTest {
     }
 
     private fun <T> opened(ledger: String, use: suspend (RustEngineAdapter) -> T): T = runBlocking {
-        assertEquals(LedgerDoor.Open, LedgerGate(ledger, RustLedgerLock, store).open())
+        assertEquals(LedgerDoor.Open, LedgerGate(ledger, RustLedgerLock, store, store).open())
         protection(ledger).catchUp()
         val engine = RustEngineAdapter(ledger)
         try { use(engine) } finally { engine.close() }

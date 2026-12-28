@@ -56,7 +56,7 @@ internal class FakeLock(var lock: LedgerLock) : LedgerLockEngine {
     override fun removeUnfinished(ledger: String) = Unit
 }
 
-internal class FakeStore(var available: Boolean = true) : LedgerKeyStore {
+internal class FakeStore(var available: Boolean = true) : LedgerKeyStore, LedgerMarks {
     /** Takes a key and does not have it afterwards. */
     var forgetful = false
     val ledgers = mutableMapOf<String, String>()
@@ -90,7 +90,7 @@ internal class FakeStore(var available: Boolean = true) : LedgerKeyStore {
 class LedgerGateTest {
     private val engine = FakeLock(LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES)))
     private val store = FakeStore()
-    private val gate = LedgerGate(PATH, engine, store)
+    private val gate = LedgerGate(PATH, engine, store, store)
 
     @Test
     fun aPlainLedgerDoesNotTouchThePasswordStore() {
@@ -156,7 +156,7 @@ class LockedLedgerViewModelTest {
     private var syncLeft = 0
 
     private fun viewModel() = LockedLedgerViewModel(
-        gate = LedgerGate(PATH, engine, store),
+        gate = LedgerGate(PATH, engine, store, store),
         locked = LedgerDoor.Locked(recoverable = true, storeFailed = false),
         scope = CoroutineScope(Dispatchers.Unconfined),
         dispatcher = Dispatchers.Unconfined,
@@ -207,7 +207,7 @@ class LockedLedgerViewModelTest {
         assertEquals("copy.ledgera", viewModel.state.value.protectedBackup)
         assertEquals(null, viewModel.state.value.backupError)
         viewModel.restore("copy.ledgera", "guess")
-        assertEquals("Wrong password or recovery key", viewModel.state.value.backupError)
+        assertEquals("Wrong password or recovery key. One mistyped character is enough: compare it with what you saved", viewModel.state.value.backupError)
         assertTrue(opened.isEmpty())
         viewModel.restore("copy.ledgera", "password")
         assertEquals("copy.ledgera", engine.replacedWith)

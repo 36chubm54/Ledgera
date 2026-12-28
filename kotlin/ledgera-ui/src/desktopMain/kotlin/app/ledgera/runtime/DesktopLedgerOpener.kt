@@ -35,7 +35,7 @@ internal class DesktopLedgerOpener(
     /** The sign-in all profiles share. */
     private val account: CloudSettingsStore = DesktopCloudSettingsStore,
 ) : LedgerOpener {
-    fun gate(profile: LedgerProfile) = LedgerGate(profile.ledger, RustLedgerLock, DesktopLedgerKeyStore)
+    fun gate(profile: LedgerProfile) = LedgerGate(profile.ledger, RustLedgerLock, DesktopLedgerKeyStore, DesktopLedgerMarks)
 
     fun settings(profile: LedgerProfile) = settingsOf(LedgerProfileId(profile.id))
 
@@ -99,6 +99,7 @@ internal class DesktopLedgerOpener(
         ledger = profile.ledger,
         engine = RustLedgerLock,
         store = DesktopLedgerKeyStore,
+        marks = DesktopLedgerMarks,
         forgetUpdateCopies = RustUpdaterEngine::forgetCopies,
         nowSeconds = ::currentEpochSeconds,
         others = { profiles().map { it.ledger } - profile.ledger },

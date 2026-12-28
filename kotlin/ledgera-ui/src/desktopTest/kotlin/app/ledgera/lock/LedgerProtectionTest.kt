@@ -27,12 +27,12 @@ class LedgerProtectionTest {
     private fun protection() = LedgerProtection(
         LEDGER,
         engine,
-        store,
+        store, store,
         forgetUpdateCopies = { if (updateCopiesStay) error("in use") else updateCopies = 0 },
         nowSeconds = { now },
     )
 
-    private fun opens() = LedgerGate(LEDGER, engine, store).open() == LedgerDoor.Open
+    private fun opens() = LedgerGate(LEDGER, engine, store, store).open() == LedgerDoor.Open
 
     @Test
     fun anEncryptedLedgerOpensByItselfAndItsOldCopiesAreGone() {
@@ -233,7 +233,7 @@ class ProtectionViewModelTest {
     private val store = FakeStore()
 
     private fun viewModel() = ProtectionViewModel(
-        LedgerProtection(LEDGER, engine, store, forgetUpdateCopies = {}, nowSeconds = { 0 }),
+        LedgerProtection(LEDGER, engine, store, store, forgetUpdateCopies = {}, nowSeconds = { 0 }),
         cloud,
         CoroutineScope(Dispatchers.Unconfined),
         Dispatchers.Unconfined,
@@ -267,7 +267,7 @@ class ProtectionViewModelTest {
         viewModel.next()
         assertEquals(ProtectionDialog.CloudKey, viewModel.state.value.dialog)
         viewModel.useCloudKey("another key")
-        assertEquals("Wrong recovery key", viewModel.state.value.error)
+        assertTrue("Wrong recovery key" in viewModel.state.value.error.orEmpty())
         assertNull(viewModel.change.value)
         viewModel.useCloudKey("cloud key")
         val change = assertIs<ProtectionChange.Encrypt>(viewModel.change.value)
@@ -286,6 +286,19 @@ class ProtectionViewModelTest {
             viewModel.confirmNewKey(viewModel.newKey().answer())
             assertEquals(known, assertIs<ProtectionChange.Renew>(viewModel.change.value).cloudHasKey)
         }
+    }
+
+    @Test
+    fun aChangeThatDidNotBeginCanBeDecidedAgain() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
+        val viewModel = viewModel()
+        viewModel.confirmDisable()
+        assertEquals(ProtectionChange.Decrypt, viewModel.change.value)
+        viewModel.notChanged()
+        assertNull(viewModel.change.value)
+        assertTrue("was not changed" in viewModel.state.value.error.orEmpty())
+        viewModel.confirmDisable()
+        assertEquals(ProtectionChange.Decrypt, viewModel.change.value)
     }
 
     @Test
@@ -326,7 +339,7 @@ class ProtectionViewModelTest {
         val viewModel = viewModel()
         viewModel.check()
         viewModel.checkKey("other")
-        assertEquals("Wrong recovery key", viewModel.state.value.error)
+        assertTrue("Wrong recovery key" in viewModel.state.value.error.orEmpty())
         viewModel.checkKey("recovery")
         assertNull(viewModel.state.value.dialog)
         assertTrue(viewModel.state.value.notice != null)
@@ -355,6 +368,9 @@ class ProtectionViewModelTest {
         assertEquals("The password needs at least 8 characters", BackupPassword.problem("short", "short"))
         assertEquals("The passwords are not the same", BackupPassword.problem("long enough", "long enoug"))
         assertNull(BackupPassword.problem("aaaaaaaa", "aaaaaaaa"))
+        val emoji = "\uD83D\uDE00"
+        assertTrue(BackupPassword.problem(emoji.repeat(4), emoji.repeat(4)) != null)
+        assertNull(BackupPassword.problem(emoji.repeat(8), emoji.repeat(8)))
         assertTrue(BackupPassword.strength("aaaaaaaa").startsWith("Weak"))
         assertEquals("Strong password", BackupPassword.strength("correct horse battery"))
     }

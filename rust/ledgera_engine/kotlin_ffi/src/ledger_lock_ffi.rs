@@ -227,7 +227,8 @@ pub fn ledger_replace_locked(
 }
 
 /// Before a ledger is opened: delete the copy, perhaps a readable one, that a
-/// change of its protection left beside it when the program ended half way.
+/// change of its protection left beside it when the program ended half way, or
+/// finish putting a restored ledger in the place of a locked one.
 #[uniffi::export]
 pub fn ledger_remove_unfinished(db_path: String) -> Result<(), LedgerLockError> {
     remove_unfinished_copies(&db_path).map_err(failed)

@@ -369,7 +369,7 @@ class LedgerHostTest {
         assertNull(profiles.state.value.error)
         profiles.openBackup("guess")
         settle()
-        assertEquals("Wrong password or recovery key", profiles.state.value.error)
+        assertEquals("Wrong password or recovery key. One mistyped character is enough: compare it with what you saved", profiles.state.value.error)
         profiles.openBackup("right")
         settle()
         assertEquals(7, profiles.state.value.backup!!.rows)

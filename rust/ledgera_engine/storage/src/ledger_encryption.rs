@@ -45,8 +45,13 @@ const RESTORED: &str = ".restored";
 
 /// Delete what a conversion or a restore that was cut short left beside the
 /// ledger: it may be a readable copy of an encrypted one. The ledger itself is
-/// whole without it. Not while either of them runs.
+/// whole without it. A replacement cut short after the locked ledger was set
+/// aside is finished instead. Not while either of them runs.
 pub fn remove_unfinished_copies(db_path: &str) -> Result<(), String> {
+    if ledger_file_state(db_path)? == LedgerFileState::Missing {
+        finish_replacement(Path::new(db_path))
+            .map_err(|error| io_err("putting the restored ledger in place", &error))?;
+    }
     let mut result = Ok(());
     for copy in [CONVERTING, RESTORED] {
         for companion in ["", "-journal", "-wal", "-shm"] {
@@ -57,6 +62,28 @@ pub fn remove_unfinished_copies(db_path: &str) -> Result<(), String> {
         }
     }
     result
+}
+
+/// The restored ledger is ready before the locked one leaves its place, so
+/// with nothing there it is the ledger. What still lies beside it belongs to the
+/// locked one, which has its own copies.
+fn finish_replacement(ledger: &Path) -> io::Result<()> {
+    let restored = beside(ledger, RESTORED);
+    if !restored.exists() {
+        return Ok(());
+    }
+    remove_if_there(&beside(ledger, "-journal"))?;
+    remove_if_there(&key_path(ledger))?;
+    fs::rename(&restored, ledger)
+}
+
+/// The locked ledger back in its place, after the new one did not get there.
+fn take_back(ledger: &Path, aside: &Path) -> io::Result<()> {
+    match fs::copy(beside(aside, "-journal"), beside(ledger, "-journal")) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    fs::rename(aside, ledger)
 }
 
 /// Put a locked ledger and its key file aside, under names that still belong
@@ -115,20 +142,22 @@ pub fn replace_locked_ledger(
             _ => {}
         }
     }
-    let moved = fs::rename(ledger, &aside).and_then(|()| {
-        remove_if_there(&journal)
-            .and_then(|()| match backup {
-                Some(_) => fs::rename(&restored, ledger),
-                None => Ok(()),
-            })
-            .inspect_err(|_| {
-                let _ = fs::copy(beside(&aside, "-journal"), &journal);
-                let _ = fs::rename(&aside, ledger);
-            })
-    });
-    if let Err(error) = moved {
+    let failed = |error: &io::Error| Err(io_err("setting the ledger aside", error).into());
+    if let Err(error) = fs::rename(ledger, &aside) {
         give_up();
-        return Err(io_err("setting the ledger aside", &error).into());
+        return failed(&error);
+    }
+    let placed = remove_if_there(&journal).and_then(|()| match backup {
+        Some(_) => fs::rename(&restored, ledger),
+        None => Ok(()),
+    });
+    if let Err(error) = placed {
+        // The disk may refuse this too. Then the locked ledger stays aside with all that belongs
+        // to it, and the next start finishes the replacement.
+        if take_back(ledger, &aside).is_ok() {
+            give_up();
+        }
+        return failed(&error);
     }
     let _ = fs::remove_file(&key);
     forget_key(ledger);
@@ -605,6 +634,54 @@ mod tests {
         );
         assert_eq!(wallet(&path).unwrap(), "Savings");
         remove_unfinished_copies(&path).unwrap();
+    }
+
+    #[test]
+    fn a_replacement_cut_short_is_finished_at_the_next_start() {
+        let folder = Folder::new("cut-short");
+        let path = folder.ledger();
+        let ledger = Path::new(&path);
+        let restored = fs::read(ledger).unwrap();
+        encrypted(&path);
+        // Ended right after the locked ledger left its place.
+        fs::write(beside(ledger, "-journal"), "of the locked one").unwrap();
+        fs::write(beside(ledger, RESTORED), restored).unwrap();
+        let aside = beside(ledger, ".locked-1");
+        fs::copy(key_path(ledger), key_path(&aside)).unwrap();
+        fs::copy(beside(ledger, "-journal"), beside(&aside, "-journal")).unwrap();
+        fs::rename(ledger, &aside).unwrap();
+        lock_ledger(&path);
+
+        remove_unfinished_copies(&path).unwrap();
+        assert_eq!(wallet(&path).unwrap(), "Savings");
+        storage_release_ledger(&path);
+        assert_eq!(
+            folder.files(),
+            [
+                "ledgera.db",
+                "ledgera.db.locked-1",
+                "ledgera.db.locked-1-journal",
+                "ledgera.db.locked-1.key",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_locked_ledger_goes_back_with_its_journal_or_not_at_all() {
+        let folder = Folder::new("take-back");
+        let ledger = folder.0.join("ledgera.db");
+        let aside = beside(&ledger, ".locked-1");
+        fs::write(&aside, "locked").unwrap();
+        fs::write(beside(&aside, "-journal"), "journal").unwrap();
+        // The disk refuses: here, because something is in the way of the journal.
+        let journal = beside(&ledger, "-journal");
+        fs::create_dir(&journal).unwrap();
+        assert!(take_back(&ledger, &aside).is_err());
+        assert!(aside.exists() && !ledger.exists());
+        fs::remove_dir(&journal).unwrap();
+        take_back(&ledger, &aside).unwrap();
+        assert_eq!(fs::read(&ledger).unwrap(), b"locked");
+        assert_eq!(fs::read(&journal).unwrap(), b"journal");
     }
 
     #[test]

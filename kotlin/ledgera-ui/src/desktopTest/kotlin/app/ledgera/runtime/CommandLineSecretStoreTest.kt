@@ -72,6 +72,23 @@ class CommandLineSecretStoreTest {
     }
 
     @Test
+    fun theCommandAloneIsNotAStore() {
+        val folder = java.nio.file.Files.createTempDirectory("ledgera-secret-tool").toFile()
+        fun answers(result: CommandResult?) =
+            CommandLineSecretStore(Platform.LINUX, RecordingRunner(result), searchPath = folder.path).answers()
+        val nothingStored = CommandResult(1, "")
+        try {
+            assertEquals(false, answers(nothingStored), "no command")
+            folder.resolve("secret-tool").apply { writeText("") }.setExecutable(true)
+            assertEquals(true, answers(nothingStored))
+            assertEquals(false, answers(CommandResult(1, "", "secret-tool: Cannot autolaunch D-Bus without X11\n")))
+            assertEquals(false, answers(null), "it hangs")
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
     fun deleteTreatsMissingSecretAsDone() {
         val linux = RecordingRunner(CommandResult(1, ""))
         CommandLineSecretStore(Platform.LINUX, linux, "max").delete("svc")

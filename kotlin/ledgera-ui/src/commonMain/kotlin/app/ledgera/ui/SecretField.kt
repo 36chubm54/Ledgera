@@ -31,15 +31,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
+import app.ledgera.lock.RecoveryKeyText
 import app.ledgera.resources.Res
 import app.ledgera.resources.ic_visibility
 import app.ledgera.resources.ic_visibility_off
 import app.ledgera.shortcuts.shortcutTextInput
 import org.jetbrains.compose.resources.painterResource
-
-/** The number of letters and digits in a recovery key. */
-internal const val RECOVERY_KEY_LENGTH = 24
-private const val RECOVERY_KEY_GROUP = 4
 
 /** A password, or a secret that may be one: hidden until the person asks to see it. */
 @Composable
@@ -59,11 +56,7 @@ internal fun RecoveryKeyField(
     modifier: Modifier = Modifier,
     onDone: (() -> Unit)? = null,
     onChange: (String) -> Unit,
-) = SecretField("Recovery key", value, { onChange(recoveryKeyInput(it)) }, busy, RecoveryKeyGroups, modifier, onDone)
-
-/** What a recovery key field keeps of the typed or pasted text. */
-internal fun recoveryKeyInput(text: String): String =
-    text.uppercase().filter { it.isLetterOrDigit() }.take(RECOVERY_KEY_LENGTH)
+) = SecretField("Recovery key", value, { onChange(RecoveryKeyText.input(it)) }, busy, RecoveryKeyGroups, modifier, onDone)
 
 /**
  * [busy] is set while the secret is being tried. That, and another window coming to the front,
@@ -127,10 +120,10 @@ private fun SecretField(
 /** XXXX-XXXX-…: the dashes are only drawn. */
 internal object RecoveryKeyGroups : VisualTransformation {
     override fun filter(text: AnnotatedString) = TransformedText(
-        AnnotatedString(text.text.chunked(RECOVERY_KEY_GROUP).joinToString("-")),
+        AnnotatedString(text.text.chunked(RecoveryKeyText.GROUP).joinToString("-")),
         object : OffsetMapping {
-            override fun originalToTransformed(offset: Int) = offset + (offset - 1).coerceAtLeast(0) / RECOVERY_KEY_GROUP
-            override fun transformedToOriginal(offset: Int) = offset - offset / (RECOVERY_KEY_GROUP + 1)
+            override fun originalToTransformed(offset: Int) = offset + (offset - 1).coerceAtLeast(0) / RecoveryKeyText.GROUP
+            override fun transformedToOriginal(offset: Int) = offset - offset / (RecoveryKeyText.GROUP + 1)
         },
     )
 }

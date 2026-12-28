@@ -126,7 +126,7 @@ class ProtectionViewModel(
     /** [typed]: the four characters asked for, to know that the key was written down. */
     fun confirmNewKey(typed: String) = run("The cloud did not take the new key. Nothing was changed") {
         val dialog = state.value.dialog as? ProtectionDialog.NewKey ?: return@run
-        if (canonical(typed) != dialog.key.split('-')[dialog.group - 1]) {
+        if (RecoveryKeyText.canonical(typed) != dialog.key.split('-')[dialog.group - 1]) {
             mutableState.update { it.copy(error = "These are not the characters of the key. Look at what you saved") }
             return@run
         }
@@ -160,6 +160,17 @@ class ProtectionViewModel(
         it.copy(error = error, notice = path?.let { saved -> "The recovery key was saved to $saved" })
     }
 
+    /** The ledger did not close for the change, so the same one can be decided again. */
+    fun notChanged() {
+        mutableChange.value = null
+        mutableState.update {
+            it.copy(
+                error = protection.cloudAhead()
+                    ?: "The protection was not changed: something was still being saved. Try again in a moment",
+            )
+        }
+    }
+
     private fun decide(change: ProtectionChange) {
         show(null)
         mutableChange.value = change
@@ -184,8 +195,4 @@ class ProtectionViewModel(
             mutableState.update { it.copy(busy = false, error = error ?: it.error) }
         }
     }
-
-    /** The key has no letters that look like digits; the engine reads them the same way. */
-    private fun canonical(typed: String) = typed.filter { it.isLetterOrDigit() }.uppercase()
-        .replace('O', '0').replace('I', '1').replace('L', '1')
 }

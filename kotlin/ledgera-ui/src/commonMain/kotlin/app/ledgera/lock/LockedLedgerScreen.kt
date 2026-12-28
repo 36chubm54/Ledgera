@@ -25,13 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.ledgera.localization.LText
 import app.ledgera.settings.BackupSecretDialog
+import app.ledgera.shortcuts.DialogShortcutMarker
 import app.ledgera.shortcuts.ProvideShortcutController
 import app.ledgera.shortcuts.rememberShortcutController
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.FormErrors
-import app.ledgera.ui.RECOVERY_KEY_LENGTH
 import app.ledgera.ui.RecoveryKeyField
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.WhenEditable
@@ -55,7 +55,7 @@ private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, others: @Compo
     val state by viewModel.state.collectAsState()
     var recoveryKey by remember { mutableStateOf("") }
     var confirmNew by remember { mutableStateOf(false) }
-    val complete = recoveryKey.length == RECOVERY_KEY_LENGTH
+    val complete = recoveryKey.length == RecoveryKeyText.LENGTH
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -111,6 +111,7 @@ private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, others: @Compo
         }
     }
     state.protectedBackup?.let { backup ->
+        DialogShortcutMarker()
         BackupSecretDialog(
             busy = state.busy,
             error = state.backupError,
@@ -119,6 +120,7 @@ private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, others: @Compo
         )
     }
     if (confirmNew) {
+        DialogShortcutMarker()
         AlertDialog(
             onDismissRequest = { confirmNew = false },
             title = { LText("Start a new ledger?") },

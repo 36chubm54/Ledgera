@@ -43,7 +43,10 @@ interface LedgerLockEngine {
      */
     fun replaceLocked(ledger: String, backup: String?, secret: String?)
 
-    /** Deletes the copy, perhaps a readable one, that a change cut short by a crash left beside the ledger. */
+    /**
+     * Deletes the copy, perhaps a readable one, that a change cut short by a crash left beside the
+     * ledger, or finishes a [replaceLocked] that had set the locked ledger aside.
+     */
     fun removeUnfinished(ledger: String)
 
     fun newRecoveryKey(): String
@@ -72,7 +75,7 @@ interface LedgerNewKeys {
 
 /** The backup is protected: it needs its password or its recovery key, and [wrong] is neither. */
 class BackupSecretException(val wrong: Boolean) :
-    Exception(if (wrong) "Wrong password or recovery key" else "This backup is protected")
+    Exception(if (wrong) "Wrong password or recovery key. One mistyped character is enough: compare it with what you saved" else "This backup is protected")
 
 /** The system's password store. Reading and saving throw when it is unavailable. */
 interface LedgerKeyStore {
@@ -85,7 +88,10 @@ interface LedgerKeyStore {
 
     /** False when this system has no password store Ledgera can use. */
     fun isAvailable(): Boolean
+}
 
+/** What this computer remembers about a ledger file, by its path. No secrets, and nothing here throws. */
+interface LedgerMarks {
     /** Which ledger was last opened at this path: finds its key when the key file is lost. */
     fun rememberedLedger(ledger: String): String?
     fun rememberLedger(ledger: String, id: String?)
@@ -124,6 +130,7 @@ class LedgerGate(
     private val ledger: String,
     private val engine: LedgerLockEngine,
     private val store: LedgerKeyStore,
+    private val marks: LedgerMarks,
 ) {
     fun open(): LedgerDoor {
         val lock = engine.lock(ledger)
@@ -135,10 +142,10 @@ class LedgerGate(
         var storeFailed = false
         fun stored(read: () -> String?): String? = runCatching(read).onFailure { storeFailed = true }.getOrNull()
 
-        for (id in lock.names.map { it.ledger }.ifEmpty { listOfNotNull(store.rememberedLedger(ledger)) }) {
+        for (id in lock.names.map { it.ledger }.ifEmpty { listOfNotNull(marks.rememberedLedger(ledger)) }) {
             val key = stored { store.ledgerKey(id) } ?: continue
             if (engine.unlock(ledger, key)) {
-                store.rememberLedger(ledger, id)
+                marks.rememberLedger(ledger, id)
                 return LedgerDoor.Open
             }
         }
@@ -146,7 +153,7 @@ class LedgerGate(
         for (person in lock.names.map { it.person }.distinct()) {
             val found = stored { store.personKey(person) }?.let { engine.unlockAsPerson(ledger, it) } ?: continue
             runCatching { store.saveLedgerKey(found.names.ledger, found.ledgerKey) }
-            store.rememberLedger(ledger, found.names.ledger)
+            marks.rememberLedger(ledger, found.names.ledger)
             return LedgerDoor.Open
         }
         return LedgerDoor.Locked(recoverable = lock.names.isNotEmpty(), storeFailed = storeFailed)
@@ -155,7 +162,7 @@ class LedgerGate(
     /** Opens with the recovery key. False: it is open, but the store did not take the keys and will not have them next time. */
     fun recover(recoveryKey: String): Boolean {
         val keys = engine.recover(ledger, recoveryKey)
-        store.rememberLedger(ledger, keys.names.ledger)
+        marks.rememberLedger(ledger, keys.names.ledger)
         return runCatching {
             store.saveLedgerKey(keys.names.ledger, keys.ledgerKey)
             store.savePersonKey(keys.names.person, keys.personKey)

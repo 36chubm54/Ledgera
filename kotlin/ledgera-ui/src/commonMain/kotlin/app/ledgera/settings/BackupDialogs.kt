@@ -39,7 +39,8 @@ internal object BackupPassword {
 
     /** Null when the password can be used. */
     fun problem(password: String, repeated: String): String? = when {
-        password.length < MIN_LENGTH -> "The password needs at least 8 characters"
+        // As the engine counts them: an emoji is one character here and two in `length`.
+        password.count { !it.isLowSurrogate() } < MIN_LENGTH -> "The password needs at least 8 characters"
         password != repeated -> "The passwords are not the same"
         else -> null
     }

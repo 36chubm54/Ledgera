@@ -159,6 +159,10 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- A backup restored in the place of a locked ledger is there after a crash half way: the next start finishes the replacement. It used to open an empty ledger. When the disk refuses both the replacement and the way back, the locked ledger keeps its key file and journal beside it.
+- Kotlin Desktop on Linux: "Protect the ledger" is off when `secret-tool` is installed but no keyring answers. It said so only after the recovery key was written down.
+- Kotlin Desktop: turning protection on or off and making a new key wait up to 30 seconds for a save that has begun, and leave the ledger as it is if that is not enough. They waited 5, after which a save of several steps could be cut off.
+- Kotlin Desktop: a wrong recovery key or password says that one mistyped character is enough. The password of a copy is measured as the engine does it: four emoji passed the form, and then the copy was not saved.
 - Encryption: a ledger that an update left beside the restored one after it was taken back (`ledgera.db.from-update-…`) is encrypted together with the ledger, with a key file of its own. It stayed readable for good.
 - Encryption: copies kept by the updater that could not be deleted when the ledger was encrypted are tried again at each opening, like the automatic copies. One that is in use no longer keeps the others, and those of an update still being installed stay until it is over.
 - Kotlin Desktop: a missing or damaged key file of an encrypted ledger is noticed. The protection card promised that the recovery key opens the ledger, though it could not any more. Now the card and a notice at every start say so and offer a new key; if another profile is encrypted, the file is restored by itself and the recovery key stays the same.

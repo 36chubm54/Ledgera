@@ -181,6 +181,31 @@ class OpenLedgerTest {
     }
 
     @Test
+    fun aChangeOfTheProtectionWaitsForASaveOrLeavesTheLedgerOpen() {
+        val ledger = settled()
+        engine.save = CompletableDeferred()
+        ledger.dashboard.deleteGoal(1)
+        time.advance(0)
+        fun close() = mutableListOf<Boolean>().also { closed ->
+            scope.launch { closed += ledger.closeWhenDone(LedgerActivity.ChangingProtection) }
+            time.advance(0)
+        }
+        val refused = close()
+        time.advance(OpenLedger.HAND_OVER_WAIT_MILLIS)
+        assertEquals(listOf(false), refused)
+        assertEquals(LedgerActivity.Open, ledger.activity.value)
+        assertFalse("sync-" in engine.log)
+
+        val second = close()
+        time.advance(OpenLedger.EXIT_WAIT_MILLIS)
+        assertEquals(emptyList(), second, "longer than an exit waits")
+        engine.save.complete(Unit)
+        time.advance(0)
+        assertEquals(listOf(true), second)
+        assertTrue("saved" in engine.log && "sync-" in engine.log)
+    }
+
+    @Test
     fun anExitWaitsForASaveButNotForever() {
         val ledger = settled()
         var done = false
