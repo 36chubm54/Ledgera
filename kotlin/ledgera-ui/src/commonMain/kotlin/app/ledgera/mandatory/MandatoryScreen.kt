@@ -190,9 +190,8 @@ fun MandatoryScreen(
             )
         }
 
-        state.deleteTemplateId?.let { templateId ->
+        if (state.deleteTemplateId != null) {
             DeleteMandatoryTemplateDialog(
-                templateId = templateId,
                 engineError = state.error,
                 submitting = state.inProgress,
                 onConfirm = viewModel::deleteSelectedTemplate,
@@ -510,7 +509,6 @@ private fun AddMandatoryToRecordsDialog(
 
 @Composable
 private fun DeleteMandatoryTemplateDialog(
-    templateId: Long,
     engineError: String?,
     submitting: Boolean,
     onConfirm: () -> Unit,
@@ -518,7 +516,7 @@ private fun DeleteMandatoryTemplateDialog(
 ) {
     ConfirmDeleteDialog(
         title = "Delete mandatory template?",
-        message = "Delete selected mandatory template (id=$templateId)? Existing operation rows are kept.",
+        message = "Delete selected mandatory template? Existing operation rows are kept.",
         onConfirm = onConfirm,
         onDismiss = onCancel,
         submitting = submitting,

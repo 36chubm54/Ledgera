@@ -245,7 +245,7 @@ Delete selected	Удалить выбранное
 Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Удалить выбранный долг или заём? Связанные операции останутся самостоятельными записями. История платежей будет удалена.
 Delete selected distribution node	Удалить выбранный элемент распределения
 Delete selected asset or goal	Удалить выбранный актив или цель
-Delete selected mandatory template (id={id})? Existing operation rows are kept.	Удалить выбранный обязательный шаблон (id={id})? Существующие операции останутся.
+Delete selected mandatory template? Existing operation rows are kept.	Удалить выбранный обязательный шаблон? Существующие операции останутся.
 Delete selected operation	Удалить выбранную операцию
 Delete selected operations	Удалить выбранные операции
 Delete selected payment? The debt or loan remaining amount will be recalculated.	Удалить выбранный платеж? Остаток долга или займа будет пересчитан.

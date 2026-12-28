@@ -245,7 +245,7 @@ Delete selected	Delete selected
 Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.
 Delete selected distribution node	Delete selected distribution node
 Delete selected asset or goal	Delete selected asset or goal
-Delete selected mandatory template (id={id})? Existing operation rows are kept.	Delete selected mandatory template (id={id})? Existing operation rows are kept.
+Delete selected mandatory template? Existing operation rows are kept.	Delete selected mandatory template? Existing operation rows are kept.
 Delete selected operation	Delete selected operation
 Delete selected operations	Delete selected operations
 Delete selected payment? The debt or loan remaining amount will be recalculated.	Delete selected payment? The debt or loan remaining amount will be recalculated.
