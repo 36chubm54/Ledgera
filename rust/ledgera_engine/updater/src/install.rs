@@ -395,7 +395,8 @@ impl Runner<'_> {
     }
 
     /// The file the new version left is kept next to the restored one, so
-    /// nothing entered there is destroyed.
+    /// nothing entered there is destroyed. Storage knows both names: when the
+    /// ledger is encrypted, `protect_rolled_back` encrypts that file as well.
     fn restore(&self, data: &DataCopy) -> io::Result<()> {
         let ledger = &data.original;
         let incoming = with_suffix(ledger, ".restoring");

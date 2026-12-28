@@ -126,7 +126,8 @@ class OpenLedger(
         protection = surroundings.protection,
         restorer = surroundings.restorer,
     )
-    val protection: ProtectionViewModel? = surroundings.protection?.let {
+    /** Not in the archive: the card is not there, so nothing may send a person to it. */
+    val protection: ProtectionViewModel? = surroundings.protection?.takeUnless { viewOnly }?.let {
         ProtectionViewModel(it, cloud = account, workScope, surroundings.storeDispatcher, surroundings.protectionFailure)
     }
 

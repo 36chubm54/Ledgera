@@ -98,6 +98,13 @@ interface LedgerKeyStore {
     fun cloudAhead(ledger: String): String?
     fun setCloudAhead(ledger: String, id: String?)
 
+    /**
+     * The recovery key of the encrypted ledgers was made while the account was out of reach. One
+     * for all profiles, like the key itself.
+     */
+    fun cloudBehind(): Boolean
+    fun setCloudBehind(behind: Boolean)
+
     /** Plain copies from before the encryption may still lie beside the ledger. */
     fun plainCopies(ledger: String): Boolean
     fun setPlainCopies(ledger: String, left: Boolean)

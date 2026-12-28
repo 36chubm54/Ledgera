@@ -218,6 +218,7 @@ fun SettingsScreen(
     }
 
     val syncBadge = syncViewModel?.let { syncPageBadge(it.state.collectAsState().value) }
+    val cloudKeyBehind = accountViewModel?.state?.collectAsState()?.value?.cloudKeyBehind == true
     val protection = protectionViewModel?.state?.collectAsState()?.value
     // Also for the mark on the page list: the reminder is there before the page is open.
     protectionViewModel?.let { LaunchedEffect(it) { it.look() } }
@@ -226,8 +227,8 @@ fun SettingsScreen(
         onPageChange = onPageChange,
         scroll = pageScroll,
         badges = buildMap {
-            syncBadge?.let { put(SettingsPage.Sync, it) }
-            if (protection?.reminder == true || protection?.error != null) put(SettingsPage.Data, "!")
+            if (cloudKeyBehind) put(SettingsPage.Sync, "!") else syncBadge?.let { put(SettingsPage.Sync, it) }
+            if (protection != null && (protection.reminder || protection.keyFileLost || protection.error != null)) put(SettingsPage.Data, "!")
         },
         modifier = modifier,
     ) { shown ->
@@ -356,9 +357,7 @@ fun SettingsScreen(
                 }
             }
             SettingsPage.Data -> {
-                WhenEditable {
-                    protectionViewModel?.let { ProtectionSection(it, fileActions) }
-                }
+                protectionViewModel?.let { ProtectionSection(it, fileActions) }
                 BackupSection(
                     loading = state.loading,
                     onRestore = { viewModel.previewBackup(fileActions.openBackupPath()) },

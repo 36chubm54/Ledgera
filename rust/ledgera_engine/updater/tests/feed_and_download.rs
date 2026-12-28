@@ -458,7 +458,17 @@ fn installing_hands_a_complete_job_to_the_helper() {
         Code::DataInProgramFolder
     );
 
+    // Copied into a set, as the app does.
+    let set = updater.new_copy_folder().unwrap();
+    let copy = set.join("ledger.db");
+    std::fs::copy(&request.data[0].1, &copy).unwrap();
+    let mut request = request;
+    request.data[0].1 = copy;
     updater.install(request).unwrap();
+    // Until the update is over the helper may need them to take it back.
+    let other = updater.new_copy_folder().unwrap();
+    assert!(ledgera_engine_updater::forget_copies(&settings_folder).is_err());
+    assert!(set.exists() && !other.exists());
     for _ in 0..5 {
         updater.new_copy_folder().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(2));

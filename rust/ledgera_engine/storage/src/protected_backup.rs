@@ -111,13 +111,15 @@ pub fn import_backup_of(
 }
 
 /// After a ledger was encrypted: the plain copies the app made next to it before
-/// become protected ones. Files of other names are not touched. Returns how many
-/// are still plain because something failed.
+/// become protected ones, and so does a ledger left there by an update that was
+/// taken back. Files of other names are not touched. Returns how many are still
+/// plain because something failed.
 pub fn protect_automatic_backups(db_path: &str) -> StorageResult<usize> {
     let folder = automatic_backup_folder(db_path);
     // A copy of the ledger as it was in the archive, from before it was encrypted.
     let archived = crate::view_only::copy_before_update(db_path);
-    let left = usize::from(archived.exists() && fs::remove_file(&archived).is_err());
+    let left = usize::from(archived.exists() && fs::remove_file(&archived).is_err())
+        + crate::ledger_encryption::protect_rolled_back(db_path)?;
     let entries = match fs::read_dir(&folder) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(left),
         entries => {

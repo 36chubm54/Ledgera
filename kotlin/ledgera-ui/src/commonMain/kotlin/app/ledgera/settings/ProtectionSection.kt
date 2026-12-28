@@ -50,7 +50,19 @@ internal fun ProtectionSection(viewModel: ProtectionViewModel, fileActions: Sett
         onDispose { if (dialogOpen) shortcutController.closeModal() }
     }
     SectionCard("Ledger protection") {
-        if (state.encrypted) {
+        if (state.keyFileLost) {
+            LText("The ledger file is encrypted. It opens by itself on this computer only.")
+            LText(
+                "The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.",
+                color = Ledgera.colors.warning,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                Button(onClick = viewModel::renew) { LText("Make a new key") }
+                TextButton(onClick = viewModel::disable) {
+                    LText("Turn off encryption", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        } else if (state.encrypted) {
             LText("The ledger file is encrypted. It opens by itself on this computer, and anywhere else with your recovery key.")
             if (state.reminder) {
                 LText(

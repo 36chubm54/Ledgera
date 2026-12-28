@@ -600,12 +600,30 @@ impl Updater {
 }
 
 /// Remove the ledger copies of earlier updates: the ledger is encrypted now, and
-/// they are not. None is needed while the app runs well. `updates` is
-/// [`Settings::folder`].
+/// they are not. None is needed while the app runs well, except those of an update
+/// that is not over: without them the helper could not take it back. An error means
+/// that some are still there. `updates` is [`Settings::folder`].
 pub fn forget_copies(updates: &Path) -> Result<()> {
-    copy_folders(&updates.join("data"))
-        .and_then(|sets| sets.iter().try_for_each(fs::remove_dir_all))
-        .map_err(|error| Error::io("removing old copies", &error))
+    let failed = |error: &std::io::Error| Error::io("removing old copies", error);
+    let job = files::read_json::<Job>(&updates.join(JOB_FILE));
+    let needed = |set: &Path| {
+        job.iter()
+            .flat_map(|job| &job.data)
+            .any(|data| data.copy.path.starts_with(set))
+    };
+    let mut result = Ok(());
+    // One that is in use does not keep the others.
+    for set in copy_folders(&updates.join("data")).map_err(|error| failed(&error))? {
+        let removed = if needed(&set) {
+            Err(std::io::ErrorKind::ResourceBusy.into())
+        } else {
+            fs::remove_dir_all(&set)
+        };
+        if let Err(error) = removed {
+            result = Err(failed(&error));
+        }
+    }
+    result
 }
 
 fn copy_folders(all: &Path) -> std::io::Result<Vec<PathBuf>> {

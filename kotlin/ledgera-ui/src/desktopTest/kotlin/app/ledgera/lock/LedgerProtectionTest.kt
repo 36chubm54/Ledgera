@@ -49,6 +49,54 @@ class LedgerProtectionTest {
         val outcome = protection().apply(ProtectionChange.Encrypt(KEY))
         assertFalse(outcome.failed)
         assertTrue("could not be protected" in outcome.message)
+        // Tried again at every opening until they are gone.
+        protection().catchUp()
+        assertTrue(store.plain)
+        updateCopiesStay = false
+        protection().catchUp()
+        assertFalse(store.plain)
+        assertEquals(0, updateCopies)
+    }
+
+    @Test
+    fun aLostKeyFileIsNoticedUntilANewKeyIsMade() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted)
+        store.ledgers["ledger-1"] = "ledger-key"
+        store.rememberLedger(LEDGER, "ledger-1")
+        store.setReminder(LEDGER, 0)
+        assertTrue(opens())
+        protection().catchUp()
+        assertTrue(protection().keyFileLost)
+        assertFalse(protection().reminderDue(), "there is no key to check")
+        assertFalse(protection().apply(ProtectionChange.Renew(KEY)).failed)
+        assertFalse(protection().keyFileLost)
+        assertEquals(setOf("ledger-2"), store.ledgers.keys)
+        assertTrue(opens())
+
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted)
+        assertFalse(protection().apply(ProtectionChange.Decrypt).failed)
+        assertTrue(store.ledgers.isEmpty())
+        assertFalse(protection().keyFileLost)
+    }
+
+    @Test
+    fun aKeyTheCloudDoesNotKnowIsMarkedUntilItDoes() {
+        engine.conversionFails = true
+        assertTrue(protection().apply(ProtectionChange.Encrypt(KEY, cloudHasKey = false)).failed)
+        assertFalse(store.behind)
+        engine.conversionFails = false
+        assertFalse(protection().apply(ProtectionChange.Encrypt(KEY, cloudHasKey = false)).failed)
+        assertTrue(protection().cloudBehind())
+        engine.conversionFails = true
+        assertTrue(protection().apply(ProtectionChange.Renew(KEY)).failed)
+        assertTrue(protection().cloudBehind())
+        engine.conversionFails = false
+        assertFalse(protection().apply(ProtectionChange.Renew(KEY)).failed)
+        assertFalse(protection().cloudBehind())
+        assertFalse(protection().apply(ProtectionChange.Renew(KEY, cloudHasKey = false)).failed)
+        assertTrue(protection().cloudBehind())
+        protection().cloudHasLedgerKey()
+        assertFalse(protection().cloudBehind())
     }
 
     @Test
@@ -205,7 +253,9 @@ class ProtectionViewModelTest {
         assertTrue(viewModel.state.value.error != null)
         assertNull(viewModel.change.value)
         viewModel.confirmNewKey(dialog.answer().lowercase().replace('0', 'o').replace('1', 'l'))
-        assertEquals(KEY, assertIs<ProtectionChange.Encrypt>(viewModel.change.value).recoveryKey)
+        val change = assertIs<ProtectionChange.Encrypt>(viewModel.change.value)
+        assertEquals(KEY, change.recoveryKey)
+        assertFalse(change.cloudHasKey, "nobody is signed in")
         assertNull(viewModel.state.value.dialog)
     }
 
@@ -220,7 +270,31 @@ class ProtectionViewModelTest {
         assertEquals("Wrong recovery key", viewModel.state.value.error)
         assertNull(viewModel.change.value)
         viewModel.useCloudKey("cloud key")
-        assertEquals("cloud key", assertIs<ProtectionChange.Encrypt>(viewModel.change.value).recoveryKey)
+        val change = assertIs<ProtectionChange.Encrypt>(viewModel.change.value)
+        assertEquals("cloud key", change.recoveryKey)
+        assertTrue(change.cloudHasKey)
+    }
+
+    @Test
+    fun theLedgerRemembersThatTheCloudCouldNotBeAsked() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
+        for ((state, known) in listOf(null to false, RecoveryKeyState.NONE to true, RecoveryKeyState.SAVED to true)) {
+            cloud.state = state
+            val viewModel = viewModel()
+            viewModel.renew()
+            viewModel.next()
+            viewModel.confirmNewKey(viewModel.newKey().answer())
+            assertEquals(known, assertIs<ProtectionChange.Renew>(viewModel.change.value).cloudHasKey)
+        }
+    }
+
+    @Test
+    fun aLostKeyFileIsSaidAtEveryStart() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted)
+        repeat(2) {
+            assertTrue(viewModel().state.value.keyFileLost)
+            assertTrue("Make a new one" in runBlocking { viewModel().takeNotice() }.orEmpty())
+        }
     }
 
     @Test
@@ -256,17 +330,17 @@ class ProtectionViewModelTest {
         viewModel.checkKey("recovery")
         assertNull(viewModel.state.value.dialog)
         assertTrue(viewModel.state.value.notice != null)
-        assertFalse(runBlocking { viewModel.takeReminder() })
+        assertNull(runBlocking { viewModel.takeNotice() })
     }
 
     @Test
     fun theCardKeepsTheReminderUntilTheKeyIsChecked() {
         engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
         store.setReminder(LEDGER, 0L - 1)
-        assertTrue(runBlocking { viewModel().takeReminder() })
+        assertTrue("still have" in runBlocking { viewModel().takeNotice() }.orEmpty())
         // Later starts: no notice any more, but the card still asks.
         val viewModel = viewModel()
-        assertFalse(runBlocking { viewModel.takeReminder() })
+        assertNull(runBlocking { viewModel.takeNotice() })
         viewModel.look()
         assertTrue(viewModel.state.value.reminder)
         viewModel.checkKey("other")

@@ -544,6 +544,15 @@ fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDel
             }
             return@Column
         }
+        if (state.cloudKeyBehind) {
+            LText(
+                "The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ledgera.colors.warning,
+            )
+            Button(onClick = viewModel::createRecoveryKey, enabled = !state.busy) { LText("Enter the recovery key") }
+            return@Column
+        }
         when (state.recoveryKeyState) {
             RecoveryKeyState.SAVED -> {
                 LText(

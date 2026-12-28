@@ -142,6 +142,8 @@ data class AccountUiState(
     val newRecoveryKey: String? = null,
     /** The ledger is encrypted: its recovery key serves the cloud too, a second one is not made. */
     val ledgerProtected: Boolean = false,
+    /** The recovery key of the ledger was made while this device was signed out. */
+    val ledgerKeyNewer: Boolean = false,
     /** The recovery key of the ledger is being asked for. */
     val askLedgerKey: Boolean = false,
     /** The recovery key of the account is being asked for, to open this profile too. */
@@ -161,6 +163,9 @@ data class AccountUiState(
 ) {
     /** The account has other devices and this one has no group key yet: it joins by their code. */
     val needsPairing: Boolean get() = stage == AccountStage.SIGNED_IN && status?.needsPairing == true
+
+    /** The recovery key kept in the cloud may not be the one of the ledger. */
+    val cloudKeyBehind: Boolean get() = ledgerKeyNewer && recoveryKeyState == RecoveryKeyState.SAVED
 
     /** The account has a recovery key, but it does not open this profile. */
     val keyWithoutThisProfile: Boolean get() = recoveryKeyState == RecoveryKeyState.NONE && account?.hasKeyBackup == true
@@ -779,8 +784,10 @@ class AccountViewModel(
                 runCatching { engine.recoveryKeyState() }.getOrNull() ?: known
             else -> known
         }
+        val ledgerKeyNewer = withContext(storeDispatcher) { protection?.cloudBehind() == true }
         mutableState.update { current ->
             current.copy(
+                ledgerKeyNewer = ledgerKeyNewer,
                 status = latest,
                 recoveryKeyState = recovery,
                 account = account ?: current.account,

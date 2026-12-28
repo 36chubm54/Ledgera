@@ -40,6 +40,11 @@ object DesktopLedgerKeyStore : LedgerKeyStore {
 
     override fun setCloudAhead(ledger: String, id: String?) = put(preferenceName(ledger, "cloud_ahead_"), id)
 
+    override fun cloudBehind(): Boolean =
+        runCatching { preferences.get("cloud_key_behind", null) }.getOrNull() != null
+
+    override fun setCloudBehind(behind: Boolean) = put("cloud_key_behind", "1".takeIf { behind })
+
     override fun plainCopies(ledger: String): Boolean =
         runCatching { preferences.get(preferenceName(ledger, "plain_copies_"), null) }.getOrNull() != null
 

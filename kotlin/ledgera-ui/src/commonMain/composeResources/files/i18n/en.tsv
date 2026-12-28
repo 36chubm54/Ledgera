@@ -1334,3 +1334,7 @@ Erase it from the history too	Erase it from the history too
 Delete goal?	Delete goal?
 The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	The goal "{name}" will be deleted, on synced devices too. This cannot be undone.
 No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.	No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.
+The ledger file is encrypted. It opens by itself on this computer only.	The ledger file is encrypted. It opens by itself on this computer only.
+The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.
+The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page
+The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.	The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.

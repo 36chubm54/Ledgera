@@ -302,7 +302,8 @@ class AccountViewModelTest {
     fun anEncryptedLedgerSharesItsRecoveryKeyWithTheCloud() {
         val engine = FakeCloudEngine(devices = listOf(device("me", current = true)))
         val lock = FakeLock(LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES)))
-        val protection = LedgerProtection("ledgera.db", lock, FakeStore(), forgetUpdateCopies = {}, nowSeconds = { 0 })
+        val store = FakeStore()
+        val protection = LedgerProtection("ledgera.db", lock, store, forgetUpdateCopies = {}, nowSeconds = { 0 })
         val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example", token = "token"), protection = protection)
         vm.start()
         vm.createRecoveryKey()
@@ -315,6 +316,16 @@ class AccountViewModelTest {
         assertEquals("recovery", engine.savedKey)
         assertFalse(vm.state.value.askLedgerKey)
         assertEquals(RecoveryKeyState.SAVED, vm.state.value.recoveryKeyState)
+        assertFalse(vm.state.value.cloudKeyBehind)
+
+        // The ledger got another key while the device was signed out.
+        store.setCloudBehind(true)
+        kotlinx.coroutines.runBlocking { vm.refreshNow() }
+        assertTrue(vm.state.value.cloudKeyBehind)
+        vm.createRecoveryKey()
+        vm.useLedgerKey("recovery")
+        assertFalse(vm.state.value.cloudKeyBehind)
+        assertFalse(store.behind)
         vm.hold()
     }
 

@@ -15,6 +15,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ledgera_engine_vault::key_file::path_for as key_path;
 
+#[cfg(not(feature = "encryption"))]
+use crate::StorageResult;
 use crate::connection_pool::storage_release_ledger;
 use crate::ledger_access::{LedgerFileState, forget_key, ledger_file_state};
 use crate::{BackupError, import_backup, initialize_database};
@@ -144,12 +146,20 @@ fn free_name(ledger: &Path) -> PathBuf {
 }
 
 #[cfg(feature = "encryption")]
+pub(crate) use convert::protect_rolled_back;
+#[cfg(feature = "encryption")]
 pub use convert::{change_ledger_key, decrypt_ledger, encrypt_ledger};
+
+/// Without encryption there is no key to protect them with.
+#[cfg(not(feature = "encryption"))]
+pub(crate) fn protect_rolled_back(_db_path: &str) -> StorageResult<usize> {
+    Ok(0)
+}
 
 #[cfg(feature = "encryption")]
 mod convert {
     use super::*;
-    use crate::ledger_access::{open_existing, open_ledger, open_with, remember_key};
+    use crate::ledger_access::{key_of, open_existing, open_ledger, open_with, remember_key};
     use crate::{StorageResult, sqlite_err};
     use ledgera_engine_vault::{KeyFile, SecretKey, VaultError};
     use rusqlite::{Connection, OpenFlags};
@@ -217,6 +227,56 @@ mod convert {
         forget_key(ledger);
         // A key file left behind opens nothing: the ledger is plain already.
         let _ = remove_if_there(&key_path(ledger));
+        Ok(())
+    }
+
+    /// What an update that was taken back left beside an unlocked encrypted
+    /// ledger (`updater::install`, `restore`): the ledger of the failed version,
+    /// which may have entries found nowhere else, is encrypted with the same
+    /// keys and gets a key file of its own. Returns how many are still readable.
+    pub(crate) fn protect_rolled_back(db_path: &str) -> StorageResult<usize> {
+        let ledger = Path::new(db_path);
+        // The copy of a copy: the updater was stopped before it took its place.
+        let mut left = usize::from(remove_if_there(&beside(ledger, ".restoring")).is_err());
+        let prefix = beside(ledger, ".from-update-");
+        let prefix = prefix.file_name().unwrap_or_default().to_string_lossy();
+        let folder = match ledger.parent() {
+            Some(folder) if !folder.as_os_str().is_empty() => folder,
+            _ => Path::new("."),
+        };
+        let entries =
+            fs::read_dir(folder).map_err(|error| io_err("reading the ledger folder", &error))?;
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            // Its companions: `-wal`, `.key` and the like. The id has no dot, and ends in a digit.
+            let id = name.strip_prefix(&*prefix);
+            if id.is_some_and(|id| id.ends_with(|last: char| last.is_ascii_digit()))
+                && encrypt_like(ledger, &entry.path()).is_err()
+            {
+                left += 1;
+            }
+        }
+        Ok(left)
+    }
+
+    fn encrypt_like(ledger: &Path, aside: &Path) -> StorageResult<()> {
+        let path = aside.to_str().ok_or("the path is not valid text")?;
+        if ledger_file_state(path)? == LedgerFileState::Encrypted {
+            return Ok(());
+        }
+        let key = key_of(ledger).ok_or("the ledger is locked")?;
+        let key_file = KeyFile::read(ledger)
+            .map_err(|error| error.to_string())?
+            .ok_or("there is no key file")?;
+        encrypt_ledger(path, &key, &key_file)?;
+        storage_release_ledger(path);
+        forget_key(aside);
+        // Already part of the new file.
+        for companion in ["-journal", "-wal", "-shm"] {
+            remove_if_there(&beside(aside, companion))
+                .map_err(|error| io_err("removing a journal", &error))?;
+        }
         Ok(())
     }
 
@@ -318,6 +378,7 @@ mod tests {
     use crate::ledger_access::{lock_ledger, open_ledger, unlock_ledger};
     use crate::{
         copy_ledger, export_full_backup_json, export_protected_backup, initial_setup_pending,
+        protect_automatic_backups,
     };
     use ledgera_engine_vault::{KeyFile, SecretKey, recovery};
 
@@ -403,6 +464,54 @@ mod tests {
         assert_eq!(folder.files(), ["ledgera.db"]);
         assert_eq!(ledger_file_state(&path), Ok(LedgerFileState::Plain));
         assert_eq!(wallet(&path).unwrap(), "Savings");
+    }
+
+    #[test]
+    fn the_ledger_an_update_left_beside_is_encrypted_and_opens_on_its_own() {
+        let folder = Folder::new("rolled-back");
+        let path = folder.ledger();
+        let aside = format!("{path}.from-update-7-123");
+        copy_ledger(&path, Path::new(&aside)).unwrap();
+        fs::copy(&path, format!("{path}.restoring")).unwrap();
+        let key_aside = format!("{path}.key.from-update-7-123");
+        fs::write(&key_aside, "a key file").unwrap();
+        // Ends in the middle of a write: the entry is in the journal only.
+        let writer = open_ledger(&aside).unwrap();
+        writer
+            .execute_batch("PRAGMA journal_mode = WAL; UPDATE wallets SET name = 'Entered later';")
+            .unwrap();
+        let wal = fs::read(format!("{aside}-wal")).unwrap();
+        let main = fs::read(&aside).unwrap();
+        drop(writer);
+        fs::write(&aside, main).unwrap();
+        fs::write(format!("{aside}-wal"), wal).unwrap();
+
+        let (_, recovery_key) = encrypted(&path);
+        assert_eq!(protect_automatic_backups(&path), Ok(0));
+        assert_eq!(
+            folder.files(),
+            [
+                "ledgera.db",
+                "ledgera.db.from-update-7-123",
+                "ledgera.db.from-update-7-123.key",
+                "ledgera.db.key",
+                "ledgera.db.key.from-update-7-123",
+            ]
+        );
+        assert_eq!(ledger_file_state(&aside), Ok(LedgerFileState::Encrypted));
+        assert!(wallet(&aside).is_err(), "nothing keeps it unlocked");
+        let file = KeyFile::read(Path::new(&aside)).unwrap().unwrap();
+        let own = file.open(&recovery_key, true).unwrap().ledger;
+        assert_eq!(unlock_ledger(&aside, &own), Ok(true));
+        assert_eq!(wallet(&aside).unwrap(), "Entered later");
+        storage_release_ledger(&aside);
+        assert_eq!(protect_automatic_backups(&path), Ok(0));
+
+        // One that cannot be converted is reported and stays.
+        let broken = format!("{path}.from-update-8-1");
+        fs::write(&broken, "SQLite format 3\0 and nothing more").unwrap();
+        assert_eq!(protect_automatic_backups(&path), Ok(1));
+        assert!(Path::new(&broken).exists());
     }
 
     #[test]

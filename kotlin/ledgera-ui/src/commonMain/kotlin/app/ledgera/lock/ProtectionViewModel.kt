@@ -29,8 +29,11 @@ sealed interface ProtectionDialog {
     data class About(val renew: Boolean) : ProtectionDialog
     /** Another profile is encrypted: the same recovery key will open this one. */
     data object AboutShared : ProtectionDialog
-    /** [group]: which four characters (from 1) the person types back. Not a data class: it holds a key. */
-    class NewKey(val key: String, val group: Int, val renew: Boolean) : ProtectionDialog
+    /**
+     * [group]: which four characters (from 1) the person types back. [signedIn]: false when nobody
+     * could ask the account for its key. Not a data class: it holds a key.
+     */
+    class NewKey(val key: String, val group: Int, val renew: Boolean, val signedIn: Boolean) : ProtectionDialog
     /** The cloud has a recovery key already: the ledger gets the same. */
     data object CloudKey : ProtectionDialog
     data object Disable : ProtectionDialog
@@ -42,6 +45,8 @@ data class ProtectionUiState(
     /** False: there is nowhere to keep the key, so encryption cannot be turned on. */
     val storeAvailable: Boolean = true,
     val reminder: Boolean = false,
+    /** The recovery key opens this ledger no more, until a new one is made. */
+    val keyFileLost: Boolean = false,
     val dialog: ProtectionDialog? = null,
     val busy: Boolean = false,
     val error: String? = null,
@@ -57,7 +62,9 @@ class ProtectionViewModel(
     /** How the last change of this ledger failed. */
     failure: String? = null,
 ) {
-    private val mutableState = MutableStateFlow(ProtectionUiState(protection.encrypted, error = failure ?: protection.cloudAhead()))
+    private val mutableState = MutableStateFlow(
+        ProtectionUiState(protection.encrypted, keyFileLost = protection.keyFileLost, error = failure ?: protection.cloudAhead()),
+    )
     val state: StateFlow<ProtectionUiState> = mutableState.asStateFlow()
 
     private val mutableChange = MutableStateFlow<ProtectionChange?>(null)
@@ -73,8 +80,13 @@ class ProtectionViewModel(
         }
     }
 
-    /** Whether to remind of the recovery key outside the card; true once. */
-    suspend fun takeReminder(): Boolean = withContext(dispatcher) { protection.takeReminder() }
+    /** What to say about the recovery key when the ledger has opened: the reminder comes once, a lost key file every time. */
+    suspend fun takeNotice(): String? = when {
+        protection.keyFileLost -> "The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page"
+        withContext(dispatcher) { protection.takeReminder() } ->
+            "Do you still have the recovery key of the ledger? Check it in Settings, on the Data page"
+        else -> null
+    }
 
     fun enable() = run("The recovery key could not be made") {
         val shared = withContext(dispatcher) { protection.hasSharedKey() }
@@ -101,11 +113,12 @@ class ProtectionViewModel(
     /** From the explanation to the key: a new one, or the one the cloud has already. */
     fun next() = run("The recovery key could not be made") {
         val about = state.value.dialog as? ProtectionDialog.About ?: return@run
-        val next = if (!about.renew && cloud.cloudRecoveryState() == RecoveryKeyState.SAVED) {
+        val saved = if (about.renew) null else cloud.cloudRecoveryState()
+        val next = if (saved == RecoveryKeyState.SAVED) {
             ProtectionDialog.CloudKey
         } else {
             val key = withContext(dispatcher) { protection.newRecoveryKey() }
-            ProtectionDialog.NewKey(key, group = Random.nextInt(1, key.split('-').size + 1), renew = about.renew)
+            ProtectionDialog.NewKey(key, group = Random.nextInt(1, key.split('-').size + 1), about.renew, signedIn = saved != null)
         }
         show(next)
     }
@@ -118,15 +131,16 @@ class ProtectionViewModel(
             return@run
         }
         if (!dialog.renew) {
-            decide(ProtectionChange.Encrypt(dialog.key))
+            decide(ProtectionChange.Encrypt(dialog.key, cloudHasKey = dialog.signedIn))
             return@run
         }
         // Before the ledger: when the server does not answer, both still open with the old key.
-        if (cloud.cloudRecoveryState() == RecoveryKeyState.SAVED) {
+        val saved = cloud.cloudRecoveryState()
+        if (saved == RecoveryKeyState.SAVED) {
             cloud.saveCloudRecovery(dialog.key)
             withContext(dispatcher) { protection.cloudTookNewKey() }
         }
-        decide(ProtectionChange.Renew(dialog.key))
+        decide(ProtectionChange.Renew(dialog.key, cloudHasKey = saved != null))
     }
 
     fun useCloudKey(typed: String) = run("The recovery key could not be checked") {

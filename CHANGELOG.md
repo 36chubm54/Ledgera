@@ -159,6 +159,11 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Encryption: a ledger that an update left beside the restored one after it was taken back (`ledgera.db.from-update-…`) is encrypted together with the ledger, with a key file of its own. It stayed readable for good.
+- Encryption: copies kept by the updater that could not be deleted when the ledger was encrypted are tried again at each opening, like the automatic copies. One that is in use no longer keeps the others, and those of an update still being installed stay until it is over.
+- Kotlin Desktop: a missing or damaged key file of an encrypted ledger is noticed. The protection card promised that the recovery key opens the ledger, though it could not any more. Now the card and a notice at every start say so and offer a new key; if another profile is encrypted, the file is restored by itself and the recovery key stays the same.
+- Kotlin Desktop: a recovery key made while signed out of the account is remembered as unknown to the cloud. After signing in the Account card asks for the key of the ledger if the cloud has a copy; the copy used to stay behind the old key without a word.
+- Kotlin Desktop: a profile in the archive no longer asks to check the recovery key on a card it does not show. The question comes when the profile returns.
 - Kotlin Desktop: the fields of a form are as wide as the form in the asset, goal, distribution item, mandatory template, mandatory payment, currency rate and API key windows; some ended halfway. The asset categories go to a second line instead of being cut off, and "Refresh assets" is no taller than its rows.
 - Kotlin Desktop: a click beside a form with something typed in it no longer closes it. What was typed was lost without a question, on every tab. Cancel and `Escape` close it as before, and an untouched form still closes by such a click.
 - Kotlin Desktop: values typed in "Refresh assets" stay when a sync changes an asset meanwhile. They were all reset.

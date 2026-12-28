@@ -342,9 +342,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         // Not in this composition: leaving the window must not stop it half way.
                         LaunchedEffect(change) { change?.let(host::changeProtection) }
                         LaunchedEffect(settled) {
-                            if (settled && protection.takeReminder()) {
-                                startupNotice = "Do you still have the recovery key of the ledger? Check it in Settings, on the Data page"
-                            }
+                            if (settled) protection.takeNotice()?.let { startupNotice = it }
                         }
                         if (setupPending) LaunchedEffect(protection) { protection.look() }
                     }
