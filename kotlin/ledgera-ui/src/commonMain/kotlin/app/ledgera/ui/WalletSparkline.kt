@@ -1,5 +1,8 @@
 package app.ledgera.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -72,13 +75,20 @@ internal fun WalletSparkline(
     val glow = trend != SparklineTrend.Flat
     val zeroColor = MaterialTheme.colorScheme.outlineVariant
     val glowAlpha = if (darkSurface) SparklineGlowAlphaDark else SparklineGlowAlphaLight
+    val hints = LocalTouchHints.current
+    val tooltip = rememberTooltipState()
+    val scope = rememberCoroutineScope()
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(label) } },
-        state = rememberTooltipState(),
+        state = tooltip,
         modifier = modifier,
     ) {
-        Canvas(footprint.semantics { contentDescription = label }) {
+        val tap = if (hints == null) Modifier else Modifier.clickable {
+            hints.openedSparkline()
+            scope.launch { tooltip.show() }
+        }
+        Canvas(tap.then(footprint).semantics { contentDescription = label }) {
             val strokePx = SparklineStroke.toPx()
             val geometry = sparklineGeometry(series.balances, size.width, size.height, strokePx / 2f)
             val path = Path().apply {

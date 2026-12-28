@@ -1,5 +1,8 @@
 package app.ledgera.analytics
 
+import app.ledgera.theme.LocalPhoneLayout
+import app.ledgera.ui.chartPointer
+import app.ledgera.ui.LocalTouchHints
 import androidx.compose.ui.graphics.luminance
 import app.ledgera.ui.categoryPaletteColor
 import app.ledgera.ui.ledgerExpenseColor
@@ -132,6 +135,14 @@ fun AnalyticsScreen(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
                     Box(Modifier.fillMaxWidth().height(28.dp)) {
+                        if (hoveredCapitalIndex == null && LocalTouchHints.current != null) {
+                            LText(
+                                "Tap the chart to see the amount",
+                                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Ledgera.colors.muted,
+                            )
+                        }
                         hoveredCapitalIndex?.let { index ->
                             snapshot.capital.getOrNull(index)?.let { point ->
                                 Surface(color = Color.Transparent) {
@@ -271,6 +282,7 @@ private val MonthlyTableMinWidth = 520.dp
 
 @Composable
 private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>, onOpenRecords: (OperationFilter) -> Unit) {
+    if (LocalPhoneLayout.current) return PhoneMonthlyCard(rows, onOpenRecords)
     LedgeraCard(Modifier.fillMaxWidth().height(400.dp)) { Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         LText("Monthly report", style = MaterialTheme.typography.titleMedium)
         // Below MonthlyTableMinWidth the table keeps that width and scrolls sideways, so headers and
@@ -313,6 +325,38 @@ private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>, onOpenRecords: (Operati
         }
         }
     } }
+}
+
+/** Five columns do not fit a phone: the month and its savings rate stand above its three amounts. */
+@Composable
+private fun PhoneMonthlyCard(rows: List<AnalyticsMonthlyRow>, onOpenRecords: (OperationFilter) -> Unit) {
+    SectionCard("Monthly report") {
+        val small = MaterialTheme.typography.bodySmall
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+            LText("Income", Modifier.weight(1f), color = Ledgera.colors.muted, style = small)
+            LText("Expenses", Modifier.weight(1f), color = Ledgera.colors.muted, style = small, textAlign = TextAlign.Center)
+            LText("Cashflow", Modifier.weight(1f), color = Ledgera.colors.muted, style = small, textAlign = TextAlign.End)
+        }
+        rows.forEach { row ->
+            val cashflowColor = when {
+                row.cashflowBase.isPositive -> ledgerIncomeColor()
+                row.cashflowBase.isNegative -> ledgerExpenseColor()
+                else -> Color.Unspecified
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(DateValidation.formatYearMonthForDisplay(row.month), style = MaterialTheme.typography.labelLarge)
+                    LText("Savings ${row.savingsRate.regionDecimal(1)}%", color = Ledgera.colors.muted, style = small)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                    val figure = Modifier.weight(1f)
+                    FigureText(row.incomeBase.regionAmount(), row.incomeFilter, onOpenRecords, figure, style = small)
+                    FigureText(row.expensesBase.regionAmount(), row.expensesFilter, onOpenRecords, figure, style = small, alignment = Alignment.Center)
+                    FigureText(row.cashflowBase.regionAmount(), row.cashflowFilter, onOpenRecords, figure, cashflowColor, small, Alignment.CenterEnd)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -385,7 +429,7 @@ private fun SelectorRow(
     onRefresh: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         LText(label, style = MaterialTheme.typography.labelLarge)
         Box {
             OutlinedButton(onClick = { expanded = true }, enabled = options.isNotEmpty()) {
@@ -436,6 +480,15 @@ internal fun CategoryChart(rows: List<AnalyticsBreakdownRow>, onOpenRecords: (Op
     Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
         Box(Modifier.size(290.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
             InteractiveDonutChart(rows, selected?.label, Modifier.fillMaxSize()) { selected = it }
+            if (selected == null && LocalTouchHints.current != null) {
+                LText(
+                    "Tap a segment to see the amount",
+                    Modifier.width(150.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+            }
             selected?.let { row ->
                 Column(
                     Modifier.padding(12.dp),
@@ -509,26 +562,14 @@ private fun LineChart(
         Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             Column(Modifier.width(chartWidth)) {
                 Box(Modifier.width(chartWidth).height(310.dp)) {
-                    Canvas(Modifier.fillMaxSize().pointerInput(points) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val position = event.changes.firstOrNull()?.position
-                                if (event.type == PointerEventType.Exit) {
-                                    onHover(null)
-                                } else {
-                                    position?.let {
-                                        val inset = 28f
-                                        val usableWidth = (size.width - inset * 2f).coerceAtLeast(1f)
-                                        onHover(
-                                            (((it.x - inset) / usableWidth) * points.lastIndex.coerceAtLeast(0))
-                                                .toInt()
-                                                .coerceIn(0, points.lastIndex.coerceAtLeast(0))
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    Canvas(Modifier.fillMaxSize().chartPointer(points) { at, width, _ ->
+                        onHover(at?.let {
+                            val inset = 28f
+                            val usableWidth = (width - inset * 2f).coerceAtLeast(1f)
+                            (((it.x - inset) / usableWidth) * points.lastIndex.coerceAtLeast(0))
+                                .toInt()
+                                .coerceIn(0, points.lastIndex.coerceAtLeast(0))
+                        })
                     }) {
                         val values = points.map { it.second }
                         val dataMin = values.minOrNull() ?: 0.0
@@ -621,27 +662,22 @@ private fun InteractiveDonutChart(
             count = rows.size,
             selected = rows.indexOfFirst { it.label == selectedLabel }.takeIf { it >= 0 },
             onSelect = { onSelected(rows[it]) },
-        ).pointerInput(rows) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val position = event.changes.firstOrNull()?.position ?: continue
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val dx = position.x - center.x
-                    val dy = position.y - center.y
-                    val radius = kotlin.math.sqrt(dx * dx + dy * dy)
-                    val diameter = minOf(size.width, size.height)
-                    if (radius > diameter / 2f || radius < diameter * DONUT_HOLE_RADIUS) continue
-                    val angle = (Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())) + 450.0) % 360.0
-                    var cursor = 0.0
-                    rows.firstOrNull { row ->
-                        val next = cursor + row.amountBase.toDouble() / total * 360.0
-                        val match = angle >= cursor && angle < next
-                        cursor = next
-                        match
-                    }?.let(onSelected)
-                }
-            }
+        ).chartPointer(rows) { at, width, height ->
+            // Off the ring the choice stays: its buttons are in the middle.
+            if (at == null) return@chartPointer
+            val dx = at.x - width / 2f
+            val dy = at.y - height / 2f
+            val radius = kotlin.math.sqrt(dx * dx + dy * dy)
+            val diameter = minOf(width, height)
+            if (radius > diameter / 2f || radius < diameter * DONUT_HOLE_RADIUS) return@chartPointer
+            val angle = (Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())) + 450.0) % 360.0
+            var cursor = 0.0
+            rows.firstOrNull { row ->
+                val next = cursor + row.amountBase.toDouble() / total * 360.0
+                val match = angle >= cursor && angle < next
+                cursor = next
+                match
+            }?.let(onSelected)
         },
     ) {
         val strokeWidth = 16.dp.toPx()
@@ -723,6 +759,9 @@ internal fun CashflowChart(
             LegendDot(incomeColor, "Income")
             LegendDot(expenseColor, "Expenses")
         }
+        if (LocalTouchHints.current != null) {
+            LText("Tap a bar to see the amounts", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
+        }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val chartWidth = if (stretchToWidth) {
                 maxOf(560.dp, maxWidth, (rows.size * 48).dp)
@@ -737,6 +776,7 @@ internal fun CashflowChart(
                 return if (position.y < size.height / 2f) bar.incomeFilter else bar.expensesFilter
             }
             var overLink by remember(rows) { mutableStateOf(false) }
+            val touch = LocalTouchHints.current != null
             Box(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
                 Column(Modifier.width(chartWidth)) {
                 Canvas(
@@ -744,17 +784,13 @@ internal fun CashflowChart(
                         selectedIndex = index
                         val barStart = (scroll.maxValue + scroll.viewportSize) * index / rows.size
                         scope.launch { scroll.animateScrollTo(barStart - scroll.viewportSize / 2) }
-                    }.pointerHoverIcon(if (overLink) PointerIcon.Hand else PointerIcon.Default).pointerInput(rows) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val position = event.changes.firstOrNull()?.position ?: continue
-                                selectedIndex = barIndex(position.x, size.width, rows.size)
-                                overLink = filterAt(position, size) != null
-                            }
-                        }
-                    }.pointerInput(rows) {
-                        detectTapGestures { position -> filterAt(position, size)?.let(onOpenRecords) }
+                    }.pointerHoverIcon(if (overLink) PointerIcon.Hand else PointerIcon.Default).chartPointer(rows) { at, width, height ->
+                        if (at == null) return@chartPointer
+                        selectedIndex = barIndex(at.x, width, rows.size)
+                        overLink = filterAt(at, IntSize(width, height)) != null
+                    }.pointerInput(rows, touch) {
+                        // A finger sees the amounts first; they open their operations themselves.
+                        if (!touch) detectTapGestures { position -> filterAt(position, size)?.let(onOpenRecords) }
                     },
                 ) {
                     val baseline = size.height / 2f

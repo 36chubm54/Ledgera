@@ -782,7 +782,12 @@ fun AppShell(
                 },
             )
         }
-        profiles?.let { ProfileDialogs(it, suggestedCurrency, settingsFileActions::openBackupPath, settingsFileActions::saveBackupPath) }
+        profiles?.let {
+            ProfileDialogs(it, suggestedCurrency, settingsFileActions::openBackupPath) { protectedCopy, onChosen ->
+                // Only the desktop has profiles, and there the path is the chosen file itself.
+                settingsFileActions.saveBackupPath(protectedCopy) { target -> onChosen(target.path) }
+            }
+        }
         if (showShortcutHelp) {
             ShortcutHelpDialog(
                 registry = registry,

@@ -518,18 +518,21 @@ class LedgerHostTest {
         profiles.showDelete(spain)
         settle()
         assertEquals(ProfileDialog.Delete(spain, encrypted = true), profiles.state.value.dialog)
-        profiles.delete("password") { null }
+        profiles.delete("password") { _, _ -> }
         settle()
         assertEquals(emptyList(), log, "no place for the copy was chosen")
 
         opener.copyProblem = "locked"
-        profiles.delete("password") { "/copy" }
+        profiles.delete("password") { _, onChosen -> onChosen("/copy") }
         settle()
         assertEquals("locked", profiles.state.value.error)
         assertEquals(2, shown.profiles.size)
 
         opener.copyProblem = null
-        profiles.delete("password") { protected -> "/copy".also { assertTrue(protected) } }
+        profiles.delete("password") { protected, onChosen ->
+            assertTrue(protected)
+            onChosen("/copy")
+        }
         settle()
         assertEquals(listOf("copy spain /copy password", "delete spain", "forget spain"), log)
         assertEquals(listOf("main"), shown.profiles.map { it.id })
@@ -544,7 +547,7 @@ class LedgerHostTest {
         opener.secretsStay = true
         profiles.showDelete(shown.others.single())
         settle()
-        profiles.delete(null) { "/copy" }
+        profiles.delete(null) { _, onChosen -> onChosen("/copy") }
         settle()
         assertTrue("stayed" in profiles.state.value.notice!!)
     }

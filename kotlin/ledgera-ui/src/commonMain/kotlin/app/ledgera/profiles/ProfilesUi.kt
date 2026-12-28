@@ -279,8 +279,8 @@ fun OtherProfiles(viewModel: ProfilesViewModel, modifier: Modifier = Modifier) {
 fun ProfileDialogs(
     viewModel: ProfilesViewModel,
     suggestedCurrency: String?,
-    pickBackup: () -> String?,
-    pickCopy: (protectedCopy: Boolean) -> String?,
+    pickBackup: (onChosen: (path: String) -> Unit) -> Unit,
+    pickCopy: (protectedCopy: Boolean, onChosen: (path: String) -> Unit) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val shortcutController = LocalShortcutController.current
@@ -340,7 +340,7 @@ private fun DeleteProfileDialog(
     encrypted: Boolean,
     state: ProfilesUiState,
     viewModel: ProfilesViewModel,
-    pickCopy: (Boolean) -> String?,
+    pickCopy: (Boolean, (String) -> Unit) -> Unit,
 ) {
     val copy = remember(profile.id) { BackupExportForm(encrypted) }
     AlertDialog(

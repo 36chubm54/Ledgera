@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.SaveTarget
 import app.ledgera.ui.ENTRY_GONE_NOTICE
 import app.ledgera.bridge.SettingsEngine
 import app.ledgera.bridge.currentVersion
@@ -361,9 +362,13 @@ class SettingsViewModel(
     fun exportBackup(path: String?, password: String? = null) {
         val normalized = path?.trim().orEmpty()
         if (normalized.isEmpty()) return showError(IllegalArgumentException("Backup file is required"))
+        exportBackup(SaveTarget(normalized), password)
+    }
+
+    fun exportBackup(target: SaveTarget, password: String?) {
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
-            runCatching { engine.exportFullBackup(normalized, password) }
+            runCatching { target.write { path -> engine.exportFullBackup(path, password) } }
                 .onSuccess { result ->
                     mutableState.value = mutableState.value.copy(
                         loading = false,

@@ -1,5 +1,9 @@
 package app.ledgera.debts
 
+import app.ledgera.ui.ChipRow
+import app.ledgera.ui.formMaxHeight
+import app.ledgera.ui.AmountKeyboard
+import app.ledgera.ui.FormDialog
 import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.LText
@@ -505,23 +509,20 @@ private fun CreateDebtDialog(
 ) {
     val initialFocus = rememberInitialFocusRequester()
     val validationError = DebtsValidation.validateCreateDraft(draft, baseCurrency)
-    AlertDialog(
+    FormDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         properties = formProperties(draft),
         title = { LText(if (draft.kind == "loan") "Add loan" else "Add debt") },
         text = {
             Column(
                 Modifier.wideDialogWidth()
-                    .heightIn(max = 640.dp)
+                    .formMaxHeight(640.dp)
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 LText("Wallet", fontWeight = FontWeight.Medium)
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                ) {
+                ChipRow(Modifier.fillMaxWidth()) {
                     wallets.forEach { wallet ->
                         val selected = wallet.id == draft.walletId
                         if (selected) {
@@ -556,6 +557,7 @@ private fun CreateDebtDialog(
                     value = draft.amount,
                     onValueChange = { onDraftChange(draft.copy(amount = it.lineSafe())) },
                     label = { LText("Amount") },
+                    keyboardOptions = AmountKeyboard,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -603,14 +605,14 @@ private fun EditDebtDialog(
 ) {
     val initialFocus = rememberInitialFocusRequester()
     val validationError = DebtsValidation.validateEditDraft(draft)
-    AlertDialog(
+    FormDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         properties = openFormProperties(touched),
         title = { LText(if (draft.kind == "loan") "Edit loan" else "Edit debt") },
         text = {
             Column(
                 Modifier.wideDialogWidth()
-                    .heightIn(max = 560.dp)
+                    .formMaxHeight(560.dp)
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
@@ -640,6 +642,7 @@ private fun EditDebtDialog(
                         }
                     },
                     label = { LText("Amount") },
+                    keyboardOptions = AmountKeyboard,
                     singleLine = true,
                     readOnly = draft.closed,
                     modifier = Modifier.fillMaxWidth(),
@@ -686,14 +689,14 @@ private fun DebtActionDialog(
         "close" -> "Close debt"
         else -> "Register payment"
     }
-    AlertDialog(
+    FormDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         properties = formProperties(draft),
         title = { LText(title) },
         text = {
             Column(
                 Modifier.wideDialogWidth()
-                    .heightIn(max = 560.dp)
+                    .formMaxHeight(560.dp)
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
@@ -703,10 +706,7 @@ private fun DebtActionDialog(
                 }
                 if (requiresWallet) {
                     LText("Wallet", fontWeight = FontWeight.Medium)
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                    ) {
+                    ChipRow(Modifier.fillMaxWidth()) {
                         wallets.forEach { wallet ->
                             val selected = wallet.id == draft.walletId
                             if (selected) {
@@ -738,6 +738,7 @@ private fun DebtActionDialog(
                         }
                     },
                     label = { LText(if (draft.action == "close") "Remaining amount" else "Amount") },
+                    keyboardOptions = AmountKeyboard,
                     singleLine = true,
                     readOnly = draft.action == "close",
                     modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),

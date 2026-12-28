@@ -28,11 +28,12 @@ import app.ledgera.localization.buildLocalizationCatalogs
 import app.ledgera.localization.parseLocalizationCatalog
 import app.ledgera.resources.Res
 import app.ledgera.settings.InitialSetupWizard
-import app.ledgera.settings.NoSettingsFileActions
 import app.ledgera.shell.AppShell
 import app.ledgera.shell.SectionBar
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.ui.LaunchSplash
+import app.ledgera.ui.LocalTouchHints
+import app.ledgera.ui.TouchHints
 import java.util.Currency
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -51,14 +52,19 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
     var catalogs by remember { mutableStateOf<LocalizationCatalogs?>(null) }
     LaunchedEffect(Unit) { catalogs = withContext(Dispatchers.Default) { loadCatalogs() } }
     val state by app.state.collectAsState()
+    app.files.Connect()
 
+    val hints = remember { TouchHints(settings.sparklineOpened) { settings.sparklineOpened = true } }
     val phone = LocalConfiguration.current.screenWidthDp < PHONE_MAX_WIDTH_DP
     LedgeraTheme(appearance = appearance, phone = phone) {
         // The surface also lies under the system bars; the content keeps clear of them.
         Surface(Modifier.fillMaxSize()) {
             // Until the texts are there nothing is said in the wrong language.
             val loaded = catalogs ?: return@Surface
-            CompositionLocalProvider(LocalAppLocalization provides AppLocalization(language, region, loaded)) {
+            CompositionLocalProvider(
+                LocalAppLocalization provides AppLocalization(language, region, loaded),
+                LocalTouchHints provides hints,
+            ) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     val open = state as? AndroidLedgerState.Open
                     if (open == null) {
@@ -103,6 +109,10 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         onStartupNoticeShown = { notice = null },
                         suggestedCurrency = currency,
                         sectionBar = sectionBar,
+                        operationsFileActions = app.files.operations,
+                        mandatoryFileActions = app.files.mandatory,
+                        reportsFileActions = app.files.reports,
+                        settingsFileActions = app.files.settings,
                     )
                     if (setupPending) {
                         InitialSetupWizard(
@@ -121,7 +131,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                             // Both need the Android Keystore.
                             syncViewModel = null,
                             accountViewModel = null,
-                            fileActions = NoSettingsFileActions,
+                            fileActions = app.files.settings,
                         ) {
                             ledger.setupCompleted()
                             notice = "Initial setup saved"

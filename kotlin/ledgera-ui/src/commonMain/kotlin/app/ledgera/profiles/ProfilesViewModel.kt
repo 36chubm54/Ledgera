@@ -130,10 +130,13 @@ class ProfilesViewModel(
     }
 
     /** [pickPath] is asked for the file of the copy; without one nothing is deleted. */
-    fun delete(password: String?, pickPath: (protectedCopy: Boolean) -> String?) {
+    fun delete(password: String?, pickPath: (protectedCopy: Boolean, onChosen: (path: String) -> Unit) -> Unit) {
         val profile = (state.value.dialog as? ProfileDialog.Delete)?.profile ?: return
         if (state.value.busy) return
-        val path = pickPath(password != null) ?: return
+        pickPath(password != null) { path -> delete(profile, path, password) }
+    }
+
+    private fun delete(profile: LedgerProfile, path: String, password: String?) {
         run("The profile could not be deleted") {
             val clean = try {
                 host.delete(profile, path, password)

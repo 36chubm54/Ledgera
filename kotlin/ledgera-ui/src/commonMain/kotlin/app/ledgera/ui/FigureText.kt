@@ -1,5 +1,9 @@
 package app.ledgera.ui
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -70,6 +74,8 @@ fun LinkText(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
+    // Without a mouse nothing shows on the way to the text, so it is marked from the start.
+    val mark = if (LocalTouchHints.current == null) Modifier else Modifier.dashedUnderline(MaterialTheme.colorScheme.primary)
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { label?.let { PlainTooltip { Text(it) } } },
@@ -82,10 +88,22 @@ fun LinkText(
                 .pointerHoverIcon(PointerIcon.Hand)
                 // While it has the focus, Enter opens it instead of running a tab's shortcut.
                 .shortcutInput(ShortcutInputKind.LINK)
-                .clickable(interaction, indication = null, onClickLabel = label, role = Role.Button, onClick = onClick),
+                .clickable(interaction, indication = null, onClickLabel = label, role = Role.Button, onClick = onClick)
+                .then(mark),
             color = color,
             style = style,
             textDecoration = if (hovered || focused) TextDecoration.Underline else null,
         )
     }
+}
+
+private fun Modifier.dashedUnderline(color: Color) = drawBehind {
+    val dash = 3.dp.toPx()
+    drawLine(
+        color,
+        Offset(0f, size.height),
+        Offset(size.width, size.height),
+        strokeWidth = 1.dp.toPx(),
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)),
+    )
 }

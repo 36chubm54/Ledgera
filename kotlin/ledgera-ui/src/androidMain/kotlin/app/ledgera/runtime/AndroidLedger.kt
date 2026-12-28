@@ -31,6 +31,7 @@ class AndroidLedger(context: Context) {
     val settings = AndroidSettings(context)
     private val file = context.filesDir.resolve("ledger.db")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val files = AndroidFiles(context, scope)
     private val mutableState = MutableStateFlow<AndroidLedgerState>(AndroidLedgerState.Opening)
     val state: StateFlow<AndroidLedgerState> = mutableState.asStateFlow()
 

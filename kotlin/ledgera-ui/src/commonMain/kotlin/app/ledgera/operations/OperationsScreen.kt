@@ -1,5 +1,12 @@
 package app.ledgera.operations
 
+import app.ledgera.ui.ChipRow
+import app.ledgera.ui.LocalTouchHints
+import app.ledgera.ui.chosenFileLabel
+import app.ledgera.ui.SaveTarget
+import app.ledgera.ui.formMaxHeight
+import app.ledgera.ui.AmountKeyboard
+import app.ledgera.ui.FormDialog
 import app.ledgera.localization.regionAmount
 import app.ledgera.localization.RegionFormatRuntime
 
@@ -115,8 +122,9 @@ import app.ledgera.shortcuts.focusOnOpen
 import app.ledgera.shortcuts.InitialFocusRequester
 
 interface OperationsFileActions {
-    fun openImportPath(): String?
-    fun saveExportPath(): String?
+    /** Asks for a file; without one [onChosen] is not called. On Android the answer comes later. */
+    fun openImportPath(onChosen: (path: String) -> Unit)
+    fun saveExportPath(onChosen: (SaveTarget) -> Unit)
 }
 
 /** Below this width the journal moves under the wallets instead of beside them. */
@@ -128,8 +136,8 @@ private val OperationsNarrowJournalHeight = 640.dp
 private const val PHONE_ITEMS_BEFORE_JOURNAL = 2
 
 object NoOperationsFileActions : OperationsFileActions {
-    override fun openImportPath(): String? = null
-    override fun saveExportPath(): String? = null
+    override fun openImportPath(onChosen: (path: String) -> Unit) = Unit
+    override fun saveExportPath(onChosen: (SaveTarget) -> Unit) = Unit
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -257,7 +265,7 @@ fun OperationsScreen(
                     listOfNotNull(
                         // One line of buttons on a phone.
                         ("Add transfer" to openTransfer).takeIf { phone && !viewOnly && state.wallets.size >= 2 },
-                        ("Import" to { viewModel.previewImportRecords(fileActions.openImportPath()) }).takeUnless { viewOnly },
+                        ("Import" to { fileActions.openImportPath(viewModel::previewImportRecords) }).takeUnless { viewOnly },
                         "Export" to { confirmExport = true },
                         ("Selective delete" to viewModel::startSelectiveDelete).takeIf { !viewOnly && state.hasBulkDeleteCandidates },
                         ("Delete all" to { confirmDeleteAll = true })
@@ -518,7 +526,7 @@ fun OperationsScreen(
         ExportOperationsConfirmDialog(
             onConfirm = {
                 confirmExport = false
-                viewModel.exportRecords(fileActions.saveExportPath())
+                fileActions.saveExportPath(viewModel::exportRecords)
             },
             onCancel = { confirmExport = false },
         )
@@ -576,6 +584,14 @@ private fun WalletBalancesCard(
             if (LocalPhoneLayout.current) {
                 Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
                     wallets.forEach { wallet -> PhoneWalletRow(wallet, walletSeries[wallet.id]) }
+                    val hints = LocalTouchHints.current
+                    if (hints?.sparklineOpened == false && wallets.any { (walletSeries[it.id]?.balances?.size ?: 0) > 1 }) {
+                        LText(
+                            "Tap a wallet's chart to see how much changed over 30 days. Underlined amounts open their operations.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Ledgera.colors.muted,
+                        )
+                    }
                 }
                 return@SectionCard
             }
@@ -725,7 +741,7 @@ private fun CreateTransferDialog(
         )
     }
 
-    AlertDialog(
+    FormDialog(
         onDismissRequest = onCancel,
         properties = formProperties(fromWalletId, toWalletId, date, amount, commissionAmount, note),
         title = { LText("Add transfer") },
@@ -771,6 +787,7 @@ private fun CreateTransferDialog(
                     value = amount,
                     onValueChange = { amount = it },
                     label = { LText("Amount") },
+                    keyboardOptions = AmountKeyboard,
                     singleLine = true,
                 )
                 if (crossCurrency) {
@@ -803,6 +820,7 @@ private fun CreateTransferDialog(
                     value = commissionAmount,
                     onValueChange = { commissionAmount = it },
                     label = { LText("Commission") },
+                    keyboardOptions = AmountKeyboard,
                     singleLine = true,
                 )
                 OutlinedTextField(
@@ -848,10 +866,7 @@ private fun WalletChips(
     selectedWalletId: Long,
     onWalletChanged: (WalletOption) -> Unit,
 ) {
-    Row(
-        modifier = Modifier.width(DialogContentWidth).horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    ChipRow(Modifier.width(DialogContentWidth)) {
         wallets.forEach { wallet ->
             FilterChip(
                 selected = wallet.id == selectedWalletId,
@@ -929,7 +944,7 @@ private fun CreateOperationDialog(
     )
     fun submitOperation() = onSubmit(request)
 
-    AlertDialog(
+    FormDialog(
         onDismissRequest = onCancel,
         properties = formProperties(request, tags),
         title = { LText("Add operation") },
@@ -1039,10 +1054,7 @@ private fun CreateOperationForm(
                 FilterChip(type == "expense", { onTypeChanged("expense") }, label = { LText("Expense") })
             }
             LText("Wallet", style = MaterialTheme.typography.labelLarge)
-            Row(
-                modifier = Modifier.width(DialogContentWidth).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            ChipRow(Modifier.width(DialogContentWidth)) {
                 wallets.forEach { wallet ->
                     FilterChip(
                         selected = wallet.id == walletId,
@@ -1071,6 +1083,7 @@ private fun CreateOperationForm(
             value = amount,
             onValueChange = onAmountChanged,
             label = { LText("Amount") },
+            keyboardOptions = AmountKeyboard,
             singleLine = true,
         )
         OutlinedTextField(
@@ -1145,7 +1158,7 @@ private fun EditOperationDialog(
         baseCurrency = baseCurrency,
     )
 
-    AlertDialog(
+    FormDialog(
         onDismissRequest = onCancel,
         properties = openFormProperties(touched),
         title = { LText(if (LocalViewOnly.current) "View only" else "Edit operation") },
@@ -1212,10 +1225,7 @@ private fun EditOperationFields(
             FilterChip(draft.type == "income", { onDraftChanged(draft.copy(type = "income")) }, label = { LText("Income") })
             FilterChip(draft.type == "expense", { onDraftChanged(draft.copy(type = "expense")) }, label = { LText("Expense") })
         }
-        Row(
-            modifier = Modifier.width(DialogContentWidth).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        ChipRow(Modifier.width(DialogContentWidth)) {
             wallets.forEach { wallet ->
                 FilterChip(
                     selected = wallet.id == draft.walletId,
@@ -1245,6 +1255,7 @@ private fun EditOperationFields(
             value = draft.amountOriginal,
             onValueChange = { onDraftChanged(draft.copy(amountOriginal = it)) },
             label = { LText("Amount") },
+            keyboardOptions = AmountKeyboard,
             singleLine = true,
         )
         OutlinedTextField(
@@ -1315,7 +1326,7 @@ private fun EditTransferDialog(
         wallets = wallets,
     )
 
-    AlertDialog(
+    FormDialog(
         onDismissRequest = onCancel,
         properties = openFormProperties(touched),
         title = { LText(if (LocalViewOnly.current) "View only" else "Edit transfer #${draft.id}") },
@@ -1354,6 +1365,7 @@ private fun EditTransferDialog(
                     value = draft.amount,
                     onValueChange = { onDraftChanged(draft.copy(amount = it)) },
                     label = { LText("Amount") },
+                    keyboardOptions = AmountKeyboard,
                     singleLine = true,
                 )
                 OutlinedTextField(
@@ -1408,7 +1420,7 @@ private fun dialogFieldModifier(): Modifier = Modifier.fillMaxWidth()
 private fun dialogFormModifier(): Modifier =
     Modifier
         .width(DialogContentWidth)
-        .heightIn(max = 560.dp)
+        .formMaxHeight(560.dp)
         .verticalScroll(rememberScrollState())
 
 @Composable
@@ -1542,7 +1554,7 @@ private fun ImportPreviewDialog(
                     .formKeyboardNavigation(onCancel, onConfirm),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(path, style = MaterialTheme.typography.bodySmall)
+                Text(chosenFileLabel(path), style = MaterialTheme.typography.bodySmall)
                 LText("Rows to import: ${preview.imported}")
                 LText("Rows skipped: ${preview.skipped}")
                 if (preview.errors.isNotEmpty()) {

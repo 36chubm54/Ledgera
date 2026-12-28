@@ -43,7 +43,7 @@ fun LockedLedgerScreen(
     viewModel: LockedLedgerViewModel,
     /** Ways out that lead to another ledger. */
     others: @Composable () -> Unit = {},
-    pickBackup: () -> String?,
+    pickBackup: (onChosen: (path: String) -> Unit) -> Unit,
 ) {
     // This screen stands outside the app shell, whose controller the form fields rely on.
     ProvideShortcutController(rememberShortcutController()) { LockedLedgerContent(viewModel, others, pickBackup) }
@@ -51,7 +51,7 @@ fun LockedLedgerScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, others: @Composable () -> Unit, pickBackup: () -> String?) {
+private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, others: @Composable () -> Unit, pickBackup: (onChosen: (path: String) -> Unit) -> Unit) {
     val state by viewModel.state.collectAsState()
     var recoveryKey by remember { mutableStateOf("") }
     var confirmNew by remember { mutableStateOf(false) }
@@ -101,7 +101,7 @@ private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, others: @Compo
                         verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                     ) {
                         OutlinedButton(
-                            onClick = { pickBackup()?.trim()?.takeIf { it.isNotEmpty() }?.let(viewModel::restore) },
+                            onClick = { pickBackup(viewModel::restore) },
                             enabled = !state.busy,
                         ) { LText("Restore from backup") }
                         OutlinedButton(onClick = { confirmNew = true }, enabled = !state.busy) { LText("Start a new ledger") }

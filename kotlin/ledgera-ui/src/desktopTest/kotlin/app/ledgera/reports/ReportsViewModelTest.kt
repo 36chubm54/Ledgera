@@ -1,5 +1,6 @@
 package app.ledgera.reports
 
+import app.ledgera.ui.SaveTarget
 import app.ledgera.bridge.ReportsEngine
 import app.ledgera.model.Money
 import app.ledgera.model.ReportCategoryRow
@@ -43,7 +44,7 @@ class ReportsViewModelTest {
         viewModel.updatePeriodStart("03.01.2026")
 
         viewModel.export("csv", object : ReportsFileActions {
-            override fun saveReportPath(extension: String): String = "report.$extension"
+            override fun saveReportPath(extension: String, onChosen: (SaveTarget) -> Unit) = onChosen(SaveTarget("report.$extension"))
         })
 
         assertEquals("2026-01-01", engine.exportedFilters?.periodStart)
@@ -58,7 +59,7 @@ class ReportsViewModelTest {
         val palette = LedgeraThemes.Ocean.reportPdfPalette()
 
         viewModel.export("pdf", object : ReportsFileActions {
-            override fun saveReportPath(extension: String): String = "report.$extension"
+            override fun saveReportPath(extension: String, onChosen: (SaveTarget) -> Unit) = onChosen(SaveTarget("report.$extension"))
         }, pdfPalette = palette)
 
         assertEquals(palette, engine.exportedPalette)

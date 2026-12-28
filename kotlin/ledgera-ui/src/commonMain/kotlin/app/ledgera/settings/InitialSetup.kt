@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.AmountKeyboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -96,6 +97,7 @@ internal fun LedgerSetupFields(
             value = balance,
             onValueChange = onBalanceChange,
             label = { LText("Balance") },
+            keyboardOptions = AmountKeyboard,
             suffix = { Text(CurrencyValidation.normalizeCurrencyCode(currency)) },
             placeholder = { Text("0") },
             singleLine = true,

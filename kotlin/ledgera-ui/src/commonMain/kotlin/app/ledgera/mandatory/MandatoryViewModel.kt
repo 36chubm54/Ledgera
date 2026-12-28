@@ -1,5 +1,6 @@
 package app.ledgera.mandatory
 
+import app.ledgera.ui.SaveTarget
 import app.ledgera.bridge.KeyedRow
 import app.ledgera.bridge.MandatoryEngine
 import app.ledgera.bridge.currentVersion
@@ -685,10 +686,11 @@ class MandatoryViewModel(
 
     fun exportMandatory(path: String?) {
         val normalizedPath = path?.trim().orEmpty()
-        if (normalizedPath.isEmpty()) {
-            return
-        }
-        val format = mandatoryFileFormat(normalizedPath)
+        if (normalizedPath.isNotEmpty()) exportMandatory(SaveTarget(normalizedPath))
+    }
+
+    fun exportMandatory(target: SaveTarget) {
+        val format = mandatoryFileFormat(target.path)
         if (format == null) {
             mutableState.value = mutableState.value.copy(
                 error = "Unsupported mandatory file format. Use .csv or .xlsx",
@@ -699,9 +701,11 @@ class MandatoryViewModel(
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                val result = when (format) {
-                    MandatoryFileFormat.Csv -> engine.exportMandatoryCsv(normalizedPath)
-                    MandatoryFileFormat.Xlsx -> engine.exportMandatoryXlsx(normalizedPath)
+                val result = target.write { path ->
+                    when (format) {
+                        MandatoryFileFormat.Csv -> engine.exportMandatoryCsv(path)
+                        MandatoryFileFormat.Xlsx -> engine.exportMandatoryXlsx(path)
+                    }
                 }
                 mutableState.value = mutableState.value.copy(
                     loading = false,

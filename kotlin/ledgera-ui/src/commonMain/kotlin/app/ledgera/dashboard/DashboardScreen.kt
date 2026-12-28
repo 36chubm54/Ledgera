@@ -1,5 +1,10 @@
 package app.ledgera.dashboard
 
+import app.ledgera.ui.chartPointer
+import app.ledgera.ui.LocalTouchHints
+import app.ledgera.ui.formMaxHeight
+import app.ledgera.ui.AmountKeyboard
+import app.ledgera.ui.FormDialog
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
@@ -323,6 +328,7 @@ private fun CapitalCard(points: List<DashboardCapitalPoint>) {
             else {
                 CapitalChart(points, hoveredIndex, { hoveredIndex = it }, Modifier.fillMaxWidth().weight(1f))
                 Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
+                    if (hoveredIndex == null && LocalTouchHints.current != null) Caption("Tap the chart to see the amount")
                     hoveredIndex?.let { index -> points.getOrNull(index)?.let { point ->
                         Text(
                             "${DateValidation.formatYearMonthForDisplay(point.month)}: ${point.balanceBase.regionAmount()}",
@@ -352,19 +358,12 @@ private fun CapitalChart(points: List<DashboardCapitalPoint>, hovered: Int?, onH
         Column(Modifier.width(contentWidth).horizontalScroll(scrollState)) {
             Box(Modifier.width(contentWidth).height(this@BoxWithConstraints.maxHeight)) {
                 Canvas(
-                    Modifier.fillMaxSize().pointerInput(points) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val position = event.changes.firstOrNull()?.position
-                                if (event.type == PointerEventType.Exit) onHover(null)
-                                else onHover(position?.let {
-                                    val inset = 28f
-                                    val usableWidth = (size.width - inset * 2f).coerceAtLeast(1f)
-                                    (((it.x - inset) / usableWidth) * points.lastIndex.coerceAtLeast(0)).roundToInt().coerceIn(0, points.lastIndex.coerceAtLeast(0))
-                                })
-                            }
-                        }
+                    Modifier.fillMaxSize().chartPointer(points) { at, width, _ ->
+                        onHover(at?.let {
+                            val inset = 28f
+                            val usableWidth = (width - inset * 2f).coerceAtLeast(1f)
+                            (((it.x - inset) / usableWidth) * points.lastIndex.coerceAtLeast(0)).roundToInt().coerceIn(0, points.lastIndex.coerceAtLeast(0))
+                        })
                     },
                 ) {
                     val horizontalInset = 28f
@@ -700,7 +699,7 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
             close()
         }
     }
-    AlertDialog(
+    FormDialog(
         onDismissRequest = close,
         properties = openFormProperties(form.touched),
         title = { LText(if (asset == null) "Create asset" else "Edit asset") },
@@ -721,7 +720,7 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
                     }
                 }
                 OutlinedTextField(currency, { form.draft = form.draft.copy(currency = it.uppercase()) }, label = { LText("Currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value, { form.draft = form.draft.copy(value = it) }, label = { LText("Value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value, { form.draft = form.draft.copy(value = it) }, label = { LText("Value") }, keyboardOptions = AmountKeyboard, singleLine = true, modifier = Modifier.fillMaxWidth())
                 LedgerDateField(
                     value = date,
                     onValueChange = { form.draft = form.draft.copy(date = it) },
@@ -778,7 +777,7 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
             close()
         }
     }
-    AlertDialog(
+    FormDialog(
         onDismissRequest = close,
         properties = formProperties(date, typed),
         title = { LText("Refresh assets") },
@@ -786,7 +785,7 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
             Column(
                 Modifier
                     .wideDialogWidth()
-                    .heightIn(max = 480.dp)
+                    .formMaxHeight(480.dp)
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(close, { if (canSave) saveSnapshots() }),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -859,9 +858,9 @@ internal fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
         viewModel.createGoal(title, target, currency, DateValidation.formatGuiDateToYmd(date), "")
         close()
     }
-    AlertDialog(onDismissRequest = close, properties = formProperties(title, target, currency, date), title = { LText("Create goal") }, text = { Column(Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
+    FormDialog(onDismissRequest = close, properties = formProperties(title, target, currency, date), title = { LText("Create goal") }, text = { Column(Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
         OutlinedTextField(title, { title = it }, label = { LText("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
-        OutlinedTextField(target, { target = it }, label = { LText("Target amount") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(target, { target = it }, label = { LText("Target amount") }, keyboardOptions = AmountKeyboard, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         LedgerDateField(
             value = date,

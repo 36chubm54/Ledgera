@@ -1,5 +1,8 @@
 package app.ledgera.settings
 
+import androidx.compose.foundation.layout.fillMaxSize
+import app.ledgera.theme.LocalPhoneLayout
+import app.ledgera.ui.FormDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -28,7 +31,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -299,8 +301,7 @@ private fun WizardDialog(
     }
 
     fun chooseBackup() {
-        val path = fileActions.openBackupPath()?.trim().orEmpty()
-        if (path.isNotEmpty()) restoreBackup(path, secret = null)
+        fileActions.openBackupPath { restoreBackup(it, secret = null) }
     }
 
     protectedBackup?.let { path ->
@@ -312,8 +313,10 @@ private fun WizardDialog(
         )
     }
 
-    AlertDialog(
-        onDismissRequest = {},
+    val phone = LocalPhoneLayout.current
+    FormDialog(
+        // Only the system Back of a phone asks for it.
+        onDismissRequest = { if (phone) goBack() },
         modifier = Modifier.graphicsLayer {
             val shown = visibility.value
             alpha = shown
@@ -348,13 +351,14 @@ private fun WizardDialog(
                 AnimatedContent(
                     targetState = step,
                     transitionSpec = { pageTransition() },
+                    // On a phone every page has the same height: resizing a window of the system stutters.
+                    modifier = if (phone) Modifier.weight(1f) else Modifier,
                     contentAlignment = Alignment.TopStart,
                     label = "wizard-page",
                 ) { page ->
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 520.dp)
+                            .then(if (phone) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(max = 520.dp))
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
                     ) {

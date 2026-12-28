@@ -1,5 +1,10 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.SplitRow
+import app.ledgera.ui.SaveTarget
+import app.ledgera.ui.formMaxHeight
+import app.ledgera.ui.AmountKeyboard
+import app.ledgera.ui.FormDialog
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
@@ -111,9 +116,10 @@ import app.ledgera.validation.RateValidation
 import app.ledgera.validation.currentLedgerDate
 
 interface SettingsFileActions {
-    fun openBackupPath(): String?
+    /** Asks for a file; without one [onChosen] is not called. On Android the answer comes later. */
+    fun openBackupPath(onChosen: (path: String) -> Unit)
     /** [protectedCopy] decides the extension: `.ledgera` or `.json`. */
-    fun saveBackupPath(protectedCopy: Boolean): String?
+    fun saveBackupPath(protectedCopy: Boolean, onChosen: (SaveTarget) -> Unit)
     /**
      * Asks where to save the recovery key and writes [text] there: the path, or null when
      * cancelled. Throws [RecoveryKeyPlaceException] for a folder of Ledgera itself, and when writing fails.
@@ -127,8 +133,8 @@ interface SettingsFileActions {
 class RecoveryKeyPlaceException : Exception("This folder holds Ledgera's own data. Save the key somewhere else, best not on this computer")
 
 object NoSettingsFileActions : SettingsFileActions {
-    override fun openBackupPath(): String? = null
-    override fun saveBackupPath(protectedCopy: Boolean): String? = null
+    override fun openBackupPath(onChosen: (path: String) -> Unit) = Unit
+    override fun saveBackupPath(protectedCopy: Boolean, onChosen: (SaveTarget) -> Unit) = Unit
 }
 
 @Composable
@@ -365,7 +371,7 @@ fun SettingsScreen(
                 protectionViewModel?.let { ProtectionSection(it, fileActions) }
                 BackupSection(
                     loading = state.loading,
-                    onRestore = { viewModel.previewBackup(fileActions.openBackupPath()) },
+                    onRestore = { fileActions.openBackupPath { viewModel.previewBackup(it) } },
                     onExport = { viewModel.clearFeedback(); showBackupExport = true },
                 )
                 AuditSection(
@@ -496,9 +502,9 @@ fun SettingsScreen(
         BackupExportDialog(
             encrypted = protection?.encrypted == true,
             onExport = { password ->
-                fileActions.saveBackupPath(protectedCopy = password != null)?.let { path ->
+                fileActions.saveBackupPath(protectedCopy = password != null) { target ->
                     showBackupExport = false
-                    viewModel.exportBackup(path, password)
+                    viewModel.exportBackup(target, password)
                 }
             },
             onCancel = { showBackupExport = false },
@@ -713,13 +719,14 @@ private fun DistributionReserveSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BackupSection(loading: Boolean, onRestore: () -> Unit, onExport: () -> Unit) {
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Full backup", style = MaterialTheme.typography.titleMedium)
             LText("Save the whole ledger to a file, or restore it from one")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onExport, enabled = !loading) { LText("Save a copy") }
                 WhenEditable {
                     TextButton(onClick = onRestore, enabled = !loading) { LText("Restore from backup") }
@@ -729,6 +736,7 @@ private fun BackupSection(loading: Boolean, onRestore: () -> Unit, onExport: () 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CurrencySection(
     baseCurrency: String,
@@ -751,8 +759,14 @@ private fun CurrencySection(
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
             LText("Currencies", style = MaterialTheme.typography.titleMedium)
             WhenEditable {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(requestedBase, { requestedBase = it.uppercase().take(3) }, label = { LText("Base currency") }, modifier = Modifier.weight(1f).shortcutTextInput(), singleLine = true)
+                // On a phone the field has a line of its own: beside two buttons nothing is left for it.
+                val phone = LocalPhoneLayout.current
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(requestedBase, { requestedBase = it.uppercase().take(3) }, label = { LText("Base currency") }, modifier = (if (phone) Modifier.fillMaxWidth() else Modifier.weight(1f)).shortcutTextInput(), singleLine = true)
                     Button(onClick = { onSetBase(requestedBase) }, enabled = !loading && requestedBase.length == 3) { LText("Set") }
                     Button(onClick = onAddRate, enabled = !loading) { LText("Add rate") }
                 }
@@ -797,7 +811,7 @@ private fun CurrencySection(
                     .mapNotNull { group -> group.maxWithOrNull(compareBy<CurrencyRate> { it.effectiveDate }.thenBy { it.id }) }
                     .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.currency })
                 visibleRates.forEach { rate ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    SplitRow {
                         Text("${rate.currency}/${rate.baseCurrency} = ${rate.rate.regionNumber()} · ${DateValidation.formatForDisplay(rate.effectiveDate)}")
                         WhenEditable {
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -841,7 +855,7 @@ private fun OnlineProvidersSection(
     val localization = LocalAppLocalization.current
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            SplitRow {
                 LText("Online providers", style = MaterialTheme.typography.titleMedium)
                 Button(onClick = onAdd, enabled = !loading) { LText("Add custom") }
             }
@@ -876,7 +890,7 @@ private fun OnlineProvidersSection(
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            SplitRow {
                 LText("Exchange rate credential: ${localization.text(exchangeRateCredentialStatus)}", style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = onConfigureExchangeRate, enabled = !loading) { LText("Configure key") }
             }
@@ -1033,14 +1047,14 @@ private fun CustomProviderDialog(
     fun submit() {
         onSave(request)
     }
-    AlertDialog(
+    FormDialog(
         onDismissRequest = { if (!loading) onCancel() },
         properties = formProperties(request),
         title = { LText(if (existingProvider == null) "Add custom provider" else "Edit custom provider") },
         text = {
             Column(
                 Modifier.width(DialogContentWidth)
-                    .heightIn(max = 520.dp)
+                    .formMaxHeight(520.dp)
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(onCancel, { if (valid && !loading) submit() }),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1263,7 +1277,7 @@ internal fun CurrencyRateDialog(
     val valid = currencyError == null && !currency.equals(baseCurrency, ignoreCase = true) && dateError == null && rateError == null && sourceError == null
     val initialFocus = rememberInitialFocusRequester()
     fun submit() { onSave(baseCurrency, currency, RateValidation.normalizeRateText(rate), DateValidation.formatGuiDateToYmd(date).orEmpty(), source) }
-    AlertDialog(
+    FormDialog(
         onDismissRequest = onCancel,
         properties = formProperties(currency, rate, date, source),
         title = { LText(if (existingRate == null) "Add currency rate" else "Update currency rate") },
@@ -1275,7 +1289,7 @@ internal fun CurrencyRateDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { LText("Currency") }, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus), singleLine = true)
-                OutlinedTextField(rate, { rate = it }, label = { LText("Rate to $baseCurrency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(rate, { rate = it }, label = { LText("Rate to $baseCurrency") }, keyboardOptions = AmountKeyboard, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 LedgerDateField(
                     value = date,
                     onValueChange = { date = it },
@@ -1320,7 +1334,7 @@ private fun WalletsSection(
 ) {
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            SplitRow {
                 LText("Wallets", style = MaterialTheme.typography.titleMedium)
                 WhenEditable {
                     Button(onClick = onAddWallet) { LText("Add wallet") }
@@ -1404,11 +1418,7 @@ private fun AuditSection(
 ) {
     LedgeraCard(Modifier.fillMaxWidth().heightIn(min = 144.dp)) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            SplitRow {
                 LText("Audit", style = MaterialTheme.typography.titleMedium)
                 Button(onClick = onRunAudit, enabled = !running) {
                     LText(if (running) "Running..." else "Run audit")
@@ -1556,13 +1566,13 @@ private fun CreateWalletDialog(
     )
     fun submit() = onSubmit(request)
 
-    AlertDialog(
+    FormDialog(
         onDismissRequest = onCancel,
         properties = formProperties(request),
         title = { LText("Add wallet") },
         text = {
             Column(
-                modifier = Modifier.width(DialogContentWidth).heightIn(max = 420.dp)
+                modifier = Modifier.width(DialogContentWidth).formMaxHeight(420.dp)
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) submit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
@@ -1587,6 +1597,7 @@ private fun CreateWalletDialog(
                     value = initialBalance,
                     onValueChange = { initialBalance = it },
                     label = { LText("Initial balance") },
+                    keyboardOptions = AmountKeyboard,
                     singleLine = true,
                 )
                 AllowNegativeRow(allowNegative) { allowNegative = it }
@@ -1658,13 +1669,13 @@ internal fun WalletProfileDialog(
     val selectedIcon = iconKey.takeIf { it in iconCatalog } ?: "wallet"
     val initialFocus = rememberInitialFocusRequester()
     fun submit() { onSave(UpdateWalletProfileRequest(wallet.id, name.trim(), selectedColor, selectedIcon, allowNegative)) }
-    AlertDialog(
+    FormDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         properties = openFormProperties(form.touched),
         title = { LText("Edit wallet") },
         text = {
             Column(
-                Modifier.width(DialogContentWidth).heightIn(max = 520.dp)
+                Modifier.width(DialogContentWidth).formMaxHeight(520.dp)
                     .verticalScroll(rememberScrollState())
                     .formKeyboardNavigation(onCancel, { if (nameError == null && !submitting) submit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),

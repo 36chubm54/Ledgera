@@ -1,5 +1,6 @@
 package app.ledgera.reports
 
+import app.ledgera.ui.SaveTarget
 import app.ledgera.bridge.ReportsEngine
 import app.ledgera.bridge.currentVersion
 import app.ledgera.model.ReportFilters
@@ -155,17 +156,23 @@ class ReportsViewModel(
         pdfPalette: ReportPdfPalette? = null,
     ) {
         val current = mutableState.value
-        if (current.result == null) return fail("Generate a report before exporting")
-        val path = fileActions.saveReportPath(format) ?: return
-        mutableState.value = current.copy(loading = true, error = null, notice = null)
+        val report = current.result ?: return fail("Generate a report before exporting")
+        fileActions.saveReportPath(format) { target ->
+            export(format, report.filters.copy(language = language, region = region), target, pdfPalette)
+        }
+    }
+
+    private fun export(format: String, filters: ReportFilters, target: SaveTarget, pdfPalette: ReportPdfPalette?) {
+        mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         scope.launch {
             runCatching {
-                val filters = current.result.filters.copy(language = language, region = region)
-                when (format.lowercase()) {
-                    "csv" -> engine.exportReportCsv(filters, path)
-                    "xlsx" -> engine.exportReportXlsx(filters, path)
-                    "pdf" -> engine.exportReportPdf(filters, path, pdfPalette)
-                    else -> error("Unsupported report format")
+                target.write { path ->
+                    when (format.lowercase()) {
+                        "csv" -> engine.exportReportCsv(filters, path)
+                        "xlsx" -> engine.exportReportXlsx(filters, path)
+                        "pdf" -> engine.exportReportPdf(filters, path, pdfPalette)
+                        else -> error("Unsupported report format")
+                    }
                 }
             }.onSuccess { result ->
                 mutableState.value = mutableState.value.copy(loading = false, notice = "Report exported: ${result.exportedRows}", error = null)

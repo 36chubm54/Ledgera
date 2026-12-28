@@ -150,6 +150,10 @@ fun ReportsScreen(
         }
         state.result?.let { result ->
             ReportSummaryCard(result)
+            if (LocalPhoneLayout.current) {
+                PhoneReport(result, state.tagColors)
+                return@let
+            }
             if (result.filters.groupByCategory) {
                 ReportSection("Categories") {
                     val currentMode = result.filters.totalsMode.equals("current", ignoreCase = true)
@@ -511,25 +515,25 @@ private fun ReportTableCell(
     }
 }
 
-private fun reportSignedAmount(value: Money): String = when {
+internal fun reportSignedAmount(value: Money): String = when {
     value.isPositive -> reportPositiveAmount(value)
     value.isNegative -> reportNegativeAmount(value)
     else -> value.regionAmount()
 }
 
-private fun reportPositiveAmount(value: Money): String = "+${value.abs().regionAmount()}"
+internal fun reportPositiveAmount(value: Money): String = "+${value.abs().regionAmount()}"
 
-private fun reportNegativeAmount(value: Money): String = "-${value.abs().regionAmount()}"
+internal fun reportNegativeAmount(value: Money): String = "-${value.abs().regionAmount()}"
 
 @Composable
-private fun reportAmountColor(value: Money): Color = when {
+internal fun reportAmountColor(value: Money): Color = when {
     value.isPositive -> ledgerIncomeColor()
     value.isNegative -> ledgerExpenseColor()
     else -> MaterialTheme.colorScheme.onSurface
 }
 
 @Composable
-private fun ReportTagChips(
+internal fun ReportTagChips(
     tagsText: String,
     tagColors: Map<String, String>,
     modifier: Modifier = Modifier,

@@ -1,5 +1,11 @@
 package app.ledgera.mandatory
 
+import app.ledgera.ui.ChipRow
+import app.ledgera.ui.chosenFileLabel
+import app.ledgera.ui.SaveTarget
+import androidx.compose.foundation.text.KeyboardOptions
+import app.ledgera.ui.AmountKeyboard
+import app.ledgera.ui.FormDialog
 import app.ledgera.ui.LImportRowError
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AdaptiveRow
@@ -91,13 +97,14 @@ import app.ledgera.ui.WalletBadge
 import app.ledgera.validation.DateValidation
 
 interface MandatoryFileActions {
-    fun openImportPath(): String?
-    fun saveExportPath(): String?
+    /** Asks for a file; without one [onChosen] is not called. On Android the answer comes later. */
+    fun openImportPath(onChosen: (path: String) -> Unit)
+    fun saveExportPath(onChosen: (SaveTarget) -> Unit)
 }
 
 object NoMandatoryFileActions : MandatoryFileActions {
-    override fun openImportPath(): String? = null
-    override fun saveExportPath(): String? = null
+    override fun openImportPath(onChosen: (path: String) -> Unit) = Unit
+    override fun saveExportPath(onChosen: (SaveTarget) -> Unit) = Unit
 }
 
 @Composable
@@ -147,7 +154,7 @@ fun MandatoryScreen(
             }
             MoreActionsButton(
                 items = if (LocalViewOnly.current) listOf("Export" to { confirmExport = true }) else listOf(
-                    "Import" to { viewModel.previewImportMandatory(fileActions.openImportPath()) },
+                    "Import" to { fileActions.openImportPath(viewModel::previewImportMandatory) },
                     "Export" to { confirmExport = true },
                     "Delete all" to viewModel::requestDeleteAllTemplates,
                 ),
@@ -224,7 +231,7 @@ fun MandatoryScreen(
             ExportMandatoryConfirmDialog(
                 onConfirm = {
                     confirmExport = false
-                    viewModel.exportMandatory(fileActions.saveExportPath())
+                    fileActions.saveExportPath(viewModel::exportMandatory)
                 },
                 onCancel = { confirmExport = false },
             )
@@ -358,7 +365,7 @@ internal fun MandatoryTemplateDialog(
     } else {
         MandatoryValidation.validateUpdateDraft(draft, baseCurrency)
     }
-    AlertDialog(
+    FormDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         properties = if (draft.id == null) formProperties(draft.typed) else openFormProperties(touched),
         title = {
@@ -390,6 +397,7 @@ internal fun MandatoryTemplateDialog(
                         value = draft.amountOriginal,
                         onValueChange = { onDraftChange(draft.copy(amountOriginal = it)) },
                         label = "Amount",
+                        keyboardOptions = AmountKeyboard,
                         modifier = Modifier.focusOnOpen(initialFocus),
                     )
                     SingleLineField(
@@ -403,6 +411,7 @@ internal fun MandatoryTemplateDialog(
                     value = draft.amountBase,
                     onValueChange = { if (draft.id != null) onDraftChange(draft.copy(amountBase = it)) },
                     label = if (showOriginal) "Amount in base currency" else "Amount",
+                    keyboardOptions = AmountKeyboard,
                     enabled = draft.id != null,
                     modifier = if (showOriginal) Modifier else Modifier.focusOnOpen(initialFocus),
                 )
@@ -482,7 +491,7 @@ internal fun AddMandatoryToRecordsDialog(
 ) {
     val initialFocus = rememberInitialFocusRequester()
     val validationError = MandatoryValidation.validateAddToRecordsDraft(draft)
-    AlertDialog(
+    FormDialog(
         onDismissRequest = { if (!submitting) onCancel() },
         properties = formProperties(draft),
         title = { LText("Add mandatory template to records") },
@@ -596,7 +605,7 @@ private fun ImportMandatoryPreviewDialog(
                     .formKeyboardNavigation(onCancel, onConfirm),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
-                Text(path, style = MaterialTheme.typography.bodySmall)
+                Text(chosenFileLabel(path), style = MaterialTheme.typography.bodySmall)
                 LText("Templates to import: ${preview.imported}")
                 LText("Rows skipped: ${preview.skipped}")
                 if (preview.errors.isNotEmpty()) {
@@ -640,10 +649,7 @@ internal fun WalletChips(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
         LText(title, style = MaterialTheme.typography.labelLarge)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        ChipRow(Modifier.fillMaxWidth()) {
             wallets.forEach { wallet ->
                 val selected = wallet.id == selectedWalletId
                 if (selected) {
@@ -690,11 +696,13 @@ internal fun SingleLineField(
     label: String,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = { onValueChange(it.lineSequence().firstOrNull().orEmpty()) },
         label = { LText(label) },
+        keyboardOptions = keyboardOptions,
         singleLine = true,
         enabled = enabled,
         modifier = modifier.fillMaxWidth().shortcutTextInput(),

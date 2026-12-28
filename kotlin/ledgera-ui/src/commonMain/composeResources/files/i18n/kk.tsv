@@ -1386,3 +1386,8 @@ Filters	Сүзгілер
 Hide filters	Сүзгілерді жасыру
 Journal	Журнал
 Add template	Үлгі қосу
+Tap the chart to see the amount	Соманы көру үшін графикті түртіңіз
+Tap a segment to see the amount	Соманы көру үшін сегментті түртіңіз
+Tap a wallet's chart to see how much changed over 30 days. Underlined amounts open their operations.	30 күндегі өзгерісті көру үшін әмиян графигін түртіңіз. Асты сызылған сомалар өз операцияларын ашады.
+Tap a bar to see the amounts	Сомаларды көру үшін бағанды түртіңіз
+Savings {rate}%	Жинақ {rate}%

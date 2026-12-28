@@ -1,5 +1,6 @@
 package app.ledgera.operations
 
+import app.ledgera.ui.SaveTarget
 import app.ledgera.bridge.KeyedRow
 import app.ledgera.bridge.LedgerVersion
 import app.ledgera.bridge.OperationsEngine
@@ -788,10 +789,11 @@ class OperationsViewModel(
 
     fun exportRecords(path: String?) {
         val normalizedPath = path?.trim().orEmpty()
-        if (normalizedPath.isEmpty()) {
-            return
-        }
-        val format = importExportFormat(normalizedPath)
+        if (normalizedPath.isNotEmpty()) exportRecords(SaveTarget(normalizedPath))
+    }
+
+    fun exportRecords(target: SaveTarget) {
+        val format = importExportFormat(target.path)
         if (format == null) {
             mutableState.value = mutableState.value.copy(
                 error = "Unsupported operations file format. Use .csv or .xlsx",
@@ -802,14 +804,16 @@ class OperationsViewModel(
         mutableState.value = mutableState.value.copy(loading = true, error = null, notice = null)
         launchSafely {
             runCatching {
-                val result = when (format) {
-                    OperationsFileFormat.Csv -> engine.exportRecordsCsv(normalizedPath)
-                    OperationsFileFormat.Xlsx -> engine.exportRecordsXlsx(normalizedPath)
+                val result = target.write { path ->
+                    when (format) {
+                        OperationsFileFormat.Csv -> engine.exportRecordsCsv(path)
+                        OperationsFileFormat.Xlsx -> engine.exportRecordsXlsx(path)
+                    }
                 }
                 mutableState.value = mutableState.value.copy(
                     loading = false,
                     error = null,
-                    notice = "Exported ${result.exportedRows} rows to ${result.path}",
+                    notice = "Exported ${result.exportedRows} rows to ${target.shownAs}",
                 )
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(

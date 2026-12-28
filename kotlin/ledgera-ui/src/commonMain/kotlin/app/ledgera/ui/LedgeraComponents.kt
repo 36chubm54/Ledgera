@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LinearProgressIndicator
 import app.ledgera.theme.LocalPhoneLayout
@@ -512,5 +513,31 @@ fun ChangedElsewhereNotice(onTakeChangedVersion: () -> Unit) {
             )
             TextButton(onClick = onTakeChangedVersion) { LText("Show the new version") }
         }
+    }
+}
+
+/** A name on the left, its actions on the right; where both do not fit, the actions go to the next line whole. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SplitRow(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** Choices of a form: one line that scrolls sideways, or as many lines as they need on a phone. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ChipRow(modifier: Modifier = Modifier, chips: @Composable () -> Unit) {
+    if (LocalPhoneLayout.current) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) { chips() }
+    } else {
+        Row(
+            modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+        ) { chips() }
     }
 }

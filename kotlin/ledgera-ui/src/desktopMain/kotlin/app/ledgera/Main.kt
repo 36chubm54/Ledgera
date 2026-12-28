@@ -1,6 +1,7 @@
 package app.ledgera
 
 
+import app.ledgera.ui.SaveTarget
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
@@ -296,8 +297,8 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         // The version works, only the key is missing: the previous one could not open the ledger either.
                         updateViewModel?.let { LaunchedEffect(it) { it.start() } }
                         CompositionLocalProvider(LocalViewOnly provides current.isArchived) {
-                            LockedLedgerScreen(locked, others = { running.profiles?.let { OtherProfiles(it) } }) {
-                                DesktopSettingsFileActions(window, appLocalization, current.ledger).openBackupPath()
+                            LockedLedgerScreen(locked, others = { running.profiles?.let { OtherProfiles(it) } }) { onChosen ->
+                                DesktopSettingsFileActions(window, appLocalization, current.ledger).openBackupPath(onChosen)
                             }
                         }
                     } else if (view !is LedgerView.Open) {
@@ -573,7 +574,7 @@ private class DesktopOperationsFileActions(
     private val owner: AwtWindow,
     private val localization: AppLocalization,
 ) : OperationsFileActions {
-    override fun openImportPath(): String? =
+    override fun openImportPath(onChosen: (path: String) -> Unit) {
         FileDialog(ownerFrame(), localization.text("Import operations"), FileDialog.LOAD)
             .apply {
                 file = "*.csv;*.xlsx"
@@ -581,8 +582,10 @@ private class DesktopOperationsFileActions(
                 isVisible = true
             }
             .selectedPath(defaultExtension = "xlsx")
+            ?.let(onChosen)
+    }
 
-    override fun saveExportPath(): String? =
+    override fun saveExportPath(onChosen: (SaveTarget) -> Unit) {
         FileDialog(ownerFrame(), localization.text("Export operations"), FileDialog.SAVE)
             .apply {
                 file = "operations.xlsx"
@@ -590,6 +593,8 @@ private class DesktopOperationsFileActions(
                 isVisible = true
             }
             .selectedPath(defaultExtension = "xlsx")
+            ?.let { onChosen(SaveTarget(it)) }
+    }
 
     private fun ownerFrame(): Frame? = owner as? Frame
 
@@ -615,7 +620,7 @@ private class DesktopMandatoryFileActions(
     private val owner: AwtWindow,
     private val localization: AppLocalization,
 ) : MandatoryFileActions {
-    override fun openImportPath(): String? =
+    override fun openImportPath(onChosen: (path: String) -> Unit) {
         FileDialog(ownerFrame(), localization.text("Import mandatory templates"), FileDialog.LOAD)
             .apply {
                 file = "*.csv;*.xlsx"
@@ -623,8 +628,10 @@ private class DesktopMandatoryFileActions(
                 isVisible = true
             }
             .selectedPath(defaultExtension = "xlsx")
+            ?.let(onChosen)
+    }
 
-    override fun saveExportPath(): String? =
+    override fun saveExportPath(onChosen: (SaveTarget) -> Unit) {
         FileDialog(ownerFrame(), localization.text("Export mandatory templates"), FileDialog.SAVE)
             .apply {
                 file = "mandatory.xlsx"
@@ -632,6 +639,8 @@ private class DesktopMandatoryFileActions(
                 isVisible = true
             }
             .selectedPath(defaultExtension = "xlsx")
+            ?.let { onChosen(SaveTarget(it)) }
+    }
 
     private fun ownerFrame(): Frame? = owner as? Frame
 }
@@ -640,7 +649,7 @@ private class DesktopReportsFileActions(
     private val owner: AwtWindow,
     private val localization: AppLocalization,
 ) : ReportsFileActions {
-    override fun saveReportPath(extension: String): String? =
+    override fun saveReportPath(extension: String, onChosen: (SaveTarget) -> Unit) {
         FileDialog(owner as? Frame, localization.text("Export report"), FileDialog.SAVE)
             .apply {
                 file = "report.$extension"
@@ -648,6 +657,8 @@ private class DesktopReportsFileActions(
                 isVisible = true
             }
             .selectedPath(defaultExtension = extension)
+            ?.let { onChosen(SaveTarget(it)) }
+    }
 }
 
 private class DesktopSettingsFileActions(
@@ -655,7 +666,7 @@ private class DesktopSettingsFileActions(
     private val localization: AppLocalization,
     private val ledger: String,
 ) : SettingsFileActions {
-    override fun openBackupPath(): String? =
+    override fun openBackupPath(onChosen: (path: String) -> Unit) {
         FileDialog(owner as? Frame, localization.text("Restore full backup"), FileDialog.LOAD)
             .apply {
                 file = "*.json;*.ledgera"
@@ -664,16 +675,19 @@ private class DesktopSettingsFileActions(
             }
             // As it is: what the file holds decides, not its name.
             .run { file?.let { File(directory, it).absolutePath } }
+            ?.let(onChosen)
+    }
 
-    override fun saveBackupPath(protectedCopy: Boolean): String? {
+    override fun saveBackupPath(protectedCopy: Boolean, onChosen: (SaveTarget) -> Unit) {
         val extension = if (protectedCopy) "ledgera" else "json"
-        return FileDialog(owner as? Frame, localization.text("Export full backup"), FileDialog.SAVE)
+        FileDialog(owner as? Frame, localization.text("Export full backup"), FileDialog.SAVE)
             .apply {
                 file = "ledgera-backup.$extension"
                 filenameFilter = FilenameFilter { _, name -> name.endsWith(".$extension", ignoreCase = true) }
                 isVisible = true
             }
             .selectedPath(defaultExtension = extension)
+            ?.let { onChosen(SaveTarget(it)) }
     }
 
     override fun saveRecoveryKey(text: String): String? {

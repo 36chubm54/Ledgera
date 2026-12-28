@@ -1,5 +1,6 @@
 package app.ledgera.shortcuts
 
+import app.ledgera.theme.LocalPhoneLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -165,7 +166,10 @@ fun Modifier.focusOnOpen(target: InitialFocusRequester): Modifier =
 @Composable
 fun rememberInitialFocusRequester(): InitialFocusRequester {
     val target = remember { InitialFocusRequester() }
+    // On a phone the focus brings up the keyboard over half of a form nobody has read yet.
+    val phone = LocalPhoneLayout.current
     LaunchedEffect(target) {
+        if (phone) return@LaunchedEffect
         // Since Compose 1.8, requestFocus() on a requester that no Modifier.focusRequester has
         // attached yet no longer throws: it prints "FocusRequester is not initialized" to stdout.
         // A dialog composes its content in its own window a frame or more after the caller, so

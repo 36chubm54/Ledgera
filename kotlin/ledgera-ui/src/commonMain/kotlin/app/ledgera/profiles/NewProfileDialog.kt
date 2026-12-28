@@ -1,5 +1,6 @@
 package app.ledgera.profiles
 
+import app.ledgera.ui.AmountKeyboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,7 +53,7 @@ internal fun NewProfileDialog(
     state: ProfilesUiState,
     viewModel: ProfilesViewModel,
     suggestedCurrency: String?,
-    pickBackup: () -> String?,
+    pickBackup: (onChosen: (path: String) -> Unit) -> Unit,
 ) {
     val localization = LocalAppLocalization.current
     var name by remember { mutableStateOf("") }
@@ -128,7 +129,7 @@ internal fun NewProfileDialog(
                 CarriedFields(carried, state, canArchive = !viewModel.host.state.value.current.isArchived)
             }
             Beginning.Backup -> {
-                OutlinedButton(onClick = { viewModel.chooseBackup(pickBackup()) }, enabled = !state.busy) {
+                OutlinedButton(onClick = { pickBackup(viewModel::chooseBackup) }, enabled = !state.busy) {
                     LText("Choose a backup file")
                 }
                 state.backup?.let { backup ->
@@ -262,6 +263,7 @@ private fun OfferRow(offer: WalletOffer, form: CarriedForm, showErrors: Boolean)
                 onValueChange = { form.balances[offer.id] = it },
                 enabled = chosen,
                 label = { LText("Balance") },
+                keyboardOptions = AmountKeyboard,
                 suffix = { Text(offer.currency) },
                 singleLine = true,
                 modifier = Modifier.width(190.dp),

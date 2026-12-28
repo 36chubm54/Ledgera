@@ -224,6 +224,8 @@ class LocalizationCoverageTest {
     private companion object {
         /** Literals that look like English text but never reach the screen untranslated. */
         val NON_UI_LITERALS = setOf(
+            // The file windows of Android: failures that are logged by their type only, and a private name.
+            "the document has no content", "the document cannot be written", "file window failed: {x}", "export.{x}",
             // Ids of profiles, refused before anything is shown.
             "Invalid profile id",
             "profiles/{x}",

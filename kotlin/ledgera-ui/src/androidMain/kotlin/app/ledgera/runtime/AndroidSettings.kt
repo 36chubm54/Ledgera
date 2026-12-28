@@ -37,6 +37,11 @@ class AndroidSettings(context: Context) {
             ?: "KZ"
         set(value) = preferences.edit().putString("format_region", value).apply()
 
+    /** The wallet charts were tapped once: they need no explanation any more. */
+    var sparklineOpened: Boolean
+        get() = preferences.getBoolean("sparkline_opened", false)
+        set(value) = preferences.edit().putBoolean("sparkline_opened", value).apply()
+
     fun installId(): String = preferences.getString("sync_install_id", null)
         ?: UUID.randomUUID().toString().also { preferences.edit().putString("sync_install_id", it).apply() }
 }

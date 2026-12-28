@@ -1,5 +1,7 @@
 package app.ledgera.budget
 
+import app.ledgera.ui.AmountKeyboard
+import app.ledgera.ui.FormDialog
 import app.ledgera.ui.MoreActionsButton
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AdaptiveRow
@@ -132,6 +134,7 @@ fun BudgetScreen(
                         state.editLimit,
                         viewModel::updateEditLimit,
                         label = { LText("Limit") },
+                        keyboardOptions = AmountKeyboard,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                     )
@@ -241,7 +244,7 @@ private fun Double.formatOne(): String = this.regionDecimal(1)
 @Composable
 private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewModel: BudgetViewModel) {
     val initialFocus = rememberInitialFocusRequester()
-    AlertDialog(
+    FormDialog(
         onDismissRequest = viewModel::closeCreateDialog,
         properties = formProperties(draft),
         title = { LText("New budget") },
@@ -267,7 +270,7 @@ private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMod
                     LedgerDateField(draft.startDate, { viewModel.updateDraft(draft.copy(startDate = it)) }, "From", Modifier.weight(1f), required = true, allowFuture = true, showErrorOutline = false, showErrorText = false)
                     LedgerDateField(draft.endDate, { viewModel.updateDraft(draft.copy(endDate = it)) }, "To", Modifier.weight(1f), required = true, allowFuture = true, showErrorOutline = false, showErrorText = false)
                 }
-                OutlinedTextField(draft.limitBase, { viewModel.updateDraft(draft.copy(limitBase = it)) }, label = { LText("Limit") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(draft.limitBase, { viewModel.updateDraft(draft.copy(limitBase = it)) }, label = { LText("Limit") }, keyboardOptions = AmountKeyboard, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     FilterChip(draft.includeMandatory, { viewModel.updateDraft(draft.copy(includeMandatory = !draft.includeMandatory)) }, label = { LText("Include mandatory") })
                 }

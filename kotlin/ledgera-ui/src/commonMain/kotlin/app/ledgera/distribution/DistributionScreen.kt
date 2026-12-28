@@ -1,5 +1,8 @@
 package app.ledgera.distribution
 
+import app.ledgera.theme.LocalPhoneLayout
+import app.ledgera.ui.AmountKeyboard
+import app.ledgera.ui.FormDialog
 import app.ledgera.localization.regionDecimal
 import app.ledgera.localization.regionNumber
 
@@ -146,8 +149,10 @@ fun DistributionScreen(
             if (state.loading && state.items.isEmpty() && state.history.isEmpty()) CircularProgressIndicator()
             if (narrow) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
+                    // On a phone the table has no height of its own: its months are cards of the page.
+                    val phone = LocalPhoneLayout.current
                     StructurePane(state, viewModel, { dialog = it }, Modifier.fillMaxWidth().height(520.dp))
-                    ResultsPane(state, viewModel, Modifier.fillMaxWidth().height(650.dp))
+                    ResultsPane(state, viewModel, if (phone) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(650.dp))
                 }
             } else Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
                 StructurePane(state, viewModel, { dialog = it }, Modifier.weight(0.45f).fillMaxHeight())
@@ -336,8 +341,10 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
     val frozen = state.frozenRows.associateBy { it.month }
     val live = state.history.associateBy { it.month }
     val months = (frozen.keys + live.keys).sorted()
+    val phone = LocalPhoneLayout.current
     LedgeraCard(modifier) {
-        Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+        val height = if (phone) Modifier else Modifier.fillMaxHeight()
+        Column(height.fillMaxWidth().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             LText("Distribution table", style = MaterialTheme.typography.titleMedium)
             if (months.isEmpty()) EmptyState("No distribution data for the selected period")
             else {
@@ -359,7 +366,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                 val statusWidth = 150.dp
                 val tableWidth = 90.dp + statusWidth + cellWidth * columns.size.toFloat()
                 val tableScrollState = rememberScrollState()
-                Row(Modifier.fillMaxWidth().horizontalScroll(tableScrollState).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!phone) Row(Modifier.fillMaxWidth().horizontalScroll(tableScrollState).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.width(tableWidth), verticalAlignment = Alignment.CenterVertically) {
                         LText("Month", Modifier.width(90.dp))
                         LText("Status", Modifier.width(statusWidth), maxLines = 1, softWrap = false)
@@ -372,32 +379,48 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                         }
                     }
                 }
-                LazyColumn(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .horizontalScroll(tableScrollState),
-                    verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs),
-                ) {
-                    items(months, key = { it }) { month ->
-                        val frozenRow = frozen[month]
-                        val result = live[month]
-                        val negative = frozenRow?.isNegative ?: result?.isNegative ?: false
-                        val isAuto = frozenRow?.autoFixed == true
-                        val rowColor = (if (negative) ledgerExpenseColor() else ledgerIncomeColor()).copy(alpha = .30f)
-                        val frozenValues = frozenRow?.columns?.associateBy { it.key }.orEmpty()
-                        val liveValues = buildMap {
-                            result?.items?.forEach { item ->
-                                put("item_${item.id}", item.amountBase.toDecimalText())
-                                item.subitems.forEach { put("sub_${it.id}", it.amountBase.toDecimalText()) }
-                            }
-                            put("net_income", result?.netIncomeBase?.toDecimalText() ?: "-")
+                val monthRow: @Composable (String) -> Unit = { month ->
+                    val frozenRow = frozen[month]
+                    val result = live[month]
+                    val negative = frozenRow?.isNegative ?: result?.isNegative ?: false
+                    val isAuto = frozenRow?.autoFixed == true
+                    val rowColor = (if (negative) ledgerExpenseColor() else ledgerIncomeColor()).copy(alpha = .30f)
+                    val frozenValues = frozenRow?.columns?.associateBy { it.key }.orEmpty()
+                    val liveValues = buildMap {
+                        result?.items?.forEach { item ->
+                            put("item_${item.id}", item.amountBase.toDecimalText())
+                            item.subitems.forEach { put("sub_${it.id}", it.amountBase.toDecimalText()) }
                         }
-                        val rowShape = MaterialTheme.shapes.small
+                        put("net_income", result?.netIncomeBase?.toDecimalText() ?: "-")
+                    }
+                    val rowShape = MaterialTheme.shapes.small
+                    val status = if (isAuto) "Auto-fixed" else if (frozenRow != null) "Fixed" else "Live"
+                    val selection = if (month == state.selectedMonth) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, rowShape) else Modifier
+                    val value = { column: DistributionColumn -> (frozenValues[column.key]?.value ?: liveValues[column.key] ?: "-").regionNumber() }
+                    if (phone) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(rowShape).background(rowColor).then(selection)
+                                .clickable { viewModel.selectMonth(month) }
+                                .padding(LedgeraSpacing.md),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(DateValidation.formatYearMonthForDisplay(month), style = MaterialTheme.typography.titleSmall)
+                                LText(status, style = MaterialTheme.typography.bodySmall)
+                            }
+                            columns.forEach { column ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
+                                    val label = Modifier.weight(1f)
+                                    if (column.key == "net_income") LText(column.label, label) else Text(column.label, label)
+                                    Text(value(column))
+                                }
+                            }
+                        }
+                    } else {
                         Row(
                             Modifier.width(tableWidth).clip(rowShape)
                                 .background(rowColor)
-                                .then(if (month == state.selectedMonth) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, rowShape) else Modifier)
+                                .then(selection)
                                 .clickable { viewModel.selectMonth(month) }
                                 .heightIn(min = 44.dp)
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -405,16 +428,29 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                         ) {
                             Text(DateValidation.formatYearMonthForDisplay(month), Modifier.width(90.dp))
                             LText(
-                                if (isAuto) "Auto-fixed" else if (frozenRow != null) "Fixed" else "Live",
+                                status,
                                 Modifier.width(statusWidth).padding(end = LedgeraSpacing.md),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            columns.forEach { column -> Text((frozenValues[column.key]?.value ?: liveValues[column.key] ?: "-").regionNumber(), Modifier.width(cellWidth)) }
+                            columns.forEach { column -> Text(value(column), Modifier.width(cellWidth)) }
                         }
                     }
                 }
-                if (tableScrollState.maxValue > 0) {
+                if (phone) {
+                    months.forEach { month -> monthRow(month) }
+                } else {
+                    LazyColumn(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .horizontalScroll(tableScrollState),
+                        verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs),
+                    ) {
+                        items(months, key = { it }) { month -> monthRow(month) }
+                    }
+                }
+                if (!phone && tableScrollState.maxValue > 0) {
                     Caption("Scroll sideways to see more columns")
                 }
                 val selectedMonth = state.selectedMonth ?: months.lastOrNull()
@@ -491,9 +527,11 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
         close()
     }
 
-    AlertDialog(onDismissRequest = close, properties = openFormProperties(form.touched), title = { LText(title) }, text = {
+    FormDialog(onDismissRequest = close, properties = openFormProperties(form.touched), title = { LText(title) }, text = {
         val focusTracker = LocalShortcutFocusTracker.current
+        val phone = LocalPhoneLayout.current
         LaunchedEffect(dialog, initialFocus, dialogFocus, focusTracker) {
+            if (phone) return@LaunchedEffect
             repeat(40) {
                 if (focusTracker.inputKind == ShortcutInputKind.TEXT) return@LaunchedEffect
                 runCatching { initialFocus.requestFocus() }
@@ -531,6 +569,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
                     value = pct,
                     onValueChange = { form.draft = form.draft.copy(pct = it) },
                     label = { LText("Percent") },
+                    keyboardOptions = AmountKeyboard,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().shortcutTextInput(),
                 )
