@@ -400,37 +400,6 @@ tasks.withType<AbstractJPackageTask>().matching { it.name == "packageDeb" }.conf
     }
 }
 
-// Packages for the other Linux systems, made from the finished .deb so that all of them hold the same
-// files (packaging/linux/README.md). Not Compose's own packageRpm: it would lack the card.
-fun registerFromDeb(name: String, folder: String, fileName: String, runtime: Provider<String>? = null) =
-    tasks.register<Exec>(name) {
-        val debs = layout.buildDirectory.dir("compose/binaries/main/deb")
-        val script = layout.projectDirectory.file("packaging/linux/other_packages.py")
-        val target = layout.buildDirectory.file("compose/binaries/main/$folder/$fileName")
-        dependsOn("packageDeb")
-        inputs.dir(debs)
-        inputs.files(script, layout.projectDirectory.file("packaging/linux/ledgera.spec"))
-        inputs.property("runtime", runtime?.orElse("") ?: "")
-        outputs.file(target)
-        executable = "python3"
-        argumentProviders.add {
-            val deb = debs.get().asFile.listFiles().orEmpty().single { it.extension == "deb" }
-            val runtimeFile = runtime?.let {
-                it.orNull ?: throw GradleException("$name needs -Pledgera.appImageRuntime=<AppImage runtime>")
-            }
-            listOfNotNull(script.asFile.path, deb.path, target.get().asFile.path, runtimeFile)
-        }
-    }
-
-val linuxPackageVersion = providers.gradleProperty("ledgera.packageVersion").orElse("3.0.0").get()
-registerFromDeb("rpmFromDeb", "rpm", "ledgera-beta-$linuxPackageVersion-1.x86_64.rpm")
-registerFromDeb(
-    "appImageFromDeb",
-    "appimage",
-    "Ledgera-beta-$linuxPackageVersion-x86_64.AppImage",
-    providers.gradleProperty("ledgera.appImageRuntime"),
-)
-
 interface ExecSupport {
     @get:Inject
     val exec: ExecOperations

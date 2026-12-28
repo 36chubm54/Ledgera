@@ -23,8 +23,8 @@ squash or rebase it away.
 
 ## The .rpm and the AppImage
 
-`other_packages.py` makes both from the finished `.deb` (Gradle: `rpmFromDeb`, `appImageFromDeb`), so
-every Linux package holds the same program and card.
+`other_packages.py` makes both from the finished `.deb`, so every Linux package holds
+the same program and card. In CI they have a job of their own, which does not wait for Windows.
 
 - **Neither has the update helper**, which installs `.deb` files only: the app then says that it is
   updated by hand. With the helper an AppImage would take itself for the `.deb` where both are present.
@@ -34,7 +34,7 @@ every Linux package holds the same program and card.
   (`--allow-unsigned-rpm`), and plain `rpm -i` refuses it from Fedora 45 on.
 - AppImage (needs `mksquashfs`): the runtime of
   [type2-runtime](https://github.com/AppImage/type2-runtime) followed by a squashfs image. The runtime is
-  passed with `-Pledgera.appImageRuntime=<file>`; CI downloads a fixed version and checks its SHA-256.
+  the script's last argument; CI downloads a fixed version and checks its SHA-256.
   Nothing installs `secret-tool` for an AppImage: without it the keys last until the app closes.
 - CI starts both (`tools/linux-packages/try-start.sh`): the `.rpm` in Fedora and openSUSE containers.
 
