@@ -430,7 +430,7 @@ androidx.compose.ui.graphics.SolidColor
 androidx.compose.ui.graphics.Brush$Companion
 androidx.compose.foundation.BorderKt
 androidx.compose.foundation.BorderModifierNodeElement
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$5$1$7$1
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$5$1$8$1
 app.ledgera.ui.ComposableSingletons$LedgeraComponentsKt
 androidx.compose.material3.tokens.TextButtonTokens
 androidx.compose.material3.SkikoMenu_skikoKt
@@ -952,10 +952,10 @@ androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScopeImpl
 androidx.compose.foundation.lazy.layout.IntervalList
 androidx.compose.foundation.lazy.layout.MutableIntervalList
 androidx.compose.foundation.lazy.layout.IntervalList$Interval
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$3$1$0$0$0$0$$inlined$items$default$1
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$3$1$0$0$0$0$$inlined$items$default$2
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$3$1$0$0$0$0$$inlined$items$default$3
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$3$1$0$0$0$0$$inlined$items$default$4
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$4$2$0$0$0$0$$inlined$items$default$1
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$4$2$0$0$0$0$$inlined$items$default$2
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$4$2$0$0$0$0$$inlined$items$default$3
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$4$2$0$0$0$0$$inlined$items$default$4
 androidx.compose.foundation.lazy.layout.LazyLayoutIntervalContent$Interval
 androidx.compose.foundation.lazy.LazyListInterval
 androidx.compose.foundation.lazy.layout.LazyLayoutKeyIndexMap
@@ -977,7 +977,6 @@ androidx.compose.ui.layout.PinnableContainer$PinnedHandle
 androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList$PinnedItem
 androidx.compose.foundation.lazy.layout.LazyLayoutPinnableItem
 androidx.compose.ui.layout.PinnableContainerKt
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$5$2$journal$1$1$1$1$1$2$1$1
 androidx.compose.foundation.lazy.layout.LazyLayoutPinnableItemKt$LazyLayoutPinnableItem$lambda$1$0$$inlined$onDispose$1
 androidx.compose.runtime.saveable.SaveableStateHolderImpl$SaveableStateProvider$lambda$0$1$0$$inlined$onDispose$1
 androidx.compose.foundation.lazy.layout.LazySaveableStateHolder$SaveableStateProvider$lambda$0$0$$inlined$onDispose$1

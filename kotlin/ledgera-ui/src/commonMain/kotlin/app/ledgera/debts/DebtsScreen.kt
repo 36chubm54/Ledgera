@@ -14,6 +14,8 @@ import app.ledgera.validation.DateValidation
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.AdaptiveRow
+import app.ledgera.ui.MoreActionsButton
+import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.Caption
 import app.ledgera.ui.ChangedElsewhereNotice
 import app.ledgera.ui.ConfirmDeleteDialog
@@ -126,8 +128,10 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
                 OutlinedButton(onClick = { viewModel.openCreateDialog("loan") }) { LText("Add loan") }
             }
         }) {
-          Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
-            DebtsListCard(
+          DebtPanes(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            showHistory = state.selectedDebtId != null,
+            list = { paneModifier -> DebtsListCard(
                 scroll = scroll,
                 debts = state.debts,
                 selectedDebtId = state.selectedDebtId,
@@ -137,9 +141,9 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
                 highlight = state.highlight,
                 onHighlightShown = viewModel::highlightShown,
                 onSelectDebt = viewModel::selectDebt,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
-            DebtHistoryCard(
+                modifier = paneModifier,
+            ) },
+            history = { paneModifier -> DebtHistoryCard(
                 selectedDebt = state.debts.firstOrNull { it.id == state.selectedDebtId },
                 history = state.selectedHistory,
                 onPay = { viewModel.openDebtAction("payment") },
@@ -149,9 +153,9 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
                 onDeleteDebt = viewModel::requestDeleteSelectedDebt,
                 onDeletePayment = viewModel::requestDeletePayment,
                 onOpenRecord = onOpenRecord,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
-          }
+                modifier = paneModifier,
+            ) },
+          )
         }
 
         state.createDraft?.let { draft ->
@@ -221,6 +225,28 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
                 onConfirm = viewModel::deleteSelectedPayment,
                 onCancel = viewModel::closeDeletePaymentDialog,
             )
+        }
+    }
+}
+
+/** The list and the history of the selected debt: side by side, or one above the other on a phone. */
+@Composable
+private fun DebtPanes(
+    showHistory: Boolean,
+    list: @Composable (Modifier) -> Unit,
+    history: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (LocalPhoneLayout.current) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
+            list(Modifier.weight(1f))
+            // Nothing selected, nothing to say: the list takes the whole height.
+            if (showHistory) history(Modifier.weight(1.4f))
+        }
+    } else {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
+            list(Modifier.weight(1f).fillMaxHeight())
+            history(Modifier.weight(1f).fillMaxHeight())
         }
     }
 }
@@ -327,9 +353,20 @@ private fun DebtHistoryCard(
         WhenEditable {
             Button(onClick = onPay, enabled = actionsEnabled) { LText("Pay") }
             OutlinedButton(onClick = onWriteOff, enabled = actionsEnabled) { LText("Write off") }
-            OutlinedButton(onClick = onClose, enabled = actionsEnabled) { LText("Close") }
-            OutlinedButton(onClick = onEdit, enabled = selectedDebt != null) { LText("Edit") }
-            DestructiveOutlinedButton(onClick = onDeleteDebt, label = "Delete debt", enabled = selectedDebt != null)
+            if (LocalPhoneLayout.current) {
+                MoreActionsButton(
+                    listOfNotNull(
+                        ("Close" to onClose).takeIf { actionsEnabled },
+                        "Edit" to onEdit,
+                        "Delete debt" to onDeleteDebt,
+                    ),
+                    enabled = selectedDebt != null,
+                )
+            } else {
+                OutlinedButton(onClick = onClose, enabled = actionsEnabled) { LText("Close") }
+                OutlinedButton(onClick = onEdit, enabled = selectedDebt != null) { LText("Edit") }
+                DestructiveOutlinedButton(onClick = onDeleteDebt, label = "Delete debt", enabled = selectedDebt != null)
+            }
         }
     }) {
         if (selectedDebt == null) {

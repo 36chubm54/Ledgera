@@ -2,7 +2,7 @@ package app.ledgera.runtime
 
 import android.util.Log
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.LocalAppLocalization
@@ -38,8 +38,8 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** From here on, a tablet or a phone on its side, the sections stand beside the screen as on the desktop. */
-private val SIDE_BAR_MIN_WIDTH = 600.dp
+/** From here on, a tablet or a phone on its side, the screens are laid out as on the desktop. */
+private const val PHONE_MAX_WIDTH_DP = 600
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -52,17 +52,18 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
     LaunchedEffect(Unit) { catalogs = withContext(Dispatchers.Default) { loadCatalogs() } }
     val state by app.state.collectAsState()
 
-    LedgeraTheme(appearance = appearance) {
+    val phone = LocalConfiguration.current.screenWidthDp < PHONE_MAX_WIDTH_DP
+    LedgeraTheme(appearance = appearance, phone = phone) {
         // The surface also lies under the system bars; the content keeps clear of them.
         Surface(Modifier.fillMaxSize()) {
             // Until the texts are there nothing is said in the wrong language.
             val loaded = catalogs ?: return@Surface
             CompositionLocalProvider(LocalAppLocalization provides AppLocalization(language, region, loaded)) {
-                BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     val open = state as? AndroidLedgerState.Open
                     if (open == null) {
                         LaunchSplash(failed = state is AndroidLedgerState.Failed)
-                        return@BoxWithConstraints
+                        return@Box
                     }
                     val ledger = open.ledger
                     val setupPending by ledger.setupPending.collectAsState()
@@ -82,7 +83,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         if (chosen != previous) ledger.onRegionChanged(previous)
                     }
                     val sectionBar = when {
-                        maxWidth >= SIDE_BAR_MIN_WIDTH -> SectionBar.Side
+                        !phone -> SectionBar.Side
                         // Over the keyboard it would take the little room that is left for the field.
                         WindowInsets.isImeVisible -> SectionBar.Hidden
                         else -> SectionBar.Bottom

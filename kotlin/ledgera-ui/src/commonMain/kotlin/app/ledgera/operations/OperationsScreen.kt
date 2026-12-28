@@ -13,6 +13,7 @@ import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.LImportRowError
+import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.Caption
 import app.ledgera.ui.ChangedElsewhereNotice
 import app.ledgera.ui.ConfirmDeleteDialog
@@ -123,6 +124,9 @@ private val OperationsNarrowWidth = 760.dp
 private val OperationsNarrowWalletsMaxHeight = 480.dp
 private val OperationsNarrowJournalHeight = 640.dp
 
+/** On a phone the wallets and the filters are rows of the same list as the journal. */
+private const val PHONE_ITEMS_BEFORE_JOURNAL = 2
+
 object NoOperationsFileActions : OperationsFileActions {
     override fun openImportPath(): String? = null
     override fun saveExportPath(): String? = null
@@ -212,16 +216,21 @@ fun OperationsScreen(
     val journalBringIntoView = remember { BringIntoViewRequester() }
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Too narrow for wallets and journal side by side: stack the journal under the wallets
-        // and let the whole page scroll (the same layout a phone screen will need).
-        val narrow = maxWidth < OperationsNarrowWidth
+        // and let the whole page scroll.
+        val phone = LocalPhoneLayout.current
+        val narrow = !phone && maxWidth < OperationsNarrowWidth
         val journalFlash = rememberRowFlash(state.journalHighlight, viewModel::journalHighlightShown) { key ->
             val index = journalItems.indexOfFirst { it.key == key }
             if (index < 0) return@rememberRowFlash
             scroll.awaitRestored()
             if (narrow) interruptibleScroll { journalBringIntoView.bringIntoView() }
-            interruptibleScroll { journalListState.revealCentered(index) }
+            interruptibleScroll { journalListState.revealCentered(if (phone) index + PHONE_ITEMS_BEFORE_JOURNAL else index) }
         }
         val viewOnly = LocalViewOnly.current
+        val openTransfer = {
+            viewModel.clearFeedback()
+            showTransferDialog = true
+        }
         PageScaffold(loading = state.loading, scrollState = if (narrow) pageScrollState else null, toolbar = {
             if (state.selectiveDeleteMode) {
                 LText("$bulkSelectedCount selected", style = MaterialTheme.typography.titleSmall)
@@ -240,16 +249,14 @@ fun OperationsScreen(
                         },
                         enabled = state.wallets.isNotEmpty(),
                     ) { LText("Add operation") }
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.clearFeedback()
-                            showTransferDialog = true
-                        },
-                        enabled = state.wallets.size >= 2,
-                    ) { LText("Add transfer") }
+                    if (!phone) {
+                        OutlinedButton(onClick = openTransfer, enabled = state.wallets.size >= 2) { LText("Add transfer") }
+                    }
                 }
                 MoreActionsButton(
                     listOfNotNull(
+                        // One line of buttons on a phone.
+                        ("Add transfer" to openTransfer).takeIf { phone && !viewOnly && state.wallets.size >= 2 },
                         ("Import" to { viewModel.previewImportRecords(fileActions.openImportPath()) }).takeUnless { viewOnly },
                         "Export" to { confirmExport = true },
                         ("Selective delete" to viewModel::startSelectiveDelete).takeIf { !viewOnly && state.hasBulkDeleteCandidates },
@@ -259,19 +266,46 @@ fun OperationsScreen(
                 )
             }
         }) {
-            SectionCard(null) {
-                OperationFilters(
-                    filter = state.filter,
-                    inEffect = state.filterInEffect,
-                    wallets = state.wallets,
-                    categories = state.categories,
-                    tags = state.tags,
-                    totals = state.totals,
-                    templateName = state.filterTemplateName,
-                    onFilterChanged = { filter -> viewModel.changeFilter(filter) },
+            val filters: @Composable (Boolean) -> Unit = { collapsible ->
+            OperationFilters(
+                filter = state.filter,
+                inEffect = state.filterInEffect,
+                wallets = state.wallets,
+                categories = state.categories,
+                tags = state.tags,
+                totals = state.totals,
+                templateName = state.filterTemplateName,
+                collapsible = collapsible,
+                onFilterChanged = { filter -> viewModel.changeFilter(filter) },
+            )
+            }
+            val journalRow: @Composable (OperationJournalItem) -> Unit = { item ->
+                OperationRow(
+                    item = item,
+                    selected = item.isSelected(
+                        state.selectedRecordId,
+                        state.selectedBulkRecordIds,
+                        state.selectedBulkTransferIds,
+                    ),
+                    selectiveDeleteMode = state.selectiveDeleteMode,
+                    onOpenDebt = onOpenDebt,
+                    onOpenTemplate = onOpenTemplate,
+                    flash = journalFlash.of(item.key),
+                    onClick = {
+                        if (state.selectiveDeleteMode) {
+                            if (item.transferId != null) {
+                                viewModel.toggleBulkTransfer(item.transferId)
+                            } else {
+                                item.selectableRecordId?.let(viewModel::toggleBulkRecord)
+                            }
+                        } else if (item.transferId != null) {
+                            viewModel.selectTransfer(item.transferId)
+                        } else {
+                            item.selectableRecordId?.let(viewModel::select)
+                        }
+                    },
                 )
             }
-
             val journal: @Composable (Modifier) -> Unit = { journalModifier ->
                 Column(
                     modifier = journalModifier,
@@ -291,37 +325,36 @@ fun OperationsScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 items(journalItems, key = { it.key }) { item ->
-                                    OperationRow(
-                                        item = item,
-                                        selected = item.isSelected(
-                                            state.selectedRecordId,
-                                            state.selectedBulkRecordIds,
-                                            state.selectedBulkTransferIds,
-                                        ),
-                                        selectiveDeleteMode = state.selectiveDeleteMode,
-                                        onOpenDebt = onOpenDebt,
-                                        onOpenTemplate = onOpenTemplate,
-                                        flash = journalFlash.of(item.key),
-                                        onClick = {
-                                            if (state.selectiveDeleteMode) {
-                                                if (item.transferId != null) {
-                                                    viewModel.toggleBulkTransfer(item.transferId)
-                                                } else {
-                                                    item.selectableRecordId?.let(viewModel::toggleBulkRecord)
-                                                }
-                                            } else if (item.transferId != null) {
-                                                viewModel.selectTransfer(item.transferId)
-                                            } else {
-                                                item.selectableRecordId?.let(viewModel::select)
-                                            }
-                                        },
-                                    )
+                                    journalRow(item)
                                 }
                             }
                         }
                     }
                 }
             }
+
+            if (phone) {
+                // The whole page is one list, so that a finger on the journal moves the page.
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    state = journalListState,
+                    verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                ) {
+                    // The items before the journal: PHONE_ITEMS_BEFORE_JOURNAL.
+                    item(key = "wallets") {
+                        WalletBalancesCard(state.wallets, state.walletSeries, Modifier.fillMaxWidth())
+                    }
+                    item(key = "filters") { filters(true) }
+                    if (state.records.isEmpty()) {
+                        item(key = "empty") {
+                            if (state.loading) CircularProgressIndicator() else EmptyState("No operations for the selected filter")
+                        }
+                    }
+                    items(journalItems, key = { it.key }) { item -> journalRow(item) }
+                }
+                return@PageScaffold
+            }
+            SectionCard(null) { filters(false) }
 
             if (narrow) {
                 WalletBalancesCard(
@@ -502,6 +535,34 @@ fun OperationsScreen(
     }
 }
 
+/** The amount under the name: next to it, a phone leaves the name five letters. */
+@Composable
+private fun PhoneWalletRow(wallet: WalletOption, series: WalletBalanceSeries?) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        WalletBadge(wallet, 36.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                wallet.name.systemDisplayName(),
+                color = Ledgera.colors.muted,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${wallet.balance.regionAmount()} ${wallet.balance.currency}",
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        WalletSparkline(series = series)
+    }
+}
+
 @Composable
 private fun WalletBalancesCard(
     wallets: List<WalletOption>,
@@ -512,6 +573,12 @@ private fun WalletBalancesCard(
         if (wallets.isEmpty()) {
             EmptyState("No wallets found in the selected database")
         } else {
+            if (LocalPhoneLayout.current) {
+                Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
+                    wallets.forEach { wallet -> PhoneWalletRow(wallet, walletSeries[wallet.id]) }
+                }
+                return@SectionCard
+            }
             Column(
                 modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),

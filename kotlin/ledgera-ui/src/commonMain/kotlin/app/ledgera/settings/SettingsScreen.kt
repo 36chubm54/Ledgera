@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 import app.ledgera.localization.regionNumber
@@ -573,7 +574,11 @@ internal fun LocalizationSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = Ledgera.colors.muted,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+                maxItemsInEachRow = if (LocalPhoneLayout.current) 1 else 2,
+            ) {
                 Column(Modifier.weight(1f)) {
                     LText("Interface language", style = MaterialTheme.typography.labelMedium)
                     Box {

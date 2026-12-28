@@ -1,5 +1,7 @@
 package app.ledgera.reports
 
+import app.ledgera.ui.MoreActionsButton
+import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.LedgerRow
 import androidx.compose.foundation.layout.widthIn
 import app.ledgera.localization.regionNumber
@@ -79,9 +81,19 @@ fun ReportsScreen(
     val reportRegion = LocalAppLocalization.current.region
     PageScaffold(loading = state.loading, scrollState = scrollState, toolbar = {
         Button(onClick = viewModel::generate, enabled = !state.loading) { LText("Generate") }
-        OutlinedButton(onClick = { viewModel.export("csv", fileActions, reportLanguage, reportRegion) }, enabled = state.result != null && !state.loading) { LText("CSV") }
-        OutlinedButton(onClick = { viewModel.export("xlsx", fileActions, reportLanguage, reportRegion) }, enabled = state.result != null && !state.loading) { LText("XLSX") }
-        OutlinedButton(onClick = { viewModel.export("pdf", fileActions, reportLanguage, reportRegion, pdfPalette) }, enabled = state.result != null && !state.loading) { LText("PDF") }
+        val exportReady = state.result != null && !state.loading
+        val exports = listOf(
+            "CSV" to { viewModel.export("csv", fileActions, reportLanguage, reportRegion) },
+            "XLSX" to { viewModel.export("xlsx", fileActions, reportLanguage, reportRegion) },
+            "PDF" to { viewModel.export("pdf", fileActions, reportLanguage, reportRegion, pdfPalette) },
+        )
+        if (LocalPhoneLayout.current) {
+            MoreActionsButton(exports, enabled = exportReady, label = "Export")
+        } else {
+            exports.forEach { (format, export) ->
+                OutlinedButton(onClick = export, enabled = exportReady) { LText(format) }
+            }
+        }
     }) {
         SectionCard(null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {

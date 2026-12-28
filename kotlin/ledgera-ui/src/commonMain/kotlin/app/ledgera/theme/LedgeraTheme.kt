@@ -1,5 +1,6 @@
 package app.ledgera.theme
 
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -7,15 +8,21 @@ import androidx.compose.runtime.CompositionLocalProvider
 
 /** Applies the palette of [appearance]; color codes live in [LedgeraThemes]. */
 @Composable
-fun LedgeraTheme(appearance: AppearanceSettings = AppearanceSettings(), content: @Composable () -> Unit) {
+fun LedgeraTheme(
+    appearance: AppearanceSettings = AppearanceSettings(),
+    phone: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val dark = appearance.mode.resolveDark(isSystemInDarkTheme())
     val palette = appearance.theme.palette(dark = dark, trueBlack = appearance.trueBlack)
-    CompositionLocalProvider(LocalLedgeraColors provides palette.ledgera) {
+    CompositionLocalProvider(LocalLedgeraColors provides palette.ledgera, LocalPhoneLayout provides phone) {
         MaterialTheme(
             colorScheme = palette.material,
-            typography = LedgeraTypography,
+            typography = if (phone) LedgeraPhoneTypography else LedgeraTypography,
             shapes = LedgeraShapes,
-            content = content,
-        )
+        ) {
+            // Text without a style of its own is body text; on a phone it must not outgrow the row titles.
+            if (phone) ProvideTextStyle(LedgeraPhoneTypography.bodyMedium, content) else content()
+        }
     }
 }

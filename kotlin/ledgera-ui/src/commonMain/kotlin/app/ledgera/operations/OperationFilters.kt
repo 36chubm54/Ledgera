@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,89 +67,104 @@ internal fun OperationFilters(
     totals: OperationTotals?,
     /** What the mandatory template of the filter is called; null when it is deleted. */
     templateName: String?,
+    /** On a phone the conditions open on demand: open, they take more than half of the screen. */
+    collapsible: Boolean = false,
     onFilterChanged: (OperationFilter) -> Unit,
 ) {
+    var open by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = filter.recordType == null,
-                onClick = { onFilterChanged(filter.copy(recordType = null)) },
-                label = { LText("All") },
-            )
-            FilterChip(
-                selected = filter.recordType == "income",
-                onClick = { onFilterChanged(filter.copy(recordType = "income")) },
-                label = { LText("Income") },
-            )
-            FilterChip(
-                selected = filter.recordType == "expense",
-                onClick = { onFilterChanged(filter.copy(recordType = "expense")) },
-                label = { LText("Expense") },
-            )
-            FilterMenu(
-                name = "Category",
-                anyLabel = "Any category",
-                selected = filter.category,
-                options = categories,
-                optionLabel = { it.systemDisplayName() },
-                onSelect = { onFilterChanged(filter.copy(category = it)) },
-            )
-            FilterMenu(
-                name = "Tag",
-                anyLabel = "Any tag",
-                selected = filter.tag,
-                options = tags,
-                optionLabel = { "#$it" },
-                onSelect = { onFilterChanged(filter.copy(tag = it, tagAnyCase = false)) },
-            )
-            FilterChip(
-                selected = filter.withoutTransfers,
-                onClick = { onFilterChanged(filter.withTransfers(filter.withoutTransfers)) },
-                label = { LText("Without transfers") },
-            )
+        if (collapsible) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LText("Journal", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { open = !open }) { LText(if (open) "Hide filters" else "Filters") }
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // A budget may end after today, and its operations are listed for its whole term.
-            LedgerDateField(
-                modifier = Modifier.weight(1f),
-                value = filter.startDate.orEmpty(),
-                onValueChange = { onFilterChanged(filter.copy(startDate = it.ifBlank { null })) },
-                label = "From",
-                required = false,
-                allowFuture = true,
-            )
-            LedgerDateField(
-                modifier = Modifier.weight(1f),
-                value = filter.endDate.orEmpty(),
-                onValueChange = { onFilterChanged(filter.copy(endDate = it.ifBlank { null })) },
-                label = "To",
-                required = false,
-                allowFuture = true,
-            )
-        }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = filter.walletId == null,
-                onClick = { onFilterChanged(filter.copy(walletId = null)) },
-                label = { LText("All wallets") },
-            )
-            wallets.forEach { wallet ->
+        if (!collapsible || open) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
-                    selected = filter.walletId == wallet.id,
-                    onClick = { onFilterChanged(filter.copy(walletId = wallet.id)) },
-                    label = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            WalletBadge(wallet, 20.dp)
-                            Text(wallet.name.systemDisplayName())
-                        }
-                    },
+                    selected = filter.recordType == null,
+                    onClick = { onFilterChanged(filter.copy(recordType = null)) },
+                    label = { LText("All") },
                 )
+                FilterChip(
+                    selected = filter.recordType == "income",
+                    onClick = { onFilterChanged(filter.copy(recordType = "income")) },
+                    label = { LText("Income") },
+                )
+                FilterChip(
+                    selected = filter.recordType == "expense",
+                    onClick = { onFilterChanged(filter.copy(recordType = "expense")) },
+                    label = { LText("Expense") },
+                )
+                FilterMenu(
+                    name = "Category",
+                    anyLabel = "Any category",
+                    selected = filter.category,
+                    options = categories,
+                    optionLabel = { it.systemDisplayName() },
+                    onSelect = { onFilterChanged(filter.copy(category = it)) },
+                )
+                FilterMenu(
+                    name = "Tag",
+                    anyLabel = "Any tag",
+                    selected = filter.tag,
+                    options = tags,
+                    optionLabel = { "#$it" },
+                    onSelect = { onFilterChanged(filter.copy(tag = it, tagAnyCase = false)) },
+                )
+                FilterChip(
+                    selected = filter.withoutTransfers,
+                    onClick = { onFilterChanged(filter.withTransfers(filter.withoutTransfers)) },
+                    label = { LText("Without transfers") },
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // A budget may end after today, and its operations are listed for its whole term.
+                LedgerDateField(
+                    modifier = Modifier.weight(1f),
+                    value = filter.startDate.orEmpty(),
+                    onValueChange = { onFilterChanged(filter.copy(startDate = it.ifBlank { null })) },
+                    label = "From",
+                    required = false,
+                    allowFuture = true,
+                )
+                LedgerDateField(
+                    modifier = Modifier.weight(1f),
+                    value = filter.endDate.orEmpty(),
+                    onValueChange = { onFilterChanged(filter.copy(endDate = it.ifBlank { null })) },
+                    label = "To",
+                    required = false,
+                    allowFuture = true,
+                )
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = filter.walletId == null,
+                    onClick = { onFilterChanged(filter.copy(walletId = null)) },
+                    label = { LText("All wallets") },
+                )
+                wallets.forEach { wallet ->
+                    FilterChip(
+                        selected = filter.walletId == wallet.id,
+                        onClick = { onFilterChanged(filter.copy(walletId = wallet.id)) },
+                        label = {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                WalletBadge(wallet, 20.dp)
+                                Text(wallet.name.systemDisplayName())
+                            }
+                        },
+                    )
+                }
             }
         }
         if (filter != OperationFilter()) {

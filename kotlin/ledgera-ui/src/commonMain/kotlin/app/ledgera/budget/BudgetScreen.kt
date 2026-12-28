@@ -1,5 +1,7 @@
 package app.ledgera.budget
 
+import app.ledgera.ui.MoreActionsButton
+import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
@@ -97,8 +99,15 @@ fun BudgetScreen(
     PageScaffold(modifier = modifier, loading = state.loading, toolbar = {
         WhenEditable {
             Button(onClick = viewModel::openCreateDialog) { LText("New budget") }
-            OutlinedButton(onClick = viewModel::openEditLimit, enabled = state.selectedBudgetId != null) { LText("Edit limit") }
-            DestructiveOutlinedButton(onClick = viewModel::requestDelete, label = "Delete", enabled = state.selectedBudgetId != null)
+            if (LocalPhoneLayout.current) {
+                MoreActionsButton(
+                    listOf("Edit limit" to viewModel::openEditLimit, "Delete" to viewModel::requestDelete),
+                    enabled = state.selectedBudgetId != null,
+                )
+            } else {
+                OutlinedButton(onClick = viewModel::openEditLimit, enabled = state.selectedBudgetId != null) { LText("Edit limit") }
+                DestructiveOutlinedButton(onClick = viewModel::requestDelete, label = "Delete", enabled = state.selectedBudgetId != null)
+            }
         }
         TextButton(onClick = viewModel::refresh) { LText("Refresh") }
     }) {

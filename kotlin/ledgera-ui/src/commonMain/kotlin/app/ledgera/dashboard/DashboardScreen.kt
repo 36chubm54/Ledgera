@@ -1,5 +1,6 @@
 package app.ledgera.dashboard
 
+import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
@@ -200,7 +201,10 @@ fun DashboardScreen(
                 WhenEditable {
                     Button(onClick = { dialog = DashboardDialog.CreateGoal }) { LText("Create goal") }
                     OutlinedButton(onClick = { dialog = DashboardDialog.CreateAsset }) { LText("Create asset") }
-                    TextButton(onClick = { dialog = DashboardDialog.RefreshAssets }, enabled = state.snapshot != null) { LText("Refresh assets") }
+                    // On a phone it is in the assets card only.
+                    if (!LocalPhoneLayout.current) {
+                        TextButton(onClick = { dialog = DashboardDialog.RefreshAssets }, enabled = state.snapshot != null) { LText("Refresh assets") }
+                    }
                 }
             },
         ) {

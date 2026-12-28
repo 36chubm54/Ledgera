@@ -14,8 +14,15 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/**
+ * True on a phone: a tighter page, its own type scale and one column. A narrow desktop window is not
+ * a phone, it is still read from a desk and driven by a mouse.
+ */
+val LocalPhoneLayout = staticCompositionLocalOf { false }
 
 /**
  * Spacing scale shared by every screen. Layout code should use these values instead of
@@ -31,13 +38,19 @@ object LedgeraSpacing {
     val xxl = 32.dp
 
     /** Outer padding of a section page. */
-    val page = xl
+    val page: Dp
+        @Composable @ReadOnlyComposable
+        get() = if (LocalPhoneLayout.current) lg else xl
 
     /** Gap between top-level blocks (cards) on a page. */
-    val section = lg
+    val section: Dp
+        @Composable @ReadOnlyComposable
+        get() = if (LocalPhoneLayout.current) md else lg
 
     /** Inner padding of a card. */
-    val card = lg
+    val card: Dp
+        @Composable @ReadOnlyComposable
+        get() = if (LocalPhoneLayout.current) md else lg
 
     /** Gap between fields in a form or rows inside a card. */
     val field = sm
@@ -100,6 +113,26 @@ internal val LedgeraTypography: Typography = Typography().let { base ->
         bodySmall = base.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
         labelLarge = base.labelLarge.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
     ).withTabularFigures()
+}
+
+/**
+ * The same roles on a phone. Amounts, row titles and captions are read at arm's length, so they grow a
+ * step; headings shrink, since a line holds about 40 characters. No extra tracking: it only widens text.
+ */
+internal val LedgeraPhoneTypography: Typography = LedgeraTypography.let { base ->
+    base.copy(
+        headlineMedium = base.headlineMedium.copy(fontSize = 26.sp, lineHeight = 32.sp),
+        headlineSmall = base.headlineSmall.copy(fontSize = 20.sp, lineHeight = 26.sp),
+        titleLarge = base.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp),
+        titleMedium = base.titleMedium.copy(lineHeight = 22.sp, letterSpacing = 0.sp),
+        titleSmall = base.titleSmall.copy(fontSize = 15.sp, letterSpacing = 0.sp),
+        bodyLarge = base.bodyLarge.copy(fontSize = 16.sp, letterSpacing = 0.sp),
+        bodyMedium = base.bodyMedium.copy(letterSpacing = 0.sp),
+        bodySmall = base.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp),
+        labelLarge = base.labelLarge.copy(letterSpacing = 0.sp),
+        labelMedium = base.labelMedium.copy(letterSpacing = 0.sp),
+        labelSmall = base.labelSmall.copy(letterSpacing = 0.sp),
+    )
 }
 
 private const val TabularFigures = "tnum"

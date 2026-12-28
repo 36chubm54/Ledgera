@@ -1,6 +1,7 @@
 package app.ledgera.mandatory
 
 import app.ledgera.ui.LImportRowError
+import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
@@ -134,9 +135,14 @@ fun MandatoryScreen(
     Box(modifier = modifier.fillMaxSize()) {
         PageScaffold(loading = state.loading, toolbar = {
             WhenEditable {
-                Button(onClick = viewModel::openCreateDialog) { LText("Add mandatory template") }
-                OutlinedButton(onClick = viewModel.pendingPayments::open, enabled = !state.inProgress) {
-                    LText("Waiting auto-payments: ${pendingState.waitingCount}")
+                Button(onClick = viewModel::openCreateDialog) {
+                    LText(if (LocalPhoneLayout.current) "Add template" else "Add mandatory template")
+                }
+                // Without waiting payments it only takes a line of a phone.
+                if (!LocalPhoneLayout.current || pendingState.waitingCount > 0) {
+                    OutlinedButton(onClick = viewModel.pendingPayments::open, enabled = !state.inProgress) {
+                        LText("Waiting auto-payments: ${pendingState.waitingCount}")
+                    }
                 }
             }
             MoreActionsButton(

@@ -36,7 +36,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.ledgera.localization.LText
 import app.ledgera.resources.Res
 import app.ledgera.resources.ic_more
@@ -112,7 +111,7 @@ internal fun SectionBottomBar(
 private fun BarLabel(text: String) {
     LText(
         text,
-        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+        style = MaterialTheme.typography.labelSmall,
         textAlign = TextAlign.Center,
         maxLines = 2,
     )

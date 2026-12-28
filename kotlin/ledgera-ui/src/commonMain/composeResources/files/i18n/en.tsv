@@ -1382,3 +1382,7 @@ Sum of top-level item percentages is {total}% (must be 100.00%)	Sum of top-level
 Sum of subitem percentages for '{name}' is {total}% (must be 100.00%)	Sum of subitem percentages for '{name}' is {total}% (must be 100.00%)
 More	More
 Payments	Payments
+Filters	Filters
+Hide filters	Hide filters
+Journal	Journal
+Add template	Add template

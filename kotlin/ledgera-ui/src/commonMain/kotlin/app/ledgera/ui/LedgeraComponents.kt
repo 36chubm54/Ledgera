@@ -1,5 +1,8 @@
 package app.ledgera.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LinearProgressIndicator
+import app.ledgera.theme.LocalPhoneLayout
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -94,6 +97,20 @@ fun PageToolbar(
     loading: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
+    if (LocalPhoneLayout.current) {
+        // The buttons get the whole width; the progress is a line under them.
+        Column(modifier.fillMaxWidth()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
+                itemVerticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+            Box(Modifier.fillMaxWidth().height(2.dp)) {
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+            }
+        }
+        return
+    }
     Row(
         modifier = modifier.fillMaxWidth().heightIn(min = ToolbarHeight),
         verticalAlignment = Alignment.CenterVertically,
@@ -383,10 +400,15 @@ fun DestructiveButton(
 
 /** "More" button that opens a menu with rare actions. */
 @Composable
-fun MoreActionsButton(items: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun MoreActionsButton(
+    items: List<Pair<String, () -> Unit>>,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    label: String = "More...",
+) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
-        TextButton(onClick = { expanded = true }, enabled = enabled && items.isNotEmpty()) { LText("More...") }
+        TextButton(onClick = { expanded = true }, enabled = enabled && items.isNotEmpty()) { LText(label) }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             items.forEach { (label, action) ->
                 DropdownMenuItem(
