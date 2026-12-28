@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts an installed Ledgera (or an AppImage) with empty data folders of its own and checks that it
-# makes its ledger and keeps running. Needs xvfb-run.
+# makes its ledger and keeps running. Needs Xvfb.
 #
 # Usage: try-start.sh <program>
 set -euo pipefail
@@ -11,14 +11,22 @@ mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"
 # These machines have no graphics card.
 export SKIKO_RENDER_API=SOFTWARE LIBGL_ALWAYS_SOFTWARE=1
 
-setsid xvfb-run --auto-servernum "$program" >"$work/app.log" 2>&1 &
-app=$!
+# Not xvfb-run: openSUSE has none. Xvfb picks a free display and writes its number once it is ready.
+mkfifo "$work/display"
+Xvfb -displayfd 3 -screen 0 1600x900x24 -nolisten tcp 3>"$work/display" 2>"$work/xvfb.log" &
+xvfb=$!
+app=
 stop() {
-  kill -- "-$app" 2>/dev/null || true
-  wait "$app" 2>/dev/null || true
+  [[ -z "$app" ]] || kill -- "-$app" 2>/dev/null || true
+  kill "$xvfb" 2>/dev/null || true
+  wait 2>/dev/null || true
   rm -rf "$work"
 }
 trap stop EXIT
+read -r number <"$work/display" || { cat "$work/xvfb.log"; exit 1; }
+export DISPLAY=":$number"
+setsid "$program" >"$work/app.log" 2>&1 &
+app=$!
 fail() {
   echo "::error title=$(basename "$program")::$1"
   tail -n 40 "$work/app.log"

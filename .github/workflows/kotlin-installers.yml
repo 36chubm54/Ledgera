@@ -160,10 +160,10 @@ jobs:
         include:
           - system: fedora
             image: fedora:latest
-            install: dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth
+            install: dnf install -y xorg-x11-server-Xvfb
           - system: opensuse
             image: opensuse/tumbleweed:latest
-            install: zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm xorg-x11-server-Xvfb xauth
+            install: zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm xorg-x11-server-Xvfb
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
