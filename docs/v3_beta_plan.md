@@ -135,6 +135,8 @@ Scope:
   (`missing_rates`), and Operations shows balances in the wallets' currencies.
 - Budget, Debts, Distribution, and Mandatory screens use their Rust-backed
   planning service surfaces.
+- A rate refresh asks only the chosen providers. Built-in and cached rates are used only when
+  chosen in Settings; the frozen Python falls back to them by itself.
 - Distribution auto-fixes a closed month only after a reserve, 3 days by
   default (`DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS`): May is fixed from
   June 4, so late entries for the month can still land. Users set the reserve

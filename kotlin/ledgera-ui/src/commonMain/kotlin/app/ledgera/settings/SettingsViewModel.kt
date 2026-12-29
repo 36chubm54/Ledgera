@@ -459,13 +459,13 @@ class SettingsViewModel(
         val builtinProviderIds = setOf("nbk", "exchange_rate", "cbr", "static", "cache")
         val explicitBuiltinChoice = settings.any { it.providerId in builtinProviderIds }
         val primary = settings.firstOrNull { it.primaryEnabled || it.mode == "primary" }?.providerId
-            ?: if (explicitBuiltinChoice) "" else providers.firstOrNull { it.selected }?.name ?: "nbk"
+            ?: if (explicitBuiltinChoice) "" else providers.firstOrNull { it.selected && it.name !in OFFLINE_PROVIDERS }?.name ?: "nbk"
         val fallback = settings.firstOrNull {
             it.providerId != primary && (it.fallbackEnabled || it.mode == "fallback")
         }?.providerId
             ?: if (explicitBuiltinChoice) "" else providers.firstOrNull {
                 it.name == "exchange_rate" && it.name != primary
-            }?.name ?: "static"
+            }?.name.orEmpty()
         return CurrencyRefreshRequest(
             refreshId = "desktop-${date}-${Random.nextLong().toString(16)}",
             backend = "rust",
@@ -528,6 +528,9 @@ internal fun ratesFailure(diagnostic: String): String? {
         if (needsKey) "The rates could not be loaded: the provider needs an API key" else "The rates could not be loaded"
     return "$reason\n$diagnostic"
 }
+
+/** They ask nobody for rates. After one refresh without a network they would stay chosen for good. */
+private val OFFLINE_PROVIDERS = setOf("static", "cache")
 
 /** What the engine says of a provider without its key. */
 private val MISSING_KEY_ANSWERS = listOf("ExchangeRate API key is required", "Provider credentials are missing")

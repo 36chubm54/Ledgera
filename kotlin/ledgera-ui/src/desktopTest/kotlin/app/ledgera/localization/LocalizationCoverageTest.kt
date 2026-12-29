@@ -252,7 +252,7 @@ class LocalizationCoverageTest {
             "Row {x} could not be read\n{x}", "{x}\n{x}",
             // Compose animation / lazy-list keys and engine identifiers
             "pie-sweep-{x}", "donut-offset-{x}", "income-bar-{x}", "expense-bar-{x}",
-            "item-{x}", "group-{x}", "sub-{x}", "item_{x}", "sub_{x}", "record:{x}", "transfer:{x}",
+            "item-{x}", "group-{x}", "sub-{x}", "item_{x}", "sub_{x}", "fixed-item:{x}", "fixed-sub:{x}/{x}", "record:{x}", "transfer:{x}",
             "custom:{x}", "desktop-{x}-{x}", "report.{x}", "/native/{x}", "/icons/ledgera-{x}.png", ".probe", "--db-path",
             "#2acbb9", "\$.rates", "Ledgera.CurrencyProvider.", "LEDGERA_CURRENCY_PROVIDER_{x}_API_KEY",
             "Advapi32", "CredentialBlobSize", "CredentialBlob", "AllowSetForegroundWindow", "XTrayIconEmbeddedFrame",
