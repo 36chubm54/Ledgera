@@ -8,6 +8,7 @@ import app.ledgera.model.FullBackupResult
 import app.ledgera.model.CreateWalletRequest
 import app.ledgera.model.CurrencyProviderDefinitionRequest
 import app.ledgera.model.CurrencyProviderSetting
+import app.ledgera.model.CurrencyProviderStatus
 import app.ledgera.model.CurrencyProviderTestRequest
 import app.ledgera.model.CurrencyProviderTestResult
 import app.ledgera.model.CurrencyRefreshRequest
@@ -148,6 +149,20 @@ class SettingsViewModelTest {
         val request = engine.refreshRequests.single()
         assertEquals("secret of exchange_rate", request.apiKey)
         assertEquals("secret of custom:rates", request.fallbackApiKey)
+    }
+
+    @Test
+    fun aRefreshWithoutNetworkDoesNotKeepTheRatesOffTheNetwork() {
+        val engine = FakeSettingsEngine()
+        // What the last refresh chose, with nothing set by the person.
+        engine.providerStatuses = listOf("nbk", "exchange_rate", "static").map {
+            CurrencyProviderStatus(it, configured = true, selected = it == "static", lastStatus = "success", diagnostic = "")
+        }
+
+        SettingsViewModel(engine, CoroutineScope(Dispatchers.Unconfined)).refreshCurrencyRates()
+
+        val request = engine.refreshRequests.single()
+        assertEquals("nbk" to "exchange_rate", request.primaryProvider to request.fallbackProvider)
     }
 
     @Test
@@ -347,9 +362,12 @@ private class FakeSettingsEngine(
     }
 
     var providerSettings = emptyList<CurrencyProviderSetting>()
+    var providerStatuses = emptyList<CurrencyProviderStatus>()
     val refreshRequests = mutableListOf<CurrencyRefreshRequest>()
 
     override suspend fun currencyProviderSettings(): List<CurrencyProviderSetting> = providerSettings
+
+    override suspend fun currencyProviderStatuses(): List<CurrencyProviderStatus> = providerStatuses
 
     override suspend fun refreshCurrencyRates(request: CurrencyRefreshRequest): CurrencyRefreshResult {
         refreshRequests += request

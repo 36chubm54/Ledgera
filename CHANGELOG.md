@@ -169,6 +169,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Rates: one refresh without a network no longer keeps an ordinary ledger on the built-in rates (500 tenge for a dollar) or on old ones shown as today's. Every later refresh took them again without asking the bank. When no provider answers, nothing is saved and Settings says so.
+- Distribution: a fixed month shows only what was fixed, under the right items. Items added later got a share on top of it, and after sync the amounts could stand under other items.
 - Settings: when no provider gave rates, the page no longer says "Currency refresh completed: 0 rates" next to the error.
 - Kotlin Desktop: messages of the Dashboard ("Dashboard updated", "Another device deleted this entry") appear over the page like on the other screens. They stood at its top, out of sight on a page scrolled down.
 - Kotlin Desktop: an operation of a deactivated wallet shows the wallet's name and icon in the journal, not "wallet #2".

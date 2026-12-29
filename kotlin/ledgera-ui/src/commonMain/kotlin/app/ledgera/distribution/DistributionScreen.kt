@@ -83,6 +83,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import app.ledgera.model.DistributionItem
 import app.ledgera.model.DistributionSubitem
 import app.ledgera.model.DistributionColumn
+import app.ledgera.model.DistributionFrozenRow
 import app.ledgera.model.DistributionMonthlyResult
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.validation.DateValidation
@@ -340,6 +341,7 @@ private fun DistributionSubitemRow(
 @Composable
 private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewModel, modifier: Modifier) {
     val frozen = state.frozenRows.associateBy { it.month }
+    val frozenColumns = frozen.mapValues { (_, row) -> row.columnsFor(state.items) }
     val live = state.history.associateBy { it.month }
     val months = (frozen.keys + live.keys).sorted()
     val phone = LocalPhoneLayout.current
@@ -359,7 +361,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                         addColumn(DistributionColumn("item_${item.id}", item.name, ""))
                         item.subitems.forEach { addColumn(DistributionColumn("sub_${it.id}", "  ${it.name}", "")) }
                     }
-                    months.flatMap { frozen[it]?.columns.orEmpty() }
+                    months.flatMap { frozenColumns[it].orEmpty() }
                         .filter { it.key != "month" && it.key != "fixed" && it.key != "net_income" }
                         .forEach(::addColumn)
                 }
@@ -386,7 +388,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                     val negative = frozenRow?.isNegative ?: result?.isNegative ?: false
                     val isAuto = frozenRow?.autoFixed == true
                     val rowColor = (if (negative) ledgerExpenseColor() else ledgerIncomeColor()).copy(alpha = .30f)
-                    val frozenValues = frozenRow?.columns?.associateBy { it.key }.orEmpty()
+                    val frozenValues = frozenColumns[month]?.associate { it.key to it.value }
                     val liveValues = buildMap {
                         result?.items?.forEach { item ->
                             put("item_${item.id}", item.amountBase.toDecimalText())
@@ -397,7 +399,7 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                     val rowShape = MaterialTheme.shapes.small
                     val status = if (isAuto) "Auto-fixed" else if (frozenRow != null) "Fixed" else "Live"
                     val selection = if (month == state.selectedMonth) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, rowShape) else Modifier
-                    val value = { column: DistributionColumn -> (frozenValues[column.key]?.value ?: liveValues[column.key] ?: "-").regionNumber() }
+                    val value = { column: DistributionColumn -> ((frozenValues ?: liveValues)[column.key] ?: "-").regionNumber() }
                     if (phone) {
                         Column(
                             Modifier.fillMaxWidth().clip(rowShape).background(rowColor).then(selection)
@@ -471,6 +473,30 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The columns of a fixed month under the items of today, found by name: the ids in the stored
+ * keys belong to the device that fixed the month. What has no item now keeps a column of its own.
+ */
+internal fun DistributionFrozenRow.columnsFor(items: List<DistributionItem>): List<DistributionColumn> {
+    var parent: DistributionItem? = null
+    var parentName = ""
+    return columns.map { column ->
+        val name = column.label.trim()
+        when {
+            column.key.startsWith("item_") -> {
+                parentName = name
+                parent = items.firstOrNull { it.name.trim() == name }
+                column.copy(key = parent?.let { "item_${it.id}" } ?: "fixed-item:$name")
+            }
+            column.key.startsWith("sub_") -> {
+                val subitem = parent?.subitems?.firstOrNull { it.name.trim() == name }
+                column.copy(key = subitem?.let { "sub_${it.id}" } ?: "fixed-sub:$parentName/$name")
+            }
+            else -> column
         }
     }
 }

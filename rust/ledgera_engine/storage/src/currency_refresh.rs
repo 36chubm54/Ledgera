@@ -268,14 +268,14 @@ pub fn normalize_rate_text(value: &str) -> StorageResult<String> {
     Ok(normalized)
 }
 
+/// Only the chosen providers: built-in ("static") and old ("cache") rates would be saved as
+/// today's, and an operation of this day would keep them for good.
 pub fn provider_order(primary: &str, fallback: &str, enable_cbr: bool) -> Vec<String> {
     let mut result = Vec::new();
     for provider in [
         primary,
         fallback,
         if enable_cbr { "cbr" } else { "" },
-        "static",
-        "cache",
     ] {
         let normalized = provider.trim().to_lowercase();
         if !normalized.is_empty() && !result.contains(&normalized) {
@@ -2248,10 +2248,10 @@ mod tests {
     }
 
     #[test]
-    fn provider_order_is_deduplicated_and_ends_with_static_cache() {
+    fn provider_order_is_deduplicated_and_adds_no_made_up_rates() {
         assert_eq!(
             provider_order("nbk", "nbk", true),
-            vec!["nbk", "cbr", "static", "cache"]
+            vec!["nbk", "cbr"]
         );
     }
 
@@ -2408,6 +2408,26 @@ mod tests {
                 .get("USD"),
             Some(&510.0)
         );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_refresh_that_reaches_no_provider_saves_no_rates() {
+        let path = crate::test_support::temp_test_path("offline_static", "db");
+        let path_text = path.to_string_lossy().into_owned();
+        crate::initialize_database(&path_text).unwrap();
+        crate::complete_initial_setup(&path_text, "KZT", "Cash", "0").unwrap();
+        assert!(!crate::current_currency_rates(&path_text).unwrap().contains_key("USD"));
+        // What Settings sends for an ordinary KZT ledger; no network and no key here.
+        let result = refresh_currency_rates(&path_text, &CurrencyRefreshRequestPayload {
+            refresh_id: "offline".to_owned(), backend: "rust".to_owned(), base_currency: "KZT".to_owned(),
+            primary_provider: "exchange_rate".to_owned(), fallback_provider: String::new(),
+            effective_date: "2026-12-29".to_owned(), fetched_at: "2026-12-29T06:00:00Z".to_owned(),
+            provider_payload: String::new(), payload_format: "json".to_owned(), api_key: String::new(),
+            fallback_api_key: String::new(), credential_ref: String::new(), timeout_seconds: 1, dry_run: false,
+        }).unwrap();
+        assert_eq!(result.status, "error");
+        assert!(!crate::current_currency_rates(&path_text).unwrap().contains_key("USD"));
         let _ = std::fs::remove_file(path);
     }
 
