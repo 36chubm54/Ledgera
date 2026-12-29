@@ -3,11 +3,12 @@ use quick_xml::Reader;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::HashSet;
-use std::net::{IpAddr, ToSocketAddrs};
-use std::process::Command;
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::str::FromStr;
 use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
+use crate::https::{self, Failure, Pinned, Request};
 use crate::write_unit::{self, Setup};
 use crate::{sqlite_err, validate_currency_code, validate_ymd_date, StorageResult};
 
@@ -1390,52 +1391,22 @@ fn fetch_provider_payload(
     timeout_seconds: i64,
 ) -> StorageResult<(String, String)> {
     let endpoint = provider_endpoint(provider, base, api_key)?;
-    let timeout = timeout_seconds.clamp(1, 120).to_string();
-    let arguments = [
-        "--fail",
-        "--silent",
-        "--show-error",
-        "--proto",
-        "=https",
-        "--proto-redir",
-        "=https",
-        "--location",
-        "--max-redirs",
-        "3",
-        "--max-time",
-        &timeout,
-        "--max-filesize",
-        &MAX_PROVIDER_RESPONSE_BYTES.to_string(),
-        "--user-agent",
-        "Ledgera currency refresh",
-    ]
-    .map(str::to_owned);
-    // The ExchangeRate key is part of the URL path: keep it off the command line.
-    let output = run_curl_with_secret_config(&arguments, &endpoint, &[])
-        .map_err(|error| format!("{provider} transport is unavailable: {error}"))?;
-    if !output.status.success() {
-        let raw_diagnostic = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        let diagnostic = sanitize_provider_diagnostic(&raw_diagnostic, api_key.trim());
-        return Err(format!(
-            "{provider} request failed{}",
-            if diagnostic.is_empty() {
-                String::new()
-            } else {
-                format!(": {diagnostic}")
-            }
-        ));
-    }
-    let body = String::from_utf8(output.stdout)
-        .map_err(|_| format!("{provider} response is not valid UTF-8"))?;
-    if body.len() > MAX_PROVIDER_RESPONSE_BYTES {
-        return Err(format!("{provider} response exceeds the 5 MB limit"));
-    }
+    let answer = https::send(Request {
+        url: &endpoint,
+        pinned: None,
+        redirects: 3,
+        timeout: request_timeout(timeout_seconds),
+        headers: &[],
+        post: None,
+        max_bytes: MAX_PROVIDER_RESPONSE_BYTES,
+    })
+    .map_err(|failure| format!("{provider} request failed: {}", failure.message))?;
     let format = if provider == "exchange_rate" {
         "json"
     } else {
         "xml"
     };
-    Ok((body, format.to_owned()))
+    Ok((answer.body, format.to_owned()))
 }
 
 fn currency_provider_definition(
@@ -1448,20 +1419,8 @@ fn currency_provider_definition(
         .ok_or_else(|| format!("Custom provider definition '{provider}' was not found"))
 }
 
-/// curl arguments for a provider's request body. `--data-raw` sends the body
-/// as typed: with `--data`, a body starting with `@` names a local file for
-/// curl to upload, so a provider definition (typed in or restored from a
-/// backup) could send `finance.db` to its endpoint.
-fn curl_request_body_arguments(http_method: &str, request_body: &str) -> Vec<String> {
-    if http_method != "POST" {
-        return Vec::new();
-    }
-    let mut arguments = vec!["--request".to_owned(), "POST".to_owned()];
-    if !request_body.trim().is_empty() {
-        arguments.push("--data-raw".to_owned());
-        arguments.push(request_body.to_owned());
-    }
-    arguments
+fn request_timeout(seconds: i64) -> Duration {
+    Duration::from_secs(seconds.clamp(1, 120).unsigned_abs())
 }
 
 fn fetch_custom_provider_payload(
@@ -1473,23 +1432,12 @@ fn fetch_custom_provider_payload(
     let mut last_error = String::new();
     for attempt in 0..=definition.retry_count.clamp(0, 3) {
         match fetch_custom_provider_once(definition, secret, &original) {
-            Ok(body) => {
-                if body.len() > MAX_PROVIDER_RESPONSE_BYTES {
-                    return Err("Provider response exceeds the 5 MB limit".to_owned());
+            Ok(body) => return Ok((body, definition.response_format.clone())),
+            Err(failure) => {
+                last_error = failure.message;
+                if !failure.retryable || attempt == definition.retry_count.clamp(0, 3) {
+                    break;
                 }
-                return Ok((body, definition.response_format.clone()));
-            }
-            Err(CurlFailure { code, message }) => {
-                last_error = if message.is_empty() {
-                    "request failed".to_owned()
-                } else {
-                    sanitize_provider_diagnostic(&message, secret)
-                };
-                if attempt < definition.retry_count.clamp(0, 3) && is_retryable_curl_failure(code)
-                {
-                    continue;
-                }
-                break;
             }
         }
     }
@@ -1500,12 +1448,6 @@ fn fetch_custom_provider_payload(
 }
 
 const MAX_PROVIDER_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
-const CURL_STATUS_MARKER: &str = "\n__ledgera_curl_status__ ";
-
-struct CurlFailure {
-    code: Option<i32>,
-    message: String,
-}
 
 /// An `https://` endpoint split into the parts the redirect checks need.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1564,9 +1506,9 @@ fn is_private_address(address: IpAddr) -> bool {
     }
 }
 
-/// Resolve the host once, refuse private addresses and return the address
-/// curl must use, so a second lookup inside curl cannot land elsewhere.
-fn resolve_public_address(endpoint: &HttpsEndpoint) -> StorageResult<IpAddr> {
+/// Resolve the host once, refuse private addresses and return the address the
+/// request must use, so a second lookup cannot land elsewhere.
+fn resolve_public_address(endpoint: &HttpsEndpoint) -> StorageResult<SocketAddr> {
     let mut chosen = None;
     for address in (endpoint.host.as_str(), endpoint.port)
         .to_socket_addrs()
@@ -1575,7 +1517,7 @@ fn resolve_public_address(endpoint: &HttpsEndpoint) -> StorageResult<IpAddr> {
         if is_private_address(address.ip()) {
             return Err("Provider endpoint resolved to a private or loopback address".to_owned());
         }
-        chosen.get_or_insert(address.ip());
+        chosen.get_or_insert(address);
     }
     chosen.ok_or_else(|| "Provider endpoint host could not be resolved".to_owned())
 }
@@ -1587,20 +1529,16 @@ fn fetch_custom_provider_once(
     definition: &CurrencyProviderDefinitionRow,
     secret: &str,
     original: &HttpsEndpoint,
-) -> Result<String, CurlFailure> {
-    let fail = |message: String| CurlFailure {
-        code: None,
-        message,
-    };
+) -> Result<String, Failure> {
     let mut endpoint = original.clone();
     let mut method = definition.http_method.clone();
     let mut body = definition.request_body.clone();
     let redirect_limit = definition.redirect_limit.clamp(0, 5);
     for hop in 0..=redirect_limit {
-        let address = resolve_public_address(&endpoint).map_err(fail)?;
+        let address = resolve_public_address(&endpoint).map_err(Failure::refused)?;
         let same_host = endpoint.host == original.host;
         let mut url = endpoint.url.clone();
-        let mut config = Vec::new();
+        let mut headers = Vec::new();
         if same_host && !secret.is_empty() {
             match definition.auth_mode.as_str() {
                 "api_key_query" => {
@@ -1608,66 +1546,40 @@ fn fetch_custom_provider_once(
                     url.push_str("api_key=");
                     url.push_str(&percent_encode_query_value(secret));
                 }
-                "api_key_header" => config.push(format!("X-API-Key: {secret}")),
-                "bearer" => config.push(format!("Authorization: Bearer {secret}")),
+                "api_key_header" => headers.push(("X-API-Key", secret.to_owned())),
+                "bearer" => headers.push(("Authorization", format!("Bearer {secret}"))),
                 _ => {}
             }
         } else if hop == 0 && secret.is_empty() && definition.auth_mode != "none" {
-            return Err(fail("Provider credentials are missing".to_owned()));
+            return Err(Failure::refused("Provider credentials are missing"));
         }
-        let resolve = match address {
-            IpAddr::V4(ip) => format!("{}:{}:{ip}", endpoint.host, endpoint.port),
-            IpAddr::V6(ip) => format!("{}:{}:[{ip}]", endpoint.host, endpoint.port),
-        };
-        let mut arguments = vec![
-            "--fail".to_owned(),
-            "--silent".to_owned(),
-            "--show-error".to_owned(),
-            "--proto".to_owned(),
-            "=https".to_owned(),
-            "--max-time".to_owned(),
-            definition.timeout_seconds.clamp(1, 120).to_string(),
-            "--max-filesize".to_owned(),
-            MAX_PROVIDER_RESPONSE_BYTES.to_string(),
-            "--user-agent".to_owned(),
-            "Ledgera currency refresh".to_owned(),
-            "--resolve".to_owned(),
-            resolve,
-            "--write-out".to_owned(),
-            format!("{CURL_STATUS_MARKER}%{{http_code}} %{{redirect_url}}"),
-        ];
-        arguments.extend(curl_request_body_arguments(&method, &body));
-        let output = run_curl_with_secret_config(&arguments, &url, &config)
-            .map_err(|error| fail(format!("{} transport is unavailable: {error}", definition.provider_id)))?;
-        if !output.status.success() {
-            return Err(CurlFailure {
-                code: output.status.code(),
-                message: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-            });
-        }
-        let stdout = String::from_utf8(output.stdout)
-            .map_err(|_| fail("Provider response is not valid UTF-8".to_owned()))?;
-        let (content, status_line) = stdout
-            .rsplit_once(CURL_STATUS_MARKER)
-            .ok_or_else(|| fail("Provider response has no status".to_owned()))?;
-        let (status, location) = status_line.trim().split_once(' ').unwrap_or((status_line.trim(), ""));
-        let status: u16 = status.parse().unwrap_or(0);
+        let answer = https::send(Request {
+            url: &url,
+            pinned: Some(Pinned { host: endpoint.host.clone(), address }),
+            redirects: 0,
+            timeout: request_timeout(definition.timeout_seconds),
+            headers: &headers,
+            post: (method == "POST").then_some(body.as_str()),
+            max_bytes: MAX_PROVIDER_RESPONSE_BYTES,
+        })?;
+        let status = answer.status;
         if !(300..400).contains(&status) {
-            return Ok(content.to_owned());
+            return Ok(answer.body);
         }
-        if location.trim().is_empty() {
-            return Err(fail(format!("Provider answered HTTP {status} without a location")));
+        if answer.location.trim().is_empty() {
+            return Err(Failure::refused(format!("Provider answered HTTP {status} without a location")));
         }
         if hop == redirect_limit {
-            return Err(fail("Provider redirected too many times".to_owned()));
+            return Err(Failure::refused("Provider redirected too many times"));
         }
-        endpoint = parse_https_endpoint(location.trim()).map_err(fail)?;
+        endpoint = parse_https_endpoint(&https::join(&endpoint.url, &answer.location))
+            .map_err(Failure::refused)?;
         if !matches!(status, 307 | 308) {
             method = "GET".to_owned();
             body.clear();
         }
     }
-    Err(fail("Provider redirected too many times".to_owned()))
+    Err(Failure::refused("Provider redirected too many times"))
 }
 
 fn percent_encode_query_value(value: &str) -> String {
@@ -1680,59 +1592,6 @@ fn percent_encode_query_value(value: &str) -> String {
             _ => format!("%{byte:02X}"),
         })
         .collect()
-}
-
-/// A value for a curl config file: quoted, with `\` and `"` escaped.
-fn curl_config_value(value: &str) -> String {
-    let escaped = value
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace(['\r', '\n'], "");
-    format!("\"{escaped}\"")
-}
-
-/// A console program that runs unseen: the desktop app has no console, so Windows
-/// would open a terminal window for it.
-fn background_command(program: &str) -> Command {
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut command = Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
-}
-
-/// Run curl with the URL and the secret-bearing headers in a config read from
-/// stdin (`--config -`), so neither shows up in the process list.
-fn run_curl_with_secret_config(
-    arguments: &[String],
-    url: &str,
-    headers: &[String],
-) -> std::io::Result<std::process::Output> {
-    use std::io::Write;
-    use std::process::Stdio;
-    let mut config = format!("url = {}\n", curl_config_value(url));
-    for header in headers {
-        config.push_str(&format!("header = {}\n", curl_config_value(header)));
-    }
-    let mut child = background_command("curl")
-        .args(arguments)
-        .args(["--config", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(config.as_bytes())?;
-    }
-    child.wait_with_output()
-}
-
-fn is_retryable_curl_failure(code: Option<i32>) -> bool {
-    matches!(code, Some(6 | 7 | 28 | 52 | 55 | 56))
 }
 
 fn sanitize_provider_diagnostic(value: &str, secret: &str) -> String {
@@ -2168,7 +2027,7 @@ mod tests {
     }
 
     #[test]
-    fn https_endpoint_parts_and_curl_config_escaping() {
+    fn https_endpoint_parts() {
         assert_eq!(
             parse_https_endpoint("https://user@Rates.Example.com:8443/v1?x=1").unwrap(),
             HttpsEndpoint {
@@ -2179,19 +2038,7 @@ mod tests {
         );
         assert_eq!(parse_https_endpoint("https://example.com/a").unwrap().port, 443);
         assert!(parse_https_endpoint("http://example.com").is_err());
-        assert_eq!(curl_config_value("a\"b\\c\nd"), "\"a\\\"b\\\\cd\"");
         assert_eq!(percent_encode_query_value("k y&z=1"), "k%20y%26z%3D1");
-    }
-
-    #[test]
-    fn provider_post_body_is_sent_raw_never_as_a_file_reference() {
-        let arguments = curl_request_body_arguments("POST", "@C:/Users/me/finance.db");
-        assert_eq!(
-            arguments,
-            vec!["--request", "POST", "--data-raw", "@C:/Users/me/finance.db"]
-        );
-        assert!(!arguments.iter().any(|argument| argument == "--data"));
-        assert!(curl_request_body_arguments("GET", "@secret").is_empty());
     }
 
     #[test]
@@ -2203,14 +2050,6 @@ mod tests {
             normalize_rate_text("999999999999999999999999999999999999999999").unwrap(),
             "999999999999999999999999999999999999999999"
         );
-    }
-
-    #[test]
-    fn retries_only_network_failures() {
-        assert!(is_retryable_curl_failure(Some(28)));
-        assert!(is_retryable_curl_failure(Some(56)));
-        assert!(!is_retryable_curl_failure(Some(22)));
-        assert!(!is_retryable_curl_failure(None));
     }
 
     #[test]

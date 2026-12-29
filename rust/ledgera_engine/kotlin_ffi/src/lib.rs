@@ -73,6 +73,7 @@ use std::fmt;
 use std::path::Path;
 
 mod backup_ffi;
+mod https_ffi;
 mod ledger_lock_ffi;
 mod profiles_ffi;
 mod relay_ffi;

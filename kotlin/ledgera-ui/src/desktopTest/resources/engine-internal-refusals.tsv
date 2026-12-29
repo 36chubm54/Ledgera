@@ -14,6 +14,8 @@ dashboard.rs	Invalid asset category
 dashboard.rs	Invalid asset currency
 dashboard.rs	Invalid goal currency
 data_version.rs	the ledger copy did not pass the integrity check
+https.rs	the answer is not valid UTF-8
+https.rs	the server answered HTTP {status}
 ledger_identity.rs	the number of the ledger is damaged
 view_only.rs	the ledger is not there
 operations.rs	Debt-linked record #{record_id} has multiple matching debt payments
@@ -176,7 +178,6 @@ tkinter_backup.rs	{label}: rate of {code} is not 1, so the base currency of this
 tkinter_backup.rs	{section} row {} must be an object
 
 # Answers of the rate providers: shown as "The rates could not be loaded".
-currency_refresh.rs	: {diagnostic}
 currency_refresh.rs	CBR XML parsing failed: {error}
 currency_refresh.rs	CBR response contained no valid rates
 currency_refresh.rs	CBR target base requires an explicit RUB cross-rate
@@ -219,9 +220,6 @@ currency_refresh.rs	Provider endpoint host could not be resolved
 currency_refresh.rs	Provider endpoint resolved to a private or loopback address
 currency_refresh.rs	Provider mode must be primary, fallback, or manual-only
 currency_refresh.rs	Provider redirected too many times
-currency_refresh.rs	Provider response exceeds the 5 MB limit
-currency_refresh.rs	Provider response has no status
-currency_refresh.rs	Provider response is not valid UTF-8
 currency_refresh.rs	Provider {other} does not have an HTTP endpoint
 currency_refresh.rs	Refresh id is required
 currency_refresh.rs	Static provider does not support base currency {base}
@@ -230,15 +228,11 @@ currency_refresh.rs	Unsupported currency provider: {other}
 currency_refresh.rs	Unsupported custom provider response format
 currency_refresh.rs	Unsupported provider credential status
 currency_refresh.rs	Unsupported {field} provider '{normalized}'. Supported providers: {}
-currency_refresh.rs	{provider} request failed{}
-currency_refresh.rs	{provider} response exceeds the 5 MB limit
-currency_refresh.rs	{provider} response is not valid UTF-8
-currency_refresh.rs	{provider} transport is unavailable: {error}
+currency_refresh.rs	{provider} request failed: {}
 currency_refresh.rs	{provider}: empty rates
 currency_refresh.rs	{provider}: provider is not activated after a successful test
 currency_refresh.rs	{provider}: {error}
 currency_refresh.rs	{} request failed: {last_error}
-currency_refresh.rs	{} transport is unavailable: {error}
 
 # Building a report or a table: shown as "The report file could not be created", or a damaged ledger.
 reporting.rs	Export path must include a file name

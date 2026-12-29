@@ -27,6 +27,9 @@ typst-pdf = { workspace = true, optional = true }
 quick-xml.workspace = true
 sha2.workspace = true
 zeroize = "1"
+# HTTPS with ring, as in sync and the updater.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier", "win-system-proxy"] }
 flate2 = "1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
@@ -34,6 +37,7 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 windows-sys.workspace = true
 
 [dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring", "crypto"] }
 criterion.workspace = true
 
 [[bench]]

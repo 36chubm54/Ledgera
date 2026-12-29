@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::p2p::P2pResult;
@@ -141,22 +141,11 @@ pub fn normalize_server(server: &str) -> P2pResult<String> {
     Ok(with_scheme)
 }
 
-// Same reasoning as `p2p::tls::provider`: ring builds on Windows without
-// cmake/NASM; the relay never sees anything but sealed payloads. Certificates
-// are checked by the operating system, as in the updater: sync works behind an
-// antivirus that re-signs HTTPS traffic and with a relay under a private CA the
-// computer trusts.
-#[allow(deprecated)]
 fn agent() -> ureq::Agent {
-    let tls = ureq::tls::TlsConfig::builder()
-        .provider(ureq::tls::TlsProvider::Rustls)
-        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .build();
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_global(Some(TIMEOUT))
-        .tls_config(tls)
+        .tls_config(ledgera_engine_storage::https::tls_config())
         .user_agent(concat!("Ledgera/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()

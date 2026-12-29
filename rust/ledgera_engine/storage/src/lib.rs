@@ -6,6 +6,7 @@ mod currency_refresh;
 mod dashboard;
 mod data_version;
 mod excel;
+pub mod https;
 mod id_moves;
 mod ledger_access;
 mod ledger_encryption;
