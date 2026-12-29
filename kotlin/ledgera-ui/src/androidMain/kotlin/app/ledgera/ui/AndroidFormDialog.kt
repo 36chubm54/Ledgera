@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import android.app.Activity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -20,7 +21,7 @@ internal actual fun chosenFileLabel(path: String): String = path.substringAfterL
 @Composable
 internal actual fun ContrastingSystemBars() {
     val view = LocalView.current
-    val window = (view.parent as? DialogWindowProvider)?.window ?: return
+    val window = (view.parent as? DialogWindowProvider)?.window ?: (view.context as? Activity)?.window ?: return
     val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     SideEffect {
         WindowCompat.getInsetsController(window, view).run {

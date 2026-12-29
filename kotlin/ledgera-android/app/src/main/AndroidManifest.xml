@@ -14,8 +14,10 @@
         android:label="@string/app_name"
         android:supportsRtl="false"
         android:theme="@style/Theme.Ledgera">
+        <!-- Compose follows these changes by itself; a new activity would drop a half-filled form. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

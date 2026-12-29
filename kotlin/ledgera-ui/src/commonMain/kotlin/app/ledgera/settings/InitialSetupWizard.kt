@@ -1,7 +1,6 @@
 package app.ledgera.settings
 
 import androidx.compose.foundation.layout.fillMaxSize
-import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.FormDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -26,9 +25,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -69,6 +70,8 @@ import app.ledgera.theme.LedgeraMotion
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LedgeraCard
+import app.ledgera.ui.LocalFormSideShown
+import app.ledgera.ui.LocalTouchHints
 import app.ledgera.ui.dialogWidth
 import kotlinx.coroutines.launch
 
@@ -313,10 +316,13 @@ private fun WizardDialog(
         )
     }
 
-    val phone = LocalPhoneLayout.current
+    // The whole screen of a phone or a tablet; the desktop keeps its dialog.
+    val fullScreen = LocalTouchHints.current != null
     FormDialog(
-        // Only the system Back of a phone asks for it.
-        onDismissRequest = { if (phone) goBack() },
+        // Only the system Back asks for it.
+        onDismissRequest = { if (fullScreen) goBack() },
+        fullScreen = fullScreen,
+        side = { StepList(step, ledgerReady) },
         modifier = Modifier.graphicsLayer {
             val shown = visibility.value
             alpha = shown
@@ -326,7 +332,7 @@ private fun WizardDialog(
         properties = fadingDialogProperties(visibility.value),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                StepIndicator(step, ledgerReady)
+                if (!LocalFormSideShown.current) StepIndicator(step, ledgerReady)
                 AnimatedContent(
                     targetState = step,
                     transitionSpec = { crossfade() },
@@ -351,14 +357,14 @@ private fun WizardDialog(
                 AnimatedContent(
                     targetState = step,
                     transitionSpec = { pageTransition() },
-                    // On a phone every page has the same height: resizing a window of the system stutters.
-                    modifier = if (phone) Modifier.weight(1f) else Modifier,
+                    // On the whole screen every page has the same height: resizing a window of the system stutters.
+                    modifier = if (fullScreen) Modifier.weight(1f) else Modifier,
                     contentAlignment = Alignment.TopStart,
                     label = "wizard-page",
                 ) { page ->
                     Column(
                         modifier = Modifier
-                            .then(if (phone) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(max = 520.dp))
+                            .then(if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(max = 520.dp))
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
                     ) {
@@ -524,6 +530,41 @@ private fun StepIndicator(step: InitialSetupStep, ledgerReady: Boolean) {
                     .background(track),
             ) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(filled))
+            }
+        }
+    }
+}
+
+/** The pages by name, next to the form on a wide screen. */
+@Composable
+private fun StepList(step: InitialSetupStep, ledgerReady: Boolean) {
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(LedgeraSpacing.xl),
+        verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg),
+    ) {
+        InitialSetupFlow.steps(ledgerReady).forEachIndexed { index, entry ->
+            val reached = entry.ordinal <= step.ordinal
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+            ) {
+                Box(
+                    Modifier.size(28.dp).clip(CircleShape).background(
+                        if (reached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LText(
+                        "${index + 1}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (reached) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                LText(
+                    entry.title,
+                    style = if (entry == step) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                    color = if (entry == step) MaterialTheme.colorScheme.onSurface else Ledgera.colors.muted,
+                )
             }
         }
     }

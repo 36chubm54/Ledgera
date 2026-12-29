@@ -32,6 +32,7 @@ import app.ledgera.shell.AppShell
 import app.ledgera.shell.SectionBar
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.ui.LaunchSplash
+import app.ledgera.ui.ContrastingSystemBars
 import app.ledgera.ui.LocalTouchHints
 import app.ledgera.ui.TouchHints
 import java.util.Currency
@@ -57,6 +58,8 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
     val hints = remember { TouchHints(settings.sparklineOpened) { settings.sparklineOpened = true } }
     val phone = LocalConfiguration.current.screenWidthDp < PHONE_MAX_WIDTH_DP
     LedgeraTheme(appearance = appearance, phone = phone) {
+        // The theme of the app may differ from that of the system.
+        ContrastingSystemBars()
         // The surface also lies under the system bars; the content keeps clear of them.
         Surface(Modifier.fillMaxSize()) {
             // Until the texts are there nothing is said in the wrong language.
