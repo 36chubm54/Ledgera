@@ -97,7 +97,7 @@ fn report_label(language: &str, source: &str) -> String {
         "Fixed" => ("Фиксированный", "Бекітілген"),
         "Transfer" => ("Перевод", "Аударым"),
         "Debt" => ("Долг", "Берешек"),
-        "Loan" => ("Займ", "Қарыз"),
+        "Loan" => ("Заём", "Қарыз"),
         "Open" => ("Открыт", "Ашық"),
         "Closed" => ("Закрыт", "Жабық"),
         "Opening" => ("Начало", "Басы"),
@@ -115,6 +115,24 @@ fn report_label(language: &str, source: &str) -> String {
         "ru" => ru.to_owned(),
         "kk" => kk.to_owned(),
         _ => source.to_owned(),
+    }
+}
+
+/// A category as a report file shows it. The names the engine itself gives to operations are
+/// translated with the words the app uses for them; the person's own names stay as they are.
+fn category_name(language: &str, category: &str) -> String {
+    let (ru, kk) = match category {
+        "Debt" => ("Долг", "Қарыз"),
+        "Debt payment" => ("Платёж по долгу", "Қарыз бойынша төлем"),
+        "Loan" => ("Заём", "Несие"),
+        "Loan payment" => ("Платёж по займу", "Заём бойынша төлем"),
+        "Commission" => ("Комиссия", "Комиссия"),
+        _ => return category.to_owned(),
+    };
+    match language.split('-').next().unwrap_or(language).to_ascii_lowercase().as_str() {
+        "ru" => ru.to_owned(),
+        "kk" => kk.to_owned(),
+        _ => category.to_owned(),
     }
 }
 
@@ -1386,7 +1404,7 @@ pub fn report_export_csv(
             write_report_csv_row(
                 &mut writer,
                 &[
-                    &row_name(language, &row.category, amount, use_current && row.incomplete),
+                    &row_name(language, &category_name(language, &row.category), amount, use_current && row.incomplete),
                     &row.operations_count.to_string(),
                     &plain_amount(amount),
                 ],
@@ -1456,7 +1474,7 @@ pub fn report_export_csv(
             &[
                 date.as_str(),
                 &report_label(language, &row.type_label),
-                row.category.as_str(),
+                &category_name(language, &row.category),
                 &plain_amount(row.shown(use_current)),
                 row.tags_text.as_str(),
             ],
@@ -1580,7 +1598,7 @@ pub fn report_export_xlsx(
             .write_string_with_format(line, 1, report_label(language, &row.type_label), &data)
             .map_err(|err| err.to_string())?;
         worksheet
-            .write_string_with_format(line, 2, &row.category, &data)
+            .write_string_with_format(line, 2, category_name(language, &row.category), &data)
             .map_err(|err| err.to_string())?;
         write_shown_amount(worksheet, line, 3, row.shown(use_current), &amount)?;
         worksheet
@@ -1972,7 +1990,7 @@ fn report_export_grouped_xlsx(
         let line = header_row + 2 + index as u32;
         let amount_value = shown_amount(use_current, row.total_base, row.total_current, row.incomplete);
         worksheet
-            .write_string_with_format(line, 0, row_name(language, &row.category, amount_value, use_current && row.incomplete), &data)
+            .write_string_with_format(line, 0, row_name(language, &category_name(language, &row.category), amount_value, use_current && row.incomplete), &data)
             .map_err(|err| err.to_string())?;
         worksheet
             .write_number_with_format(line, 1, row.operations_count as f64, &data)
@@ -2123,7 +2141,7 @@ fn write_report_category_sheet(
     for (index, row) in report.categories.iter().enumerate() {
         let line = (index + 1) as u32;
         let shown = shown_amount(use_current, row.total_base, row.total_current, row.incomplete);
-        let name = row_name(&report.filters.language, &row.category, shown, use_current && row.incomplete);
+        let name = row_name(&report.filters.language, &category_name(&report.filters.language, &row.category), shown, use_current && row.incomplete);
         worksheet
             .write_string_with_format(line, 0, name, data)
             .map_err(|err| err.to_string())?;
@@ -2672,7 +2690,7 @@ fn build_pdf_presentation_data(
                 date: pdf_date(&operation.date, &report.filters.region),
                 type_label: report_label(language, &operation.type_label),
                 kind: operation.kind.clone(),
-                category: operation.category.clone(),
+                category: category_name(language, &operation.category),
                 tags: operation
                     .tags_text
                     .split_whitespace()
@@ -2790,7 +2808,7 @@ fn build_pdf_presentation_data(
                 let shown =
                     shown_amount(use_current, category.total_base, category.total_current, category.incomplete);
                 PdfPresentationCategory {
-                    category: row_name(language, &category.category, shown, use_current && category.incomplete),
+                    category: row_name(language, &category_name(language, &category.category), shown, use_current && category.incomplete),
                     operations_count: category.operations_count,
                     amount: pdf_shown_amount(shown, &report.base_currency, true),
                 }
@@ -4345,6 +4363,43 @@ mod tests {
         let fixed = report_generate(&db_path, &ReportFilters::default()).expect("report");
         assert!(fixed.missing_rates.is_empty());
         assert_eq!(fixed.summary.records_total_fixed, 70_600);
+        crate::test_support::remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn a_report_file_names_the_categories_of_the_engine_in_its_language() {
+        assert_eq!(category_name("ru", "Debt payment"), "Платёж по долгу");
+        assert_eq!(category_name("kk-KZ", "Loan"), "Несие");
+        assert_eq!(category_name("en", "Debt"), "Debt");
+        assert_eq!(category_name("ru", "Trip"), "Trip");
+
+        let db_path = report_db_without_a_rate("report_category_names");
+        rusqlite::Connection::open(&db_path)
+            .unwrap()
+            .execute("UPDATE records SET category = 'Debt payment' WHERE type = 'expense'", [])
+            .unwrap();
+        crate::storage_clear_read_connection_cache();
+        for grouped in [false, true] {
+            let filters = ReportFilters { language: "ru".to_owned(), ..current(None, grouped) };
+            let csv = crate::test_support::temp_test_path("ledgera_report_names", "csv");
+            report_export_csv(&db_path, &filters, csv.to_str().unwrap()).expect("export csv");
+            let xlsx = crate::test_support::temp_test_path("ledgera_report_names", "xlsx");
+            report_export_xlsx(&db_path, &filters, xlsx.to_str().unwrap()).expect("export xlsx");
+            let report = report_generate(&db_path, &filters).expect("report");
+            let presentation = build_pdf_presentation_data(&report, true, &HashMap::new());
+            let texts = [
+                std::fs::read_to_string(&csv).expect("read csv"),
+                crate::test_support::xlsx_entry_text(&xlsx, "xl/sharedStrings.xml"),
+                if grouped { presentation.categories.iter().map(|row| row.category.as_str()).collect() }
+                else { presentation.operations.iter().map(|row| row.category.as_str()).collect::<String>() },
+            ];
+            for text in texts {
+                assert!(text.contains("Платёж по долгу") && !text.contains("Debt payment"), "{text}");
+            }
+            for file in [csv, xlsx] {
+                std::fs::remove_file(file).ok();
+            }
+        }
         crate::test_support::remove_test_db(&db_path);
     }
 

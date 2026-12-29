@@ -191,7 +191,7 @@ data class AppLocalization(
 
     /**
      * Display name for names the engine itself writes into the database (the default wallet and
-     * debt/loan operation categories). User-chosen names are returned unchanged.
+     * debt, loan and commission operation categories). User-chosen names are returned unchanged.
      */
     fun systemName(value: String): String =
         if (value in SYSTEM_DATA_NAMES) catalogs.translate(value, language) else value
@@ -213,7 +213,7 @@ data class AppLocalization(
         listOf(source, source.substringBefore('\n')).firstOrNull(catalogs::contains)
 
     private companion object {
-        val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment")
+        val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment", "Commission")
 
         val BUILT_IN_LABELS = mapOf(
             "income" to "Income",

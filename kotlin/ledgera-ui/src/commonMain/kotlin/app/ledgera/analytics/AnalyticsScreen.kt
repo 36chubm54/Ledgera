@@ -12,6 +12,7 @@ import app.ledgera.localization.regionAmount
 import app.ledgera.localization.regionDecimal
 
 import app.ledgera.localization.LText
+import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LErrorText
 import app.ledgera.validation.DateValidation
 
@@ -211,7 +212,7 @@ private fun BreakdownSummaryCard(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg)) {
                                 rowGroup.forEach { row ->
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(row.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(row.label.systemDisplayName(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         FigureText(
                                             "${ratedAmount(row.amountBase, row.incomplete) { it.regionAmount() }} (${row.recordCount})",
                                             row.filter,
@@ -451,7 +452,7 @@ internal fun CategoryChart(rows: List<AnalyticsBreakdownRow>, onOpenRecords: (Op
                     if (row.isOther) {
                         LText("Other", style = MaterialTheme.typography.labelLarge, maxLines = 2)
                     } else {
-                        Text(row.label, style = MaterialTheme.typography.labelLarge, maxLines = 2)
+                        Text(row.label.systemDisplayName(), style = MaterialTheme.typography.labelLarge, maxLines = 2)
                     }
                     Text(row.amountBase.regionAmount())
                     Text("${(row.amountBase.toDouble() / total * 100.0).regionDecimal(1)}%", style = MaterialTheme.typography.bodySmall)
@@ -483,7 +484,7 @@ internal fun CategoryChart(rows: List<AnalyticsBreakdownRow>, onOpenRecords: (Op
                 ) {
                     selected?.details?.forEach { detail ->
                         FigureText(
-                            "${detail.label}: ${detail.amountBase.regionAmount()} (${detail.recordCount})",
+                            "${detail.label.systemDisplayName()}: ${detail.amountBase.regionAmount()} (${detail.recordCount})",
                             detail.filter,
                             onOpen = { filter ->
                                 // The dialog goes first: nothing opens under it.

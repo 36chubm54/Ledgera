@@ -562,7 +562,16 @@ pub fn delete_wallet(db_path: &str, wallet_id: i64) -> StorageResult<WalletDelet
 pub(crate) struct WalletCurrentBalance {
     pub(crate) id: i64,
     pub(crate) name: String,
+    pub(crate) currency: String,
     pub(crate) total: CurrentTotal,
+    /// The part of `total` held in the wallet's own currency, in that currency: it needs no rate.
+    pub(crate) own_minor: i64,
+    /// The rest of `total`: records of the wallet in other currencies.
+    pub(crate) other: CurrentTotal,
+}
+
+fn is_expense(record_type: &str) -> bool {
+    matches!(record_type, "expense" | "mandatory_expense")
 }
 
 fn signed_current_amount(
@@ -572,7 +581,7 @@ fn signed_current_amount(
     currency: &str,
 ) -> CurrentTotal {
     let amount = rates.convert(amount_minor, currency);
-    if record_type == "expense" || record_type == "mandatory_expense" {
+    if is_expense(record_type) {
         amount.negated()
     } else {
         amount
@@ -598,6 +607,8 @@ pub(crate) fn wallet_current_balances(
     let mut result = Vec::with_capacity(wallets.len());
     for wallet in wallets {
         let mut total = rates.convert(wallet.initial_balance, &wallet.currency);
+        let mut own_minor = wallet.initial_balance;
+        let mut other = CurrentTotal::default();
         let rows = stmt
             .query_map([wallet.id], |row| {
                 Ok((
@@ -609,12 +620,21 @@ pub(crate) fn wallet_current_balances(
             .map_err(sqlite_err)?;
         for row in rows {
             let (record_type, amount, currency) = row.map_err(sqlite_err)?;
-            total.add(&signed_current_amount(rates, &record_type, amount, &currency));
+            let current = signed_current_amount(rates, &record_type, amount, &currency);
+            total.add(&current);
+            if currency.trim().eq_ignore_ascii_case(wallet.currency.trim()) {
+                own_minor += if is_expense(&record_type) { -amount } else { amount };
+            } else {
+                other.add(&current);
+            }
         }
         result.push(WalletCurrentBalance {
             id: wallet.id,
             name: wallet.name,
+            currency: wallet.currency,
             total,
+            own_minor,
+            other,
         });
     }
     Ok(result)

@@ -36,6 +36,25 @@ impl CurrentRates {
             },
         }
     }
+
+    /// A base-currency total in another currency: the result counts minor units of `currency`.
+    pub(crate) fn convert_back(&self, total: &CurrentTotal, currency: &str) -> CurrentTotal {
+        let mut result = CurrentTotal { counted: CurrentAmount::default(), missing: total.missing.clone() };
+        let base_minor = total.minor();
+        if base_minor == 0 {
+            return result;
+        }
+        let currency = currency.trim().to_uppercase();
+        match self.0.get(&currency) {
+            Some(rate) if *rate > 0.0 => {
+                result.counted = CurrentAmount::base((base_minor as f64 / rate).round() as i64);
+            }
+            _ => {
+                result.missing.insert(currency);
+            }
+        }
+        result
+    }
 }
 
 /// The currencies missing from a set of figures, for the one notice a page shows.
@@ -120,6 +139,17 @@ mod tests {
         assert_eq!((total.minor(), total.incomplete()), (1040, true));
         assert_eq!(total.missing_rates(), ["EUR", "GEL"]);
         assert_eq!(total.negated().minor(), -1040);
+    }
+
+    #[test]
+    fn a_base_total_goes_back_to_another_currency() {
+        let rates = rates();
+        let mut total = CurrentTotal::base(1000);
+        assert_eq!(rates.convert_back(&total, "usd").minor(), 2500);
+        assert_eq!(rates.convert_back(&total, "EUR").missing_rates(), ["EUR"]);
+        assert!(!rates.convert_back(&CurrentTotal::default(), "EUR").incomplete());
+        total.add(&rates.convert(1, "GEL"));
+        assert_eq!(rates.convert_back(&total, "USD").missing_rates(), ["GEL"]);
     }
 
     #[test]

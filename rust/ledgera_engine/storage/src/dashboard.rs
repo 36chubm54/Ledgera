@@ -628,7 +628,8 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
             });
         }
     }
-    let wallet_rows = crate::wallet_balance_rows(db_path, None)?;
+    let mut missing = MissingRates::default();
+    let wallets = crate::wallets::wallet_current_balances(db_path, &rates)?;
     let mut goals = goal_rows(db_path)?;
     for goal in &mut goals {
         let counted = active_assets
@@ -636,16 +637,20 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
             .filter(|asset| asset.currency == goal.currency);
         goal.asset_ids = counted.clone().map(|asset| asset.id).collect();
         let asset_minor = counted.map(|asset| asset.current_value_minor).sum::<i64>();
-        let wallet_minor = wallet_rows
-            .iter()
-            .filter(|row| row.2 == goal.currency)
-            .map(|row| row.3 + row.4)
-            .sum::<i64>();
-        goal.current_amount_minor = asset_minor + wallet_minor;
+        goal.current_amount_minor = asset_minor;
+        // Money in the goal's own currency needs no rate; the wallet's records in other
+        // currencies do.
+        let mut other = CurrentTotal::default();
+        for wallet in wallets.iter().filter(|wallet| wallet.currency == goal.currency) {
+            goal.current_amount_minor += wallet.own_minor;
+            other.add(&wallet.other);
+        }
+        let other = rates.convert_back(&other, &goal.currency);
+        goal.current_amount_minor += other.minor();
+        missing.note(&other);
     }
     let completed_goal_count = goals.iter().filter(|goal| goal.is_completed).count() as i64;
     let net_worth = net_worth_base_at(db_path, &rates, None)?;
-    let mut missing = MissingRates::default();
     missing.note(&net_worth);
     let capital = capital_points(db_path, &rates, &mut missing)?;
     Ok(DashboardPayload {
@@ -884,6 +889,63 @@ mod tests {
         assert_eq!(balance_of(&snapshot, "2026-01"), 100_000);
         assert_eq!(snapshot.net_worth_base, 100_000);
         assert!(snapshot.missing_rates.is_empty());
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn a_goal_counts_a_foreign_wallet_in_the_currency_of_the_goal() {
+        let db_path = test_db_path();
+        initialize_database(&db_path).expect("database initialization");
+        let wallet = create_wallet(
+            &db_path,
+            &WalletCreatePayload {
+                name: "Travel".to_owned(),
+                currency: "USD".to_owned(),
+                initial_balance: "50".to_owned(),
+                allow_negative: false,
+            },
+        )
+        .unwrap();
+        let record = |kind: &str, amount: f64, currency: &str, base: f64| {
+            rusqlite::Connection::open(&db_path)
+                .unwrap()
+                .execute(
+                    "INSERT INTO records (type, date, wallet_id, amount_original, amount_original_minor, currency,
+                        rate_at_operation, amount_base, amount_base_minor, category)
+                     VALUES (?1, '2026-01-02', ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'Test')",
+                    rusqlite::params![
+                        kind, wallet.id, amount, (amount * 100.0) as i64, currency, base / amount, base,
+                        (base * 100.0) as i64
+                    ],
+                )
+                .unwrap();
+            crate::storage_clear_read_connection_cache();
+        };
+        goal_create(&db_path, "Trip", "1000", "USD", None, "", "2026-01-01").unwrap();
+        let goal = || {
+            let snapshot = dashboard_payload(&db_path).unwrap();
+            (snapshot.goals[0].current_amount_minor, snapshot.missing_rates)
+        };
+
+        record("income", 10.0, "USD", 5000.0);
+        record("expense", 4.0, "USD", 2000.0);
+        assert_eq!(goal(), (5600, vec!["USD".to_owned()]), "dollars of a goal in dollars need no rate");
+
+        record("income", 1000.0, "KZT", 1000.0);
+        assert_eq!(goal().0, 5600, "tenge without a rate are left out");
+        upsert_currency_rate(
+            &db_path,
+            &CurrencyRatePayload {
+                base_currency: "KZT".to_owned(),
+                currency: "USD".to_owned(),
+                rate: "500".to_owned(),
+                effective_date: "2026-01-01".to_owned(),
+                source: "manual".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(goal(), (5800, Vec::new()));
 
         let _ = std::fs::remove_file(db_path);
     }
