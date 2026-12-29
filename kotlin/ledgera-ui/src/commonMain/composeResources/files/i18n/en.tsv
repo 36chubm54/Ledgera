@@ -616,7 +616,7 @@ Target date	Target date
 Target wallet is required	Target wallet is required
 Templates to import: {count}	Templates to import: {count}
 Test	Test
-The key is stored in Windows Credential Manager and is not included in backups.	The key is stored in Windows Credential Manager and is not included in backups.
+The key is stored in the system password store and is not included in backups.	The key is stored in the system password store and is not included in backups.
 The ledger database could not be opened	The ledger database could not be opened
 The selected budget and its tracking result will be removed.	The selected budget and its tracking result will be removed.
 These settings are kept in the provider draft until you save it.	These settings are kept in the provider draft until you save it.
@@ -1083,7 +1083,7 @@ A new group was started. Add your devices with a pairing code from this one	A ne
 Sync port: {port}	Sync port: {port}
 The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.	The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.
 The ledger is locked	The ledger is locked
-This ledger is encrypted, and its key is not in the system password store of this computer.	This ledger is encrypted, and its key is not in the system password store of this computer.
+This ledger is encrypted, and its key is not in the system password store of this device.	This ledger is encrypted, and its key is not in the system password store of this device.
 This ledger is encrypted, and the system password store that keeps its key did not answer. Unlock the store and try again.	This ledger is encrypted, and the system password store that keeps its key did not answer. Unlock the store and try again.
 Try again	Try again
 Unlock with the recovery key	Unlock with the recovery key
@@ -1128,7 +1128,7 @@ A recovery key is saved: with it a new device joins without another device at ha
 Enter the key again	Enter the key again
 The group has a new key, and the copy in the cloud no longer works. Enter your recovery key to save it again.	The group has a new key, and the copy in the cloud no longer works. Enter your recovery key to save it again.
 Enter the recovery key	Enter the recovery key
-Changing the protection of the ledger. Do not turn off the computer…	Changing the protection of the ledger. Do not turn off the computer…
+Changing the protection of the ledger. Do not turn off the device…	Changing the protection of the ledger. Do not turn off the device…
 The password needs at least 8 characters	The password needs at least 8 characters
 The passwords are not the same	The passwords are not the same
 Weak password: easy to guess	Weak password: easy to guess
@@ -1147,8 +1147,8 @@ Anyone who gets this file can read the whole ledger.	Anyone who gets this file c
 Enter its password, or the recovery key the ledger had when the copy was made.	Enter its password, or the recovery key the ledger had when the copy was made.
 Password or recovery key	Password or recovery key
 Ledger protection	Ledger protection
-The ledger file is encrypted. It opens by itself on this computer, and anywhere else with your recovery key.	The ledger file is encrypted. It opens by itself on this computer, and anywhere else with your recovery key.
-Do you still have the recovery key? Without it the ledger is lost together with this computer.	Do you still have the recovery key? Without it the ledger is lost together with this computer.
+The ledger file is encrypted. It opens by itself on this device, and anywhere else with your recovery key.	The ledger file is encrypted. It opens by itself on this device, and anywhere else with your recovery key.
+Do you still have the recovery key? Without it the ledger is lost together with this device.	Do you still have the recovery key? Without it the ledger is lost together with this device.
 Check the recovery key	Check the recovery key
 Do not remind	Do not remind
 Turn off encryption	Turn off encryption
@@ -1164,15 +1164,15 @@ Anyone who copies the ledger file will be able to read it. Protected copies made
 Make a new recovery key?	Make a new recovery key?
 Do this when someone else may have seen the key. The ledger is encrypted anew, and the old key no longer opens it.	Do this when someone else may have seen the key. The ledger is encrypted anew, and the old key no longer opens it.
 Copies made before still open with the old key: keep it for them, or delete them.	Copies made before still open with the old key: keep it for them, or delete them.
-The ledger file will be encrypted. Someone who takes the computer, the disk or a copy of the file cannot read it.	The ledger file will be encrypted. Someone who takes the computer, the disk or a copy of the file cannot read it.
+The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it.	The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it.
 Keep in mind	Keep in mind
-• This does not protect from someone at your unlocked computer or a harmful program running under your account.	• This does not protect from someone at your unlocked computer or a harmful program running under your account.
+• This does not protect from someone at your unlocked device or a harmful program running under your account.	• This does not protect from someone at your unlocked device or a harmful program running under your account.
 • The old open file: on an SSD its traces may be recoverable for a while.	• The old open file: on an SSD its traces may be recoverable for a while.
 • Other devices of your sync group: protect the ledger on each of them.	• Other devices of your sync group: protect the ledger on each of them.
 • Copies you saved to other folders before: delete them yourself.	• Copies you saved to other folders before: delete them yourself.
-You will get a recovery key. If you lose both it and this computer, nobody can open the ledger.	You will get a recovery key. If you lose both it and this computer, nobody can open the ledger.
+You will get a recovery key. If you lose both it and this device, nobody can open the ledger.	You will get a recovery key. If you lose both it and this device, nobody can open the ledger.
 Anyone with this key and a copy of the ledger can read it.	Anyone with this key and a copy of the ledger can read it.
-This key opens your encrypted Ledgera ledger and its protected copies when the computer that made them is not at hand. Anyone with this key and a copy of the ledger can read it: keep it safe.	This key opens your encrypted Ledgera ledger and its protected copies when the computer that made them is not at hand. Anyone with this key and a copy of the ledger can read it: keep it safe.
+This key opens your encrypted Ledgera ledger and its protected copies when the device that made them is not at hand. Anyone with this key and a copy of the ledger can read it: keep it safe.	This key opens your encrypted Ledgera ledger and its protected copies when the device that made them is not at hand. Anyone with this key and a copy of the ledger can read it: keep it safe.
 To make sure you have it, type group {group} of the key.	To make sure you have it, type group {group} of the key.
 Four characters	Four characters
 Replace the key	Replace the key
@@ -1340,8 +1340,8 @@ Erase it from the history too	Erase it from the history too
 Delete goal?	Delete goal?
 The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	The goal "{name}" will be deleted, on synced devices too. This cannot be undone.
 No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.	No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.
-The ledger file is encrypted. It opens by itself on this computer only.	The ledger file is encrypted. It opens by itself on this computer only.
-The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.
+The ledger file is encrypted. It opens by itself on this device only.	The ledger file is encrypted. It opens by itself on this device only.
+The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this device.	The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this device.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page
 The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.	The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.
 The protection was not changed: something was still being saved. Try again in a moment	The protection was not changed: something was still being saved. Try again in a moment

@@ -49,7 +49,7 @@ fun LedgerBusyDialog(activity: LedgerActivity) {
                 LText(
                     when (activity) {
                         LedgerActivity.PreparingUpdate -> "Preparing the update…"
-                        LedgerActivity.ChangingProtection -> "Changing the protection of the ledger. Do not turn off the computer…"
+                        LedgerActivity.ChangingProtection -> "Changing the protection of the ledger. Do not turn off the device…"
                         LedgerActivity.Switching -> "Opening the profile…"
                         else -> "Finishing what was started…"
                     },

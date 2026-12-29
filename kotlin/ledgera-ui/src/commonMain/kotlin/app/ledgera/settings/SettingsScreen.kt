@@ -979,7 +979,7 @@ internal fun ExchangeRateCredentialDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                 )
-                LText("The key is stored in Windows Credential Manager and is not included in backups.", style = MaterialTheme.typography.bodySmall)
+                LText("The key is stored in the system password store and is not included in backups.", style = MaterialTheme.typography.bodySmall)
                 FormErrors(error)
             }
         },

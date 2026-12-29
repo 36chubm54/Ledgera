@@ -191,8 +191,10 @@ neither the Android SDK nor its plugins. It has no copy of the UI:
   the APK
 
 The version of the Android client counts from 0.1.0, apart from the desktop one.
-Not there yet: secure storage (so no sync, cloud or encrypted ledger), file
-dialogs, currency rates (the engine calls `curl`) and phone layouts.
+Secrets are encrypted with a key of the Android Keystore (`AndroidSecretStore`).
+The engine cannot read the certificates of the system there, so the app hands
+them over before the first request (`trust_root_certificates`). Not there yet:
+sync, the cloud and profiles.
 
 ### Runtime currency configuration
 

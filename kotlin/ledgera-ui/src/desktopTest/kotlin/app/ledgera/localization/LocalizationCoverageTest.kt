@@ -247,6 +247,9 @@ class LocalizationCoverageTest {
         val NON_UI_LITERALS = setOf(
             // The file windows of Android: failures that are logged by their type only, and a private name.
             "the document has no content", "the document cannot be written", "file window failed: {x}", "export.{x}",
+            // Names of secrets and of system stores on Android, and calls it never makes.
+            "ledger.{x}", "person.{x}", "provider.{x}", "AndroidKeyStore", "AndroidCAStore", "AES/GCM/NoPadding",
+            "There is one profile",
             // Ids of profiles, refused before anything is shown.
             "Invalid profile id",
             "profiles/{x}",

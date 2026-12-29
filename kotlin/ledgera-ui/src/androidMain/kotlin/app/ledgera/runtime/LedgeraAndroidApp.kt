@@ -17,6 +17,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -27,9 +28,12 @@ import app.ledgera.localization.LocalizationCatalogs
 import app.ledgera.localization.RegionFormatRuntime
 import app.ledgera.localization.buildLocalizationCatalogs
 import app.ledgera.localization.parseLocalizationCatalog
+import app.ledgera.lock.LockedLedgerScreen
+import app.ledgera.profiles.LedgerView
 import app.ledgera.resources.Res
 import app.ledgera.settings.InitialSetupWizard
 import app.ledgera.shell.AppShell
+import app.ledgera.shell.LedgerBusyDialog
 import app.ledgera.shell.SectionBar
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.ui.LaunchSplash
@@ -56,7 +60,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
     var region by remember { mutableStateOf(settings.region.also { RegionFormatRuntime.regionCode = it }) }
     var catalogs by remember { mutableStateOf<LocalizationCatalogs?>(null) }
     LaunchedEffect(Unit) { catalogs = withContext(Dispatchers.Default) { loadCatalogs() } }
-    val state by app.state.collectAsState()
+    val hostState by app.host.state.collectAsState()
     app.files.Connect()
 
     val hints = remember { TouchHints(settings.sparklineOpened) { settings.sparklineOpened = true } }
@@ -74,15 +78,38 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                 LocalFullScreenForms provides (phone || LocalConfiguration.current.screenHeightDp < FORM_DIALOG_MIN_HEIGHT_DP),
             ) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                    val open = state as? AndroidLedgerState.Open
-                    if (open == null) {
-                        LaunchSplash(failed = state is AndroidLedgerState.Failed)
+                    val view = hostState.view
+                    if (view is LedgerView.Locked) {
+                        val scope = rememberCoroutineScope()
+                        val locked = remember(view) { app.locked(view, scope) }
+                        LockedLedgerScreen(locked) { onChosen -> app.files.settings.openBackupPath(onChosen) }
                         return@Box
                     }
-                    val ledger = open.ledger
+                    if (view !is LedgerView.Open) {
+                        LaunchSplash(
+                            failed = view is LedgerView.Failed,
+                            failure = if ((view as? LedgerView.Failed)?.tooNew == true) {
+                                "This ledger was written by a newer version of Ledgera. Install the latest version to open it."
+                            } else {
+                                "The ledger database could not be opened"
+                            },
+                        )
+                        return@Box
+                    }
+                    val ledger = view.ledger
                     val setupPending by ledger.setupPending.collectAsState()
                     val navigation by ledger.navigation.state.collectAsState()
-                    var notice by remember { mutableStateOf<String?>(null) }
+                    val settled by ledger.settled.collectAsState()
+                    val activity by ledger.activity.collectAsState()
+                    var notice by remember(view) { mutableStateOf(view.notice) }
+                    ledger.protection?.let { protection ->
+                        val change by protection.change.collectAsState()
+                        LaunchedEffect(change) { change?.let(app.host::changeProtection) }
+                        LaunchedEffect(protection, settled) {
+                            if (settled) protection.takeNotice()?.let { notice = it }
+                        }
+                        if (setupPending) LaunchedEffect(protection) { protection.look() }
+                    }
                     val regions = remember(language) { regionOptions(language) }
                     val currency = remember(region) { regionCurrency(region) }
                     val changeLanguage: (AppLanguage) -> Unit = {
@@ -103,8 +130,15 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         else -> SectionBar.Bottom
                     }
                     BackHandler(enabled = navigation.canGoBack && !setupPending) { ledger.navigation.goBack() }
+                    var reserveDays by remember { mutableStateOf(settings.distributionReserveDays) }
                     AppShell(
                         ledger = ledger,
+                        distributionReserveDays = reserveDays,
+                        onDistributionReserveDaysChange = {
+                            settings.distributionReserveDays = it
+                            reserveDays = it
+                            ledger.distribution.updateAutoFreezeGraceDays(it)
+                        },
                         appearance = appearance,
                         onAppearanceChange = {
                             settings.appearance = it
@@ -116,7 +150,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         startupNotice = notice,
                         onStartupNoticeShown = { notice = null },
                         suggestedCurrency = currency,
-                        // Both need the Android Keystore.
+                        // Not tried on a phone yet.
                         syncAvailable = false,
                         sectionBar = sectionBar,
                         operationsFileActions = app.files.operations,
@@ -138,15 +172,21 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                                 settings.appearance = it
                                 appearance = it
                             },
-                            // Both need the Android Keystore.
+                            // Not tried on a phone yet.
                             syncViewModel = null,
                             accountViewModel = null,
                             fileActions = app.files.settings,
-                        ) {
+                            canProtect = ledger.protection?.state?.collectAsState()?.value?.storeAvailable == true,
+                        ) { protect ->
                             ledger.setupCompleted()
+                            if (protect) {
+                                ledger.showProtection()
+                                ledger.protection?.enable()
+                            }
                             notice = "Initial setup saved"
                         }
                     }
+                    LedgerBusyDialog(activity)
                 }
             }
         }

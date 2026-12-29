@@ -71,7 +71,7 @@ private fun LockedLedgerContent(viewModel: LockedLedgerViewModel, others: @Compo
                     if (state.storeFailed) {
                         "This ledger is encrypted, and the system password store that keeps its key did not answer. Unlock the store and try again."
                     } else {
-                        "This ledger is encrypted, and its key is not in the system password store of this computer."
+                        "This ledger is encrypted, and its key is not in the system password store of this device."
                     },
                     color = Ledgera.colors.muted,
                 )

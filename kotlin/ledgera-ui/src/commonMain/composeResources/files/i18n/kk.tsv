@@ -616,7 +616,7 @@ Target date	Мақсатты күн
 Target wallet is required	Алушы әмиянды таңдаңыз
 Templates to import: {count}	Импортталатын үлгілер: {count}
 Test	Тексеру
-The key is stored in Windows Credential Manager and is not included in backups.	Кілт Windows Credential Manager ішінде сақталады және сақтық көшірмеге кірмейді.
+The key is stored in the system password store and is not included in backups.	Кілт жүйелік құпиясөз қоймасында сақталады және сақтық көшірмеге кірмейді.
 The ledger database could not be opened	Деректер қорын ашу мүмкін болмады
 The selected budget and its tracking result will be removed.	Таңдалған бюджет пен оның бақылау нәтижесі жойылады.
 These settings are kept in the provider draft until you save it.	Бұл параметрлер сақтағанша провайдер нобайында қалады.
@@ -1083,7 +1083,7 @@ A new group was started. Add your devices with a pairing code from this one	Жа
 Sync port: {port}	Синхрондау порты: {port}
 The usual sync port is taken, so this device uses port {port}. On another device enter its address with this port.	Әдеттегі синхрондау порты бос емес, сондықтан бұл құрылғы {port} портын пайдаланады. Басқа құрылғыда оның мекенжайын осы портпен бірге енгізіңіз.
 The ledger is locked	База құлыптаулы
-This ledger is encrypted, and its key is not in the system password store of this computer.	База шифрланған, ал оның кілті осы компьютердің жүйелік құпиясөз қоймасында жоқ.
+This ledger is encrypted, and its key is not in the system password store of this device.	База шифрланған, ал оның кілті осы құрылғының жүйелік құпиясөз қоймасында жоқ.
 This ledger is encrypted, and the system password store that keeps its key did not answer. Unlock the store and try again.	База шифрланған, ал кілті сақталған жүйелік құпиясөз қоймасы жауап бермеді. Қойманы ашып, қайталап көріңіз.
 Try again	Қайталап көру
 Unlock with the recovery key	Қалпына келтіру кілтімен ашу
@@ -1128,7 +1128,7 @@ A recovery key is saved: with it a new device joins without another device at ha
 Enter the key again	Кілтті қайта енгізу
 The group has a new key, and the copy in the cloud no longer works. Enter your recovery key to save it again.	Топтың кілті жаңарды, бұлттағы көшірме енді жұмыс істемейді. Оны қайта сақтау үшін қалпына келтіру кілтіңізді енгізіңіз.
 Enter the recovery key	Қалпына келтіру кілтін енгізу
-Changing the protection of the ledger. Do not turn off the computer…	База қорғанысы өзгертілуде. Компьютерді өшірмеңіз…
+Changing the protection of the ledger. Do not turn off the device…	База қорғанысы өзгертілуде. Құрылғыны өшірмеңіз…
 The password needs at least 8 characters	Құпиясөзде кемінде 8 таңба болуы керек
 The passwords are not the same	Құпиясөздер сәйкес емес
 Weak password: easy to guess	Әлсіз құпиясөз: оны табу оңай
@@ -1147,8 +1147,8 @@ Anyone who gets this file can read the whole ledger.	Бұл файлды алғ�
 Enter its password, or the recovery key the ledger had when the copy was made.	Оның құпиясөзін немесе көшірме жасалған кездегі базаның қалпына келтіру кілтін енгізіңіз.
 Password or recovery key	Құпиясөз немесе қалпына келтіру кілті
 Ledger protection	База қорғанысы
-The ledger file is encrypted. It opens by itself on this computer, and anywhere else with your recovery key.	База файлы шифрланған. Осы компьютерде ол өздігінен, ал басқа жерде қалпына келтіру кілтіңізбен ашылады.
-Do you still have the recovery key? Without it the ledger is lost together with this computer.	Қалпына келтіру кілті әлі сізде ме? Онсыз база осы компьютермен бірге жоғалады.
+The ledger file is encrypted. It opens by itself on this device, and anywhere else with your recovery key.	База файлы шифрланған. Осы құрылғыда ол өздігінен, ал басқа жерде қалпына келтіру кілтіңізбен ашылады.
+Do you still have the recovery key? Without it the ledger is lost together with this device.	Қалпына келтіру кілті әлі сізде ме? Онсыз база осы құрылғымен бірге жоғалады.
 Check the recovery key	Қалпына келтіру кілтін тексеру
 Do not remind	Еске салмау
 Turn off encryption	Шифрлауды өшіру
@@ -1164,15 +1164,15 @@ Anyone who copies the ledger file will be able to read it. Protected copies made
 Make a new recovery key?	Жаңа қалпына келтіру кілтін жасау керек пе?
 Do this when someone else may have seen the key. The ledger is encrypted anew, and the old key no longer opens it.	Кілтті басқа біреу көруі мүмкін болса, осылай жасаңыз. База қайта шифрланады, бұрынғы кілт оны енді ашпайды.
 Copies made before still open with the old key: keep it for them, or delete them.	Бұрын жасалған көшірмелер әлі де ескі кілтпен ашылады: оны солар үшін сақтаңыз немесе көшірмелерді жойыңыз.
-The ledger file will be encrypted. Someone who takes the computer, the disk or a copy of the file cannot read it.	База файлы шифрланады. Компьютерді, дискіні немесе файл көшірмесін алған адам оны оқи алмайды.
+The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it.	База файлы шифрланады. Құрылғыны, дискіні немесе файл көшірмесін алған адам оны оқи алмайды.
 Keep in mind	Есте сақтаңыз
-• This does not protect from someone at your unlocked computer or a harmful program running under your account.	• Бұл құлыпталмаған компьютеріңіздегі адамнан және тіркелгіңізбен іске қосылған зиянды бағдарламадан қорғамайды.
+• This does not protect from someone at your unlocked device or a harmful program running under your account.	• Бұл құлыпталмаған құрылғыңыздағы адамнан және тіркелгіңізбен іске қосылған зиянды бағдарламадан қорғамайды.
 • The old open file: on an SSD its traces may be recoverable for a while.	• Бұрынғы ашық файл: SSD-де оның іздерін біраз уақыт қалпына келтіруге болады.
 • Other devices of your sync group: protect the ledger on each of them.	• Синхрондау тобыңыздағы басқа құрылғылар: базаны әрқайсысында қорғаңыз.
 • Copies you saved to other folders before: delete them yourself.	• Бұрын басқа қалталарға сақтаған көшірмелер: оларды өзіңіз жойыңыз.
-You will get a recovery key. If you lose both it and this computer, nobody can open the ledger.	Сіз қалпына келтіру кілтін аласыз. Оны да, осы компьютерді де жоғалтсаңыз, базаны ешкім аша алмайды.
+You will get a recovery key. If you lose both it and this device, nobody can open the ledger.	Сіз қалпына келтіру кілтін аласыз. Оны да, осы құрылғыны да жоғалтсаңыз, базаны ешкім аша алмайды.
 Anyone with this key and a copy of the ledger can read it.	Осы кілті және база көшірмесі бар кез келген адам оны оқи алады.
-This key opens your encrypted Ledgera ledger and its protected copies when the computer that made them is not at hand. Anyone with this key and a copy of the ledger can read it: keep it safe.	Бұл кілт олар жасалған компьютер қолда болмағанда шифрланған Ledgera базаңызды және оның қорғалған көшірмелерін ашады. Осы кілті және база көшірмесі бар кез келген адам оны оқи алады: оны сенімді жерде сақтаңыз.
+This key opens your encrypted Ledgera ledger and its protected copies when the device that made them is not at hand. Anyone with this key and a copy of the ledger can read it: keep it safe.	Бұл кілт олар жасалған құрылғы қолда болмағанда шифрланған Ledgera базаңызды және оның қорғалған көшірмелерін ашады. Осы кілті және база көшірмесі бар кез келген адам оны оқи алады: оны сенімді жерде сақтаңыз.
 To make sure you have it, type group {group} of the key.	Кілт сізде екеніне көз жеткізу үшін оның {group}-тобын енгізіңіз.
 Four characters	Төрт таңба
 Replace the key	Кілтті ауыстыру
@@ -1340,8 +1340,8 @@ Erase it from the history too	Тарихтан да жою
 Delete goal?	Мақсатты жою керек пе?
 The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	«{name}» мақсаты жойылады, синхрондалған құрылғыларда да. Мұны қайтару мүмкін емес.
 No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.	Бұл құрылғыда бағам жоқ: {currencies}. Бұл сомалар қорытындыға кірмейді. Бағамды Баптаулардағы «Валюталар» бетінде қосыңыз.
-The ledger file is encrypted. It opens by itself on this computer only.	База файлы шифрланған. Ол тек осы компьютерде өздігінен ашылады.
-The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	База жанындағы кілт файлы жоғалған немесе бүлінген, сондықтан қалпына келтіру кілтіңіз оны енді ашпайды. Жаңа кілт жасаңыз: онсыз база осы компьютермен бірге жоғалады.
+The ledger file is encrypted. It opens by itself on this device only.	База файлы шифрланған. Ол тек осы құрылғыда өздігінен ашылады.
+The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this device.	База жанындағы кілт файлы жоғалған немесе бүлінген, сондықтан қалпына келтіру кілтіңіз оны енді ашпайды. Жаңа кілт жасаңыз: онсыз база осы құрылғымен бірге жоғалады.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	Қалпына келтіру кілті базаны енді ашпайды. Баптаулардағы «Деректер» бетінде жаңасын жасаңыз
 The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.	Базаның қалпына келтіру кілті бұл құрылғы аккаунтқа кірмеген кезде жасалған, сондықтан бұлттағы көшірме басқа кілтпен ашылуы мүмкін. Базаның кілтін енгізіңіз: сонда бір кілт екеуін де ашады.
 The protection was not changed: something was still being saved. Try again in a moment	Қорғау өзгертілмеді: жазу әлі жүріп жатқан. Сәл кейінірек қайталаңыз

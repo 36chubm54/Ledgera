@@ -50,9 +50,9 @@ internal fun ProtectionSection(viewModel: ProtectionViewModel, fileActions: Sett
     }
     SectionCard("Ledger protection") {
         if (state.keyFileLost) {
-            LText("The ledger file is encrypted. It opens by itself on this computer only.")
+            LText("The ledger file is encrypted. It opens by itself on this device only.")
             LText(
-                "The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.",
+                "The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this device.",
                 color = Ledgera.colors.warning,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
@@ -62,10 +62,10 @@ internal fun ProtectionSection(viewModel: ProtectionViewModel, fileActions: Sett
                 }
             }
         } else if (state.encrypted) {
-            LText("The ledger file is encrypted. It opens by itself on this computer, and anywhere else with your recovery key.")
+            LText("The ledger file is encrypted. It opens by itself on this device, and anywhere else with your recovery key.")
             if (state.reminder) {
                 LText(
-                    "Do you still have the recovery key? Without it the ledger is lost together with this computer.",
+                    "Do you still have the recovery key? Without it the ledger is lost together with this device.",
                     color = Ledgera.colors.warning,
                 )
             }
@@ -133,7 +133,7 @@ private fun ProtectionFeedback(state: ProtectionUiState) {
 @Composable
 private fun WhatStaysReadable() {
     LText("Keep in mind", style = MaterialTheme.typography.titleSmall)
-    LText("• This does not protect from someone at your unlocked computer or a harmful program running under your account.")
+    LText("• This does not protect from someone at your unlocked device or a harmful program running under your account.")
     LText("• The old open file: on an SSD its traces may be recoverable for a while.")
     LText("• Other devices of your sync group: protect the ledger on each of them.")
     LText("• Copies you saved to other folders before: delete them yourself.")
@@ -154,9 +154,9 @@ private fun AboutDialog(renew: Boolean, state: ProtectionUiState, viewModel: Pro
                     LText("Do this when someone else may have seen the key. The ledger is encrypted anew, and the old key no longer opens it.")
                     LText("Copies made before still open with the old key: keep it for them, or delete them.")
                 } else {
-                    LText("The ledger file will be encrypted. Someone who takes the computer, the disk or a copy of the file cannot read it.")
+                    LText("The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it.")
                     WhatStaysReadable()
-                    LText("You will get a recovery key. If you lose both it and this computer, nobody can open the ledger.")
+                    LText("You will get a recovery key. If you lose both it and this device, nobody can open the ledger.")
                 }
                 FormErrors(state.error)
             }
@@ -177,7 +177,7 @@ private fun SharedKeyDialog(state: ProtectionUiState, viewModel: ProtectionViewM
                 Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(viewModel::close, encrypt),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
-                LText("The ledger file will be encrypted. Someone who takes the computer, the disk or a copy of the file cannot read it.")
+                LText("The ledger file will be encrypted. Someone who takes the device, the disk or a copy of the file cannot read it.")
                 WhatStaysReadable()
                 LText("Your other profile is encrypted already. This one will open with the same recovery key, so there is nothing new to keep.")
             }
@@ -211,7 +211,7 @@ private fun NewKeyDialog(
                     warning = "Anyone with this key and a copy of the ledger can read it.",
                     fileLines = listOf(
                         dialog.key,
-                        "This key opens your encrypted Ledgera ledger and its protected copies when the computer that made them is not at hand. Anyone with this key and a copy of the ledger can read it: keep it safe.",
+                        "This key opens your encrypted Ledgera ledger and its protected copies when the device that made them is not at hand. Anyone with this key and a copy of the ledger can read it: keep it safe.",
                     ),
                     fileActions = fileActions,
                     onSaved = viewModel::keySaved,
