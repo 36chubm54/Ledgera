@@ -24,8 +24,10 @@ import app.ledgera.operations.revealCentered
 import app.ledgera.ui.Caption
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.EmptyState
+import app.ledgera.ui.PageAction
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
+import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.ChangedElsewhereNotice
@@ -203,14 +205,15 @@ fun DashboardScreen(
             loading = state.loading,
             error = state.error,
             scrollState = scrollState,
+            create = if (LocalViewOnly.current) emptyList() else listOf(
+                PageAction("Create goal") { dialog = DashboardDialog.CreateGoal },
+                PageAction("Create asset") { dialog = DashboardDialog.CreateAsset },
+            ),
             toolbar = {
                 WhenEditable {
                     Button(onClick = { dialog = DashboardDialog.CreateGoal }) { LText("Create goal") }
                     OutlinedButton(onClick = { dialog = DashboardDialog.CreateAsset }) { LText("Create asset") }
-                    // On a phone it is in the assets card only.
-                    if (!LocalPhoneLayout.current) {
-                        TextButton(onClick = { dialog = DashboardDialog.RefreshAssets }, enabled = state.snapshot != null) { LText("Refresh assets") }
-                    }
+                    TextButton(onClick = { dialog = DashboardDialog.RefreshAssets }, enabled = state.snapshot != null) { LText("Refresh assets") }
                 }
             },
         ) {

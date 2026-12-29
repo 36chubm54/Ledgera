@@ -3,8 +3,6 @@ package app.ledgera.budget
 import app.ledgera.ui.FieldPair
 import app.ledgera.ui.AmountKeyboard
 import app.ledgera.ui.FormDialog
-import app.ledgera.ui.MoreActionsButton
-import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
@@ -13,6 +11,7 @@ import app.ledgera.localization.regionDecimal
 import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
 
+import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.ChangedElsewhereNotice
 import app.ledgera.ui.formProperties
@@ -63,7 +62,9 @@ import app.ledgera.ui.DestructiveOutlinedButton
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.FigureText
 import app.ledgera.ui.FormErrors
+import app.ledgera.ui.PageAction
 import app.ledgera.ui.PageScaffold
+import app.ledgera.ui.createButtonPadding
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.LedgerDateField
@@ -99,21 +100,26 @@ fun BudgetScreen(
             else -> Unit
         }
     }
-    PageScaffold(modifier = modifier, loading = state.loading, toolbar = {
-        WhenEditable {
-            Button(onClick = viewModel::openCreateDialog) { LText("New budget") }
-            if (LocalPhoneLayout.current) {
-                MoreActionsButton(
-                    listOf("Edit limit" to viewModel::openEditLimit, "Delete" to viewModel::requestDelete),
-                    enabled = state.selectedBudgetId != null,
-                )
-            } else {
-                OutlinedButton(onClick = viewModel::openEditLimit, enabled = state.selectedBudgetId != null) { LText("Edit limit") }
-                DestructiveOutlinedButton(onClick = viewModel::requestDelete, label = "Delete", enabled = state.selectedBudgetId != null)
+    val viewOnly = LocalViewOnly.current
+    val chosen = state.selectedBudgetId != null
+    PageScaffold(
+        modifier = modifier,
+        loading = state.loading,
+        create = if (viewOnly) emptyList() else listOf(PageAction("New budget", onClick = viewModel::openCreateDialog)),
+        menu = listOfNotNull(
+            PageAction("Edit limit", enabled = chosen, onClick = viewModel::openEditLimit).takeUnless { viewOnly },
+            PageAction("Delete", enabled = chosen, onClick = viewModel::requestDelete).takeUnless { viewOnly },
+            PageAction("Refresh", onClick = viewModel::refresh),
+        ),
+        toolbar = {
+            WhenEditable {
+                Button(onClick = viewModel::openCreateDialog) { LText("New budget") }
+                OutlinedButton(onClick = viewModel::openEditLimit, enabled = chosen) { LText("Edit limit") }
+                DestructiveOutlinedButton(onClick = viewModel::requestDelete, label = "Delete", enabled = chosen)
             }
-        }
-        TextButton(onClick = viewModel::refresh) { LText("Refresh") }
-    }) {
+            TextButton(onClick = viewModel::refresh) { LText("Refresh") }
+        },
+    ) {
         BudgetList(state, viewModel, scroll, onOpenRecords, Modifier.weight(1f))
     }
     state.createDraft?.let { draft ->
@@ -169,7 +175,11 @@ private fun BudgetList(
     SectionCard("Budgets", modifier) {
         if (state.loading && state.results.isEmpty()) CircularProgressIndicator()
         else if (state.results.isEmpty()) EmptyState("No budgets found")
-        else LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+        else LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            contentPadding = createButtonPadding(),
+        ) {
             items(state.results, key = { it.budget.id }) { result ->
                 BudgetRow(result, state.selectedBudgetId == result.budget.id, onOpenRecords) { viewModel.selectBudget(result.budget.id) }
             }

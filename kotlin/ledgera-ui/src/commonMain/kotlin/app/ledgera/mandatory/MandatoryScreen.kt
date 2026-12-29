@@ -7,7 +7,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import app.ledgera.ui.AmountKeyboard
 import app.ledgera.ui.FormDialog
 import app.ledgera.ui.LImportRowError
-import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
@@ -24,7 +23,9 @@ import app.ledgera.ui.EmptyState
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.MoreActionsButton
+import app.ledgera.ui.PageAction
 import app.ledgera.ui.PageScaffold
+import app.ledgera.ui.createButtonPadding
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.dialogWidth
@@ -140,27 +141,33 @@ fun MandatoryScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        PageScaffold(loading = state.loading, toolbar = {
-            WhenEditable {
-                Button(onClick = viewModel::openCreateDialog) {
-                    LText(if (LocalPhoneLayout.current) "Add template" else "Add mandatory template")
-                }
-                // Without waiting payments it only takes a line of a phone.
-                if (!LocalPhoneLayout.current || pendingState.waitingCount > 0) {
-                    OutlinedButton(onClick = viewModel.pendingPayments::open, enabled = !state.inProgress) {
-                        LText("Waiting auto-payments: ${pendingState.waitingCount}")
-                    }
-                }
+        val viewOnly = LocalViewOnly.current
+        val menu = listOfNotNull(
+            PageAction("Import", enabled = !state.inProgress) { fileActions.openImportPath(viewModel::previewImportMandatory) }
+                .takeUnless { viewOnly },
+            PageAction("Export", enabled = !state.inProgress) { confirmExport = true },
+            PageAction("Delete all", enabled = !state.inProgress, onClick = viewModel::requestDeleteAllTemplates)
+                .takeUnless { viewOnly },
+        )
+        val waiting: @Composable () -> Unit = {
+            OutlinedButton(onClick = viewModel.pendingPayments::open, enabled = !state.inProgress) {
+                LText("Waiting auto-payments: ${pendingState.waitingCount}")
             }
-            MoreActionsButton(
-                items = if (LocalViewOnly.current) listOf("Export" to { confirmExport = true }) else listOf(
-                    "Import" to { fileActions.openImportPath(viewModel::previewImportMandatory) },
-                    "Export" to { confirmExport = true },
-                    "Delete all" to viewModel::requestDeleteAllTemplates,
-                ),
-                enabled = !state.inProgress,
-            )
-        }) {
+        }
+        PageScaffold(
+            loading = state.loading,
+            create = if (viewOnly) emptyList() else listOf(PageAction("Add template", onClick = viewModel::openCreateDialog)),
+            menu = menu,
+            // Without waiting payments it only takes a line of a phone.
+            phoneToolbar = { if (!viewOnly && pendingState.waitingCount > 0) waiting() },
+            toolbar = {
+                WhenEditable {
+                    Button(onClick = viewModel::openCreateDialog) { LText("Add mandatory template") }
+                    waiting()
+                }
+                MoreActionsButton(menu, enabled = !state.inProgress)
+            },
+        ) {
             MandatoryListCard(
                 scroll = scroll,
                 templates = state.templates,
@@ -284,6 +291,7 @@ private fun MandatoryListCard(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                    contentPadding = createButtonPadding(),
                 ) {
                     items(templates, key = { it.id }) { template ->
                         MandatoryTemplateRow(

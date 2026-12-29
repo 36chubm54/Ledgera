@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,10 @@ import app.ledgera.theme.LedgeraSpacing
  *
  * Pass [scrollState] for pages that scroll as a whole; leave it null for pages whose content
  * fills the height with its own lazy lists (use `Modifier.weight(1f)` inside [content]).
+ *
+ * A phone has no toolbar: [create] is behind the "+" button there, [menu] in the bar over the
+ * screen, and [phoneToolbar] is for what has to stay on the page itself. The lists of a page with
+ * [create] end with [createButtonPadding].
  */
 @Composable
 fun PageScaffold(
@@ -74,24 +79,36 @@ fun PageScaffold(
     error: String? = null,
     notice: String? = null,
     scrollState: ScrollState? = null,
+    create: List<PageAction> = emptyList(),
+    menu: List<PageAction> = emptyList(),
+    phoneToolbar: (@Composable RowScope.() -> Unit)? = null,
     toolbar: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val base = modifier.fillMaxSize()
-    Column(
-        modifier = (if (scrollState != null) base.verticalScroll(scrollState) else base)
-            // The bar over the screen of a phone already keeps the distance.
-            .padding(
-                start = LedgeraSpacing.page,
-                top = if (LocalPhoneLayout.current) LedgeraSpacing.xs else LedgeraSpacing.page,
-                end = LedgeraSpacing.page,
-                bottom = LedgeraSpacing.page,
-            ),
-        verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
-    ) {
-        PageToolbar(loading = loading, content = toolbar ?: {})
-        StatusLine(error = error, notice = notice)
-        content()
+    val phone = LocalPhoneLayout.current
+    val createButton = phone && create.isNotEmpty()
+    val createRoom = if (createButton) CreateButtonSize + LedgeraSpacing.sm else 0.dp
+    if (phone) PublishPhonePage(menu, createButton)
+    Box(modifier.fillMaxSize()) {
+        val base = Modifier.fillMaxSize()
+        Column(
+            modifier = (if (scrollState != null) base.verticalScroll(scrollState) else base)
+                // The bar over the screen of a phone already keeps the distance.
+                .padding(
+                    start = LedgeraSpacing.page,
+                    top = if (phone) LedgeraSpacing.xs else LedgeraSpacing.page,
+                    end = LedgeraSpacing.page,
+                    bottom = LedgeraSpacing.page + if (scrollState != null) createRoom else 0.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
+        ) {
+            PageToolbar(loading = loading, content = (if (phone) phoneToolbar else toolbar) ?: {})
+            StatusLine(error = error, notice = notice)
+            CompositionLocalProvider(LocalCreateButtonRoom provides createRoom) { content() }
+        }
+        if (createButton) {
+            CreateButton(create, Modifier.align(Alignment.BottomEnd).padding(LedgeraSpacing.page))
+        }
     }
 }
 
@@ -409,7 +426,7 @@ fun DestructiveButton(
 /** "More" button that opens a menu with rare actions. */
 @Composable
 fun MoreActionsButton(
-    items: List<Pair<String, () -> Unit>>,
+    items: List<PageAction>,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     label: String = "More...",
@@ -418,16 +435,23 @@ fun MoreActionsButton(
     Box(modifier) {
         TextButton(onClick = { expanded = true }, enabled = enabled && items.isNotEmpty()) { LText(label) }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            items.forEach { (label, action) ->
-                DropdownMenuItem(
-                    text = { LText(label) },
-                    onClick = {
-                        expanded = false
-                        action()
-                    },
-                )
-            }
+            PageActionItems(items, onClose = { expanded = false })
         }
+    }
+}
+
+/** The lines of a menu. */
+@Composable
+internal fun PageActionItems(items: List<PageAction>, onClose: () -> Unit) {
+    items.forEach { item ->
+        DropdownMenuItem(
+            text = { LText(item.label) },
+            enabled = item.enabled,
+            onClick = {
+                onClose()
+                item.onClick()
+            },
+        )
     }
 }
 

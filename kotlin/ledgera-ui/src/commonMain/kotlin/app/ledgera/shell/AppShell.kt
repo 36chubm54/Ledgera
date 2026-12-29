@@ -8,6 +8,9 @@ import app.ledgera.profiles.ArchiveStrip
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraMotion
 
+import app.ledgera.ui.PhonePage
+import app.ledgera.ui.LocalPhonePage
+import app.ledgera.ui.CreateButtonSize
 import app.ledgera.ui.LocalViewOnly
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role
@@ -595,11 +598,13 @@ fun AppShell(
         // The error comes before the notice of its page: hiding the toast clears both.
         val toastNotice = startupNotice ?: shortcutFeedback ?: pendingState.notice
             ?: sectionNotice.takeIf { toastError == null }
+        val phonePage = remember { PhonePage() }
         ToastHost(
         message = toastNotice ?: toastError,
         isError = toastNotice == null,
         modifier = modifier.fillMaxSize(),
-        bottomBar = if (sectionBar == SectionBar.Bottom) SectionBottomBarHeight else 0.dp,
+        bottomBar = (if (sectionBar == SectionBar.Bottom) SectionBottomBarHeight else 0.dp) +
+            if (phonePage.hasCreateButton) CreateButtonSize else 0.dp,
         onDismiss = {
             if (startupNotice != null) {
                 onStartupNoticeShown()
@@ -641,7 +646,7 @@ fun AppShell(
                     },
                 ),
         ) {
-            if (sectionBar != SectionBar.Side) SectionTopBar(selectedSection, onOpen = navigation::open)
+            if (sectionBar != SectionBar.Side) SectionTopBar(selectedSection, phonePage.menu, onOpen = navigation::open)
             // The screen stays the same child of this row wherever the sections are, so it keeps what it remembers.
             Row(Modifier.fillMaxWidth().weight(1f)) {
             if (sectionBar == SectionBar.Side) NavigationRail(
@@ -717,6 +722,7 @@ fun AppShell(
                     StatusBanner(state.engineMessage, state.error)
                 }
                 Surface(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalPhonePage provides phonePage) {
                     when (selectedSection) {
                         DesktopSection.Operations -> OperationsScreen(
                             operationsViewModel,
@@ -768,6 +774,7 @@ fun AppShell(
                             profiles = profiles,
                             unsavedInput = unsavedInput,
                         )
+                    }
                     }
                 }
             }

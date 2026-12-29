@@ -430,7 +430,6 @@ androidx.compose.ui.graphics.SolidColor
 androidx.compose.ui.graphics.Brush$Companion
 androidx.compose.foundation.BorderKt
 androidx.compose.foundation.BorderModifierNodeElement
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$5$1$8$1
 app.ledgera.ui.ComposableSingletons$LedgeraComponentsKt
 androidx.compose.material3.tokens.TextButtonTokens
 androidx.compose.material3.SkikoMenu_skikoKt
@@ -952,10 +951,10 @@ androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScopeImpl
 androidx.compose.foundation.lazy.layout.IntervalList
 androidx.compose.foundation.lazy.layout.MutableIntervalList
 androidx.compose.foundation.lazy.layout.IntervalList$Interval
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$4$2$0$0$0$0$$inlined$items$default$1
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$4$2$0$0$0$0$$inlined$items$default$2
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$4$2$0$0$0$0$$inlined$items$default$3
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$4$2$0$0$0$0$$inlined$items$default$4
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$14$2$0$0$0$0$$inlined$items$default$1
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$14$2$0$0$0$0$$inlined$items$default$2
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$14$2$0$0$0$0$$inlined$items$default$3
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$14$2$0$0$0$0$$inlined$items$default$4
 androidx.compose.foundation.lazy.layout.LazyLayoutIntervalContent$Interval
 androidx.compose.foundation.lazy.LazyListInterval
 androidx.compose.foundation.lazy.layout.LazyLayoutKeyIndexMap

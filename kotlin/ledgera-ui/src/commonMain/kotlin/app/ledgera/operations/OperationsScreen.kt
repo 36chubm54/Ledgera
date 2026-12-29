@@ -36,7 +36,9 @@ import app.ledgera.ui.ledgerIncomeColor
 import app.ledgera.ui.MoreActionsButton
 import app.ledgera.ui.OverdraftWarning
 import app.ledgera.ui.LinkText
+import app.ledgera.ui.PageAction
 import app.ledgera.ui.PageScaffold
+import app.ledgera.ui.createButtonPadding
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.dialogWidth
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -52,6 +54,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -239,41 +242,48 @@ fun OperationsScreen(
             viewModel.clearFeedback()
             showTransferDialog = true
         }
-        PageScaffold(loading = state.loading, scrollState = if (narrow) pageScrollState else null, toolbar = {
-            if (state.selectiveDeleteMode) {
-                LText("$bulkSelectedCount selected", style = MaterialTheme.typography.titleSmall)
-                DestructiveButton(
-                    onClick = { confirmSelectiveDelete = true },
-                    label = "Delete selected",
-                    enabled = bulkSelectedCount > 0,
-                )
-                TextButton(onClick = viewModel::cancelSelectiveDelete) { LText("Cancel") }
-            } else {
-                WhenEditable {
-                    Button(
-                        onClick = {
-                            viewModel.clearFeedback()
-                            showCreateDialog = true
-                        },
-                        enabled = state.wallets.isNotEmpty(),
-                    ) { LText("Add operation") }
-                    if (!phone) {
+        val openCreate = {
+            viewModel.clearFeedback()
+            showCreateDialog = true
+        }
+        val menu = listOfNotNull(
+            PageAction("Import") { fileActions.openImportPath(viewModel::previewImportRecords) }.takeUnless { viewOnly },
+            PageAction("Export") { confirmExport = true },
+            PageAction("Selective delete", onClick = viewModel::startSelectiveDelete)
+                .takeIf { !viewOnly && state.hasBulkDeleteCandidates },
+            PageAction("Delete all") { confirmDeleteAll = true }
+                .takeIf { !viewOnly && state.hasBulkDeleteCandidates && !state.filterActive },
+        )
+        val selection: @Composable RowScope.() -> Unit = {
+            LText("$bulkSelectedCount selected", style = MaterialTheme.typography.titleSmall)
+            DestructiveButton(
+                onClick = { confirmSelectiveDelete = true },
+                label = "Delete selected",
+                enabled = bulkSelectedCount > 0,
+            )
+            TextButton(onClick = viewModel::cancelSelectiveDelete) { LText("Cancel") }
+        }
+        PageScaffold(
+            loading = state.loading,
+            scrollState = if (narrow) pageScrollState else null,
+            create = if (viewOnly || state.selectiveDeleteMode) emptyList() else listOf(
+                PageAction("Add operation", enabled = state.wallets.isNotEmpty(), onClick = openCreate),
+                PageAction("Add transfer", enabled = state.wallets.size >= 2, onClick = openTransfer),
+            ),
+            menu = if (state.selectiveDeleteMode) emptyList() else menu,
+            phoneToolbar = selection.takeIf { state.selectiveDeleteMode },
+            toolbar = {
+                if (state.selectiveDeleteMode) {
+                    selection()
+                } else {
+                    WhenEditable {
+                        Button(onClick = openCreate, enabled = state.wallets.isNotEmpty()) { LText("Add operation") }
                         OutlinedButton(onClick = openTransfer, enabled = state.wallets.size >= 2) { LText("Add transfer") }
                     }
+                    MoreActionsButton(menu)
                 }
-                MoreActionsButton(
-                    listOfNotNull(
-                        // One line of buttons on a phone.
-                        ("Add transfer" to openTransfer).takeIf { phone && !viewOnly && state.wallets.size >= 2 },
-                        ("Import" to { fileActions.openImportPath(viewModel::previewImportRecords) }).takeUnless { viewOnly },
-                        "Export" to { confirmExport = true },
-                        ("Selective delete" to viewModel::startSelectiveDelete).takeIf { !viewOnly && state.hasBulkDeleteCandidates },
-                        ("Delete all" to { confirmDeleteAll = true })
-                            .takeIf { !viewOnly && state.hasBulkDeleteCandidates && !state.filterActive },
-                    ),
-                )
-            }
-        }) {
+            },
+        ) {
             val filters: @Composable (Boolean) -> Unit = { collapsible ->
             OperationFilters(
                 filter = state.filter,
@@ -347,6 +357,7 @@ fun OperationsScreen(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     state = journalListState,
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                    contentPadding = createButtonPadding(),
                 ) {
                     // The items before the journal: PHONE_ITEMS_BEFORE_JOURNAL.
                     item(key = "wallets") {

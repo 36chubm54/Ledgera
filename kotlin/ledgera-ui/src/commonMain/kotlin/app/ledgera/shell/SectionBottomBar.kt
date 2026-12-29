@@ -3,14 +3,16 @@ package app.ledgera.shell
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
-import app.ledgera.resources.ic_settings_selected
-import app.ledgera.resources.ic_settings
+import app.ledgera.resources.ic_sections
+import app.ledgera.resources.ic_sections_selected
+import app.ledgera.ui.PageAction
+import app.ledgera.ui.PageActionItems
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.theme.LedgeraSpacing
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -116,7 +118,12 @@ internal fun SectionBottomBar(
             NavigationBarItem(
                 selected = selected in MORE_SECTIONS,
                 onClick = { moreOpen = true },
-                icon = { Icon(painterResource(Res.drawable.ic_more), contentDescription = null, Modifier.size(24.dp)) },
+                icon = {
+                    NavigationIcon(
+                        NavigationIconResources(Res.drawable.ic_sections, Res.drawable.ic_sections_selected),
+                        selected = selected in MORE_SECTIONS,
+                    )
+                },
                 label = { BarLabel("More") },
             )
         }
@@ -179,10 +186,9 @@ private fun MoreSectionsSheet(
     }
 }
 
-/** The name of the open section and the way to the settings, over the screen of a phone. */
+/** The name of the open section and what else can be done, with the settings at the end, over the screen of a phone. */
 @Composable
-internal fun SectionTopBar(selected: DesktopSection, onOpen: (DesktopSection) -> Unit) {
-    val settings = selected == DesktopSection.Settings
+internal fun SectionTopBar(selected: DesktopSection, menu: List<PageAction>, onOpen: (DesktopSection) -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(SectionTopBarHeight).background(MaterialTheme.colorScheme.surface).padding(start = LedgeraSpacing.page, end = LedgeraSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
@@ -194,17 +200,25 @@ internal fun SectionTopBar(selected: DesktopSection, onOpen: (DesktopSection) ->
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        IconButton(
-            onClick = { onOpen(DesktopSection.Settings) },
-            colors = IconButtonDefaults.iconButtonColors(
-                containerColor = if (settings) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-            ),
-        ) {
+        if (selected != DesktopSection.Settings) TopBarMenu(menu, onSettings = { onOpen(DesktopSection.Settings) })
+    }
+}
+
+@Composable
+private fun TopBarMenu(actions: List<PageAction>, onSettings: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
             Icon(
-                painterResource(if (settings) Res.drawable.ic_settings_selected else Res.drawable.ic_settings),
-                contentDescription = LocalAppLocalization.current.text(DesktopSection.Settings.label),
+                painterResource(Res.drawable.ic_more),
+                contentDescription = LocalAppLocalization.current.text("More"),
                 Modifier.size(24.dp),
             )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            PageActionItems(actions, onClose = { open = false })
+            if (actions.isNotEmpty()) HorizontalDivider()
+            PageActionItems(listOf(PageAction(DesktopSection.Settings.label, onClick = onSettings)), onClose = { open = false })
         }
     }
 }

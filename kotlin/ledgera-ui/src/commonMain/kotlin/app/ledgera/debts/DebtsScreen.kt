@@ -11,6 +11,7 @@ import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LocalAppLocalization
 
+import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.WhenEditable
 import app.ledgera.ui.formProperties
 import app.ledgera.ui.openFormProperties
@@ -34,7 +35,9 @@ import app.ledgera.operations.RowHighlight
 import app.ledgera.operations.flashedColor
 import app.ledgera.operations.rememberRowFlash
 import app.ledgera.ui.OverdraftWarning
+import app.ledgera.ui.PageAction
 import app.ledgera.ui.PageScaffold
+import app.ledgera.ui.createButtonPadding
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.wideDialogWidth
 import androidx.compose.animation.AnimatedVisibility
@@ -47,6 +50,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -126,12 +130,19 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        PageScaffold(loading = state.loading, toolbar = {
-            WhenEditable {
-                Button(onClick = { viewModel.openCreateDialog("debt") }) { LText("Add debt") }
-                OutlinedButton(onClick = { viewModel.openCreateDialog("loan") }) { LText("Add loan") }
-            }
-        }) {
+        PageScaffold(
+            loading = state.loading,
+            create = if (LocalViewOnly.current) emptyList() else listOf(
+                PageAction("Add debt") { viewModel.openCreateDialog("debt") },
+                PageAction("Add loan") { viewModel.openCreateDialog("loan") },
+            ),
+            toolbar = {
+                WhenEditable {
+                    Button(onClick = { viewModel.openCreateDialog("debt") }) { LText("Add debt") }
+                    OutlinedButton(onClick = { viewModel.openCreateDialog("loan") }) { LText("Add loan") }
+                }
+            },
+        ) {
           DebtPanes(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             showHistory = state.selectedDebtId != null,
@@ -286,6 +297,8 @@ private fun DebtsListCard(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                    // With a history open, that card is the one under the button.
+                    contentPadding = if (selectedDebtId == null) createButtonPadding() else PaddingValues(),
                 ) {
                     items(debts, key = { it.id }) { debt ->
                         DebtRow(
@@ -360,9 +373,9 @@ private fun DebtHistoryCard(
             if (LocalPhoneLayout.current) {
                 MoreActionsButton(
                     listOfNotNull(
-                        ("Close" to onClose).takeIf { actionsEnabled },
-                        "Edit" to onEdit,
-                        "Delete debt" to onDeleteDebt,
+                        PageAction("Close", onClick = onClose).takeIf { actionsEnabled },
+                        PageAction("Edit", onClick = onEdit),
+                        PageAction("Delete debt", onClick = onDeleteDebt),
                     ),
                     enabled = selectedDebt != null,
                 )
@@ -381,6 +394,7 @@ private fun DebtHistoryCard(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                contentPadding = createButtonPadding(),
             ) {
                 items(history, key = { it.id }) { payment ->
                     PaymentRow(payment, selectedDebt.currency, onOpenRecord, onDelete = { onDeletePayment(payment) })

@@ -22,6 +22,7 @@ import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraMotion
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.EmptyState
+import app.ledgera.ui.PageAction
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.parseHexColor
@@ -114,7 +115,7 @@ fun AnalyticsScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
-    PageScaffold(modifier = modifier, loading = state.loading, error = state.error, scrollState = scrollState, toolbar = {
+    PageScaffold(modifier = modifier, loading = state.loading, error = state.error, scrollState = scrollState, menu = listOf(PageAction("Refresh", enabled = !state.loading, onClick = viewModel::generate)), toolbar = {
         TextButton(onClick = viewModel::generate, enabled = !state.loading) { LText("Refresh") }
     }) {
         SectionCard("Period") {

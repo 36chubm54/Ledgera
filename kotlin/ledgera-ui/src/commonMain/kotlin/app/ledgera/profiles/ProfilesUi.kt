@@ -62,6 +62,7 @@ import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.DestructiveButton
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.MoreActionsButton
+import app.ledgera.ui.PageAction
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.StatusLine
 import app.ledgera.ui.dialogWidth
@@ -188,8 +189,8 @@ fun ProfilesSection(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean) {
                 if (host.canLeave(profile)) {
                     MoreActionsButton(
                         listOfNotNull(
-                            "Move to the archive" to { viewModel.showArchive(profile) },
-                            ("Delete" to { viewModel.showDelete(profile) }).takeIf { host.canDelete(profile) },
+                            PageAction("Move to the archive") { viewModel.showArchive(profile) },
+                            PageAction("Delete") { viewModel.showDelete(profile) }.takeIf { host.canDelete(profile) },
                         ),
                         enabled = !state.busy,
                     )

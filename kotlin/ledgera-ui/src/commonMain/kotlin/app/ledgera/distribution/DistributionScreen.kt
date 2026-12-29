@@ -21,6 +21,7 @@ import app.ledgera.ui.openFormProperties
 import app.ledgera.ui.rememberOpenForm
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
+import app.ledgera.ui.PageAction
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.LedgeraCard
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -139,7 +140,7 @@ fun DistributionScreen(
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val narrow = maxWidth < 860.dp
-        PageScaffold(loading = state.loading, scrollState = if (narrow) scrollState else null, toolbar = {
+        PageScaffold(loading = state.loading, scrollState = if (narrow) scrollState else null, menu = listOf(PageAction("Refresh") { viewModel.refresh() }), toolbar = {
             TextButton(onClick = { viewModel.refresh() }) { LText("Refresh") }
         }) {
             LedgeraCard(Modifier.fillMaxWidth()) {

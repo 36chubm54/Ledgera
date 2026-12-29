@@ -1,7 +1,6 @@
 package app.ledgera.reports
 
 import app.ledgera.ui.FieldPair
-import app.ledgera.ui.MoreActionsButton
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.LedgerRow
 import androidx.compose.foundation.layout.widthIn
@@ -22,6 +21,7 @@ import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.Caption
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
+import app.ledgera.ui.PageAction
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.LedgeraCard
@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,22 +81,29 @@ fun ReportsScreen(
     val state by viewModel.state.collectAsState()
     val reportLanguage = LocalAppLocalization.current.language.code
     val reportRegion = LocalAppLocalization.current.region
-    PageScaffold(loading = state.loading, scrollState = scrollState, toolbar = {
+    val exportReady = state.result != null && !state.loading
+    val export: (String) -> () -> Unit = { format ->
+        { viewModel.export(format, fileActions, reportLanguage, reportRegion, pdfPalette.takeIf { format == "pdf" }) }
+    }
+    val generate: @Composable RowScope.() -> Unit = {
         Button(onClick = viewModel::generate, enabled = !state.loading) { LText("Generate") }
-        val exportReady = state.result != null && !state.loading
-        val exports = listOf(
-            "CSV" to { viewModel.export("csv", fileActions, reportLanguage, reportRegion) },
-            "XLSX" to { viewModel.export("xlsx", fileActions, reportLanguage, reportRegion) },
-            "PDF" to { viewModel.export("pdf", fileActions, reportLanguage, reportRegion, pdfPalette) },
-        )
-        if (LocalPhoneLayout.current) {
-            MoreActionsButton(exports, enabled = exportReady, label = "Export")
-        } else {
-            exports.forEach { (format, export) ->
-                OutlinedButton(onClick = export, enabled = exportReady) { LText(format) }
-            }
-        }
-    }) {
+    }
+    PageScaffold(
+        loading = state.loading,
+        scrollState = scrollState,
+        menu = listOf(
+            PageAction("Export CSV", enabled = exportReady, onClick = export("csv")),
+            PageAction("Export XLSX", enabled = exportReady, onClick = export("xlsx")),
+            PageAction("Export PDF", enabled = exportReady, onClick = export("pdf")),
+        ),
+        phoneToolbar = generate,
+        toolbar = {
+            generate()
+            OutlinedButton(onClick = export("csv"), enabled = exportReady) { LText("CSV") }
+            OutlinedButton(onClick = export("xlsx"), enabled = exportReady) { LText("XLSX") }
+            OutlinedButton(onClick = export("pdf"), enabled = exportReady) { LText("PDF") }
+        },
+    ) {
         SectionCard(null) {
                 FieldPair(
                     { half -> LedgerDateField(state.periodStart, viewModel::updatePeriodStart, "From", half, required = false, externalError = state.periodStartError) },
