@@ -16,6 +16,7 @@ mod view_only;
 mod tag_palette;
 mod wallet_profile;
 mod write_unit;
+mod wallet_funds;
 mod wallets;
 mod transfers;
 mod operations;
@@ -1080,12 +1081,6 @@ pub struct OperationSuggestions {
     pub notes: Vec<String>,
     pub income_notes: Vec<String>,
     pub expense_notes: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct TransferWallet {
-    id: i64,
-    allow_negative: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A number no other test of this run gets. The clock alone is not enough: on
 /// Windows two tests that start together read the same time.
-fn unique_number() -> String {
+pub(crate) fn unique_number() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -1,6 +1,7 @@
 //! Operations as a whole: bulk and selected deletion of records and transfers.
 
 use super::*;
+use crate::wallet_funds::{WalletMoney, planned_overdrafts};
 
 pub fn delete_all_operations(db_path: &str) -> StorageResult<OperationDeleteResult> {
     let result = write_unit::write_with(db_path, Setup::new().foreign_keys(), |tx| {
@@ -61,69 +62,30 @@ pub fn delete_operations_selection(
 }
 
 /// The wallets that may not go below zero but would once these operations are deleted.
-/// A wallet already below zero is listed only when the deletion takes more out of it.
 /// Deleting stays allowed: this is what the person is told before confirming.
 pub fn overdrafts_after_delete(
     db_path: &str,
     record_ids: &[i64],
     transfer_ids: &[i64],
 ) -> StorageResult<Vec<WalletOverdraft>> {
-    let signed_expr = signed_minor_amount_expr("r.amount_original", "r.type");
-    let (record_ids, transfer_ids) = (serde_json::json!(record_ids).to_string(), serde_json::json!(transfer_ids).to_string());
+    let (record_ids, transfer_ids) = (
+        serde_json::json!(record_ids).to_string(),
+        serde_json::json!(transfer_ids).to_string(),
+    );
     with_cached_read_connection(db_path, |conn| {
         // A transfer goes with both its records and its commission.
-        let sql = format!(
-            "SELECT w.id, w.name, UPPER(TRIM(w.currency)), UPPER(TRIM(r.currency)),
-                    SUM({signed_expr})
-             FROM records AS r
-             JOIN wallets AS w ON w.id = r.wallet_id
-             WHERE w.allow_negative = 0
-               AND w.is_active = 1
-               AND (r.id IN (SELECT value FROM json_each(?1))
-                    OR r.transfer_id IN (SELECT value FROM json_each(?2))
-                    OR (r.transfer_id IS NULL
-                        AND r.related_debt_id IS NULL
-                        AND r.category = 'Commission'
-                        AND r.note IN (SELECT '[transfer:' || value || ']' FROM json_each(?2))))
-             GROUP BY w.id, UPPER(TRIM(r.currency))
-             ORDER BY w.id"
-        );
-        let mut stmt = conn.prepare(&sql).map_err(sqlite_err)?;
-        let rows = stmt
-            .query_map((&record_ids, &transfer_ids), |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, i64>(4)?,
-                ))
-            })
-            .map_err(sqlite_err)?;
-        let mut taken_out: Vec<(i64, String, String, i64)> = Vec::new();
-        for row in rows {
-            let (wallet_id, name, wallet_currency, currency, sum) = row.map_err(sqlite_err)?;
-            let sum = amount_in_wallet_currency(conn, sum, &currency, &wallet_currency)?;
-            match taken_out.last_mut() {
-                Some(last) if last.0 == wallet_id => last.3 += sum,
-                _ => taken_out.push((wallet_id, name, wallet_currency, sum)),
-            }
-        }
-        let mut overdrafts = Vec::new();
-        for (wallet_id, wallet_name, currency, sum) in taken_out {
-            if sum <= 0 {
-                continue;
-            }
-            let balance_after_minor = wallet_native_balance_minor_in_tx(conn, wallet_id)? - sum;
-            if balance_after_minor < 0 {
-                overdrafts.push(WalletOverdraft {
-                    wallet_name,
-                    currency,
-                    balance_after_minor,
-                });
-            }
-        }
-        Ok(overdrafts)
+        let deleted = WalletMoney::of_records(
+            conn,
+            "id IN (SELECT value FROM json_each(?1))
+             OR transfer_id IN (SELECT value FROM json_each(?2))
+             OR (transfer_id IS NULL
+                 AND related_debt_id IS NULL
+                 AND category = 'Commission'
+                 AND note IN (SELECT '[transfer:' || value || ']' FROM json_each(?2)))",
+            (&record_ids, &transfer_ids),
+        )?;
+        let overdrafts = planned_overdrafts(conn, &deleted, &WalletMoney::none())?;
+        Ok(overdrafts.into_iter().map(WalletOverdraft::from).collect())
     })
 }
 

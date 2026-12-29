@@ -119,9 +119,8 @@ Loan updated	Несие өзгертілді
 Looks already entered: {date} · {category}	Енгізілген сияқты: {date} · {category}
 No auto-payments are waiting	Шешімді күтіп тұрған автотөлем жоқ
 No currency rate for this payment. Add one in Settings or change the date.	Бұл төлем үшін валюта бағамы жоқ. Оны Баптауларда қосыңыз немесе күнді өзгертіңіз.
-Insufficient funds in wallet	Әмиянда қаражат жеткіліксіз, ал оған теріс қалдыққа рұқсат жоқ
-Insufficient funds in source wallet	Бастапқы әмиянда қаражат жеткіліксіз, ал оған теріс қалдыққа рұқсат жоқ
-The wallet that received the transfer has already spent the money	Аударымды алған әмиян бұл ақшаны жұмсап қойған, ал оған теріс қалдыққа рұқсат жоқ
+Insufficient funds in wallet "{wallet}"	«{wallet}» әмиянында қаражат жеткіліксіз, ал оған теріс қалдыққа рұқсат жоқ
+The transferred money is already spent from wallet "{wallet}"	Бұл аударымның ақшасы «{wallet}» әмиянынан жұмсалып қойған, ал оған теріс қалдыққа рұқсат жоқ
 And {count} more	Тағы {count}
 The journal has changed. Check what is selected and try again	Журнал өзгерді. Таңдалғанды тексеріп, қайталап көріңіз
 Not enough money in the wallet. Choose another wallet, change the amount or top it up.	Әмиянда ақша жеткіліксіз. Басқа әмиянды таңдаңыз, соманы өзгертіңіз немесе толықтырыңыз.
@@ -1353,7 +1352,7 @@ Payment amount must be positive	Төлем сомасы нөлден үлкен 
 No currency rate for {currency} on {date}	{date} күніне {currency} бағамы жоқ: оны баптауларда қосыңыз
 Current wallet rate is unavailable for currency {currency}	{currency} ағымдағы бағамы жоқ: оны баптауларда қосыңыз
 Current-rate analytics has no usable rate for currency {currency}	{currency} ағымдағы бағамы жоқ: оны баптауларда қосыңыз
-Wallet name already exists: {name}	«{name}» атаулы әмиян бар
+Wallet name already exists: {wallet}	«{wallet}» атаулы әмиян бар
 Wallet with non-zero balance cannot be deleted	Қалдығы бар әмиянды жоюға болмайды: алдымен қалдықты нөлге келтіріңіз
 System wallet cannot be deleted	Негізгі әмиянды жоюға болмайды
 Transfer currency must match both wallet currencies	Аударым валютасы екі әмиянның да валютасымен сәйкес болуы керек

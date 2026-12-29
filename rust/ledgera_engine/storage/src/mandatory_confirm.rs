@@ -13,6 +13,7 @@
 //! such a row once ([`link_earlier_payments_once`]).
 
 use super::*;
+use crate::wallet_funds::{PlannedPayment, WalletFunds};
 
 /// Set when the payments from before links existed were given theirs (local).
 const EARLIER_LINKED_META_KEY: &str = "mandatory_earlier_payments_linked";
@@ -558,7 +559,6 @@ pub fn mandatory_confirm_payments(
                 template,
                 item.date.trim(),
                 item.wallet_id,
-                false,
             )?;
             let record_id = tx.last_insert_rowid();
             insert_decision(tx, item.template_id, &item.planned_date, Some(record_id))?;
@@ -747,13 +747,6 @@ pub(crate) fn link_earlier_payments(conn: &Connection) -> StorageResult<()> {
     Ok(())
 }
 
-struct WalletFunds {
-    currency: String,
-    allow_negative: bool,
-    /// The error text when the balance cannot be computed (a missing rate).
-    balance: StorageResult<i64>,
-}
-
 /// The dates each template waits for today, looked up once per template.
 struct WaitingDates {
     templates: HashMap<i64, MandatoryExpenseRow>,
@@ -860,71 +853,27 @@ fn plan_payment(
         row.amount_base = template.amount_base;
     }
     if let std::collections::hash_map::Entry::Vacant(entry) = wallets.entry(item.wallet_id) {
-        entry.insert(wallet_funds(conn, item.wallet_id)?);
+        entry.insert(WalletFunds::of_active(conn, item.wallet_id)?);
     }
     let Some(wallet) = wallets.get_mut(&item.wallet_id).and_then(Option::as_mut) else {
         return Ok(MandatoryConfirmState::WalletUnavailable);
     };
     row.wallet_currency = wallet.currency.clone();
-    row.balance_after = wallet.balance.as_ref().ok().copied();
+    row.balance_after = wallet.balance();
     if !date_is_valid {
         return Ok(MandatoryConfirmState::InvalidDate);
     }
     if !priced {
         return Ok(MandatoryConfirmState::NoRate);
     }
-    let cost = amount_in_wallet_currency(conn, amount, &template.currency, &wallet.currency);
-    let after = match (&wallet.balance, cost) {
-        (Ok(balance), Ok(cost)) => balance - cost,
-        // Only a wallet that must not go below zero needs to know what it leaves.
-        _ if wallet.allow_negative => {
-            row.balance_after = None;
-            return Ok(MandatoryConfirmState::Ready);
+    Ok(match wallet.pay(conn, amount, &template.currency) {
+        PlannedPayment::Fits(balance_after) => {
+            row.balance_after = balance_after;
+            MandatoryConfirmState::Ready
         }
-        _ => return Ok(MandatoryConfirmState::NoRate),
-    };
-    if after < 0 && !wallet.allow_negative {
-        return Ok(MandatoryConfirmState::InsufficientFunds);
-    }
-    wallet.balance = Ok(after);
-    row.balance_after = Some(after);
-    Ok(MandatoryConfirmState::Ready)
-}
-
-fn wallet_funds(conn: &Connection, wallet_id: i64) -> StorageResult<Option<WalletFunds>> {
-    let wallet: Option<(String, bool)> = conn
-        .query_row(
-            "SELECT UPPER(TRIM(currency)), allow_negative FROM wallets
-             WHERE id = ?1 AND is_active = 1",
-            [wallet_id],
-            |row| Ok((row.get(0)?, row.get::<_, i64>(1)? != 0)),
-        )
-        .optional()
-        .map_err(sqlite_err)?;
-    Ok(wallet.map(|(currency, allow_negative)| WalletFunds {
-        currency,
-        allow_negative,
-        balance: wallet_native_balance_minor_in_tx(conn, wallet_id),
-    }))
-}
-
-/// An amount in the wallet's currency at today's rates, the way the wallet's
-/// balance counts a record in another currency.
-pub(crate) fn amount_in_wallet_currency(
-    conn: &Connection,
-    amount_minor: i64,
-    currency: &str,
-    wallet_currency: &str,
-) -> StorageResult<i64> {
-    let currency = currency.trim().to_uppercase();
-    if currency == wallet_currency.trim().to_uppercase() {
-        return Ok(amount_minor);
-    }
-    let base = base_currency_code_in_tx(conn)?;
-    let today = ymd_text(current_local_date());
-    let rate = resolve_currency_rate_in_tx(conn, &base, &currency, &today)?;
-    let wallet_rate = resolve_currency_rate_in_tx(conn, &base, wallet_currency, &today)?;
-    convert_minor_units_by_rate_ratio(amount_minor, &rate, &wallet_rate)
+        PlannedPayment::TooLittle => MandatoryConfirmState::InsufficientFunds,
+        PlannedPayment::NoRate => MandatoryConfirmState::NoRate,
+    })
 }
 
 #[cfg(test)]

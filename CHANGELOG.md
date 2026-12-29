@@ -110,6 +110,7 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Kotlin Desktop: the refusal of an expense, transfer, payment or debt that a wallet cannot cover names the wallet. All of them are checked by one rule, so a loan or debt on a disabled wallet is refused only when the money really is short, and deleting an operation of a disabled wallet warns that it goes below zero.
 - Kotlin Desktop explains more refusals of the engine in Russian and Kazakh: forms, import of operations and templates, reports, rates, restoring a backup. A backup that cannot be read has one reason ("The file is damaged or is not a Ledgera backup"), and one from a newer version says so. Internal ids are no longer in these texts. A test finds every refusal in the engine's sources and fails when one has neither a translation nor a mark that nobody can meet it.
 - Kotlin Desktop: an unknown failure has a "Details" button with the technical text, to copy and send. The same button is next to a damaged backup, an unreadable file and rates that could not be loaded. The text is not written to a log.
 - Dashboard: a deactivated asset leaves the capital chart only from the month of its deactivation, today or an earlier date chosen in the new window; it used to vanish from the past months too. Activated again, it counts in every month as before. Assets deactivated by earlier builds have no date and stay out of the chart. New column `assets.deactivated_on`; UniFFI `dashboard_activate_asset` and `dashboard_deactivate_asset` replace `dashboard_set_asset_active`.

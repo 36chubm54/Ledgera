@@ -1,7 +1,7 @@
 //! Transfers between wallets, in the base currency and across currencies, with commission records.
 
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
+use crate::wallet_funds::{WalletMoney, ensure_can_fund, ensure_funded, written_overdrafts};
 
 pub fn transfer_list_rows(db_path: &str) -> StorageResult<Vec<TransferRow>> {
     let conn = open_sqlite_connection(db_path)?;
@@ -91,9 +91,9 @@ pub fn create_transfer(
         }
         validate_ymd_date(payload.date.trim())?;
 
-        let from_wallet = active_wallet_in_tx(tx, payload.from_wallet_id, "source")?;
-        active_wallet_in_tx(tx, payload.to_wallet_id, "target")?;
-        let source_wallet_currency = wallet_currency_in_tx(tx, from_wallet.id)?;
+        ensure_active_wallet_in_tx(tx, payload.from_wallet_id, "source")?;
+        ensure_active_wallet_in_tx(tx, payload.to_wallet_id, "target")?;
+        let source_wallet_currency = wallet_currency_in_tx(tx, payload.from_wallet_id)?;
         let target_wallet_currency = wallet_currency_in_tx(tx, payload.to_wallet_id)?;
         if source_wallet_currency != target_wallet_currency {
             return Err("Wallet currencies differ; use a currency transfer".to_owned());
@@ -127,13 +127,6 @@ pub fn create_transfer(
         if commission_minor < 0 {
             return Err("Commission amount must be non-negative".to_owned());
         }
-        if !from_wallet.allow_negative {
-            let balance_minor = wallet_native_balance_minor_in_tx(tx, payload.from_wallet_id)?;
-            if balance_minor - amount_minor - commission_minor < 0 {
-                return Err("Insufficient funds in source wallet".to_owned());
-            }
-        }
-
         let amount_text = quantize_money_text(&payload.amount)?;
         let amount_value = amount_text
             .parse::<f64>()
@@ -239,6 +232,7 @@ pub fn create_transfer(
                 &format!("[transfer:{transfer_id}]"),
             )?;
         }
+        ensure_funded(tx, &WalletMoney::none(), &transfer_money_in_tx(tx, transfer_id)?)?;
         tx.renumber_on_commit(IdSequence::Records);
         Ok(transfer_id)
     })?.value;
@@ -269,9 +263,9 @@ pub fn update_transfer(
         }
         validate_ymd_date(payload.date.trim())?;
 
-        let from_wallet = active_wallet_in_tx(tx, payload.from_wallet_id, "source")?;
-        active_wallet_in_tx(tx, payload.to_wallet_id, "target")?;
-        let source_wallet_currency = wallet_currency_in_tx(tx, from_wallet.id)?;
+        ensure_active_wallet_in_tx(tx, payload.from_wallet_id, "source")?;
+        ensure_active_wallet_in_tx(tx, payload.to_wallet_id, "target")?;
+        let source_wallet_currency = wallet_currency_in_tx(tx, payload.from_wallet_id)?;
         let target_wallet_currency = wallet_currency_in_tx(tx, payload.to_wallet_id)?;
         if source_wallet_currency != target_wallet_currency {
             return Err("Wallet currencies differ; use a currency transfer".to_owned());
@@ -318,7 +312,7 @@ pub fn update_transfer(
 
         let linked = transfer_linked_record_ids_in_tx(tx, transfer_id)?;
         let commission_marker = format!("[transfer:{transfer_id}]");
-        let money_before = transfer_money_by_wallet_in_tx(tx, transfer_id, &commission_marker)?;
+        let money_before = transfer_money_in_tx(tx, transfer_id)?;
 
         tx.execute(
             "UPDATE transfers
@@ -461,7 +455,7 @@ pub fn update_transfer(
             .map_err(sqlite_err)?;
         }
 
-        ensure_transfer_edit_is_funded_in_tx(tx, transfer_id, &commission_marker, &money_before)?;
+        ensure_transfer_edit_is_funded_in_tx(tx, transfer_id, &money_before)?;
 
         // A transfer first made as a currency transfer keeps its own source/target
         // columns; both wallets now share one currency, so they mirror the amount.
@@ -589,9 +583,9 @@ pub fn create_currency_transfer(
             return Err("Transfer wallets must be different".to_owned());
         }
         validate_ymd_date(payload.date.trim())?;
-        let from_wallet = active_wallet_in_tx(tx, payload.from_wallet_id, "source")?;
-        let to_wallet = active_wallet_in_tx(tx, payload.to_wallet_id, "target")?;
-        let resolved = resolve_currency_transfer_in_tx(tx, payload, &from_wallet, &to_wallet)?;
+        ensure_active_wallet_in_tx(tx, payload.from_wallet_id, "source")?;
+        ensure_active_wallet_in_tx(tx, payload.to_wallet_id, "target")?;
+        let resolved = resolve_currency_transfer_in_tx(tx, payload)?;
         let source_currency = resolved.source_currency.clone();
         let target_currency = resolved.target_currency.clone();
         let source_rate_text = resolved.source_rate.clone();
@@ -610,7 +604,7 @@ pub fn create_currency_transfer(
             convert_minor_units_by_rate_ratio(source_minor, &source_rate_text, "1")?;
         let target_base_minor =
             convert_minor_units_by_rate_ratio(target_minor, &target_rate_text, "1")?;
-        let validation = validate_currency_transfer_in_tx(tx, payload, &resolved, &from_wallet)?;
+        let validation = validate_currency_transfer_in_tx(tx, payload, &resolved)?;
         let commission_minor = validation.commission_minor;
         let commission_currency = validation.commission_currency;
         let commission_base_minor = validation.commission_base_minor;
@@ -675,6 +669,7 @@ pub fn create_currency_transfer(
                 &format!("[transfer:{transfer_id}]"),
             )?;
         }
+        ensure_funded(tx, &WalletMoney::none(), &transfer_money_in_tx(tx, transfer_id)?)?;
         tx.renumber_on_commit(IdSequence::Records);
         Ok(transfer_id)
     })?.value;
@@ -704,7 +699,6 @@ pub(crate) fn validate_currency_transfer_in_tx(
     tx: &rusqlite::Transaction<'_>,
     payload: &CurrencyTransferCreatePayload,
     resolved: &ResolvedCurrencyTransfer,
-    from_wallet: &TransferWallet,
 ) -> StorageResult<CurrencyTransferValidation> {
     let base_currency = base_currency_code_in_tx(tx)?;
     let commission_minor = if payload.commission_amount.trim().is_empty() {
@@ -735,13 +729,6 @@ pub(crate) fn validate_currency_transfer_in_tx(
         )?;
         convert_minor_units_by_rate_ratio(commission_minor, &rate, "1")?
     };
-    // Both amounts are in the source wallet's own currency, as is its balance.
-    if !from_wallet.allow_negative
-        && wallet_native_balance_minor_in_tx(tx, from_wallet.id)?
-            < resolved.source_amount_minor + commission_minor
-    {
-        return Err("Insufficient funds in source wallet".to_owned());
-    }
     Ok(CurrencyTransferValidation {
         commission_minor,
         commission_currency,
@@ -752,13 +739,11 @@ pub(crate) fn validate_currency_transfer_in_tx(
 pub(crate) fn resolve_currency_transfer_in_tx(
     tx: &rusqlite::Transaction<'_>,
     payload: &CurrencyTransferCreatePayload,
-    from_wallet: &TransferWallet,
-    to_wallet: &TransferWallet,
 ) -> StorageResult<ResolvedCurrencyTransfer> {
-    let source_currency = wallet_currency_in_tx(tx, from_wallet.id)?
+    let source_currency = wallet_currency_in_tx(tx, payload.from_wallet_id)?
         .trim()
         .to_uppercase();
-    let target_currency = wallet_currency_in_tx(tx, to_wallet.id)?
+    let target_currency = wallet_currency_in_tx(tx, payload.to_wallet_id)?
         .trim()
         .to_uppercase();
     let amount_currency = payload.amount_currency.trim().to_uppercase();
@@ -825,10 +810,17 @@ pub fn currency_transfer_quote(
         return Err("Transfer wallets must be different".to_owned());
     }
     validate_ymd_date(payload.date.trim())?;
-    let from_wallet = active_wallet_in_tx(&tx, payload.from_wallet_id, "source")?;
-    let to_wallet = active_wallet_in_tx(&tx, payload.to_wallet_id, "target")?;
-    let resolved = resolve_currency_transfer_in_tx(&tx, payload, &from_wallet, &to_wallet)?;
-    validate_currency_transfer_in_tx(&tx, payload, &resolved, &from_wallet)?;
+    ensure_active_wallet_in_tx(&tx, payload.from_wallet_id, "source")?;
+    ensure_active_wallet_in_tx(&tx, payload.to_wallet_id, "target")?;
+    let resolved = resolve_currency_transfer_in_tx(&tx, payload)?;
+    let validation = validate_currency_transfer_in_tx(&tx, payload, &resolved)?;
+    // Both amounts are in the source wallet's own currency.
+    let spent = WalletMoney::expense(
+        payload.from_wallet_id,
+        &resolved.source_currency,
+        resolved.source_amount_minor + validation.commission_minor,
+    );
+    ensure_can_fund(&tx, &WalletMoney::none(), &spent)?;
     Ok(CurrencyTransferQuoteRow {
         source_amount: resolved.source_amount_minor,
         source_currency: resolved.source_currency,
@@ -1023,58 +1015,33 @@ pub(crate) fn validate_transfer_commission_update(
     Ok(())
 }
 
-/// What a transfer with its commission adds to each wallet, in the wallet's own currency.
-fn transfer_money_by_wallet_in_tx(
+/// What a transfer with its commission adds to each wallet.
+fn transfer_money_in_tx(
     tx: &rusqlite::Transaction<'_>,
     transfer_id: i64,
-    commission_marker: &str,
-) -> StorageResult<BTreeMap<i64, i64>> {
-    let signed_expr = signed_minor_amount_expr("amount_original", "type");
-    let mut stmt = tx
-        .prepare(&format!(
-            "SELECT wallet_id, currency, {signed_expr} FROM records
-             WHERE transfer_id = ?1 OR (transfer_id IS NULL AND note = ?2)"
-        ))
-        .map_err(sqlite_err)?;
-    let rows = stmt
-        .query_map((transfer_id, commission_marker), |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?))
-        })
-        .map_err(sqlite_err)?;
-    let mut money = BTreeMap::new();
-    for row in rows {
-        let (wallet_id, currency, signed_minor) = row.map_err(sqlite_err)?;
-        let wallet_currency = wallet_currency_in_tx(tx, wallet_id)?;
-        *money.entry(wallet_id).or_insert(0) +=
-            amount_in_wallet_currency(tx, signed_minor, &currency, &wallet_currency)?;
-    }
-    Ok(money)
+) -> StorageResult<WalletMoney> {
+    WalletMoney::of_records(
+        tx,
+        "transfer_id = ?1 OR (transfer_id IS NULL AND note = ?2)",
+        (transfer_id, format!("[transfer:{transfer_id}]")),
+    )
 }
 
-/// Fails when editing a transfer took money out of a wallet that must not go below zero and
-/// left it there: the source, or the wallet that received the transfer before. Call it after
-/// the records are written. As with a standalone record, a change that takes nothing passes.
+/// Editing a transfer can also take money back from the wallet that received it before.
 fn ensure_transfer_edit_is_funded_in_tx(
     tx: &rusqlite::Transaction<'_>,
     transfer_id: i64,
-    commission_marker: &str,
-    before: &BTreeMap<i64, i64>,
+    before: &WalletMoney,
 ) -> StorageResult<()> {
-    let after = transfer_money_by_wallet_in_tx(tx, transfer_id, commission_marker)?;
-    let touched: BTreeSet<i64> = before.keys().chain(after.keys()).copied().collect();
-    for wallet_id in touched {
-        let of = |money: &BTreeMap<i64, i64>| money.get(&wallet_id).copied().unwrap_or(0);
-        if of(&after) < of(before) && is_wallet_overdrawn_in_tx(tx, wallet_id)? {
-            // A wallet the transfer does not take from can only be the one that received it before.
-            return Err(if of(&after) < 0 {
-                "Insufficient funds in source wallet"
-            } else {
-                "The wallet that received the transfer has already spent the money"
-            }
-            .to_owned());
-        }
+    let after = transfer_money_in_tx(tx, transfer_id)?;
+    match written_overdrafts(tx, before, &after)?.first() {
+        None => Ok(()),
+        Some(source) if after.spends_from(source.wallet_id) => source.refuse(),
+        Some(receiver) => Err(format!(
+            "The transferred money is already spent from wallet \"{}\"",
+            receiver.wallet_name
+        )),
     }
-    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2233,7 +2200,7 @@ mod tests {
         for change in [edited(102, "10", ""), edited(103, "100", "")] {
             assert_eq!(
                 update_transfer(&db_path, id, &change).unwrap_err(),
-                "The wallet that received the transfer has already spent the money"
+                "The transferred money is already spent from wallet \"Series wallet 102\""
             );
         }
         assert_eq!([101, 102, 103].map(|wallet| balance(&db_path, wallet)), [0, 0, 0]);
@@ -2263,7 +2230,7 @@ mod tests {
         assert_eq!(balance(&db_path, 101), -4_000);
         assert_eq!(
             update_transfer(&db_path, id, &edited(102, "95", "")).unwrap_err(),
-            "Insufficient funds in source wallet"
+            "Insufficient funds in wallet \"Series wallet 101\""
         );
         assert_eq!(balance(&db_path, 101), -4_000);
         remove_test_db(&db_path);

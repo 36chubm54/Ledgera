@@ -119,9 +119,8 @@ Loan updated	Loan updated
 Looks already entered: {date} · {category}	Looks already entered: {date} · {category}
 No auto-payments are waiting	No auto-payments are waiting
 No currency rate for this payment. Add one in Settings or change the date.	No currency rate for this payment. Add one in Settings or change the date.
-Insufficient funds in wallet	Not enough money in the wallet, and it may not go below zero
-Insufficient funds in source wallet	Not enough money in the source wallet, and it may not go below zero
-The wallet that received the transfer has already spent the money	The wallet that received the transfer has already spent the money, and it may not go below zero
+Insufficient funds in wallet "{wallet}"	Not enough money in the wallet "{wallet}", and it may not go below zero
+The transferred money is already spent from wallet "{wallet}"	The money of this transfer is already spent from the wallet "{wallet}", and it may not go below zero
 And {count} more	And {count} more
 The journal has changed. Check what is selected and try again	The journal has changed. Check what is selected and try again
 Not enough money in the wallet. Choose another wallet, change the amount or top it up.	Not enough money in the wallet. Choose another wallet, change the amount or top it up.
@@ -1353,7 +1352,7 @@ Payment amount must be positive	Payment amount must be positive
 No currency rate for {currency} on {date}	No currency rate for {currency} on {date}
 Current wallet rate is unavailable for currency {currency}	Current wallet rate is unavailable for currency {currency}
 Current-rate analytics has no usable rate for currency {currency}	Current-rate analytics has no usable rate for currency {currency}
-Wallet name already exists: {name}	Wallet name already exists: {name}
+Wallet name already exists: {wallet}	Wallet name already exists: {wallet}
 Wallet with non-zero balance cannot be deleted	Wallet with non-zero balance cannot be deleted
 System wallet cannot be deleted	System wallet cannot be deleted
 Transfer currency must match both wallet currencies	Transfer currency must match both wallet currencies

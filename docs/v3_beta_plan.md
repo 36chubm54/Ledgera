@@ -70,7 +70,8 @@ Current status:
   from the frozen Python `DebtService`, which books every debt at rate 1.
 - Editing an operation or a transfer is refused when it takes money out of a
   wallet that may not go below zero and leaves it there; edits that take
-  nothing pass. This intentionally differs from the frozen Python, whose
+  nothing pass. A disabled wallet follows the same rule, for debts too, and
+  the refusal names the wallet. This intentionally differs from the frozen Python, whose
   record edit has no funds check.
 - Mandatory wiring has started: Kotlin Desktop can list/create/update/delete
   mandatory templates, add a template to Operations records, confirm

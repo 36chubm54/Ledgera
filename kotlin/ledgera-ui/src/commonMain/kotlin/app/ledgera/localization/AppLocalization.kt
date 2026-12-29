@@ -48,7 +48,9 @@ data class LocalizationCatalogs(
             // A captured value that is itself a catalog entry (a nested validation message,
             // a section name, an action label) is translated too, and so is one that fills a template
             // (`row 5: wallet not found (2)`); anything else stays verbatim.
-            val localizedValues = values.mapValues { (_, value) ->
+            // A wallet's name is the person's own words: "Cash" is not a label to translate.
+            val localizedValues = values.mapValues { (token, value) ->
+                if (token == WALLET_TOKEN && value != DEFAULT_WALLET_NAME) return@mapValues value
                 selected[value] ?: russian[value]
                     ?: if (':' in value && contains(value)) translate(value, language) else value
             }
@@ -88,7 +90,9 @@ data class LocalizationCatalogs(
             val values = matchTemplate(template, source) ?: return@any false
             // A filled-in value must be a known message or a plain value (id, amount, date, name);
             // `Error: SqliteError: ...` must not pass just because `Error: {message}` exists.
-            values.values.all { isPlainTemplateValue(it) || contains(it, depth + 1) }
+            values.all { (token, value) ->
+                token == WALLET_TOKEN || isPlainTemplateValue(value) || contains(value, depth + 1)
+            }
         }
     }
 
@@ -96,6 +100,12 @@ data class LocalizationCatalogs(
         val Empty = LocalizationCatalogs()
         const val MIN_TEMPLATE_LETTERS = 2
         private const val MAX_PLAIN_VALUE_LENGTH = 64
+
+        /** `{wallet}` in a template holds a wallet's name, whatever characters and length it has. */
+        private const val WALLET_TOKEN = "wallet"
+
+        /** The name the engine gives the first wallet; it is shown in the user's language. */
+        internal const val DEFAULT_WALLET_NAME = "Main Wallet"
 
         private fun isPlainTemplateValue(value: String): Boolean =
             value.length <= MAX_PLAIN_VALUE_LENGTH && ':' !in value && '\n' !in value
@@ -144,7 +154,12 @@ private fun matchParsedTemplate(parsed: ParsedTemplate, value: String): Map<Stri
         val nextOffset = token.range.last + 1
         val nextToken = tokens.getOrNull(index + 1)
         val fixedSuffix = normalized.substring(nextOffset, nextToken?.range?.first ?: normalized.length)
-        val captureEnd = if (fixedSuffix.isEmpty()) value.length else value.indexOf(fixedSuffix, valueOffset)
+        val captureEnd = when {
+            // The last value runs up to the closing words, even when it holds them too (a quote in a name).
+            nextToken == null -> value.length - fixedSuffix.length
+            fixedSuffix.isEmpty() -> value.length
+            else -> value.indexOf(fixedSuffix, valueOffset)
+        }
         if (captureEnd < valueOffset) return null
         val tokenName = token.groupValues[1].ifEmpty { "_${captures.size}" }
         captures[tokenName] = value.substring(valueOffset, captureEnd)
@@ -198,7 +213,7 @@ data class AppLocalization(
         listOf(source, source.substringBefore('\n')).firstOrNull(catalogs::contains)
 
     private companion object {
-        val SYSTEM_DATA_NAMES = setOf("Main Wallet", "Debt", "Loan", "Debt payment", "Loan payment")
+        val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment")
 
         val BUILT_IN_LABELS = mapOf(
             "income" to "Income",

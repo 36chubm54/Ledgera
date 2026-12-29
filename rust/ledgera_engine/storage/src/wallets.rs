@@ -818,32 +818,30 @@ pub fn wallet_current_balance_series(
     Ok(result)
 }
 
-pub(crate) fn active_wallet_in_tx(
+pub(crate) fn ensure_active_wallet_in_tx(
     tx: &rusqlite::Transaction<'_>,
     wallet_id: i64,
     role: &str,
-) -> StorageResult<TransferWallet> {
-    let wallet = tx
-        .query_row(
-            "SELECT id, allow_negative, is_active FROM wallets WHERE id = ?1",
-            [wallet_id],
-            |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, i64>(1)? != 0,
-                    row.get::<_, i64>(2)? != 0,
-                ))
-            },
-        )
-        .optional()
-        .map_err(sqlite_err)?;
-    let Some((id, allow_negative, is_active)) = wallet else {
-        return Err(format!("Transfer {role} wallet not found"));
-    };
-    if !is_active {
-        return Err(format!("Transfer {role} wallet is inactive"));
+) -> StorageResult<()> {
+    match wallet_is_active_in_tx(tx, wallet_id)? {
+        None => Err(format!("Transfer {role} wallet not found")),
+        Some(false) => Err(format!("Transfer {role} wallet is inactive")),
+        Some(true) => Ok(()),
     }
-    Ok(TransferWallet { id, allow_negative })
+}
+
+/// Nothing when there is no such wallet.
+pub(crate) fn wallet_is_active_in_tx(
+    tx: &Connection,
+    wallet_id: i64,
+) -> StorageResult<Option<bool>> {
+    tx.query_row(
+        "SELECT is_active FROM wallets WHERE id = ?1",
+        [wallet_id],
+        |row| Ok(row.get::<_, i64>(0)? != 0),
+    )
+    .optional()
+    .map_err(sqlite_err)
 }
 
 /// Balance of a wallet in its own currency, in minor units.
@@ -1862,7 +1860,7 @@ mod tests {
         expense.amount_original = "1".to_owned();
         assert_eq!(
             create_standalone_record(&db_path, &expense).unwrap_err(),
-            "Insufficient funds in wallet"
+            "Insufficient funds in wallet \"Cash\""
         );
         remove_test_db(&db_path);
     }
