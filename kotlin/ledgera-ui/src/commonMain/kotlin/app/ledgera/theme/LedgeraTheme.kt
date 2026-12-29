@@ -2,6 +2,7 @@ package app.ledgera.theme
 
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,7 +23,8 @@ fun LedgeraTheme(
             shapes = LedgeraShapes,
         ) {
             // Text without a style of its own is body text; on a phone it must not outgrow the row titles.
-            if (phone) ProvideTextStyle(LedgeraPhoneTypography.bodyMedium, content) else content()
+            // One call for both: with two, turning the phone would drop the whole app, forms included.
+            ProvideTextStyle(if (phone) LedgeraPhoneTypography.bodyMedium else LocalTextStyle.current, content)
         }
     }
 }

@@ -1,5 +1,7 @@
 package app.ledgera.analytics
 
+import androidx.compose.foundation.layout.heightIn
+import app.ledgera.ui.FieldPair
 import app.ledgera.ui.rememberChartScrollState
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.chartPointer
@@ -116,10 +118,10 @@ fun AnalyticsScreen(
         TextButton(onClick = viewModel::generate, enabled = !state.loading) { LText("Refresh") }
     }) {
         SectionCard("Period") {
-                Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                    LedgerDateField(state.periodStart, { value -> viewModel.updatePeriodStart(value); viewModel.generate() }, "From", Modifier.weight(1f), required = true)
-                    LedgerDateField(state.periodEnd, { value -> viewModel.updatePeriodEnd(value); viewModel.generate() }, "To", Modifier.weight(1f), required = true)
-                }
+                FieldPair(
+                    { half -> LedgerDateField(state.periodStart, { value -> viewModel.updatePeriodStart(value); viewModel.generate() }, "From", half, required = true) },
+                    { half -> LedgerDateField(state.periodEnd, { value -> viewModel.updatePeriodEnd(value); viewModel.generate() }, "To", half, required = true) },
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     FilterChip(state.breakdownMode == "category", { viewModel.updateBreakdownMode("category"); viewModel.generate() }, label = { LText("Category") })
                     FilterChip(state.breakdownMode == "tag", { viewModel.updateBreakdownMode("tag"); viewModel.generate() }, label = { LText("Tag") })
@@ -135,7 +137,7 @@ fun AnalyticsScreen(
                         onHover = { hoveredCapitalIndex = it },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
-                    Box(Modifier.fillMaxWidth().height(28.dp)) {
+                    Box(Modifier.fillMaxWidth().heightIn(min = 28.dp)) {
                         if (hoveredCapitalIndex == null && LocalTouchHints.current != null) {
                             LText(
                                 "Tap the chart to see the amount",

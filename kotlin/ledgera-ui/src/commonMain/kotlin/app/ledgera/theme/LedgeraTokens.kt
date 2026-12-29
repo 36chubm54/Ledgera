@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.sp
  */
 val LocalPhoneLayout = staticCompositionLocalOf { false }
 
+/** True where a form takes the whole screen: a phone, also on its side, where a dialog has no room over the keyboard. */
+val LocalFullScreenForms = staticCompositionLocalOf { false }
+
 /**
  * Spacing scale shared by every screen. Layout code should use these values instead of
  * ad-hoc dp literals so that pages, cards, forms and dialogs keep the same rhythm.

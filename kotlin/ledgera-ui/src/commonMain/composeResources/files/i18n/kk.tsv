@@ -54,7 +54,7 @@ Audit	Аудит
 Audit completed: {errors} errors, {warnings} warnings	Тексеру аяқталды: қателер — {errors}, ескертулер — {warnings}
 Audit report	Аудит есебі
 Authentication mode	Аутентификация тәсілі
-Auto-fixed	Автоматты түзетілді
+Auto-fixed	Автоматты бекітілген
 Auto-pay anchor	Автотөлем күні
 Auto-pay anchor {date}	Автотөлем күні: {date}
 Auto-pay disabled	Автотөлем өшірулі
@@ -180,7 +180,7 @@ Currency refresh completed: {count} rates	Валюта бағамдарын жа
 Currency refresh is unavailable	Бағамдарды жаңарту қолжетімсіз
 Currency refresh status is unavailable	Бағамдарды жаңарту күйі қолжетімсіз
 Currency settings are unavailable	Валюта баптаулары қолжетімсіз
-Currency transfer created	Валюта аударымы жасалды
+Transfer created	Аударым жасалды
 Currency transfer quotes are unavailable	Валюта аударымын есептеу қолжетімсіз
 Currency transfers are unavailable	Валюта аударымдары қолжетімсіз
 Current	Ағымдағы

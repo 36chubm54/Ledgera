@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import app.ledgera.theme.LocalPhoneLayout
@@ -67,6 +68,8 @@ fun LedgerDateField(
     val shortcutController = LocalShortcutController.current
     val pickerHandlerOwner = remember { Any() }
     val today = currentLedgerDate()
+    val digitsKeyboard = LocalTouchHints.current != null
+    val dateMark = DateValidation.formatDmy(today).first { !it.isDigit() }
     val error = externalError ?: validateDisplayDate(text, required, allowFuture, today)
 
     LaunchedEffect(pickerOpen) {
@@ -94,12 +97,15 @@ fun LedgerDateField(
         modifier = modifier.focusRequester(fieldFocusRequester).shortcutDateInput(),
         value = text,
         onValueChange = { raw ->
-            val nextText = DateValidation.sanitizeDmyInput(raw)
+            // The digits of an on-screen keyboard come with a point and a comma, not with the mark of every region.
+            val typed = if (digitsKeyboard) raw.map { if (it.isDigit()) it else dateMark }.joinToString("") else raw
+            val nextText = DateValidation.sanitizeDmyInput(typed)
             text = nextText
             onValueChange(nextText)
         },
         label = { LText(label) },
         singleLine = true,
+        keyboardOptions = if (digitsKeyboard) AmountKeyboard else KeyboardOptions.Default,
         // Two dates share a line of a phone: at the usual size the first digit goes out of sight.
         textStyle = if (LocalPhoneLayout.current) MaterialTheme.typography.bodyMedium else LocalTextStyle.current,
         enabled = enabled,

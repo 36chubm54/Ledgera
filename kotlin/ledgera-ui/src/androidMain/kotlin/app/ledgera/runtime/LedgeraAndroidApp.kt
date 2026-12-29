@@ -1,5 +1,6 @@
 package app.ledgera.runtime
 
+import app.ledgera.theme.LocalFullScreenForms
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,9 @@ import kotlinx.coroutines.withContext
 /** From here on, a tablet or a phone on its side, the screens are laid out as on the desktop. */
 private const val PHONE_MAX_WIDTH_DP = 600
 
+/** Below this, a phone on its side, a dialog leaves no room for the keyboard. */
+private const val FORM_DIALOG_MIN_HEIGHT_DP = 480
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LedgeraAndroidApp(app: AndroidLedger) {
@@ -67,6 +71,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
             CompositionLocalProvider(
                 LocalAppLocalization provides AppLocalization(language, region, loaded),
                 LocalTouchHints provides hints,
+                LocalFullScreenForms provides (phone || LocalConfiguration.current.screenHeightDp < FORM_DIALOG_MIN_HEIGHT_DP),
             ) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     val open = state as? AndroidLedgerState.Open
@@ -111,6 +116,8 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         startupNotice = notice,
                         onStartupNoticeShown = { notice = null },
                         suggestedCurrency = currency,
+                        // Both need the Android Keystore.
+                        syncAvailable = false,
                         sectionBar = sectionBar,
                         operationsFileActions = app.files.operations,
                         mandatoryFileActions = app.files.mandatory,

@@ -365,6 +365,9 @@ fun SettingsScreen(
                 } else {
                     accountViewModel?.let { AccountSection(it, fileActions) }
                     syncViewModel?.let { SyncSection(it) }
+                    if (accountViewModel == null && syncViewModel == null) {
+                        LText("Sync is not available in this build.", color = Ledgera.colors.muted)
+                    }
                 }
             }
             SettingsPage.Data -> {
@@ -777,7 +780,7 @@ private fun CurrencySection(
                 minLeadingWidth = 120.dp,
                 leading = { LText("Supported: ${currencies.joinToString()}", style = MaterialTheme.typography.bodySmall) },
                 trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = onShowHistory, enabled = !loading && rates.size > 1) { LText("Rate history", maxLines = 1) }
                         WhenEditable {
                             TextButton(onClick = onRefresh, enabled = !loading) { LText("Refresh now", maxLines = 1) }

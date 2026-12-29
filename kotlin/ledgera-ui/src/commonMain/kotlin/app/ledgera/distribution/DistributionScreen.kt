@@ -1,5 +1,6 @@
 package app.ledgera.distribution
 
+import app.ledgera.ui.SplitRow
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AmountKeyboard
 import app.ledgera.ui.FormDialog
@@ -404,8 +405,12 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                                 .padding(LedgeraSpacing.md),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(DateValidation.formatYearMonthForDisplay(month), style = MaterialTheme.typography.titleSmall)
+                            SplitRow {
+                                Text(
+                                    DateValidation.formatYearMonthForDisplay(month),
+                                    Modifier.padding(end = LedgeraSpacing.md),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
                                 LText(status, style = MaterialTheme.typography.bodySmall)
                             }
                             columns.forEach { column ->
@@ -456,8 +461,8 @@ private fun ResultsPane(state: DistributionUiState, viewModel: DistributionViewM
                 val selectedMonth = state.selectedMonth ?: months.lastOrNull()
                 val selectedFrozen = selectedMonth?.let { frozen[it] }
                 val selectedAuto = selectedFrozen?.autoFixed == true
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    LText(selectedMonth?.let { "Selected month: ${DateValidation.formatYearMonthForDisplay(it)}" } ?: "Select a month", Modifier.weight(1f))
+                SplitRow(Modifier.padding(top = 4.dp)) {
+                    LText(selectedMonth?.let { "Selected month: ${DateValidation.formatYearMonthForDisplay(it)}" } ?: "Select a month")
                     WhenEditable {
                         Button(
                             onClick = { selectedMonth?.let(viewModel::toggleFixed) },

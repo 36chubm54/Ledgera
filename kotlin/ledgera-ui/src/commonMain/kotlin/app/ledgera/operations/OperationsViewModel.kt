@@ -1019,7 +1019,7 @@ class OperationsViewModel(
                 val result = engine.createCurrencyTransfer(normalizedRequest)
                 onSuccess()
                 refresh(
-                    notice = "Currency transfer created",
+                    notice = "Transfer created",
                     highlightKey = transferJournalKey(result.id),
                 )
             }.onFailure { failure ->

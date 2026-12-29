@@ -164,6 +164,8 @@ fun AppShell(
     profiles: ProfilesViewModel? = null,
     /** Offered as the base currency of a new profile. */
     suggestedCurrency: String? = null,
+    /** False where devices cannot sync yet: Settings then say so. */
+    syncAvailable: Boolean = true,
     sectionBar: SectionBar = SectionBar.Side,
 ) {
     val viewModel = ledger.shell
@@ -753,12 +755,12 @@ fun AppShell(
                             onLanguageChange = onLanguageChange,
                             onRegionChange = onRegionChange,
                             fileActions = settingsFileActions,
-                            syncViewModel = syncViewModel,
+                            syncViewModel = syncViewModel.takeIf { syncAvailable },
                             hideOnClose = trayState?.takeIf { it.available }?.hideOnClose,
                             onHideOnCloseChange = { trayModel?.setHideOnClose(it) },
                             updateViewModel = updateViewModel,
                             onInstallUpdate = installUpdate,
-                            accountViewModel = accountViewModel,
+                            accountViewModel = accountViewModel.takeIf { syncAvailable },
                             protectionViewModel = ledger.protection,
                             profiles = profiles,
                             unsavedInput = unsavedInput,

@@ -1,5 +1,8 @@
 package app.ledgera.shell
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import app.ledgera.resources.ic_settings_selected
 import app.ledgera.resources.ic_settings
 import app.ledgera.localization.LocalAppLocalization
@@ -125,12 +128,16 @@ internal fun SectionBottomBar(
 
 @Composable
 private fun BarLabel(text: String) {
-    LText(
-        text,
-        style = MaterialTheme.typography.labelSmall,
-        textAlign = TextAlign.Center,
-        maxLines = 2,
-    )
+    // A fifth of a phone does not hold the words at the largest font sizes of the system.
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.1f))) {
+        LText(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

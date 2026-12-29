@@ -1,6 +1,6 @@
 package app.ledgera.shortcuts
 
-import app.ledgera.theme.LocalPhoneLayout
+import app.ledgera.theme.LocalFullScreenForms
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -167,7 +167,7 @@ fun Modifier.focusOnOpen(target: InitialFocusRequester): Modifier =
 fun rememberInitialFocusRequester(): InitialFocusRequester {
     val target = remember { InitialFocusRequester() }
     // On a phone the focus brings up the keyboard over half of a form nobody has read yet.
-    val phone = LocalPhoneLayout.current
+    val phone = LocalFullScreenForms.current
     LaunchedEffect(target) {
         if (phone) return@LaunchedEffect
         // Since Compose 1.8, requestFocus() on a requester that no Modifier.focusRequester has

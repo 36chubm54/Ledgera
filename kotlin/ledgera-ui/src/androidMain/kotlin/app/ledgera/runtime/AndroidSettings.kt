@@ -42,6 +42,12 @@ class AndroidSettings(context: Context) {
         get() = preferences.getBoolean("sparkline_opened", false)
         set(value) = preferences.edit().putBoolean("sparkline_opened", value).apply()
 
+    init {
+        // Taken from the system once: another system language must not change how amounts and dates look here.
+        if (!preferences.contains("ui_language")) language = language
+        if (!preferences.contains("format_region")) region = region
+    }
+
     fun installId(): String = preferences.getString("sync_install_id", null)
         ?: UUID.randomUUID().toString().also { preferences.edit().putString("sync_install_id", it).apply() }
 }
@@ -50,6 +56,8 @@ internal fun regionOptions(language: AppLanguage): List<RegionOption> {
     val display = Locale.forLanguageTag(language.code)
     return Locale.getISOCountries()
         .map { code -> RegionOption(code, Locale.Builder().setRegion(code).build().getDisplayCountry(display).ifBlank { code }) }
+        // The system knows codes it has no name for.
+        .filter { it.displayName != it.code }
         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName })
 }
 

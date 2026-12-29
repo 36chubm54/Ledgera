@@ -328,7 +328,7 @@ private fun CapitalCard(points: List<DashboardCapitalPoint>) {
             if (points.isEmpty()) EmptyState("No capital data")
             else {
                 CapitalChart(points, hoveredIndex, { hoveredIndex = it }, Modifier.fillMaxWidth().weight(1f))
-                Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
                     if (hoveredIndex == null && LocalTouchHints.current != null) Caption("Tap the chart to see the amount")
                     hoveredIndex?.let { index -> points.getOrNull(index)?.let { point ->
                         Text(

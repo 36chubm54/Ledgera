@@ -54,7 +54,7 @@ Audit	Аудит
 Audit completed: {errors} errors, {warnings} warnings	Проверка завершена: ошибок — {errors}, предупреждений — {warnings}
 Audit report	Отчет аудита
 Authentication mode	Способ авторизации
-Auto-fixed	Исправлено автоматически
+Auto-fixed	Зафиксировано автоматически
 Auto-pay anchor	Дата автоплатежа
 Auto-pay anchor {date}	Автоплатёж от {date}
 Auto-pay disabled	Автоплатёж отключён
@@ -180,7 +180,7 @@ Currency refresh completed: {count} rates	Обновление валют зав
 Currency refresh is unavailable	Обновление курсов недоступно
 Currency refresh status is unavailable	Статус обновления курсов недоступен
 Currency settings are unavailable	Настройки валют недоступны
-Currency transfer created	Валютный перевод создан
+Transfer created	Перевод создан
 Currency transfer quotes are unavailable	Расчёт валютного перевода недоступен
 Currency transfers are unavailable	Валютные переводы недоступны
 Current	Текущий

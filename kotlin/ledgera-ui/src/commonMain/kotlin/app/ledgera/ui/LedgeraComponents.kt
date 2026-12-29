@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LinearProgressIndicator
@@ -532,6 +533,22 @@ fun SplitRow(modifier: Modifier = Modifier, content: @Composable FlowRowScope.()
         itemVerticalAlignment = Alignment.CenterVertically,
         content = content,
     )
+}
+
+/** Two short fields on a line, or one above the other where large text would not fit half a phone. */
+@Composable
+fun FieldPair(first: @Composable (Modifier) -> Unit, second: @Composable (Modifier) -> Unit) {
+    if (LocalPhoneLayout.current && LocalDensity.current.fontScale > 1.1f) {
+        Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+            first(Modifier.fillMaxWidth())
+            second(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+            first(Modifier.weight(1f))
+            second(Modifier.weight(1f))
+        }
+    }
 }
 
 /** Choices of a form: one line that scrolls sideways, or as many lines as they need on a phone. */

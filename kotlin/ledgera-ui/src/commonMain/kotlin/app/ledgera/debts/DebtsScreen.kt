@@ -374,9 +374,9 @@ private fun DebtHistoryCard(
         }
     }) {
         if (selectedDebt == null) {
-            EmptyState("Select a debt or loan to view history")
+            EmptyState("Select a debt or loan to view history", Modifier.verticalScroll(rememberScrollState()))
         } else if (history.isEmpty()) {
-            EmptyState("No payments registered for ${selectedDebt.contactName}")
+            EmptyState("No payments registered for ${selectedDebt.contactName}", Modifier.verticalScroll(rememberScrollState()))
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),

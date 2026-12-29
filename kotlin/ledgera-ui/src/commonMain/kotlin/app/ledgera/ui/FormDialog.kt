@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.ledgera.theme.LedgeraSpacing
-import app.ledgera.theme.LocalPhoneLayout
+import app.ledgera.theme.LocalFullScreenForms
 
 /** A field that takes an amount, a rate or a percent opens the digits of an on-screen keyboard. */
 internal val AmountKeyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal)
@@ -50,7 +50,7 @@ internal expect fun DialogProperties.fullScreen(): DialogProperties
 internal expect fun ContrastingSystemBars()
 
 /**
- * A form: a dialog on the desktop, the whole screen on a phone, where the fields scroll between the
+ * A form: a dialog on the desktop, the whole screen on a phone ([LocalFullScreenForms]), where the fields scroll between the
  * title and the buttons and the buttons stay above the keyboard. Questions and short messages stay
  * an [AlertDialog] everywhere.
  *
@@ -67,7 +67,7 @@ internal fun FormDialog(
     confirmButton: @Composable () -> Unit,
     dismissButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    fullScreen: Boolean = LocalPhoneLayout.current,
+    fullScreen: Boolean = LocalFullScreenForms.current,
     side: (@Composable () -> Unit)? = null,
 ) {
     if (!fullScreen) {
@@ -162,7 +162,7 @@ private val SIDE_BY_SIDE_MIN_WIDTH = 840.dp
 
 /** The tallest a form grows in its dialog; on a phone it has the screen. */
 @Composable
-internal fun Modifier.formMaxHeight(max: Dp): Modifier = if (LocalPhoneLayout.current) this else heightIn(max = max)
+internal fun Modifier.formMaxHeight(max: Dp): Modifier = if (LocalFullScreenForms.current) this else heightIn(max = max)
 
 /** What to call a file to import: on Android its path is that of a private copy. */
 internal expect fun chosenFileLabel(path: String): String

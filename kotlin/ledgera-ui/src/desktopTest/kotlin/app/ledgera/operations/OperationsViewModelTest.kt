@@ -608,7 +608,7 @@ class OperationsViewModelTest {
 
         assertEquals(true, closed)
         assertEquals(1, adapter.createCurrencyTransferCalls)
-        assertEquals("Currency transfer created", viewModel.state.value.notice)
+        assertEquals("Transfer created", viewModel.state.value.notice)
         assertEquals("transfer:42", viewModel.state.value.journalHighlight?.key)
     }
 

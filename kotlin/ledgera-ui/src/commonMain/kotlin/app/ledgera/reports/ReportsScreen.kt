@@ -1,5 +1,6 @@
 package app.ledgera.reports
 
+import app.ledgera.ui.FieldPair
 import app.ledgera.ui.MoreActionsButton
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.LedgerRow
@@ -96,10 +97,10 @@ fun ReportsScreen(
         }
     }) {
         SectionCard(null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                    LedgerDateField(state.periodStart, viewModel::updatePeriodStart, "From", Modifier.weight(1f), required = false, externalError = state.periodStartError)
-                    LedgerDateField(state.periodEnd, viewModel::updatePeriodEnd, "To", Modifier.weight(1f), required = false, externalError = state.periodEndError)
-                }
+                FieldPair(
+                    { half -> LedgerDateField(state.periodStart, viewModel::updatePeriodStart, "From", half, required = false, externalError = state.periodStartError) },
+                    { half -> LedgerDateField(state.periodEnd, viewModel::updatePeriodEnd, "To", half, required = false, externalError = state.periodEndError) },
+                )
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
