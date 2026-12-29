@@ -163,6 +163,9 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Operations: without a rate for one currency every wallet lost its current balance, and a wallet in that currency showed a wrong sum (its opening balance in dollars plus its operations in tenge). Such a wallet now says which rate is missing, in Settings too, and the others show their balances and sparklines as usual.
+- Reports and Analytics no longer refuse when a currency has no rate on this device, which an opening balance in it was enough for. They count the rest and name the currency; a figure without a rate is a dash and a partly counted one is marked "incomplete". The exchange difference counts only amounts that have a rate. Exported CSV, XLSX and PDF reports carry the same note under the title.
+- Reports: the operations in an XLSX file at current rates are at current rates, like its totals and the CSV file. They were at the operations' rates.
 - Rates: one refresh without a network no longer keeps an ordinary ledger on the built-in rates (500 tenge for a dollar) or on old ones shown as today's. Every later refresh took them again without asking the bank. When no provider answers, nothing is saved and Settings says so.
 - Distribution: a fixed month shows only what was fixed, under the right items. Items added later got a share on top of it, and after sync the amounts could stand under other items.
 - Settings: when no provider gave rates, the page no longer says "Currency refresh completed: 0 rates" next to the error.

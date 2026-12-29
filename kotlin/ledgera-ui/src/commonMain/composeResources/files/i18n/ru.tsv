@@ -1340,6 +1340,8 @@ Erase it from the history too	Удалить и из истории
 Delete goal?	Удалить цель?
 The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	Цель «{name}» будет удалена, в том числе на синхронизированных устройствах. Это нельзя отменить.
 No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.	На этом устройстве нет курса: {currencies}. Эти суммы не входят в итоги. Добавьте курс в Настройках на странице «Валюты».
+No rate: {currencies}	Нет курса {currencies}
+incomplete	неполно
 The ledger file is encrypted. It opens by itself on this computer only.	Файл базы зашифрован. Сам он открывается только на этом компьютере.
 The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	Файл ключа рядом с базой пропал или повреждён, поэтому ваш ключ восстановления её больше не откроет. Создайте новый ключ: без него база пропадёт вместе с этим компьютером.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	Ключ восстановления больше не открывает базу. Создайте новый в Настройках на странице «Данные»
@@ -1350,8 +1352,6 @@ Enter the end date	Укажите дату окончания
 Payment amount exceeds remaining debt	Сумма платежа больше остатка долга
 Payment amount must be positive	Сумма платежа должна быть больше нуля
 No currency rate for {currency} on {date}	Нет курса {currency} на {date}: добавьте его в настройках
-Current wallet rate is unavailable for currency {currency}	Нет текущего курса {currency}: добавьте его в настройках
-Current-rate analytics has no usable rate for currency {currency}	Нет текущего курса {currency}: добавьте его в настройках
 Wallet name already exists: {wallet}	Кошелёк с названием «{wallet}» уже есть
 Wallet with non-zero balance cannot be deleted	Нельзя удалить кошелёк с остатком: сначала сделайте остаток нулевым
 System wallet cannot be deleted	Основной кошелёк удалить нельзя
@@ -1446,7 +1446,6 @@ Commission currency must match the wallet currency	Валюта комиссии
 Amount currency must match one of the selected wallets	Валюта суммы должна совпадать с валютой одного из кошельков
 No currency rate for {currency}	Нет курса {currency}: добавьте его в настройках
 No currency rate	Нет курса валюты: добавьте его в настройках
-Current report rate is unavailable for currency {currency}	Нет текущего курса {currency}: добавьте его в настройках
 Currency rate must be positive	Курс должен быть числом больше нуля
 Currency rate must be a positive decimal	Курс должен быть числом больше нуля
 Invalid conversion rate	Неверный курс перевода

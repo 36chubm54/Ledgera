@@ -1,10 +1,8 @@
 use crate::write_unit;
 use crate::{StorageResult, sqlite_err, with_cached_read_connection};
-use crate::money::{CurrentAmount, CurrentSum};
+use crate::current_rates::{CurrentRates, CurrentTotal, MissingRates};
 use ledgera_engine_core::to_minor_units;
 use rusqlite::{Connection, OptionalExtension, params};
-use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
 
 /// The days an asset stopped counting; the capital of the months before them keeps it.
 ///
@@ -471,53 +469,15 @@ pub fn goal_delete(db_path: &str, goal_id: i64) -> StorageResult<()> {
     Ok(())
 }
 
-/// The current rates, and the currencies that turned out to have none.
-struct Rates {
-    known: HashMap<String, f64>,
-    missing: RefCell<BTreeSet<String>>,
-}
-
-impl Rates {
-    fn load(db_path: &str) -> StorageResult<Self> {
-        Ok(Self {
-            known: crate::current_currency_rates(db_path)?,
-            missing: RefCell::default(),
-        })
-    }
-
-    fn convert(&self, value_minor: i64, currency: &str) -> Option<CurrentAmount> {
-        self.known
-            .get(&currency.trim().to_uppercase())
-            .map(|rate| CurrentAmount::at_rate(value_minor, *rate))
-    }
-
-    /// An amount that counts: without a rate it is left out and its currency noted.
-    fn add_to(&self, sum: &mut CurrentSum, value_minor: i64, currency: &str) {
-        match self.convert(value_minor, currency) {
-            Some(amount) => sum.add(amount),
-            None if value_minor == 0 => {}
-            None => self.note_missing(currency),
-        }
-    }
-
-    fn note_missing(&self, currency: &str) {
-        self.missing.borrow_mut().insert(currency.trim().to_uppercase());
-    }
-}
-
 fn wallet_total_base(
     db_path: &str,
-    rates: &Rates,
+    rates: &CurrentRates,
     up_to_date: Option<&str>,
-) -> StorageResult<CurrentSum> {
-    let mut total = CurrentSum::default();
+) -> StorageResult<CurrentTotal> {
+    let mut total = CurrentTotal::default();
     if up_to_date.is_none() {
-        let wallets = crate::wallets::wallet_current_balances_with(db_path, |currency| {
-            rates.note_missing(currency);
-            Ok(())
-        })?;
-        for wallet in wallets {
-            total.add_sum(wallet.total);
+        for wallet in crate::wallets::wallet_current_balances(db_path, rates)? {
+            total.add(&wallet.total);
         }
         return Ok(total);
     }
@@ -525,8 +485,8 @@ fn wallet_total_base(
     // Records count at their operation rate (`amount_base`); the opening balance at the
     // current rate, as the current balance does.
     for row in crate::wallet_balance_rows(db_path, up_to_date)? {
-        rates.add_to(&mut total, row.3, &row.2);
-        total.add(CurrentAmount::base(row.4));
+        total.add(&rates.convert(row.3, &row.2));
+        total.add(&CurrentTotal::base(row.4));
     }
     Ok(total)
 }
@@ -536,9 +496,9 @@ fn wallet_total_base(
 /// a currency that is not in use.
 fn asset_total_base_at(
     db_path: &str,
-    rates: &Rates,
+    rates: &CurrentRates,
     up_to_date: &str,
-) -> StorageResult<CurrentSum> {
+) -> StorageResult<CurrentTotal> {
     with_cached_read_connection(db_path, |conn| {
         let mut stmt = conn
             .prepare(
@@ -559,13 +519,12 @@ fn asset_total_base_at(
                 Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, bool>(2)?))
             })
             .map_err(sqlite_err)?;
-        let mut sum = CurrentSum::default();
+        let mut sum = CurrentTotal::default();
         for row in rows {
             let (minor, currency, still_counts) = row.map_err(sqlite_err)?;
-            if still_counts {
-                rates.add_to(&mut sum, minor, &currency);
-            } else if let Some(amount) = rates.convert(minor, &currency) {
-                sum.add(amount);
+            let amount = rates.convert(minor, &currency);
+            if still_counts || !amount.incomplete() {
+                sum.add(&amount);
             }
         }
         Ok(sum)
@@ -574,31 +533,32 @@ fn asset_total_base_at(
 
 fn current_asset_total_base(
     db_path: &str,
-    rates: &Rates,
-) -> StorageResult<CurrentSum> {
-    let mut sum = CurrentSum::default();
+    rates: &CurrentRates,
+) -> StorageResult<CurrentTotal> {
+    let mut sum = CurrentTotal::default();
     for asset in asset_rows(db_path, true)? {
-        rates.add_to(&mut sum, asset.current_value_minor, &asset.currency);
+        sum.add(&rates.convert(asset.current_value_minor, &asset.currency));
     }
     Ok(sum)
 }
 
 fn net_worth_base_at(
     db_path: &str,
-    rates: &Rates,
+    rates: &CurrentRates,
     up_to_date: Option<&str>,
-) -> StorageResult<i64> {
+) -> StorageResult<CurrentTotal> {
     let mut total = wallet_total_base(db_path, rates, up_to_date)?;
-    total.add_sum(match up_to_date {
+    total.add(&match up_to_date {
         Some(date) => asset_total_base_at(db_path, rates, date)?,
         None => current_asset_total_base(db_path, rates)?,
     });
-    Ok(total.minor())
+    Ok(total)
 }
 
 fn capital_points(
     db_path: &str,
-    rates: &Rates,
+    rates: &CurrentRates,
+    missing: &mut MissingRates,
 ) -> StorageResult<Vec<CapitalPointPayload>> {
     let months = with_cached_read_connection(db_path, |conn| {
         let mut stmt = conn
@@ -633,9 +593,11 @@ fn capital_points(
         .into_iter()
         .map(|month| {
             let month_end = format!("{month}-31");
+            let total = net_worth_base_at(db_path, rates, Some(&month_end))?;
+            missing.note(&total);
             Ok(CapitalPointPayload {
                 month,
-                balance_base: net_worth_base_at(db_path, rates, Some(&month_end))?,
+                balance_base: total.minor(),
             })
         })
         .collect()
@@ -643,7 +605,7 @@ fn capital_points(
 
 pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
     let base_currency = crate::base_currency_code(db_path)?;
-    let rates = Rates::load(db_path)?;
+    let rates = CurrentRates::load(db_path)?;
     let assets = asset_rows(db_path, false)?;
     let active_assets: Vec<_> = assets.iter().filter(|asset| asset.is_active).collect();
     let total_assets_base = current_asset_total_base(db_path, &rates)?.minor();
@@ -653,9 +615,9 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
             .iter()
             .filter(|asset| asset.category == category)
             .collect();
-        let mut amount = CurrentSum::default();
+        let mut amount = CurrentTotal::default();
         for asset in &rows {
-            rates.add_to(&mut amount, asset.current_value_minor, &asset.currency);
+            amount.add(&rates.convert(asset.current_value_minor, &asset.currency));
         }
         if !rows.is_empty() {
             breakdown.push(AssetBreakdownPayload {
@@ -682,12 +644,14 @@ pub fn dashboard_payload(db_path: &str) -> StorageResult<DashboardPayload> {
         goal.current_amount_minor = asset_minor + wallet_minor;
     }
     let completed_goal_count = goals.iter().filter(|goal| goal.is_completed).count() as i64;
-    let capital = capital_points(db_path, &rates)?;
-    let net_worth_base = net_worth_base_at(db_path, &rates, None)?;
+    let net_worth = net_worth_base_at(db_path, &rates, None)?;
+    let mut missing = MissingRates::default();
+    missing.note(&net_worth);
+    let capital = capital_points(db_path, &rates, &mut missing)?;
     Ok(DashboardPayload {
         base_currency,
-        missing_rates: rates.missing.into_inner().into_iter().collect(),
-        net_worth_base,
+        missing_rates: missing.into_list(),
+        net_worth_base: net_worth.minor(),
         total_assets_base,
         active_asset_count: active_assets.len() as i64,
         total_asset_count: assets.len() as i64,

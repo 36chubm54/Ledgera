@@ -461,7 +461,7 @@ mod tests {
         let balances: Vec<_> = wallet_current_balance_rows(&new.0)
             .unwrap()
             .into_iter()
-            .map(|row| (row.2, row.3 + row.4))
+            .map(|row| (row.currency, row.balance))
             .collect();
         assert_eq!(balances, [("EUR".to_owned(), 1_145), ("EUR".to_owned(), 3_636)]);
         let errors: Vec<_> = audit_run(&new.0)

@@ -209,6 +209,12 @@
   )
 ]
 
+#if data.missing_note != "" {
+  block(fill: expense-container, radius: 5pt, inset: (x: 10pt, y: 6pt), width: 100%, above: 8pt)[
+    #text(size: 8.5pt, fill: expense)[#data.missing_note]
+  ]
+}
+
 #v(8pt)
 #let delta-color = if data.kpis.balance_delta_positive { income } else { expense }
 #let delta-fill = if data.kpis.balance_delta_positive { income-container } else { expense-container }

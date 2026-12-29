@@ -236,6 +236,8 @@ data class WalletOption(
     val balance: Money = Money.zero(currency),
     val color: String = "#2acbb9",
     val iconKey: String = "wallet",
+    /** Currencies the balance needs and this device has no rate for; [balance] must not be shown then. */
+    val missingRates: List<String> = emptyList(),
 )
 
 /**
@@ -266,6 +268,8 @@ data class WalletSettingsItem(
     val iconKey: String = "wallet",
     /** `false` when the engine could not compute the current balance; [balance] must not be shown. */
     val balanceAvailable: Boolean = true,
+    /** Currencies the balance needs and this device has no rate for; [balance] must not be shown then. */
+    val missingRates: List<String> = emptyList(),
 )
 
 data class CurrencyRate(
@@ -840,6 +844,8 @@ data class ReportOperationRow(
     val amountBase: Money,
     val amountCurrent: Money,
     val note: String,
+    /** No rate: [amountCurrent] is zero and is not an amount. */
+    val incomplete: Boolean = false,
 )
 
 data class ReportTransferRow(
@@ -866,11 +872,33 @@ data class ReportTransferRow(
     val note: String,
     val integrityStatus: String,
     val integrityMessage: String,
+    val sourceIncomplete: Boolean = false,
 )
 
-data class ReportMonthlyRow(val month: String, val income: Money, val expenses: Money, val incomeCurrent: Money, val expensesCurrent: Money)
-data class ReportCategoryRow(val category: String, val operationsCount: Long, val totalBase: Money, val totalCurrent: Money)
-data class ReportTagRow(val tag: String, val operationsCount: Long, val totalBase: Money, val totalCurrent: Money)
+/** Here and below "incomplete" means that an amount without a rate is missing from the current figure. */
+data class ReportMonthlyRow(
+    val month: String,
+    val income: Money,
+    val expenses: Money,
+    val incomeCurrent: Money,
+    val expensesCurrent: Money,
+    val incomeIncomplete: Boolean = false,
+    val expensesIncomplete: Boolean = false,
+)
+data class ReportCategoryRow(
+    val category: String,
+    val operationsCount: Long,
+    val totalBase: Money,
+    val totalCurrent: Money,
+    val incomplete: Boolean = false,
+)
+data class ReportTagRow(
+    val tag: String,
+    val operationsCount: Long,
+    val totalBase: Money,
+    val totalCurrent: Money,
+    val incomplete: Boolean = false,
+)
 data class ReportDebtRow(
     val contactName: String,
     val kind: String,
@@ -896,6 +924,8 @@ data class ReportResult(
     val tags: List<ReportTagRow>,
     val debts: List<ReportDebtRow>,
     val transfers: List<ReportTransferRow> = emptyList(),
+    /** Currencies without a rate whose amounts the report leaves out. */
+    val missingRates: List<String> = emptyList(),
 )
 
 data class ReportExportResult(val exportedRows: Long, val path: String)
@@ -958,6 +988,8 @@ data class AnalyticsBreakdownRow(
      * when there is no such list. The same goes for every filter that comes with a figure.
      */
     val filter: OperationFilter? = null,
+    /** An amount without a rate is missing from [amountBase]. */
+    val incomplete: Boolean = false,
 )
 
 data class AnalyticsBreakdownDetail(
@@ -1001,6 +1033,10 @@ data class AnalyticsSnapshot(
     val suggestedTags: List<String> = emptyList(),
     val infographicMonths: List<String> = emptyList(),
     val infographicYears: List<String> = emptyList(),
+    /** Currencies without a rate whose amounts the figures of the records leave out. */
+    val missingRates: List<String> = emptyList(),
+    /** The same for [capital] and the net worth, which count every wallet whatever the filters are. */
+    val capitalMissingRates: List<String> = emptyList(),
 )
 
 data class DashboardAsset(

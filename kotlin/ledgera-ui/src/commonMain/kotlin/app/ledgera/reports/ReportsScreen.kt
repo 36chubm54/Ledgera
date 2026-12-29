@@ -1,5 +1,7 @@
 package app.ledgera.reports
 
+import app.ledgera.ui.MissingRatesNotice
+import app.ledgera.ui.ratedAmount
 import app.ledgera.ui.LedgerRow
 import androidx.compose.foundation.layout.widthIn
 import app.ledgera.localization.regionNumber
@@ -155,7 +157,7 @@ fun ReportsScreen(
                                     ReportTableCell(row.category, widths[0])
                                     ReportTableCell(row.operationsCount.toString(), widths[1], alignEnd = true)
                                     ReportTableCell(
-                                        reportSignedAmount(amount),
+                                        ratedAmount(amount, currentMode && row.incomplete, ::reportSignedAmount),
                                         widths[2],
                                         alignEnd = true,
                                         textColor = reportAmountColor(amount),
@@ -188,13 +190,13 @@ fun ReportsScreen(
                             Row(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm)) {
                                 ReportTableCell(row.month, widths[0])
                                 ReportTableCell(
-                                    reportPositiveAmount(income),
+                                    ratedAmount(income, currentMode && row.incomeIncomplete, ::reportPositiveAmount),
                                     widths[1],
                                     alignEnd = true,
                                     textColor = ledgerIncomeColor(),
                                 )
                                 ReportTableCell(
-                                    reportNegativeAmount(expenses),
+                                    ratedAmount(expenses, currentMode && row.expensesIncomplete, ::reportNegativeAmount),
                                     widths[2],
                                     alignEnd = true,
                                     textColor = ledgerExpenseColor(),
@@ -221,7 +223,7 @@ fun ReportsScreen(
                                 ReportTableCell("#${row.tag}", widths[0])
                                 ReportTableCell(row.operationsCount.toString(), widths[1], alignEnd = true)
                                 ReportTableCell(
-                                    reportSignedAmount(amount),
+                                    ratedAmount(amount, currentMode && row.incomplete, ::reportSignedAmount),
                                     widths[2],
                                     alignEnd = true,
                                     textColor = reportAmountColor(amount),
@@ -273,7 +275,7 @@ internal fun reportTitleForDisplay(title: String): String {
 }
 
 @Composable
-private fun ReportSummaryCard(result: app.ledgera.model.ReportResult) {
+internal fun ReportSummaryCard(result: app.ledgera.model.ReportResult) {
     val currentMode = result.filters.totalsMode.equals("current", ignoreCase = true)
     val operationsTotal = if (currentMode) result.summary.recordsTotalCurrent else result.summary.recordsTotalFixed
     val finalBalance = if (currentMode) result.summary.finalBalanceCurrent else result.summary.finalBalanceFixed
@@ -283,6 +285,7 @@ private fun ReportSummaryCard(result: app.ledgera.model.ReportResult) {
                 LedgerRow("Operations", "${operationsTotal.regionAmount()} ${result.baseCurrency}")
                 LedgerRow("Final balance", "${finalBalance.regionAmount()} ${result.baseCurrency}", total = true)
             }
+            MissingRatesNotice(result.missingRates)
             Caption("Count: ${result.summary.recordsCount}")
             if (result.summary.transfersCount > 0) {
                 Caption("Transfers: ${result.summary.transfersCount}")
@@ -385,7 +388,7 @@ private fun ReportOperationsTable(result: app.ledgera.model.ReportResult, tagCol
                                     ReportTableCell(row.note.ifBlank { "-" }, noteWidth)
                                     ReportTagChips(row.tagsText, tagColors, Modifier.width(tagsWidth))
                                     ReportTableCell(
-                                        reportSignedAmount(amount),
+                                        ratedAmount(amount, currentMode && row.incomplete, ::reportSignedAmount),
                                         amountWidth,
                                         alignEnd = true,
                                         textColor = reportAmountColor(amount),
@@ -452,7 +455,7 @@ private fun ReportTransfersTable(result: app.ledgera.model.ReportResult) {
                                         textColor = if (row.commissionAmount.isPositive) ledgerExpenseColor() else null,
                                     )
                                     ReportTableCell(
-                                        "${sourceBase.regionAmount()} ${result.baseCurrency}",
+                                        ratedAmount(sourceBase, currentMode && row.sourceIncomplete) { "${it.regionAmount()} ${result.baseCurrency}" },
                                         widths[7],
                                         textColor = MaterialTheme.colorScheme.primary,
                                     )

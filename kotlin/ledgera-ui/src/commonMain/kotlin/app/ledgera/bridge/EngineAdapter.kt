@@ -224,20 +224,19 @@ interface OperationsEngine : DeletionEngine {
     suspend fun listTagColors(): List<TagColor>
     suspend fun tagColorPalette(): List<String>
     suspend fun listWallets(): List<WalletOption>
-    suspend fun walletBalances(): List<WalletOption>
     suspend fun walletCurrentBalances(): List<WalletOption> = emptyList()
     suspend fun walletBalanceSeries(days: Int): List<WalletBalanceSeries> = emptyList()
 
     /**
      * Everything the Operations screen shows. The Rust adapter reads it in one engine
      * call; this default composes the single calls, for adapters that only have those.
-     * Wallets carry current-rate balances when the engine has them, and only then
-     * come with sparkline series. Suggestions, tag colors and the palette are null when
+     * Wallets carry current-rate balances, or say which rates are missing, when the engine
+     * has them, and only then come with sparkline series. Suggestions, tag colors and the palette are null when
      * they cannot be read; any other failure fails the snapshot.
      */
     suspend fun operationsSnapshot(filter: OperationFilter, sparklineDays: Int): OperationsSnapshot {
         val currentWallets = walletCurrentBalances()
-        val wallets = currentWallets.ifEmpty { walletBalances().ifEmpty { listWallets() } }
+        val wallets = currentWallets.ifEmpty { listWallets() }
         val walletSeries = if (currentWallets.isEmpty()) {
             emptyList()
         } else {

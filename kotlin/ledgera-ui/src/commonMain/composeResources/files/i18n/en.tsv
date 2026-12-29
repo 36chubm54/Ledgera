@@ -1340,6 +1340,8 @@ Erase it from the history too	Erase it from the history too
 Delete goal?	Delete goal?
 The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	The goal "{name}" will be deleted, on synced devices too. This cannot be undone.
 No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.	No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.
+No rate: {currencies}	No rate: {currencies}
+incomplete	incomplete
 The ledger file is encrypted. It opens by itself on this computer only.	The ledger file is encrypted. It opens by itself on this computer only.
 The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page
@@ -1350,8 +1352,6 @@ Enter the end date	Enter the end date
 Payment amount exceeds remaining debt	Payment amount exceeds remaining debt
 Payment amount must be positive	Payment amount must be positive
 No currency rate for {currency} on {date}	No currency rate for {currency} on {date}
-Current wallet rate is unavailable for currency {currency}	Current wallet rate is unavailable for currency {currency}
-Current-rate analytics has no usable rate for currency {currency}	Current-rate analytics has no usable rate for currency {currency}
 Wallet name already exists: {wallet}	Wallet name already exists: {wallet}
 Wallet with non-zero balance cannot be deleted	Wallet with non-zero balance cannot be deleted
 System wallet cannot be deleted	System wallet cannot be deleted
@@ -1446,7 +1446,6 @@ Commission currency must match the wallet currency	The commission currency must 
 Amount currency must match one of the selected wallets	The currency of the amount must match one of the selected wallets
 No currency rate for {currency}	No rate for {currency}: add it in Settings
 No currency rate	No currency rate: add it in Settings
-Current report rate is unavailable for currency {currency}	No current rate for {currency}: add it in Settings
 Currency rate must be positive	The rate must be a number greater than zero
 Currency rate must be a positive decimal	The rate must be a number greater than zero
 Invalid conversion rate	Invalid conversion rate

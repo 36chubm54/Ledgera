@@ -1340,6 +1340,8 @@ Erase it from the history too	Тарихтан да жою
 Delete goal?	Мақсатты жою керек пе?
 The goal "{name}" will be deleted, on synced devices too. This cannot be undone.	«{name}» мақсаты жойылады, синхрондалған құрылғыларда да. Мұны қайтару мүмкін емес.
 No rate on this device: {currencies}. These amounts are not in the totals. Add the rate in Settings, Currencies.	Бұл құрылғыда бағам жоқ: {currencies}. Бұл сомалар қорытындыға кірмейді. Бағамды Баптаулардағы «Валюталар» бетінде қосыңыз.
+No rate: {currencies}	{currencies} бағамы жоқ
+incomplete	толық емес
 The ledger file is encrypted. It opens by itself on this computer only.	База файлы шифрланған. Ол тек осы компьютерде өздігінен ашылады.
 The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	База жанындағы кілт файлы жоғалған немесе бүлінген, сондықтан қалпына келтіру кілтіңіз оны енді ашпайды. Жаңа кілт жасаңыз: онсыз база осы компьютермен бірге жоғалады.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	Қалпына келтіру кілті базаны енді ашпайды. Баптаулардағы «Деректер» бетінде жаңасын жасаңыз
@@ -1350,8 +1352,6 @@ Enter the end date	Аяқталу күнін енгізіңіз
 Payment amount exceeds remaining debt	Төлем сомасы берешек қалдығынан көп
 Payment amount must be positive	Төлем сомасы нөлден үлкен болуы керек
 No currency rate for {currency} on {date}	{date} күніне {currency} бағамы жоқ: оны баптауларда қосыңыз
-Current wallet rate is unavailable for currency {currency}	{currency} ағымдағы бағамы жоқ: оны баптауларда қосыңыз
-Current-rate analytics has no usable rate for currency {currency}	{currency} ағымдағы бағамы жоқ: оны баптауларда қосыңыз
 Wallet name already exists: {wallet}	«{wallet}» атаулы әмиян бар
 Wallet with non-zero balance cannot be deleted	Қалдығы бар әмиянды жоюға болмайды: алдымен қалдықты нөлге келтіріңіз
 System wallet cannot be deleted	Негізгі әмиянды жоюға болмайды
@@ -1446,7 +1446,6 @@ Commission currency must match the wallet currency	Комиссия валюта
 Amount currency must match one of the selected wallets	Соманың валютасы әмияндардың бірінің валютасымен сәйкес болуы керек
 No currency rate for {currency}	{currency} бағамы жоқ: оны баптауларда қосыңыз
 No currency rate	Валюта бағамы жоқ: оны баптауларда қосыңыз
-Current report rate is unavailable for currency {currency}	{currency} ағымдағы бағамы жоқ: оны баптауларда қосыңыз
 Currency rate must be positive	Бағам нөлден үлкен сан болуы керек
 Currency rate must be a positive decimal	Бағам нөлден үлкен сан болуы керек
 Invalid conversion rate	Аударым бағамы қате

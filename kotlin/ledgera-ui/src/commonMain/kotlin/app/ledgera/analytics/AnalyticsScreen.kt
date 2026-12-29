@@ -1,6 +1,9 @@
 package app.ledgera.analytics
 
 import androidx.compose.ui.graphics.luminance
+import app.ledgera.ui.MissingRatesNotice
+import app.ledgera.ui.ratedAmount
+import app.ledgera.model.AnalyticsSnapshot
 import app.ledgera.ui.categoryPaletteColor
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
@@ -122,10 +125,11 @@ fun AnalyticsScreen(
                 }
         }
         state.snapshot?.let { snapshot ->
-            SummaryCard(snapshot.summary)
+            SummaryCard(snapshot)
             var hoveredCapitalIndex by remember(snapshot.capital) { mutableStateOf<Int?>(null) }
             ChartCard("Capital dynamics") {
                 Column(Modifier.fillMaxSize()) {
+                    MissingRatesNotice(snapshot.capitalMissingRates)
                     LineChart(
                         points = snapshot.capital.map { DateValidation.formatYearMonthForDisplay(it.month) to it.balanceBase.toDouble() },
                         onHover = { hoveredCapitalIndex = it },
@@ -209,7 +213,7 @@ private fun BreakdownSummaryCard(
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(row.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         FigureText(
-                                            "${row.amountBase.regionAmount()} (${row.recordCount})",
+                                            "${ratedAmount(row.amountBase, row.incomplete) { it.regionAmount() }} (${row.recordCount})",
                                             row.filter,
                                             onOpenRecords,
                                             style = MaterialTheme.typography.bodySmall,
@@ -230,9 +234,11 @@ private fun BreakdownSummaryCard(
 private val SummaryTwoColumnMinWidth = 520.dp
 
 @Composable
-private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
+internal fun SummaryCard(snapshot: AnalyticsSnapshot) {
+    val summary = snapshot.summary
+    val netWorth = ratedAmount(summary.netWorthBase, snapshot.capitalMissingRates.isNotEmpty()) { it.regionAmount() }
     val totals: @Composable () -> Unit = {
-        LedgerRow("Net worth", summary.netWorthBase.regionAmount())
+        LedgerRow("Net worth", netWorth)
         LedgerRow("Savings rate", "${summary.savingsRate.regionDecimal()}%")
         LedgerRow("Burn rate", summary.burnRate.regionAmount())
         LedgerRow("Average monthly income", summary.averageMonthlyIncome.regionAmount())
@@ -263,6 +269,7 @@ private fun SummaryCard(summary: app.ledgera.model.AnalyticsSummary) {
                     }
                 }
             }
+            MissingRatesNotice(snapshot.missingRates)
         }
     }
 }

@@ -17,6 +17,9 @@ _Avoid_: "changes counter", "dirty flag", "data version" (the file's own version
 **Wallet funds** (средства кошелька): the rule that a wallet which may not go below zero stays at zero or above (`storage/src/wallet_funds.rs`). A change says what its records hold in each wallet before and after (`WalletMoney`); only a wallet it takes money out of is looked at. A written change that breaks the rule is refused and rolled back, a deletion is only warned about. Every new way to spend calls `ensure_funded` after writing its records and gets a row in the module's table of cases.
 _Avoid_: a check of `allow_negative` against a balance anywhere else.
 
+**Current total** (сумма по текущему курсу): a sum at today's rates together with the currencies it had to leave out because this device has no rate for them (`storage/src/current_rates.rs`). Rates do not sync, so a missing one is an ordinary state and not an error: the rest is counted, the figure is **incomplete** (неполная), and the screen or the exported file names the currencies. A figure of which nothing could be counted is shown as a dash, never as zero.
+_Avoid_: refusing a screen because of a rate, multiplying by a rate anywhere else. Writing is another matter: a payment that needs a rate is refused without it.
+
 **Record filter** (отбор): the conditions that say which records a list holds and a figure adds up (`storage/src/record_filter.rs`). The engine sends a figure together with its filter, so both come from the same conditions; a figure no filter can repeat has none and is not a link (ADR 0015).
 _Avoid_: "query", "selection" (that is the ticked rows), conditions put together in Kotlin.
 
