@@ -245,6 +245,25 @@ class OpenLedgerTest {
     }
 
     /** Logs what starts, stops, reads and writes; the deferreds hold a call until the test lets it go. */
+    @Test
+    fun comingBackToTheAppExchangesAtOnceButNotBeforeTheFirstScreenOrWhileClosing() {
+        val ledger = open()
+        ledger.wake()
+        time.advance(OpenLedger.SETTLE_MILLIS)
+        assertFalse("sync!" in engine.log)
+        engine.log.clear()
+
+        ledger.wake()
+        time.advance(0)
+        assertEquals(listOf("sync!", "cloud!"), engine.log)
+        engine.log.clear()
+
+        handOver(ledger)
+        ledger.wake()
+        time.advance(0)
+        assertFalse("sync!" in engine.log)
+    }
+
     private class LoggingEngine : FakeEngineAdapter() {
         val log = mutableListOf<String>()
         val revision = MutableStateFlow(0L)
@@ -301,6 +320,10 @@ class OpenLedgerTest {
             cloud = true
             return cloudStatus()!!
         }
+
+        override suspend fun wakeSync() { log += "sync!" }
+
+        override suspend fun wakeCloud() { log += "cloud!" }
 
         override suspend fun stopCloud() {
             log += "cloud-"

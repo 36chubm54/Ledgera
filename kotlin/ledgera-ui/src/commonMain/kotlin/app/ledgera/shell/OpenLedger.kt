@@ -194,6 +194,16 @@ class OpenLedger(
         startRates()
     }
 
+    /** The app came back to the front of a phone: what happened on the other devices meanwhile is fetched now. */
+    fun wake() {
+        // Before the first screen is there nothing of this has started; start does it then.
+        if (viewOnly || !settled.value || activity.value != LedgerActivity.Open) return
+        backgroundScope.launch {
+            sync.wake()
+            account.wake()
+        }
+    }
+
     private fun startRates() {
         if (viewOnly || !settled.value || setupPending.value) return
         settings.startCurrencyRefresh(autoUpdate = true, intervalMinutes = RATES_INTERVAL_MINUTES)

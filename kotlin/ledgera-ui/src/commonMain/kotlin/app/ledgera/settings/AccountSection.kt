@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -19,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +39,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ledgera.localization.LErrorText
@@ -212,15 +217,18 @@ private fun SignedInContent(
 ) {
     val status = state.status
     LText("Signed in as ${state.email}", style = MaterialTheme.typography.bodyMedium)
-    LText(
-        when {
-            status == null || !status.running -> "Cloud sync starts when sync between devices is on"
-            !status.online -> "The cloud server is not reachable: changes wait on this device"
-            else -> syncProgressText(status.syncing, status.lastSyncSeconds, currentEpochSeconds())
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = Ledgera.colors.muted,
-    )
+    // Not running with an error: the error below says why.
+    if (status?.running == true || state.error == null) {
+        LText(
+            when {
+                status == null || !status.running -> "Cloud sync starts when sync between devices is on"
+                !status.online -> "The cloud server is not reachable: changes wait on this device"
+                else -> syncProgressText(status.syncing, status.lastSyncSeconds, currentEpochSeconds())
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = Ledgera.colors.muted,
+        )
+    }
     if (state.needsPairing) {
         CloudJoinForm(state, viewModel)
     } else if (status?.running == true) {
@@ -282,7 +290,7 @@ private fun SignedInContent(
     if (!state.needsPairing && status?.running == true) {
         HorizontalDivider()
         RecoveryKeySection(state, viewModel, onDeleteRecovery)
-        if (account?.hasKeyBackup == true) RestoreProfilesForm(state, viewModel)
+        if (account?.hasKeyBackup == true && viewModel.holdsProfiles) RestoreProfilesForm(state, viewModel)
     }
     HorizontalDivider()
     LText("This profile", style = MaterialTheme.typography.labelLarge)
@@ -347,7 +355,10 @@ private fun RestoreProfilesForm(state: AccountUiState, viewModel: AccountViewMod
 fun RestoreOfferDialog(state: AccountUiState, viewModel: AccountViewModel) {
     val offer = state.restoreOffer ?: return
     val unnamed = LocalAppLocalization.current.text(DEFAULT_PROFILE_NAME)
-    val chosen = remember(offer) { mutableStateListOf<SavedLedger>().apply { addAll(offer.missing) } }
+    val chosen = remember(offer) { mutableStateListOf<SavedLedger>().apply {
+            addAll(if (offer.onlyOne) offer.missing.take(1) else offer.missing)
+        }
+    }
     AlertDialog(
         onDismissRequest = { if (!state.busy) viewModel.cancelRestore() },
         properties = formProperties(chosen.toSet()),
@@ -357,17 +368,31 @@ fun RestoreOfferDialog(state: AccountUiState, viewModel: AccountViewModel) {
                 Modifier.dialogWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
             ) {
+                if (offer.onlyOne) LText("Choose the profile to open on this device.")
                 LText("The entries arrive when another device that has the profile open goes online.")
                 offer.ledgers.forEach { ledger ->
                     val here = ledger.ledger in offer.here
                     val label = listOfNotNull(ledger.name.ifBlank { unnamed }, ledger.baseCurrency).joinToString(" · ")
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = ledger in chosen,
-                            onCheckedChange = { if (it) chosen.add(ledger) else chosen.remove(ledger) },
-                            enabled = !here && !state.busy,
-                            modifier = Modifier.semantics { contentDescription = label },
-                        )
+                        val described = Modifier.semantics { contentDescription = label }
+                        if (offer.onlyOne) {
+                            RadioButton(
+                                selected = ledger in chosen,
+                                onClick = {
+                                    chosen.clear()
+                                    chosen.add(ledger)
+                                },
+                                enabled = !here && !state.busy,
+                                modifier = described,
+                            )
+                        } else {
+                            Checkbox(
+                                checked = ledger in chosen,
+                                onCheckedChange = { if (it) chosen.add(ledger) else chosen.remove(ledger) },
+                                enabled = !here && !state.busy,
+                                modifier = described,
+                            )
+                        }
                         Column {
                             Text(label)
                             if (here) {
@@ -412,6 +437,7 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
                 label = { LText("Server address") },
                 supportingText = { LText("Your own Ledgera sync server, for example https://sync.example.com") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 enabled = !state.busy && state.stage == AccountStage.SIGNED_OUT,
                 modifier = Modifier.fillMaxWidth().shortcutTextInput(),
             )
@@ -444,6 +470,11 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
             viewModel::setEmail,
             label = { LText("Email") },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                defaultKeyboardAction(ImeAction.Done)
+                if (state.email.isNotBlank()) viewModel.requestCode()
+            }),
             enabled = !state.busy && state.stage == AccountStage.SIGNED_OUT,
             modifier = Modifier.fillMaxWidth().shortcutTextInput(),
         )
@@ -454,6 +485,11 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
                 label = { LText("Code from the email") },
                 supportingText = { LText("The code is valid for 10 minutes") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    defaultKeyboardAction(ImeAction.Done)
+                    if (code.length == 6) viewModel.signIn(code)
+                }),
                 enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth().shortcutTextInput(),
             )

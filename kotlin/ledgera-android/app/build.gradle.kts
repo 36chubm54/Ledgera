@@ -22,10 +22,14 @@ android {
         minSdk = androidMinSdk
         targetSdk = libs.versions.android.compileSdk.get().toInt()
         // The Android client has versions of its own, apart from the desktop 3.x. The code only ever grows.
-        versionCode = 7
-        versionName = "0.1.6"
+        versionCode = 8
+        versionName = "0.1.7"
         ndk { abiFilters += abis }
+        // As on the desktop: the cloud sync server this build offers; empty (the beta) asks for one.
+        val relayServer = providers.gradleProperty("ledgera.relayServer").orElse("").get()
+        buildConfigField("String", "RELAY_SERVER", "\"$relayServer\"")
     }
+    buildFeatures { buildConfig = true }
     buildTypes {
         // Installs next to a released build and keeps its own ledger.
         debug { applicationIdSuffix = ".debug" }

@@ -193,6 +193,11 @@ class SyncViewModel(
         starting?.cancel()
     }
 
+    /** The app is in front of the person again; the system may have paused it or changed its network. */
+    suspend fun wake() {
+        if (isRunning()) runCatching { engine.wakeSync() }
+    }
+
     suspend fun stopService() {
         stopped = true
         runCatching { engine.stopSync() }

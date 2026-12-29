@@ -451,6 +451,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         engine.syncStart(NativeSyncStartRequest(request.deviceName, request.port, request.discovery, request.groupKey, request.autoSync, request.installId)).toModel()
     }
     override suspend fun stopSync() = onEngine { engine.syncStop() }
+    override suspend fun wakeSync() = onEngine { engine.syncWake() }
 
     override suspend fun requestCloudCode(server: String, email: String) = onEngine {
         engine.relayRequestCode(server, email)
@@ -471,6 +472,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     override suspend fun cloudUnused() = onEngine { engine.relayUnused() }
     override suspend fun eraseCloudLedger() = onEngine { engine.relayEraseLedger() }
     override suspend fun stopCloud() = onEngine { engine.relayStop() }
+    override suspend fun wakeCloud() = onEngine { engine.relayWake() }
     override suspend fun cloudStatus(): CloudStatus? = onEngine { engine.relayStatus()?.toModel() }
     override suspend fun cloudAccount(access: CloudAccess): CloudAccount = onEngine {
         engine.relayAccount(access.server, access.token).let { account ->

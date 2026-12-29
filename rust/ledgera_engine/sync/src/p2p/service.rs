@@ -1476,6 +1476,18 @@ impl P2pService {
         Ok(service)
     }
 
+    /// The app is in front of the person again, after the system may have paused it or changed its
+    /// network: finds the peers and exchanges now, not after the pauses of earlier failures.
+    pub fn wake(&self) {
+        lock(&self.shared.backoff).clear();
+        if let Some(discovery) = lock(&self.discovery).as_ref() {
+            discovery.wake();
+        }
+        if self.shared.auto.load(Ordering::SeqCst) {
+            self.shared.exchange_with_peers(true);
+        }
+    }
+
     /// Stop the server, discovery and background pulls, and wait for them.
     /// Calls already running on other threads end with "sync is stopped" at
     /// their next step; the service cannot be started again.
@@ -2388,6 +2400,8 @@ mod tests {
         assert_eq!(pauses, vec![5, 30, 120, 300, 300, 300]);
         assert_eq!(service.failed_attempts("peer"), 6);
         assert_eq!(service.failed_attempts("other"), 0);
+        service.wake();
+        assert_eq!(service.failed_attempts("peer"), 0, "waking ends every pause");
     }
 
     #[test]

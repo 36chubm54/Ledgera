@@ -130,7 +130,7 @@ interface SettingsFileActions {
 }
 
 /** Next to the ledger the key would protect nothing. */
-class RecoveryKeyPlaceException : Exception("This folder holds Ledgera's own data. Save the key somewhere else, best not on this computer")
+class RecoveryKeyPlaceException : Exception("This folder holds Ledgera's own data. Save the key somewhere else, best not on this device")
 
 object NoSettingsFileActions : SettingsFileActions {
     override fun openBackupPath(onChosen: (path: String) -> Unit) = Unit
@@ -365,9 +365,6 @@ fun SettingsScreen(
                 } else {
                     accountViewModel?.let { AccountSection(it, fileActions) }
                     syncViewModel?.let { SyncSection(it) }
-                    if (accountViewModel == null && syncViewModel == null) {
-                        LText("Sync is not available in this build.", color = Ledgera.colors.muted)
-                    }
                 }
             }
             SettingsPage.Data -> {

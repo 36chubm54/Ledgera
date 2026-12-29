@@ -56,6 +56,11 @@ class AndroidSettings(context: Context) {
         if (!preferences.contains("format_region")) region = region
     }
 
+    /** A new ledger is taking the place of a locked one; written at once, for a crash in between. */
+    internal var leavingSync: Boolean
+        get() = flag("leaving_sync")
+        set(value) { preferences.edit().putBoolean("leaving_sync", value).commit() }
+
     internal fun flag(name: String, default: Boolean = false): Boolean = preferences.getBoolean(name, default)
 
     internal fun setFlag(name: String, value: Boolean) = preferences.edit().putBoolean(name, value).apply()
@@ -93,7 +98,12 @@ internal class AndroidSyncSettingsStore(private val settings: AndroidSettings) :
 }
 
 /** The device token in the secret store, the server and the email in the settings. */
-internal class AndroidCloudSettingsStore(private val settings: AndroidSettings) : CloudSettingsStore {
+internal class AndroidCloudSettingsStore(
+    private val settings: AndroidSettings,
+    /** The server of this build; empty when the person enters their own. */
+    private val relayServer: String,
+) : CloudSettingsStore {
+    override fun defaultServer(): String = relayServer
     override fun server(): String? = settings.text("cloud_server")
     override fun email(): String? = settings.text("cloud_email")
     override fun saveAccount(server: String, email: String) {

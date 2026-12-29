@@ -844,7 +844,7 @@ Synced just now	Синхронизировано только что
 Synced {minutes} min ago	Синхронизировано {minutes} мин назад
 Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Ещё не применено: {pending}. Часы другого устройства спешат больше чем на сутки: исправьте на нём дату.
 Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Ещё не применено: {pending}. Ждут связанных записей и применятся после следующего обмена.
-Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port {port}.	Не видно других устройств? Разрешите Ledgera в брандмауэре для частных сетей: UDP-порт 53318 и TCP-порт {port}.
+Not seeing your other devices? They have to be on the same network. On a computer, allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port {port}.	Не видно других устройств? Они должны быть в одной сети с этим. На компьютере разрешите Ledgera в брандмауэре для частных сетей: UDP-порт 53318 и TCP-порт {port}.
 This ledger already has entries	В этом учёте уже есть записи
 Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.	Объедините их с данными группы, тогда они появятся на всех устройствах, или замените их данными группы. Перед заменой ваши записи сохраняются в файл резервной копии рядом с учётом.
 Replace with the group's data	Заменить данными группы
@@ -868,7 +868,7 @@ Next	Далее
 Back	Назад
 Start using Ledgera	Начать работу
 Let's set up Ledgera. You can change all of this later in Settings.	Давайте настроим Ledgera. Всё это можно поменять позже в Настройках.
-Moving from another computer? Restore a Ledgera backup instead of starting from scratch.	Переезжаете с другого компьютера? Восстановите резервную копию Ledgera вместо настройки с нуля.
+Moving from another device? Restore a Ledgera backup instead of starting from scratch.	Переезжаете с другого устройства? Восстановите резервную копию Ledgera вместо настройки с нуля.
 Restore from backup	Восстановить из резервной копии
 Unable to restore backup	Не удалось восстановить резервную копию
 Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.	Уже пользуетесь Ledgera на другом устройстве? Присоединитесь к его группе, чтобы получить здесь тот же учёт. Шаг можно пропустить и включить синхронизацию позже в Настройках.
@@ -1116,7 +1116,7 @@ The cloud did not take the new key. Nothing was changed	Облако не при
 These are not the characters of the key. Look at what you saved	Это не те символы ключа. Посмотрите в сохранённый ключ
 The recovery key could not be checked	Не удалось проверить ключ восстановления
 The recovery key is right: it opens this ledger	Ключ восстановления верный: он открывает эту базу
-This folder holds Ledgera's own data. Save the key somewhere else, best not on this computer	В этой папке лежат данные самой Ledgera. Сохраните ключ в другом месте, лучше не на этом компьютере
+This folder holds Ledgera's own data. Save the key somewhere else, best not on this device	В этой папке лежат данные самой Ledgera. Сохраните ключ в другом месте, лучше не на этом устройстве
 Save the whole ledger to a file, or restore it from one	Сохранить всю базу в файл или восстановить её из файла
 Save a copy	Сохранить копию
 Protect the ledger	Защитить базу
@@ -1285,7 +1285,7 @@ The profile was erased from the cloud. Its data stays on your devices	Профи
 The profiles are here. Their entries arrive when another device of the account goes online	Профили созданы. Их записи придут, когда другое устройство аккаунта будет в сети
 Some profiles could not be made: {names}	Не удалось создать профили: {names}
 The recovery key opens this profile too	Ключ восстановления открывает и этот профиль
-Profiles that are not on this computer still open with the earlier recovery key	Профили, которых нет на этом компьютере, пока открываются прежним ключом восстановления
+Profiles that are not on this device still open with the earlier recovery key	Профили, которых нет на этом устройстве, пока открываются прежним ключом восстановления
 This ledger now syncs on its own, apart from the other one in your account	Этот учёт теперь синхронизируется сам по себе, отдельно от другого в вашем аккаунте
 This profile was erased from the cloud on another device. Its data stays here	Этот профиль стёрли из облака на другом устройстве. Его данные остаются здесь
 The ledger of this group is already on this computer, in another profile: open that one	Учёт этой группы уже есть на этом компьютере в другом профиле: откройте его
@@ -1506,3 +1506,4 @@ Error details	Подробности ошибки
 This text helps to find the cause. Check it before sending: it may contain amounts and names from the ledger. Ledgera does not save it anywhere.	Этот текст помогает найти причину. Проверьте его перед отправкой: в нём могут быть суммы и названия из учёта. Ledgera нигде его не сохраняет.
 invalid initial_balance	Неверный начальный остаток
 Amount must be positive	Сумма должна быть больше нуля
+Choose the profile to open on this device.	Выберите профиль, который откроется на этом устройстве.

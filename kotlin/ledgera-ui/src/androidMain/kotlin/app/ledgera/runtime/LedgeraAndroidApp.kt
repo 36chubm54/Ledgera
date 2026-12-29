@@ -150,8 +150,6 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         startupNotice = notice,
                         onStartupNoticeShown = { notice = null },
                         suggestedCurrency = currency,
-                        // Not tried on a phone yet.
-                        syncAvailable = false,
                         sectionBar = sectionBar,
                         operationsFileActions = app.files.operations,
                         mandatoryFileActions = app.files.mandatory,
@@ -172,9 +170,8 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                                 settings.appearance = it
                                 appearance = it
                             },
-                            // Not tried on a phone yet.
-                            syncViewModel = null,
-                            accountViewModel = null,
+                            syncViewModel = ledger.sync,
+                            accountViewModel = ledger.account,
                             fileActions = app.files.settings,
                             canProtect = ledger.protection?.state?.collectAsState()?.value?.storeAvailable == true,
                         ) { protect ->

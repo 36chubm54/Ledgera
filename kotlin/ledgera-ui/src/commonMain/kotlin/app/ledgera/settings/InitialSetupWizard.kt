@@ -401,7 +401,7 @@ private fun WizardDialog(
                                     showErrors = showLedgerErrors,
                                 )
                                 LText(
-                                    "Moving from another computer? Restore a Ledgera backup instead of starting from scratch.",
+                                    "Moving from another device? Restore a Ledgera backup instead of starting from scratch.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Ledgera.colors.muted,
                                 )

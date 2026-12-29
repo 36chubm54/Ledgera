@@ -204,7 +204,7 @@ fun SyncSection(viewModel: SyncViewModel) {
 
             if (showFirewallHint(state, currentEpochSeconds())) {
                 LText(
-                    "Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port ${status?.port ?: DEFAULT_SYNC_PORT}.",
+                    "Not seeing your other devices? They have to be on the same network. On a computer, allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port ${status?.port ?: DEFAULT_SYNC_PORT}.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.muted,
                 )

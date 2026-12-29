@@ -1194,6 +1194,66 @@ fn gated(relay: &Relay, what: &'static str) -> (String, Arc<Gate>) {
     (url, gate)
 }
 
+/// A phone comes back to the app: the pause after failures without a network ends at once.
+#[test]
+fn a_woken_device_does_not_wait_out_its_failures() {
+    use std::net::{TcpListener, TcpStream};
+    let relay = Relay::start();
+    let (path_a, a, path_b, b) = grouped_and_new("woken");
+    let target = relay.url.strip_prefix("http://").unwrap().to_owned();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let down = Arc::new(AtomicBool::new(false));
+    let refused = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (network, failures) = (Arc::clone(&down), Arc::clone(&refused));
+    std::thread::spawn(move || {
+        for client in listener.incoming().flatten() {
+            if network.load(SeqCst) {
+                failures.fetch_add(1, SeqCst);
+                continue;
+            }
+            let server = TcpStream::connect(&target).unwrap();
+            for (mut from, mut to) in [
+                (client.try_clone().unwrap(), server.try_clone().unwrap()),
+                (server, client),
+            ] {
+                let network = Arc::clone(&network);
+                std::thread::spawn(move || {
+                    use std::io::{Read, Write};
+                    let mut bytes = [0; 65536];
+                    while let Ok(count @ 1..) = from.read(&mut bytes) {
+                        if network.load(SeqCst) || to.write_all(&bytes[..count]).is_err() {
+                            break;
+                        }
+                    }
+                    let _ = to.shutdown(std::net::Shutdown::Both);
+                    let _ = from.shutdown(std::net::Shutdown::Both);
+                });
+            }
+        }
+    });
+    let cloud_a = RelayService::start(a.host_link(), &relay.url, &relay.sign_in(&a)).unwrap();
+    let cloud_b = RelayService::start(b.host_link(), &url, &relay.sign_in(&b)).unwrap();
+    let pairing = cloud_a.open_pairing().unwrap();
+    cloud_b.join(&pairing.code, false).unwrap();
+    wait_for("the first ledger", || categories(&path_b) == categories(&path_a));
+
+    down.store(true, SeqCst);
+    // Something to pull ends the poll that is under way.
+    add_record(&path_a, "Taxi");
+    wait_for("the network to be missed", || !cloud_b.status().online);
+    std::thread::sleep(Duration::from_secs(6));
+    down.store(false, SeqCst);
+    cloud_b.wake();
+    let woken = Instant::now();
+    add_record(&path_a, "Books");
+    wait_for("the edit after waking", || categories(&path_b) == categories(&path_a));
+    assert!(woken.elapsed() < Duration::from_secs(20), "{:?}", woken.elapsed());
+    assert!(refused.load(SeqCst) > 0);
+    cloud_a.stop();
+    cloud_b.stop();
+}
+
 #[test]
 fn a_newcomer_gets_everything_although_a_push_is_on_its_way() {
     let relay = Relay::start();

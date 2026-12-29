@@ -671,6 +671,8 @@ struct Shared {
     received: AtomicU64,
     /// Bumped by `sync_now` and pairing to wake the pusher at once.
     nudge: AtomicBool,
+    /// Counts the calls of `sync_now`: each ends the puller's pause after failures.
+    wakes: AtomicU64,
     last_error: Mutex<Option<SyncError>>,
     pairing: Mutex<Option<PairingWindow>>,
     /// Last broadcast message seen (pair requests go to every device).
@@ -778,6 +780,18 @@ impl Shared {
         }
     }
 
+    /// Like `pause`, but `sync_now` ends it too; true when it did.
+    fn pause_until_woken(&self, duration: Duration, wakes: u64) -> bool {
+        let until = Instant::now() + duration;
+        while Instant::now() < until && !self.stopped() {
+            if self.wakes.load(Ordering::SeqCst) != wakes {
+                return true;
+            }
+            self.pause(Duration::from_millis(200));
+        }
+        false
+    }
+
     fn exchange(
         &self,
         engine: &SyncEngine,
@@ -815,6 +829,7 @@ impl Shared {
                 self.pause(Duration::from_secs(1));
                 continue;
             }
+            let wakes = self.wakes.load(Ordering::SeqCst);
             let pulled = pull_available(
                 &self.link,
                 &engine,
@@ -834,8 +849,12 @@ impl Shared {
                 self.note_pull(outcome);
             }
             if result.is_err() {
-                self.pause(BACKOFF[failures.min(BACKOFF.len() - 1)]);
-                failures += 1;
+                let pause = BACKOFF[failures.min(BACKOFF.len() - 1)];
+                if self.pause_until_woken(pause, wakes) {
+                    failures = 0;
+                } else {
+                    failures += 1;
+                }
             } else {
                 failures = 0;
             }
@@ -1075,6 +1094,7 @@ impl RelayService {
             sent: AtomicU64::new(0),
             received: AtomicU64::new(0),
             nudge: AtomicBool::new(true),
+            wakes: AtomicU64::new(0),
             last_error: Mutex::new(None),
             pairing: Mutex::new(None),
             broadcast_seen: AtomicI64::new(seen),
@@ -1194,6 +1214,8 @@ impl RelayService {
     /// Exchange with the relay now: send this device's changes, then apply
     /// what is waiting.
     pub fn sync_now(&self) -> P2pResult<RelayExchange> {
+        self.shared.wakes.fetch_add(1, Ordering::SeqCst);
+        self.shared.nudge.store(true, Ordering::SeqCst);
         let engine = SyncEngine::attach(self.shared.link.db_path())?;
         let result = self.shared.exchange(&engine, 0);
         let done = result.as_ref().map(|(done, _)| *done).map_err(Clone::clone);
@@ -1202,6 +1224,14 @@ impl RelayService {
             self.shared.note_pull(pulled);
         }
         done
+    }
+
+    /// The app is in front of the person again: exchanges now, if there is a group. How it went is
+    /// in the status, as for the exchanges of the background.
+    pub fn wake(&self) {
+        if self.shared.link.group_key().is_some() && !self.shared.refused() {
+            let _ = self.sync_now();
+        }
     }
 
     /// Shows a code another device of the account can join this group with.
@@ -1686,6 +1716,16 @@ pub fn delete_account(server: &str, device_token: &str) -> P2pResult<()> {
 
 pub fn sync_now() -> P2pResult<RelayExchange> {
     with_service(RelayService::sync_now)
+}
+
+/// Does not wait for the exchange: without a network it takes long to fail.
+pub fn wake() {
+    let service = lock(slot()).clone();
+    if let Some(service) = service {
+        let _ = thread::Builder::new()
+            .name("ledgera-relay-wake".into())
+            .spawn(move || service.wake());
+    }
 }
 
 pub fn open_pairing() -> P2pResult<RelayPairing> {

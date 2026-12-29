@@ -106,6 +106,38 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun theCloudStartsLaterWhenTheAppStartsWithoutANetwork() {
+        val engine = FakeCloudEngine()
+        engine.startFailure = SyncErrorCode.SERVER_UNREACHABLE
+        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example", token = "token"))
+        vm.start()
+        assertEquals("The cloud server is not reachable", vm.state.value.error)
+        assertFalse(engine.running)
+
+        engine.startFailure = null
+        runBlocking { vm.wake() }
+        assertTrue(engine.running)
+        assertNull(vm.state.value.error)
+        vm.hold()
+    }
+
+    @Test
+    fun withoutProfilesTheChosenLedgerGoesIntoTheOpenOne() {
+        val engine = FakeCloudEngine(needsPairing = true)
+        engine.copies = listOf(SavedLedger("one", "k1", "KZT", "Home"), SavedLedger("two", "k2", "KZT", "Work"))
+        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example", token = "token"))
+        vm.start()
+        assertFalse(vm.holdsProfiles)
+        vm.restore(KEY)
+        val offer = vm.state.value.restoreOffer!!
+        assertTrue(offer.onlyOne)
+        vm.confirmRestore(listOf(offer.missing.last()), "Ledger")
+        assertNull(vm.state.value.error)
+        assertEquals("two", engine.restored?.first)
+        vm.hold()
+    }
+
+    @Test
     fun startStaysSignedOutWithoutAToken() {
         val engine = FakeCloudEngine()
         val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example"))

@@ -1,6 +1,5 @@
 package app.ledgera.runtime
 
-import android.os.Build
 import android.util.Log
 import app.ledgera.bridge.RustEngineAdapter
 import app.ledgera.bridge.RustLedgerLock
@@ -22,19 +21,40 @@ import java.security.KeyStore
 import kotlinx.coroutines.Dispatchers
 
 /** The way to the ledger file through its lock. There is one profile here yet. */
-internal class AndroidLedgerOpener(private val settings: AndroidSettings) : LedgerOpener {
+internal class AndroidLedgerOpener(
+    private val settings: AndroidSettings,
+    /** The name the other devices see. */
+    private val deviceName: String,
+    relayServer: String,
+) : LedgerOpener {
     private val sync = AndroidSyncSettingsStore(settings)
-    private val cloud = AndroidCloudSettingsStore(settings)
+    private val cloud = AndroidCloudSettingsStore(settings, relayServer)
     private val marks = AndroidLedgerMarks(settings)
 
     fun gate(profile: LedgerProfile) = LedgerGate(profile.ledger, RustLedgerLock, AndroidLedgerKeyStore, marks)
 
-    /** Runs [replace], which puts a new ledger in place of the locked one: its sync and sign-in are not for the new one. */
-    fun leavingSync(replace: () -> Unit) {
-        replace()
-        sync.setEnabled(false)
-        sync.discardGroupKey()
-        runCatching { cloud.clearDeviceToken() }
+    /**
+     * Runs [replace], which puts a new ledger in place of the locked one: its sync and sign-in are not
+     * for the new one. A crash between the two is made good at the next opening.
+     */
+    fun leavingSync(profile: LedgerProfile, replace: () -> Unit) {
+        settings.leavingSync = true
+        try {
+            replace()
+        } finally {
+            runCatching { finishLeaving(profile) }
+        }
+    }
+
+    private fun finishLeaving(profile: LedgerProfile) {
+        if (!settings.leavingSync) return
+        // Still encrypted: it was not replaced and keeps its sync.
+        if (!isEncrypted(profile)) {
+            sync.setEnabled(false)
+            sync.discardGroupKey()
+            runCatching { cloud.clearDeviceToken() }
+        }
+        settings.leavingSync = false
     }
 
     /** Before the engine's first request; once is enough. */
@@ -53,6 +73,7 @@ internal class AndroidLedgerOpener(private val settings: AndroidSettings) : Ledg
     override suspend fun open(profile: LedgerProfile, unlocked: Boolean): LedgerOpening = try {
         certificatesTrusted
         runCatching { RustLedgerLock.removeUnfinished(profile.ledger) }
+        runCatching { finishLeaving(profile) }
         when (val door = if (unlocked) LedgerDoor.Open else gate(profile).open()) {
             LedgerDoor.Damaged -> LedgerOpening.Failed
             is LedgerDoor.Locked -> LedgerOpening.Locked(door)
@@ -77,7 +98,7 @@ internal class AndroidLedgerOpener(private val settings: AndroidSettings) : Ledg
             LedgerSurroundings(
                 syncStore = sync,
                 cloudStore = cloud,
-                deviceName = Build.MODEL,
+                deviceName = deviceName,
                 importFiles = { null },
                 distributionReserveDays = settings.distributionReserveDays,
                 storeDispatcher = Dispatchers.IO,

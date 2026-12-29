@@ -844,7 +844,7 @@ Synced just now	Жаңа ғана синхрондалды
 Synced {minutes} min ago	{minutes} мин бұрын синхрондалды
 Not applied yet: {pending}. Another device's clock is more than a day ahead: fix the date on it.	Әлі қолданылмаған: {pending}. Басқа құрылғының сағаты бір тәуліктен артық алда: ондағы күнді түзетіңіз.
 Not applied yet: {pending}. They wait for related entries and apply after the next exchange.	Әлі қолданылмаған: {pending}. Байланысты жазбаларды күтуде, келесі алмасудан кейін қолданылады.
-Not seeing your other devices? Allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port {port}.	Басқа құрылғыларыңыз көрінбей ме? Брандмауэрде жеке желілер үшін Ledgera-ға рұқсат беріңіз: UDP порты 53318 және TCP порты {port}.
+Not seeing your other devices? They have to be on the same network. On a computer, allow Ledgera through the firewall on private networks: UDP port 53318 and TCP port {port}.	Басқа құрылғыларыңыз көрінбей ме? Олар осы құрылғымен бір желіде болуы керек. Компьютерде брандмауэрде жеке желілер үшін Ledgera-ға рұқсат беріңіз: UDP порты 53318 және TCP порты {port}.
 This ledger already has entries	Бұл есепте жазбалар бар
 Merge them with the group's data, so every device gets them, or replace them with the group's data. Before replacing, your entries are saved to a backup file next to the ledger.	Оларды топ деректерімен біріктіріңіз, сонда олар барлық құрылғыда пайда болады, немесе топ деректерімен ауыстырыңыз. Ауыстыру алдында жазбаларыңыз есептің жанындағы резервтік көшірме файлына сақталады.
 Replace with the group's data	Топ деректерімен ауыстыру
@@ -868,7 +868,7 @@ Next	Әрі қарай
 Back	Артқа
 Start using Ledgera	Жұмысты бастау
 Let's set up Ledgera. You can change all of this later in Settings.	Ledgera-ны баптайық. Мұның бәрін кейін Баптауларда өзгертуге болады.
-Moving from another computer? Restore a Ledgera backup instead of starting from scratch.	Басқа компьютерден көшесіз бе? Нөлден бастаудың орнына Ledgera сақтық көшірмесін қалпына келтіріңіз.
+Moving from another device? Restore a Ledgera backup instead of starting from scratch.	Басқа құрылғыдан көшесіз бе? Нөлден бастаудың орнына Ledgera сақтық көшірмесін қалпына келтіріңіз.
 Restore from backup	Сақтық көшірмеден қалпына келтіру
 Unable to restore backup	Сақтық көшірмені қалпына келтіру мүмкін болмады
 Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.	Ledgera-ны басқа құрылғыда қолданасыз ба? Осында сол есепті алу үшін оның тобына қосылыңыз. Бұл қадамды өткізіп, синхрондауды кейін Баптауларда қосуға болады.
@@ -1116,7 +1116,7 @@ The cloud did not take the new key. Nothing was changed	Бұлт жаңа кіл
 These are not the characters of the key. Look at what you saved	Бұл кілттің таңбалары емес. Сақтаған кілтіңізге қараңыз
 The recovery key could not be checked	Қалпына келтіру кілтін тексеру мүмкін болмады
 The recovery key is right: it opens this ledger	Қалпына келтіру кілті дұрыс: ол осы базаны ашады
-This folder holds Ledgera's own data. Save the key somewhere else, best not on this computer	Бұл қалтада Ledgera-ның өз деректері жатыр. Кілтті басқа жерге, дұрысы осы компьютерден тыс сақтаңыз
+This folder holds Ledgera's own data. Save the key somewhere else, best not on this device	Бұл қалтада Ledgera-ның өз деректері жатыр. Кілтті басқа жерге, дұрысы осы құрылғыдан тыс сақтаңыз
 Save the whole ledger to a file, or restore it from one	Бүкіл базаны файлға сақтау немесе файлдан қалпына келтіру
 Save a copy	Көшірмені сақтау
 Protect the ledger	Базаны қорғау
@@ -1285,7 +1285,7 @@ The profile was erased from the cloud. Its data stays on your devices	Профи
 The profiles are here. Their entries arrive when another device of the account goes online	Профильдер жасалды. Жазбалары аккаунттың басқа құрылғысы желіге шыққанда келеді
 Some profiles could not be made: {names}	Мына профильдерді жасау мүмкін болмады: {names}
 The recovery key opens this profile too	Қалпына келтіру кілті бұл профильді де ашады
-Profiles that are not on this computer still open with the earlier recovery key	Бұл компьютерде жоқ профильдер әзірге бұрынғы қалпына келтіру кілтімен ашылады
+Profiles that are not on this device still open with the earlier recovery key	Бұл құрылғыда жоқ профильдер әзірге бұрынғы қалпына келтіру кілтімен ашылады
 This ledger now syncs on its own, apart from the other one in your account	Бұл есеп енді аккаунтыңыздағы басқа есептен бөлек синхрондалады
 This profile was erased from the cloud on another device. Its data stays here	Бұл профиль басқа құрылғыда бұлттан өшірілді. Оның деректері осында қалады
 The ledger of this group is already on this computer, in another profile: open that one	Бұл топтың есебі осы компьютердегі басқа профильде бар: соны ашыңыз
@@ -1506,3 +1506,4 @@ Error details	Қате туралы толығырақ
 This text helps to find the cause. Check it before sending: it may contain amounts and names from the ledger. Ledgera does not save it anywhere.	Бұл мәтін себебін табуға көмектеседі. Жібермес бұрын тексеріңіз: онда есептегі сомалар мен атаулар болуы мүмкін. Ledgera оны еш жерде сақтамайды.
 invalid initial_balance	Бастапқы қалдық қате
 Amount must be positive	Сома нөлден үлкен болуы керек
+Choose the profile to open on this device.	Осы құрылғыда ашылатын профильді таңдаңыз.

@@ -5,6 +5,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Other devices on the Wi-Fi announce themselves by multicast. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- That permission alone would hide the app in Google Play from devices without Wi-Fi. -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+
     <!-- No system backup: it would copy the ledger, unencrypted, to the cloud of the phone's maker. -->
     <application
         android:name=".LedgeraApplication"

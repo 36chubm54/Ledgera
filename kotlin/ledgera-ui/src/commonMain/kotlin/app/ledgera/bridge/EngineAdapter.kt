@@ -436,6 +436,8 @@ interface LocalSyncEngine {
     suspend fun startSync(request: SyncStartRequest): SyncStatus = error("Sync is unavailable")
     suspend fun stopSync() = Unit
     suspend fun setAutoSync(enabled: Boolean) = Unit
+    /** The app is in front of the person again: looks for the devices and exchanges now. Does not wait for it. */
+    suspend fun wakeSync() = Unit
     suspend fun syncStatus(): SyncStatus? = null
     suspend fun openSyncPairing(): SyncPairing = error("Sync is unavailable")
     suspend fun closeSyncPairing() = Unit
@@ -497,6 +499,8 @@ interface CloudSyncEngine {
     /** [resume]: the person has just turned it on, so a ledger erased from the cloud comes back. */
     suspend fun startCloud(access: CloudAccess, resume: Boolean = false): CloudStatus = error("Cloud sync is unavailable")
     suspend fun stopCloud() = Unit
+    /** As [LocalSyncEngine.wakeSync]. */
+    suspend fun wakeCloud() = Unit
     suspend fun cloudStatus(): CloudStatus? = null
     /** The open profile stops using the cloud: the account's other devices no longer matter for its group. */
     suspend fun cloudUnused() = Unit

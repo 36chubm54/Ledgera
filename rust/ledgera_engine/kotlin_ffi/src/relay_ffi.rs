@@ -284,6 +284,11 @@ impl LedgeraEngine {
             .map_err(SyncFailure::from)
     }
 
+    /// The app is in front of the person again: exchange now. The status tells how it went.
+    pub fn relay_wake(&self) {
+        relay::wake();
+    }
+
     pub fn relay_open_pairing(&self) -> Result<RelayPairingDto, SyncFailure> {
         relay::open_pairing()
             .map(|pairing| RelayPairingDto {

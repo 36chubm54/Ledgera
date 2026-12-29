@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Where the cloud account lives on this device. The device token belongs in the operating
@@ -115,7 +117,12 @@ enum class AccountStage {
 }
 
 /** What a recovery key opened: the profiles of the account to choose from. Not a data class: it holds keys. */
-class RestoreOffer(val ledgers: List<SavedLedger>, val here: Set<String>) {
+class RestoreOffer(
+    val ledgers: List<SavedLedger>,
+    val here: Set<String>,
+    /** There are no profiles here: one ledger is taken into the open one. */
+    val onlyOne: Boolean = false,
+) {
     /** Those that are not on this computer. */
     val missing: List<SavedLedger> get() = ledgers.filter { it.ledger !in here }
 }
@@ -218,6 +225,7 @@ class AccountViewModel(
     )
     private var resendJob: Job? = null
     private var starting: Job? = null
+    private val woken = Channel<Unit>(Channel.CONFLATED)
 
     init {
         val default = runCatching { store.defaultServer() }.getOrDefault("")
@@ -268,7 +276,7 @@ class AccountViewModel(
             }
             mutableState.update { it.copy(stage = AccountStage.SIGNED_IN) }
             host.ensureRunning()
-            startCloud()
+            startCloudOnceReachable()
             // A new profile that is to sync through the cloud has no group yet.
             if (!host.keyMissing()) startGroup()
         }
@@ -347,6 +355,9 @@ class AccountViewModel(
         }
     }
 
+    /** Other profiles of the account can be made here. */
+    val holdsProfiles: Boolean get() = restorer() != null
+
     /** This device is signed in to an account. */
     val signedIn: Boolean get() = state.value.stage == AccountStage.SIGNED_IN || state.value.stage == AccountStage.PROFILE_OFF
 
@@ -357,6 +368,13 @@ class AccountViewModel(
         resendJob?.cancel()
         // Nobody will come back from the browser to this window.
         if (state.value.googleUrl != null) cancelGoogleSignIn()
+    }
+
+    /** The app is in front of the person again; the system may have paused it or changed its network. */
+    suspend fun wake() {
+        if (state.value.stage != AccountStage.SIGNED_IN) return
+        woken.trySend(Unit)
+        if (state.value.status?.running == true) runCatching { engine.wakeCloud() }
     }
 
     suspend fun stopService() {
@@ -491,7 +509,7 @@ class AccountViewModel(
     fun restore(recoveryKey: String) = launchSafely(busy = true) {
         val access = access() ?: return@launchSafely
         val ledgers = engine.savedLedgers(access, checked(recoveryKey))
-        val offer = RestoreOffer(ledgers, withContext(storeDispatcher) { alreadyHere(ledgers) })
+        val offer = RestoreOffer(ledgers, withContext(storeDispatcher) { alreadyHere(ledgers) }, onlyOne = !holdsProfiles)
         val only = offer.missing.singleOrNull()
         if (only != null && ledgers.size == 1 && forOpenLedger(offer.missing) != null) {
             takeIntoOpen(only)
@@ -515,6 +533,7 @@ class AccountViewModel(
     /** Which of [chosen] the open ledger takes: it waits for its group, and then for the ledger with its number first. */
     private suspend fun forOpenLedger(chosen: List<SavedLedger>): SavedLedger? {
         if (!state.value.needsPairing) return null
+        if (!holdsProfiles) return chosen.singleOrNull()
         val own = host.openLedger()?.ledger
         return chosen.find { it.ledger == own } ?: chosen.firstOrNull().takeIf { !host.hasGroupKey() && !host.ledgerHasEntries() }
     }
@@ -677,7 +696,7 @@ class AccountViewModel(
             it.copy(
                 recoveryKeyState = if (open != null) RecoveryKeyState.SAVED else it.recoveryKeyState,
                 notice = if (left > 0) {
-                    "Profiles that are not on this computer still open with the earlier recovery key"
+                    "Profiles that are not on this device still open with the earlier recovery key"
                 } else {
                     it.notice
                 },
@@ -811,6 +830,21 @@ class AccountViewModel(
         }
     }
 
+    /** The app may start without a network: the cloud then starts when there is one. */
+    private suspend fun startCloudOnceReachable() {
+        while (true) {
+            try {
+                startCloud()
+                mutableState.update { if (it.error == SERVER_AWAY) it.copy(error = null) else it }
+                return
+            } catch (away: SyncException) {
+                if (away.code != SyncErrorCode.SERVER_UNREACHABLE) throw away
+                mutableState.update { it.copy(error = SERVER_AWAY) }
+                withTimeoutOrNull(START_RETRY_MILLIS) { woken.receive() }
+            }
+        }
+    }
+
     private suspend fun startCloud(resume: Boolean = false) {
         val access = access() ?: return
         if (!host.isRunning()) return
@@ -871,9 +905,11 @@ class AccountViewModel(
     }
 
     private companion object {
+        val SERVER_AWAY = syncErrorText(SyncErrorCode.SERVER_UNREACHABLE, cloud = true)
         const val SIGN_IN_CODE_LENGTH = 6
         const val SIGNED_OUT_NOTICE = "This device was signed out of the cloud. Sign in again to sync through it"
         const val RESEND_SECONDS = 60L
+        const val START_RETRY_MILLIS = 30_000L
         const val RECEIVE_ATTEMPTS = 15
         /** The server's rule: one "@", and a domain with a dot that neither starts nor ends it. */
         val EMAIL_PATTERN = Regex("[^@\\s]+@[^@\\s.][^@\\s]*\\.[^@\\s]*[^@\\s.]")

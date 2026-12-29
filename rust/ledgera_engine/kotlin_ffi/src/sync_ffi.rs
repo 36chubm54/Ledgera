@@ -257,6 +257,11 @@ impl LedgeraEngine {
         p2p::set_auto_sync(enabled).map_err(SyncFailure::from)
     }
 
+    /// The app is in front of the person again: look for the devices and exchange now.
+    pub fn sync_wake(&self) {
+        p2p::wake();
+    }
+
     pub fn sync_stop(&self) {
         p2p::stop();
     }

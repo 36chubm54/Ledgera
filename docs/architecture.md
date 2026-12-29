@@ -193,8 +193,15 @@ neither the Android SDK nor its plugins. It has no copy of the UI:
 The version of the Android client counts from 0.1.0, apart from the desktop one.
 Secrets are encrypted with a key of the Android Keystore (`AndroidSecretStore`).
 The engine cannot read the certificates of the system there, so the app hands
-them over before the first request (`trust_root_certificates`). Not there yet:
-sync, the cloud and profiles.
+them over before the first request (`trust_root_certificates`). Not there yet: profiles, so the
+app has no other ledger to restore from the account.
+
+Sync and the cloud run while the app is in front. In the background Android may
+pause the process at any moment, so on return `OpenLedger.wake()` exchanges at
+once instead of waiting out timers and pauses after failures. Announcements of
+other devices arrive only while the app holds a Wi-Fi multicast lock: it does so
+in front and with sync on. `-Pledgera.relayServer=https://…` gives the build a
+cloud server, as on the desktop.
 
 ### Runtime currency configuration
 

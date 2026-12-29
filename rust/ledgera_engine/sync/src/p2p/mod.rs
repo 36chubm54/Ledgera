@@ -64,6 +64,16 @@ pub fn start(config: P2pConfig) -> P2pResult<P2pStatus> {
     Ok(status)
 }
 
+pub fn wake() {
+    let service = slot()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(service) = service {
+        service.wake();
+    }
+}
+
 pub fn stop() {
     let service = slot()
         .lock()

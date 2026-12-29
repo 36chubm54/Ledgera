@@ -192,6 +192,8 @@ impl Discovery {
         interfaces.refresh(&socket);
         if let Err(error) = default_joined
             && interfaces.joined.is_empty()
+            // A phone without a network yet: joined as soon as there is one.
+            && !local_ipv4().is_empty()
         {
             return Err(ErrorCode::NoDiscovery
                 .because(format!("multicast is unavailable on this network: {error}")));
@@ -275,6 +277,12 @@ impl Discovery {
             &(self.describe)(),
             false,
         );
+    }
+
+    /// The device may be on another network than a moment ago.
+    pub fn wake(&self) {
+        lock(&self.interfaces).refresh(&self.socket);
+        self.announce();
     }
 
     pub fn stop(mut self) {
