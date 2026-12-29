@@ -31,7 +31,12 @@ use crate::intake::{self, Page, Permit};
 use crate::relay::recovery::SavedLedger;
 use crate::{ErrorCode, SyncError};
 
+mod asking;
+
+pub use asking::{AskLook, AskProgress, AskStarted, AskedInfo};
+
 use super::P2pResult;
+use super::ask::Desk;
 use super::crypto::{self, GroupKeys, KEY_BYTES};
 use super::discovery::{Announcement, Describe, Discovery, MULTICAST_PORT, OnPeer};
 use super::engine::{SyncEngine, TableCounts, stamp_device};
@@ -167,6 +172,8 @@ pub struct NearbyDevice {
     pub same_group: bool,
     /// Shows a pairing code right now: a new device can join it.
     pub pairing_open: bool,
+    /// Can be asked to connect by one tap (not a build from before that).
+    pub asks: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -342,6 +349,12 @@ struct Shared {
     fast_kdf: bool,
     group: Group,
     pairing: Mutex<Option<PairingWindow>>,
+    /// Requests of other devices to connect by one tap.
+    desk: Mutex<Desk>,
+    /// The request this device makes.
+    asking: Mutex<Option<asking::Asking>>,
+    /// The group another device handed over, until the app has stored its key.
+    given: Mutex<Option<P2pResult<JoinResult>>>,
     nonces: Mutex<HashMap<String, i64>>,
     nearby: Mutex<HashMap<String, Seen>>,
     /// The newest signed announcement time accepted from each device (replay guard).
@@ -608,6 +621,9 @@ impl Shared {
                     .because("this device must connect over TLS: update Ledgera on both devices")
                     .body(),
             );
+        }
+        if request.path().starts_with("/v1/ask") {
+            return self.answer_ask(request, peer_ip);
         }
         match (request.method.as_str(), request.path()) {
             ("GET", "/v1/info") => (
@@ -1414,6 +1430,9 @@ impl P2pService {
             fast_kdf: config.fast_pairing_kdf,
             group,
             pairing: Mutex::new(None),
+            desk: Mutex::new(Desk::default()),
+            asking: Mutex::new(None),
+            given: Mutex::new(None),
             nonces: Mutex::new(HashMap::new()),
             nearby: Mutex::new(HashMap::new()),
             announce_ts: Mutex::new(HashMap::new()),
@@ -1718,6 +1737,17 @@ impl P2pService {
             // refused by the host for its current one.
             adopt.as_deref().or(local_base.as_deref()),
         )?;
+        self.settle(answer, adopt.as_deref(), replace, address)
+    }
+
+    /// Enters the group of a device that gave its key, and exchanges with it.
+    fn settle(
+        &self,
+        answer: transport::PairAnswer,
+        adopt: Option<&str>,
+        replace: bool,
+        address: &str,
+    ) -> P2pResult<JoinResult> {
         let entered;
         {
             let held = lock(&self.shared.sync_lock);
@@ -1725,13 +1755,17 @@ impl P2pService {
                 &held,
                 &Entry {
                     key: &answer.group_key,
-                    base: adopt.as_deref(),
+                    base: adopt,
                     replace,
                     past: &answer.past,
                     host: Some(&answer.device_id),
                     ledger: &answer.ledger,
+                    own_name: &self.shared.name,
                 },
             )?;
+            if entered.moved {
+                self.shared.forget_old_group();
+            }
             let engine = SyncEngine::attach(&self.shared.db_path)?;
             engine.save_peer(&answer.device_id, Some(&answer.name), None, Some(address))?;
             if let Some(cert) = &answer.cert {
@@ -1741,25 +1775,8 @@ impl P2pService {
         if let Some(discovery) = lock(&self.discovery).as_ref() {
             discovery.announce();
         }
-        // Pairing has succeeded: the peer has spent its code and saved this
-        // device. A failed first exchange must not lose the group key, so it
-        // is reported through the status and retried by the next sync.
-        let received = match self.shared.sync_with(
-            &answer.device_id,
-            address,
-            Some(&answer.name),
-            Exchange::Manual,
-        ) {
-            Ok(done) => done.received_total(),
-            Err(error) => {
-                self.shared.set_error(Some(
-                    error
-                        .code
-                        .because(format!("paired, but the first sync failed: {error}")),
-                ));
-                0
-            }
-        };
+        let received =
+            self.first_exchange(&answer.device_id, address, &answer.name, Exchange::Manual);
         Ok(JoinResult {
             group_key: crypto::b64e(&answer.group_key),
             peer_fingerprint: answer
@@ -1772,6 +1789,23 @@ impl P2pService {
             received,
             backup: entered.backup,
         })
+    }
+
+    /// Pairing has succeeded: the peer has spent its code and saved this
+    /// device. A failed first exchange must not lose the group key, so it
+    /// is reported through the status and retried by the next sync.
+    fn first_exchange(&self, device_id: &str, address: &str, name: &str, how: Exchange) -> u64 {
+        match self.shared.sync_with(device_id, address, Some(name), how) {
+            Ok(done) => done.received_total(),
+            Err(error) => {
+                self.shared.set_error(Some(
+                    error
+                        .code
+                        .because(format!("paired, but the first sync failed: {error}")),
+                ));
+                0
+            }
+        }
     }
 
     fn connect_paired(&self, address: &str) -> P2pResult<JoinResult> {
@@ -1929,6 +1963,7 @@ impl P2pService {
                         && keys.group_hint() == seen.announcement.group
                 }),
                 pairing_open: seen.announcement.pairing,
+                asks: seen.announcement.asks,
             })
             .collect();
         devices.sort_by(|left, right| left.name.cmp(&right.name));
@@ -2170,6 +2205,7 @@ impl HostLink {
                     past,
                     host,
                     ledger,
+                    own_name: &self.0.name,
                 },
             )
         })

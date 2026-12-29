@@ -11,6 +11,7 @@
 //! The older additive alpha MVP (the crate root) stays as it is for the
 //! Python bridge; Kotlin uses this module.
 
+pub mod ask;
 pub mod crypto;
 pub mod discovery;
 pub mod engine;
@@ -25,7 +26,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 pub use engine::{ApplyReport, Change, ConflictRow, SyncEngine, TableCounts};
 pub use service::{
-    Exchanged, HostLink, JoinResult, NearbyDevice, P2pConfig, P2pService, P2pStatus, PairingInfo,
+    AskLook, AskProgress, AskStarted, AskedInfo, Exchanged, HostLink, JoinResult, NearbyDevice, P2pConfig, P2pService, P2pStatus, PairingInfo,
     PeerInfo, PeerSyncResult, Reach,
 };
 
@@ -139,6 +140,49 @@ pub fn join_replacing(address: &str, code: &str) -> P2pResult<JoinResult> {
 /// whether to merge them or replace them with the group's.
 pub fn ledger_has_entries(db_path: &str) -> P2pResult<bool> {
     Ok(ledgera_engine_storage::ledger_has_user_data(db_path)?)
+}
+
+/// Pairing by one tap; see [`P2pService::ask_look`] and the steps after it.
+pub fn ask_look(address: &str) -> P2pResult<AskLook> {
+    with_service(|service| service.ask_look(address))
+}
+
+pub fn ask_start(want: ask::Want) -> P2pResult<AskStarted> {
+    with_service(|service| service.ask_start(want))
+}
+
+pub fn ask_progress() -> P2pResult<AskProgress> {
+    with_service(P2pService::ask_progress)
+}
+
+pub fn ask_finish() -> P2pResult<JoinResult> {
+    with_service(P2pService::ask_finish)
+}
+
+pub fn ask_cancel() -> P2pResult<()> {
+    with_service(|service| {
+        service.ask_cancel();
+        Ok(())
+    })
+}
+
+pub fn asked() -> P2pResult<Option<AskedInfo>> {
+    with_service(P2pService::asked)
+}
+
+pub fn answer_asked(id: &str, allow: bool) -> P2pResult<Option<String>> {
+    with_service(|service| service.answer_asked(id, allow))
+}
+
+pub fn take_given() -> P2pResult<Option<JoinResult>> {
+    with_service(P2pService::take_given)
+}
+
+pub fn look_around() -> P2pResult<()> {
+    with_service(|service| {
+        service.look_around();
+        Ok(())
+    })
 }
 
 pub fn set_auto_sync(enabled: bool) -> P2pResult<()> {

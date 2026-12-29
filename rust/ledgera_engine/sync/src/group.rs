@@ -26,6 +26,11 @@ const LEFT_OUT_KEY: &str = "relay_left_out";
 /// Fingerprints of the keys this group had before, one a line, oldest first.
 const PAST_KEYS_KEY: &str = "group_past_keys";
 const PAST_KEYS_LIMIT: usize = 50;
+/// Fingerprints of the keys of groups this ledger left, one a line. Whoever
+/// comes back already shares its rows with the group.
+const LEFT_KEYS_KEY: &str = "group_left_keys";
+/// The fingerprint of the key in use, for the time when it is gone.
+const CURRENT_KEY_KEY: &str = "group_current_key";
 /// Revoked devices the relay has not signed out yet, one id a line.
 const SIGN_OUTS_KEY: &str = "group_sign_outs";
 /// "1" while the cloud account has other devices.
@@ -47,6 +52,9 @@ pub(crate) struct Entry<'a> {
     pub host: Option<&'a str>,
     /// The number of the group's ledger: every ledger in a group has the same.
     pub ledger: &'a str,
+    /// How this device is called; its own main wallet is named after it when
+    /// the ledgers are merged.
+    pub own_name: &'a str,
 }
 
 /// Another ledger of this installation and the group it is in.
@@ -78,6 +86,8 @@ pub(crate) struct Entered {
     /// It was this device's own group with a new key: the ledgers already
     /// share their rows, so only the key was taken.
     pub again: bool,
+    /// This device was in another group and left it: its devices are forgotten.
+    pub moved: bool,
 }
 
 /// This device's membership.
@@ -94,6 +104,9 @@ pub(crate) struct Group {
 
 impl Group {
     pub fn open(db_path: &str, engine: &SyncEngine, key: Option<Vec<u8>>) -> P2pResult<Self> {
+        if let Some(key) = &key {
+            set(engine, CURRENT_KEY_KEY, &crypto::key_fingerprint(key))?;
+        }
         Ok(Self {
             db_path: db_path.to_owned(),
             key: Mutex::new(key),
@@ -199,6 +212,7 @@ impl Group {
                 .because("other devices of this account already sync: join their group"));
         }
         let new = crypto::new_group_key().to_vec();
+        set(&engine, CURRENT_KEY_KEY, &crypto::key_fingerprint(&new))?;
         *key = Some(new.clone());
         Ok(new)
     }
@@ -222,6 +236,7 @@ impl Group {
         set_past_keys(&engine, &[])?;
         self.set_left_out(&engine, held, false)?;
         let key = crypto::new_group_key().to_vec();
+        set(&engine, CURRENT_KEY_KEY, &crypto::key_fingerprint(&key))?;
         *self.lock_key() = Some(key.clone());
         if shared || !self.ledger().is_empty() {
             self.renumber(held)?;
@@ -295,6 +310,34 @@ impl Group {
             Some(host) => engine.knows_peer(host)?,
             None => false,
         };
+        // Only a ledger that never was in this group has a main wallet of its own.
+        let own_wallet = !same_group && !known_host && !entry.replace && {
+            let left = lines(&engine, LEFT_KEYS_KEY)?;
+            let came_back = left.contains(&crypto::key_fingerprint(entry.key))
+                || entry.past.iter().any(|past| left.contains(past));
+            // A build before this one did not remember what it left.
+            let unsure = left.is_empty() && current.is_none() && engine.has_rows_of_others()?;
+            !came_back && !unsure
+        };
+        let moved = !same_group && current.is_some();
+        if moved {
+            for peer in engine.peers()? {
+                if entry.host != Some(peer.device_id.as_str()) {
+                    engine.forget_peer(&peer.device_id)?;
+                }
+            }
+        }
+        // The devices of one group set the same wallet aside, should they all
+        // move to another group one after the other.
+        let origin = match current.as_deref() {
+            Some(key) => Some(
+                past_keys(&engine)?
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| crypto::key_fingerprint(key)),
+            ),
+            None => lines(&engine, LEFT_KEYS_KEY)?.pop(),
+        };
         let mut backup = None;
         if entry.replace {
             let path = export_automatic_backup(&self.db_path, &backup_stem(&self.db_path)?)?;
@@ -311,6 +354,9 @@ impl Group {
         } else {
             // Another group's key says nothing to the devices of the old one.
             position::drop_key_moves(&engine)?;
+            if let Some(current) = current.as_deref() {
+                remember_left(&engine, &crypto::key_fingerprint(current))?;
+            }
         }
         set_past_keys(&engine, &past)?;
         if entry.ledger != self.ledger() {
@@ -319,6 +365,7 @@ impl Group {
             self.set_ledger(entry.ledger);
         }
         *self.lock_key() = Some(entry.key.to_vec());
+        set(&engine, CURRENT_KEY_KEY, &crypto::key_fingerprint(entry.key))?;
         self.set_left_out(&engine, held, false)?;
         if let Some(base) = entry.base {
             // Before join_existing_group, so the system wallet's change of
@@ -327,11 +374,19 @@ impl Group {
         }
         let again = !entry.replace && (same_group || known_host);
         if !again {
-            SyncEngine::attach(&self.db_path)?.join_existing_group()?;
+            let engine = SyncEngine::attach(&self.db_path)?;
+            if own_wallet {
+                engine.set_main_wallet_aside(entry.own_name, origin.as_deref())?;
+            }
+            engine.join_existing_group()?;
         }
         // What went up sealed with the old key cannot be read any more.
         position::send_all_again(&engine)?;
-        Ok(Entered { backup, again })
+        Ok(Entered {
+            backup,
+            again,
+            moved,
+        })
     }
 
     /// Forgets a lost or given-away device and moves the group to a new key it
@@ -385,6 +440,7 @@ impl Group {
         set_past_keys(engine, &past)?;
         // Nobody can use a recovery copy of the old key any more.
         crate::relay::note_dead_copy(engine, &old)?;
+        set(engine, CURRENT_KEY_KEY, &crypto::key_fingerprint(&key))?;
         *self.lock_key() = Some(key.clone());
         Ok(Some(key))
     }
@@ -432,10 +488,13 @@ impl Group {
 /// [`Group::leave`] for a ledger whose sync is off. Returns the number the
 /// ledger has now.
 pub(crate) fn leave_stored(engine: &SyncEngine) -> P2pResult<String> {
+    if let Some(current) = get(engine, CURRENT_KEY_KEY)?.filter(|key| !key.is_empty()) {
+        remember_left(engine, &current)?;
+    }
     for peer in engine.peers()? {
         engine.forget_peer(&peer.device_id)?;
     }
-    for key in [PAST_KEYS_KEY, SIGN_OUTS_KEY, ACCOUNT_SHARED_KEY] {
+    for key in [CURRENT_KEY_KEY, PAST_KEYS_KEY, SIGN_OUTS_KEY, ACCOUNT_SHARED_KEY] {
         set(engine, key, "")?;
     }
     set(engine, LEFT_OUT_KEY, "0")?;
@@ -481,6 +540,19 @@ fn past_keys(engine: &SyncEngine) -> P2pResult<Vec<String>> {
 fn set_past_keys(engine: &SyncEngine, past: &[String]) -> P2pResult<()> {
     let kept = &past[past.len().saturating_sub(PAST_KEYS_LIMIT)..];
     set(engine, PAST_KEYS_KEY, &kept.join("\n"))
+}
+
+/// Adds the group with `current` and its earlier keys to those left.
+fn remember_left(engine: &SyncEngine, current: &str) -> P2pResult<()> {
+    let mut left = lines(engine, LEFT_KEYS_KEY)?;
+    let mut keys = past_keys(engine)?;
+    keys.retain(|key| key != current);
+    left.retain(|key| key != current && !keys.contains(key));
+    // The oldest key goes last: it stands for the group.
+    left.push(current.to_owned());
+    left.extend(keys.into_iter().rev());
+    let kept = &left[left.len().saturating_sub(PAST_KEYS_LIMIT)..];
+    set(engine, LEFT_KEYS_KEY, &kept.join("\n"))
 }
 
 fn lines(engine: &SyncEngine, key: &str) -> P2pResult<Vec<String>> {
@@ -565,6 +637,7 @@ mod tests {
                     past,
                     host: None,
                     ledger: "",
+                    own_name: "Phone",
                 },
             )
             .unwrap()

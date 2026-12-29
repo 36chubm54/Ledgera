@@ -15,6 +15,7 @@ use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use uuid::Uuid;
 
 use ledgera_engine_storage::sync_metadata::{
     assign_new_device_id, column_names, derived_columns, ensure_sync_metadata, is_sync_column,
@@ -23,6 +24,7 @@ use ledgera_engine_storage::sync_metadata::{
 use ledgera_engine_storage::{advance_ledger_revision, ensure_mandatory_confirm_schema};
 
 use super::P2pResult;
+use super::crypto;
 use super::hlc;
 use super::schema::{self, PAYLOAD_VERSION, TABLES, TableSpec};
 use crate::{ErrorCode, SyncError};
@@ -787,6 +789,191 @@ impl SyncEngine {
             }
             Ok(count)
         })
+    }
+
+    /// Whether the journal holds versions made on other devices.
+    pub fn has_rows_of_others(&self) -> P2pResult<bool> {
+        self.conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sync_entities WHERE hlc NOT LIKE '%-' || ?1)",
+                [&self.device_id],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)
+    }
+
+    /// Before merging with a group: its main wallet takes the place of this
+    /// ledger's, so what this ledger keeps in its own goes to an ordinary
+    /// wallet "<name> (<device>)", starting balance and operations alike.
+    /// `origin` names the group this ledger was in: all its devices give the
+    /// wallet the same identity. Returns whether there was anything to keep.
+    pub fn set_main_wallet_aside(&self, device: &str, origin: Option<&str>) -> P2pResult<bool> {
+        let Some((main, name, balance)) = self
+            .conn
+            .query_row(
+                "SELECT id, name, initial_balance <> 0 OR COALESCE(initial_balance_minor, 0) <> 0
+                 FROM wallets WHERE system = 1 ORDER BY id LIMIT 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, bool>(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(sql_err)?
+        else {
+            return Ok(false);
+        };
+        let references: Vec<(&str, &str)> = TABLES
+            .iter()
+            .flat_map(|spec| spec.fks.iter().map(move |fk| (spec.name, *fk)))
+            .filter(|(_, (_, parent))| *parent == "wallets")
+            .map(|(table, (column, _))| (table, column))
+            .collect();
+        let mut used = balance;
+        for (table, column) in &references {
+            used = used
+                || self
+                    .conn
+                    .query_row(
+                        &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE {column} = ?1)"),
+                        [main],
+                        |row| row.get(0),
+                    )
+                    .map_err(sql_err)?;
+        }
+        if !used {
+            return Ok(false);
+        }
+        let origin = origin.map_or_else(
+            || crypto::b64e(&crypto::random_bytes::<16>()),
+            str::to_owned,
+        );
+        let uuid = Uuid::new_v5(
+            &schema::NAMESPACE,
+            format!("own-main-wallet\u{1f}{origin}").as_bytes(),
+        )
+        .to_string();
+        let copied = self.columns["wallets"]
+            .iter()
+            .filter(|column| !["id", "name", "system"].contains(&column.as_str()))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        // Unlike in `in_tx`, the triggers log every step: these are edits of
+        // this device like any other.
+        self.in_captured_tx(|this| {
+            let known = this
+                .conn
+                .query_row("SELECT id FROM wallets WHERE uuid = ?1", [&uuid], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .optional()
+                .map_err(sql_err)?;
+            let own = if let Some(id) = known {
+                id
+            } else {
+                this.conn
+                    .execute(
+                        &format!(
+                            "INSERT INTO wallets (uuid, name, system, {copied})
+                             SELECT ?1, ?2, 0, {copied} FROM wallets WHERE id = ?3"
+                        ),
+                        (&uuid, format!("{name} ({device})"), main),
+                    )
+                    .map_err(sql_err)?;
+                this.conn
+                    .query_row("SELECT id FROM wallets WHERE uuid = ?1", [&uuid], |row| {
+                        row.get(0)
+                    })
+                    .map_err(sql_err)?
+            };
+            for (table, column) in &references {
+                this.conn
+                    .execute(
+                        &format!("UPDATE OR IGNORE {table} SET {column} = ?1 WHERE {column} = ?2"),
+                        (own, main),
+                    )
+                    .map_err(sql_err)?;
+            }
+            this.conn
+                .execute(
+                    "UPDATE wallets SET initial_balance = 0, initial_balance_minor = 0 WHERE id = ?1",
+                    [main],
+                )
+                .map_err(sql_err)?;
+            this.rename_moved_rows(own)
+        })?;
+        advance_ledger_revision(&self.db_path);
+        Ok(true)
+    }
+
+    /// Rows whose identity follows from their wallet get the one of the new
+    /// wallet: with the old one they would replace the group's own.
+    fn rename_moved_rows(&self, wallet: i64) -> P2pResult<()> {
+        self.set_capture(false)?;
+        for spec in TABLES
+            .iter()
+            .filter(|spec| spec.natural_key.contains(&"wallet_id"))
+        {
+            let filter = format!(" WHERE wallet_id = {wallet}");
+            for (old, fields) in self.rows_with_fields(spec, Some(&filter))? {
+                let Some(mut uuid) =
+                    schema::natural_uuid(spec, &fields).filter(|uuid| *uuid != old)
+                else {
+                    continue;
+                };
+                let taken: bool = self
+                    .conn
+                    .query_row(
+                        &format!(
+                            "SELECT EXISTS(SELECT 1 FROM {name} WHERE uuid = ?1
+                             UNION SELECT 1 FROM sync_entities WHERE uuid = ?1)",
+                            name = spec.name
+                        ),
+                        [&uuid],
+                        |row| row.get(0),
+                    )
+                    .map_err(sql_err)?;
+                if taken {
+                    let twin = format!("{uuid}\u{1f}{old}");
+                    uuid = Uuid::new_v5(&schema::NAMESPACE, twin.as_bytes()).to_string();
+                }
+                for sql in [
+                    format!("UPDATE {} SET uuid = ?1 WHERE uuid = ?2", spec.name),
+                    "UPDATE sync_outbox SET uuid = ?1 WHERE uuid = ?2".to_owned(),
+                    // Forgotten without a tombstone: nothing was deleted.
+                    "DELETE FROM sync_entities WHERE uuid = ?2 AND ?1 <> ?2".to_owned(),
+                ] {
+                    self.conn.execute(&sql, (&uuid, &old)).map_err(sql_err)?;
+                }
+            }
+        }
+        self.set_capture(true)
+    }
+
+    fn set_capture(&self, on: bool) -> P2pResult<()> {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('capture_changes', ?1)",
+                [if on { "1" } else { "0" }],
+            )
+            .map(|_| ())
+            .map_err(sql_err)
+    }
+
+    fn in_captured_tx(&self, f: impl FnOnce(&Self) -> P2pResult<()>) -> P2pResult<()> {
+        self.conn
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(sql_err)?;
+        let done = f(self).and_then(|()| self.conn.execute_batch("COMMIT").map_err(sql_err));
+        if done.is_err() {
+            let _ = self.conn.execute_batch("ROLLBACK");
+        }
+        done
     }
 
     /// Removes every synced row this device entered (the system wallet stays,

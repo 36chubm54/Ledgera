@@ -193,6 +193,7 @@ pub struct PeerClient {
     vouched: AtomicBool,
     /// The peer refused because the group's ledger has a number now.
     renumbered: AtomicBool,
+    patience: Duration,
 }
 
 /// What `GET /v1/pair` says while a device shows a pairing code.
@@ -239,6 +240,25 @@ impl PeerClient {
             cert: Mutex::new(None),
             vouched: AtomicBool::new(false),
             renumbered: AtomicBool::new(false),
+            patience: TIMEOUT,
+        }
+    }
+
+    /// How long an answer may take.
+    #[must_use]
+    pub(crate) fn with_patience(mut self, patience: Duration) -> Self {
+        self.patience = patience;
+        self
+    }
+
+    /// A step of pairing by one tap (`super::ask`). A build from before it
+    /// does not know the address.
+    pub(crate) fn ask(&self, method: &str, target: &str, body: Option<&Value>) -> P2pResult<Value> {
+        let (status, answer) = self.request_status(method, target, body, false)?;
+        match status {
+            200 => Ok(answer),
+            404 => Err(ErrorCode::PeerOutdated.because("the device cannot be asked to connect")),
+            _ => Err(self.refused(&format!("{method} {target}"), status, &answer)),
         }
     }
 
@@ -358,7 +378,7 @@ impl PeerClient {
             self.vouch()?;
         }
         let dial = tls::Dial::new(lock(&self.cert).clone());
-        match http::send_tls(&self.address, method, target, headers, raw, TIMEOUT, &dial) {
+        match http::send_tls(&self.address, method, target, headers, raw, self.patience, &dial) {
             Ok(response) => {
                 if dial.expected.is_none() {
                     // Pairing: keep the first certificate for the rest of it;
@@ -372,7 +392,7 @@ impl PeerClient {
                 // the group vouches for it, then send the request again.
                 self.vouch()?;
                 let dial = tls::Dial::new(lock(&self.cert).clone());
-                http::send_tls(&self.address, method, target, headers, raw, TIMEOUT, &dial)
+                http::send_tls(&self.address, method, target, headers, raw, self.patience, &dial)
             }
             Err(error) => Err(error),
         }

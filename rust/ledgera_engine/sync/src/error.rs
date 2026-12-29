@@ -51,6 +51,12 @@ pub enum ErrorCode {
     NoDiscovery,
     PortBusy,
     Stopped,
+    /// The person at the other device said no.
+    AskDeclined,
+    /// Nobody answered the request in time, or it was withdrawn.
+    AskExpired,
+    /// The other device is answering a request of a third one.
+    AskBusy,
     RestoreDeleted,
     RestoreExpired,
 
@@ -150,8 +156,13 @@ impl SyncError {
             _ if status == 401 && answer.get("group").is_some_and(Value::is_null) => {
                 ErrorCode::PeerLeft
             }
+            // Of the installation at the other end.
+            ErrorCode::LedgerElsewhere => ErrorCode::OtherLedger,
             ErrorCode::WrongCode
             | ErrorCode::PairingClosed
+            | ErrorCode::AskDeclined
+            | ErrorCode::AskExpired
+            | ErrorCode::AskBusy
             | ErrorCode::ClockSkew
             | ErrorCode::BaseCurrency
             | ErrorCode::Insecure => code,

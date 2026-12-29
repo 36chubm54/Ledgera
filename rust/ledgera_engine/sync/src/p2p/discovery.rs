@@ -94,6 +94,10 @@ pub struct Announcement {
     pub pairing: bool,
     #[serde(default)]
     pub reply: bool,
+    /// Can be asked to connect by one tap (`super::ask`); not signed, so that
+    /// builds before it still accept the signature.
+    #[serde(default)]
+    pub asks: bool,
     /// Head of the sender's change journal (its last `lseq`). A peer pulls on
     /// an announcement only when this grew; 0 means a build that does not send it.
     #[serde(default)]
@@ -118,6 +122,7 @@ impl Announcement {
             port,
             group: group.to_owned(),
             pairing,
+            asks: true,
             reply: false,
             head: 0,
             ts: 0,
@@ -125,7 +130,8 @@ impl Announcement {
         }
     }
 
-    /// The fields the group signature covers: everything but `reply` and `sig`.
+    /// The fields the group signature covers: everything but `asks`,
+    /// `reply` and `sig`.
     pub fn signed_text(&self) -> String {
         format!(
             "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
