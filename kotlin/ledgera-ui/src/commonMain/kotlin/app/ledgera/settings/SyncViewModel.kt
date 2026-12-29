@@ -232,8 +232,9 @@ class SyncViewModel(
         pageOpen = true
         launchSafely {
             if (!state.value.enabled && !withContext(storeDispatcher) { runCatching { store.isEnabled() }.getOrDefault(false) }) {
-                val key = withContext(storeDispatcher) { runCatching { groupKey ?: loadStoredKey() } }
-                if (key.isFailure || key.getOrNull() != null) return@launchSafely
+                // Secure storage that cannot be read gives no key either: pairing then lasts until the app closes.
+                val key = withContext(storeDispatcher) { runCatching { groupKey ?: loadStoredKey() }.getOrNull() }
+                if (key != null) return@launchSafely
                 switching.withLock { if (pageOpen && !isRunning()) startService(searching = true) }
             }
             if (isRunning()) {

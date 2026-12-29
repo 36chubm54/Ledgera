@@ -68,6 +68,16 @@ class TapPairingTest {
     }
 
     @Test
+    fun secureStorageThatFailsDoesNotStopTheSearch() {
+        val broken = object : SyncSettingsStore by store {
+            override fun loadGroupKey(): String? = error("Secure storage unavailable")
+        }
+        val vm = viewModel(broken)
+        vm.beginSearch()
+        assertTrue(vm.state.value.searching)
+    }
+
+    @Test
     fun theSwitchKeepsTheSearchRunning() {
         val vm = searching()
         vm.enable()

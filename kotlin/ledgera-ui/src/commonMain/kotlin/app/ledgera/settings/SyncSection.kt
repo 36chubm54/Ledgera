@@ -100,6 +100,8 @@ fun SyncSection(viewModel: SyncViewModel) {
                     enabled = !state.busy,
                 )
             }
+            // Above the details: they push it out of sight once a device is paired.
+            state.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
             val status = state.status
             if (state.enabled || state.searching) {
                 NearbyDevices(state, onConnect = viewModel::connect)
@@ -204,7 +206,6 @@ fun SyncSection(viewModel: SyncViewModel) {
                     color = Ledgera.colors.warning,
                 )
             }
-            state.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
             state.joinedFingerprint?.let { (name, fingerprint) ->
                 LText(
                     "Fingerprint of $name: $fingerprint. It must match the fingerprint shown next to the code on that device; if not, leave the group and pair again.",
