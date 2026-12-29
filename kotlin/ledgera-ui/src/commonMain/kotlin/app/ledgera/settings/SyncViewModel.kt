@@ -2,6 +2,7 @@ package app.ledgera.settings
 
 import app.ledgera.bridge.LocalSyncEngine
 import app.ledgera.model.ProfileGroup
+import app.ledgera.model.SyncAskWant
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
@@ -22,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -86,6 +89,8 @@ class InMemorySyncSettingsStore(
 
 data class SyncUiState(
     val enabled: Boolean = false,
+    /** Sync is off and runs only while its page is open, to find devices to pair with. */
+    val searching: Boolean = false,
     /** Exchange on its own after edits and when a peer has news. */
     val autoSync: Boolean = true,
     val busy: Boolean = false,
@@ -126,6 +131,8 @@ class SyncViewModel(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     /** How often the status is polled while sync runs; null polls only on demand (tests). */
     pollIntervalMillis: Long? = 2_000,
+    /** How often a question of another device is looked for, and the answer to this one's; null as above. */
+    askIntervalMillis: Long? = 700,
     /** Secure storage may start a process or wait for a keychain: keep it off the UI thread. */
     private val storeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val profiles: ProfileGroups = NoOtherProfiles,
@@ -142,12 +149,38 @@ class SyncViewModel(
     private val tasks = SyncTasks(
         scope = scope,
         pollIntervalMillis = pollIntervalMillis,
-        poll = ::refreshNow,
+        poll = ::poll,
         onBusy = { busy ->
             mutableState.update { if (busy) it.copy(busy = true, error = null, notice = null) else it.copy(busy = false) }
         },
         onError = { code -> mutableState.update { it.copy(error = syncErrorText(code), notice = null) } },
     )
+
+    /** Whether sync starts, stops or stays: one at a time. */
+    private val switching = Mutex()
+    private var pageOpen = false
+
+    private val tap = TapPairing(
+        engine = engine,
+        host = object : TapPairingHost {
+            override suspend fun tellOtherLedgers() = this@SyncViewModel.tellOtherLedgers()
+
+            override suspend fun beforeLeaving() {
+                cloud?.onLeaveGroup()
+            }
+
+            override suspend fun paired(groupKey: String, notice: String) {
+                rememberKey(groupKey)
+                mutableState.update { it.copy(notice = notice, error = null) }
+                refreshNow()
+            }
+        },
+        launch = { block -> launchSafely { block() } },
+    )
+    private val askTasks = SyncTasks(scope, askIntervalMillis, poll = tap::follow, onBusy = {}, onError = {})
+
+    /** Pairing by one tap, from both sides. */
+    val pairing: StateFlow<TapPairingState> = tap.state
 
     /** Called once at launch: resumes sync if it was on when the app closed. */
     fun start() {
@@ -167,22 +200,80 @@ class SyncViewModel(
     fun enable() {
         runCatching { store.setEnabled(true) }
         mutableState.update { it.copy(enabled = true, error = null, notice = null) }
-        launchSafely { startService() }
+        launchSafely {
+            switching.withLock { if (state.value.searching) keepRunning() else startService() }
+        }
     }
 
     fun disable() {
         runCatching { store.setEnabled(false) }
+        launchSafely { switching.withLock { switchOff() } }
+    }
+
+    private suspend fun switchOff() {
+        engine.stopSync()
+        mutableState.value = SyncUiState(
+            enabled = false,
+            autoSync = state.value.autoSync,
+            inGroup = groupKey != null,
+            keyNotStored = state.value.keyNotStored,
+        )
+        // Last: this may run inside the poll itself.
+        askTasks.stopPolling()
         tasks.stopPolling()
+    }
+
+    /**
+     * The sync page is open: devices nearby are looked for, and this one can be found. With sync off
+     * that lasts as long as the page, unless a device is paired meanwhile. A device that is in a group
+     * was switched off by the person and stays off.
+     */
+    fun beginSearch() {
+        pageOpen = true
         launchSafely {
-            engine.stopSync()
-            mutableState.value = SyncUiState(
-                enabled = false,
-                autoSync = state.value.autoSync,
-                inGroup = groupKey != null,
-                keyNotStored = state.value.keyNotStored,
-            )
+            if (!state.value.enabled && !withContext(storeDispatcher) { runCatching { store.isEnabled() }.getOrDefault(false) }) {
+                val key = withContext(storeDispatcher) { runCatching { groupKey ?: loadStoredKey() } }
+                if (key.isFailure || key.getOrNull() != null) return@launchSafely
+                switching.withLock { if (pageOpen && !isRunning()) startService(searching = true) }
+            }
+            if (isRunning()) {
+                tellOtherLedgers()
+                engine.lookAroundForSync()
+            }
         }
     }
+
+    fun endSearch() {
+        pageOpen = false
+        launchSafely { settleSearch() }
+    }
+
+    /** Ends a search nobody looks at any more, unless a device is being paired. */
+    private suspend fun settleSearch() = switching.withLock {
+        if (state.value.searching && !pageOpen && !tap.busy) switchOff()
+    }
+
+    /** Sync that ran only for the search stays on, as the switch would turn it on. */
+    private suspend fun keepRunning() {
+        if (!state.value.searching) return
+        withContext(storeDispatcher) { runCatching { store.setEnabled(true) } }
+        mutableState.update { it.copy(enabled = true, searching = false) }
+    }
+
+    fun connect(device: SyncNearbyDevice) = tap.connect(device)
+
+    fun chooseLedger(want: SyncAskWant) = tap.choose(want)
+
+    fun confirmPairingNumber() = tap.confirmNumber()
+
+    fun cancelAsking() = tap.cancel()
+
+    fun answerAsk(allow: Boolean) = tap.answer(allow)
+
+    fun hideAsk() = tap.hideIncoming()
+
+    /** One look at both sides of a pairing by one tap; the loop does it while sync runs. */
+    internal suspend fun followAsks() = tap.follow()
 
     /**
      * The ledger is about to close: polling ends, and so does a start still waiting for secure
@@ -190,6 +281,7 @@ class SyncViewModel(
      */
     fun hold() {
         tasks.hold()
+        askTasks.hold()
         starting?.cancel()
     }
 
@@ -206,8 +298,14 @@ class SyncViewModel(
     /** The ledger stays open after [hold]; [resume]: sync had been started before. */
     fun release(resume: Boolean) {
         tasks.release()
+        askTasks.release()
         if (!resume) return
-        if (stopped || !isRunning()) start() else tasks.startPolling()
+        if (stopped || !isRunning()) {
+            start()
+        } else {
+            tasks.startPolling()
+            askTasks.startPolling()
+        }
         stopped = false
     }
 
@@ -388,7 +486,7 @@ class SyncViewModel(
 
     /** Turns sync on (remembered, as the switch does) and waits until the service runs. */
     override suspend fun ensureRunning() {
-        if (isRunning()) return
+        if (isRunning()) return keepRunning()
         // Sync is starting already (launch resumes it): wait for that instead of starting twice.
         if (state.value.enabled) {
             withTimeoutOrNull(SERVICE_START_WAIT_MILLIS) { state.first { it.status != null || it.error != null } }
@@ -466,6 +564,11 @@ class SyncViewModel(
         mutableState.update { it.copy(joinedFingerprint = null) }
     }
 
+    private suspend fun poll() {
+        refreshNow()
+        if (state.value.searching && !pageOpen) settleSearch()
+    }
+
     /** Polls status, nearby devices, peers and conflicts once. */
     suspend fun refreshNow() {
         val status = engine.syncStatus()
@@ -498,7 +601,7 @@ class SyncViewModel(
         }
     }
 
-    private suspend fun startService() {
+    private suspend fun startService(searching: Boolean = false) {
         val keyResult = withContext(storeDispatcher) { runCatching { groupKey ?: loadStoredKey() } }
         groupKey = keyResult.getOrNull()
         val followed = keyResult.isSuccess && followRevokes()
@@ -509,7 +612,8 @@ class SyncViewModel(
         )
         mutableState.update {
             it.copy(
-                enabled = true,
+                enabled = it.enabled || !searching,
+                searching = searching && !it.enabled,
                 autoSync = autoSync,
                 startedAtSeconds = currentEpochSeconds(),
                 status = status,
@@ -520,6 +624,7 @@ class SyncViewModel(
         if (followed) mutableState.update { it.copy(notice = REVOKED_ELSEWHERE_NOTICE) }
         refreshNow()
         tasks.startPolling()
+        askTasks.startPolling()
     }
 
     /**
@@ -565,6 +670,7 @@ class SyncViewModel(
     }
 
     private suspend fun rememberKey(key: String) {
+        keepRunning()
         // A key that could not be stored before gets another try: secure storage may work by now.
         if (key == groupKey && !state.value.keyNotStored) return
         groupKey = key

@@ -55,6 +55,13 @@ import app.ledgera.model.CloudSignIn
 import app.ledgera.model.CloudStatus
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncException
+import app.ledgera.engine.SyncAskProgressDto
+import app.ledgera.engine.SyncAskWant as NativeSyncAskWant
+import app.ledgera.model.SyncAskLook
+import app.ledgera.model.SyncAskProgress
+import app.ledgera.model.SyncAskStarted
+import app.ledgera.model.SyncAskWant
+import app.ledgera.model.SyncAsked
 import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
@@ -546,8 +553,39 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         engine.syncRestoreAllConflicts().let { it.restored to it.failed }
     }
     override suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = onEngine {
-        engine.syncNearbyDevices().map { SyncNearbyDevice(it.deviceId, it.name, it.address, it.sameGroup, it.pairingOpen) }
+        engine.syncNearbyDevices().map { SyncNearbyDevice(it.deviceId, it.name, it.address, it.sameGroup, it.pairingOpen, it.asks) }
     }
+    override suspend fun lookAroundForSync() = onEngine { engine.syncLookAround() }
+    override suspend fun lookBeforeAsking(address: String): SyncAskLook = onEngine {
+        engine.syncAskLook(address).let {
+            SyncAskLook(it.deviceId, it.name, it.want?.toModel(), it.canMerge, it.keyOnly, it.leaves)
+        }
+    }
+    override suspend fun askToPair(want: SyncAskWant): SyncAskStarted = onEngine {
+        val native = when (want) {
+            SyncAskWant.TAKE -> NativeSyncAskWant.TAKE
+            SyncAskWant.GIVE -> NativeSyncAskWant.GIVE
+            SyncAskWant.MERGE -> NativeSyncAskWant.MERGE
+        }
+        engine.syncAskStart(native).let { SyncAskStarted(it.number, it.expiresInS) }
+    }
+    override suspend fun askProgress(): SyncAskProgress = onEngine {
+        when (val progress = engine.syncAskProgress()) {
+            is SyncAskProgressDto.Waiting -> SyncAskProgress.Waiting(progress.secondsLeft)
+            SyncAskProgressDto.Allowed -> SyncAskProgress.Allowed
+            SyncAskProgressDto.Declined -> SyncAskProgress.Declined
+            SyncAskProgressDto.Expired -> SyncAskProgress.Expired
+        }
+    }
+    override suspend fun finishAsking(): SyncJoinResult = onEngine { engine.syncAskFinish().toModel() }
+    override suspend fun cancelAsking() = onEngine { engine.syncAskCancel() }
+    override suspend fun askedToPair(): SyncAsked? = onEngine {
+        engine.syncAsked()?.let {
+            SyncAsked(it.id, it.name, it.number, it.want.toModel(), it.expiresInS, it.replaces, it.keyOnly, it.leaves)
+        }
+    }
+    override suspend fun answerAsked(id: String, allow: Boolean): String? = onEngine { engine.syncAnswerAsked(id, allow) }
+    override suspend fun takeGivenGroup(): SyncJoinResult? = onEngine { engine.syncTakeGiven()?.toModel() }
     override suspend fun syncPeers(): List<SyncPeer> = onEngine {
         engine.syncPeers().map {
             SyncPeer(
@@ -1781,6 +1819,12 @@ private fun SyncPeerResultDto.toModel() = SyncPeerResult(
     sentByTable = sentByTable.toModel(),
     waitsForPeer = waitsForPeer,
 )
+
+private fun NativeSyncAskWant.toModel(): SyncAskWant = when (this) {
+    NativeSyncAskWant.TAKE -> SyncAskWant.TAKE
+    NativeSyncAskWant.GIVE -> SyncAskWant.GIVE
+    NativeSyncAskWant.MERGE -> SyncAskWant.MERGE
+}
 
 private fun SyncJoinResultDto.toModel() =
     SyncJoinResult(groupKey, peerDeviceId, peerName, received, peerFingerprint, backupPath)

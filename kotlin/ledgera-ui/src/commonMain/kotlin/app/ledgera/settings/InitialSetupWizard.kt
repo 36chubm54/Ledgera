@@ -408,7 +408,7 @@ private fun WizardDialog(
                                 OutlinedButton(onClick = ::chooseBackup, enabled = !busy) { LText("Restore from backup") }
                             }
                             InitialSetupStep.SYNC -> {
-                                LText("Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.")
+                                LText("Already use Ledgera on another device? Open Settings, Sync there and tap it in the list below to get the same ledger here. You can skip this step.")
                                 if (syncViewModel != null) {
                                     SyncSection(syncViewModel)
                                 } else {
@@ -461,6 +461,7 @@ private fun WizardDialog(
             }
         },
     )
+    syncViewModel?.let { IncomingAskDialog(it) }
 }
 
 private const val WIZARD_CLOSE_MILLIS = 220

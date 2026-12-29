@@ -36,6 +36,9 @@ internal fun syncErrorText(code: SyncErrorCode, cloud: Boolean = false): String 
     SyncErrorCode.STOPPED -> "Sync between devices is not running"
     SyncErrorCode.RESTORE_DELETED -> "This edit refers to an entry deleted since and cannot be restored"
     SyncErrorCode.RESTORE_EXPIRED -> "This replaced edit is no longer kept"
+    SyncErrorCode.ASK_DECLINED -> "The other device declined the connection. To ask again, open the Sync page there"
+    SyncErrorCode.ASK_EXPIRED -> "The connection was not confirmed in time: try again"
+    SyncErrorCode.ASK_BUSY -> "The other device is answering another request: try again in a minute"
 
     SyncErrorCode.SIGNED_OUT -> "This device was signed out of the cloud. Sign in again to sync through it"
     SyncErrorCode.SERVER_ADDRESS -> "Enter the server address: it must start with https://"

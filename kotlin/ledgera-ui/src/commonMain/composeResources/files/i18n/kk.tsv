@@ -871,7 +871,6 @@ Let's set up Ledgera. You can change all of this later in Settings.	Ledgera-ны
 Moving from another device? Restore a Ledgera backup instead of starting from scratch.	Басқа құрылғыдан көшесіз бе? Нөлден бастаудың орнына Ledgera сақтық көшірмесін қалпына келтіріңіз.
 Restore from backup	Сақтық көшірмеден қалпына келтіру
 Unable to restore backup	Сақтық көшірмені қалпына келтіру мүмкін болмады
-Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.	Ledgera-ны басқа құрылғыда қолданасыз ба? Осында сол есепті алу үшін оның тобына қосылыңыз. Бұл қадамды өткізіп, синхрондауды кейін Баптауларда қосуға болады.
 Sync is not available in this build.	Бұл құрастырмада синхрондау қолжетімсіз.
 Choose how to use Ledgera on this device.	Бұл құрылғыда Ledgera-ны қалай қолданатыныңызды таңдаңыз.
 Use without an account	Аккаунтсыз
@@ -1507,3 +1506,41 @@ This text helps to find the cause. Check it before sending: it may contain amoun
 invalid initial_balance	Бастапқы қалдық қате
 Amount must be positive	Сома нөлден үлкен болуы керек
 Choose the profile to open on this device.	Осы құрылғыда ашылатын профильді таңдаңыз.
+Connect	Қосу
+Connect to {name}	{name} құрылғысына қосылу
+Connect {name}?	{name} құрылғысын қосу керек пе?
+Connecting {name}	{name} қосылуда
+Allow the connection on the other device. It shows the same number:	Екінші құрылғыда қосылуға рұқсат беріңіз. Онда дәл осы сан көрсетілген:
+Time left: {seconds} s	Қалды: {seconds} с
+Is the number the same?	Сан бірдей ме?
+The number matches	Сан бірдей
+{name} allowed the connection. Your entries go there after you compare the numbers.	{name}: қосылуға рұқсат берілді. Сандарды салыстырғаннан кейін жазбаларыңыз сонда жіберіледі.
+Transferring the ledger…	Есеп жіберілуде…
+Enter the code	Кодты енгізу
+Decline	Қабылдамау
+Allow	Рұқсат беру
+Replace and connect	Ауыстыру және қосу
+Allow it only if that device shows the same number:	Сол құрылғыда дәл осы сан көрсетілсе ғана рұқсат беріңіз:
+Hide	Жасыру
+Now confirm the number on the other device. Its ledger arrives after that.	Енді екінші құрылғыда санды растаңыз. Содан кейін оның есебі келеді.
+The devices are not connected	Құрылғылар қосылмады
+It is one of your devices and only missed the new sync key.	Бұл сіздің құрылғыларыңыздың бірі, ол тек жаңа синхрондау кілтін алмай қалған.
+That device will get this ledger, and the two will stay in sync.	Ол құрылғы осы есепті алады, әрі қарай екеуі синхрондалып тұрады.
+The entries of both devices will become one ledger.	Екі құрылғының жазбалары бір есепке бірігеді.
+The ledger on this device will be replaced with the one from there. A copy of it is saved first.	Осы құрылғыдағы есеп сол жақтағы есеппен ауыстырылады. Көшірмесі сақталады.
+This device will get the ledger from there, and the two will stay in sync.	Бұл құрылғы сол жақтағы есепті алады, әрі қарай екеуі синхрондалып тұрады.
+Both devices have entries. Which ledger should they share?	Екі құрылғыда да жазбалар бар. Қай есеп ортақ болсын?
+Take the ledger from there	Сол құрылғыдағы есепті алу
+It replaces the one on this device. A copy of yours is saved first.	Ол осы құрылғыдағы есепті ауыстырады. Сіздікінің көшірмесі сақталады.
+Give mine	Өзімдікін беру
+It replaces the one on the other device. A copy is saved there first.	Ол сол құрылғыдағы есепті ауыстырады. Көшірмесі сонда сақталады.
+Both devices get all entries.	Екі құрылғыда да барлық жазба болады.
+Not possible: the devices use different base currencies.	Мүмкін емес: құрылғылардың базалық валюталары әртүрлі.
+If you take the ledger or merge:	Есепті алсаңыз немесе біріктірсеңіз:
+This device will stop syncing with: {names}	Бұл құрылғы мыналармен синхрондалуын тоқтатады: {names}
+Looking for devices… Open this page in Ledgera on the other device too. Both must be on the same network.	Құрылғылар ізделуде… Екінші құрылғыда да Ledgera ішінде осы бетті ашыңыз. Екеуі бір желіде болуы керек.
+That device runs an older Ledgera, which connects only by code. Choose Add a device there and enter the code here.	Ол құрылғыда Ledgera ескірек, ол тек код арқылы қосылады. Сонда «Құрылғы қосу» таңдап, кодты осында енгізіңіз.
+The other device declined the connection. To ask again, open the Sync page there	Екінші құрылғы қосылудан бас тартты. Қайта сұрау үшін сонда «Синхрондау» бетін ашыңыз
+The connection was not confirmed in time: try again	Қосылу уақытында расталмады: қайта көріңіз
+The other device is answering another request: try again in a minute	Екінші құрылғы басқа сұрауға жауап беруде: бір минуттан кейін қайталаңыз
+Already use Ledgera on another device? Open Settings, Sync there and tap it in the list below to get the same ledger here. You can skip this step.	Ledgera-ны басқа құрылғыда қолданасыз ба? Сонда «Баптаулар», «Синхрондау» бетін ашып, төмендегі тізімнен таңдаңыз: осында да сол есеп болады. Бұл қадамды өткізіп жіберуге болады.

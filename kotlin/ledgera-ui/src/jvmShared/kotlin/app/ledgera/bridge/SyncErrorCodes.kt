@@ -58,6 +58,9 @@ internal fun NativeSyncErrorCode.toModel(): SyncErrorCode = when (this) {
     NativeSyncErrorCode.CLOUD_PAIRING_CLOSED -> SyncErrorCode.CLOUD_PAIRING_CLOSED
     NativeSyncErrorCode.OTHER_GROUP -> SyncErrorCode.OTHER_GROUP
     NativeSyncErrorCode.STALE_DEVICE -> SyncErrorCode.STALE_DEVICE
+    NativeSyncErrorCode.ASK_DECLINED -> SyncErrorCode.ASK_DECLINED
+    NativeSyncErrorCode.ASK_EXPIRED -> SyncErrorCode.ASK_EXPIRED
+    NativeSyncErrorCode.ASK_BUSY -> SyncErrorCode.ASK_BUSY
     // Nothing to tell the person apart from "it failed".
     NativeSyncErrorCode.GROUP_CHANGED,
     NativeSyncErrorCode.PEER_BUSY,

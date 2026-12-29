@@ -54,13 +54,14 @@ class AndroidLedger(context: Context, relayServer: String) {
 
     /**
      * Without this lock the Wi-Fi of a phone drops the announcements of other devices. It costs
-     * battery, so only while the app is in front and sync is on.
+     * battery, so only while the app is in front and sync is on
+     * or looks for devices to pair with.
      */
     private suspend fun holdMulticast(context: Context) {
         val wifi = context.getSystemService(WifiManager::class.java) ?: return
         val lock = wifi.createMulticastLock("ledgera-sync").apply { setReferenceCounted(false) }
         val syncing = host.state.flatMapLatest { state ->
-            (state.view as? LedgerView.Open)?.ledger?.sync?.state?.map { it.enabled } ?: flowOf(false)
+            (state.view as? LedgerView.Open)?.ledger?.sync?.state?.map { it.enabled || it.searching } ?: flowOf(false)
         }
         combine(visible, syncing) { front, on -> front && on }.distinctUntilChanged().collect { needed ->
             if (needed) lock.acquire() else if (lock.isHeld) lock.release()

@@ -29,6 +29,11 @@ enum class SyncErrorCode {
     STOPPED,
     RESTORE_DELETED,
     RESTORE_EXPIRED,
+    /** Pairing by one tap: the person on the other device said no, or said so before. */
+    ASK_DECLINED,
+    ASK_EXPIRED,
+    /** Another device is asking there right now. */
+    ASK_BUSY,
 
     SIGNED_OUT,
     SERVER_ADDRESS,

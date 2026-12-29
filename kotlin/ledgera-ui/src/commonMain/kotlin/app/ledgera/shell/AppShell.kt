@@ -78,6 +78,7 @@ import app.ledgera.mandatory.MandatoryScreen
 import app.ledgera.mandatory.MandatoryViewModel
 import app.ledgera.mandatory.NoMandatoryFileActions
 import app.ledgera.mandatory.PendingPaymentsDialog
+import app.ledgera.settings.IncomingAskDialog
 import app.ledgera.operations.OperationsScreen
 import app.ledgera.operations.OperationsFileActions
 import app.ledgera.operations.NoOperationsFileActions
@@ -181,6 +182,7 @@ fun AppShell(
     val distributionViewModel = ledger.distribution
     val dashboardViewModel = ledger.dashboard
     val syncViewModel = ledger.sync
+    val setupPending by ledger.setupPending.collectAsState()
     val accountViewModel = ledger.account
     val state by viewModel.state.collectAsState()
     val navigation = ledger.navigation
@@ -787,6 +789,8 @@ fun AppShell(
                 )
             }
         }
+        // The first-launch wizard covers this window and asks by itself.
+        if (!setupPending) IncomingAskDialog(syncViewModel)
         if (pendingState.open) {
             PendingPaymentsDialog(
                 viewModel = pendingPayments,

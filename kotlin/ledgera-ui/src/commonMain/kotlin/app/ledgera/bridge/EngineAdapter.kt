@@ -89,6 +89,11 @@ import app.ledgera.model.CloudStatus
 import app.ledgera.model.ProfileGroup
 import app.ledgera.model.SavedLedger
 import app.ledgera.model.SyncConflict
+import app.ledgera.model.SyncAskLook
+import app.ledgera.model.SyncAskProgress
+import app.ledgera.model.SyncAskStarted
+import app.ledgera.model.SyncAskWant
+import app.ledgera.model.SyncAsked
 import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
@@ -451,6 +456,21 @@ interface LocalSyncEngine {
     suspend fun restoreSyncConflict(id: Long): Unit = error("Sync is unavailable")
     suspend fun dismissSyncConflict(id: Long) = Unit
     suspend fun nearbySyncDevices(): List<SyncNearbyDevice> = emptyList()
+    /** This device says that it is here, and those declined earlier may ask again. */
+    suspend fun lookAroundForSync() = Unit
+    /** Pairing by one tap: which way the ledger would go. Nothing shows on the other device yet. */
+    suspend fun lookBeforeAsking(address: String): SyncAskLook = error("Sync is unavailable")
+    /** Puts the question on the screen of the device [lookBeforeAsking] was last called for. */
+    suspend fun askToPair(want: SyncAskWant): SyncAskStarted = error("Sync is unavailable")
+    suspend fun askProgress(): SyncAskProgress = error("Sync is unavailable")
+    /** After [SyncAskProgress.Allowed]: enters the other device's group, or hands this one's over. */
+    suspend fun finishAsking(): SyncJoinResult = error("Sync is unavailable")
+    suspend fun cancelAsking() = Unit
+    suspend fun askedToPair(): SyncAsked? = null
+    /** The group key to store when the other device enters this one's group; else it comes with [takeGivenGroup]. */
+    suspend fun answerAsked(id: String, allow: Boolean): String? = error("Sync is unavailable")
+    /** Once: what came of the group another device handed over. */
+    suspend fun takeGivenGroup(): SyncJoinResult? = null
     suspend fun syncPeers(): List<SyncPeer> = emptyList()
     /**
      * Starts a group of this device's own though the cloud account has other devices; returns its key

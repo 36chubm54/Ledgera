@@ -82,6 +82,43 @@ schema and the frozen Tkinter app sees no change.
    serving device counts its last page as delivered only then, not when it
    served it.
 
+## Pairing by one tap
+
+A tap on a nearby device pairs without typing anything; the code and the
+address stay as the other way in. The rules are in `p2p/ask.rs`, the requests
+in `p2p/service/asking.rs`, the screens in `settings/TapPairing.kt`.
+
+- **Finding.** The open "Synchronization" page (and that step of the
+  first-launch wizard) looks for devices even with the switch off: the
+  service runs only while the page is open and nothing is stored. The first
+  pairing turns the switch on. A device with a stored group key whose sync
+  the person switched off is not started. Starting the service adds the sync
+  metadata to the ledger file, as the switch does. Announcements carry `asks`;
+  a build without it is offered the code dialog.
+- **Direction.** Who taps does not matter. `GET /v1/ask` returns a `Side`
+  (has entries, base currency, group hint, fingerprints of the key and of the
+  keys before it) and `Side::plan` decides: a device without entries takes the
+  other's ledger, two devices without entries go to the one that has peers,
+  and with entries on both the asking person chooses to take, to give or to
+  merge. Merging needs one base currency. A device that only missed the new
+  key of its group gets the key and nothing else.
+- **The number.** Both screens show the same six digits. The asking device
+  sends a commitment to its random part (`POST /v1/ask`), gets the other's,
+  then reveals its own (`/v1/ask/show`); the number is a hash of both parts,
+  both TLS certificates, both device ids and the direction. Someone in the
+  middle has other certificates and one guess in a million. The number is
+  compared on the asked device before "Allow", and on the asking one too when
+  its entries are about to leave it (give, merge).
+- **Answer.** One question at a time, for 60 s, over any screen. The key goes
+  out in `/v1/ask/state` only after "Allow"; with "give" the asking device
+  hands its key over in `/v1/ask/give`, and the asked one saves a backup and
+  enters the group. A declined device (by id and address) cannot ask again
+  until the page is opened there.
+- **Leaving a group.** A device that enters another group forgets the devices
+  of the old one; both dialogs name them before. The fingerprints of the keys
+  it held stay in `sync_state`, so the devices left behind can be told from
+  strangers.
+
 ## Joining by address
 
 "Join a group" takes an address (`192.168.1.20`, or `host:port`) and the
@@ -163,6 +200,12 @@ in the notice), then, once the code has been accepted, removes every synced
 row except the system wallet and forgets the journal with change capture
 off, so no deletion reaches the group. Its base currency does not hold the
 join back: the emptied ledger takes the group's.
+
+The main wallet has one identity in every ledger, so merging would lose the
+starting balance of the joining device. When a ledger is merged into a group
+it was not in, its main wallet with a balance or operations is first set
+aside as an ordinary wallet "Main Wallet (device name)" with all of them; an
+empty one simply becomes the group's.
 
 ## Ledgers with a number
 

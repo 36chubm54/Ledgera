@@ -1137,7 +1137,57 @@ data class SyncJoinResult(
     /** Where this ledger's entries were saved before the group's data replaced them. */
     val backupPath: String? = null,
 )
-data class SyncNearbyDevice(val deviceId: String, val name: String, val address: String, val sameGroup: Boolean, val pairingOpen: Boolean)
+data class SyncNearbyDevice(
+    val deviceId: String,
+    val name: String,
+    val address: String,
+    val sameGroup: Boolean,
+    val pairingOpen: Boolean,
+    /** It pairs with one tap; an older build only by code. */
+    val asks: Boolean = false,
+)
+
+/** Which way the ledger goes when devices pair with one tap, seen from the device that asks. */
+enum class SyncAskWant { TAKE, GIVE, MERGE }
+
+/** What a person has to know before asking a device. */
+data class SyncAskLook(
+    val deviceId: String,
+    val name: String,
+    /** Null when both devices have entries: the person says. */
+    val want: SyncAskWant?,
+    /** False when the base currencies differ. */
+    val canMerge: Boolean,
+    /** Both are in one group already, and one of them only missed its new key. */
+    val keyOnly: Boolean = false,
+    /** Devices this one leaves by taking the other's ledger or merging. */
+    val leaves: List<String> = emptyList(),
+)
+
+/** [number] is on both screens, to compare by eye. */
+data class SyncAskStarted(val number: String, val expiresInSeconds: Long)
+
+sealed interface SyncAskProgress {
+    data class Waiting(val secondsLeft: Long) : SyncAskProgress
+    data object Allowed : SyncAskProgress
+    data object Declined : SyncAskProgress
+    data object Expired : SyncAskProgress
+}
+
+/** The question another device put on this screen. */
+data class SyncAsked(
+    val id: String,
+    val name: String,
+    val number: String,
+    val want: SyncAskWant,
+    val expiresInSeconds: Long,
+    /** The entries here make way for the other's, after a backup. */
+    val replaces: Boolean = false,
+    val keyOnly: Boolean = false,
+    /** Devices this one leaves by allowing it. */
+    val leaves: List<String> = emptyList(),
+)
+
 /** Changes of one table (`records`, `wallets`, ...) in an exchange. */
 data class SyncTableCount(val tableName: String, val count: Long)
 

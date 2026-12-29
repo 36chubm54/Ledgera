@@ -1,0 +1,291 @@
+package app.ledgera.settings
+
+import app.ledgera.bridge.LocalSyncEngine
+import app.ledgera.model.SyncAskLook
+import app.ledgera.model.SyncAskProgress
+import app.ledgera.model.SyncAskStarted
+import app.ledgera.model.SyncAskWant
+import app.ledgera.model.SyncAsked
+import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncException
+import app.ledgera.model.SyncJoinResult
+import app.ledgera.model.SyncNearbyDevice
+import app.ledgera.model.SyncStartRequest
+import app.ledgera.model.SyncStatus
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class TapPairingTest {
+    private val engine = AskEngine()
+    private val store = InMemorySyncSettingsStore()
+    private val laptop = SyncNearbyDevice("d2", "Laptop", "10.0.0.2:53319", sameGroup = false, pairingOpen = false, asks = true)
+
+    private fun viewModel(store: SyncSettingsStore = this.store) = SyncViewModel(
+        engine = engine,
+        store = store,
+        deviceName = "Phone",
+        scope = CoroutineScope(Dispatchers.Unconfined),
+        pollIntervalMillis = null,
+        askIntervalMillis = null,
+        storeDispatcher = Dispatchers.Unconfined,
+    )
+
+    private fun searching() = viewModel().also { it.beginSearch() }
+
+    private fun SyncViewModel.follow() = runBlocking { followAsks() }
+
+    private fun question(want: SyncAskWant, replaces: Boolean = false, leaves: List<String> = emptyList()) =
+        SyncAsked("q1", "Laptop", "482 913", want, 55, replaces = replaces, leaves = leaves)
+
+    @Test
+    fun theOpenPageLooksForDevicesAndLeavesSyncOff() {
+        val vm = searching()
+        assertTrue(vm.state.value.searching)
+        assertFalse(vm.state.value.enabled)
+        assertFalse(store.isEnabled())
+        assertEquals(1, engine.lookedAround)
+
+        vm.endSearch()
+        assertFalse(engine.running)
+        assertFalse(vm.state.value.searching)
+        assertNull(vm.state.value.status)
+    }
+
+    @Test
+    fun syncSwitchedOffInAGroupStaysOff() {
+        val vm = viewModel(InMemorySyncSettingsStore(key = "k1", enabled = false))
+        vm.beginSearch()
+        assertEquals(0, engine.starts)
+        assertFalse(vm.state.value.searching)
+    }
+
+    @Test
+    fun theSwitchKeepsTheSearchRunning() {
+        val vm = searching()
+        vm.enable()
+        assertTrue(store.isEnabled())
+        assertFalse(vm.state.value.searching)
+        vm.endSearch()
+        assertTrue(engine.running)
+        assertEquals(1, engine.starts)
+    }
+
+    @Test
+    fun anEmptyDeviceTakesTheLedgerWithOneTap() {
+        val vm = searching()
+        vm.connect(laptop)
+        val waiting = assertIs<OutgoingAsk.Waiting>(vm.pairing.value.outgoing)
+        assertEquals("482 913", waiting.number)
+
+        engine.progress = SyncAskProgress.Waiting(31)
+        vm.follow()
+        assertEquals(31, assertIs<OutgoingAsk.Waiting>(vm.pairing.value.outgoing).secondsLeft)
+
+        engine.progress = SyncAskProgress.Allowed
+        vm.follow()
+        assertNull(vm.pairing.value.outgoing)
+        assertEquals("group-key", store.loadGroupKey())
+        assertTrue(store.isEnabled())
+        assertTrue(vm.state.value.enabled)
+        assertEquals("Connected to Laptop", vm.state.value.notice)
+        vm.endSearch()
+        assertTrue(engine.running)
+    }
+
+    @Test
+    fun entriesLeaveThisDeviceOnlyAfterTheNumberIsComparedHere() {
+        engine.look = engine.look.copy(want = SyncAskWant.GIVE)
+        val vm = searching()
+        vm.connect(laptop)
+        engine.progress = SyncAskProgress.Allowed
+        vm.follow()
+        assertIs<OutgoingAsk.Comparing>(vm.pairing.value.outgoing)
+        assertEquals(0, engine.finished)
+
+        vm.confirmPairingNumber()
+        assertEquals(1, engine.finished)
+        assertNull(vm.pairing.value.outgoing)
+    }
+
+    @Test
+    fun entriesOnBothDevicesAskWhichLedgerToShare() {
+        engine.look = engine.look.copy(want = null)
+        val vm = searching()
+        vm.connect(laptop)
+        assertIs<OutgoingAsk.Choosing>(vm.pairing.value.outgoing)
+        assertNull(engine.asked)
+        vm.chooseLedger(SyncAskWant.MERGE)
+        assertEquals(SyncAskWant.MERGE, engine.asked)
+    }
+
+    @Test
+    fun leavingOtherDevicesIsSaidBeforeAsking() {
+        val left = LeftGroup()
+        engine.look = engine.look.copy(leaves = listOf("Tablet"))
+        val vm = searching()
+        vm.listen(left)
+        vm.connect(laptop)
+        assertEquals(listOf("Tablet"), assertIs<OutgoingAsk.Choosing>(vm.pairing.value.outgoing).look.leaves)
+        vm.chooseLedger(SyncAskWant.TAKE)
+        assertEquals(0, left.count)
+        engine.progress = SyncAskProgress.Allowed
+        vm.follow()
+        assertEquals(1, left.count)
+    }
+
+    @Test
+    fun aRefusalAndAnOldBuildAreExplained() {
+        val vm = searching()
+        vm.connect(laptop)
+        engine.progress = SyncAskProgress.Declined
+        vm.follow()
+        assertEquals(syncErrorText(SyncErrorCode.ASK_DECLINED), assertIs<OutgoingAsk.Failed>(vm.pairing.value.outgoing).reason)
+        vm.cancelAsking()
+        assertNull(vm.pairing.value.outgoing)
+
+        val old = laptop.copy(asks = false)
+        vm.connect(old)
+        assertEquals(old, assertIs<OutgoingAsk.Failed>(vm.pairing.value.outgoing).byCode)
+        vm.cancelAsking()
+
+        engine.lookError = SyncException(SyncErrorCode.PEER_OUTDATED)
+        vm.connect(laptop)
+        assertEquals(laptop, assertIs<OutgoingAsk.Failed>(vm.pairing.value.outgoing).byCode)
+    }
+
+    @Test
+    fun aRequestGivenUpWhileItIsSentLeavesTheOtherScreen() {
+        val gate = CompletableDeferred<Unit>()
+        engine.askGate = gate
+        val vm = searching()
+        vm.connect(laptop)
+        vm.cancelAsking()
+        val before = engine.cancelled
+        gate.complete(Unit)
+        assertEquals(before + 1, engine.cancelled)
+        assertNull(vm.pairing.value.outgoing)
+    }
+
+    @Test
+    fun allowingLetsTheOtherDeviceIntoTheGroup() {
+        val vm = searching()
+        engine.question = question(SyncAskWant.TAKE)
+        vm.follow()
+        assertIs<IncomingAsk.Question>(vm.pairing.value.incoming)
+        engine.question = null
+        vm.answerAsk(true)
+        assertEquals("q1" to true, engine.answer)
+        assertNull(vm.pairing.value.incoming)
+        assertEquals("own-key", store.loadGroupKey())
+        assertTrue(store.isEnabled())
+    }
+
+    @Test
+    fun aLedgerGivenByTheOtherDeviceArrivesAfterwards() {
+        val left = LeftGroup()
+        val vm = searching()
+        vm.listen(left)
+        engine.question = question(SyncAskWant.GIVE, replaces = true, leaves = listOf("Tablet"))
+        vm.follow()
+        vm.answerAsk(true)
+        assertEquals(1, left.count)
+        assertIs<IncomingAsk.Receiving>(vm.pairing.value.incoming)
+        // Leaving the page does not stop what is under way.
+        vm.endSearch()
+        assertTrue(engine.running)
+
+        engine.given = SyncJoinResult("given-key", "d2", "Laptop", 0, backupPath = "copy.json")
+        vm.follow()
+        assertNull(vm.pairing.value.incoming)
+        assertEquals("given-key", store.loadGroupKey())
+        assertEquals("Joined the group of Laptop. Your previous entries were saved to copy.json", vm.state.value.notice)
+    }
+
+    @Test
+    fun decliningChangesNothingAndAWithdrawnQuestionGoes() {
+        val vm = searching()
+        engine.question = question(SyncAskWant.MERGE)
+        vm.follow()
+        engine.question = null
+        vm.follow()
+        assertNull(vm.pairing.value.incoming)
+
+        engine.question = question(SyncAskWant.MERGE)
+        vm.follow()
+        vm.answerAsk(false)
+        assertEquals("q1" to false, engine.answer)
+        assertNull(store.loadGroupKey())
+        assertFalse(store.isEnabled())
+    }
+
+    @Test
+    fun theQuestionSaysWhatHappensToTheLedgerHere() {
+        assertTrue("will be replaced" in askedText(question(SyncAskWant.GIVE, replaces = true)))
+        assertTrue("will get the ledger" in askedText(question(SyncAskWant.GIVE)))
+        assertTrue("will get this ledger" in askedText(question(SyncAskWant.TAKE)))
+        assertTrue("one ledger" in askedText(question(SyncAskWant.MERGE)))
+    }
+}
+
+private class LeftGroup : CloudSyncListener {
+    var count = 0
+    override suspend fun onLeaveGroup() { count++ }
+    override suspend fun onRevoked(deviceId: String) = Unit
+    override fun onKeyReplaced() = false
+}
+
+private class AskEngine : LocalSyncEngine {
+    var running = false
+    var starts = 0
+    var lookedAround = 0
+    var look = SyncAskLook("d2", "Laptop", SyncAskWant.TAKE, canMerge = true)
+    var lookError: Throwable? = null
+    var askGate: CompletableDeferred<Unit>? = null
+    var asked: SyncAskWant? = null
+    var progress: SyncAskProgress = SyncAskProgress.Waiting(60)
+    var finished = 0
+    var cancelled = 0
+    var question: SyncAsked? = null
+    var answer: Pair<String, Boolean>? = null
+    var given: SyncJoinResult? = null
+
+    private fun status() = SyncStatus(
+        running = true, deviceId = "me", deviceName = "Phone", port = 53319, paired = false,
+        pairingOpen = false, pairingExpiresInSeconds = 0, discoveryActive = true, lastError = null,
+    )
+
+    override suspend fun startSync(request: SyncStartRequest): SyncStatus {
+        starts++
+        running = true
+        return status()
+    }
+    override suspend fun stopSync() { running = false }
+    override suspend fun syncStatus(): SyncStatus? = if (running) status() else null
+    override suspend fun lookAroundForSync() { lookedAround++ }
+    override suspend fun lookBeforeAsking(address: String): SyncAskLook = lookError?.let { throw it } ?: look
+    override suspend fun askToPair(want: SyncAskWant): SyncAskStarted {
+        askGate?.await()
+        asked = want
+        return SyncAskStarted("482 913", 60)
+    }
+    override suspend fun askProgress() = progress
+    override suspend fun finishAsking(): SyncJoinResult {
+        finished++
+        return SyncJoinResult("group-key", "d2", "Laptop", 0)
+    }
+    override suspend fun cancelAsking() { cancelled++ }
+    override suspend fun askedToPair() = question
+    override suspend fun answerAsked(id: String, allow: Boolean): String? {
+        answer = id to allow
+        return "own-key".takeIf { allow && question?.want != SyncAskWant.GIVE }
+    }
+    override suspend fun takeGivenGroup() = given.also { given = null }
+}

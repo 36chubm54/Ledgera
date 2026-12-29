@@ -33,6 +33,12 @@ class RustSyncAdapterTest {
             assertEquals(emptyList(), adapter.syncPeers())
             assertEquals(emptyList(), adapter.syncConflicts())
 
+            // Pairing by one tap: nobody asks, and nothing is being asked.
+            adapter.lookAroundForSync()
+            assertNull(adapter.askedToPair())
+            assertNull(adapter.takeGivenGroup())
+            adapter.cancelAsking()
+
             // Restart with the stored key: the device stays in its group.
             adapter.stopSync()
             assertNull(adapter.syncStatus())

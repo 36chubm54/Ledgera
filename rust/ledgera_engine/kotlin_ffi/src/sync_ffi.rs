@@ -80,6 +80,78 @@ pub struct SyncNearbyDeviceDto {
     pub address: String,
     pub same_group: bool,
     pub pairing_open: bool,
+    /// Its build pairs with one tap (`sync_ask_look`); otherwise only by code.
+    pub asks: bool,
+}
+
+/// Which way the ledger goes, seen from the device that asks.
+#[derive(Clone, Copy, uniffi::Enum)]
+pub enum SyncAskWant {
+    Take,
+    Give,
+    Merge,
+}
+
+impl From<p2p::ask::Want> for SyncAskWant {
+    fn from(want: p2p::ask::Want) -> Self {
+        match want {
+            p2p::ask::Want::Take => Self::Take,
+            p2p::ask::Want::Give => Self::Give,
+            p2p::ask::Want::Merge => Self::Merge,
+        }
+    }
+}
+
+impl From<SyncAskWant> for p2p::ask::Want {
+    fn from(want: SyncAskWant) -> Self {
+        match want {
+            SyncAskWant::Take => Self::Take,
+            SyncAskWant::Give => Self::Give,
+            SyncAskWant::Merge => Self::Merge,
+        }
+    }
+}
+
+/// What a person has to know before asking a device.
+#[derive(uniffi::Record)]
+pub struct SyncAskLookDto {
+    pub device_id: String,
+    pub name: String,
+    /// `None` when both devices have entries: the person says.
+    pub want: Option<SyncAskWant>,
+    pub can_merge: bool,
+    pub key_only: bool,
+    /// Devices this one leaves by taking the other's ledger or merging.
+    pub leaves: Vec<String>,
+}
+
+#[derive(uniffi::Record)]
+pub struct SyncAskStartedDto {
+    /// Both screens show it (`482 913`), to compare by eye.
+    pub number: String,
+    pub expires_in_s: i64,
+}
+
+#[derive(uniffi::Enum)]
+pub enum SyncAskProgressDto {
+    Waiting { seconds_left: i64 },
+    Allowed,
+    Declined,
+    Expired,
+}
+
+/// The question another device put on this screen.
+#[derive(uniffi::Record)]
+pub struct SyncAskedDto {
+    pub id: String,
+    pub name: String,
+    pub number: String,
+    pub want: SyncAskWant,
+    pub expires_in_s: i64,
+    /// The entries here make way for the other's, after a backup.
+    pub replaces: bool,
+    pub key_only: bool,
+    pub leaves: Vec<String>,
 }
 
 /// Changes of one table in an exchange (`records`, `wallets`, ...).
@@ -348,10 +420,97 @@ impl LedgeraEngine {
                         address: device.address,
                         same_group: device.same_group,
                         pairing_open: device.pairing_open,
+                        asks: device.asks,
                     })
                     .collect()
             })
             .map_err(SyncFailure::from)
+    }
+
+    /// Pairing by one tap: reads what decides which way the ledger goes.
+    /// Nothing shows on the other device yet.
+    pub fn sync_ask_look(&self, address: String) -> Result<SyncAskLookDto, SyncFailure> {
+        p2p::ask_look(address.trim())
+            .map(|look| SyncAskLookDto {
+                device_id: look.device_id,
+                name: look.name,
+                want: look.want.map(SyncAskWant::from),
+                can_merge: look.can_merge,
+                key_only: look.key_only,
+                leaves: look.leaves,
+            })
+            .map_err(SyncFailure::from)
+    }
+
+    /// Puts the question on the screen of the device looked at last.
+    pub fn sync_ask_start(&self, want: SyncAskWant) -> Result<SyncAskStartedDto, SyncFailure> {
+        p2p::ask_start(want.into())
+            .map(|started| SyncAskStartedDto {
+                number: started.number,
+                expires_in_s: count(started.expires_in_s),
+            })
+            .map_err(SyncFailure::from)
+    }
+
+    pub fn sync_ask_progress(&self) -> Result<SyncAskProgressDto, SyncFailure> {
+        p2p::ask_progress()
+            .map(|progress| match progress {
+                p2p::AskProgress::Waiting { seconds_left } => SyncAskProgressDto::Waiting {
+                    seconds_left: count(seconds_left),
+                },
+                p2p::AskProgress::Allowed => SyncAskProgressDto::Allowed,
+                p2p::AskProgress::Declined => SyncAskProgressDto::Declined,
+                p2p::AskProgress::Expired => SyncAskProgressDto::Expired,
+            })
+            .map_err(SyncFailure::from)
+    }
+
+    /// After `Allowed`: enters the other device's group or hands this one's
+    /// over. The key returned goes to secure storage.
+    pub fn sync_ask_finish(&self) -> Result<SyncJoinResultDto, SyncFailure> {
+        p2p::ask_finish()
+            .map(join_result_dto)
+            .map_err(SyncFailure::from)
+    }
+
+    pub fn sync_ask_cancel(&self) -> Result<(), SyncFailure> {
+        p2p::ask_cancel().map_err(SyncFailure::from)
+    }
+
+    pub fn sync_asked(&self) -> Result<Option<SyncAskedDto>, SyncFailure> {
+        p2p::asked()
+            .map(|asked| {
+                asked.map(|asked| SyncAskedDto {
+                    id: asked.id,
+                    name: asked.name,
+                    number: asked.number,
+                    want: asked.want.into(),
+                    expires_in_s: count(asked.expires_in_s),
+                    replaces: asked.replaces,
+                    key_only: asked.key_only,
+                    leaves: asked.leaves,
+                })
+            })
+            .map_err(SyncFailure::from)
+    }
+
+    /// Returns the group key for secure storage when the other device enters
+    /// this one's group; the other way round it comes with `sync_take_given`.
+    pub fn sync_answer_asked(&self, id: String, allow: bool) -> Result<Option<String>, SyncFailure> {
+        p2p::answer_asked(&id, allow).map_err(SyncFailure::from)
+    }
+
+    /// Once: what came of the group another device handed over.
+    pub fn sync_take_given(&self) -> Result<Option<SyncJoinResultDto>, SyncFailure> {
+        p2p::take_given()
+            .map(|given| given.map(join_result_dto))
+            .map_err(SyncFailure::from)
+    }
+
+    /// The person looks for devices: this one says that it is here, and those
+    /// declined earlier may ask again.
+    pub fn sync_look_around(&self) -> Result<(), SyncFailure> {
+        p2p::look_around().map_err(SyncFailure::from)
     }
 
     pub fn sync_peers(&self) -> Result<Vec<SyncPeerDto>, SyncFailure> {
@@ -530,6 +689,9 @@ pub enum SyncErrorCode {
     StaleDevice,
     GroupChanged,
     PeerBusy,
+    AskDeclined,
+    AskExpired,
+    AskBusy,
     NotFound,
     Other,
 }

@@ -871,7 +871,6 @@ Let's set up Ledgera. You can change all of this later in Settings.	Давайт
 Moving from another device? Restore a Ledgera backup instead of starting from scratch.	Переезжаете с другого устройства? Восстановите резервную копию Ledgera вместо настройки с нуля.
 Restore from backup	Восстановить из резервной копии
 Unable to restore backup	Не удалось восстановить резервную копию
-Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.	Уже пользуетесь Ledgera на другом устройстве? Присоединитесь к его группе, чтобы получить здесь тот же учёт. Шаг можно пропустить и включить синхронизацию позже в Настройках.
 Sync is not available in this build.	Синхронизация недоступна в этой сборке.
 Choose how to use Ledgera on this device.	Выберите, как пользоваться Ledgera на этом устройстве.
 Use without an account	Без аккаунта
@@ -1507,3 +1506,41 @@ This text helps to find the cause. Check it before sending: it may contain amoun
 invalid initial_balance	Неверный начальный остаток
 Amount must be positive	Сумма должна быть больше нуля
 Choose the profile to open on this device.	Выберите профиль, который откроется на этом устройстве.
+Connect	Подключить
+Connect to {name}	Подключение к {name}
+Connect {name}?	Подключить {name}?
+Connecting {name}	Подключение {name}
+Allow the connection on the other device. It shows the same number:	Разрешите подключение на другом устройстве. На нём то же число:
+Time left: {seconds} s	Осталось: {seconds} с
+Is the number the same?	Число совпадает?
+The number matches	Число совпадает
+{name} allowed the connection. Your entries go there after you compare the numbers.	{name}: подключение разрешено. Ваши записи уйдут туда после того, как вы сравните числа.
+Transferring the ledger…	Передача учёта…
+Enter the code	Ввести код
+Decline	Отклонить
+Allow	Разрешить
+Replace and connect	Заменить и подключить
+Allow it only if that device shows the same number:	Разрешайте, только если на том устройстве то же число:
+Hide	Скрыть
+Now confirm the number on the other device. Its ledger arrives after that.	Теперь подтвердите число на другом устройстве. После этого придёт его учёт.
+The devices are not connected	Устройства не подключены
+It is one of your devices and only missed the new sync key.	Это одно из ваших устройств, оно лишь пропустило новый ключ синхронизации.
+That device will get this ledger, and the two will stay in sync.	То устройство получит этот учёт, и дальше они будут синхронизироваться.
+The entries of both devices will become one ledger.	Записи обоих устройств станут одним учётом.
+The ledger on this device will be replaced with the one from there. A copy of it is saved first.	Учёт на этом устройстве будет заменён учётом оттуда. Копия сохранится.
+This device will get the ledger from there, and the two will stay in sync.	Это устройство получит учёт оттуда, и дальше они будут синхронизироваться.
+Both devices have entries. Which ledger should they share?	Записи есть на обоих устройствах. Какой учёт оставить общим?
+Take the ledger from there	Взять учёт с того устройства
+It replaces the one on this device. A copy of yours is saved first.	Он заменит учёт на этом устройстве. Копия вашего сохранится.
+Give mine	Отдать мой
+It replaces the one on the other device. A copy is saved there first.	Он заменит учёт на том устройстве. Копия сохранится там.
+Both devices get all entries.	На обоих устройствах будут все записи.
+Not possible: the devices use different base currencies.	Невозможно: у устройств разные базовые валюты.
+If you take the ledger or merge:	Если взять учёт или объединить:
+This device will stop syncing with: {names}	Это устройство перестанет синхронизироваться с: {names}
+Looking for devices… Open this page in Ledgera on the other device too. Both must be on the same network.	Поиск устройств… Откройте эту страницу в Ledgera и на другом устройстве. Оба должны быть в одной сети.
+That device runs an older Ledgera, which connects only by code. Choose Add a device there and enter the code here.	На том устройстве более старая Ledgera, она подключается только по коду. Выберите там «Добавить устройство» и введите код здесь.
+The other device declined the connection. To ask again, open the Sync page there	На другом устройстве подключение отклонили. Чтобы спросить снова, откройте там страницу «Синхронизация»
+The connection was not confirmed in time: try again	Подключение не подтвердили вовремя: попробуйте ещё раз
+The other device is answering another request: try again in a minute	Другое устройство отвечает на другой запрос: попробуйте через минуту
+Already use Ledgera on another device? Open Settings, Sync there and tap it in the list below to get the same ledger here. You can skip this step.	Уже пользуетесь Ledgera на другом устройстве? Откройте там «Настройки», «Синхронизация» и выберите его в списке ниже, чтобы получить здесь тот же учёт. Шаг можно пропустить.

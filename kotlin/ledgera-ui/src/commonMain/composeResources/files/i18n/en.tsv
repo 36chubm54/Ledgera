@@ -871,7 +871,6 @@ Let's set up Ledgera. You can change all of this later in Settings.	Let's set up
 Moving from another device? Restore a Ledgera backup instead of starting from scratch.	Moving from another device? Restore a Ledgera backup instead of starting from scratch.
 Restore from backup	Restore from backup
 Unable to restore backup	Unable to restore backup
-Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.	Already use Ledgera on another device? Join its group to get the same ledger here. You can skip this and turn sync on later in Settings.
 Sync is not available in this build.	Sync is not available in this build.
 Choose how to use Ledgera on this device.	Choose how to use Ledgera on this device.
 Use without an account	Use without an account
@@ -1507,3 +1506,41 @@ This text helps to find the cause. Check it before sending: it may contain amoun
 invalid initial_balance	Invalid starting balance
 Amount must be positive	The amount must be greater than zero
 Choose the profile to open on this device.	Choose the profile to open on this device.
+Connect	Connect
+Connect to {name}	Connect to {name}
+Connect {name}?	Connect {name}?
+Connecting {name}	Connecting {name}
+Allow the connection on the other device. It shows the same number:	Allow the connection on the other device. It shows the same number:
+Time left: {seconds} s	Time left: {seconds} s
+Is the number the same?	Is the number the same?
+The number matches	The number matches
+{name} allowed the connection. Your entries go there after you compare the numbers.	{name} allowed the connection. Your entries go there after you compare the numbers.
+Transferring the ledger…	Transferring the ledger…
+Enter the code	Enter the code
+Decline	Decline
+Allow	Allow
+Replace and connect	Replace and connect
+Allow it only if that device shows the same number:	Allow it only if that device shows the same number:
+Hide	Hide
+Now confirm the number on the other device. Its ledger arrives after that.	Now confirm the number on the other device. Its ledger arrives after that.
+The devices are not connected	The devices are not connected
+It is one of your devices and only missed the new sync key.	It is one of your devices and only missed the new sync key.
+That device will get this ledger, and the two will stay in sync.	That device will get this ledger, and the two will stay in sync.
+The entries of both devices will become one ledger.	The entries of both devices will become one ledger.
+The ledger on this device will be replaced with the one from there. A copy of it is saved first.	The ledger on this device will be replaced with the one from there. A copy of it is saved first.
+This device will get the ledger from there, and the two will stay in sync.	This device will get the ledger from there, and the two will stay in sync.
+Both devices have entries. Which ledger should they share?	Both devices have entries. Which ledger should they share?
+Take the ledger from there	Take the ledger from there
+It replaces the one on this device. A copy of yours is saved first.	It replaces the one on this device. A copy of yours is saved first.
+Give mine	Give mine
+It replaces the one on the other device. A copy is saved there first.	It replaces the one on the other device. A copy is saved there first.
+Both devices get all entries.	Both devices get all entries.
+Not possible: the devices use different base currencies.	Not possible: the devices use different base currencies.
+If you take the ledger or merge:	If you take the ledger or merge:
+This device will stop syncing with: {names}	This device will stop syncing with: {names}
+Looking for devices… Open this page in Ledgera on the other device too. Both must be on the same network.	Looking for devices… Open this page in Ledgera on the other device too. Both must be on the same network.
+That device runs an older Ledgera, which connects only by code. Choose Add a device there and enter the code here.	That device runs an older Ledgera, which connects only by code. Choose Add a device there and enter the code here.
+The other device declined the connection. To ask again, open the Sync page there	The other device declined the connection. To ask again, open the Sync page there
+The connection was not confirmed in time: try again	The connection was not confirmed in time: try again
+The other device is answering another request: try again in a minute	The other device is answering another request: try again in a minute
+Already use Ledgera on another device? Open Settings, Sync there and tap it in the list below to get the same ledger here. You can skip this step.	Already use Ledgera on another device? Open Settings, Sync there and tap it in the list below to get the same ledger here. You can skip this step.

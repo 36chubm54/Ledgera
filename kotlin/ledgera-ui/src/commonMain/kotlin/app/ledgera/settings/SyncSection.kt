@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -71,6 +72,10 @@ fun SyncSection(viewModel: SyncViewModel) {
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmBulk by remember { mutableStateOf<BulkReplaced?>(null) }
     var peerToRevoke by remember { mutableStateOf<SyncPeer?>(null) }
+    DisposableEffect(viewModel) {
+        viewModel.beginSearch()
+        onDispose { viewModel.endSearch() }
+    }
     val shortcutController = app.ledgera.shortcuts.LocalShortcutController.current
     val dialogOpen = showJoinDialog || confirmLeave || peerToRevoke != null
     DisposableEffect(dialogOpen) {
@@ -96,6 +101,15 @@ fun SyncSection(viewModel: SyncViewModel) {
                 )
             }
             val status = state.status
+            if (state.enabled || state.searching) {
+                NearbyDevices(state, onConnect = viewModel::connect)
+            }
+            if (state.searching) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = viewModel::openPairing, enabled = !state.busy && state.pairing == null) { LText("Add a device") }
+                    TextButton(onClick = { joinTarget = null; showJoinDialog = true }, enabled = !state.busy) { LText("Join a group") }
+                }
+            }
             if (state.enabled && status != null) {
                 LText("This device: ${status.deviceName}", style = MaterialTheme.typography.bodySmall)
                 if (status.fingerprint.isNotBlank()) {
@@ -210,31 +224,6 @@ fun SyncSection(viewModel: SyncViewModel) {
                 )
             }
 
-            val peerIds = state.peers.map { it.deviceId }.toSet()
-            val nearby = state.nearby.filter { it.deviceId !in peerIds }
-            if (state.enabled && nearby.isNotEmpty()) {
-                HorizontalDivider()
-                LText("Nearby devices", style = MaterialTheme.typography.labelLarge)
-                nearby.forEach { device ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(device.name, fontWeight = FontWeight.Medium)
-                            LText(
-                                when {
-                                    device.sameGroup -> "In your group"
-                                    device.pairingOpen -> "Showing a pairing code"
-                                    else -> "Not paired"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Ledgera.colors.muted,
-                            )
-                        }
-                        if (device.pairingOpen && !device.sameGroup) {
-                            TextButton(onClick = { joinTarget = device; showJoinDialog = true }, enabled = !state.busy) { LText("Join") }
-                        }
-                    }
-                }
-            }
             if (state.enabled && state.peers.isNotEmpty()) {
                 HorizontalDivider()
                 LText("Paired devices", style = MaterialTheme.typography.labelLarge)
@@ -267,6 +256,7 @@ fun SyncSection(viewModel: SyncViewModel) {
         }
     }
 
+    OutgoingAskDialog(viewModel, onByCode = { joinTarget = it; showJoinDialog = true })
     if (showJoinDialog) {
         JoinSyncGroupDialog(
             device = joinTarget,
@@ -334,6 +324,47 @@ fun SyncSection(viewModel: SyncViewModel) {
             onConfirm = { peerToRevoke = null; viewModel.revokeDevice(peer.deviceId) },
             onDismiss = { peerToRevoke = null },
         )
+    }
+}
+
+/** Devices found on the network that are not paired with this one: a tap connects. */
+@Composable
+private fun NearbyDevices(state: SyncUiState, onConnect: (SyncNearbyDevice) -> Unit) {
+    val peerIds = state.peers.map { it.deviceId }.toSet()
+    val nearby = state.nearby.filter { it.deviceId !in peerIds }
+    if (nearby.isEmpty() && state.peers.isNotEmpty()) return
+    HorizontalDivider()
+    LText("Nearby devices", style = MaterialTheme.typography.labelLarge)
+    if (nearby.isEmpty()) {
+        LText(
+            "Looking for devices… Open this page in Ledgera on the other device too. Both must be on the same network.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Ledgera.colors.muted,
+        )
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    nearby.forEach { device ->
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(enabled = !state.busy, role = Role.Button) { onConnect(device) }
+                .padding(vertical = LedgeraSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(device.name, fontWeight = FontWeight.Medium)
+                LText(
+                    when {
+                        device.sameGroup -> "In your group"
+                        device.pairingOpen -> "Showing a pairing code"
+                        else -> "Not paired"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
+            }
+            Button(onClick = { onConnect(device) }, enabled = !state.busy) { LText("Connect") }
+        }
     }
 }
 

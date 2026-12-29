@@ -195,7 +195,13 @@ data class AppLocalization(
      * debt/loan operation categories). User-chosen names are returned unchanged.
      */
     fun systemName(value: String): String =
-        if (value in SYSTEM_DATA_NAMES) catalogs.translate(value, language) else value
+        when {
+            value in SYSTEM_DATA_NAMES -> catalogs.translate(value, language)
+            // The wallet of a device that merged its ledger with another one: "Main Wallet (Laptop)".
+            value.startsWith(OWN_MAIN_WALLET) && value.endsWith(")") ->
+                catalogs.translate(LocalizationCatalogs.DEFAULT_WALLET_NAME, language) + value.removePrefix(LocalizationCatalogs.DEFAULT_WALLET_NAME)
+            else -> value
+        }
 
     /**
      * The reason of a refusal in the user's language. Only the first line of [source] is for the
@@ -214,6 +220,8 @@ data class AppLocalization(
         listOf(source, source.substringBefore('\n')).firstOrNull(catalogs::contains)
 
     private companion object {
+        const val OWN_MAIN_WALLET = "${LocalizationCatalogs.DEFAULT_WALLET_NAME} ("
+
         val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment")
 
         val BUILT_IN_LABELS = mapOf(
