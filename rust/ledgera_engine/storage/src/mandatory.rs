@@ -1,6 +1,7 @@
 //! Mandatory expense templates and the records they generate.
 
 use super::*;
+use crate::wallet_funds::{WalletMoney, ensure_funded};
 
 pub(crate) fn mandatory_expense_select_sql(conn: &Connection, filter_by_id: bool) -> StorageResult<String> {
     let mut stmt = conn
@@ -308,9 +309,9 @@ pub fn mandatory_add_to_records(
             &template,
             payload.date.trim(),
             payload.wallet_id,
-            true,
         )?;
         let record_id = tx.last_insert_rowid();
+        ensure_funded(tx, &WalletMoney::none(), &WalletMoney::of_record(tx, record_id)?)?;
         link_manual_record(tx, template.id, record_id)?;
         tx.renumber_on_commit(IdSequence::Records);
         Ok(record_id)
@@ -476,31 +477,15 @@ pub(crate) fn normalize_mandatory_note(note: &str, category: &str) -> String {
 pub(crate) fn validate_active_wallet_for_mandatory_in_tx(
     tx: &rusqlite::Transaction<'_>,
     wallet_id: i64,
-) -> StorageResult<TransferWallet> {
+) -> StorageResult<()> {
     if wallet_id <= 0 {
         return Err("Mandatory wallet is required".to_owned());
     }
-    let wallet = tx
-        .query_row(
-            "SELECT id, allow_negative, is_active FROM wallets WHERE id = ?1",
-            [wallet_id],
-            |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, i64>(1)? != 0,
-                    row.get::<_, i64>(2)? != 0,
-                ))
-            },
-        )
-        .optional()
-        .map_err(sqlite_err)?;
-    let Some((id, allow_negative, is_active)) = wallet else {
-        return Err(format!("Mandatory wallet not found: {wallet_id}"));
-    };
-    if !is_active {
-        return Err("Mandatory wallet is inactive".to_owned());
+    match wallet_is_active_in_tx(tx, wallet_id)? {
+        None => Err(format!("Mandatory wallet not found: {wallet_id}")),
+        Some(false) => Err("Mandatory wallet is inactive".to_owned()),
+        Some(true) => Ok(()),
     }
-    Ok(TransferWallet { id, allow_negative })
 }
 
 pub(crate) fn validate_mandatory_period(value: &str) -> StorageResult<()> {
@@ -610,39 +595,18 @@ pub(crate) fn insert_mandatory_record_from_template_in_tx(
     template: &MandatoryExpenseRow,
     date: &str,
     wallet_id: i64,
-    enforce_balance: bool,
 ) -> StorageResult<()> {
     let date = date.trim();
     if date.is_empty() {
         return Err("Mandatory record date is required".to_owned());
     }
     validate_ymd_date(date)?;
-    let wallet = validate_active_wallet_for_mandatory_in_tx(tx, wallet_id)?;
+    validate_active_wallet_for_mandatory_in_tx(tx, wallet_id)?;
     let amount_minor = template.amount_base;
     if amount_minor <= 0 {
         return Err("Mandatory amount must be positive".to_owned());
     }
     let amount_original_minor = template.amount_original;
-    if enforce_balance && !wallet.allow_negative {
-        // Compare in the wallet's own currency, as the wallet balance is kept.
-        let balance_minor = wallet_native_balance_minor_in_tx(tx, wallet.id)?;
-        let wallet_currency: String = tx
-            .query_row(
-                "SELECT currency FROM wallets WHERE id = ?1",
-                [wallet.id],
-                |row| row.get(0),
-            )
-            .map_err(sqlite_err)?;
-        let cost_minor = amount_in_wallet_currency(
-            tx,
-            amount_original_minor,
-            &template.currency,
-            &wallet_currency,
-        )?;
-        if balance_minor - cost_minor < 0 {
-            return Err("Insufficient funds in wallet".to_owned());
-        }
-    }
     let rate_text = quantize_rate_text(&template.rate_at_operation.to_string())?;
     let rate_value = rate_text
         .parse::<f64>()

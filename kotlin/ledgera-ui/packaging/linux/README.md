@@ -21,5 +21,22 @@ to the commit that added the pictures, because installed packages keep them: com
 first, then put that commit into `ledgera.metainfo.xml`. The commit has to stay on GitHub, so do not
 squash or rebase it away.
 
+## The .rpm and the AppImage
+
+`other_packages.py` makes both from the finished `.deb`, so every Linux package holds
+the same program and card. In CI they have a job of their own, which does not wait for Windows.
+
+- **Neither has the update helper**, which installs `.deb` files only: the app then says that it is
+  updated by hand. With the helper an AppImage would take itself for the `.deb` where both are present.
+- `.rpm` (`ledgera.spec`, needs `rpmbuild`): rpm finds the needed system libraries itself. The keyring
+  tool is required by path, because its package has different names in Fedora and openSUSE. It is not
+  signed yet: `sudo dnf install ./<file>.rpm` takes it with a warning, `zypper` asks first
+  (`--allow-unsigned-rpm`), and plain `rpm -i` refuses it from Fedora 45 on.
+- AppImage (needs `mksquashfs`): the runtime of
+  [type2-runtime](https://github.com/AppImage/type2-runtime) followed by a squashfs image. The runtime is
+  the script's last argument; CI downloads a fixed version and checks its SHA-256.
+  Nothing installs `secret-tool` for an AppImage: without it the keys last until the app closes.
+- CI starts both (`tools/linux-packages/try-start.sh`): the `.rpm` in Fedora and openSUSE containers.
+
 Check a package: `appstreamcli validate <metainfo>` and `desktop-file-validate <desktop>`;
 CI does it on the installed package (`linux-software-card` in `kotlin-installers.yml`).

@@ -29,10 +29,12 @@ class LocalizationCoverageTest {
         assertEquals(emptySet(), missingLocalizationEntries(english, kazakh), "missing in kk.tsv")
         assertEquals(emptySet(), russian.keys - english.keys, "extra keys in ru.tsv")
         assertEquals(emptySet(), kazakh.keys - english.keys, "extra keys in kk.tsv")
-        val placeholder = Regex("\\{[A-Za-z_][A-Za-z0-9_]*}")
+        // `{hidden}` stands for a value the person has no use for, such as an internal id: no text shows it.
+        val placeholder = Regex("\\{(?!hidden)[A-Za-z_][A-Za-z0-9_]*}")
         for (key in english.keys) {
             val expected = placeholder.findAll(key).map { it.value }.sorted().toList()
-            for ((name, catalog) in listOf("ru" to russian, "kk" to kazakh)) {
+            for ((name, catalog) in listOf("en" to english, "ru" to russian, "kk" to kazakh)) {
+                assertFalse("{hidden" in catalog.getValue(key), "$name.tsv shows a hidden value of \"$key\"")
                 val actual = placeholder.findAll(catalog.getValue(key)).map { it.value }.sorted().toList()
                 assertEquals(expected, actual, "placeholders differ in $name.tsv for \"$key\"")
             }
@@ -66,7 +68,7 @@ class LocalizationCoverageTest {
         assertFalse(catalogs.contains("Something: else entirely"), "{scope}: {value} must not vouch for errors")
 
         assertEquals("Укажите сумму", ru.errorText("Amount is required"))
-        assertEquals("Перевод не найден: 5", ru.errorText("Transfer not found: 5"))
+        assertEquals("Перевод не найден", ru.errorText("Transfer not found: 5"))
         assertEquals(
             "С: Дата должна соответствовать выбранному региональному формату",
             ru.errorText("From: Date must use the selected regional date format"),
@@ -88,6 +90,25 @@ class LocalizationCoverageTest {
             "Операции не импортированы. Строка 5: кошелька №2 нет",
             ru.errorText("Operations import contains validation errors: row 5: wallet not found (2)"),
         )
+    }
+
+    @Test
+    fun aTechnicalCauseIsOnlyInTheDetails() {
+        val ru = AppLocalization(AppLanguage.RUSSIAN, "KZ", catalogs)
+
+        val damaged = "The file is damaged or is not a Ledgera backup\nrecords row 5 column 'id' must be text"
+        assertEquals("Файл повреждён или это не резервная копия Ledgera", ru.errorText(damaged))
+        assertEquals(damaged, ru.errorDetails(damaged))
+
+        val row = "Operations import contains validation errors: row 5: invalid date '1/2'\nDate must use YYYY-MM-DD format"
+        assertEquals("Операции не импортированы. Строка 5: неверное значение «1/2» в столбце date", ru.errorText(row))
+
+        val unknown = "SqliteError: database is locked"
+        assertEquals("Не удалось выполнить запрос.", ru.errorText(unknown))
+        assertEquals(unknown, ru.errorDetails(unknown))
+
+        assertEquals(null, ru.errorDetails("Wallet not found: 7"))
+        assertEquals("Кошелёк не найден", ru.errorText("Wallet not found: 7"))
     }
 
     @Test
@@ -116,7 +137,7 @@ class LocalizationCoverageTest {
         val cold = AppLocalization(AppLanguage.RUSSIAN, "KZ", catalogs.copy()).text("Transfer not found: 5")
         val warmed = catalogs.copy().also { it.warmUp() }
         assertEquals(cold, AppLocalization(AppLanguage.RUSSIAN, "KZ", warmed).text("Transfer not found: 5"))
-        assertEquals("Перевод не найден: 5", cold)
+        assertEquals("Перевод не найден", cold)
     }
 
     @Test
@@ -229,6 +250,8 @@ class LocalizationCoverageTest {
             // Ids of profiles, refused before anything is shown.
             "Invalid profile id",
             "profiles/{x}",
+            // A known reason with its cause below it, see AppLocalization.errorDetails
+            "Row {x} could not be read\n{x}", "{x}\n{x}",
             // Compose animation / lazy-list keys and engine identifiers
             "pie-sweep-{x}", "donut-offset-{x}", "income-bar-{x}", "expense-bar-{x}",
             "item-{x}", "group-{x}", "sub-{x}", "item_{x}", "sub_{x}", "record:{x}", "transfer:{x}",

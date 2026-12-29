@@ -919,8 +919,8 @@ private fun OnlineProvidersSection(
                                     }
                                     status?.let { providerStatus ->
                                         LText("Status: ${localization.text(providerStatus.lastStatus)}", style = MaterialTheme.typography.bodySmall)
-                                        if (providerStatus.diagnostic.isNotBlank()) {
-                                            Text(providerStatus.diagnostic, style = MaterialTheme.typography.bodySmall)
+                                        ratesFailure(providerStatus.diagnostic)?.let {
+                                            LErrorText(it, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
                                 }

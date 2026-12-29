@@ -62,6 +62,7 @@ import app.ledgera.localization.RegionOption
 import app.ledgera.localization.regionNumber
 import app.ledgera.lock.BackupSecretException
 import app.ledgera.shortcuts.ProvideShortcutController
+import app.ledgera.ui.ErrorDetailsHost
 import app.ledgera.shortcuts.rememberShortcutController
 import app.ledgera.theme.AppearanceSettings
 import app.ledgera.theme.Ledgera
@@ -148,10 +149,12 @@ fun InitialSetupWizard(
     // The wizard opens over the app shell, outside its shortcut scope; the Settings sections it
     // reuses (sync dialogs, the region search field) need a controller of their own here.
     ProvideShortcutController(rememberShortcutController()) {
-        WizardDialog(
-            engine, suggestedCurrency, language, region, regionOptions, onLanguageChange, onRegionChange,
-            appearance, onAppearanceChange, syncViewModel, fileActions, accountViewModel, canProtect, onCompleted,
-        )
+        ErrorDetailsHost {
+            WizardDialog(
+                engine, suggestedCurrency, language, region, regionOptions, onLanguageChange, onRegionChange,
+                appearance, onAppearanceChange, syncViewModel, fileActions, accountViewModel, canProtect, onCompleted,
+            )
+        }
     }
 }
 

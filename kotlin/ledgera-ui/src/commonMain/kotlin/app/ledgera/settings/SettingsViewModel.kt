@@ -273,7 +273,7 @@ class SettingsViewModel(
                 .onSuccess { result ->
                     refresh(
                         preserveNotice = if (result.activated) "Provider test succeeded" else "Provider test failed",
-                        preserveError = result.diagnostic.ifBlank { null },
+                        preserveError = ratesFailure(result.diagnostic),
                     )
                 }
                 .onFailure(::showError)
@@ -493,8 +493,8 @@ class SettingsViewModel(
 
     private suspend fun handleCurrencyRefreshSuccess(result: CurrencyRefreshResult) {
         refresh(
-            preserveNotice = "Currency refresh completed: ${result.ratesCount} rates",
-            preserveError = result.diagnostic.ifBlank { null },
+            preserveNotice = "Currency refresh completed: ${result.ratesCount} rates".takeIf { result.status != "error" },
+            preserveError = ratesFailure(result.diagnostic),
         )
     }
 
@@ -524,3 +524,15 @@ private fun List<AuditFinding>.toAuditSummary(): AuditSummary {
     val ok = count { it.severity.equals("ok", ignoreCase = true) }
     return AuditSummary(errors = errors, warnings = warnings, ok = ok, total = size)
 }
+
+/** Why the providers gave no rates: the reason, then their own answers for "Details". Null when they did. */
+internal fun ratesFailure(diagnostic: String): String? {
+    if (diagnostic.isBlank()) return null
+    val needsKey = MISSING_KEY_ANSWERS.any { it in diagnostic }
+    val reason =
+        if (needsKey) "The rates could not be loaded: the provider needs an API key" else "The rates could not be loaded"
+    return "$reason\n$diagnostic"
+}
+
+/** What the engine says of a provider without its key. */
+private val MISSING_KEY_ANSWERS = listOf("ExchangeRate API key is required", "Provider credentials are missing")

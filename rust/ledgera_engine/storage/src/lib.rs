@@ -16,6 +16,7 @@ mod view_only;
 mod tag_palette;
 mod wallet_profile;
 mod write_unit;
+mod wallet_funds;
 mod wallets;
 mod transfers;
 mod operations;
@@ -27,6 +28,7 @@ mod currency;
 mod tags;
 mod tkinter_backup;
 mod protected_backup;
+mod refusal;
 mod renumber;
 mod dates;
 mod money;
@@ -1079,12 +1081,6 @@ pub struct OperationSuggestions {
     pub notes: Vec<String>,
     pub income_notes: Vec<String>,
     pub expense_notes: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct TransferWallet {
-    id: i64,
-    allow_negative: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

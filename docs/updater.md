@@ -31,7 +31,7 @@ latest sets of copies).
 ## Linux
 
 - Offered only to a copy that dpkg installed (`/var/lib/dpkg/info/<package>.list`), on amd64, with `pkexec`
-  and `apt-get` present. Any other copy says that it is updated by hand.
+  and `apt-get` present. Any other copy, the `.rpm` and the AppImage included, says that it is updated by hand.
 - The helper copy in the updates folder starts **the one in the program folder** through `pkexec`
   (`--install-package <channel file> <package>`), so the desktop asks for the administrator's password once
   the app has closed. The copy itself never runs as root: any program of the user could replace it. The

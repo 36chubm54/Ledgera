@@ -163,7 +163,7 @@ internal fun inFormScene(content: @Composable () -> Unit, check: FormScene.() ->
     ImageComposeScene(1200, 1200, Density(1f)).use { scene ->
         scene.setContent {
             CompositionLocalProvider(LocalAppLocalization provides AppLocalization(AppLanguage.ENGLISH, "KZ")) {
-                LedgeraTheme { ProvideShortcutController(ShortcutController(), content) }
+                LedgeraTheme { ProvideShortcutController(ShortcutController()) { ErrorDetailsHost(content) } }
             }
         }
         FormScene(scene).run { settle(); check() }

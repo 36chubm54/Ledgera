@@ -27,6 +27,7 @@ import app.ledgera.localization.LText
 import app.ledgera.settings.BackupSecretDialog
 import app.ledgera.shortcuts.DialogShortcutMarker
 import app.ledgera.shortcuts.ProvideShortcutController
+import app.ledgera.ui.ErrorDetailsHost
 import app.ledgera.shortcuts.rememberShortcutController
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
@@ -46,7 +47,9 @@ fun LockedLedgerScreen(
     pickBackup: (onChosen: (path: String) -> Unit) -> Unit,
 ) {
     // This screen stands outside the app shell, whose controller the form fields rely on.
-    ProvideShortcutController(rememberShortcutController()) { LockedLedgerContent(viewModel, others, pickBackup) }
+    ProvideShortcutController(rememberShortcutController()) {
+        ErrorDetailsHost { LockedLedgerContent(viewModel, others, pickBackup) }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

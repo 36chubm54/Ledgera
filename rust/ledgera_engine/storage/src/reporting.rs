@@ -6,6 +6,7 @@ use std::path::Path;
 
 use ledgera_engine_core::minor_to_money_value;
 
+use crate::refusal::{unbuilt_report, unsaved_file};
 use crate::money::{CurrentAmount, CurrentSum, to_minor};
 
 /// A report amount in minor units as the `f64` that export writers take.
@@ -1236,11 +1237,11 @@ fn atomic_replace(path: &Path, bytes: &[u8]) -> StorageResult<()> {
     let temp = parent.join(format!(".{file_name}.{unique}.tmp"));
     if let Err(error) = fs::write(&temp, bytes) {
         let _ = fs::remove_file(&temp);
-        return Err(format!("Failed to write report export: {error}"));
+        return Err(unsaved_file(error));
     }
     if let Err(error) = crate::replace_export_file(&temp, path) {
         let _ = fs::remove_file(&temp);
-        return Err(format!("Failed to finalize report export: {error}"));
+        return Err(error);
     }
     Ok(())
 }
@@ -3508,9 +3509,9 @@ pub fn report_export_pdf_themed(
     #[cfg(feature = "typst-pdf")]
     let tag_colors = load_report_tag_colors(db_path)?;
     #[cfg(feature = "typst-pdf")]
-    let pdf = typst_renderer::render(&report, use_current, &tag_colors, theme)?;
+    let pdf = typst_renderer::render(&report, use_current, &tag_colors, theme).map_err(unbuilt_report)?;
     #[cfg(not(feature = "typst-pdf"))]
-    let pdf = render_pdf_document(&report.title, &sections)?;
+    let pdf = render_pdf_document(&report.title, &sections).map_err(unbuilt_report)?;
     atomic_replace(Path::new(path), &pdf)?;
     return Ok(ReportExportResult {
         exported_rows: (report.operations.len()

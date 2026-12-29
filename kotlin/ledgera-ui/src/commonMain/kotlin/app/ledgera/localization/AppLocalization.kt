@@ -1,5 +1,6 @@
 package app.ledgera.localization
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -14,6 +15,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import app.ledgera.ui.ErrorDetailsButton
 
 enum class AppLanguage(val code: String, val nativeName: String) {
     RUSSIAN("ru", "Русский"),
@@ -46,7 +48,9 @@ data class LocalizationCatalogs(
             // A captured value that is itself a catalog entry (a nested validation message,
             // a section name, an action label) is translated too, and so is one that fills a template
             // (`row 5: wallet not found (2)`); anything else stays verbatim.
-            val localizedValues = values.mapValues { (_, value) ->
+            // A wallet's name is the person's own words: "Cash" is not a label to translate.
+            val localizedValues = values.mapValues { (token, value) ->
+                if (token == WALLET_TOKEN && value != DEFAULT_WALLET_NAME) return@mapValues value
                 selected[value] ?: russian[value]
                     ?: if (':' in value && contains(value)) translate(value, language) else value
             }
@@ -86,7 +90,9 @@ data class LocalizationCatalogs(
             val values = matchTemplate(template, source) ?: return@any false
             // A filled-in value must be a known message or a plain value (id, amount, date, name);
             // `Error: SqliteError: ...` must not pass just because `Error: {message}` exists.
-            values.values.all { isPlainTemplateValue(it) || contains(it, depth + 1) }
+            values.all { (token, value) ->
+                token == WALLET_TOKEN || isPlainTemplateValue(value) || contains(value, depth + 1)
+            }
         }
     }
 
@@ -94,6 +100,12 @@ data class LocalizationCatalogs(
         val Empty = LocalizationCatalogs()
         const val MIN_TEMPLATE_LETTERS = 2
         private const val MAX_PLAIN_VALUE_LENGTH = 64
+
+        /** `{wallet}` in a template holds a wallet's name, whatever characters and length it has. */
+        private const val WALLET_TOKEN = "wallet"
+
+        /** The name the engine gives the first wallet; it is shown in the user's language. */
+        internal const val DEFAULT_WALLET_NAME = "Main Wallet"
 
         private fun isPlainTemplateValue(value: String): Boolean =
             value.length <= MAX_PLAIN_VALUE_LENGTH && ':' !in value && '\n' !in value
@@ -143,7 +155,12 @@ private fun matchParsedTemplate(parsed: ParsedTemplate, value: String): Map<Stri
         val nextOffset = token.range.last + 1
         val nextToken = tokens.getOrNull(index + 1)
         val fixedSuffix = normalized.substring(nextOffset, nextToken?.range?.first ?: normalized.length)
-        val captureEnd = if (fixedSuffix.isEmpty()) value.length else value.indexOf(fixedSuffix, valueOffset)
+        val captureEnd = when {
+            // The last value runs up to the closing words, even when it holds them too (a quote in a name).
+            nextToken == null -> value.length - fixedSuffix.length
+            fixedSuffix.isEmpty() -> value.length
+            else -> value.indexOf(fixedSuffix, valueOffset)
+        }
         if (captureEnd < valueOffset) return null
         val tokenName = token.groupValues[1].ifEmpty { "_${captures.size}" }
         captures[tokenName] = value.substring(valueOffset, captureEnd)
@@ -180,12 +197,24 @@ data class AppLocalization(
     fun systemName(value: String): String =
         if (value in SYSTEM_DATA_NAMES) catalogs.translate(value, language) else value
 
+    /**
+     * The reason of a refusal in the user's language. Only the first line of [source] is for the
+     * person: the engine puts the technical cause below it, see [errorDetails].
+     */
     fun errorText(source: String): String =
-        if (catalogs.contains(source)) catalogs.translate(source, language)
-        else catalogs.translate("Unable to complete the request", language)
+        catalogs.translate(knownReason(source) ?: "Unable to complete the request", language)
+
+    /** What [errorText] leaves out: the technical cause, or all of an unknown failure. Null when nothing is. */
+    fun errorDetails(source: String): String? = source.takeIf { knownReason(it) != it }
+
+    /** Whether [errorText] can name the reason of [source]. */
+    fun knowsReason(source: String): Boolean = knownReason(source) != null
+
+    private fun knownReason(source: String): String? =
+        listOf(source, source.substringBefore('\n')).firstOrNull(catalogs::contains)
 
     private companion object {
-        val SYSTEM_DATA_NAMES = setOf("Main Wallet", "Debt", "Loan", "Debt payment", "Loan payment")
+        val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment")
 
         val BUILT_IN_LABELS = mapOf(
             "income" to "Income",
@@ -329,7 +358,7 @@ fun LText(
     )
 }
 
-/** Displays a recognized localized error, hiding unknown engine diagnostics from user-facing UI. */
+/** The localized reason of an error; engine diagnostics are only behind the "Details" button. */
 @Composable
 fun LErrorText(
     text: String,
@@ -338,10 +367,13 @@ fun LErrorText(
     style: TextStyle = androidx.compose.material3.LocalTextStyle.current,
 ) {
     val localization = LocalAppLocalization.current
-    MaterialText(
-        text = localization.errorText(text),
-        modifier = modifier,
-        color = color,
-        style = style,
-    )
+    val details = localization.errorDetails(text)
+    if (details == null) {
+        MaterialText(localization.errorText(text), modifier, color = color, style = style)
+    } else {
+        Column(modifier) {
+            MaterialText(localization.errorText(text), color = color, style = style)
+            ErrorDetailsButton(details)
+        }
+    }
 }

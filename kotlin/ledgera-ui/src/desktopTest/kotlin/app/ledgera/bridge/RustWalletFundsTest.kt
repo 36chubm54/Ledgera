@@ -43,7 +43,7 @@ class RustWalletFundsTest {
                 )
             }
             assertEquals(
-                "В кошельке недостаточно средств, а отрицательный остаток для него запрещён",
+                "В кошельке «Cash» недостаточно средств, а отрицательный остаток для него запрещён",
                 russian().errorText(error.message.orEmpty()),
             )
 
@@ -88,6 +88,18 @@ class RustWalletFundsTest {
             engine.close()
             folder.toFile().deleteRecursively()
         }
+    }
+
+    @Test
+    fun theRefusalNamesTheWalletWhateverItIsCalled() {
+        val long = "Card: Kaspi \"Gold\" " + "x".repeat(80)
+        fun said(wallet: String) = russian().errorText("Insufficient funds in wallet \"$wallet\"")
+        fun expected(wallet: String) =
+            "В кошельке «$wallet» недостаточно средств, а отрицательный остаток для него запрещён"
+        assertEquals(expected(long), said(long))
+        assertEquals(expected("Income"), said("Income"), "a person's word is not a label")
+        assertEquals(expected("Основной кошелёк"), said("Main Wallet"))
+        assertEquals("Не удалось выполнить запрос.", russian().errorText("SqliteError: no such column: wallet"))
     }
 
     private fun russian(): AppLocalization {

@@ -18,7 +18,6 @@ on:
     branches:
       - v3.0.0-beta.1
       - v3.0.0-beta.2
-      - claude/project-thread-c6s888
     tags:
       - "v3.*"
     paths:
@@ -28,6 +27,8 @@ on:
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/kotlin-installers.yml"
+      - ".github/workflows/kotlin-package.yml"
+      - "tools/linux-packages/**"
 
 permissions:
   contents: read
@@ -37,106 +38,82 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  package:
-    name: package-${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # 22.04: the .deb and the Rust library then run on older glibc too.
-          - os: ubuntu-22.04
-            tasks: ":ledgera-ui:suggestRuntimeModules :ledgera-ui:desktopTest :ledgera-ui:packageDeb"
-            artifact: Ledgera-beta-linux-deb
-            path: kotlin/ledgera-ui/build/compose/binaries/main/deb/*.deb
-          - os: windows-latest
-            tasks: ":ledgera-ui:desktopTest :ledgera-ui:packageMsi :ledgera-ui:packageExe"
-            artifact: Ledgera-beta-windows
-            path: |
-              kotlin/ledgera-ui/build/compose/binaries/main/msi/*.msi
-              kotlin/ledgera-ui/build/compose/binaries/main/exe/*.exe
+  windows:
+    uses: ./.github/workflows/kotlin-package.yml
+    with:
+      os: windows-latest
+      tasks: ":ledgera-ui:desktopTest :ledgera-ui:packageMsi :ledgera-ui:packageExe"
+      artifact: Ledgera-beta-windows
+      path: |
+        kotlin/ledgera-ui/build/compose/binaries/main/msi/*.msi
+        kotlin/ledgera-ui/build/compose/binaries/main/exe/*.exe
+      release_version: ${{ inputs.release_version }}
 
+  linux:
+    uses: ./.github/workflows/kotlin-package.yml
+    with:
+      # 22.04: the .deb and the Rust library then run on older glibc too.
+      os: ubuntu-22.04
+      tasks: ":ledgera-ui:suggestRuntimeModules :ledgera-ui:desktopTest :ledgera-ui:packageDeb"
+      artifact: Ledgera-beta-linux-deb
+      path: kotlin/ledgera-ui/build/compose/binaries/main/deb/*.deb
+      release_version: ${{ inputs.release_version }}
+
+  # Repacks the .deb, nothing is compiled again.
+  linux-other:
+    name: linux-rpm-and-appimage
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Check the release notes
-        if: inputs.release_version != ''
-        shell: bash
+      - name: Download the .deb
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Ledgera-beta-linux-deb-3.0.${{ github.run_number }}
+          path: installers
+
+      # The start of every AppImage: it mounts the rest and runs it.
+      - name: Tools for the .rpm and the AppImage
         env:
-          VERSION: ${{ inputs.release_version }}
+          RUNTIME: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
         run: |
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(beta|test)\.[0-9]+$ ]] || { echo "::error::$VERSION is not a beta or test version"; exit 1; }
-          [[ -f "docs/releases/$VERSION.json" ]] || { echo "::error::docs/releases/$VERSION.json is missing"; exit 1; }
+          sudo apt-get update -q
+          sudo apt-get install -y -q rpm squashfs-tools
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/appimage-runtime" "$RUNTIME"
+          sha256sum "$RUNNER_TEMP/appimage-runtime"
+          echo "$SHA256  $RUNNER_TEMP/appimage-runtime" | sha256sum --check
 
-      - name: Set up JDK
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
-        with:
-          toolchain: stable
-
-      - name: Cache Cargo build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: rust/ledgera_engine
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        with:
-          # The default cache is a proprietary component with its own terms.
-          cache-provider: basic
-          gradle-version: "9.9.4"
-
-      # OpenSSL of the encrypted ledger. Git Bash puts its own Perl first, which cannot build it, and
-      # without NASM the cipher would run without the processor's AES instructions.
-      - name: Tools for OpenSSL
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Build the .rpm and the AppImage
         run: |
-          $ErrorActionPreference = 'Stop'
-          $perl = 'C:\Strawberry\perl\bin\perl.exe'
-          & $perl -v
-          "OPENSSL_SRC_PERL=$perl" >> $env:GITHUB_ENV
-          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
-            choco install nasm --no-progress -y
-            'C:\Program Files\NASM' >> $env:GITHUB_PATH
-            & 'C:\Program Files\NASM\nasm.exe' -v
-          }
+          script=kotlin/ledgera-ui/packaging/linux/other_packages.py
+          deb=$(find installers -name '*.deb')
+          version=3.0.${{ github.run_number }}
+          python3 "$script" "$deb" "made/ledgera-beta-$version-1.x86_64.rpm"
+          python3 "$script" "$deb" "made/Ledgera-beta-$version-x86_64.AppImage" "$RUNNER_TEMP/appimage-runtime"
 
-      - name: Build installers
-        shell: bash
-        env:
-          VERSION: ${{ inputs.release_version }}
-        run: |
-          set -o pipefail
-          ./gradlew ${{ matrix.tasks }} \
-            -Pledgera.packageVersion=3.0.${{ github.run_number }} \
-            ${VERSION:+-Pledgera.version=$VERSION} \
-            --no-daemon 2>&1 | tee build.log && exit 0
-          # Shown on the run's page, without opening the log.
-          grep -E '^(e: |error(\[|:))|FAILED$|^\s+(java|kotlin|org)\.[A-Za-z.]+(Error|Exception)' build.log | head -60 | paste -sd'~' | sed 's/~/%0A/g; s/^/::error::/'
-          # What each failed test said.
-          grep -rhoE '<failure message="[^"]*"' kotlin/ledgera-ui/build/test-results 2>/dev/null \
-            | cut -c1-1500 | sed 's/&#10;/%0A/g; s/^<failure message=/::error::/' | head -8 || true
-          exit 1
-
-      - name: Upload installers
+      - name: Upload the .rpm
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.artifact }}-3.0.${{ github.run_number }}
-          path: ${{ matrix.path }}
+          name: Ledgera-beta-linux-rpm-3.0.${{ github.run_number }}
+          path: made/*.rpm
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the AppImage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Ledgera-beta-linux-appimage-3.0.${{ github.run_number }}
+          path: made/*.AppImage
           if-no-files-found: error
           retention-days: 30
 
   # Before the approval of "publish", so the owner approves knowing the result.
   virustotal:
-    needs: package
+    needs: [windows, linux, linux-other]
     if: inputs.release_version != ''
     permissions:
       actions: read
@@ -149,7 +126,7 @@ jobs:
 
   linux-card:
     name: linux-software-card
-    needs: package
+    needs: linux
     # Newer than the build machine: AppStream 1.0 knows every tag of the card.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -171,9 +148,62 @@ jobs:
           dpkg -S "/usr/share/applications/$id.desktop" | grep -q '^ledgera-beta:'
           appstreamcli get "$id"
 
+  linux-rpm:
+    name: linux-rpm-${{ matrix.system }}
+    needs: linux-other
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: fedora
+            image: fedora:latest
+            install: dnf install -y xorg-x11-server-Xvfb
+          - system: opensuse
+            image: opensuse/tumbleweed:latest
+            # A bare image has no fonts, which every desktop has and Compose cannot start without.
+            install: zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm xorg-x11-server-Xvfb dejavu-fonts
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Ledgera-beta-linux-rpm-3.0.${{ github.run_number }}
+          path: installers
+      # The system's own installer has to find everything the package asks for.
+      - name: Install it and start it
+        run: |
+          docker run --rm -v "$PWD:/work:ro" -w /work ${{ matrix.image }} bash -euc '
+            ${{ matrix.install }} ./installers/*.rpm
+            rpm -q --whatprovides /usr/share/applications/io.github._36chubm54.Ledgera.desktop
+            tools/linux-packages/try-start.sh /opt/ledgera-beta/bin/LedgeraBeta
+          '
+
+  linux-appimage:
+    name: linux-appimage
+    needs: linux-other
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the AppImage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Ledgera-beta-linux-appimage-3.0.${{ github.run_number }}
+          path: installers
+      - name: Start it
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb fuse3
+          chmod +x installers/*.AppImage
+          tools/linux-packages/try-start.sh installers/*.AppImage
+
   publish:
     name: publish-release
-    needs: [package, linux-card, virustotal]
+    needs: [windows, linux, linux-other, linux-card, linux-rpm, linux-appimage, virustotal]
     if: inputs.release_version != ''
     runs-on: ubuntu-22.04
     # Holds the signing key and waits for the owner's approval.
@@ -230,6 +260,9 @@ jobs:
           mkdir release
           mv "$(find installers -name '*.msi')" "release/Ledgera-$VERSION-windows-x64.msi"
           mv "$(find installers -name '*.deb')" "release/Ledgera-$VERSION-linux-x64.deb"
+          # Not in the feed: these copies are updated by hand.
+          mv "$(find installers -name '*.rpm')" "release/Ledgera-$VERSION-linux-x64.rpm"
+          mv "$(find installers -name '*.AppImage')" "release/Ledgera-$VERSION-linux-x64.AppImage"
           current=()
           [[ -f feed/beta.json ]] && current=(--feed feed/beta.json)
           rust/ledgera_engine/target/release/ledgera-release publish \

@@ -119,9 +119,8 @@ Loan updated	Loan updated
 Looks already entered: {date} · {category}	Looks already entered: {date} · {category}
 No auto-payments are waiting	No auto-payments are waiting
 No currency rate for this payment. Add one in Settings or change the date.	No currency rate for this payment. Add one in Settings or change the date.
-Insufficient funds in wallet	Not enough money in the wallet, and it may not go below zero
-Insufficient funds in source wallet	Not enough money in the source wallet, and it may not go below zero
-The wallet that received the transfer has already spent the money	The wallet that received the transfer has already spent the money, and it may not go below zero
+Insufficient funds in wallet "{wallet}"	Not enough money in the wallet "{wallet}", and it may not go below zero
+The transferred money is already spent from wallet "{wallet}"	The money of this transfer is already spent from the wallet "{wallet}", and it may not go below zero
 And {count} more	And {count} more
 The journal has changed. Check what is selected and try again	The journal has changed. Check what is selected and try again
 Not enough money in the wallet. Choose another wallet, change the amount or top it up.	Not enough money in the wallet. Choose another wallet, change the amount or top it up.
@@ -645,7 +644,7 @@ Transfer flow currently supports base-currency transfers only ({currency})	Trans
 Transfer is required	Transfer is required
 Transfer net: {amount} {currency}	Transfer net: {amount} {currency}
 Transfer not found	Transfer not found
-Transfer not found: {id}	Transfer not found: {id}
+Transfer not found: {hidden}	Transfer not found
 Transfer updated	Transfer updated
 Transfer wallets must be different	Transfer wallets must be different
 Transfer · transfer #{id}	Transfer · transfer #{id}
@@ -1353,7 +1352,7 @@ Payment amount must be positive	Payment amount must be positive
 No currency rate for {currency} on {date}	No currency rate for {currency} on {date}
 Current wallet rate is unavailable for currency {currency}	Current wallet rate is unavailable for currency {currency}
 Current-rate analytics has no usable rate for currency {currency}	Current-rate analytics has no usable rate for currency {currency}
-Wallet name already exists: {name}	Wallet name already exists: {name}
+Wallet name already exists: {wallet}	Wallet name already exists: {wallet}
 Wallet with non-zero balance cannot be deleted	Wallet with non-zero balance cannot be deleted
 System wallet cannot be deleted	System wallet cannot be deleted
 Transfer currency must match both wallet currencies	Transfer currency must match both wallet currencies
@@ -1392,3 +1391,118 @@ Tap a wallet's chart to see how much changed over 30 days. Underlined amounts op
 Tap a bar to see the amounts	Tap a bar to see the amounts
 Savings {rate}%	Savings {rate}%
 No active assets	No active assets
+The file could not be read	The file could not be read
+The file could not be saved	The file could not be saved
+The report file could not be created	The report file could not be created
+The file is damaged or is not a Ledgera backup	The file is damaged or is not a Ledgera backup
+The backup was made by a newer version of Ledgera	The backup was made by a newer version of Ledgera: update the app first
+the ledger was written by a newer version of Ledgera	This ledger was saved by a newer version of Ledgera: update the app
+Backup file exceeds {hidden} bytes	The backup file is too large
+{hidden} file is too large: {hidden2} bytes	The file is too large: split it into parts
+{hidden} file is too large when unpacked	The file is too large: split it into parts
+{hidden} exceeded row limit ({rows})	The file has too many rows ({rows} at most): split it into parts
+{hidden} exceeded cell limit ({hidden2})	The table has too many cells: remove extra columns and rows
+Mandatory import contains no templates	The file has no templates
+row {row}: duplicate transfer_id {id}	Row {row}: duplicate transfer_id {id}
+row {row}: transfer-linked child rows are not supported; use aggregate transfer rows	Row {row}: transfer-linked child rows are not supported; use aggregate transfer rows
+row {row}: mandatory_expense requires period	Row {row}: mandatory_expense requires period
+row {row}: period is only supported for mandatory_expense rows	Row {row}: period is only supported for mandatory_expense rows
+row {row}: mandatory_expense rows cannot include transfer wallet fields	Row {row}: mandatory_expense rows cannot include transfer wallet fields
+row {row}: mandatory_expense rows cannot be debt-linked	Row {row}: mandatory_expense rows cannot be debt-linked
+row {row}: debt-linked rows require record_id for payment remap	Row {row}: debt-linked rows require record_id for payment remap
+row {row}: transfer commission marker [transfer:{id}] requires an aggregate transfer row	Row {row}: transfer commission marker [transfer:{id}] requires an aggregate transfer row
+row {row}: write-off payments cannot be imported as debt-linked operation rows	Row {row}: write-off payments cannot be imported as debt-linked operation rows
+row {row}: debt-linked source record not found ({id})	Row {row}: debt-linked source record not found ({id})
+row {row}: debt-linked source record {id} has multiple matching debt payments	Row {row}: debt-linked source record {id} has multiple matching debt payments
+row {row}: debt-linked payment row matches multiple debt history entries for debt {debt}	Row {row}: debt-linked payment row matches multiple debt history entries for debt {debt}
+row {row}: debt payment {payment} is already linked to existing record {id} for debt {debt}	Row {row}: debt payment {payment} is already linked to existing record {id} for debt {debt}
+row {row}: transfer aggregate rows cannot include record_id or related_debt_id	Row {row}: transfer aggregate rows cannot include record_id or related_debt_id
+row {row}: transfer wallets must be different	Row {row}: transfer wallets must be different
+row {row}: base-currency transfer amount_base must equal amount_original	Row {row}: base-currency transfer amount_base must equal amount_original
+row {row}: base-currency transfer rate must be 1	Row {row}: base-currency transfer rate must be 1
+row {row}: invalid {field} '{value}'	Row {row}: invalid {field} '{value}'
+row {row}: invalid {field}	Row {row}: invalid {field}
+Wallet not found: {hidden}	Wallet not found
+Wallet is archived: {hidden}	The wallet is deactivated
+Wallet already inactive: {hidden}	The wallet is already deactivated
+Transfer source wallet not found	The source wallet was not found
+Transfer target wallet not found	The destination wallet was not found
+Transfer source wallet is inactive	The source wallet is deactivated
+Transfer target wallet is inactive	The destination wallet is deactivated
+Mandatory wallet not found: {hidden}	The template's wallet was not found
+Mandatory wallet is inactive	The template's wallet is deactivated: choose another one
+Mandatory template not found: {hidden}	Mandatory template not found
+Cannot create obligation for inactive wallet	The wallet is deactivated: choose another one
+System wallet balance can only be set before operations exist	The starting balance of the main wallet can be set only while there are no operations
+System wallet name is required	Enter the name of the main wallet
+System wallet name must be 100 characters or fewer	The wallet name must be 100 characters or fewer
+A wallet can be carried over only once	A wallet can be carried over only once
+Record not found: {hidden}	Record not found
+Debt not found: {hidden}	Debt not found
+Debt payment not found: {hidden}	Debt payment not found
+Budget not found: {hidden}	Budget not found
+Goal not found: {hidden}	Goal not found
+Asset not found: {hidden}	Asset not found
+Active asset not found: {hidden}	The asset was not found or is already deleted
+Distribution item not found: {hidden}	Distribution item not found
+Distribution subitem not found: {hidden}	Distribution subitem not found
+Amount is too large	The amount is too large
+The total of the operations is too large	The total of the operations is too large
+Record amount must be positive	The amount must be greater than zero
+Base amount must be positive	The amount must be greater than zero
+Mandatory amount must be positive	The amount must be greater than zero
+Calculated transfer amounts must be positive	The amount must be greater than zero
+Asset value must be zero or positive	The asset value cannot be below zero
+Commission amount must be non-negative	The commission cannot be below zero
+Commission currency must match the wallet currency	The commission currency must match the wallet currency
+Amount currency must match one of the selected wallets	The currency of the amount must match one of the selected wallets
+No currency rate for {currency}	No rate for {currency}: add it in Settings
+No currency rate	No currency rate: add it in Settings
+Current report rate is unavailable for currency {currency}	No current rate for {currency}: add it in Settings
+Currency rate must be positive	The rate must be a number greater than zero
+Currency rate must be a positive decimal	The rate must be a number greater than zero
+Invalid conversion rate	Invalid conversion rate
+Invalid currency rate	Invalid currency rate
+Invalid currency rate: {value}	Invalid currency rate: {value}
+Currency rate must not target the base currency	The base currency needs no rate: it is always 1
+Currency rate is too large	The rate is too large
+Provider is required	Enter the source of the rate
+Provider must be 64 characters or fewer	The source of the rate must be 64 characters or fewer
+Provider contains unsupported characters	The source of the rate has characters that are not allowed
+Base currency can only be changed before user data exists	The base currency can be changed only while the ledger is empty
+Currency refresh is already running	The rates are already being updated
+The rates could not be loaded	The rates could not be loaded
+The rates could not be loaded: the provider needs an API key	The rates could not be loaded: the provider needs an API key
+ExchangeRate API key is required	The rate provider needs an API key
+Provider credentials are missing	The rate provider needs an API key
+Date must use YYYY-MM-DD format	Date must use YYYY-MM-DD format
+Report end date requires a start date	Enter the start of the report period too
+Report end date cannot be before start date	The end of the period is before its start
+Report dates cannot be in the future	A report cannot cover future dates
+Analytics start date must not be after end date	The end of the period is before its start
+start_date must be <= end_date	The end of the period is before its start
+Budget date cannot be earlier than 1970-01-01: {hidden}	The date cannot be earlier than 1970-01-01
+Date cannot be earlier than 1970-01-01	The date cannot be earlier than 1970-01-01
+scope_value is required	Choose a category or a tag
+Mandatory category is required	Enter a category
+Mandatory note is required	Enter a description
+Mandatory wallet is required	Choose a wallet
+Transfer wallets are required	Choose both wallets
+Record date is required	Enter a date
+Mandatory record date is required	Enter a date
+Transfer date is required	Enter a date
+Distribution percentage must be between 0.00 and 100.00	The percentage must be between 0.00 and 100.00
+Distribution percentage precision is invalid	The percentage has at most two decimal places
+Asset name is required	Enter the name of the asset
+Goal title and positive target amount are required	Enter the name of the goal and an amount greater than zero
+Tag name must not be empty	Enter the name of the tag
+Tag color {hidden} is already assigned to {name}	This color is already used by the tag "{name}"
+Note cannot be a transfer commission marker; commissions are created with the transfer	This description is reserved for transfer commissions: enter another one
+Transfer commission date, wallet, type, category, and marker note are controlled by the transfer	A commission is changed together with its transfer
+Transfer commission must be deleted with its transfer	A commission is deleted together with its transfer
+Only standalone records can be edited from Kotlin Operations	This operation cannot be edited here: it is linked to another entry
+Details	Details
+Error details	Error details
+This text helps to find the cause. Check it before sending: it may contain amounts and names from the ledger. Ledgera does not save it anywhere.	This text helps to find the cause. Check it before sending: it may contain amounts and names from the ledger. Ledgera does not save it anywhere.
+invalid initial_balance	Invalid starting balance
+Amount must be positive	The amount must be greater than zero

@@ -1,0 +1,265 @@
+# Refusals of the engine that a person cannot meet by using the program, or can do nothing about: shown as
+# an unknown failure with "Details". File, tab, phrase as in the Rust source. See EngineRefusalsTest.
+
+# The ledger file itself: damaged data, a broken link between tables, or a failed write.
+currency.rs	Currency rate id is required
+currency.rs	Currency rate was not saved
+currency.rs	Invalid stored currency rate: {error}
+currency.rs	Invalid stored currency snapshot rate: {error}
+currency.rs	not a number
+currency.rs	not a positive number
+currency.rs	the devices use different base currencies ({current} here, {base} in the group)
+dashboard.rs	Asset snapshot was not saved
+dashboard.rs	Invalid asset category
+dashboard.rs	Invalid asset currency
+dashboard.rs	Invalid goal currency
+data_version.rs	the ledger copy did not pass the integrity check
+ledger_identity.rs	the number of the ledger is damaged
+view_only.rs	the ledger is not there
+operations.rs	Debt-linked record #{record_id} has multiple matching debt payments
+operations.rs	Only income, expense, and mandatory_expense records can be bulk deleted from Operations
+operations.rs	Only income, expense, and mandatory_expense records can be deleted from Operations
+operations.rs	Select transfer #{transfer_id} instead of linked record #{record_id}
+transfers.rs	Invalid source currency rate
+transfers.rs	Invalid target currency rate
+transfers.rs	Transfer id is required
+transfers.rs	Transfer integrity violated for #{transfer_id}: expected 2 linked records, got {}
+transfers.rs	Transfer integrity violated for #{transfer_id}: requires one expense and one income
+transfers.rs	invalid commission amount
+transfers.rs	invalid transfer amount
+transfers.rs	invalid transfer rate
+transfers.rs	{label} id is required
+wallets.rs	Unsupported wallet color: {value}
+wallets.rs	Unsupported wallet icon: {value}
+wallets.rs	Wallet balance series date is out of range
+wallets.rs	Wallet balance series start date is out of range
+wallets.rs	Wallet id is required
+lib.rs	Date day must be between 01 and {max_day:02}
+lib.rs	Date month must be between 01 and 12
+lib.rs	Date {name} is invalid
+lib.rs	Date {name} must contain digits only
+lib.rs	Distribution month must use YYYY-MM
+lib.rs	Only income and expense records are supported in alpha.4 Operations
+lib.rs	Only income and expense records are supported in beta.1 Operations
+lib.rs	Wallet balance series length must be 1..=366 days
+lib.rs	failed to create database directory {}: {error}
+lib.rs	sqlite connection cache miss
+lib.rs	wallet_id must be positive
+
+# Encrypting the ledger and its backups: the screens name the outcome, this is the step that failed.
+ledger_encryption.rs	only a plain ledger can be encrypted
+ledger_encryption.rs	putting the new ledger in place
+ledger_encryption.rs	putting the restored ledger in place
+ledger_encryption.rs	reading the ledger folder
+ledger_encryption.rs	removing a journal
+ledger_encryption.rs	removing an old file
+ledger_encryption.rs	removing an unfinished copy
+ledger_encryption.rs	setting the key file aside
+ledger_encryption.rs	setting the ledger aside
+ledger_encryption.rs	the ledger is locked
+ledger_encryption.rs	the ledger is not encrypted
+ledger_encryption.rs	the ledger is not locked
+ledger_encryption.rs	the new ledger is not the same as the old one
+ledger_encryption.rs	the path is not valid text
+ledger_encryption.rs	there is no key file
+protected_backup.rs	not valid text
+protected_backup.rs	reading the backups failed: {}
+protected_backup.rs	the protected copy is not the same
+
+# Values the forms never send: fixed choices, dates and numbers they have already checked.
+analytics.rs	Analytics breakdown mode must be category or tag
+analytics.rs	Analytics daily month must use YYYY-MM
+analytics.rs	Analytics dates must use YYYY-MM-DD
+analytics.rs	Analytics monthly year must use YYYY
+analytics.rs	Analytics pie period must use YYYY-MM or all_time
+analytics.rs	Analytics totals mode must be fixed or current
+audit.rs	Date value is empty
+audit.rs	Invalid date format
+audit.rs	Invalid day
+audit.rs	Invalid month
+dates.rs	Date day must be between 01 and {max_day:02}
+dates.rs	Date month must be between 01 and 12
+dates.rs	Date {name} is invalid
+dates.rs	Date {name} must contain digits only
+planning.rs	Date day must be between 01 and {max_day:02}
+planning.rs	Date month must be between 01 and 12
+planning.rs	Date {name} is invalid
+planning.rs	Date {name} must contain digits only
+planning.rs	Debt payment #{payment_id} linked record delete failed: {record_id}
+planning.rs	Debt payment #{payment_id} linked record not found: {record_id}
+planning.rs	Debt payment #{payment_id} linked record {record_id} does not belong to debt {}
+planning.rs	Debt payment #{} references missing debt {}
+planning.rs	Debt payment #{} references missing record {}
+planning.rs	Invalid budget date: {value}
+planning.rs	Invalid distribution month: {month}
+planning.rs	Payment debt id does not match target debt
+planning.rs	invalid rate_at_operation
+planning.rs	scope_type must be 'category' or 'tag'
+records.rs	Failed to insert record
+records.rs	Unsupported record type for Kotlin Operations
+records.rs	Unsupported record type for Kotlin Operations MVP
+records.rs	invalid amount_original
+records.rs	invalid rate_at_operation
+records.rs	rate_at_operation must be positive
+records.rs	wallet_id must be positive
+mandatory.rs	Failed to delete mandatory template: {template_id}
+mandatory.rs	Mandatory rate_at_operation must be positive
+mandatory.rs	Mandatory template id is required
+mandatory.rs	invalid mandatory amount_base
+mandatory.rs	invalid mandatory amount_original
+mandatory.rs	invalid mandatory rate_at_operation
+mandatory_confirm.rs	auto-pay date is invalid: {error}
+mandatory_confirm.rs	auto-pay template {} has an invalid anchor date: {error}
+mandatory_confirm.rs	invalid mandatory rate_at_operation
+tags.rs	Duplicate color assignment for tag: {name}
+tags.rs	Unsupported tag color: {color}
+tags.rs	Unsupported tag color: {}
+tags.rs	record_type must be income or expense
+tags.rs	record_type must be income, expense, or mandatory_expense
+
+# Inside a backup: shown as one reason, "The file is damaged or is not a Ledgera backup".
+backup.rs	Backup base_currency must be a three-letter uppercase code
+backup.rs	Backup checksum is required
+backup.rs	Backup checksum mismatch
+backup.rs	Backup contains duplicate budget at row {}
+backup.rs	Backup contains overlapping budgets for '{}'
+backup.rs	Backup root must be a JSON object
+backup.rs	Backup section '{table}' must be an array
+backup.rs	Backup table values must be scalar JSON values
+backup.rs	Budget end_date is required
+backup.rs	Budget limit_base and limit_base_minor mismatch
+backup.rs	Budget limit_base is required
+backup.rs	Budget limit_base must be a number
+backup.rs	Budget limit_base must be finite
+backup.rs	Budget limit_base_minor is required
+backup.rs	Budget limit_base_minor must be an integer
+backup.rs	Budget scope_type must be category or tag
+backup.rs	Budget scope_value is required
+backup.rs	Budget start_date is required
+backup.rs	Budget start_date must be <= end_date
+backup.rs	Cannot canonicalize backup: {error}
+backup.rs	Invalid JSON number
+backup.rs	Invalid backup JSON: {error}
+backup.rs	Invalid backup checksum format
+backup.rs	Unsupported backup format
+backup.rs	Unsupported backup version
+backup.rs	budgets row {} must be an object
+backup.rs	distribution_snapshot_values row {} must have snapshot_month
+backup.rs	distribution_snapshot_values row {} references missing snapshot month {}
+backup.rs	record_tags row {} duplicates a record/tag link
+backup.rs	{field} cannot be earlier than 1970-01-01
+backup.rs	{field} must use YYYY-MM-DD
+backup.rs	{field} must use a valid date
+backup.rs	{table} row {row_index} column '{column}' must be an integer
+backup.rs	{table} row {row_index} column '{column}' references missing id {id}
+backup.rs	{table} row {row_index} column '{}' cannot be null
+backup.rs	{table} row {row_index} column '{}' has an invalid JSON type
+backup.rs	{table} row {row_index} column '{}' must be 0 or 1
+backup.rs	{table} row {row_index} column '{}' must be a positive integer
+backup.rs	{table} row {row_index} column '{}' must be text
+backup.rs	{table} row {row_index} contains unknown column '{name}'
+backup.rs	{table} row {row_index} is missing required column '{}'
+backup.rs	{table} row {row_index} must be an object
+backup.rs	{table} row {} has no recognized columns
+backup.rs	{table} row {} must be an object
+backup.rs	{table} row {} must have an integer id
+tkinter_backup.rs	Backup checksum is required
+tkinter_backup.rs	Backup checksum mismatch
+tkinter_backup.rs	Backup section '{section}' must be an array
+tkinter_backup.rs	Transfer {id} must have one expense and one income record
+tkinter_backup.rs	{label} column 'rate_at_operation' must be positive
+tkinter_backup.rs	{label} column 'rate_at_operation': {error}
+tkinter_backup.rs	{label} column '{field}': {error}
+tkinter_backup.rs	{label} is missing 'amount_base'
+tkinter_backup.rs	{label} is missing '{field}'
+tkinter_backup.rs	{label}: rate of {code} is not 1, so the base currency of this backup is unclear
+tkinter_backup.rs	{section} row {} must be an object
+
+# Answers of the rate providers: shown as "The rates could not be loaded".
+currency_refresh.rs	: {diagnostic}
+currency_refresh.rs	CBR XML parsing failed: {error}
+currency_refresh.rs	CBR response contained no valid rates
+currency_refresh.rs	CBR target base requires an explicit RUB cross-rate
+currency_refresh.rs	Cached provider payload is not supplied
+currency_refresh.rs	Currency provider definition was not found
+currency_refresh.rs	Currency provider definition was not saved
+currency_refresh.rs	Currency provider settings were not saved
+currency_refresh.rs	Currency rate denominator must be positive
+currency_refresh.rs	Currency rate snapshot was not saved
+currency_refresh.rs	Currency refresh has not run yet
+currency_refresh.rs	Currency refresh lock is poisoned
+currency_refresh.rs	Custom provider JSON parsing failed: {error}
+currency_refresh.rs	Custom provider XML parsing failed: {error}
+currency_refresh.rs	Custom provider aliases are invalid
+currency_refresh.rs	Custom provider currency value is not text
+currency_refresh.rs	Custom provider currency/rate paths returned different item counts
+currency_refresh.rs	Custom provider definition '{provider}' was not found
+currency_refresh.rs	Custom provider effective date is not text
+currency_refresh.rs	Custom provider effective date path returned no values
+currency_refresh.rs	Custom provider has no rate for requested base {requested_base}
+currency_refresh.rs	Custom provider returned no usable rates
+currency_refresh.rs	ExchangeRate API error: {}
+currency_refresh.rs	ExchangeRate JSON parsing failed: {error}
+currency_refresh.rs	ExchangeRate response contained no conversion rates
+currency_refresh.rs	Invalid ExchangeRate value for {currency}
+currency_refresh.rs	Invalid provider rate
+currency_refresh.rs	Invalid snapshot rate
+currency_refresh.rs	JSON path segment is missing: {segment}
+currency_refresh.rs	JSON path segment is not a collection: {segment}
+currency_refresh.rs	Missing target base in ExchangeRate rates: {target}
+currency_refresh.rs	NBK XML parsing failed: {error}
+currency_refresh.rs	NBK provider currently supports KZT base only
+currency_refresh.rs	NBK response contained no valid rates
+currency_refresh.rs	No cached provider rates are available
+currency_refresh.rs	Only custom providers can be activated
+currency_refresh.rs	Only custom providers can be deleted
+currency_refresh.rs	Provider answered HTTP {status} without a location
+currency_refresh.rs	Provider endpoint has an invalid port
+currency_refresh.rs	Provider endpoint host could not be resolved
+currency_refresh.rs	Provider endpoint resolved to a private or loopback address
+currency_refresh.rs	Provider mode must be primary, fallback, or manual-only
+currency_refresh.rs	Provider redirected too many times
+currency_refresh.rs	Provider response exceeds the 5 MB limit
+currency_refresh.rs	Provider response has no status
+currency_refresh.rs	Provider response is not valid UTF-8
+currency_refresh.rs	Provider {other} does not have an HTTP endpoint
+currency_refresh.rs	Refresh id is required
+currency_refresh.rs	Static provider does not support base currency {base}
+currency_refresh.rs	Unsupported currency provider setting
+currency_refresh.rs	Unsupported currency provider: {other}
+currency_refresh.rs	Unsupported custom provider response format
+currency_refresh.rs	Unsupported provider credential status
+currency_refresh.rs	Unsupported {field} provider '{normalized}'. Supported providers: {}
+currency_refresh.rs	{provider} request failed{}
+currency_refresh.rs	{provider} response exceeds the 5 MB limit
+currency_refresh.rs	{provider} response is not valid UTF-8
+currency_refresh.rs	{provider} transport is unavailable: {error}
+currency_refresh.rs	{provider}: empty rates
+currency_refresh.rs	{provider}: provider is not activated after a successful test
+currency_refresh.rs	{provider}: {error}
+currency_refresh.rs	{} request failed: {last_error}
+currency_refresh.rs	{} transport is unavailable: {error}
+
+# Building a report or a table: shown as "The report file could not be created", or a damaged ledger.
+reporting.rs	Export path must include a file name
+reporting.rs	expected exactly one source leg
+reporting.rs	expected exactly one target leg
+reporting.rs	multiple commission records found
+reporting.rs	no Unicode report font found; set LEDGER_REPORT_FONT
+reporting.rs	source amount is unavailable
+reporting.rs	source leg is missing
+reporting.rs	target amount is unavailable
+reporting.rs	target leg is missing
+reporting.rs	unable to parse report font
+typst_renderer.rs	Typst PDF export failed: {errors:?}
+typst_renderer.rs	Typst compilation failed: {errors:?}
+typst_renderer.rs	failed to serialize Typst report data: {error}
+typst_renderer.rs	invalid Typst virtual path {path}: {error}
+typst_renderer.rs	report font contains no readable faces
+tabular_io.rs	Debt payment remap failed for payment {payment_id}
+tabular_io.rs	Debt-linked payment exceeds remaining amount for debt {}
+tabular_io.rs	Debt-linked source record delete failed: {old_record_id}
+tabular_io.rs	Debt-linked source record {old_record_id} does not belong to debt {}
+tabular_io.rs	Export path must be valid UTF-8
+tabular_io.rs	Export path must include a file name
+tabular_io.rs	Unsupported debt kind: {kind}

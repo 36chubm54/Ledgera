@@ -14,6 +14,9 @@ _Avoid_: "write connection", "transaction helper".
 **Ledger revision** (версия учёта): a number the engine advances after every commit that changed rows and after every page of changes received from another device (`storage/src/ledger_revision.rs`). It lives in process memory per database path, starts at 0 and is never stored or synced. The UI compares the revision (and the day) it read a screen at with the current one; a screen that shows an older one is out of date and reloads (ADR 0010). It says that something changed, not what.
 _Avoid_: "changes counter", "dirty flag", "data version" (the file's own version number is `user_version`).
 
+**Wallet funds** (средства кошелька): the rule that a wallet which may not go below zero stays at zero or above (`storage/src/wallet_funds.rs`). A change says what its records hold in each wallet before and after (`WalletMoney`); only a wallet it takes money out of is looked at. A written change that breaks the rule is refused and rolled back, a deletion is only warned about. Every new way to spend calls `ensure_funded` after writing its records and gets a row in the module's table of cases.
+_Avoid_: a check of `allow_negative` against a balance anywhere else.
+
 **Record filter** (отбор): the conditions that say which records a list holds and a figure adds up (`storage/src/record_filter.rs`). The engine sends a figure together with its filter, so both come from the same conditions; a figure no filter can repeat has none and is not a link (ADR 0015).
 _Avoid_: "query", "selection" (that is the ticked rows), conditions put together in Kotlin.
 

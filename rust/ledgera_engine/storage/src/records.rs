@@ -1,6 +1,7 @@
 //! Standalone income/expense records: list, filter, create, update, delete.
 
 use super::*;
+use crate::wallet_funds::{WalletMoney, ensure_funded};
 
 pub(crate) fn record_row_dicts(
     conn: &Connection,
@@ -287,7 +288,7 @@ pub fn create_standalone_record_with_tag_colors(
             return Err("Failed to insert record".to_owned());
         }
         let record_id = tx.last_insert_rowid();
-        ensure_record_change_is_funded_in_tx(tx, None, &record_money_in_tx(tx, record_id)?)?;
+        ensure_funded(tx, &WalletMoney::none(), &WalletMoney::of_record(tx, record_id)?)?;
         replace_record_tags_in_tx(tx, record_id, &payload.tags, tag_colors)?;
         tx.renumber_on_commit(IdSequence::Records);
         Ok(record_id)
@@ -372,7 +373,7 @@ pub fn update_standalone_record_with_tag_colors(
         }
         let amount_base = amount_base_minor as f64 / 100.0;
         let amount_original = requested_amount_original;
-        let money_before = record_money_in_tx(tx, record_id)?;
+        let money_before = WalletMoney::of_record(tx, record_id)?;
 
         let updated = tx
             .execute(
@@ -412,11 +413,7 @@ pub fn update_standalone_record_with_tag_colors(
         if updated != 1 {
             return Err(format!("Record not found: {record_id}"));
         }
-        ensure_record_change_is_funded_in_tx(
-            tx,
-            Some(&money_before),
-            &record_money_in_tx(tx, record_id)?,
-        )?;
+        ensure_funded(tx, &money_before, &WalletMoney::of_record(tx, record_id)?)?;
         replace_record_tags_in_tx(tx, record_id, &payload.tags, tag_colors)?;
         // A date change moves the record in the (date, id) order, so ids are renumbered
         // the same way as after a create.
@@ -437,103 +434,6 @@ pub fn delete_standalone_record(db_path: &str, record_id: i64) -> StorageResult<
         Ok(deleted)
     })?.value;
     Ok(deleted > 0)
-}
-
-/// What a standalone record does to its wallet: income adds, an expense takes away.
-struct RecordMoney {
-    wallet_id: i64,
-    currency: String,
-    signed_minor: i64,
-}
-
-fn record_money_in_tx(
-    tx: &rusqlite::Transaction<'_>,
-    record_id: i64,
-) -> StorageResult<RecordMoney> {
-    let signed_expr = signed_minor_amount_expr("amount_original", "type");
-    tx.query_row(
-        &format!(
-            "SELECT wallet_id, UPPER(TRIM(currency)), {signed_expr} FROM records WHERE id = ?1"
-        ),
-        [record_id],
-        |row| {
-            Ok(RecordMoney {
-                wallet_id: row.get(0)?,
-                currency: row.get(1)?,
-                signed_minor: row.get(2)?,
-            })
-        },
-    )
-    .map_err(sqlite_err)
-}
-
-/// Fails when adding or editing a record took money out of a wallet that must not go below
-/// zero and left it there. Call it after the record is written.
-///
-/// A change that takes nothing out always passes, so a wallet that is already below zero
-/// can be put right, and a text edit needs no currency rates.
-fn ensure_record_change_is_funded_in_tx(
-    tx: &rusqlite::Transaction<'_>,
-    before: Option<&RecordMoney>,
-    after: &RecordMoney,
-) -> StorageResult<()> {
-    match before {
-        Some(before) if before.wallet_id == after.wallet_id => {
-            let takes_out = if before.currency == after.currency {
-                after.signed_minor < before.signed_minor
-            } else {
-                let wallet_currency = wallet_currency_in_tx(tx, after.wallet_id)?;
-                let in_wallet = |money: &RecordMoney| {
-                    amount_in_wallet_currency(
-                        tx,
-                        money.signed_minor,
-                        &money.currency,
-                        &wallet_currency,
-                    )
-                };
-                in_wallet(after)? < in_wallet(before)?
-            };
-            if takes_out {
-                ensure_wallet_not_overdrawn_in_tx(tx, after.wallet_id)?;
-            }
-        }
-        _ => {
-            if let Some(before) = before
-                && before.signed_minor > 0
-            {
-                ensure_wallet_not_overdrawn_in_tx(tx, before.wallet_id)?;
-            }
-            if after.signed_minor < 0 {
-                ensure_wallet_not_overdrawn_in_tx(tx, after.wallet_id)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn ensure_wallet_not_overdrawn_in_tx(
-    tx: &rusqlite::Transaction<'_>,
-    wallet_id: i64,
-) -> StorageResult<()> {
-    if is_wallet_overdrawn_in_tx(tx, wallet_id)? {
-        return Err("Insufficient funds in wallet".to_owned());
-    }
-    Ok(())
-}
-
-/// The wallet is below zero and may not be.
-pub(crate) fn is_wallet_overdrawn_in_tx(
-    tx: &rusqlite::Transaction<'_>,
-    wallet_id: i64,
-) -> StorageResult<bool> {
-    let allow_negative = tx
-        .query_row(
-            "SELECT allow_negative FROM wallets WHERE id = ?1",
-            [wallet_id],
-            |row| Ok(row.get::<_, i64>(0)? != 0),
-        )
-        .map_err(sqlite_err)?;
-    Ok(!allow_negative && wallet_native_balance_minor_in_tx(tx, wallet_id)? < 0)
 }
 
 pub(crate) fn ensure_standalone_record_exists_in_tx(
@@ -651,7 +551,7 @@ mod tests {
         overspent.amount_original = "100000".to_owned();
         assert_eq!(
             update_standalone_record(&db_path, 2, &overspent).unwrap_err(),
-            "Insufficient funds in wallet"
+            "Insufficient funds in wallet \"Cash\""
         );
         remove_test_db(&db_path);
     }
@@ -695,7 +595,7 @@ mod tests {
 
         let error = update_standalone_record(&db_path, record_id, &edit(wallet_id, "expense", "100"))
             .unwrap_err();
-        assert_eq!(error, "Insufficient funds in wallet");
+        assert_eq!(error, "Insufficient funds in wallet \"Strict\"");
         assert_eq!(balance(&db_path, wallet_id), 10_000);
         let kept = record_get_row(&db_path, record_id).unwrap().unwrap();
         assert_eq!(kept.record_type, "income");
@@ -734,15 +634,15 @@ mod tests {
         };
         let (income, expense) = (find("First"), find("spent"));
 
-        for (record, payload) in [
-            (expense, edit(first, "expense", "100.01")),
-            (expense, edit(second, "expense", "100.01")),
-            (income, edit(first, "income", "79.99")),
-            (income, edit(second, "income", "100")),
+        for (record, payload, wallet) in [
+            (expense, edit(first, "expense", "100.01"), "First"),
+            (expense, edit(second, "expense", "100.01"), "Second"),
+            (income, edit(first, "income", "79.99"), "First"),
+            (income, edit(second, "income", "100"), "First"),
         ] {
             assert_eq!(
                 update_standalone_record(&db_path, record, &payload).unwrap_err(),
-                "Insufficient funds in wallet"
+                format!("Insufficient funds in wallet \"{wallet}\"")
             );
         }
         assert_eq!((balance(&db_path, first), balance(&db_path, second)), (2_000, 10_000));
@@ -770,7 +670,7 @@ mod tests {
         dollars.currency = "USD".to_owned();
         assert_eq!(
             update_standalone_record(&db_path, record_id, &dollars).unwrap_err(),
-            "Insufficient funds in wallet"
+            "Insufficient funds in wallet \"Mixed\""
         );
         dollars.record_type = "income".to_owned();
         update_standalone_record(&db_path, record_id, &dollars).unwrap();
@@ -786,7 +686,7 @@ mod tests {
         payload.amount_original = "100.01".to_owned();
         assert_eq!(
             create_standalone_record(&db_path, &payload).unwrap_err(),
-            "Insufficient funds in wallet"
+            "Insufficient funds in wallet \"Strict\""
         );
         payload.amount_original = "100".to_owned();
         create_standalone_record(&db_path, &payload).unwrap();
@@ -816,7 +716,7 @@ mod tests {
         assert_eq!(
             update_standalone_record(&db_path, record_id, &edit(wallet_id, "income", "149"))
                 .unwrap_err(),
-            "Insufficient funds in wallet"
+            "Insufficient funds in wallet \"Overdrawn\""
         );
         remove_test_db(&db_path);
     }

@@ -119,9 +119,8 @@ Loan updated	Заём изменён
 Looks already entered: {date} · {category}	Похоже, уже внесено: {date} · {category}
 No auto-payments are waiting	Нет автоплатежей, которые ждут решения
 No currency rate for this payment. Add one in Settings or change the date.	Для этого платежа нет курса валюты. Добавьте его в Настройках или измените дату.
-Insufficient funds in wallet	В кошельке недостаточно средств, а отрицательный остаток для него запрещён
-Insufficient funds in source wallet	В кошельке-источнике недостаточно средств, а отрицательный остаток для него запрещён
-The wallet that received the transfer has already spent the money	Кошелёк, получивший перевод, уже потратил эти деньги, а отрицательный остаток для него запрещён
+Insufficient funds in wallet "{wallet}"	В кошельке «{wallet}» недостаточно средств, а отрицательный остаток для него запрещён
+The transferred money is already spent from wallet "{wallet}"	Деньги этого перевода из кошелька «{wallet}» уже потрачены, а отрицательный остаток для него запрещён
 And {count} more	И ещё {count}
 The journal has changed. Check what is selected and try again	Журнал изменился. Проверьте, что выбрано, и повторите
 Not enough money in the wallet. Choose another wallet, change the amount or top it up.	В кошельке не хватает денег. Выберите другой кошелёк, измените сумму или пополните его.
@@ -645,7 +644,7 @@ Transfer flow currently supports base-currency transfers only ({currency})	Се�
 Transfer is required	Требуется перевод
 Transfer net: {amount} {currency}	Сальдо переводов: {amount} {currency}
 Transfer not found	Перевод не найден
-Transfer not found: {id}	Перевод не найден: {id}
+Transfer not found: {hidden}	Перевод не найден
 Transfer updated	Перевод обновлён
 Transfer wallets must be different	Кошельки перевода должны различаться
 Transfer · transfer #{id}	Перевод · перевод №{id}
@@ -1353,7 +1352,7 @@ Payment amount must be positive	Сумма платежа должна быть 
 No currency rate for {currency} on {date}	Нет курса {currency} на {date}: добавьте его в настройках
 Current wallet rate is unavailable for currency {currency}	Нет текущего курса {currency}: добавьте его в настройках
 Current-rate analytics has no usable rate for currency {currency}	Нет текущего курса {currency}: добавьте его в настройках
-Wallet name already exists: {name}	Кошелёк с названием «{name}» уже есть
+Wallet name already exists: {wallet}	Кошелёк с названием «{wallet}» уже есть
 Wallet with non-zero balance cannot be deleted	Нельзя удалить кошелёк с остатком: сначала сделайте остаток нулевым
 System wallet cannot be deleted	Основной кошелёк удалить нельзя
 Transfer currency must match both wallet currencies	Валюта перевода должна совпадать с валютой обоих кошельков
@@ -1392,3 +1391,118 @@ Tap a wallet's chart to see how much changed over 30 days. Underlined amounts op
 Tap a bar to see the amounts	Коснитесь столбца, чтобы увидеть суммы
 Savings {rate}%	Сбережения {rate}%
 No active assets	Действующих активов нет
+The file could not be read	Не удалось прочитать файл
+The file could not be saved	Не удалось сохранить файл
+The report file could not be created	Не удалось создать файл отчёта
+The file is damaged or is not a Ledgera backup	Файл повреждён или это не резервная копия Ledgera
+The backup was made by a newer version of Ledgera	Копия сделана более новой версией Ledgera: сначала обновите программу
+the ledger was written by a newer version of Ledgera	Этот учёт сохранён более новой версией Ledgera: обновите программу
+Backup file exceeds {hidden} bytes	Файл копии слишком большой
+{hidden} file is too large: {hidden2} bytes	Файл слишком большой: разделите его на части
+{hidden} file is too large when unpacked	Файл слишком большой: разделите его на части
+{hidden} exceeded row limit ({rows})	В файле слишком много строк (можно не больше {rows}): разделите его на части
+{hidden} exceeded cell limit ({hidden2})	В таблице слишком много ячеек: удалите лишние столбцы и строки
+Mandatory import contains no templates	В файле нет ни одного шаблона
+row {row}: duplicate transfer_id {id}	Строка {row}: перевод №{id} повторяется
+row {row}: transfer-linked child rows are not supported; use aggregate transfer rows	Строка {row}: операция принадлежит переводу. В файле перевод записывают одной строкой с типом transfer
+row {row}: mandatory_expense requires period	Строка {row}: у обязательного расхода не заполнен столбец period
+row {row}: period is only supported for mandatory_expense rows	Строка {row}: столбец period заполняют только у обязательных расходов
+row {row}: mandatory_expense rows cannot include transfer wallet fields	Строка {row}: у обязательного расхода не может быть кошельков перевода
+row {row}: mandatory_expense rows cannot be debt-linked	Строка {row}: обязательный расход нельзя связать с долгом
+row {row}: debt-linked rows require record_id for payment remap	Строка {row}: у операции по долгу не заполнен столбец record_id
+row {row}: transfer commission marker [transfer:{id}] requires an aggregate transfer row	Строка {row}: комиссия относится к переводу №{id}, которого нет в файле
+row {row}: write-off payments cannot be imported as debt-linked operation rows	Строка {row}: списание долга нельзя импортировать как операцию
+row {row}: debt-linked source record not found ({id})	Строка {row}: операции №{id} по долгу нет в учёте
+row {row}: debt-linked source record {id} has multiple matching debt payments	Строка {row}: операция №{id} связана с несколькими платежами по долгу
+row {row}: debt-linked payment row matches multiple debt history entries for debt {debt}	Строка {row}: под эту строку подходят несколько платежей по долгу №{debt}
+row {row}: debt payment {payment} is already linked to existing record {id} for debt {debt}	Строка {row}: платёж №{payment} по долгу №{debt} уже связан с операцией №{id}
+row {row}: transfer aggregate rows cannot include record_id or related_debt_id	Строка {row}: у перевода столбцы record_id и related_debt_id должны быть пустыми
+row {row}: transfer wallets must be different	Строка {row}: перевод между одним и тем же кошельком
+row {row}: base-currency transfer amount_base must equal amount_original	Строка {row}: перевод в базовой валюте, но суммы amount_base и amount_original разные
+row {row}: base-currency transfer rate must be 1	Строка {row}: перевод в базовой валюте, поэтому курс должен быть 1
+row {row}: invalid {field} '{value}'	Строка {row}: неверное значение «{value}» в столбце {field}
+row {row}: invalid {field}	Строка {row}: неверное значение в столбце {field}
+Wallet not found: {hidden}	Кошелёк не найден
+Wallet is archived: {hidden}	Кошелёк отключён
+Wallet already inactive: {hidden}	Кошелёк уже отключён
+Transfer source wallet not found	Кошелёк-отправитель не найден
+Transfer target wallet not found	Кошелёк-получатель не найден
+Transfer source wallet is inactive	Кошелёк-отправитель отключён
+Transfer target wallet is inactive	Кошелёк-получатель отключён
+Mandatory wallet not found: {hidden}	Кошелёк шаблона не найден
+Mandatory wallet is inactive	Кошелёк шаблона отключён: выберите другой
+Mandatory template not found: {hidden}	Шаблон обязательного расхода не найден
+Cannot create obligation for inactive wallet	Кошелёк отключён: выберите другой
+System wallet balance can only be set before operations exist	Начальный остаток основного кошелька можно задать, только пока нет операций
+System wallet name is required	Введите название основного кошелька
+System wallet name must be 100 characters or fewer	Название кошелька не должно быть длиннее 100 символов
+A wallet can be carried over only once	Кошелёк можно перенести только один раз
+Record not found: {hidden}	Запись не найдена
+Debt not found: {hidden}	Долг не найден
+Debt payment not found: {hidden}	Платёж по долгу не найден
+Budget not found: {hidden}	Бюджет не найден
+Goal not found: {hidden}	Цель не найдена
+Asset not found: {hidden}	Актив не найден
+Active asset not found: {hidden}	Актив не найден или уже удалён
+Distribution item not found: {hidden}	Элемент распределения не найден
+Distribution subitem not found: {hidden}	Подэлемент распределения не найден
+Amount is too large	Слишком большая сумма
+The total of the operations is too large	Общая сумма операций слишком большая
+Record amount must be positive	Сумма должна быть больше нуля
+Base amount must be positive	Сумма должна быть больше нуля
+Mandatory amount must be positive	Сумма должна быть больше нуля
+Calculated transfer amounts must be positive	Сумма должна быть больше нуля
+Asset value must be zero or positive	Стоимость актива не может быть меньше нуля
+Commission amount must be non-negative	Комиссия не может быть меньше нуля
+Commission currency must match the wallet currency	Валюта комиссии должна совпадать с валютой кошелька
+Amount currency must match one of the selected wallets	Валюта суммы должна совпадать с валютой одного из кошельков
+No currency rate for {currency}	Нет курса {currency}: добавьте его в настройках
+No currency rate	Нет курса валюты: добавьте его в настройках
+Current report rate is unavailable for currency {currency}	Нет текущего курса {currency}: добавьте его в настройках
+Currency rate must be positive	Курс должен быть числом больше нуля
+Currency rate must be a positive decimal	Курс должен быть числом больше нуля
+Invalid conversion rate	Неверный курс перевода
+Invalid currency rate	Неверный курс валюты
+Invalid currency rate: {value}	Неверный курс валюты: {value}
+Currency rate must not target the base currency	Базовой валюте курс не нужен: он всегда равен 1
+Currency rate is too large	Слишком большой курс
+Provider is required	Укажите источник курса
+Provider must be 64 characters or fewer	Источник курса не должен быть длиннее 64 символов
+Provider contains unsupported characters	В названии источника курса недопустимые символы
+Base currency can only be changed before user data exists	Базовую валюту можно сменить, только пока в учёте нет данных
+Currency refresh is already running	Курсы уже обновляются
+The rates could not be loaded	Не удалось загрузить курсы
+The rates could not be loaded: the provider needs an API key	Не удалось загрузить курсы: источнику нужен ключ API
+ExchangeRate API key is required	Источнику курсов нужен ключ API
+Provider credentials are missing	Источнику курсов нужен ключ API
+Date must use YYYY-MM-DD format	Дата должна быть в виде ГГГГ-ММ-ДД
+Report end date requires a start date	Укажите и начало периода отчёта
+Report end date cannot be before start date	Конец периода раньше его начала
+Report dates cannot be in the future	Отчёт нельзя построить за будущие даты
+Analytics start date must not be after end date	Конец периода раньше его начала
+start_date must be <= end_date	Конец периода раньше его начала
+Budget date cannot be earlier than 1970-01-01: {hidden}	Дата не может быть раньше 1970-01-01
+Date cannot be earlier than 1970-01-01	Дата не может быть раньше 1970-01-01
+scope_value is required	Выберите категорию или тег
+Mandatory category is required	Укажите категорию
+Mandatory note is required	Укажите описание
+Mandatory wallet is required	Выберите кошелёк
+Transfer wallets are required	Выберите оба кошелька
+Record date is required	Укажите дату
+Mandatory record date is required	Укажите дату
+Transfer date is required	Укажите дату
+Distribution percentage must be between 0.00 and 100.00	Процент должен быть от 0,00 до 100,00
+Distribution percentage precision is invalid	В проценте не больше двух знаков после запятой
+Asset name is required	Введите название актива
+Goal title and positive target amount are required	Введите название цели и сумму больше нуля
+Tag name must not be empty	Введите название тега
+Tag color {hidden} is already assigned to {name}	Этот цвет уже занят тегом «{name}»
+Note cannot be a transfer commission marker; commissions are created with the transfer	Такое описание занято комиссиями переводов: введите другое
+Transfer commission date, wallet, type, category, and marker note are controlled by the transfer	Комиссию меняют вместе с её переводом
+Transfer commission must be deleted with its transfer	Комиссию удаляют вместе с её переводом
+Only standalone records can be edited from Kotlin Operations	Эту операцию здесь изменить нельзя: она связана с другой записью
+Details	Подробности
+Error details	Подробности ошибки
+This text helps to find the cause. Check it before sending: it may contain amounts and names from the ledger. Ledgera does not save it anywhere.	Этот текст помогает найти причину. Проверьте его перед отправкой: в нём могут быть суммы и названия из учёта. Ledgera нигде его не сохраняет.
+invalid initial_balance	Неверный начальный остаток
+Amount must be positive	Сумма должна быть больше нуля
