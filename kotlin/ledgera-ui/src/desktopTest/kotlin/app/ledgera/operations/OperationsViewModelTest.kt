@@ -2074,9 +2074,7 @@ internal open class FakeEngineAdapter(
 
     override suspend fun tagColorPalette(): List<String> = listOf("#fc5c66", "#ea3b5a")
 
-    override suspend fun listWallets(): List<WalletOption> = emptyList()
-
-    override suspend fun walletBalances(): List<WalletOption> = wallets.toList()
+    override suspend fun listWallets(): List<WalletOption> = wallets.toList()
 
     override suspend fun walletCurrentBalances(): List<WalletOption> = currentWallets
 

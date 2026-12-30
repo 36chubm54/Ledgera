@@ -1375,7 +1375,12 @@ private fun WalletRow(
                     }
                 },
                 trailing = {
-                    if (wallet.balanceAvailable) {
+                    if (wallet.missingRates.isNotEmpty()) {
+                        LText(
+                            "No rate: ${wallet.missingRates.joinToString(", ")}",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (wallet.balanceAvailable) {
                         Text("${wallet.balance.regionAmount()} ${wallet.balance.currency}")
                     } else {
                         LText("Balance unavailable", color = MaterialTheme.colorScheme.error)

@@ -318,8 +318,13 @@ impl P2pService {
     pub fn ask_look(&self, address: &str) -> P2pResult<AskLook> {
         let shared = &self.shared;
         let client = PeerClient::new(address, &shared.device_id, None);
-        let other: Side = serde_json::from_value(client.ask("GET", "/v1/ask", None)?)
-            .map_err(|error| error.to_string())?;
+        let answer = client.ask("GET", "/v1/ask", None).inspect_err(|error| {
+            // It closed Ledgera or its page: it leaves the list now, not when its last word gets old.
+            if error.code == ErrorCode::Unreachable {
+                lock(&shared.nearby).retain(|_, seen| seen.known || seen.address != address);
+            }
+        })?;
+        let other: Side = serde_json::from_value(answer).map_err(|error| error.to_string())?;
         if other.device_id == shared.device_id {
             return Err(own_address());
         }

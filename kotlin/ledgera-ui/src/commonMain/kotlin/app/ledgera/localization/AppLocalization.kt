@@ -192,7 +192,7 @@ data class AppLocalization(
 
     /**
      * Display name for names the engine itself writes into the database (the default wallet and
-     * debt/loan operation categories). User-chosen names are returned unchanged.
+     * debt, loan and commission operation categories). User-chosen names are returned unchanged.
      */
     fun systemName(value: String): String =
         when {
@@ -222,7 +222,7 @@ data class AppLocalization(
     private companion object {
         const val OWN_MAIN_WALLET = "${LocalizationCatalogs.DEFAULT_WALLET_NAME} ("
 
-        val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment")
+        val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment", "Commission")
 
         val BUILT_IN_LABELS = mapOf(
             "income" to "Income",

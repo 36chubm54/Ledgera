@@ -1,8 +1,9 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use std::collections::BTreeMap;
 
-use crate::money::{CurrentAmount, CurrentSum};
+use crate::current_rates::{CurrentRates, CurrentTotal, MissingRates};
 use crate::record_filter::has_tag;
 use crate::{
     minor_amount_expr, round_money, sqlite_err, with_cached_read_connection,
@@ -61,6 +62,7 @@ fn group_other(mut rows: Vec<AnalyticsBreakdownRow>) -> Vec<AnalyticsBreakdownRo
     let tail = rows.split_off(MAX_SLICES - 1);
     let amount_base: i64 = tail.iter().map(|row| row.amount_base).sum();
     let record_count = tail.iter().map(|row| row.record_count).sum();
+    let incomplete = tail.iter().any(|row| row.incomplete);
     let details = tail
         .iter()
         .map(|row| AnalyticsBreakdownDetail {
@@ -78,6 +80,7 @@ fn group_other(mut rows: Vec<AnalyticsBreakdownRow>) -> Vec<AnalyticsBreakdownRo
         color: String::new(),
         is_other: true,
         details,
+        incomplete,
     });
     rows
 }
@@ -86,9 +89,19 @@ fn group_other(mut rows: Vec<AnalyticsBreakdownRow>) -> Vec<AnalyticsBreakdownRo
 /// without rounding, the products are added and only the total is rounded. SQL adds the
 /// original amounts of each currency exactly; [`current_totals`] multiplies each sum by its
 /// rate, which gives the same total as multiplying row by row.
-struct CurrentTotal {
-    sum: CurrentSum,
+#[derive(Default)]
+struct KeyTotal {
+    sum: CurrentTotal,
     count: i64,
+}
+
+/// Today's rates with the currencies the page turned out to need and not have: for the
+/// figures of the records, and apart for the capital, which counts every wallet and record
+/// whatever the filters are.
+struct PageRates {
+    rates: CurrentRates,
+    missing: RefCell<MissingRates>,
+    capital_missing: RefCell<MissingRates>,
 }
 
 /// Runs `sql`, which selects `(key TEXT, currency TEXT, original_minor INTEGER, count INTEGER)`
@@ -97,8 +110,9 @@ fn current_totals(
     conn: &Connection,
     sql: &str,
     params: &[Value],
-    rates: &HashMap<String, f64>,
-) -> StorageResult<BTreeMap<String, CurrentTotal>> {
+    rates: &CurrentRates,
+    missing: &RefCell<MissingRates>,
+) -> StorageResult<BTreeMap<String, KeyTotal>> {
     let mut statement = conn.prepare(sql).map_err(sqlite_err)?;
     let rows = statement
         .query_map(params_from_iter(params.iter()), |row| {
@@ -110,17 +124,13 @@ fn current_totals(
             ))
         })
         .map_err(sqlite_err)?;
-    let mut totals = BTreeMap::<String, CurrentTotal>::new();
+    let mut totals = BTreeMap::<String, KeyTotal>::new();
     for row in rows {
         let (key, currency, minor, count) = row.map_err(sqlite_err)?;
-        let rate = rates.get(&currency).copied().ok_or_else(|| {
-            format!("Current-rate analytics has no usable rate for currency {currency}")
-        })?;
-        let total = totals.entry(key).or_insert(CurrentTotal {
-            sum: CurrentSum::default(),
-            count: 0,
-        });
-        total.sum.add(CurrentAmount::at_rate(minor, rate));
+        let total = totals.entry(key).or_default();
+        let amount = rates.convert(minor, &currency);
+        missing.borrow_mut().note(&amount);
+        total.sum.add(&amount);
         total.count += count;
     }
     Ok(totals)
@@ -244,29 +254,6 @@ fn years_from_conn(conn: &Connection) -> StorageResult<Vec<String>> {
     rows.map(|row| row.map_err(sqlite_err)).collect()
 }
 
-fn load_current_rates(
-    db_path: &str,
-    conn: &Connection,
-    filters: &AnalyticsFilters,
-) -> StorageResult<HashMap<String, f64>> {
-    let rates = crate::current_currency_rates(db_path)?;
-    let mut statement = conn
-        .prepare("SELECT DISTINCT UPPER(currency) FROM records WHERE trim(currency) <> '' AND date <= ?1")
-        .map_err(sqlite_err)?;
-    let currencies = statement
-        .query_map([filters.period_end.as_str()], |row| row.get::<_, String>(0))
-        .map_err(sqlite_err)?;
-    for currency in currencies {
-        let currency = currency.map_err(sqlite_err)?;
-        if !rates.contains_key(&currency) {
-            return Err(format!(
-                "Current-rate analytics has no usable rate for currency {currency}"
-            ));
-        }
-    }
-    Ok(rates)
-}
-
 fn filter_tags(filters: &AnalyticsFilters) -> Vec<String> {
     filters
         .tag
@@ -340,7 +327,7 @@ fn record_predicate(
 fn breakdown_rows(
     conn: &Connection,
     filters: &AnalyticsFilters,
-    current_rates: Option<&HashMap<String, f64>>,
+    current_rates: Option<&PageRates>,
 ) -> StorageResult<Vec<AnalyticsBreakdownRow>> {
     let (predicate, params) = record_predicate(filters, Some("expense"), "");
     let filter = format!("FROM records WHERE {predicate}");
@@ -354,13 +341,15 @@ fn breakdown_rows(
                  {filter} GROUP BY category, UPPER(currency)"
             ),
             &params,
-            rates,
+            &rates.rates,
+            &rates.missing,
         )?;
         let rows = totals
             .into_iter()
             .map(|(label, total)| AnalyticsBreakdownRow {
                 label,
                 amount_base: total.sum.minor(),
+                incomplete: total.sum.incomplete(),
                 record_count: total.count,
                 filter: None,
                 color: String::new(),
@@ -391,6 +380,7 @@ fn breakdown_rows(
                 color: String::new(),
                 is_other: false,
                 details: Vec::new(),
+                incomplete: false,
             })
         })
         .map_err(sqlite_err)?;
@@ -416,7 +406,7 @@ fn sorted_breakdown(mut rows: Vec<AnalyticsBreakdownRow>) -> Vec<AnalyticsBreakd
 fn tag_rows(
     conn: &Connection,
     filters: &AnalyticsFilters,
-    current_rates: Option<&HashMap<String, f64>>,
+    current_rates: Option<&PageRates>,
 ) -> StorageResult<Vec<AnalyticsBreakdownRow>> {
     let (predicate, params) = record_predicate(filters, Some("expense"), "r.");
     let filter = format!(
@@ -434,7 +424,8 @@ fn tag_rows(
                  {filter} GROUP BY t.id, t.name, t.color, UPPER(r.currency)"
             ),
             &params,
-            rates,
+            &rates.rates,
+            &rates.missing,
         )?;
         let rows = totals
             .into_iter()
@@ -443,6 +434,7 @@ fn tag_rows(
                 AnalyticsBreakdownRow {
                     label: label.to_owned(),
                     amount_base: total.sum.minor(),
+                    incomplete: total.sum.incomplete(),
                     record_count: total.count,
                     filter: None,
                     color: color.to_owned(),
@@ -477,6 +469,7 @@ fn tag_rows(
                 color: row.get(1)?,
                 is_other: false,
                 details: Vec::new(),
+                incomplete: false,
             })
         })
         .map_err(sqlite_err)?;
@@ -486,7 +479,7 @@ fn tag_rows(
 fn monthly_rows(
     conn: &Connection,
     filters: &AnalyticsFilters,
-    current_rates: Option<&HashMap<String, f64>>,
+    current_rates: Option<&PageRates>,
 ) -> StorageResult<Vec<AnalyticsMonthlyRow>> {
     let (predicate, params) = record_predicate(filters, None, "");
     let months = calendar(
@@ -555,7 +548,7 @@ fn income_expense_by(
     key: &str,
     predicate: &str,
     params: &[Value],
-    current_rates: Option<&HashMap<String, f64>>,
+    current_rates: Option<&PageRates>,
 ) -> StorageResult<HashMap<String, (i64, i64)>> {
     let filter = format!(
         "FROM records WHERE {predicate}"
@@ -571,7 +564,8 @@ fn income_expense_by(
                  {filter} GROUP BY 1, UPPER(currency)"
             ),
             params,
-            rates,
+            &rates.rates,
+            &rates.missing,
         )?;
         for (composite, total) in totals {
             let Some((key, side)) = composite.rsplit_once(KEY_SEPARATOR) else {
@@ -609,7 +603,7 @@ fn income_expense_by(
 fn daily_rows(
     conn: &Connection,
     filters: &AnalyticsFilters,
-    current_rates: Option<&HashMap<String, f64>>,
+    current_rates: Option<&PageRates>,
 ) -> StorageResult<Vec<AnalyticsDailyRow>> {
     let (predicate, params) = record_predicate(filters, None, "");
     let days = calendar(
@@ -645,7 +639,7 @@ fn daily_rows(
 fn capital_rows(
     conn: &Connection,
     filters: &AnalyticsFilters,
-    current_rates: Option<&HashMap<String, f64>>,
+    current_rates: Option<&PageRates>,
 ) -> StorageResult<Vec<(String, i64)>> {
     if let Some(rates) = current_rates {
         // The running balance is the unrounded sum up to each month, rounded per point.
@@ -661,9 +655,10 @@ fn capital_rows(
                 Value::Text(filters.period_start.clone()),
                 Value::Text(filters.period_end.clone()),
             ],
-            rates,
+            &rates.rates,
+            &rates.capital_missing,
         )?;
-        let mut by_month = BTreeMap::<String, CurrentSum>::new();
+        let mut by_month = BTreeMap::<String, CurrentTotal>::new();
         for (composite, total) in totals {
             let Some((month, sign)) = composite.rsplit_once(KEY_SEPARATOR) else {
                 continue;
@@ -673,13 +668,13 @@ fn capital_rows(
             if sign == "-" {
                 signed = signed.negated();
             }
-            month_sum.add_sum(signed);
+            month_sum.add(&signed);
         }
         let first_month = filters.period_start.get(0..7).unwrap_or("");
-        let mut running = CurrentSum::default();
+        let mut running = CurrentTotal::default();
         let mut points = Vec::new();
         for (month, delta) in by_month {
-            running.add_sum(delta);
+            running.add(&delta);
             if month.as_str() >= first_month {
                 points.push((month, running.minor()));
             }
@@ -708,7 +703,7 @@ fn summary(
     filters: &AnalyticsFilters,
     monthly: &[AnalyticsMonthlyRow],
     initial_minor: i64,
-    current_rates: Option<&HashMap<String, f64>>,
+    current_rates: Option<&PageRates>,
 ) -> StorageResult<AnalyticsSummary> {
     let (predicate, params) = record_predicate(filters, None, "");
     let (income, expenses) = income_expense_by(conn, "'all'", &predicate, &params, current_rates)?
@@ -779,12 +774,12 @@ pub fn analytics_generate(
     }
     validate_infographic_periods(filters)?;
     with_cached_read_connection(db_path, |conn| {
-        let current_rates = if filters.totals_mode == "current" {
-            Some(load_current_rates(db_path, conn, filters)?)
-        } else {
-            None
+        let page = PageRates {
+            rates: CurrentRates::load(db_path)?,
+            missing: RefCell::default(),
+            capital_missing: RefCell::default(),
         };
-        let rates = current_rates.as_ref();
+        let rates = (filters.totals_mode == "current").then_some(&page);
         let monthly = monthly_rows(conn, filters, rates)?;
         let category_rows = breakdown_rows(
             conn,
@@ -820,7 +815,9 @@ pub fn analytics_generate(
         let monthly_filters = with_period(filters, monthly_range.0, monthly_range.1);
         let infographic_daily = daily_rows(conn, &daily_filters, rates)?;
         let infographic_monthly = monthly_rows(conn, &monthly_filters, rates)?;
-        let initial_minor = crate::wallets::initial_balance_base_minor(db_path, conn, None)?;
+        let initial = crate::wallets::initial_balance_base(conn, &page.rates, None)?;
+        page.capital_missing.borrow_mut().note(&initial);
+        let initial_minor = initial.minor();
         let capital = capital_rows(conn, filters, rates)?
             .into_iter()
             .map(|row| AnalyticsCapitalPoint {
@@ -833,15 +830,19 @@ pub fn analytics_generate(
         let suggested_tags = tags_from_conn(conn, &filters.period_start, &filters.period_end)?;
         let infographic_months = months_from_conn(conn)?;
         let infographic_years = years_from_conn(conn)?;
+        let summary = summary(conn, filters, &monthly, initial_minor, rates)?;
+        let daily = daily_rows(conn, filters, rates)?;
         Ok(AnalyticsSnapshot {
-            summary: summary(conn, filters, &monthly, initial_minor, rates)?,
+            missing_rates: page.missing.into_inner().into_list(),
+            capital_missing_rates: page.capital_missing.into_inner().into_list(),
+            summary,
             capital,
             categories: category_rows,
             grouped_categories,
             tags,
             infographic_categories,
             monthly,
-            daily: daily_rows(conn, filters, rates)?,
+            daily,
             infographic_monthly,
             infographic_daily,
             suggested_categories,
@@ -903,6 +904,7 @@ mod tests {
                 filter: None,
                 color: String::new(),
                 is_other: false,
+                incomplete: false,
                 details: Vec::new(),
             })
             .collect();
@@ -981,7 +983,7 @@ mod tests {
             )
             .expect("insert unsupported current-rate record");
         drop(connection);
-        let current_error = analytics_generate(
+        let partial = analytics_generate(
             &path_text,
             &AnalyticsFilters {
                 totals_mode: "current".to_owned(),
@@ -1001,10 +1003,49 @@ mod tests {
                 }
             },
         )
-        .expect_err("current totals must fail without a usable rate");
-        assert!(current_error.contains("no usable rate for currency USD"));
+        .expect("a currency without a rate does not stop the rest");
+        assert_eq!(partial.missing_rates, ["USD"]);
+        assert_eq!(partial.capital_missing_rates, ["USD"]);
+        assert_eq!(partial.summary.net_worth_base, -1234);
+        let rows = |row: &AnalyticsBreakdownRow| (row.label.clone(), row.amount_base, row.incomplete);
+        assert_eq!(
+            partial.categories.iter().map(rows).collect::<Vec<_>>(),
+            [("Food".to_owned(), 1234, false), ("Foreign".to_owned(), 0, true)]
+        );
         storage_clear_read_connection_cache();
         std::fs::remove_file(path).expect("remove test database");
+    }
+
+    #[test]
+    fn an_opening_balance_without_a_rate_touches_only_the_capital() {
+        let db_path = crate::test_support::wallet_series_test_db("analytics_opening_rate");
+        crate::test_support::insert_series_wallet(&db_path, 2, "USD", 50.0, true);
+        crate::test_support::insert_series_record(&db_path, 1, "expense", "2026-01-02", 3.0, "KZT");
+        for totals_mode in ["fixed", "current"] {
+            let snapshot = analytics_generate(
+                &db_path,
+                &AnalyticsFilters {
+                    period_start: "2026-01-01".to_owned(),
+                    period_end: "2026-01-31".to_owned(),
+                    wallet_id: None,
+                    category: String::new(),
+                    tag: String::new(),
+                    tag_mode: "or".to_owned(),
+                    totals_mode: totals_mode.to_owned(),
+                    group_by_category: false,
+                    breakdown_mode: "category".to_owned(),
+                    pie_period: "all_time".to_owned(),
+                    daily_month: "2026-01".to_owned(),
+                    monthly_year: "2026".to_owned(),
+                },
+            )
+            .expect("generate analytics snapshot");
+            assert!(snapshot.missing_rates.is_empty());
+            assert_eq!(snapshot.capital_missing_rates, ["USD"]);
+            assert_eq!(snapshot.summary.net_worth_base, -300);
+            assert_eq!(snapshot.categories[0].amount_base, 300);
+        }
+        crate::test_support::remove_test_db(&db_path);
     }
 
     #[test]

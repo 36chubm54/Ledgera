@@ -3,8 +3,9 @@
 //! Stored amounts already carry two decimals, so a sum of minor units is exact. Amounts at
 //! the current rate are different: the legacy Python contract (`Report.total_current`)
 //! multiplies each amount by the rate without rounding, adds the products and rounds only
-//! the total. [`CurrentSum`] keeps that rule without `f64` drift by adding the products in
-//! billionths of a minor unit and rounding once.
+//! the total. [`CurrentAmount`] keeps that rule without `f64` drift by adding the products in
+//! billionths of a minor unit and rounding once. Rates that are missing are the business of
+//! [`crate::current_rates`].
 
 /// Billionths of a minor unit per minor unit: the precision of a current-rate product.
 const RATE_SCALE: i128 = 1_000_000_000;
@@ -48,29 +49,11 @@ impl CurrentAmount {
         Self(-self.0)
     }
 
-    /// This amount alone, rounded to minor units (what one row shows).
-    pub(crate) fn minor(self) -> i64 {
-        round_scaled(self.0)
-    }
-}
-
-/// A running total of current-rate amounts, rounded only when read.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct CurrentSum(i128);
-
-impl CurrentSum {
-    pub(crate) fn add(&mut self, amount: CurrentAmount) {
-        self.0 += amount.0;
+    pub(crate) fn plus(self, other: Self) -> Self {
+        Self(self.0 + other.0)
     }
 
-    pub(crate) fn add_sum(&mut self, other: CurrentSum) {
-        self.0 += other.0;
-    }
-
-    pub(crate) fn negated(self) -> Self {
-        Self(-self.0)
-    }
-
+    /// Rounded to minor units: what a row or a total shows.
     pub(crate) fn minor(self) -> i64 {
         round_scaled(self.0)
     }
@@ -97,11 +80,11 @@ mod tests {
     #[test]
     fn sum_rounds_the_total_not_each_row() {
         // 0.01 × 0.4 three times: each row shows 0.00, the total is 0.012 → 0.01.
-        let mut sum = CurrentSum::default();
+        let mut sum = CurrentAmount::default();
         for _ in 0..3 {
             let row = CurrentAmount::at_rate(1, 0.4);
             assert_eq!(row.minor(), 0);
-            sum.add(row);
+            sum = sum.plus(row);
         }
         assert_eq!(sum.minor(), 1);
     }
@@ -114,10 +97,10 @@ mod tests {
             (-250, 1.0849),
             (77, 0.0071),
         ];
-        let mut sum = CurrentSum::default();
+        let mut sum = CurrentAmount::default();
         let mut float_total = 0.0;
         for (minor, rate) in rows {
-            sum.add(CurrentAmount::at_rate(minor, rate));
+            sum = sum.plus(CurrentAmount::at_rate(minor, rate));
             float_total += minor as f64 / 100.0 * rate;
         }
         assert_eq!(sum.minor(), (float_total * 100.0).round() as i64);

@@ -2,6 +2,7 @@ mod backup;
 mod carry_over;
 mod connection_pool;
 mod csv;
+mod current_rates;
 mod currency_refresh;
 mod dashboard;
 mod data_version;
@@ -117,6 +118,20 @@ pub type StorageResult<T> = Result<T, String>;
 /// `(wallet id, name, currency, initial balance, change)`, amounts in minor units of
 /// `currency`; the balance is their sum.
 pub type WalletBalanceRow = (i64, String, String, i64, i64);
+
+/// An active wallet's balance in the base currency at today's rates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WalletCurrentBalanceRow {
+    pub wallet_id: i64,
+    pub name: String,
+    /// The base currency.
+    pub currency: String,
+    /// Minor units; without the amounts in [`Self::missing_rates`].
+    pub balance: i64,
+    /// Currencies this wallet needs and this device has no rate for. The balance is then not
+    /// the wallet's balance and must not be shown as one.
+    pub missing_rates: Vec<String>,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct WalletRow {
@@ -549,6 +564,8 @@ pub struct AnalyticsBreakdownRow {
     pub color: String,
     pub is_other: bool,
     pub details: Vec<AnalyticsBreakdownDetail>,
+    /// An amount without a rate is missing from `amount_base`.
+    pub incomplete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -582,6 +599,11 @@ pub struct AnalyticsDailyRow {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyticsSnapshot {
+    /// Currencies without a rate whose amounts the figures of the records leave out.
+    pub missing_rates: Vec<String>,
+    /// The same for `capital` and the net worth. They count every wallet and record whatever
+    /// the filters are, and opening balances at today's rate even in the fixed mode.
+    pub capital_missing_rates: Vec<String>,
     pub summary: AnalyticsSummary,
     pub capital: Vec<AnalyticsCapitalPoint>,
     pub categories: Vec<AnalyticsBreakdownRow>,
@@ -1049,7 +1071,8 @@ const RECORD_SELECT: &str = "SELECT
 /// `points` holds one `(YYYY-MM-DD, balance)` pair per day of the window, oldest first.
 /// The last point always equals the wallet's current balance from
 /// [`wallet_current_balance_rows`] (records dated after `end_date` are folded into it).
-/// `points` is empty when a current rate needed by this wallet is missing.
+/// `points` is empty when a current rate needed by this wallet is missing; the wallet's
+/// [`WalletCurrentBalanceRow`] says which.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WalletBalanceSeriesRow {
     pub wallet_id: i64,

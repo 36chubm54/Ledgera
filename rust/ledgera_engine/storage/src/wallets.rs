@@ -1,7 +1,7 @@
 //! Wallets: profile, balances, balance series, create/update/delete.
 
 use super::*;
-use crate::money::{CurrentAmount, CurrentSum};
+use crate::current_rates::{CurrentRates, CurrentTotal};
 
 pub(crate) fn ensure_wallet_profile_schema(conn: &Connection) -> StorageResult<()> {
     if !table_has_column(conn, "wallets", "color")? {
@@ -562,17 +562,26 @@ pub fn delete_wallet(db_path: &str, wallet_id: i64) -> StorageResult<WalletDelet
 pub(crate) struct WalletCurrentBalance {
     pub(crate) id: i64,
     pub(crate) name: String,
-    pub(crate) initial: CurrentAmount,
-    pub(crate) total: CurrentSum,
+    pub(crate) currency: String,
+    pub(crate) total: CurrentTotal,
+    /// The part of `total` held in the wallet's own currency, in that currency: it needs no rate.
+    pub(crate) own_minor: i64,
+    /// The rest of `total`: records of the wallet in other currencies.
+    pub(crate) other: CurrentTotal,
 }
 
-fn current_rate_of(rates: &HashMap<String, f64>, currency: &str) -> Option<f64> {
-    rates.get(&currency.trim().to_uppercase()).copied()
+fn is_expense(record_type: &str) -> bool {
+    matches!(record_type, "expense" | "mandatory_expense")
 }
 
-fn signed_current_amount(record_type: &str, amount_minor: i64, rate: f64) -> CurrentAmount {
-    let amount = CurrentAmount::at_rate(amount_minor, rate);
-    if record_type == "expense" || record_type == "mandatory_expense" {
+fn signed_current_amount(
+    rates: &CurrentRates,
+    record_type: &str,
+    amount_minor: i64,
+    currency: &str,
+) -> CurrentTotal {
+    let amount = rates.convert(amount_minor, currency);
+    if is_expense(record_type) {
         amount.negated()
     } else {
         amount
@@ -581,19 +590,10 @@ fn signed_current_amount(record_type: &str, amount_minor: i64, rate: f64) -> Cur
 
 /// Active wallets' balances in the base currency at the current rates, unrounded, so
 /// callers that add several wallets round only the total.
-pub(crate) fn wallet_current_balances(db_path: &str) -> StorageResult<Vec<WalletCurrentBalance>> {
-    wallet_current_balances_with(db_path, |currency| {
-        Err(format!("Current wallet rate is unavailable for currency {currency}"))
-    })
-}
-
-/// The same; `without_rate` hears of every currency that has no rate and decides whether
-/// to stop or to go on without the amounts in it.
-pub(crate) fn wallet_current_balances_with(
+pub(crate) fn wallet_current_balances(
     db_path: &str,
-    mut without_rate: impl FnMut(&str) -> StorageResult<()>,
+    rates: &CurrentRates,
 ) -> StorageResult<Vec<WalletCurrentBalance>> {
-    let rates = current_currency_rates(db_path)?;
     let conn = open_sqlite_connection(db_path)?;
     let wallets = wallet_list_rows(db_path)?
         .into_iter()
@@ -606,15 +606,9 @@ pub(crate) fn wallet_current_balances_with(
         .map_err(sqlite_err)?;
     let mut result = Vec::with_capacity(wallets.len());
     for wallet in wallets {
-        let initial = match current_rate_of(&rates, &wallet.currency) {
-            Some(rate) => CurrentAmount::at_rate(wallet.initial_balance, rate),
-            None => {
-                without_rate(&wallet.currency)?;
-                CurrentAmount::base(0)
-            }
-        };
-        let mut total = CurrentSum::default();
-        total.add(initial);
+        let mut total = rates.convert(wallet.initial_balance, &wallet.currency);
+        let mut own_minor = wallet.initial_balance;
+        let mut other = CurrentTotal::default();
         let rows = stmt
             .query_map([wallet.id], |row| {
                 Ok((
@@ -626,35 +620,39 @@ pub(crate) fn wallet_current_balances_with(
             .map_err(sqlite_err)?;
         for row in rows {
             let (record_type, amount, currency) = row.map_err(sqlite_err)?;
-            match current_rate_of(&rates, &currency) {
-                Some(rate) => total.add(signed_current_amount(&record_type, amount, rate)),
-                None => without_rate(&currency)?,
+            let current = signed_current_amount(rates, &record_type, amount, &currency);
+            total.add(&current);
+            if currency.trim().eq_ignore_ascii_case(wallet.currency.trim()) {
+                own_minor += if is_expense(&record_type) { -amount } else { amount };
+            } else {
+                other.add(&current);
             }
         }
         result.push(WalletCurrentBalance {
             id: wallet.id,
             name: wallet.name,
-            initial,
+            currency: wallet.currency,
             total,
+            own_minor,
+            other,
         });
     }
     Ok(result)
 }
 
-/// Opening balances in the base currency, in minor units: of one wallet, or of all active
-/// ones. As in the Python contract (`wallet_initial_balance_base`), each wallet's balance
-/// is converted at its current rate and rounded before the wallets are added up. Rates are
-/// read only when a wallet in another currency has an opening balance.
-pub(crate) fn initial_balance_base_minor(
-    db_path: &str,
+/// Opening balances in the base currency: of one wallet, or of all active ones. As in the
+/// Python contract (`wallet_initial_balance_base`), each wallet's balance is converted at its
+/// current rate and rounded before the wallets are added up.
+pub(crate) fn initial_balance_base(
     conn: &Connection,
+    rates: &CurrentRates,
     wallet_id: Option<i64>,
-) -> StorageResult<i64> {
+) -> StorageResult<CurrentTotal> {
     let wallets = {
         let mut stmt = conn
             .prepare(
                 "SELECT COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0),
-                        UPPER(TRIM(currency))
+                        currency
                  FROM wallets
                  WHERE (?1 IS NULL AND is_active = 1) OR id = ?1",
             )
@@ -671,41 +669,24 @@ pub(crate) fn initial_balance_base_minor(
     {
         return Err(format!("Wallet not found: {wallet_id}"));
     }
-    let base = base_currency_code_in_tx(conn)?;
-    let mut rates: Option<HashMap<String, f64>> = None;
-    let mut total = 0;
+    let mut total = CurrentTotal::default();
     for (initial_minor, currency) in wallets {
-        if initial_minor == 0 || currency.eq_ignore_ascii_case(&base) {
-            total += initial_minor;
-            continue;
-        }
-        let rates = match &mut rates {
-            Some(rates) => rates,
-            empty => empty.insert(current_currency_rates(db_path)?),
-        };
-        let rate = current_rate_of(rates, &currency)
-            .ok_or_else(|| format!("Current wallet rate is unavailable for currency {currency}"))?;
-        total += CurrentAmount::at_rate(initial_minor, rate).minor();
+        total.add(&rates.convert(initial_minor, &currency).rounded());
     }
     Ok(total)
 }
 
-/// Active wallets in the base currency at the current rates. The balance (initial plus
-/// change) is the exact total rounded once; the change is that balance minus the
-/// rounded initial balance.
-pub fn wallet_current_balance_rows(db_path: &str) -> StorageResult<Vec<WalletBalanceRow>> {
+/// Active wallets in the base currency at the current rates.
+pub fn wallet_current_balance_rows(db_path: &str) -> StorageResult<Vec<WalletCurrentBalanceRow>> {
     let base = base_currency_code(db_path)?;
-    Ok(wallet_current_balances(db_path)?
+    Ok(wallet_current_balances(db_path, &CurrentRates::load(db_path)?)?
         .into_iter()
-        .map(|wallet| {
-            let initial = wallet.initial.minor();
-            (
-                wallet.id,
-                wallet.name,
-                base.clone(),
-                initial,
-                wallet.total.minor() - initial,
-            )
+        .map(|wallet| WalletCurrentBalanceRow {
+            wallet_id: wallet.id,
+            name: wallet.name,
+            currency: base.clone(),
+            balance: wallet.total.minor(),
+            missing_rates: wallet.total.missing_rates(),
         })
         .collect())
 }
@@ -727,14 +708,13 @@ pub fn wallet_current_balance_series(
     }
     let start_text = window.first().cloned().unwrap_or_default();
 
-    let rates = current_currency_rates(db_path)?;
+    let rates = CurrentRates::load(db_path)?;
     let base = base_currency_code(db_path)?;
     let conn = open_sqlite_connection(db_path)?;
     let wallets = wallet_list_rows(db_path)?
         .into_iter()
         .filter(|wallet| wallet.is_active)
         .collect::<Vec<_>>();
-    let rate_of = |currency: &str| current_rate_of(&rates, currency);
     let mut stmt = conn
         .prepare(
             "SELECT date, type, amount_original, amount_original_minor, currency \
@@ -755,26 +735,14 @@ pub fn wallet_current_balance_series(
             .map_err(sqlite_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(sqlite_err)?;
-        let Some(wallet_rate) = rate_of(&wallet.currency) else {
-            result.push(WalletBalanceSeriesRow {
-                wallet_id: wallet.id,
-                currency: base.clone(),
-                points: Vec::new(),
-            });
-            continue;
-        };
+        let mut running = rates.convert(wallet.initial_balance, &wallet.currency);
         // Integer arithmetic, so the last point is exactly the balance shown next to the
         // sparkline whatever order the records are added in.
         let mut dated = Vec::with_capacity(rows.len());
-        let mut missing_rate = false;
         for (date, record_type, amount, currency) in rows {
-            let Some(rate) = rate_of(&currency) else {
-                missing_rate = true;
-                break;
-            };
-            dated.push((date, signed_current_amount(&record_type, amount, rate)));
+            dated.push((date, signed_current_amount(&rates, &record_type, amount, &currency)));
         }
-        if missing_rate {
+        if running.incomplete() || dated.iter().any(|(_, amount)| amount.incomplete()) {
             result.push(WalletBalanceSeriesRow {
                 wallet_id: wallet.id,
                 currency: base.clone(),
@@ -783,27 +751,22 @@ pub fn wallet_current_balance_series(
             continue;
         }
         dated.sort_by(|left, right| left.0.cmp(&right.0));
-        let mut running = CurrentSum::default();
-        running.add(CurrentAmount::at_rate(
-            wallet.initial_balance,
-            wallet_rate,
-        ));
         let mut next = 0;
         while next < dated.len() && dated[next].0 < start_text {
-            running.add(dated[next].1);
+            running.add(&dated[next].1);
             next += 1;
         }
         let mut points = Vec::with_capacity(window.len());
         for day in &window {
             while next < dated.len() && dated[next].0.as_str() <= day.as_str() {
-                running.add(dated[next].1);
+                running.add(&dated[next].1);
                 next += 1;
             }
             points.push((day.clone(), running.minor()));
         }
         // The last day also takes records dated after it, as the balance does.
         while next < dated.len() {
-            running.add(dated[next].1);
+            running.add(&dated[next].1);
             next += 1;
         }
         if let Some(last) = points.last_mut() {
@@ -1549,9 +1512,9 @@ mod tests {
         let current = wallet_current_balance_rows(&db_path)
             .unwrap()
             .into_iter()
-            .find(|row| row.0 == 10)
+            .find(|row| row.wallet_id == 10)
             .unwrap();
-        assert_eq!(series.points.last().unwrap().1, current.3 + current.4);
+        assert_eq!(series.points.last().unwrap().1, current.balance);
         remove_test_db(&db_path);
     }
 
@@ -1921,9 +1884,9 @@ mod tests {
         let row = wallet_current_balance_rows(&db_path)
             .unwrap()
             .into_iter()
-            .find(|row| row.0 == 10)
+            .find(|row| row.wallet_id == 10)
             .unwrap();
-        assert_eq!(row.3 + row.4, 1);
+        assert_eq!(row.balance, 1);
         let rows = wallet_current_balance_series(&db_path, (2026, 1, 4), 3).unwrap();
         assert_eq!(
             series_for(&rows, 10).points.last(),

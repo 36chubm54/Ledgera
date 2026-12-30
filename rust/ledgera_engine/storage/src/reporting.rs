@@ -7,7 +7,8 @@ use std::path::Path;
 use ledgera_engine_core::minor_to_money_value;
 
 use crate::refusal::{unbuilt_report, unsaved_file};
-use crate::money::{CurrentAmount, CurrentSum, to_minor};
+use crate::current_rates::{CurrentRates, CurrentTotal, MissingRates};
+use crate::money::to_minor;
 
 /// A report amount in minor units as the `f64` that export writers take.
 fn money_value(minor: i64) -> f64 {
@@ -96,7 +97,7 @@ fn report_label(language: &str, source: &str) -> String {
         "Fixed" => ("Фиксированный", "Бекітілген"),
         "Transfer" => ("Перевод", "Аударым"),
         "Debt" => ("Долг", "Берешек"),
-        "Loan" => ("Займ", "Қарыз"),
+        "Loan" => ("Заём", "Қарыз"),
         "Open" => ("Открыт", "Ашық"),
         "Closed" => ("Закрыт", "Жабық"),
         "Opening" => ("Начало", "Басы"),
@@ -104,6 +105,9 @@ fn report_label(language: &str, source: &str) -> String {
         "Page" => ("Стр.", "Бет"),
         "Operations:" => ("Операций:", "Операциялар:"),
         "Rates: operation date" => ("Курс: на дату операции", "Бағам: операция күні"),
+        "Incomplete, no rate" => ("Отчёт неполный, нет курса", "Есеп толық емес, бағам жоқ"),
+        "These amounts are not in the totals." => ("Эти суммы не входят в итоги.", "Бұл сомалар қорытындыға кірмейді."),
+        "incomplete" => ("неполно", "толық емес"),
         "Rates: export date" => ("Курс: на дату экспорта", "Бағам: экспорт күні"),
         _ => return source.to_owned(),
     };
@@ -111,6 +115,24 @@ fn report_label(language: &str, source: &str) -> String {
         "ru" => ru.to_owned(),
         "kk" => kk.to_owned(),
         _ => source.to_owned(),
+    }
+}
+
+/// A category as a report file shows it. The names the engine itself gives to operations are
+/// translated with the words the app uses for them; the person's own names stay as they are.
+fn category_name(language: &str, category: &str) -> String {
+    let (ru, kk) = match category {
+        "Debt" => ("Долг", "Қарыз"),
+        "Debt payment" => ("Платёж по долгу", "Қарыз бойынша төлем"),
+        "Loan" => ("Заём", "Несие"),
+        "Loan payment" => ("Платёж по займу", "Заём бойынша төлем"),
+        "Commission" => ("Комиссия", "Комиссия"),
+        _ => return category.to_owned(),
+    };
+    match language.split('-').next().unwrap_or(language).to_ascii_lowercase().as_str() {
+        "ru" => ru.to_owned(),
+        "kk" => kk.to_owned(),
+        _ => category.to_owned(),
     }
 }
 
@@ -199,8 +221,16 @@ pub struct ReportOperationRow {
     pub category: String,
     pub tags_text: String,
     pub amount_base: i64,
+    /// 0 without a rate; [`Self::incomplete`] says so.
     pub amount_current: i64,
     pub note: String,
+    pub incomplete: bool,
+}
+
+impl ReportOperationRow {
+    fn shown(&self, use_current: bool) -> Option<i64> {
+        shown_amount(use_current, self.amount_base, self.amount_current, self.incomplete)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -210,6 +240,26 @@ pub struct ReportMonthlyRow {
     pub expenses: i64,
     pub income_current: i64,
     pub expenses_current: i64,
+    pub income_incomplete: bool,
+    pub expenses_incomplete: bool,
+}
+
+impl ReportMonthlyRow {
+    fn shown_income(&self, use_current: bool) -> Option<i64> {
+        shown_amount(use_current, self.income, self.income_current, self.income_incomplete)
+    }
+
+    fn shown_expenses(&self, use_current: bool) -> Option<i64> {
+        shown_amount(use_current, self.expenses, self.expenses_current, self.expenses_incomplete)
+    }
+
+    /// `name` with the mark of a month that counts only a part of its amounts.
+    fn named(&self, language: &str, name: &str, use_current: bool) -> String {
+        let partial = use_current && (self.income_incomplete || self.expenses_incomplete);
+        let shown = self.shown_income(use_current).filter(|_| self.income_incomplete);
+        let shown = shown.or(self.shown_expenses(use_current).filter(|_| self.expenses_incomplete));
+        row_name(language, name, shown, partial)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -218,6 +268,8 @@ pub struct ReportCategoryRow {
     pub operations_count: i64,
     pub total_base: i64,
     pub total_current: i64,
+    /// An amount without a rate is missing from `total_current`.
+    pub incomplete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -226,6 +278,8 @@ pub struct ReportTagRow {
     pub operations_count: i64,
     pub total_base: i64,
     pub total_current: i64,
+    /// An amount without a rate is missing from `total_current`.
+    pub incomplete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -255,6 +309,9 @@ pub struct ReportResult {
     pub categories: Vec<ReportCategoryRow>,
     pub tags: Vec<ReportTagRow>,
     pub debts: Vec<ReportDebtRow>,
+    /// Currencies of this report's amounts that have no rate on this device. The amounts at
+    /// today's rate leave them out; so does the opening balance, in both modes.
+    pub missing_rates: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -336,6 +393,8 @@ impl ReportPdfTheme {
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct PdfPresentationData {
+    /// What the report leaves out; empty when it is whole.
+    pub missing_note: String,
     pub labels: HashMap<String, String>,
     pub title: String,
     /// Report title without the ISO period suffix; the period is shown once, in `period`.
@@ -480,28 +539,6 @@ fn signed_amount(record: &RecordRow) -> i64 {
     }
 }
 
-fn current_amount(
-    record: &RecordRow,
-    rates: &std::collections::HashMap<String, f64>,
-    base: &str,
-) -> StorageResult<CurrentAmount> {
-    let amount = record.amount_original;
-    if record.currency.eq_ignore_ascii_case(base) {
-        return Ok(CurrentAmount::base(amount));
-    }
-    let rate = rates.get(&record.currency).copied().ok_or_else(|| {
-        format!(
-            "Current report rate is unavailable for currency {}",
-            record.currency
-        )
-    })?;
-    Ok(CurrentAmount::at_rate(amount, rate))
-}
-
-fn load_cached_rates(db_path: &str) -> StorageResult<std::collections::HashMap<String, f64>> {
-    crate::current_currency_rates(db_path)
-}
-
 #[cfg(feature = "typst-pdf")]
 fn load_report_tag_colors(db_path: &str) -> StorageResult<HashMap<String, String>> {
     Ok(crate::tag_color_rows(db_path)?
@@ -536,6 +573,8 @@ pub struct ReportTransferRow {
     pub note: String,
     pub integrity_status: String,
     pub integrity_message: String,
+    pub source_incomplete: bool,
+    pub target_incomplete: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -620,34 +659,14 @@ fn report_transfer_tags(records: &[&RecordRow]) -> Vec<String> {
     tags.into_values().collect()
 }
 
-fn report_transfer_current_amount(
-    amount: i64,
-    currency: &str,
-    rates: &HashMap<String, f64>,
-    base: &str,
-) -> StorageResult<CurrentAmount> {
-    if currency.eq_ignore_ascii_case(base) {
-        return Ok(CurrentAmount::base(amount));
-    }
-    let rate = rates
-        .get(&currency.to_uppercase())
-        .copied()
-        .ok_or_else(|| {
-            format!(
-                "Current report rate is unavailable for currency {}",
-                currency
-            )
-        })?;
-    Ok(CurrentAmount::at_rate(amount, rate))
-}
-
 fn build_report_transfers(
     db_path: &str,
     filters: &ReportFilters,
     all_records: &[RecordRow],
-    rates: &HashMap<String, f64>,
-    base_currency: &str,
-) -> StorageResult<(Vec<ReportTransferRow>, i64, CurrentSum, i64)> {
+    rates: &CurrentRates,
+    missing: &mut MissingRates,
+    fx_sum: &mut CurrentTotal,
+) -> StorageResult<(Vec<ReportTransferRow>, i64, CurrentTotal, i64)> {
     let wallets = crate::wallet_list_rows(db_path)?
         .into_iter()
         .map(|wallet| (wallet.id, wallet.name))
@@ -676,7 +695,7 @@ fn build_report_transfers(
     let use_current = filters.totals_mode.eq_ignore_ascii_case("current");
     let mut rows = Vec::new();
     let mut period_net_fixed = 0_i64;
-    let mut period_net_current = CurrentSum::default();
+    let mut period_net_current = CurrentTotal::default();
     let mut opening_net_fixed = 0_i64;
 
     for transfer in transfer_report_sources(db_path)? {
@@ -799,14 +818,14 @@ fn build_report_transfers(
             errors.push("target amount is unavailable".to_owned());
         }
         let source_current = if use_current {
-            report_transfer_current_amount(source_amount, &source_currency, rates, base_currency)?
+            rates.convert(source_amount, &source_currency)
         } else {
-            CurrentAmount::base(source_base)
+            CurrentTotal::base(source_base)
         };
         let target_current = if use_current {
-            report_transfer_current_amount(target_amount, &target_currency, rates, base_currency)?
+            rates.convert(target_amount, &target_currency)
         } else {
-            CurrentAmount::base(target_base)
+            CurrentTotal::base(target_base)
         };
         let commission_amount = commission
             .map(|record| record.amount_original)
@@ -818,15 +837,13 @@ fn build_report_transfers(
             .map(|record| record.amount_base)
             .unwrap_or(0);
         let commission_current = if use_current && commission.is_some() {
-            report_transfer_current_amount(
-                commission_amount,
-                &commission_currency,
-                rates,
-                base_currency,
-            )?
+            rates.convert(commission_amount, &commission_currency)
         } else {
-            CurrentAmount::base(commission_base)
+            CurrentTotal::base(commission_base)
         };
+        for amount in [&source_current, &target_current, &commission_current] {
+            missing.note(amount);
+        }
         let valid = errors.is_empty();
         let wallet_net_fixed = if valid {
             match filters.wallet_id {
@@ -839,15 +856,21 @@ fn build_report_transfers(
         };
         let wallet_net_current = if valid {
             match filters.wallet_id {
-                Some(wallet_id) if wallet_id == transfer.from_wallet_id => source_current.negated(),
-                Some(wallet_id) if wallet_id == transfer.to_wallet_id => target_current,
-                _ => CurrentAmount::default(),
+                Some(wallet_id) if wallet_id == transfer.from_wallet_id => {
+                    source_current.clone().negated()
+                }
+                Some(wallet_id) if wallet_id == transfer.to_wallet_id => target_current.clone(),
+                _ => CurrentTotal::default(),
             }
         } else {
-            CurrentAmount::default()
+            CurrentTotal::default()
         };
         period_net_fixed += wallet_net_fixed;
-        period_net_current.add(wallet_net_current);
+        if !wallet_net_current.incomplete() {
+            fx_sum.add(&wallet_net_current);
+            fx_sum.add(&CurrentTotal::base(-wallet_net_fixed));
+        }
+        period_net_current.add(&wallet_net_current);
         rows.push(ReportTransferRow {
             transfer_id: transfer.id,
             date: transfer.date,
@@ -882,6 +905,8 @@ fn build_report_transfers(
                 "error".to_owned()
             },
             integrity_message: errors.join("; "),
+            source_incomplete: source_current.incomplete(),
+            target_incomplete: target_current.incomplete(),
         });
     }
     rows.sort_by(|left, right| {
@@ -1020,9 +1045,12 @@ pub fn report_generate(db_path: &str, filters: &ReportFilters) -> StorageResult<
     let end = normalized.period_end.as_deref();
     let mut period_records = Vec::new();
     let mut opening_balance = 0_i64;
+    let rates = CurrentRates::load(db_path)?;
+    let mut missing = MissingRates::default();
     let wallet_initial = with_cached_read_connection(db_path, |conn| {
-        crate::wallets::initial_balance_base_minor(db_path, conn, normalized.wallet_id)
+        crate::wallets::initial_balance_base(conn, &rates, normalized.wallet_id)
     })?;
+    missing.note(&wallet_initial);
     for record in all_records.iter().filter(|r| r.transfer_id.is_none()) {
         if normalized
             .wallet_id
@@ -1063,31 +1091,33 @@ pub fn report_generate(db_path: &str, filters: &ReportFilters) -> StorageResult<
             .cmp(&left.0.date)
             .then_with(|| right.0.id.cmp(&left.0.id))
     });
-    let rates = if normalized.totals_mode.eq_ignore_ascii_case("current") {
-        load_cached_rates(db_path)?
-    } else {
-        std::collections::HashMap::new()
-    };
     let mut fixed_total = 0_i64;
-    let mut current_total = CurrentSum::default();
+    let mut current_total = CurrentTotal::default();
+    // An amount without a rate has no difference: it is not worth nothing today.
+    let mut fx_sum = CurrentTotal::default();
     let mut operations = Vec::new();
-    let mut category_totals: BTreeMap<String, (i64, i64, CurrentSum)> = BTreeMap::new();
-    let mut tag_totals: BTreeMap<String, (i64, i64, CurrentSum)> = BTreeMap::new();
-    let mut monthly: BTreeMap<String, (i64, i64, CurrentSum, CurrentSum)> = BTreeMap::new();
+    let mut category_totals: BTreeMap<String, (i64, i64, CurrentTotal)> = BTreeMap::new();
+    let mut tag_totals: BTreeMap<String, (i64, i64, CurrentTotal)> = BTreeMap::new();
+    let mut monthly: BTreeMap<String, (i64, i64, CurrentTotal, CurrentTotal)> = BTreeMap::new();
     for (record, tags) in &period_records {
         let fixed = signed_amount(record);
         let current = if normalized.totals_mode.eq_ignore_ascii_case("current") {
-            let amount = current_amount(record, &rates, &base_currency)?;
+            let amount = rates.convert(record.amount_original, &record.currency);
+            missing.note(&amount);
             if record.record_type == "income" {
                 amount
             } else {
                 amount.negated()
             }
         } else {
-            CurrentAmount::base(fixed)
+            CurrentTotal::base(fixed)
         };
         fixed_total += fixed;
-        current_total.add(current);
+        if !current.incomplete() {
+            fx_sum.add(&current);
+            fx_sum.add(&CurrentTotal::base(-fixed));
+        }
+        current_total.add(&current);
         let type_label = match record.record_type.as_str() {
             "income" => "Income",
             "mandatory_expense" => "Mandatory Expense",
@@ -1107,38 +1137,37 @@ pub fn report_generate(db_path: &str, filters: &ReportFilters) -> StorageResult<
             amount_base: fixed,
             amount_current: current.minor(),
             note: record.note.clone(),
+            incomplete: current.incomplete(),
         });
         let entry = category_totals.entry(record.category.clone()).or_default();
         entry.0 += 1;
         entry.1 += fixed;
-        entry.2.add(current);
+        entry.2.add(&current);
         for tag in tags {
             let entry = tag_totals.entry(tag.clone()).or_default();
             entry.0 += 1;
             entry.1 += fixed;
-            entry.2.add(current);
+            entry.2.add(&current);
         }
         if let Some(month) = month_key(&record.date) {
             let entry = monthly.entry(month).or_default();
             if record.record_type == "income" {
                 entry.0 += record.amount_base;
-                entry.2.add(current);
+                entry.2.add(&current);
             } else {
                 entry.1 += record.amount_base;
-                entry.3.add(current.negated());
+                entry.3.add(&current.clone().negated());
             }
         }
     }
     let (transfers, transfer_net_fixed, transfer_net_current, transfer_opening_fixed) =
-        build_report_transfers(db_path, &normalized, &all_records, &rates, &base_currency)?;
-    let initial = wallet_initial + opening_balance + transfer_opening_fixed;
+        build_report_transfers(db_path, &normalized, &all_records, &rates, &mut missing, &mut fx_sum)?;
+    let initial = wallet_initial.minor() + opening_balance + transfer_opening_fixed;
     let final_fixed = initial + fixed_total + transfer_net_fixed;
     // Current totals are rounded once, from the unrounded sum, as the Python contract does.
-    let mut final_current_sum = current_total;
-    final_current_sum.add_sum(transfer_net_current);
-    let mut fx_sum = final_current_sum;
-    final_current_sum.add(CurrentAmount::base(initial));
-    fx_sum.add(CurrentAmount::base(fixed_total + transfer_net_fixed).negated());
+    let mut final_current_sum = current_total.clone();
+    final_current_sum.add(&transfer_net_current);
+    final_current_sum.add(&CurrentTotal::base(initial));
     let final_current = final_current_sum.minor();
     let summary = ReportSummary {
         net_worth_fixed: final_fixed,
@@ -1169,6 +1198,8 @@ pub fn report_generate(db_path: &str, filters: &ReportFilters) -> StorageResult<
                 expenses,
                 income_current: income_current.minor(),
                 expenses_current: expenses_current.minor(),
+                income_incomplete: income_current.incomplete(),
+                expenses_incomplete: expenses_current.incomplete(),
             },
         )
         .collect();
@@ -1180,6 +1211,7 @@ pub fn report_generate(db_path: &str, filters: &ReportFilters) -> StorageResult<
                 operations_count: count,
                 total_base: total,
                 total_current: total_current.minor(),
+                incomplete: total_current.incomplete(),
             },
         )
         .collect();
@@ -1190,6 +1222,7 @@ pub fn report_generate(db_path: &str, filters: &ReportFilters) -> StorageResult<
             operations_count: count,
             total_base: total,
             total_current: total_current.minor(),
+            incomplete: total_current.incomplete(),
         })
         .collect();
     let debts = with_cached_read_connection(db_path, |conn| {
@@ -1221,6 +1254,7 @@ pub fn report_generate(db_path: &str, filters: &ReportFilters) -> StorageResult<
         },
         tags,
         debts,
+        missing_rates: missing.into_list(),
     })
 }
 
@@ -1274,16 +1308,18 @@ fn csv_transfer_section(
         ])
         .map_err(|err| err.to_string())?;
     for row in &report.transfers {
-        let source_base = if use_current {
-            row.source_amount_current
-        } else {
-            row.source_amount_base
-        };
-        let target_base = if use_current {
-            row.target_amount_current
-        } else {
-            row.target_amount_base
-        };
+        let source_base = shown_amount(
+            use_current,
+            row.source_amount_base,
+            row.source_amount_current,
+            row.source_incomplete,
+        );
+        let target_base = shown_amount(
+            use_current,
+            row.target_amount_base,
+            row.target_amount_current,
+            row.target_incomplete,
+        );
         let commission = if row.commission_amount > 0 {
             format!("{:.2} {}", money_value(row.commission_amount), row.commission_currency)
         } else {
@@ -1305,8 +1341,8 @@ fn csv_transfer_section(
                 &format!("{:.2} {}", money_value(row.target_amount), row.target_currency),
                 row.historical_rate.as_str(),
                 commission.as_str(),
-                &format!("{:.2}", money_value(source_base)),
-                &format!("{:.2}", money_value(target_base)),
+                &plain_amount(source_base),
+                &plain_amount(target_base),
                 status.as_str(),
                 row.note.as_str(),
                 row.tags_text.as_str(),
@@ -1339,6 +1375,9 @@ pub fn report_export_csv(
         let mut writer = csv::Writer::from_writer(Vec::new());
         let csv_width = if report.transfers.is_empty() { 3 } else { 13 };
         write_report_csv_row(&mut writer, &[title.as_str(), "", ""], csv_width)?;
+        if let Some(note) = missing_rates_note(&report) {
+            write_report_csv_row(&mut writer, &[note.as_str()], csv_width)?;
+        }
         write_report_csv_row(
             &mut writer,
             &[
@@ -1361,17 +1400,13 @@ pub fn report_export_csv(
             report.summary.records_total_fixed
         };
         for row in &report.categories {
-            let amount = if use_current {
-                row.total_current
-            } else {
-                row.total_base
-            };
+            let amount = shown_amount(use_current, row.total_base, row.total_current, row.incomplete);
             write_report_csv_row(
                 &mut writer,
                 &[
-                    row.category.as_str(),
+                    &row_name(language, &category_name(language, &row.category), amount, use_current && row.incomplete),
                     &row.operations_count.to_string(),
-                    &format!("{:.2}", money_value(amount)),
+                    &plain_amount(amount),
                 ],
                 csv_width,
             )?;
@@ -1396,6 +1431,9 @@ pub fn report_export_csv(
         &[title.as_str(), "", "", "", ""],
         csv_width,
     )?;
+    if let Some(note) = missing_rates_note(&report) {
+        write_report_csv_row(&mut writer, &[note.as_str()], csv_width)?;
+    }
     write_report_csv_row(
         &mut writer,
         &[
@@ -1436,15 +1474,8 @@ pub fn report_export_csv(
             &[
                 date.as_str(),
                 &report_label(language, &row.type_label),
-                row.category.as_str(),
-                &format!(
-                    "{:.2}",
-                    money_value(if use_current {
-                        row.amount_current
-                    } else {
-                        row.amount_base
-                    }),
-                ),
+                &category_name(language, &row.category),
+                &plain_amount(row.shown(use_current)),
                 row.tags_text.as_str(),
             ],
             csv_width,
@@ -1522,43 +1553,44 @@ pub fn report_export_xlsx(
     worksheet
         .merge_range(0, 0, 0, 4, &title_text, &report_title_format())
         .map_err(|err| err.to_string())?;
+    let header_row = write_missing_rates_row(worksheet, &report, 4)?;
     worksheet
         .set_row_height(0, 18.0)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 0, report_label(language, "Date"), &header)
+        .write_string_with_format(header_row, 0, report_label(language, "Date"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 1, report_label(language, "Type"), &header)
+        .write_string_with_format(header_row, 1, report_label(language, "Type"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 2, report_label(language, "Category"), &header)
+        .write_string_with_format(header_row, 2, report_label(language, "Category"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 3, format!("{} ({})", report_label(language, "Amount"), report.base_currency), &header)
+        .write_string_with_format(header_row, 3, format!("{} ({})", report_label(language, "Amount"), report.base_currency), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 4, report_label(language, "Tags"), &header)
+        .write_string_with_format(header_row, 4, report_label(language, "Tags"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .set_row_height(1, 20.0)
+        .set_row_height(header_row, 20.0)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_string_with_format(
-            2,
+            header_row + 1,
             3,
             report_amounts_note(&report.filters.totals_mode, &report.filters.language),
             &report_note_format(),
         )
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(3, 1, report_label(language, &report.summary.balance_label), &data)
+        .write_string_with_format(header_row + 2, 1, report_label(language, &report.summary.balance_label), &data)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_number_with_format(3, 3, money_value(report.summary.initial_balance), &amount)
+        .write_number_with_format(header_row + 2, 3, money_value(report.summary.initial_balance), &amount)
         .map_err(|err| err.to_string())?;
     for (index, row) in report.operations.iter().enumerate() {
-        let line = (index + 4) as u32;
+        let line = header_row + 3 + index as u32;
         worksheet
             .write_string_with_format(line, 0, pdf_date(&row.date, &report.filters.region), &data)
             .map_err(|err| err.to_string())?;
@@ -1566,16 +1598,14 @@ pub fn report_export_xlsx(
             .write_string_with_format(line, 1, report_label(language, &row.type_label), &data)
             .map_err(|err| err.to_string())?;
         worksheet
-            .write_string_with_format(line, 2, &row.category, &data)
+            .write_string_with_format(line, 2, category_name(language, &row.category), &data)
             .map_err(|err| err.to_string())?;
-        worksheet
-            .write_number_with_format(line, 3, money_value(row.amount_base), &amount)
-            .map_err(|err| err.to_string())?;
+        write_shown_amount(worksheet, line, 3, row.shown(use_current), &amount)?;
         worksheet
             .write_string_with_format(line, 4, &row.tags_text, &data)
             .map_err(|err| err.to_string())?;
     }
-    let subtotal_row = (report.operations.len() + 4) as u32;
+    let subtotal_row = header_row + 3 + report.operations.len() as u32;
     worksheet
         .write_string_with_format(subtotal_row, 1, report_label(language, "Subtotal"), &subtotal)
         .map_err(|err| err.to_string())?;
@@ -1626,10 +1656,10 @@ pub fn report_export_xlsx(
         )
         .map_err(|err| err.to_string())?;
     worksheet
-        .set_freeze_panes(2, 0)
+        .set_freeze_panes(header_row + 1, 0)
         .map_err(|err| err.to_string())?;
     worksheet
-        .autofilter(1, 0, final_row, 4)
+        .autofilter(header_row, 0, final_row, 4)
         .map_err(|err| err.to_string())?;
     set_report_column_widths(worksheet)?;
     write_report_transfer_sheet(&mut workbook, &report, &header, &data, use_current)?;
@@ -1650,6 +1680,24 @@ pub fn report_export_xlsx(
         exported_rows: (report.operations.len() + report.transfers.len()) as i64,
         path: path.to_owned(),
     })
+}
+
+/// Under the title: what the report leaves out, when it does. Returns the row of the header.
+fn write_missing_rates_row(
+    worksheet: &mut Worksheet,
+    report: &ReportResult,
+    last_column: u16,
+) -> StorageResult<u32> {
+    let Some(note) = missing_rates_note(report) else {
+        return Ok(1);
+    };
+    worksheet
+        .merge_range(1, 0, 1, last_column, &note, &report_note_format().set_text_wrap())
+        .map_err(|err| err.to_string())?;
+    worksheet
+        .set_row_height(1, 32.0)
+        .map_err(|err| err.to_string())?;
+    Ok(2)
 }
 
 fn report_title_format() -> Format {
@@ -1685,6 +1733,62 @@ fn report_data_format() -> Format {
 
 fn report_note_format() -> Format {
     report_data_format().set_italic().set_font_color("#666666")
+}
+
+/// The line an exported report opens with when it is not whole: the notice of the screen does
+/// not travel with the file.
+fn missing_rates_note(report: &ReportResult) -> Option<String> {
+    if report.missing_rates.is_empty() {
+        return None;
+    }
+    let language = report.filters.language.as_str();
+    Some(format!(
+        "{}: {}. {}",
+        report_label(language, "Incomplete, no rate"),
+        report.missing_rates.join(", "),
+        report_label(language, "These amounts are not in the totals.")
+    ))
+}
+
+/// A figure of a report in the chosen mode: none when it has no rate at all.
+fn shown_amount(use_current: bool, fixed: i64, current: i64, incomplete: bool) -> Option<i64> {
+    match (use_current, incomplete) {
+        (false, _) => Some(fixed),
+        (true, true) if current == 0 => None,
+        (true, _) => Some(current),
+    }
+}
+
+fn plain_amount(amount: Option<i64>) -> String {
+    amount.map_or_else(|| "-".to_owned(), |minor| format!("{:.2}", money_value(minor)))
+}
+
+fn pdf_shown_amount(amount: Option<i64>, currency: &str, signed: bool) -> String {
+    amount.map_or_else(|| "—".to_owned(), |minor| pdf_money(money_value(minor), currency, signed))
+}
+
+/// The name of a row whose amount counts only a part of it says so.
+fn row_name(language: &str, name: &str, amount: Option<i64>, incomplete: bool) -> String {
+    if incomplete && amount.is_some() {
+        format!("{name} ({})", report_label(language, "incomplete"))
+    } else {
+        name.to_owned()
+    }
+}
+
+fn write_shown_amount(
+    worksheet: &mut Worksheet,
+    line: u32,
+    column: u16,
+    value: Option<i64>,
+    format: &Format,
+) -> StorageResult<()> {
+    match value {
+        Some(minor) => worksheet.write_number_with_format(line, column, money_value(minor), format),
+        None => worksheet.write_string_with_format(line, column, "-", format),
+    }
+    .map(|_| ())
+    .map_err(|err| err.to_string())
 }
 
 fn report_amounts_note(totals_mode: &str, language: &str) -> String {
@@ -1772,16 +1876,18 @@ fn write_report_transfer_sheet(
     }
     for (index, row) in report.transfers.iter().enumerate() {
         let line = (index + 1) as u32;
-        let source_base = if use_current {
-            row.source_amount_current
-        } else {
-            row.source_amount_base
-        };
-        let target_base = if use_current {
-            row.target_amount_current
-        } else {
-            row.target_amount_base
-        };
+        let source_base = shown_amount(
+            use_current,
+            row.source_amount_base,
+            row.source_amount_current,
+            row.source_incomplete,
+        );
+        let target_base = shown_amount(
+            use_current,
+            row.target_amount_base,
+            row.target_amount_current,
+            row.target_incomplete,
+        );
         let commission = if row.commission_amount > 0 {
             format!("{:.2} {}", money_value(row.commission_amount), row.commission_currency)
         } else {
@@ -1796,8 +1902,8 @@ fn write_report_transfer_sheet(
             format!("{:.2} {}", money_value(row.target_amount), row.target_currency),
             row.historical_rate.clone(),
             commission,
-            format!("{:.2}", money_value(source_base)),
-            format!("{:.2}", money_value(target_base)),
+            plain_amount(source_base),
+            plain_amount(target_base),
             if row.integrity_status == "ok" {
                 report_label(&report.filters.language, "OK")
             } else {
@@ -1856,18 +1962,19 @@ fn report_export_grouped_xlsx(
     worksheet
         .merge_range(0, 0, 0, 2, &report_title, &title)
         .map_err(|err| err.to_string())?;
+    let header_row = write_missing_rates_row(worksheet, report, 2)?;
     worksheet
-        .write_string_with_format(1, 0, report_label(language, "Category"), &header)
+        .write_string_with_format(header_row, 0, report_label(language, "Category"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 1, report_label(language, "Operations"), &header)
+        .write_string_with_format(header_row, 1, report_label(language, "Operations"), &header)
         .map_err(|err| err.to_string())?;
     worksheet
-        .write_string_with_format(1, 2, format!("{} ({})", report_label(language, "Amount"), report.base_currency), &header)
+        .write_string_with_format(header_row, 2, format!("{} ({})", report_label(language, "Amount"), report.base_currency), &header)
         .map_err(|err| err.to_string())?;
     worksheet
         .write_string_with_format(
-            2,
+            header_row + 1,
             2,
             report_amounts_note(&report.filters.totals_mode, &report.filters.language),
             &report_note_format(),
@@ -1880,23 +1987,17 @@ fn report_export_grouped_xlsx(
         report.summary.records_total_fixed
     });
     for (index, row) in report.categories.iter().enumerate() {
-        let line = (index + 3) as u32;
-        let amount_value = if use_current {
-            row.total_current
-        } else {
-            row.total_base
-        };
+        let line = header_row + 2 + index as u32;
+        let amount_value = shown_amount(use_current, row.total_base, row.total_current, row.incomplete);
         worksheet
-            .write_string_with_format(line, 0, &row.category, &data)
+            .write_string_with_format(line, 0, row_name(language, &category_name(language, &row.category), amount_value, use_current && row.incomplete), &data)
             .map_err(|err| err.to_string())?;
         worksheet
             .write_number_with_format(line, 1, row.operations_count as f64, &data)
             .map_err(|err| err.to_string())?;
-        worksheet
-            .write_number_with_format(line, 2, money_value(amount_value), &amount)
-            .map_err(|err| err.to_string())?;
+        write_shown_amount(worksheet, line, 2, amount_value, &amount)?;
     }
-    let total_row = (report.categories.len() + 3) as u32;
+    let total_row = header_row + 2 + report.categories.len() as u32;
     worksheet
         .write_string_with_format(total_row, 0, report_label(language, "Total"), &total)
         .map_err(|err| err.to_string())?;
@@ -1904,10 +2005,10 @@ fn report_export_grouped_xlsx(
         .write_number_with_format(total_row, 2, total_value, &total)
         .map_err(|err| err.to_string())?;
     worksheet
-        .set_freeze_panes(2, 0)
+        .set_freeze_panes(header_row + 1, 0)
         .map_err(|err| err.to_string())?;
     worksheet
-        .autofilter(1, 0, total_row, 2)
+        .autofilter(header_row, 0, total_row, 2)
         .map_err(|err| err.to_string())?;
     for (column, width) in [30.0, 16.0, 18.0].into_iter().enumerate() {
         worksheet
@@ -1957,32 +2058,10 @@ fn write_report_summary_sheet(
     for (index, row) in report.monthly.iter().enumerate() {
         let line = (index + 1) as u32;
         worksheet
-            .write_string_with_format(line, 0, &row.month, data)
+            .write_string_with_format(line, 0, row.named(&report.filters.language, &row.month, use_current), data)
             .map_err(|err| err.to_string())?;
-        worksheet
-            .write_number_with_format(
-                line,
-                1,
-                money_value(if use_current {
-                    row.income_current
-                } else {
-                    row.income
-                }),
-                amount,
-            )
-            .map_err(|err| err.to_string())?;
-        worksheet
-            .write_number_with_format(
-                line,
-                2,
-                money_value(if use_current {
-                    row.expenses_current
-                } else {
-                    row.expenses
-                }),
-                amount,
-            )
-            .map_err(|err| err.to_string())?;
+        write_shown_amount(worksheet, line, 1, row.shown_income(use_current), amount)?;
+        write_shown_amount(worksheet, line, 2, row.shown_expenses(use_current), amount)?;
     }
     let total_row = (report.monthly.len() + 1) as u32;
     worksheet
@@ -2061,24 +2140,15 @@ fn write_report_category_sheet(
     }
     for (index, row) in report.categories.iter().enumerate() {
         let line = (index + 1) as u32;
+        let shown = shown_amount(use_current, row.total_base, row.total_current, row.incomplete);
+        let name = row_name(&report.filters.language, &category_name(&report.filters.language, &row.category), shown, use_current && row.incomplete);
         worksheet
-            .write_string_with_format(line, 0, &row.category, data)
+            .write_string_with_format(line, 0, name, data)
             .map_err(|err| err.to_string())?;
         worksheet
             .write_number_with_format(line, 1, row.operations_count as f64, data)
             .map_err(|err| err.to_string())?;
-        worksheet
-            .write_number_with_format(
-                line,
-                2,
-                money_value(if use_current {
-                    row.total_current
-                } else {
-                    row.total_base
-                }),
-                amount,
-            )
-            .map_err(|err| err.to_string())?;
+        write_shown_amount(worksheet, line, 2, shown, amount)?;
     }
     worksheet
         .set_freeze_panes(1, 0)
@@ -2113,24 +2183,15 @@ fn write_report_tag_sheet(
     }
     for (index, row) in report.tags.iter().enumerate() {
         let line = (index + 1) as u32;
+        let shown = shown_amount(use_current, row.total_base, row.total_current, row.incomplete);
+        let name = row_name(&report.filters.language, &row.tag, shown, use_current && row.incomplete);
         worksheet
-            .write_string_with_format(line, 0, &row.tag, data)
+            .write_string_with_format(line, 0, name, data)
             .map_err(|err| err.to_string())?;
         worksheet
             .write_number_with_format(line, 1, row.operations_count as f64, data)
             .map_err(|err| err.to_string())?;
-        worksheet
-            .write_number_with_format(
-                line,
-                2,
-                money_value(if use_current {
-                    row.total_current
-                } else {
-                    row.total_base
-                }),
-                amount,
-            )
-            .map_err(|err| err.to_string())?;
+        write_shown_amount(worksheet, line, 2, shown, amount)?;
     }
     worksheet
         .set_freeze_panes(1, 0)
@@ -2570,6 +2631,7 @@ fn build_pdf_presentation_data(
     );
 
     PdfPresentationData {
+        missing_note: missing_rates_note(report).unwrap_or_default(),
         labels,
         title: localized_report_title(&report.title, language),
         heading: report_label(
@@ -2628,7 +2690,7 @@ fn build_pdf_presentation_data(
                 date: pdf_date(&operation.date, &report.filters.region),
                 type_label: report_label(language, &operation.type_label),
                 kind: operation.kind.clone(),
-                category: operation.category.clone(),
+                category: category_name(language, &operation.category),
                 tags: operation
                     .tags_text
                     .split_whitespace()
@@ -2653,13 +2715,17 @@ fn build_pdf_presentation_data(
             .transfers
             .iter()
             .map(|transfer| {
-                let source_base = amount(
+                let source_base = shown_amount(
+                    use_current,
                     transfer.source_amount_base,
                     transfer.source_amount_current,
+                    transfer.source_incomplete,
                 );
-                let target_base = amount(
+                let target_base = shown_amount(
+                    use_current,
                     transfer.target_amount_base,
                     transfer.target_amount_current,
+                    transfer.target_incomplete,
                 );
                 let status = if transfer.integrity_status == "ok" {
                     report_label(language, "OK")
@@ -2691,16 +2757,8 @@ fn build_pdf_presentation_data(
                         &transfer.target_currency,
                         include_transfer_currency,
                     ),
-                    source_base_amount: pdf_money(
-                        money_value(source_base),
-                        &report.base_currency,
-                        false,
-                    ),
-                    target_base_amount: pdf_money(
-                        money_value(target_base),
-                        &report.base_currency,
-                        false,
-                    ),
+                    source_base_amount: pdf_shown_amount(source_base, &report.base_currency, false),
+                    target_base_amount: pdf_shown_amount(target_base, &report.base_currency, false),
                     historical_rate: pdf_rate(&transfer.historical_rate),
                     commission: if transfer.commission_amount > 0 {
                         pdf_money(
@@ -2727,9 +2785,17 @@ fn build_pdf_presentation_data(
                 let income = amount(month.income, month.income_current);
                 let expenses = amount(month.expenses, month.expenses_current);
                 PdfPresentationMonthly {
-                    month: pdf_month(&month.month, &report.filters.region),
-                    income: pdf_money(money_value(income), &report.base_currency, true),
-                    expenses: pdf_money(money_value(-expenses), &report.base_currency, true),
+                    month: month.named(
+                        language,
+                        &pdf_month(&month.month, &report.filters.region),
+                        use_current,
+                    ),
+                    income: pdf_shown_amount(month.shown_income(use_current), &report.base_currency, true),
+                    expenses: pdf_shown_amount(
+                        month.shown_expenses(use_current).map(|minor| -minor),
+                        &report.base_currency,
+                        true,
+                    ),
                     net: pdf_money(money_value(income - expenses), &report.base_currency, true),
                     net_positive: income >= expenses,
                 }
@@ -2738,27 +2804,27 @@ fn build_pdf_presentation_data(
         categories: report
             .categories
             .iter()
-            .map(|category| PdfPresentationCategory {
-                category: category.category.clone(),
-                operations_count: category.operations_count,
-                amount: pdf_money(
-                    money_value(amount(category.total_base, category.total_current)),
-                    &report.base_currency,
-                    true,
-                ),
+            .map(|category| {
+                let shown =
+                    shown_amount(use_current, category.total_base, category.total_current, category.incomplete);
+                PdfPresentationCategory {
+                    category: row_name(language, &category_name(language, &category.category), shown, use_current && category.incomplete),
+                    operations_count: category.operations_count,
+                    amount: pdf_shown_amount(shown, &report.base_currency, true),
+                }
             })
             .collect(),
         tags: report
             .tags
             .iter()
-            .map(|tag| PdfPresentationTag {
-                tag: tag.tag.clone(),
-                operations_count: tag.operations_count,
-                amount: pdf_money(
-                    money_value(amount(tag.total_base, tag.total_current)),
-                    &report.base_currency,
-                    true,
-                ),
+            .map(|tag| {
+                let shown =
+                    shown_amount(use_current, tag.total_base, tag.total_current, tag.incomplete);
+                PdfPresentationTag {
+                    tag: row_name(language, &tag.tag, shown, use_current && tag.incomplete),
+                    operations_count: tag.operations_count,
+                    amount: pdf_shown_amount(shown, &report.base_currency, true),
+                }
             })
             .collect(),
         debts: report
@@ -2780,12 +2846,7 @@ fn build_pdf_presentation_data(
 }
 
 fn pdf_layout_row_value(row: &ReportOperationRow, use_current: bool, base: &str) -> String {
-    let amount = if use_current {
-        row.amount_current
-    } else {
-        row.amount_base
-    };
-    pdf_amount(money_value(amount), base)
+    pdf_shown_amount(row.shown(use_current), base, true)
 }
 
 fn pdf_layout_section(rows: &mut Vec<PdfLayoutRow>, title: &str, widths: &[f32]) {
@@ -2812,6 +2873,9 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
         PdfRowStyle::Title,
         true,
     ));
+    if let Some(note) = missing_rates_note(report) {
+        rows.push(pdf_layout_row(vec![note], &overview_widths, PdfRowStyle::Note, true));
+    }
     rows.push(pdf_layout_row(
         vec![format!(
             "{} · {}",
@@ -2952,16 +3016,18 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
             false,
         ));
         for transfer in &report.transfers {
-            let source_base = if use_current {
-                transfer.source_amount_current
-            } else {
-                transfer.source_amount_base
-            };
-            let target_base = if use_current {
-                transfer.target_amount_current
-            } else {
-                transfer.target_amount_base
-            };
+            let source_base = shown_amount(
+            use_current,
+            transfer.source_amount_base,
+            transfer.source_amount_current,
+            transfer.source_incomplete,
+        );
+            let target_base = shown_amount(
+            use_current,
+            transfer.target_amount_base,
+            transfer.target_amount_current,
+            transfer.target_incomplete,
+        );
             let commission = if transfer.commission_amount > 0 {
                 pdf_money(
                     money_value(transfer.commission_amount),
@@ -2992,8 +3058,8 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
                         report_label(language, "Target amount"),
                         pdf_money(money_value(transfer.target_amount), &transfer.target_currency, false),
                         report_label(language, "Amount"),
-                        pdf_money(money_value(source_base), &report.base_currency, false),
-                        pdf_money(money_value(target_base), &report.base_currency, false),
+                        pdf_shown_amount(source_base, &report.base_currency, false),
+                        pdf_shown_amount(target_base, &report.base_currency, false),
                     ),
                     transfer.historical_rate.clone(),
                     commission,
@@ -3052,9 +3118,13 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
             };
             rows.push(pdf_layout_row(
                 vec![
-                    month.month.clone(),
-                    pdf_money(money_value(income), &report.base_currency, true),
-                    pdf_money(money_value(-expenses), &report.base_currency, true),
+                    month.named(language, &month.month, use_current),
+                    pdf_shown_amount(month.shown_income(use_current), &report.base_currency, true),
+                    pdf_shown_amount(
+                        month.shown_expenses(use_current).map(|minor| -minor),
+                        &report.base_currency,
+                        true,
+                    ),
                     pdf_money(money_value(income - expenses), &report.base_currency, true),
                 ],
                 &monthly_widths,
@@ -3075,16 +3145,12 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
             false,
         ));
         for category in &report.categories {
-            let amount = if use_current {
-                category.total_current
-            } else {
-                category.total_base
-            };
+            let amount = shown_amount(use_current, category.total_base, category.total_current, category.incomplete);
             rows.push(pdf_layout_row(
                 vec![
-                    category.category.clone(),
+                    row_name(language, &category.category, amount, use_current && category.incomplete),
                     category.operations_count.to_string(),
-                    pdf_money(money_value(amount), &report.base_currency, true),
+                    pdf_shown_amount(amount, &report.base_currency, true),
                 ],
                 &compact_widths,
                 PdfRowStyle::Data,
@@ -3103,16 +3169,12 @@ fn build_pdf_statement_sections(report: &ReportResult, use_current: bool) -> Vec
             false,
         ));
         for tag in &report.tags {
-            let amount = if use_current {
-                tag.total_current
-            } else {
-                tag.total_base
-            };
+            let amount = shown_amount(use_current, tag.total_base, tag.total_current, tag.incomplete);
             rows.push(pdf_layout_row(
                 vec![
-                    format!("#{}", tag.tag),
+                    row_name(language, &format!("#{}", tag.tag), amount, use_current && tag.incomplete),
                     tag.operations_count.to_string(),
-                    pdf_money(money_value(amount), &report.base_currency, true),
+                    pdf_shown_amount(amount, &report.base_currency, true),
                 ],
                 &compact_widths,
                 PdfRowStyle::Data,
@@ -3156,6 +3218,9 @@ fn build_pdf_grouped_sections(report: &ReportResult, use_current: bool) -> Vec<P
         PdfRowStyle::Title,
         true,
     )];
+    if let Some(note) = missing_rates_note(report) {
+        rows.push(pdf_layout_row(vec![note], &widths, PdfRowStyle::Note, true));
+    }
     rows.push(pdf_layout_row(
         vec![report_amounts_note(&report.filters.totals_mode, &report.filters.language)],
         &widths,
@@ -3178,16 +3243,12 @@ fn build_pdf_grouped_sections(report: &ReportResult, use_current: bool) -> Vec<P
         report.summary.records_total_fixed
     };
     for category in &report.categories {
-        let amount = if use_current {
-            category.total_current
-        } else {
-            category.total_base
-        };
+        let amount = shown_amount(use_current, category.total_base, category.total_current, category.incomplete);
         rows.push(pdf_layout_row(
             vec![
-                category.category.clone(),
+                row_name(language, &category.category, amount, use_current && category.incomplete),
                 category.operations_count.to_string(),
-                pdf_money(money_value(amount), &report.base_currency, true),
+                pdf_shown_amount(amount, &report.base_currency, true),
             ],
             &widths,
             PdfRowStyle::Data,
@@ -3758,16 +3819,18 @@ fn append_pdf_transfer_section(
         PdfRowStyle::Header,
     ));
     for row in &report.transfers {
-        let source_base = if use_current {
-            row.source_amount_current
-        } else {
-            row.source_amount_base
-        };
-        let target_base = if use_current {
-            row.target_amount_current
-        } else {
-            row.target_amount_base
-        };
+        let source_base = shown_amount(
+            use_current,
+            row.source_amount_base,
+            row.source_amount_current,
+            row.source_incomplete,
+        );
+        let target_base = shown_amount(
+            use_current,
+            row.target_amount_base,
+            row.target_amount_current,
+            row.target_incomplete,
+        );
         let commission = if row.commission_amount > 0 {
             format!("{:.2} {}", money_value(row.commission_amount), row.commission_currency)
         } else {
@@ -3790,8 +3853,8 @@ fn append_pdf_transfer_section(
                     row.to_wallet_name,
                     money_value(row.target_amount),
                     row.target_currency,
-                    money_value(source_base),
-                    money_value(target_base)),
+                    money_value(source_base.unwrap_or_default()),
+                    money_value(target_base.unwrap_or_default())),
                 format!("{} / commission {}", row.historical_rate, commission),
                 status,
             ],
@@ -3829,16 +3892,12 @@ fn report_export_grouped_pdf(
         report.summary.records_total_fixed
     };
     for row in &report.categories {
-        let amount = if use_current {
-            row.total_current
-        } else {
-            row.total_base
-        };
+        let amount = shown_amount(use_current, row.total_base, row.total_current, row.incomplete);
         rows.push(PdfReportRow::new(
             [
                 row.category.clone(),
                 row.operations_count.to_string(),
-                format!("{:.2}", money_value(amount)),
+                format!("{:.2}", money_value(amount.unwrap_or_default())),
                 String::new(),
                 String::new(),
             ],
@@ -4254,21 +4313,151 @@ mod tests {
         std::fs::remove_file(path).ok();
     }
 
+    /// One wallet in tenge and one in dollars, which this device has no rate for.
+    fn report_db_without_a_rate(name: &str) -> String {
+        let db_path = crate::test_support::wallet_series_test_db(name);
+        crate::test_support::insert_series_wallet(&db_path, 2, "USD", 0.0, true);
+        crate::test_support::insert_series_wallet(&db_path, 3, "KZT", 0.0, true);
+        let add = crate::test_support::insert_series_record;
+        add(&db_path, 2, "income", "2026-01-02", 10.0, "USD");
+        add(&db_path, 3, "income", "2026-01-03", 700.0, "KZT");
+        add(&db_path, 2, "expense", "2026-02-03", 4.0, "USD");
+        rusqlite::Connection::open(&db_path)
+            .unwrap()
+            .execute("UPDATE records SET category = 'Trip' WHERE type = 'expense'", [])
+            .unwrap();
+        db_path
+    }
+
+    fn current(wallet_id: Option<i64>, group_by_category: bool) -> ReportFilters {
+        ReportFilters {
+            wallet_id,
+            group_by_category,
+            totals_mode: "current".to_owned(),
+            ..ReportFilters::default()
+        }
+    }
+
     #[test]
-    fn opening_balance_converts_foreign_wallets_and_needs_their_rate() {
+    fn a_missing_rate_leaves_its_amounts_out_and_is_named() {
+        let db_path = report_db_without_a_rate("report_missing_rate");
+        let report = report_generate(&db_path, &current(None, true)).expect("report");
+        assert_eq!(report.missing_rates, ["USD"]);
+        assert_eq!(report.summary.records_total_current, 70_000);
+        // What has no rate is not worth nothing, so it makes no exchange difference either.
+        assert_eq!(report.summary.fx_difference, 0);
+        let rows = |row: &ReportOperationRow| (row.amount_current, row.incomplete);
+        assert_eq!(report.operations.iter().map(rows).collect::<Vec<_>>(), [(0, true), (70_000, false), (0, true)]);
+        let categories = |row: &ReportCategoryRow| (row.category.clone(), row.total_current, row.incomplete);
+        assert_eq!(
+            report.categories.iter().map(categories).collect::<Vec<_>>(),
+            [("Test".to_owned(), 70_000, true), ("Trip".to_owned(), 0, true)]
+        );
+        let months = |row: &ReportMonthlyRow| (row.income_incomplete, row.expenses_incomplete);
+        assert_eq!(report.monthly.iter().map(months).collect::<Vec<_>>(), [(true, false), (false, true)]);
+
+        // A filter that does not reach the dollars has nothing to warn about.
+        let tenge = report_generate(&db_path, &current(Some(3), false)).expect("report");
+        assert!(tenge.missing_rates.is_empty());
+        // At the operation's rate nothing is missing.
+        let fixed = report_generate(&db_path, &ReportFilters::default()).expect("report");
+        assert!(fixed.missing_rates.is_empty());
+        assert_eq!(fixed.summary.records_total_fixed, 70_600);
+        crate::test_support::remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn a_report_file_names_the_categories_of_the_engine_in_its_language() {
+        assert_eq!(category_name("ru", "Debt payment"), "Платёж по долгу");
+        assert_eq!(category_name("kk-KZ", "Loan"), "Несие");
+        assert_eq!(category_name("en", "Debt"), "Debt");
+        assert_eq!(category_name("ru", "Trip"), "Trip");
+
+        let db_path = report_db_without_a_rate("report_category_names");
+        rusqlite::Connection::open(&db_path)
+            .unwrap()
+            .execute("UPDATE records SET category = 'Debt payment' WHERE type = 'expense'", [])
+            .unwrap();
+        crate::storage_clear_read_connection_cache();
+        for grouped in [false, true] {
+            let filters = ReportFilters { language: "ru".to_owned(), ..current(None, grouped) };
+            let csv = crate::test_support::temp_test_path("ledgera_report_names", "csv");
+            report_export_csv(&db_path, &filters, csv.to_str().unwrap()).expect("export csv");
+            let xlsx = crate::test_support::temp_test_path("ledgera_report_names", "xlsx");
+            report_export_xlsx(&db_path, &filters, xlsx.to_str().unwrap()).expect("export xlsx");
+            let report = report_generate(&db_path, &filters).expect("report");
+            let presentation = build_pdf_presentation_data(&report, true, &HashMap::new());
+            let texts = [
+                std::fs::read_to_string(&csv).expect("read csv"),
+                crate::test_support::xlsx_entry_text(&xlsx, "xl/sharedStrings.xml"),
+                if grouped { presentation.categories.iter().map(|row| row.category.as_str()).collect() }
+                else { presentation.operations.iter().map(|row| row.category.as_str()).collect::<String>() },
+            ];
+            for text in texts {
+                assert!(text.contains("Платёж по долгу") && !text.contains("Debt payment"), "{text}");
+            }
+            for file in [csv, xlsx] {
+                std::fs::remove_file(file).ok();
+            }
+        }
+        crate::test_support::remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn an_exported_report_says_what_it_leaves_out() {
+        let db_path = report_db_without_a_rate("report_missing_export");
+        for grouped in [false, true] {
+            let filters = ReportFilters { language: "ru".to_owned(), ..current(None, grouped) };
+            let note = "Отчёт неполный, нет курса: USD. Эти суммы не входят в итоги.";
+
+            let csv = crate::test_support::temp_test_path("ledgera_report_missing", "csv");
+            report_export_csv(&db_path, &filters, csv.to_str().unwrap()).expect("export csv");
+            let text = std::fs::read_to_string(&csv).expect("read csv");
+            assert!(text.lines().nth(1).unwrap().contains(note), "{text}");
+            if grouped {
+                assert!(text.contains("Test (неполно),2,700.00"), "{text}");
+                assert!(text.contains("Trip,1,-\n"), "{text}");
+            } else {
+                assert!(text.contains(",Test,700.00,") && text.contains(",Trip,-,"), "{text}");
+            }
+
+            let xlsx = crate::test_support::temp_test_path("ledgera_report_missing", "xlsx");
+            report_export_xlsx(&db_path, &filters, xlsx.to_str().unwrap()).expect("export xlsx");
+            let strings = crate::test_support::xlsx_entry_text(&xlsx, "xl/sharedStrings.xml");
+            assert!(strings.contains(note));
+            let sheet = crate::test_support::xlsx_entry_text(&xlsx, "xl/worksheets/sheet1.xml");
+            assert!(sheet.contains(if grouped { "autoFilter ref=\"A3:C7\"" } else { "autoFilter ref=\"A3:E10\"" }), "{sheet}");
+
+            let report = report_generate(&db_path, &filters).expect("report");
+            let presentation = build_pdf_presentation_data(&report, true, &HashMap::new());
+            assert_eq!(presentation.missing_note, note);
+            assert_eq!(presentation.operations[0].amount, "—");
+            let pdf = crate::test_support::temp_test_path("ledgera_report_missing", "pdf");
+            report_export_pdf(&db_path, &filters, pdf.to_str().unwrap()).expect("export pdf");
+            for file in [csv, xlsx, pdf] {
+                std::fs::remove_file(file).ok();
+            }
+        }
+        crate::test_support::remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn opening_balance_converts_foreign_wallets_or_names_the_missing_rate() {
         let db_path = crate::test_support::wallet_series_test_db("report_foreign_opening");
         let before = report_generate(&db_path, &ReportFilters::default()).expect("report");
         crate::test_support::insert_series_wallet(&db_path, 2, "USD", 0.0, true);
         crate::test_support::insert_series_wallet(&db_path, 3, "USD", 100.0, true);
         crate::storage_clear_read_connection_cache();
-        let error = report_generate(&db_path, &ReportFilters::default()).expect_err("no USD rate");
-        assert!(error.contains("unavailable for currency USD"), "{error}");
+        let partial = report_generate(&db_path, &ReportFilters::default()).expect("no USD rate");
+        assert_eq!(partial.missing_rates, ["USD"]);
+        assert_eq!(partial.summary.initial_balance, before.summary.initial_balance);
         // A wallet with nothing on it needs no rate.
         let empty = ReportFilters {
             wallet_id: Some(2),
             ..ReportFilters::default()
         };
-        assert_eq!(report_generate(&db_path, &empty).expect("empty").summary.initial_balance, 0);
+        let empty = report_generate(&db_path, &empty).expect("empty");
+        assert_eq!((empty.summary.initial_balance, empty.missing_rates.len()), (0, 0));
 
         upsert_currency_rate(
             &db_path,

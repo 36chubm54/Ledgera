@@ -131,8 +131,11 @@ Scope:
   frozen Python version saves every prefilled row; with sync such a row would
   replace a newer value entered on another device.
   Rates do not travel with sync, so a currency in use may have no rate on this
-  device. The Dashboard then leaves its amounts out of the totals and names it
-  (`missing_rates`), and Operations shows balances in the wallets' currencies.
+  device. The Dashboard, Analytics and Reports then leave its amounts out of the
+  totals and name it (`missing_rates`), a figure without a rate is a dash, and a
+  wallet that needs the rate says so instead of a balance. An exported report
+  carries the same note. This intentionally differs from the frozen Python, which
+  refuses the whole report. Writing still needs the rate (`current_rates.rs`).
 - Budget, Debts, Distribution, and Mandatory screens use their Rust-backed
   planning service surfaces.
 - A rate refresh asks only the chosen providers. Built-in and cached rates are used only when

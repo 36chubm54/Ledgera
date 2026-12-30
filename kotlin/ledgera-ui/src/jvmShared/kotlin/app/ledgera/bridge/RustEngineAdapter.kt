@@ -247,6 +247,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                 title = dto.title,
                 baseCurrency = dto.baseCurrency,
                 displayCurrency = dto.displayCurrency,
+                missingRates = dto.missingRates,
                 filters = dto.filters.let { value ->
                     ReportFilters(
                         value.walletId,
@@ -279,10 +280,10 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                         transferNetCurrent = value.transferNetCurrent.toMoney(),
                     )
                 },
-                operations = dto.operations.map { value -> ReportOperationRow(value.date, value.typeLabel, value.kind, value.category, value.tagsText, value.amountBase.toMoney(), value.amountCurrent.toMoney(), value.note) },
-                monthly = dto.monthly.map { value -> ReportMonthlyRow(value.month, value.income.toMoney(), value.expenses.toMoney(), value.incomeCurrent.toMoney(), value.expensesCurrent.toMoney()) },
-                categories = dto.categories.map { value -> ReportCategoryRow(value.category, value.operationsCount, value.totalBase.toMoney(), value.totalCurrent.toMoney()) },
-                tags = dto.tags.map { value -> ReportTagRow(value.tag, value.operationsCount, value.totalBase.toMoney(), value.totalCurrent.toMoney()) },
+                operations = dto.operations.map { value -> ReportOperationRow(value.date, value.typeLabel, value.kind, value.category, value.tagsText, value.amountBase.toMoney(), value.amountCurrent.toMoney(), value.note, value.incomplete) },
+                monthly = dto.monthly.map { value -> ReportMonthlyRow(value.month, value.income.toMoney(), value.expenses.toMoney(), value.incomeCurrent.toMoney(), value.expensesCurrent.toMoney(), value.incomeIncomplete, value.expensesIncomplete) },
+                categories = dto.categories.map { value -> ReportCategoryRow(value.category, value.operationsCount, value.totalBase.toMoney(), value.totalCurrent.toMoney(), value.incomplete) },
+                tags = dto.tags.map { value -> ReportTagRow(value.tag, value.operationsCount, value.totalBase.toMoney(), value.totalCurrent.toMoney(), value.incomplete) },
                 debts = dto.debts.map { value -> ReportDebtRow(value.contactName, value.kind, value.status, value.createdAt, value.closedAt, value.currency, value.totalAmount.toMoney(), value.remainingAmount.toMoney(), value.settledAmount.toMoney(), value.progressPercent) },
                 transfers = dto.transfers.map { value ->
                     ReportTransferRow(
@@ -309,6 +310,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                         note = value.note,
                         integrityStatus = value.integrityStatus,
                         integrityMessage = value.integrityMessage,
+                        sourceIncomplete = value.sourceIncomplete,
                     )
                 },
             )
@@ -357,6 +359,8 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                 suggestedTags = dto.suggestedTags,
                 infographicMonths = dto.infographicMonths,
                 infographicYears = dto.infographicYears,
+                missingRates = dto.missingRates,
+                capitalMissingRates = dto.capitalMissingRates,
             )
         }
     }
@@ -391,6 +395,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
             recordCount = recordCount,
             color = color,
             isOther = isOther,
+            incomplete = incomplete,
             details = details.map {
                 app.ledgera.model.AnalyticsBreakdownDetail(
                     it.label,
@@ -954,19 +959,6 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         engine.listWallets().filter { it.isActive }.map { it.toWalletOption() }
     }
 
-    override suspend fun walletBalances(): List<WalletOption> = onEngine {
-        engine.walletBalances().map {
-            WalletOption(
-                id = it.walletId,
-                name = it.name,
-                currency = it.currency,
-                balance = it.balance.toMoney(),
-                color = it.color,
-                iconKey = it.icon,
-            )
-        }
-    }
-
     override suspend fun walletCurrentBalances(): List<WalletOption> = onEngine {
         currentWalletOptions(engine.listWallets(), engine.walletCurrentBalances())
     }
@@ -989,7 +981,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                 filterTemplateName = snapshot.filterTemplateName,
                 // Same fallback as the composed default: without current-rate balances
                 // the screen still lists wallets, but without sparklines.
-                wallets = currentWallets.ifEmpty { walletBalances().ifEmpty { listWallets() } },
+                wallets = currentWallets.ifEmpty { listWallets() },
                 inactiveWallets = snapshot.wallets.filterNot { it.isActive }.map { it.toWalletOption() },
                 walletSeries = if (currentWallets.isEmpty()) {
                     emptyList()
@@ -1021,8 +1013,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     }
 
     override suspend fun listWalletsForSettings(): List<WalletSettingsItem> = onEngine {
-        // The wallet list stays usable when balances cannot be computed (for example a missing
-        // rate), but a missing balance is reported as unavailable, never as the initial balance.
+        // The wallet list stays usable when balances cannot be computed, but a missing balance is reported as unavailable, never as the initial balance.
         val balances = runCatching { engine.walletCurrentBalances() }.getOrNull()
         settingsWalletItems(engine.listWallets(), balances)
     }
@@ -1597,13 +1588,13 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                 balance = it.balance.toMoney(),
                 color = it.color,
                 iconKey = it.icon,
+                missingRates = it.missingRates,
             )
         }
     }
 
     /**
-     * The wallet list stays usable when balances cannot be computed (for example a missing
-     * rate, [balances] null), but a missing balance is reported as unavailable, never as
+     * The wallet list stays usable when balances cannot be computed ([balances] null), but a missing balance is reported as unavailable, never as
      * the initial balance.
      */
     private fun settingsWalletItems(
@@ -1625,6 +1616,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                 color = wallet.color,
                 iconKey = wallet.icon,
                 balanceAvailable = balancesById != null,
+                missingRates = currentBalance?.missingRates.orEmpty(),
             )
         }
     }

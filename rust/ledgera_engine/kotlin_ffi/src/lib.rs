@@ -65,7 +65,7 @@ use ledgera_engine_storage::{
     tag_color_palette, tag_color_rows, tag_names, test_currency_provider_definition,
     transfer_get_row, update_standalone_record_with_tag_colors, update_transfer,
     update_wallet_profile, upsert_currency_provider_definition, upsert_currency_provider_setting,
-    upsert_currency_rate, wallet_balance_row, wallet_balance_rows, wallet_color_palette,
+    upsert_currency_rate, wallet_balance_row, wallet_color_palette,
     wallet_current_balance_rows, wallet_current_balance_series, wallet_icon_catalog,
     wallet_list_rows,
 };
@@ -532,6 +532,9 @@ pub struct WalletBalanceDto {
     pub name: String,
     pub currency: String,
     pub balance: MoneyDto,
+    /// Currencies this wallet needs and this device has no rate for; `balance` must not be
+    /// shown then. Always empty for a balance that needs no current rate.
+    pub missing_rates: Vec<String>,
     pub color: String,
     pub icon: String,
 }
@@ -776,6 +779,8 @@ pub struct ReportOperationRowDto {
     pub amount_base: MoneyDto,
     pub amount_current: MoneyDto,
     pub note: String,
+    /// No rate: `amount_current` is zero and must not be shown as an amount.
+    pub incomplete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -803,6 +808,8 @@ pub struct ReportTransferRowDto {
     pub note: String,
     pub integrity_status: String,
     pub integrity_message: String,
+    pub source_incomplete: bool,
+    pub target_incomplete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -812,6 +819,8 @@ pub struct ReportMonthlyRowDto {
     pub expenses: MoneyDto,
     pub income_current: MoneyDto,
     pub expenses_current: MoneyDto,
+    pub income_incomplete: bool,
+    pub expenses_incomplete: bool,
 }
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportCategoryRowDto {
@@ -819,6 +828,8 @@ pub struct ReportCategoryRowDto {
     pub operations_count: i64,
     pub total_base: MoneyDto,
     pub total_current: MoneyDto,
+    /// An amount without a rate is missing from `total_current`.
+    pub incomplete: bool,
 }
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ReportTagRowDto {
@@ -826,6 +837,8 @@ pub struct ReportTagRowDto {
     pub operations_count: i64,
     pub total_base: MoneyDto,
     pub total_current: MoneyDto,
+    /// An amount without a rate is missing from `total_current`.
+    pub incomplete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -855,6 +868,8 @@ pub struct ReportResultDto {
     pub categories: Vec<ReportCategoryRowDto>,
     pub tags: Vec<ReportTagRowDto>,
     pub debts: Vec<ReportDebtRowDto>,
+    /// Currencies without a rate whose amounts the report leaves out.
+    pub missing_rates: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -906,6 +921,8 @@ pub struct AnalyticsBreakdownRowDto {
     pub color: String,
     pub is_other: bool,
     pub details: Vec<AnalyticsBreakdownDetailDto>,
+    /// An amount without a rate is missing from `amount_base`.
+    pub incomplete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -939,6 +956,10 @@ pub struct AnalyticsDailyRowDto {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AnalyticsSnapshotDto {
+    /// Currencies without a rate: of the figures of the records, and of `capital` with the net
+    /// worth, which count every wallet and record whatever the filters are.
+    pub missing_rates: Vec<String>,
+    pub capital_missing_rates: Vec<String>,
     pub summary: AnalyticsSummaryDto,
     pub capital: Vec<AnalyticsCapitalPointDto>,
     pub categories: Vec<AnalyticsBreakdownRowDto>,
@@ -1255,8 +1276,7 @@ pub struct OperationsSnapshotDto {
     /// What the template of the filter is called; `None` without one or when it is deleted.
     pub filter_template_name: Option<String>,
     pub wallets: Vec<WalletDto>,
-    /// Balances at the current rate, in the order wallets are listed; empty when a rate is
-    /// missing.
+    /// Balances at the current rate, in the order wallets are listed.
     pub wallet_balances: Vec<WalletBalanceDto>,
     /// Sparkline series; empty when they cannot be computed.
     pub wallet_series: Vec<WalletBalanceSeriesDto>,
@@ -1271,7 +1291,7 @@ pub struct OperationsSnapshotDto {
 pub struct SettingsSnapshotDto {
     pub base_currency: String,
     pub wallets: Vec<WalletDto>,
-    /// `None` when balances cannot be computed (for example a missing rate).
+    /// `None` when balances cannot be computed.
     pub wallet_balances: Option<Vec<WalletBalanceDto>>,
     pub wallet_color_palette: Vec<String>,
     pub wallet_icon_catalog: Vec<String>,
@@ -1468,8 +1488,7 @@ impl LedgeraEngine {
                 }
             }),
             wallets: self.list_wallets()?,
-            // A wallet synced from another device may be in a currency without a rate here.
-            wallet_balances: self.wallet_current_balances().unwrap_or_default(),
+            wallet_balances: self.wallet_current_balances()?,
             wallet_series: self
                 .wallet_balance_series(sparkline_days)
                 .unwrap_or_default(),
@@ -3153,21 +3172,6 @@ impl LedgeraEngine {
             .map_err(storage_error)
     }
 
-    pub fn wallet_balances(&self) -> Result<Vec<WalletBalanceDto>, LedgeraEngineError> {
-        let styles = wallet_list_rows(&self.db_path)
-            .map_err(storage_error)?
-            .into_iter()
-            .map(|wallet| (wallet.id, (wallet.color, wallet.icon)))
-            .collect::<std::collections::HashMap<_, _>>();
-        wallet_balance_rows(&self.db_path, None)
-            .map(|rows| {
-                rows.into_iter()
-                    .map(|row| wallet_balance_to_dto(row, &styles))
-                    .collect()
-            })
-            .map_err(storage_error)
-    }
-
     pub fn wallet_current_balances(&self) -> Result<Vec<WalletBalanceDto>, LedgeraEngineError> {
         let styles = wallet_list_rows(&self.db_path)
             .map_err(storage_error)?
@@ -3177,7 +3181,13 @@ impl LedgeraEngine {
         wallet_current_balance_rows(&self.db_path)
             .map(|rows| {
                 rows.into_iter()
-                    .map(|row| wallet_balance_to_dto(row, &styles))
+                    .map(|row| WalletBalanceDto {
+                        missing_rates: row.missing_rates,
+                        ..wallet_balance_to_dto(
+                            (row.wallet_id, row.name, row.currency, row.balance, 0),
+                            &styles,
+                        )
+                    })
                     .collect()
             })
             .map_err(storage_error)
@@ -3349,6 +3359,7 @@ fn report_to_dto(result: ReportResult) -> ReportResultDto {
     let base = base.as_str();
     ReportResultDto {
         title: result.title,
+        missing_rates: result.missing_rates,
         base_currency: result.base_currency,
         display_currency: result.display_currency,
         filters: ReportFiltersDto {
@@ -3443,6 +3454,8 @@ fn record_filter_to_dto(filter: RecordFilterPayload) -> RecordFilterDto {
 /// Analytics amounts are all in the base currency.
 fn analytics_to_dto(result: AnalyticsSnapshot, base: &str) -> AnalyticsSnapshotDto {
     AnalyticsSnapshotDto {
+        missing_rates: result.missing_rates,
+        capital_missing_rates: result.capital_missing_rates,
         summary: AnalyticsSummaryDto {
             net_worth_base: minor_money(result.summary.net_worth_base, base),
             savings_rate: result.summary.savings_rate,
@@ -3515,6 +3528,7 @@ fn analytics_breakdown_to_dto(row: AnalyticsBreakdownRow, base: &str) -> Analyti
         filter: row.filter.map(record_filter_to_dto),
         color: row.color,
         is_other: row.is_other,
+        incomplete: row.incomplete,
         details: row
             .details
             .into_iter()
@@ -3606,6 +3620,7 @@ fn report_operation_to_dto(row: ReportOperationRow, base: &str) -> ReportOperati
         amount_base: minor_money(row.amount_base, base),
         amount_current: minor_money(row.amount_current, base),
         note: row.note,
+        incomplete: row.incomplete,
     }
 }
 
@@ -3634,6 +3649,8 @@ fn report_transfer_to_dto(row: ReportTransferRow, base: &str) -> ReportTransferR
         note: row.note,
         integrity_status: row.integrity_status,
         integrity_message: row.integrity_message,
+        source_incomplete: row.source_incomplete,
+        target_incomplete: row.target_incomplete,
     }
 }
 
@@ -3644,6 +3661,8 @@ fn report_monthly_to_dto(row: ReportMonthlyRow, base: &str) -> ReportMonthlyRowD
         expenses: minor_money(row.expenses, base),
         income_current: minor_money(row.income_current, base),
         expenses_current: minor_money(row.expenses_current, base),
+        income_incomplete: row.income_incomplete,
+        expenses_incomplete: row.expenses_incomplete,
     }
 }
 
@@ -3653,6 +3672,7 @@ fn report_category_to_dto(row: ReportCategoryRow, base: &str) -> ReportCategoryR
         operations_count: row.operations_count,
         total_base: minor_money(row.total_base, base),
         total_current: minor_money(row.total_current, base),
+        incomplete: row.incomplete,
     }
 }
 
@@ -3662,6 +3682,7 @@ fn report_tag_to_dto(row: ReportTagRow, base: &str) -> ReportTagRowDto {
         operations_count: row.operations_count,
         total_base: minor_money(row.total_base, base),
         total_current: minor_money(row.total_current, base),
+        incomplete: row.incomplete,
     }
 }
 
@@ -3898,6 +3919,7 @@ fn wallet_balance_to_dto(
         name: row.1,
         balance: minor_money(row.3 + row.4, &row.2),
         currency: row.2,
+        missing_rates: Vec::new(),
         color,
         icon,
     }
@@ -4637,13 +4659,26 @@ mod tests {
                 [],
             )
             .unwrap();
-        assert!(engine.wallet_current_balances().is_err());
+        ledgera_engine_storage::open_ledger(&db_path)
+            .unwrap()
+            .execute(
+                "INSERT INTO wallets (name, currency, initial_balance, initial_balance_minor)
+                 VALUES ('Empty', 'EUR', 0, 0)",
+                [],
+            )
+            .unwrap();
+        let missing = |balances: &[WalletBalanceDto]| {
+            balances.iter().map(|row| row.missing_rates.join(",")).collect::<Vec<_>>()
+        };
         let operations = engine
             .operations_snapshot(RecordFilterDto::default(), 30)
             .unwrap();
-        assert_eq!(operations.wallets.len(), 2);
-        assert!(operations.wallet_balances.is_empty());
-        assert_eq!(engine.wallet_balances().unwrap().len(), 2);
+        assert_eq!(missing(&operations.wallet_balances), ["", "USD", ""]);
+        assert_eq!(operations.wallet_balances[1].balance.minor, 0);
+        let drawn = |id| operations.wallet_series.iter().any(|row| row.wallet_id == id && !row.balances.is_empty());
+        assert_eq!([1, 2, 3].map(drawn), [true, false, true]);
+        let settings = engine.settings_snapshot().unwrap();
+        assert_eq!(missing(&settings.wallet_balances.unwrap()), ["", "USD", ""]);
         assert_eq!(engine.dashboard_snapshot().unwrap().missing_rates, ["USD"]);
         fs::remove_file(&path).ok();
     }
@@ -4872,7 +4907,7 @@ mod tests {
         let db_path = fixture_db();
         let engine = LedgeraEngine::new(db_path.clone());
         assert_eq!(
-            money_text(&engine.wallet_balances().unwrap()[0].balance),
+            money_text(&engine.wallet_current_balances().unwrap()[0].balance),
             "100.00"
         );
 

@@ -7,6 +7,7 @@ import app.ledgera.ui.formMaxHeight
 import app.ledgera.ui.AmountKeyboard
 import app.ledgera.ui.FormDialog
 import app.ledgera.theme.LocalPhoneLayout
+import app.ledgera.ui.MissingRatesNotice
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
@@ -313,13 +314,7 @@ internal fun SummaryCard(snapshot: app.ledgera.model.DashboardSnapshot) {
                 }
             }
             Caption("Assets: ${snapshot.activeAssetCount} active / ${snapshot.totalAssetCount} total")
-            if (snapshot.missingRates.isNotEmpty()) {
-                LText(
-                    "No rate on this device: ${snapshot.missingRates.joinToString(", ")}. These amounts are not in the totals. Add the rate in Settings, Currencies.",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+            MissingRatesNotice(snapshot.missingRates)
     }
 }
 

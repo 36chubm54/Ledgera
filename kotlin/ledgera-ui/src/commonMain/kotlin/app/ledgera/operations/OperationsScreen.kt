@@ -630,13 +630,22 @@ private fun WalletBalancesCard(
                         }
                         // Amount before the sparkline: sparklines line up in one right-hand column,
                         // and the unweighted amount squeezes the name into an ellipsis instead.
-                        Text(
-                            "${wallet.balance.regionAmount()} ${wallet.balance.currency}",
-                            modifier = Modifier.padding(start = LedgeraSpacing.sm),
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        if (wallet.missingRates.isEmpty()) {
+                            Text(
+                                "${wallet.balance.regionAmount()} ${wallet.balance.currency}",
+                                modifier = Modifier.padding(start = LedgeraSpacing.sm),
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        } else {
+                            LText(
+                                "No rate: ${wallet.missingRates.joinToString(", ")}",
+                                Modifier.padding(start = LedgeraSpacing.sm),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         WalletSparkline(
                             series = walletSeries[wallet.id],
                             modifier = Modifier.padding(start = LedgeraSpacing.sm),

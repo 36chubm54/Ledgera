@@ -110,7 +110,7 @@ private class FakeReportsEngine : ReportsEngine {
     }
 }
 
-private fun reportResult(filters: ReportFilters) = ReportResult(
+internal fun reportResult(filters: ReportFilters) = ReportResult(
     title = "Transaction statement",
     baseCurrency = "KZT",
     displayCurrency = "KZT",
