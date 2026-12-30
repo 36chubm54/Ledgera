@@ -264,6 +264,33 @@ class OpenLedgerTest {
         assertFalse("sync!" in engine.log)
     }
 
+    @Test
+    fun aRoundInTheBackgroundExchangesAndLetsTheAppSleepAgain() {
+        val ledger = open()
+        val done = mutableListOf<Boolean>()
+        scope.launch { done += ledger.backgroundRound() }
+        time.advance(OpenLedger.SETTLE_MILLIS)
+        assertTrue("sync+" in engine.log, "a process just started begins by itself")
+        time.advance(OpenLedger.ROUND_EXCHANGE_MILLIS)
+        assertEquals(listOf(true), done)
+        engine.log.clear()
+
+        scope.launch { done += ledger.backgroundRound() }
+        time.advance(0)
+        assertTrue("sync!" in engine.log && "cloud!" in engine.log)
+        time.advance(OpenLedger.ROUND_EXCHANGE_MILLIS)
+        assertEquals(listOf(true, true), done)
+    }
+
+    @Test
+    fun noRoundInTheBackgroundBeforeTheFirstLaunchSetup() {
+        val ledger = open(setupPending = true)
+        val done = mutableListOf<Boolean>()
+        scope.launch { done += ledger.backgroundRound() }
+        time.advance(OpenLedger.SETTLE_MILLIS)
+        assertEquals(listOf(false), done)
+    }
+
     private class LoggingEngine : FakeEngineAdapter() {
         val log = mutableListOf<String>()
         val revision = MutableStateFlow(0L)

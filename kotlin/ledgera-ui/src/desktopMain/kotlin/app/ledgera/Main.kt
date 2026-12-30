@@ -510,7 +510,7 @@ private fun TrayPresence(
         hour = now.hour,
         waitingPayments = waitingPayments,
         paymentsRemindedOn = payments.remindedOn,
-        replacedEdits = sync.conflictTotal,
+        replacedEdits = sync.conflictTotal.takeIf { sync.status != null },
         groupKeyChanged = sync.groupKeyChanged(),
     )
     // Runs while the icon is off too: what the open window showed is not news later.

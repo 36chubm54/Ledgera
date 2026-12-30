@@ -156,6 +156,8 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         suggestedCurrency = currency,
                         sectionBar = sectionBar,
                         appBuild = app.build,
+                        outOfSight = { !app.isVisible },
+                        backgroundWork = app.background.work(),
                         operationsFileActions = app.files.operations,
                         mandatoryFileActions = app.files.mandatory,
                         reportsFileActions = app.files.reports,
@@ -195,7 +197,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
     }
 }
 
-private suspend fun loadCatalogs(): LocalizationCatalogs = runCatching {
+internal suspend fun loadCatalogs(): LocalizationCatalogs = runCatching {
     buildLocalizationCatalogs(
         english = parseLocalizationCatalog(Res.readBytes("files/i18n/en.tsv")),
         russian = parseLocalizationCatalog(Res.readBytes("files/i18n/ru.tsv")),

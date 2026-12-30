@@ -8,6 +8,7 @@ import app.ledgera.localization.RegionOption
 import app.ledgera.lock.LedgerMarks
 import app.ledgera.settings.CloudSettingsStore
 import app.ledgera.settings.SyncSettingsStore
+import app.ledgera.shell.KnownNotices
 import app.ledgera.theme.AppearanceSettings
 import app.ledgera.theme.LedgeraThemes
 import app.ledgera.theme.ThemeMode
@@ -49,6 +50,28 @@ class AndroidSettings(context: Context) {
     var distributionReserveDays: Int
         get() = preferences.getInt("distribution_reserve_days", DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS)
         set(value) = preferences.edit().putInt("distribution_reserve_days", value).apply()
+
+    /** Whether the system wakes the app now and then while it is closed. */
+    internal var backgroundWork: Boolean
+        get() = flag("background_work", default = true)
+        set(value) = setFlag("background_work", value)
+
+    /** Off until the person asks for them: the system wants a permission. */
+    internal var notifications: Boolean
+        get() = flag("notifications")
+        set(value) = setFlag("notifications", value)
+
+    internal var knownNotices: KnownNotices
+        get() = KnownNotices(
+            paymentsOn = text("notified_payments_on"),
+            replacedEdits = preferences.getLong("notified_replaced_edits", 0),
+            keyChange = flag("notified_key_change"),
+        )
+        set(value) = preferences.edit()
+            .putString("notified_payments_on", value.paymentsOn)
+            .putLong("notified_replaced_edits", value.replacedEdits)
+            .putBoolean("notified_key_change", value.keyChange)
+            .apply()
 
     init {
         // Taken from the system once: another system language must not change how amounts and dates look here.

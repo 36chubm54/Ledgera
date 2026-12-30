@@ -95,6 +95,7 @@ import app.ledgera.model.AppBuild
 import app.ledgera.settings.SettingsPage
 import app.ledgera.settings.SettingsPageScroll
 import app.ledgera.settings.rememberSettingsPageScroll
+import app.ledgera.settings.BackgroundWork
 import app.ledgera.settings.SettingsFileActions
 import app.ledgera.settings.NoSettingsFileActions
 import app.ledgera.settings.ImportantUpdateDialog
@@ -173,6 +174,9 @@ fun AppShell(
     sectionBar: SectionBar = SectionBar.Side,
     /** The running version, where no [updateViewModel] knows it. */
     appBuild: AppBuild? = null,
+    /** Nobody sees the app now, so nothing opens by itself. Null where the tray knows it. */
+    outOfSight: (() -> Boolean)? = null,
+    backgroundWork: BackgroundWork? = null,
 ) {
     val viewModel = ledger.shell
     val operationsViewModel = ledger.operations
@@ -237,8 +241,9 @@ fun AppShell(
         // Let a form asked for from the tray open first: the list must not cover it.
         delay(PENDING_PAYMENTS_SETTLE_MILLIS)
         while (true) {
-            // Hidden windows do not recompose, so the tray is asked for its state directly.
-            if (trayModel?.state?.value?.hidden != true) pendingPayments.check(canOpen = !shellModalOpen)
+            // Hidden windows do not recompose, so the state is asked for directly.
+            val hidden = outOfSight?.invoke() ?: (trayModel?.state?.value?.hidden == true)
+            if (!hidden) pendingPayments.check(canOpen = !shellModalOpen)
             delay(PENDING_PAYMENTS_CHECK_MILLIS)
         }
     }
@@ -809,6 +814,7 @@ fun AppShell(
                             syncViewModel = syncViewModel,
                             hideOnClose = trayState?.takeIf { it.available }?.hideOnClose,
                             onHideOnCloseChange = { trayModel?.setHideOnClose(it) },
+                            backgroundWork = backgroundWork,
                             updateViewModel = updateViewModel,
                             onInstallUpdate = installUpdate,
                             accountViewModel = accountViewModel,

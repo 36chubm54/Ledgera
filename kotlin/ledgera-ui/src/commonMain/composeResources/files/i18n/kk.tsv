@@ -1574,3 +1574,7 @@ One recovery key for everything	Барлығына бір қалпына кел�
 Enter the key you keep. Ledgera finds out what it opens, the encrypted ledger or the copy in the cloud, and moves the other one to it. If it opens neither, nothing changes.	Өзіңіз сақтап жүрген кілтті енгізіңіз. Ledgera оның нені ашатынын анықтайды, шифрланған базаны ма, әлде бұлттағы көшірмені ме, және екіншісін соған ауыстырады. Ол ештеңе ашпаса, ештеңе өзгермейді.
 Use this key	Осы кілтті пайдалану
 Sign in to your account first: the key is compared with the copy in the cloud	Алдымен аккаунтқа кіріңіз: кілт бұлттағы көшірмемен салыстырылады
+Work in the background	Фондық жұмыс
+About once an hour Ledgera wakes up for a moment to sync and to look for waiting auto-payments. To save the battery, the system may do it less often.	Шамамен сағат сайын Ledgera синхрондау және күтіп тұрған автотөлемдерді тексеру үшін аз уақытқа оянады. Батареяны үнемдеу үшін жүйе мұны сирегірек жасауы мүмкін.
+Notifications	Хабарландырулар
+About auto-payments that are waiting, from 9 in the morning, and about sync when it needs your answer.	Шешімді күтіп тұрған автотөлемдер туралы, таңғы 9-дан бастап, және синхрондауға жауабыңыз керек болғанда.

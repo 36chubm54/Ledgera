@@ -158,6 +158,7 @@ fun SettingsScreen(
     /** Null where there is no tray to hide to. */
     hideOnClose: Boolean? = null,
     onHideOnCloseChange: (Boolean) -> Unit = {},
+    backgroundWork: BackgroundWork? = null,
     updateViewModel: UpdateViewModel? = null,
     onInstallUpdate: () -> Unit = {},
     accountViewModel: AccountViewModel? = null,
@@ -279,6 +280,7 @@ fun SettingsScreen(
                 )
                 profiles?.let { ProfilesSection(it, unsavedInput) }
                 hideOnClose?.let { TraySection(hideOnClose = it, onHideOnCloseChange = onHideOnCloseChange) }
+                backgroundWork?.let { BackgroundWorkSection(it) }
                 WhenEditable {
                     DistributionReserveSection(
                         reserveDays = distributionReserveDays,
@@ -691,21 +693,61 @@ internal fun LocalizationSection(
 @Composable
 private fun TraySection(hideOnClose: Boolean, onHideOnCloseChange: (Boolean) -> Unit) {
     LedgeraCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().padding(LedgeraSpacing.card),
-            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
-                LText("Hide to tray when closed", style = MaterialTheme.typography.titleMedium)
-                LText(
-                    "The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ledgera.colors.muted,
-                )
-            }
-            Switch(checked = hideOnClose, onCheckedChange = onHideOnCloseChange)
+        SwitchRow(
+            "Hide to tray when closed",
+            "The close button leaves Ledgera running next to the clock: it keeps syncing and reminds you about auto-payments.",
+            checked = hideOnClose,
+            onCheckedChange = onHideOnCloseChange,
+        )
+    }
+}
+
+/** What a phone does while the app is closed. */
+data class BackgroundWork(
+    val on: Boolean,
+    val onChange: (Boolean) -> Unit,
+    /** Chosen here and allowed by the system. */
+    val notifications: Boolean,
+    val onNotificationsChange: (Boolean) -> Unit,
+)
+
+@Composable
+private fun BackgroundWorkSection(work: BackgroundWork) {
+    LedgeraCard(modifier = Modifier.fillMaxWidth()) {
+        SwitchRow(
+            "Work in the background",
+            "About once an hour Ledgera wakes up for a moment to sync and to look for waiting auto-payments. To save the battery, the system may do it less often.",
+            checked = work.on,
+            onCheckedChange = work.onChange,
+        )
+        SwitchRow(
+            "Notifications",
+            "About auto-payments that are waiting, from 9 in the morning, and about sync when it needs your answer.",
+            checked = work.on && work.notifications,
+            onCheckedChange = work.onNotificationsChange,
+            enabled = work.on,
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    text: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(LedgeraSpacing.card),
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+            LText(title, style = MaterialTheme.typography.titleMedium)
+            LText(text, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
         }
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 

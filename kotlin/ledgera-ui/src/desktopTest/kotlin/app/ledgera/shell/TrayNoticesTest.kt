@@ -62,6 +62,19 @@ class TrayNoticesTest {
     }
 
     @Test
+    fun aPhoneRemembersBetweenRoundsWhatItAnnounced() {
+        val first = TrayNotices()
+        assertEquals(3, first.next(hidden.copy(replacedEdits = 2, groupKeyChanged = true)).size)
+
+        val second = TrayNotices(first.known)
+        // Sync has not started yet in the new process: nothing is known, so nothing is forgotten.
+        assertTrue(second.next(hidden.copy(replacedEdits = null, groupKeyChanged = null)).isEmpty())
+        assertTrue(second.next(hidden.copy(replacedEdits = 2, groupKeyChanged = true)).isEmpty())
+        assertEquals(1, second.next(hidden.copy(replacedEdits = 3, groupKeyChanged = true)).size)
+        assertEquals(1, second.next(hidden.copy(today = "2026-12-24", replacedEdits = 3, groupKeyChanged = true)).size)
+    }
+
+    @Test
     fun syncErrorsGoToTheTooltipOnly() {
         val status = SyncStatus(
             running = true, deviceId = "a", deviceName = "A", port = 1, paired = true, pairingOpen = false,

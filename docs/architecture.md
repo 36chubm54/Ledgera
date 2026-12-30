@@ -209,7 +209,16 @@ Sync and the cloud run while the app is in front. In the background Android may
 pause the process at any moment, so on return `OpenLedger.wake()` exchanges at
 once instead of waiting out timers and pauses after failures. Announcements of
 other devices arrive only while the app holds a Wi-Fi multicast lock: it does so
-in front and with sync on. `-Pledgera.relayServer=https://…` gives the build a
+in front, or in a round in the background, and with sync on.
+
+About once an hour `JobScheduler` starts `BackgroundService`, in a new process when
+the app is closed. It opens the ledger, runs `OpenLedger.backgroundRound()` for 40
+seconds and lets the phone sleep; a locked ledger is left alone. `AndroidBackground`
+schedules it while "Work in the background" is on and there is something to do: sync
+or notifications. The notifications are those of the desktop tray (`TrayNotices`);
+what was announced is kept in the settings, because the process does not outlive a
+round. Notifications are off until the person turns them on, which asks for the
+permission of the system. `-Pledgera.relayServer=https://…` gives the build a
 cloud server, as on the desktop.
 
 ### Runtime currency configuration

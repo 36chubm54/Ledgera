@@ -10,6 +10,11 @@
     <!-- That permission alone would hide the app in Google Play from devices without Wi-Fi. -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
+    <!-- About once an hour the system wakes the app to sync, also after the phone was restarted. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Asked for when notifications are turned on in the settings. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- No system backup: it would copy the ledger, unencrypted, to the cloud of the phone's maker. -->
     <application
         android:name=".LedgeraApplication"
@@ -30,5 +35,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".BackgroundService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

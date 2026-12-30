@@ -204,6 +204,21 @@ class OpenLedger(
         }
     }
 
+    /**
+     * The system woke the app of a phone for a moment: what waits on the other devices is fetched, and the
+     * waiting payments are read for today. Returns when the app may sleep again; false when there was nothing to do.
+     */
+    suspend fun backgroundRound(): Boolean {
+        settled.first { it }
+        if (viewOnly || setupPending.value || activity.value != LedgerActivity.Open) return false
+        // In a process just started sync begins by itself, and exchanges first of all.
+        sync.wake()
+        account.wake()
+        mandatory.pendingPayments.reloadQuietly(reportFailure = false)
+        delay(if (sync.state.value.enabled) ROUND_EXCHANGE_MILLIS else ROUND_READ_MILLIS)
+        return true
+    }
+
     private fun startRates() {
         if (viewOnly || !settled.value || setupPending.value) return
         settings.startCurrencyRefresh(autoUpdate = true, intervalMinutes = RATES_INTERVAL_MINUTES)
@@ -333,6 +348,10 @@ class OpenLedger(
         const val SETTLE_MILLIS = 1_000L
         const val HAND_OVER_WAIT_MILLIS = 30_000L
         const val EXIT_WAIT_MILLIS = 5_000L
+
+        /** Other devices announce themselves every 30 seconds, and are asked for changes every 5. */
+        const val ROUND_EXCHANGE_MILLIS = 40_000L
+        const val ROUND_READ_MILLIS = 5_000L
         private const val RATES_INTERVAL_MINUTES = 60
     }
 }

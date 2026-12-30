@@ -1574,3 +1574,7 @@ One recovery key for everything	One recovery key for everything
 Enter the key you keep. Ledgera finds out what it opens, the encrypted ledger or the copy in the cloud, and moves the other one to it. If it opens neither, nothing changes.	Enter the key you keep. Ledgera finds out what it opens, the encrypted ledger or the copy in the cloud, and moves the other one to it. If it opens neither, nothing changes.
 Use this key	Use this key
 Sign in to your account first: the key is compared with the copy in the cloud	Sign in to your account first: the key is compared with the copy in the cloud
+Work in the background	Work in the background
+About once an hour Ledgera wakes up for a moment to sync and to look for waiting auto-payments. To save the battery, the system may do it less often.	About once an hour Ledgera wakes up for a moment to sync and to look for waiting auto-payments. To save the battery, the system may do it less often.
+Notifications	Notifications
+About auto-payments that are waiting, from 9 in the morning, and about sync when it needs your answer.	About auto-payments that are waiting, from 9 in the morning, and about sync when it needs your answer.

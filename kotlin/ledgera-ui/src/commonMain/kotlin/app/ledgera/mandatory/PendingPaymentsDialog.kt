@@ -3,6 +3,8 @@ package app.ledgera.mandatory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -88,6 +90,7 @@ fun PendingPaymentsDialog(viewModel: PendingPaymentsViewModel, onShowRecord: (Lo
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PendingPaymentLine(
     row: PendingPaymentRow,
@@ -120,7 +123,7 @@ private fun PendingPaymentLine(
                 editing -> PendingPaymentFields(row, state, viewModel)
                 state.skipKey == row.key -> SkipQuestion(row, state.inProgress, viewModel)
             }
-            Row {
+            FlowRow {
                 TextButton(
                     onClick = { viewModel.edit(if (editing) null else row.key) },
                     enabled = !state.inProgress,
