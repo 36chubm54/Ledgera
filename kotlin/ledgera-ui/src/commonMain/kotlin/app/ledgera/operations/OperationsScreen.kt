@@ -1,6 +1,5 @@
 package app.ledgera.operations
 
-import app.ledgera.ui.LocalTouchHints
 import app.ledgera.ui.chosenFileLabel
 import app.ledgera.ui.SaveTarget
 import app.ledgera.ui.formMaxHeight
@@ -383,7 +382,7 @@ fun OperationsScreen(
                 ) {
                     // The items before the journal: PHONE_ITEMS_BEFORE_JOURNAL.
                     item(key = "wallets") {
-                        WalletBalancesCard(state.wallets, state.walletSeries, Modifier.fillMaxWidth())
+                        PhoneWalletsCard(state.wallets, state.walletSeries, state.walletsOpen, viewModel::toggleWallets)
                     }
                     item(key = "filters") { filters(true) }
                     if (state.records.isEmpty()) {
@@ -576,34 +575,6 @@ fun OperationsScreen(
     }
 }
 
-/** The amount under the name: next to it, a phone leaves the name five letters. */
-@Composable
-private fun PhoneWalletRow(wallet: WalletOption, series: WalletBalanceSeries?) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        WalletBadge(wallet, 36.dp)
-        Column(Modifier.weight(1f)) {
-            Text(
-                wallet.name.systemDisplayName(),
-                color = Ledgera.colors.muted,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                "${wallet.balance.regionAmount()} ${wallet.balance.currency}",
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-        WalletSparkline(series = series)
-    }
-}
-
 @Composable
 private fun WalletBalancesCard(
     wallets: List<WalletOption>,
@@ -614,20 +585,6 @@ private fun WalletBalancesCard(
         if (wallets.isEmpty()) {
             EmptyState("No wallets found in the selected database")
         } else {
-            if (LocalPhoneLayout.current) {
-                Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
-                    wallets.forEach { wallet -> PhoneWalletRow(wallet, walletSeries[wallet.id]) }
-                    val hints = LocalTouchHints.current
-                    if (hints?.sparklineOpened == false && wallets.any { (walletSeries[it.id]?.balances?.size ?: 0) > 1 }) {
-                        LText(
-                            "Tap a wallet's chart to see how much changed over 30 days. Underlined amounts open their operations.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ledgera.colors.muted,
-                        )
-                    }
-                }
-                return@SectionCard
-            }
             Column(
                 modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),

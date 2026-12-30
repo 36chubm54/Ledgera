@@ -1554,3 +1554,7 @@ Active wallets: {count}	Белсенді әмияндар: {count}
 Encryption, backups and the audit	Шифрлау, сақтық көшірмелер және деректерді тексеру
 On	Қосулы
 Off	Өшірулі
+Total balance	Жалпы қалдық
+Wallets: {count}	Әмияндар: {count}
+Show the wallets	Әмияндарды көрсету
+Hide the wallets	Әмияндарды жасыру

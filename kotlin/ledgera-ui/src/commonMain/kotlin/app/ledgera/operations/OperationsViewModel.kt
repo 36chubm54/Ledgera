@@ -90,6 +90,8 @@ data class OperationsUiState(
     val journalHighlight: RowHighlight<String>? = null,
     /** The page has to scroll to the start of the journal, once it is listed. */
     val journalWanted: Boolean = false,
+    /** A phone shows many wallets as one total until the person opens them. */
+    val walletsOpen: Boolean = false,
     /**
      * The entry open in the edit dialog changed on another device since the dialog opened;
      * saving would replace that change.
@@ -488,6 +490,10 @@ class OperationsViewModel(
     /** The journal is in view, or the person scrolls by themselves. */
     fun journalBroughtIntoView() {
         if (mutableState.value.journalWanted) mutableState.value = mutableState.value.copy(journalWanted = false)
+    }
+
+    fun toggleWallets() {
+        mutableState.value = mutableState.value.copy(walletsOpen = !mutableState.value.walletsOpen)
     }
 
     fun select(recordId: Long) {

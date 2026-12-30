@@ -1554,3 +1554,7 @@ Active wallets: {count}	Active wallets: {count}
 Encryption, backups and the audit	Encryption, backups and the audit
 On	On
 Off	Off
+Total balance	Total balance
+Wallets: {count}	Wallets: {count}
+Show the wallets	Show the wallets
+Hide the wallets	Hide the wallets

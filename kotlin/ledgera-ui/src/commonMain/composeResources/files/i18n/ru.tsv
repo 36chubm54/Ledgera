@@ -1554,3 +1554,7 @@ Active wallets: {count}	Активных кошельков: {count}
 Encryption, backups and the audit	Шифрование, резервные копии и проверка данных
 On	Включено
 Off	Выключено
+Total balance	Общий баланс
+Wallets: {count}	Кошельков: {count}
+Show the wallets	Показать кошельки
+Hide the wallets	Свернуть кошельки
