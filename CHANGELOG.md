@@ -163,6 +163,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Restoring a backup on a synced device no longer replaces the main wallet of the group: the other devices, and those that joined later, got a new row for it, and the audit reported "System wallet id=1 is missing". The balances and operations were right. The audit now looks for the main wallet by its flag, not by its number, so ledgers already changed this way pass, and a device can join their groups without its own main wallet getting in the way.
 - Kotlin Desktop: a damaged backup, an unreadable file or a copy that could not be saved is named again in Settings and in the first-run wizard. The app only said "The request failed"; the reason was in the details.
 - Import of operations from CSV and XLSX no longer drops the links of mandatory payments with their templates, also when several templates look alike, the journal has changed since the export or a payment was edited in the file. Links that earlier imports dropped come back at the next start where it is clear which template a payment came from.
 - Import of an operations file of the Tkinter build no longer adds a second copy of each debt operation without its debt: such a file does not name the debt, so a row that repeats a debt operation of the ledger takes its place and its links.

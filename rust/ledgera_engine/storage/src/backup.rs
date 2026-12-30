@@ -1058,6 +1058,67 @@ fn insert_table_rows(tx: &Transaction<'_>, table: &str, rows: &[JsonValue]) -> S
     Ok(count)
 }
 
+/// Makes the system wallet of the ledger the one of the backup, with its id, and removes the
+/// other wallets. The row itself stays: for sync it is the wallet the whole group shares, and
+/// deleting it would take it away from the other devices. Returns the rows left to insert.
+fn replace_system_wallet(tx: &Transaction<'_>, rows: &[JsonValue]) -> StorageResult<Vec<JsonValue>> {
+    let kept: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM wallets WHERE system = 1 ORDER BY id LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(sqlite_err)?;
+    let restored = rows
+        .iter()
+        .position(|row| row.get("system").and_then(JsonValue::as_i64) == Some(1));
+    let (Some(kept), Some(restored)) = (kept, restored) else {
+        tx.execute("DELETE FROM wallets", []).map_err(sqlite_err)?;
+        return Ok(rows.to_vec());
+    };
+    tx.execute("DELETE FROM wallets WHERE id <> ?1", [kept])
+        .map_err(sqlite_err)?;
+    let mut others = rows.to_vec();
+    let wallet = others.remove(restored);
+    let mut assignments = Vec::new();
+    let mut values = Vec::new();
+    for (column, default) in column_defaults(tx, "wallets")? {
+        if crate::sync_metadata::is_sync_column(&column) {
+            continue;
+        }
+        if let Some(value) = wallet.get(&column) {
+            values.push(json_to_sql(value)?);
+            assignments.push(format!("{column} = ?{}", values.len()));
+        } else {
+            // Left out of the backup: as in a row inserted without it.
+            assignments.push(format!("{column} = {}", default.as_deref().unwrap_or("NULL")));
+        }
+    }
+    values.push(Value::Integer(kept));
+    tx.execute(
+        &format!(
+            "UPDATE wallets SET {} WHERE id = ?{}",
+            assignments.join(", "),
+            values.len()
+        ),
+        rusqlite::params_from_iter(values),
+    )
+    .map_err(sqlite_err)?;
+    Ok(others)
+}
+
+/// Every column with the SQL of its default.
+fn column_defaults(conn: &Connection, table: &str) -> StorageResult<Vec<(String, Option<String>)>> {
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(sqlite_err)?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get(1)?, row.get(4)?)))
+        .map_err(sqlite_err)?;
+    rows.collect::<Result<_, _>>().map_err(sqlite_err)
+}
+
 pub fn preview_full_backup_json(db_path: &str, path: &str) -> StorageResult<FullBackupResult> {
     preview_content(db_path, path, &read_file(path)?)
 }
@@ -1158,7 +1219,6 @@ pub(crate) fn import_content(
             "currency_provider_definitions",
             "currency_rate_snapshots",
             "currency_refresh_runs",
-            "wallets",
             "currency_rates",
         ] {
             if (from_tkinter && RATE_PROVIDER_TABLES.contains(&table))
@@ -1171,9 +1231,11 @@ pub(crate) fn import_content(
                     .map_err(sqlite_err)?;
             }
         }
-        let mut imported_rows = 0_i64;
+        let wallets = object["wallets"].as_array().map_or(&[][..], Vec::as_slice);
+        let others = replace_system_wallet(tx, wallets)?;
+        insert_table_rows(tx, "wallets", &others)?;
+        let mut imported_rows = wallets.len() as i64;
         for table in [
-            "wallets",
             "debts",
             "transfers",
             "mandatory_expenses",
@@ -1390,6 +1452,57 @@ mod custom_provider_tests {
         import_full_backup_json(&target, &backup).unwrap();
 
         assert!(!crate::initial_setup_pending(&target).unwrap());
+        for path in [source, backup, target] {
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    #[test]
+    fn a_restored_system_wallet_has_the_id_and_the_values_of_the_backup() {
+        let source = temp("system-source.db");
+        let backup = temp("system-backup.json");
+        let target = temp("system-target.db");
+        crate::initialize_database(&source).unwrap();
+        // Sync may give the system wallet any id, and id 1 to nobody.
+        let conn = Connection::open(&source).unwrap();
+        conn.execute_batch(
+            "UPDATE wallets SET id = 3, name = 'Moved', initial_balance = 50, initial_balance_minor = 5000;
+             INSERT INTO wallets (id, name, currency, initial_balance, initial_balance_minor, system)
+             VALUES (2, 'Card', 'KZT', 0, 0, 0);",
+        )
+        .unwrap();
+        export_full_backup_json(&source, &backup).unwrap();
+        // As a backup from before wallets had colors.
+        let mut payload = load_json(&fs::read(&backup).unwrap()).unwrap();
+        for wallet in payload["wallets"].as_array_mut().unwrap() {
+            wallet.as_object_mut().unwrap().remove("color");
+        }
+        let checksum = payload_checksum(&payload).unwrap();
+        payload["checksum"] = JsonValue::from(format!("sha256:{checksum}"));
+        fs::write(&backup, payload.to_string()).unwrap();
+
+        crate::initialize_database(&target).unwrap();
+        let conn = Connection::open(&target).unwrap();
+        conn.execute_batch(
+            "UPDATE wallets SET color = '#112233', allow_negative = 1;
+             INSERT INTO wallets (id, name, currency, initial_balance, initial_balance_minor, system)
+             VALUES (2, 'Old', 'KZT', 0, 0, 0), (3, 'Older', 'KZT', 0, 0, 0);",
+        )
+        .unwrap();
+        let result = import_full_backup_json(&target, &backup).unwrap();
+
+        let wallets = |path: &str| {
+            read_table(&Connection::open(path).unwrap(), "wallets").unwrap()
+        };
+        assert_eq!(wallets(&target), wallets(&source));
+        assert_eq!(wallets(&target).len(), 2);
+        assert_eq!(
+            result.imported_rows,
+            export_full_backup_json(&source, &backup).unwrap().imported_rows
+        );
+        // Opening the ledger again adds no second system wallet.
+        crate::initialize_database(&target).unwrap();
+        assert_eq!(wallets(&target).len(), 2);
         for path in [source, backup, target] {
             let _ = fs::remove_file(path);
         }

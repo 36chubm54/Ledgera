@@ -1394,6 +1394,9 @@ impl SyncEngine {
             // lives on under the winning uuid, so it must not be deleted here.
             return Ok(Status::Skipped);
         }
+        if spec.name == "wallets" && !self.take_group_system_wallet(change)? {
+            return Ok(Status::Skipped);
+        }
         let known: Option<String> = self
             .conn
             .query_row(
@@ -1438,6 +1441,46 @@ impl SyncEngine {
         } else {
             self.apply_upsert(spec, &uuid, change, local)
         }
+    }
+
+    /// A device that joins has a system wallet of its own, still with the floor
+    /// stamp of `join_existing_group`. It becomes the group's, whatever uuid that
+    /// has: restoring a backup used to give it a new one, with a tombstone for the
+    /// old. Nobody else has seen this row yet, so it is renamed without a trace.
+    /// `false` when the change is that tombstone, which must not take it away.
+    fn take_group_system_wallet(&self, change: &Change) -> P2pResult<bool> {
+        let own: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT uuid FROM wallets WHERE system = 1 AND updated_at LIKE ?1 || '%'",
+                [hlc::ZERO_PREFIX],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        let Some(own) = own else { return Ok(true) };
+        if change.deleted {
+            return Ok(change.uuid != own);
+        }
+        let is_system = change
+            .payload
+            .as_ref()
+            .and_then(|payload| payload.get("fields")?.get("system")?.as_i64())
+            == Some(1);
+        if is_system && change.uuid != own {
+            self.conn
+                .execute(
+                    "UPDATE wallets SET uuid = ?1 WHERE uuid = ?2",
+                    (&change.uuid, &own),
+                )
+                .map_err(sql_err)?;
+            for journal in ["sync_entities", "sync_outbox"] {
+                self.conn
+                    .execute(&format!("DELETE FROM {journal} WHERE uuid = ?1"), [&own])
+                    .map_err(sql_err)?;
+            }
+        }
+        Ok(true)
     }
 
     /// The version this device already holds, which a build without

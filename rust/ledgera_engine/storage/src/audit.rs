@@ -302,22 +302,17 @@ fn scan_records(
     )
 }
 
+/// The `system` flag tells the wallet, not its id: ids belong to one device, and sync or a
+/// restored backup may give the system wallet any of them.
 fn check_system_wallet_sanity(wallets: &[WalletAuditRow]) -> Vec<AuditFindingRow> {
     let mut findings = Vec::new();
-    match wallets.iter().find(|wallet| wallet.id == 1) {
-        Some(wallet) if wallet.system != 1 => findings.push(finding(
+    if !wallets.iter().any(|wallet| wallet.system == 1) {
+        findings.push(finding(
             "system_wallet_sanity",
             "error",
-            "System wallet id=1 must have system=1.",
-            format!("system={}", wallet.system),
-        )),
-        None => findings.push(finding(
-            "system_wallet_sanity",
-            "error",
-            "System wallet id=1 is missing.",
+            "System wallet is missing.",
             "",
-        )),
-        _ => {}
+        ));
     }
     let mut system_wallet_ids = wallets
         .iter()
@@ -1615,6 +1610,22 @@ mod tests {
             parse_ymd_not_future("2026-03-06", today).expect_err("future"),
             "Date cannot be in the future"
         );
+    }
+
+    #[test]
+    fn system_wallet_is_told_by_its_flag() {
+        let wallet = |id, system| WalletAuditRow { id, system };
+        let severities = |wallets: &[WalletAuditRow]| {
+            check_system_wallet_sanity(wallets)
+                .into_iter()
+                .map(|finding| finding.severity)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(severities(&[wallet(2, 0), wallet(3, 1)]), ["ok"]);
+        assert_eq!(severities(&[wallet(1, 0), wallet(3, 1)]), ["ok"]);
+        assert_eq!(severities(&[wallet(1, 0)]), ["error"]);
+        assert_eq!(severities(&[]), ["error"]);
+        assert_eq!(severities(&[wallet(1, 1), wallet(3, 1)]), ["warning"]);
     }
 
     #[test]
