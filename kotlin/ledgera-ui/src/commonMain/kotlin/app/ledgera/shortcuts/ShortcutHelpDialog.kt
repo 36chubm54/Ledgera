@@ -47,9 +47,10 @@ private fun ShortcutRows(rows: List<ShortcutBinding>) {
         modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(rows, key = { "${it.id}-${it.stroke}" }) { binding ->
+        items(rows.filterNot { it.second }, key = { "${it.id}-${it.stroke}" }) { binding ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(binding.stroke.display(), modifier = Modifier.weight(0.35f))
+                val strokes = listOf(binding) + rows.filter { it.second && it.label == binding.label }
+                Text(strokes.joinToString("\n") { it.stroke.display() }, modifier = Modifier.weight(0.35f))
                 LText(binding.label, modifier = Modifier.weight(0.65f))
             }
         }
@@ -65,6 +66,8 @@ private fun ShortcutStroke.display(): String {
     }
     val keyName = when (key) {
         ShortcutKey.QUESTION -> "?"
+        ShortcutKey.LEFT_BRACKET -> "["
+        ShortcutKey.RIGHT_BRACKET -> "]"
         ShortcutKey.DIGIT1 -> "1"
         ShortcutKey.DIGIT2 -> "2"
         ShortcutKey.DIGIT3 -> "3"

@@ -174,6 +174,23 @@ class ShortcutsTest {
     }
 
     @Test
+    fun `on android the tabs have strokes with ctrl as well`() {
+        val android = ShortcutRegistry(defaultShortcutBindings(tabsWithCtrl = true))
+        assertTrue(android.selfCheck().all { it.passed })
+        val typing = ShortcutContext(DesktopSection.Operations, inputKind = ShortcutInputKind.TEXT)
+        val strokes = mapOf(
+            ShortcutStroke(ShortcutKey.LEFT_BRACKET, ctrl = true) to ShortcutId.GO_BACK,
+            ShortcutStroke(ShortcutKey.RIGHT_BRACKET, ctrl = true) to ShortcutId.GO_FORWARD,
+            ShortcutStroke(ShortcutKey.DIGIT2, ctrl = true) to ShortcutId.SWITCH_TAB,
+            ShortcutStroke(ShortcutKey.RIGHT, alt = true) to ShortcutId.GO_FORWARD,
+        )
+        for ((stroke, id) in strokes) assertEquals(id, android.resolve(stroke, typing)?.id)
+        // The desktop keeps its strokes.
+        assertNull(registry.resolve(ShortcutStroke(ShortcutKey.DIGIT2, ctrl = true), typing))
+        assertNull(registry.resolve(ShortcutStroke(ShortcutKey.LEFT_BRACKET, ctrl = true), typing))
+    }
+
+    @Test
     fun `alt arrows walk the tab history everywhere except in dialogs`() {
         val registry = ShortcutRegistry()
         val expected = mapOf(ShortcutKey.LEFT to ShortcutId.GO_BACK, ShortcutKey.RIGHT to ShortcutId.GO_FORWARD)

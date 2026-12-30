@@ -51,6 +51,7 @@ This project adheres to Semantic Versioning.
 - Android 0.1.16: the tabs of "More" follow the finger, together with the mark on their names, and go back when the swipe is short. A section opens as it was left: the place in its list, the open filters.
 - Android: on a phone the "+" button leaves the rows while the list moves down and returns on the way up and at the end.
 - Android: Debts on a phone is one list of the whole height; a tapped debt opens its actions and payments under itself. The actions of an asset, a goal and a distribution item show only when one is selected.
+- Android: with a keyboard, `Ctrl+1` to `Ctrl+9` open the tabs and `Ctrl+[`, `Ctrl+]` go back and forward, besides the strokes with `Alt`: an app window in Windows never gets `Alt+Right`.
 - Android: the Forward button of a mouse or a keyboard goes forward to the next tab, as Back goes back. The name of a section in the bottom bar is no longer cut in Kazakh.
 - Wallets are chosen from a list with search in every form and filter, Reports included, instead of rows of buttons: from the bottom of the screen on a phone, under the field on the desktop.
 - Settings: "About" with the version, the source code and the updates, which stood under "General".

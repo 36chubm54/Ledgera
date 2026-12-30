@@ -50,3 +50,5 @@ internal fun nativeShortcutKey(keyCode: Int?): ShortcutKey? = when (keyCode) {
     AwtKeyEvent.VK_L -> ShortcutKey.L
     else -> null
 }
+
+internal actual val TabsHaveCtrlStrokes: Boolean = false
