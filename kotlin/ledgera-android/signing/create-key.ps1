@@ -6,8 +6,18 @@ person who releases the app; it asks for a password itself. The key never goes i
 param([string]$Keystore = (Join-Path $env:USERPROFILE 'ledgera-signing\ledgera-release.p12'))
 $ErrorActionPreference = 'Stop'
 
-$keytool = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\keytool.exe' } else { 'keytool' }
-if (-not (Get-Command $keytool -ErrorAction SilentlyContinue)) { throw 'keytool is not found: set JAVA_HOME to a JDK' }
+# An installed JDK often sets neither JAVA_HOME nor PATH, so the usual folders are looked through as well.
+$places = @()
+if ($env:JAVA_HOME) { $places += Join-Path $env:JAVA_HOME 'bin\keytool.exe' }
+$places += Get-Command keytool.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+$places += Join-Path $env:ProgramFiles 'Java\jdk-*\bin\keytool.exe'
+$places += Join-Path $env:ProgramFiles 'Eclipse Adoptium\jdk-*\bin\keytool.exe'
+$places += Join-Path $env:ProgramFiles 'Android\Android Studio\jbr\bin\keytool.exe'
+$places += Join-Path $env:USERPROFILE '.gradle\jdks\*\bin\keytool.exe'
+$keytool = $places | Where-Object { $_ } | ForEach-Object { Get-Item -Path $_ -ErrorAction SilentlyContinue } |
+    Select-Object -First 1 -ExpandProperty FullName
+if (-not $keytool) { throw 'keytool is not found: set JAVA_HOME to a JDK' }
+$Keystore = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Keystore)
 if (Test-Path -LiteralPath $Keystore) { throw "There is a key already: $Keystore. It is never made anew: apps signed with it could not be updated." }
 
 New-Item -ItemType Directory -Force (Split-Path -Parent $Keystore) | Out-Null

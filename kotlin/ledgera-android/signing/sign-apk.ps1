@@ -21,7 +21,7 @@ if (-not (Test-Path -LiteralPath $Keystore)) { throw "There is no key at ${Keyst
 if ($Apk -notlike '*-unsigned.apk') { throw 'The name of the APK has to end with -unsigned.apk' }
 
 $signed = $Apk -replace '-unsigned\.apk$', '.apk'
-& $apksigner sign --ks $Keystore --ks-key-alias ledgera --out $signed $Apk
+& $apksigner sign --ks $Keystore --ks-key-alias ledgera --v4-signing-enabled false --out $signed $Apk
 if ($LASTEXITCODE -ne 0) { throw 'The APK was not signed' }
 & $apksigner verify --print-certs $signed
 if ($LASTEXITCODE -ne 0) { throw 'The signature is wrong' }
