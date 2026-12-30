@@ -104,7 +104,7 @@ class RustLedgerLockTest {
             )
             assertEquals(
                 "The file could not be saved",
-                reason(assertFailsWith<IllegalStateException> { engine.exportFullBackup(folder.toString(), null) }),
+                reason(assertFailsWith<IllegalStateException> { engine.exportFullBackup("$damaged/copy.json", null) }),
             )
         } finally {
             engine.close()
