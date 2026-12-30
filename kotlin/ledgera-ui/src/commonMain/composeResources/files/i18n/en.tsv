@@ -398,13 +398,14 @@ Loan created	Loan created
 Loan deleted	Loan deleted
 Main Wallet	Main Wallet
 Mandatory	Mandatory
+Payments	Payments
 Mandatory record added	Mandatory record added
 Mandatory template created	Mandatory template created
 Mandatory template deleted	Mandatory template deleted
 Mandatory template is required	Mandatory template is required
 Mandatory template not found	Mandatory template not found
 Mandatory template updated	Mandatory template updated
-Mandatory templates	Mandatory templates
+Mandatory payments	Mandatory payments
 Mandatory templates exported: {count}	Mandatory templates exported: {count}
 Mandatory templates imported: {count}	Mandatory templates imported: {count}
 Manual	Manual
@@ -593,7 +594,7 @@ Switch to Budget	Switch to Budget
 Switch to Dashboard	Switch to Dashboard
 Switch to Debts	Switch to Debts
 Switch to Distribution	Switch to Distribution
-Switch to Mandatory	Switch to Mandatory
+Switch to Payments	Switch to Payments
 Switch to Operations	Switch to Operations
 Switch to Reports	Switch to Reports
 Switch to Settings	Switch to Settings
@@ -713,7 +714,7 @@ Secure storage refused the credential (exit {code})	Secure storage refused the c
 Credential cannot contain line breaks	Credential cannot contain line breaks
 Credential cannot contain quotes or backslashes on macOS	Credential cannot contain quotes or backslashes on macOS
 Keychain request failed	Keychain request failed
-Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.	Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.
+Mandatory payment rows are read-only here. Edit the template on the Payments tab or use Selective delete.	Mandatory payment rows are read-only here. Edit the template on the Payments tab or use Selective delete.
 Sync between devices	Sync between devices
 Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.	Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.
 This device: {name}	This device: {name}

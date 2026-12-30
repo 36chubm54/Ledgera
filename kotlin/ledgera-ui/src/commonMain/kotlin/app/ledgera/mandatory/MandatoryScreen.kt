@@ -266,7 +266,7 @@ private fun MandatoryListCard(
         scroll.awaitRestored()
         interruptibleScroll { listState.revealCentered(index) }
     }
-    SectionCard("Mandatory templates", modifier.shortWhen(templates.isEmpty())) {
+    SectionCard("Mandatory payments", modifier.shortWhen(templates.isEmpty())) {
             if (loading && templates.isEmpty()) {
                 CircularProgressIndicator()
             } else if (templates.isEmpty()) {

@@ -4,6 +4,8 @@ package app.ledgera
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
+import app.ledgera.runtime.DesktopHomeRegion
+import app.ledgera.localization.regionCurrency
 import app.ledgera.bridge.RustProfiles
 import app.ledgera.profiles.DEFAULT_PROFILE_NAME
 import app.ledgera.profiles.LedgerHost
@@ -275,7 +277,7 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                 Surface {
                 val hostState by host.state.collectAsState()
                 val current = hostState.current
-                val suggestedCurrency = regionCurrency(localizationPreferences.region)
+                val homeRegion by produceState<String?>(null) { value = withContext(Dispatchers.IO) { DesktopHomeRegion().find() } }
                 // No crossfade into the app: its first composition holds the UI thread, so a fade
                 // never got a frame and only froze the splash longer.
                 key(hostState.view) {
@@ -360,13 +362,18 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                     }
                     val onRegionChange: (String) -> Unit = { region ->
                         val previousRegion = localizationPreferences.region
-                        val updated = localizationPreferences.copy(region = region)
+                        val updated = localizationPreferences.copy(region = region, regionWasChosen = true)
                         applyLocaleSettings(updated)
                         localizationPreferences = updated
                         DesktopLocalizationPreferences.saveRegion(region)
                         if (!previousRegion.equals(region, ignoreCase = true)) {
                             ledger.onRegionChanged(previousRegion)
                         }
+                    }
+                    // The first start: amounts and dates look as in the country of this computer. A ledger that
+                    // is already in use keeps the look it has.
+                    if (setupPending && !localizationPreferences.regionWasChosen) {
+                        LaunchedEffect(homeRegion) { homeRegion?.let(onRegionChange) }
                     }
                     val onAppearanceChange: (AppearanceSettings) -> Unit = { updated ->
                         appearance = updated
@@ -400,12 +407,12 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
                         startupNotice = startupNotice,
                         onStartupNoticeShown = { startupNotice = null },
                         profiles = running.profiles,
-                        suggestedCurrency = suggestedCurrency,
+                        suggestedCurrency = regionCurrency(homeRegion ?: localizationPreferences.region),
                         )
                         if (setupPending) {
                             InitialSetupWizard(
                                 engine = ledger.engine,
-                                suggestedCurrency = suggestedCurrency,
+                                suggestedCurrency = regionCurrency(localizationPreferences.region),
                                 language = localizationPreferences.language,
                                 region = localizationPreferences.region,
                                 regionOptions = regionOptions,
@@ -563,11 +570,6 @@ private class LedgeraApp(givenPath: String?, tray: WindowTrayModel, quit: () -> 
         return list?.files(open) ?: (listOf(Path.of(open)) to emptyList())
     }
 }
-
-/** The region's currency, offered as the default base currency on first launch. */
-private fun regionCurrency(region: String): String? = runCatching {
-    java.util.Currency.getInstance(Locale.Builder().setRegion(region).build()).currencyCode
-}.getOrNull()
 
 private class DesktopOperationsFileActions(
     private val owner: AwtWindow,

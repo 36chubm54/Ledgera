@@ -7,6 +7,8 @@ data class DesktopLocalizationPreferencesValue(
     val language: AppLanguage,
     val region: String,
     val languageWasChosen: Boolean,
+    /** False: the region is that of the system language, a poor guess for a new ledger. */
+    val regionWasChosen: Boolean,
 )
 
 object DesktopLocalizationPreferences {
@@ -44,14 +46,15 @@ object DesktopLocalizationPreferences {
         val persistedLanguage = runCatching { store.get(LANGUAGE_KEY, null) }.getOrNull()
         val detectedLanguage = AppLanguage.fromCode(systemLocale.language)
         val selectedLanguage = persistedLanguage?.let(AppLanguage::fromCode) ?: detectedLanguage
-        val region = runCatching { store.get(REGION_KEY, null) }.getOrNull()
-            ?.let(::normalizeRegion)
+        val persistedRegion = runCatching { store.get(REGION_KEY, null) }.getOrNull()?.let(::normalizeRegion)
+        val region = persistedRegion
             ?: normalizeRegion(systemLocale.country)
             ?: "KZ"
         return DesktopLocalizationPreferencesValue(
             language = selectedLanguage,
             region = region,
             languageWasChosen = persistedLanguage != null,
+            regionWasChosen = persistedRegion != null,
         )
     }
 
