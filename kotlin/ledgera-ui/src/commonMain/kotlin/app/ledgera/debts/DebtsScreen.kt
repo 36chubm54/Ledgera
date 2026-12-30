@@ -31,6 +31,7 @@ import app.ledgera.ui.LinkText
 import app.ledgera.operations.ScrollToRow
 import app.ledgera.operations.interruptibleScroll
 import app.ledgera.operations.revealCentered
+import app.ledgera.operations.revealWhole
 import app.ledgera.operations.RowHighlight
 import app.ledgera.operations.flashedColor
 import app.ledgera.operations.rememberRowFlash
@@ -45,11 +46,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -84,7 +90,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -104,6 +112,7 @@ import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.focusOnOpen
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (String) -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsState()
@@ -142,34 +151,65 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
                 }
             },
         ) {
-          DebtPanes(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            showHistory = state.selectedDebtId != null,
-            list = { paneModifier -> DebtsListCard(
-                scroll = scroll,
-                debts = state.debts,
-                selectedDebtId = state.selectedDebtId,
-                loading = state.loading,
-                scrollToDebtId = state.scrollToDebtId,
-                onScrolled = viewModel::debtShown,
-                highlight = state.highlight,
-                onHighlightShown = viewModel::highlightShown,
-                onSelectDebt = viewModel::selectDebt,
-                modifier = paneModifier,
-            ) },
-            history = { paneModifier -> DebtHistoryCard(
-                selectedDebt = state.debts.firstOrNull { it.id == state.selectedDebtId },
-                history = state.selectedHistory,
-                onPay = { viewModel.openDebtAction("payment") },
-                onWriteOff = { viewModel.openDebtAction("write_off") },
-                onClose = { viewModel.openDebtAction("close") },
-                onEdit = viewModel::openEditDialog,
-                onDeleteDebt = viewModel::requestDeleteSelectedDebt,
-                onDeletePayment = viewModel::requestDeletePayment,
-                onOpenRecord = onOpenRecord,
-                modifier = paneModifier,
-            ) },
-          )
+            val phone = LocalPhoneLayout.current
+            val selectedDebt = state.debts.firstOrNull { it.id == state.selectedDebtId }
+            // A phone shows the payments under the debt itself, once it is tapped or a link opens it.
+            var openDebtId by rememberSaveable { mutableStateOf<Long?>(null) }
+            LaunchedEffect(state.scrollToDebtId) { state.scrollToDebtId?.let { openDebtId = it } }
+            val actions: @Composable () -> Unit = {
+                DebtActions(
+                    selectedDebt = selectedDebt,
+                    onPay = { viewModel.openDebtAction("payment") },
+                    onWriteOff = { viewModel.openDebtAction("write_off") },
+                    onClose = { viewModel.openDebtAction("close") },
+                    onEdit = viewModel::openEditDialog,
+                    onDeleteDebt = viewModel::requestDeleteSelectedDebt,
+                )
+            }
+            val list: @Composable (Modifier) -> Unit = { paneModifier ->
+                DebtsListCard(
+                    scroll = scroll,
+                    debts = state.debts,
+                    selectedDebtId = state.selectedDebtId,
+                    loading = state.loading,
+                    scrollToDebtId = state.scrollToDebtId,
+                    onScrolled = viewModel::debtShown,
+                    highlight = state.highlight,
+                    onHighlightShown = viewModel::highlightShown,
+                    onSelectDebt = { id ->
+                        val opened = phone && openDebtId == id && state.selectedDebtId == id
+                        openDebtId = id.takeUnless { opened }
+                        if (!opened && !(phone && state.selectedDebtId == id)) viewModel.selectDebt(id)
+                    },
+                    modifier = paneModifier,
+                    openDebtId = openDebtId?.takeIf { phone && it == state.selectedDebtId },
+                    details = { debt ->
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action)) { actions() }
+                        if (state.selectedHistory.isEmpty()) {
+                            // Not known yet while the payments are being read.
+                            if (!state.loading) Caption("No payments registered for ${debt.contactName}")
+                        }
+                        state.selectedHistory.forEach { payment ->
+                            PaymentRow(payment, debt.currency, onOpenRecord, onDelete = { viewModel.requestDeletePayment(payment) }, inDebt = true)
+                        }
+                    },
+                )
+            }
+            if (phone) {
+                list(Modifier.weight(1f))
+            } else {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
+                    list(Modifier.weight(1f).fillMaxHeight())
+                    DebtHistoryCard(
+                        selectedDebt = selectedDebt,
+                        history = state.selectedHistory,
+                        actions = { actions() },
+                        onDeletePayment = viewModel::requestDeletePayment,
+                        onOpenRecord = onOpenRecord,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+            }
         }
 
         state.createDraft?.let { draft ->
@@ -243,28 +283,6 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
     }
 }
 
-/** The list and the history of the selected debt: side by side, or one above the other on a phone. */
-@Composable
-private fun DebtPanes(
-    showHistory: Boolean,
-    list: @Composable (Modifier) -> Unit,
-    history: @Composable (Modifier) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (LocalPhoneLayout.current) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
-            list(Modifier.weight(1f))
-            // Nothing selected, nothing to say: the list takes the whole height.
-            if (showHistory) history(Modifier.weight(1.4f))
-        }
-    } else {
-        Row(modifier, horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
-            list(Modifier.weight(1f).fillMaxHeight())
-            history(Modifier.weight(1f).fillMaxHeight())
-        }
-    }
-}
-
 @Composable
 private fun DebtsListCard(
     scroll: PlaceScroll,
@@ -277,6 +295,9 @@ private fun DebtsListCard(
     onHighlightShown: (RowHighlight<Long>) -> Unit,
     onSelectDebt: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** The debt that shows its [details] under itself, on a phone. */
+    openDebtId: Long? = null,
+    details: @Composable ColumnScope.(DebtItem) -> Unit = {},
 ) {
     val listState = rememberPlaceListState(scroll, ready = debts.isNotEmpty())
     ScrollToRow(scrollToDebtId, listState, scroll, { id -> debts.indexOfFirst { it.id == id } }, onScrolled)
@@ -286,6 +307,12 @@ private fun DebtsListCard(
         scroll.awaitRestored()
         interruptibleScroll { listState.revealCentered(index) }
     }
+    LaunchedEffect(openDebtId, loading) {
+        if (openDebtId == null || loading || scrollToDebtId != null) return@LaunchedEffect
+        withFrameNanos { }
+        interruptibleScroll { listState.revealWhole(debts.indexOfFirst { it.id == openDebtId }) }
+    }
+    val phone = LocalPhoneLayout.current
     SectionCard("Open and closed debts", modifier) {
             if (loading && debts.isEmpty()) {
                 CircularProgressIndicator()
@@ -296,15 +323,15 @@ private fun DebtsListCard(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                    // With a history open, that card is the one under the button.
-                    contentPadding = if (selectedDebtId == null) createButtonPadding() else PaddingValues(),
+                    contentPadding = createButtonPadding(),
                 ) {
                     items(debts, key = { it.id }) { debt ->
                         DebtRow(
                             debt = debt,
-                            selected = debt.id == selectedDebtId,
+                            selected = debt.id == if (phone) openDebtId else selectedDebtId,
                             flash = flash.of(debt.id),
                             onClick = { onSelectDebt(debt.id) },
+                            details = if (debt.id == openDebtId) details else null,
                         )
                     }
                 }
@@ -313,21 +340,31 @@ private fun DebtsListCard(
 }
 
 @Composable
-private fun DebtRow(debt: DebtItem, selected: Boolean, flash: Float, onClick: () -> Unit) {
+private fun DebtRow(
+    debt: DebtItem,
+    selected: Boolean,
+    flash: Float,
+    onClick: () -> Unit,
+    details: (@Composable ColumnScope.(DebtItem) -> Unit)? = null,
+) {
     val localization = LocalAppLocalization.current
+    val color = flashedColor(
+        if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        flash,
+    )
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = flashedColor(
-                if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                flash,
-            ),
-        ),
+        modifier = Modifier.fillMaxWidth(),
+        // The payments under an open debt stand on the plain surface, only the debt itself is marked.
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        Column(Modifier.padding(LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+        Column(
+            Modifier.fillMaxWidth().background(color).clickable(onClick = onClick).padding(LedgeraSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs),
+        ) {
             AdaptiveRow(
                 Modifier.fillMaxWidth(),
-                minLeadingWidth = 96.dp,
+                // Beside a long amount a phone broke the names in the middle of a word.
+                minLeadingWidth = if (LocalPhoneLayout.current) 120.dp else 96.dp,
                 leading = { Text(debt.contactName, style = MaterialTheme.typography.titleSmall) },
                 trailing = {
                     Text(
@@ -348,6 +385,43 @@ private fun DebtRow(debt: DebtItem, selected: Boolean, flash: Float, onClick: ()
                 )
             }
         }
+        if (details != null) {
+            Column(
+                Modifier.fillMaxWidth().padding(LedgeraSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+            ) { details(debt) }
+        }
+    }
+}
+
+/** What can be done with the selected debt. */
+@Composable
+private fun DebtActions(
+    selectedDebt: DebtItem?,
+    onPay: () -> Unit,
+    onWriteOff: () -> Unit,
+    onClose: () -> Unit,
+    onEdit: () -> Unit,
+    onDeleteDebt: () -> Unit,
+) {
+    val actionsEnabled = selectedDebt != null && selectedDebt.status != "closed"
+    WhenEditable {
+        Button(onClick = onPay, enabled = actionsEnabled) { LText("Pay") }
+        OutlinedButton(onClick = onWriteOff, enabled = actionsEnabled) { LText("Write off") }
+        if (LocalPhoneLayout.current) {
+            MoreActionsButton(
+                listOfNotNull(
+                    PageAction("Close", onClick = onClose).takeIf { actionsEnabled },
+                    PageAction("Edit", onClick = onEdit),
+                    PageAction("Delete debt", onClick = onDeleteDebt),
+                ),
+                enabled = selectedDebt != null,
+            )
+        } else {
+            OutlinedButton(onClick = onClose, enabled = actionsEnabled) { LText("Close") }
+            OutlinedButton(onClick = onEdit, enabled = selectedDebt != null) { LText("Edit") }
+            DestructiveOutlinedButton(onClick = onDeleteDebt, label = "Delete debt", enabled = selectedDebt != null)
+        }
     }
 }
 
@@ -355,36 +429,12 @@ private fun DebtRow(debt: DebtItem, selected: Boolean, flash: Float, onClick: ()
 private fun DebtHistoryCard(
     selectedDebt: DebtItem?,
     history: List<DebtPaymentItem>,
-    onPay: () -> Unit,
-    onWriteOff: () -> Unit,
-    onClose: () -> Unit,
-    onEdit: () -> Unit,
-    onDeleteDebt: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
     onDeletePayment: (DebtPaymentItem) -> Unit,
     onOpenRecord: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val actionsEnabled = selectedDebt != null && selectedDebt.status != "closed"
-    SectionCard("History", modifier, actions = {
-        WhenEditable {
-            Button(onClick = onPay, enabled = actionsEnabled) { LText("Pay") }
-            OutlinedButton(onClick = onWriteOff, enabled = actionsEnabled) { LText("Write off") }
-            if (LocalPhoneLayout.current) {
-                MoreActionsButton(
-                    listOfNotNull(
-                        PageAction("Close", onClick = onClose).takeIf { actionsEnabled },
-                        PageAction("Edit", onClick = onEdit),
-                        PageAction("Delete debt", onClick = onDeleteDebt),
-                    ),
-                    enabled = selectedDebt != null,
-                )
-            } else {
-                OutlinedButton(onClick = onClose, enabled = actionsEnabled) { LText("Close") }
-                OutlinedButton(onClick = onEdit, enabled = selectedDebt != null) { LText("Edit") }
-                DestructiveOutlinedButton(onClick = onDeleteDebt, label = "Delete debt", enabled = selectedDebt != null)
-            }
-        }
-    }) {
+    SectionCard("History", modifier, actions = actions) {
         if (selectedDebt == null) {
             EmptyState("Select a debt or loan to view history", Modifier.verticalScroll(rememberScrollState()))
         } else if (history.isEmpty()) {
@@ -393,7 +443,6 @@ private fun DebtHistoryCard(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                contentPadding = createButtonPadding(),
             ) {
                 items(history, key = { it.id }) { payment ->
                     PaymentRow(payment, selectedDebt.currency, onOpenRecord, onDelete = { onDeletePayment(payment) })
@@ -409,6 +458,8 @@ private fun PaymentRow(
     currency: String,
     onOpenRecord: (String) -> Unit,
     onDelete: () -> Unit,
+    /** Under its debt, which already gives it a card. */
+    inDebt: Boolean = false,
 ) {
     val localization = LocalAppLocalization.current
     Card(
@@ -416,8 +467,9 @@ private fun PaymentRow(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         AdaptiveRow(
-            Modifier.fillMaxWidth().padding(LedgeraSpacing.md),
+            if (inDebt) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().padding(LedgeraSpacing.md),
             spacing = LedgeraSpacing.md,
+            minLeadingWidth = 96.dp,
             leading = {
                 Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs)) {
                     LText(payment.operationType)
@@ -441,6 +493,7 @@ private fun PaymentRow(
                     WhenEditable {
                         TextButton(
                             onClick = onDelete,
+                            contentPadding = if (inDebt) PaddingValues(horizontal = LedgeraSpacing.sm) else ButtonDefaults.TextButtonContentPadding,
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         ) {
                             LText("Delete", maxLines = 1)

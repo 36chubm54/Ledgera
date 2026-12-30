@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -90,7 +91,8 @@ fun PageScaffold(
     val createButton = phone && create.isNotEmpty()
     val createRoom = if (createButton) CreateButtonSize + LedgeraSpacing.sm else 0.dp
     if (phone) PublishPhonePage(menu, createButton)
-    Box(modifier.fillMaxSize()) {
+    val createScroll = remember { CreateButtonScroll() }
+    Box(modifier.fillMaxSize().then(if (createButton) Modifier.nestedScroll(createScroll) else Modifier)) {
         val base = Modifier.fillMaxSize()
         Column(
             modifier = (if (scrollState != null) base.verticalScroll(scrollState) else base)
@@ -109,14 +111,14 @@ fun PageScaffold(
                 PageToolbar(content = phoneToolbar)
             }
             StatusLine(error = error, notice = notice)
-            CompositionLocalProvider(LocalCreateButtonRoom provides createRoom) { content() }
+            CompositionLocalProvider(LocalCreateButtonRoom provides createRoom, LocalCreateButtonScroll provides createScroll) { content() }
         }
         // In the gap under the bar, so nothing moves when it comes and goes.
         if (phone && loading) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.page).height(2.dp))
         }
         if (createButton) {
-            CreateButton(create, Modifier.align(Alignment.BottomEnd).padding(LedgeraSpacing.page))
+            ScrollingCreateButton(create, createScroll, Modifier.align(Alignment.BottomEnd).padding(LedgeraSpacing.page))
         }
     }
 }

@@ -23,6 +23,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.AppLocalization
@@ -151,8 +156,16 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                     BackHandler(enabled = onSettingsPage && !setupPending) { ledger.shell.openSettingsList() }
                     val kept = remember(ledger) { app.settings(hostState.current) }
                     var reserveDays by remember(ledger) { mutableStateOf(kept.distributionReserveDays()) }
+                    // The system turns the Back button of a mouse or a keyboard into the gesture, but its
+                    // Forward button only into a key.
+                    val forwardButton = Modifier.onPreviewKeyEvent { event ->
+                        val pressed = event.type == KeyEventType.KeyDown && event.key == Key.Forward && !setupPending
+                        if (pressed) ledger.navigation.goForward()
+                        pressed
+                    }
                     AppShell(
                         ledger = ledger,
+                        modifier = forwardButton,
                         distributionReserveDays = reserveDays,
                         onDistributionReserveDaysChange = {
                             kept.saveDistributionReserveDays(it)

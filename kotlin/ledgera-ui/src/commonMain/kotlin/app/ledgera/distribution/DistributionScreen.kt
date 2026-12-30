@@ -152,9 +152,9 @@ fun DistributionScreen(
             if (state.loading && state.items.isEmpty() && state.history.isEmpty()) CircularProgressIndicator()
             if (narrow) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
-                    // On a phone the table has no height of its own: its months are cards of the page.
+                    // On a phone the structure is as tall as its rows, and the months of the table are cards of the page.
                     val phone = LocalPhoneLayout.current
-                    StructurePane(state, viewModel, { dialog = it }, Modifier.fillMaxWidth().height(520.dp))
+                    StructurePane(state, viewModel, { dialog = it }, if (phone) Modifier.fillMaxWidth().heightIn(max = 520.dp) else Modifier.fillMaxWidth().height(520.dp))
                     ResultsPane(state, viewModel, if (phone) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(650.dp))
                 }
             } else Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
@@ -181,8 +181,9 @@ private sealed class DistributionTreeRow {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StructurePane(state: DistributionUiState, viewModel: DistributionViewModel, openDialog: (DistributionDialog) -> Unit, modifier: Modifier) {
+    val phone = LocalPhoneLayout.current
     LedgeraCard(modifier) {
-        Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+        Column((if (phone) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             LText("Distribution structure", style = MaterialTheme.typography.titleMedium)
             // Nothing to divide is not a mistake.
             val validation = if (state.items.isEmpty()) emptyList() else state.validation
@@ -218,7 +219,7 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f, fill = !phone),
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -262,6 +263,8 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
                 ) {
                     Button(onClick = { openDialog(DistributionDialog.NewItem) }) { LText("+ Item", maxLines = 1) }
+                    // Without a selected row they do nothing, and a phone has no room for that.
+                    if (phone && selectedItem == null) return@FlowRow
                     OutlinedButton(
                         onClick = { state.selectedItemId?.let { openDialog(DistributionDialog.NewSubitem(it)) } },
                         enabled = state.selectedItemId != null,
