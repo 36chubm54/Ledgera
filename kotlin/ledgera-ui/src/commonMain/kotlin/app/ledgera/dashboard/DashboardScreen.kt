@@ -1,5 +1,8 @@
 package app.ledgera.dashboard
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import app.ledgera.localization.regionDecimal
 import app.ledgera.ui.LedgerTextField
 import app.ledgera.localization.inputText
 import app.ledgera.ui.shrinkToFit
@@ -212,11 +215,11 @@ fun DashboardScreen(
                 SummaryCard(snapshot)
                 if (!isWideLayout) {
                     CapitalCard(snapshot.capital)
-                    AssetStructureCard(snapshot.assetBreakdown, state.selectedCategory, viewModel::selectCategory)
+                    AssetStructureCard(snapshot.assetBreakdown, state.selectedCategory, besideChart = false, viewModel::selectCategory)
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
                         Box(Modifier.weight(1.25f)) { CapitalCard(snapshot.capital) }
-                        Box(Modifier.weight(.75f)) { AssetStructureCard(snapshot.assetBreakdown, state.selectedCategory, viewModel::selectCategory) }
+                        Box(Modifier.weight(.75f)) { AssetStructureCard(snapshot.assetBreakdown, state.selectedCategory, besideChart = true, viewModel::selectCategory) }
                     }
                 }
                 GoalsCard(
@@ -435,40 +438,121 @@ private fun DashboardChartLabels(
     }
 }
 
+/**
+ * The place decides the look, never the number of categories: beside the capital chart ([besideChart]) the card is as
+ * tall as the chart and a ring fills it; under the chart, in a narrow window, a bar saves the height.
+ */
 @Composable
-private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: String?, onSelected: (String?) -> Unit) {
-    SectionCard("Asset structure", Modifier.height(DashboardChartCardHeight), contentSpacing = LedgeraSpacing.xs) {
-            Caption("Active assets by category")
-            if (rows.isEmpty()) return@SectionCard EmptyState("No active assets")
+private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: String?, besideChart: Boolean, onSelected: (String?) -> Unit) {
+    SectionCard("Asset structure", if (besideChart) Modifier.height(DashboardChartCardHeight) else Modifier, contentSpacing = LedgeraSpacing.xs) {
+        Caption("Active assets by category")
+        if (rows.isEmpty()) return@SectionCard EmptyState("No active assets")
+        val shares = assetShares(rows.map { it.amountBase.minor })
+        if (besideChart) {
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 AssetDonut(rows, selected, onSelected, Modifier.size(192.dp))
                 Column(Modifier.weight(1f).padding(start = LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
-                    rows.forEach { row -> AssetStructureRow(row, selected, onSelected) }
+                    rows.forEachIndexed { index, row -> AssetStructureRow(row, shares[index], selected, onSelected, underName = true) }
                 }
             }
-    }
-}
-
-/** A category of assets with its amount under its name: beside the ring there is seldom room for both. */
-@Composable
-private fun AssetStructureRow(row: DashboardAssetBreakdown, selected: String?, onSelected: (String?) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onSelected(if (selected == row.label) null else row.label) },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-    ) {
-        Box(Modifier.size(8.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), CircleShape))
-        Column {
-            Text(LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() })
-            Text(row.amountBase.regionAmount(), Modifier.shrinkToFit(), color = Ledgera.colors.muted, maxLines = 1, softWrap = false)
+        } else {
+            AssetShareBar(rows, shares, selected, onSelected)
+            rows.forEachIndexed { index, row -> AssetStructureRow(row, shares[index], selected, onSelected) }
         }
     }
 }
+
+/** The part of the whole each amount makes, 0 to 1. */
+internal fun assetShares(amounts: List<Long>): List<Double> {
+    val total = amounts.sumOf { it.toDouble() }
+    return amounts.map { if (total > 0.0) it / total else 0.0 }
+}
+
+/** "62.4%", "100%"; a part too small for a tenth of a percent does not read as nothing. */
+internal fun shareText(share: Double): String {
+    val tenths = (share * 1000).roundToInt()
+    return when {
+        share > 0.0 && tenths == 0 -> "<${0.1.regionDecimal(1)}%"
+        tenths % 10 == 0 -> "${tenths / 10}%"
+        else -> "${(tenths / 10.0).regionDecimal(1)}%"
+    }
+}
+
+/** A category of assets: its name and share, and its amount at the far edge. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AssetStructureRow(
+    row: DashboardAssetBreakdown,
+    share: Double,
+    selected: String?,
+    onSelected: (String?) -> Unit,
+    /** Beside the ring there is seldom room for both, so there every amount goes under its name. */
+    underName: Boolean = false,
+) {
+    val amount = @Composable { Text(row.amountBase.regionAmount(), Modifier.shrinkToFit(), maxLines = 1, softWrap = false) }
+    // The name keeps whole: where the amount does not fit beside it, the amount goes under it.
+    AdaptiveRow(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable { onSelected(if (selected == row.label) null else row.label) },
+        spacing = LedgeraSpacing.sm,
+        lineSpacing = 0.dp,
+        leading = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                Box(Modifier.size(8.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), CircleShape))
+                Column {
+                    // With large text the share goes under the name instead of being cut by the amount.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                        Text(LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() })
+                        Text(shareText(share), color = Ledgera.colors.muted, maxLines = 1, softWrap = false)
+                    }
+                    if (underName) amount()
+                }
+            }
+        },
+        trailing = { if (!underName) amount() },
+    )
+}
+
+/** The assets as one bar divided between the categories. The rows under it say and do the same for the keyboard. */
+@Composable
+private fun AssetShareBar(rows: List<DashboardAssetBreakdown>, shares: List<Double>, selected: String?, onSelected: (String?) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        rows.forEachIndexed { index, row ->
+            if (shares[index] <= 0.0) return@forEachIndexed
+            val isSelected = selected == row.label
+            Box(
+                Modifier
+                    // A small part stays wide enough to be seen.
+                    .weight(shares[index].coerceAtLeast(MinShareShown).toFloat())
+                    .fillMaxHeight()
+                    .pointerInput(row.label, isSelected) { detectTapGestures { onSelected(if (isSelected) null else row.label) } },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(if (isSelected) 24.dp else 16.dp)
+                        .background(parseColor(row.color, MaterialTheme.colorScheme.outline), RoundedCornerShape(4.dp)),
+                )
+            }
+        }
+    }
+}
+
+private const val MinShareShown = .02
 
 @Composable
 private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, onSelected: (String?) -> Unit, modifier: Modifier) {
     val fallbackColor = MaterialTheme.colorScheme.outline
     val total = rows.sumOf { it.amountBase.toDouble() }.coerceAtLeast(1.0)
+    // A single part closes the ring.
+    val gap = if (rows.size > 1) DonutGapDegrees else 0f
     Canvas(modifier.pointerInput(rows, selected) {
         detectTapGestures { position ->
             val center = Offset(size.width / 2f, size.height / 2f)
@@ -499,7 +583,7 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
             drawArc(
                 color = parseColor(row.color, fallbackColor),
                 startAngle = start,
-                sweepAngle = (sweep - DonutGapDegrees).coerceAtLeast(0f),
+                sweepAngle = (sweep - gap).coerceAtLeast(0f),
                 useCenter = false,
                 style = Stroke(width, cap = StrokeCap.Butt),
                 size = Size(ring, ring),

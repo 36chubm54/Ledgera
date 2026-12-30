@@ -59,7 +59,7 @@ internal fun NewProfileDialog(
     var name by remember { mutableStateOf("") }
     var colour by remember { mutableStateOf(viewModel.freeColour()) }
     var beginning by remember { mutableStateOf(Beginning.Empty) }
-    var currency by remember { mutableStateOf(InitialSetupValidation.defaultCurrency(suggestedCurrency)) }
+    var currency by remember { mutableStateOf(InitialSetupValidation.DEFAULT_CURRENCY) }
     var walletName by remember { mutableStateOf(localization.text("Main Wallet")) }
     var balance by remember { mutableStateOf("") }
     val carried = remember { CarriedForm() }

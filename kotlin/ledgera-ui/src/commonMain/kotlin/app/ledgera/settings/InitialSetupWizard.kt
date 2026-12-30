@@ -177,8 +177,7 @@ private fun WizardDialog(
     val ledgerReady = ledgerSource != LedgerSource.SETUP
 
     val quickCurrencies = remember(suggestedCurrency) { InitialSetupValidation.quickCurrencies(suggestedCurrency) }
-    // A region picked on the first page suggests its currency until the user chooses one.
-    var currency by remember(suggestedCurrency) { mutableStateOf(InitialSetupValidation.defaultCurrency(suggestedCurrency)) }
+    var currency by remember { mutableStateOf(InitialSetupValidation.DEFAULT_CURRENCY) }
     // The catalog may still be loading when the wizard first composes, and the language can change
     // on the first page, so the default name follows the current translation until the user types.
     var customName by remember { mutableStateOf<String?>(null) }
