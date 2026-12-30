@@ -93,6 +93,11 @@ Current Kotlin/Rust contract:
   from a figure to its records and the Back/Forward history. Which records a
   figure adds up is one filter from the engine (`storage/src/record_filter.rs`):
   see `docs/adr/0015-places-and-record-filter.md`
+- `PlaceTransition` moves one place into another by the side it lies on. A phone
+  shows the sections of "More" as tabs (`MORE_SECTIONS`); turning them adds no
+  history. The list of Settings pages is a place of its own there
+- every form and filter picks a wallet with `WalletSelector`: a bottom sheet on a
+  phone, a list under the field in a wide window
 - the current Kotlin shell exposes all 9 roadmap sections, while Operations
   supports standalone `income` and `expense` record listing, creation, update,
   delete, tag replacement, basic wallet/date/type filters, and base-currency

@@ -91,6 +91,7 @@ import app.ledgera.reports.ReportsViewModel
 import app.ledgera.reports.ReportsFileActions
 import app.ledgera.reports.NoReportsFileActions
 import app.ledgera.settings.SettingsScreen
+import app.ledgera.model.AppBuild
 import app.ledgera.settings.SettingsPage
 import app.ledgera.settings.SettingsPageScroll
 import app.ledgera.settings.rememberSettingsPageScroll
@@ -170,6 +171,8 @@ fun AppShell(
     /** Offered as the base currency of a new profile. */
     suggestedCurrency: String? = null,
     sectionBar: SectionBar = SectionBar.Side,
+    /** The running version, where no [updateViewModel] knows it. */
+    appBuild: AppBuild? = null,
 ) {
     val viewModel = ledger.shell
     val operationsViewModel = ledger.operations
@@ -240,6 +243,7 @@ fun AppShell(
         }
     }
     LaunchedEffect(selectedSection) {
+        viewModel.rememberMoreSection(selectedSection)
         shortcutController.clearPending()
         shortcutController.focusTracker.clearAll()
         if (!shellModalOpen) {
@@ -605,7 +609,7 @@ fun AppShell(
         message = toastNotice ?: toastError,
         isError = toastNotice == null,
         modifier = modifier.fillMaxSize(),
-        bottomBar = (if (sectionBar == SectionBar.Bottom) SectionBottomBarHeight else 0.dp) +
+        bottomBar = (if (sectionBar == SectionBar.Bottom && selectedSection != DesktopSection.Settings) SectionBottomBarHeight else 0.dp) +
             if (phonePage.hasCreateButton) CreateButtonSize else 0.dp,
         onDismiss = {
             if (startupNotice != null) {
@@ -648,7 +652,6 @@ fun AppShell(
                     },
                 ),
         ) {
-            if (sectionBar != SectionBar.Side) SectionTopBar(selectedSection, phonePage.menu, onOpen = navigation::open)
             // The screen stays the same child of this row wherever the sections are, so it keeps what it remembers.
             Row(Modifier.fillMaxWidth().weight(1f)) {
             if (sectionBar == SectionBar.Side) NavigationRail(
@@ -672,7 +675,7 @@ fun AppShell(
                         if (updateState?.labelVisible == true) {
                             UpdateAvailableLabel(settingsPageScroll) {
                                 navigation.open(DesktopSection.Settings)
-                                viewModel.selectSettingsPage(SettingsPage.General)
+                                viewModel.selectSettingsPage(SettingsPage.About)
                             }
                         } else {
                             LText(
@@ -723,9 +726,46 @@ fun AppShell(
                 if (state.error != null || state.engineMessage.isMeaningfulStatus()) {
                     StatusBanner(state.engineMessage, state.error)
                 }
+                val inSettings = selectedSection == DesktopSection.Settings
+                // What the settings lie over, while they come and go.
+                var under by remember { mutableStateOf(DesktopSection.Operations) }
+                if (!inSettings) SideEffect { under = selectedSection }
+                PlaceTransition(
+                    inSettings,
+                    forward = { _, toSettings -> toSettings && !navigationState.cameBack },
+                    Modifier.fillMaxSize(),
+                ) { settings ->
+                // The bars belong to the screen: the settings of a phone cover them.
+                val shownSection = when {
+                    settings -> DesktopSection.Settings
+                    inSettings -> under
+                    else -> selectedSection
+                }
                 Surface(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalPhonePage provides phonePage) {
-                    when (selectedSection) {
+                Column(Modifier.fillMaxSize()) {
+                    if (sectionBar != SectionBar.Side) {
+                        if (settings) {
+                            PhoneTopBar(
+                                if (state.settingsListOpen) shownSection.label else state.settingsPage.label,
+                                onBack = { if (state.settingsListOpen) navigation.goBack() else viewModel.openSettingsList() },
+                            )
+                        } else {
+                            SectionTopBar(shownSection, phonePage.menu) {
+                                viewModel.openSettingsList()
+                                navigation.open(DesktopSection.Settings)
+                            }
+                        }
+                        if (shownSection in MORE_SECTIONS) MoreSectionTabs(shownSection, navigation::turnTo)
+                    }
+                    PlaceTransition(
+                        shownSection,
+                        forward = { from, to -> !navigationState.cameBack && sectionBar.order.run { indexOf(to) > indexOf(from) } },
+                        Modifier.fillMaxWidth().weight(1f)
+                            .then(if (sectionBar == SectionBar.Side) Modifier else Modifier.swipeBetween(MORE_SECTIONS, shownSection, navigation::turnTo)),
+                    ) { section ->
+                    // A screen on its way out no longer speaks for the page.
+                    CompositionLocalProvider(LocalPhonePage provides phonePage.takeIf { section == selectedSection }) {
+                    when (section) {
                         DesktopSection.Operations -> OperationsScreen(
                             operationsViewModel,
                             scroll = navigation.scroll(DesktopSection.Operations),
@@ -775,18 +815,24 @@ fun AppShell(
                             protectionViewModel = ledger.protection,
                             profiles = profiles,
                             unsavedInput = unsavedInput,
+                            appBuild = updateState?.app ?: appBuild,
+                            listOpen = state.settingsListOpen,
                         )
                     }
                     }
+                    }
+                    if (sectionBar == SectionBar.Bottom && !settings) {
+                        SectionBottomBar(
+                            selected = shownSection,
+                            waitingPayments = if (ledger.viewOnly) 0 else pendingState.waitingCount,
+                            moreSection = state.moreSection,
+                            onOpen = navigation::open,
+                        )
+                    }
+                }
+                }
                 }
             }
-            }
-            if (sectionBar == SectionBar.Bottom) {
-                SectionBottomBar(
-                    selected = selectedSection,
-                    waitingPayments = if (ledger.viewOnly) 0 else pendingState.waitingCount,
-                    onOpen = navigation::open,
-                )
             }
         }
         // The first-launch wizard covers this window and asks by itself.
@@ -823,6 +869,10 @@ fun AppShell(
 }
 
 }
+
+/** The sections as they lie on the screen, which says where the next one comes from. */
+private val SectionBar.order: List<DesktopSection>
+    get() = if (this == SectionBar.Side) DesktopSection.entries else PHONE_SECTION_ORDER
 
 private const val PENDING_PAYMENTS_CHECK_MILLIS = 60_000L
 private const val PENDING_PAYMENTS_SETTLE_MILLIS = 300L
@@ -902,7 +952,7 @@ private fun UpdateDeclinedEffect(viewModel: UpdateViewModel, tray: WindowTraySta
     }
 }
 
-/** Replaces the version under the app name; opens the update card, the first one on the General page of Settings. */
+/** Replaces the version under the app name; opens the update card on the About page of Settings. */
 @Composable
 private fun UpdateAvailableLabel(settingsScroll: SettingsPageScroll, onOpenSettings: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -910,7 +960,7 @@ private fun UpdateAvailableLabel(settingsScroll: SettingsPageScroll, onOpenSetti
         "Update available",
         modifier = Modifier.clickable(role = Role.Button) {
             onOpenSettings()
-            scope.launch { settingsScroll[SettingsPage.General].scrollTo(0) }
+            scope.launch { settingsScroll[SettingsPage.About].scrollTo(0) }
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.primary,

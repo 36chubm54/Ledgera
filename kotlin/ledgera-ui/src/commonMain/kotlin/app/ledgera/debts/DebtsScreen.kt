@@ -1,13 +1,12 @@
 package app.ledgera.debts
 
-import app.ledgera.ui.ChipRow
+import app.ledgera.ui.WalletSelector
 import app.ledgera.ui.formMaxHeight
 import app.ledgera.ui.AmountKeyboard
 import app.ledgera.ui.FormDialog
 import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.LText
-import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LocalAppLocalization
 
@@ -87,7 +86,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.ledgera.shell.PlaceScroll
 import app.ledgera.shell.rememberPlaceListState
@@ -535,21 +533,7 @@ private fun CreateDebtDialog(
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
-                LText("Wallet", fontWeight = FontWeight.Medium)
-                ChipRow(Modifier.fillMaxWidth()) {
-                    wallets.forEach { wallet ->
-                        val selected = wallet.id == draft.walletId
-                        if (selected) {
-                            Button(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                            }
-                        } else {
-                            OutlinedButton(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                            }
-                        }
-                    }
-                }
+                WalletSelector(wallets, draft.walletId, { onDraftChange(draft.copy(walletId = it.id)) })
                 KindSelector(draft, onDraftChange)
                 OutlinedTextField(
                     value = draft.contactName,
@@ -719,21 +703,7 @@ private fun DebtActionDialog(
                     LText("${it.contactName} · ${it.remainingAmount.regionAmount()} ${it.currency} remaining")
                 }
                 if (requiresWallet) {
-                    LText("Wallet", fontWeight = FontWeight.Medium)
-                    ChipRow(Modifier.fillMaxWidth()) {
-                        wallets.forEach { wallet ->
-                            val selected = wallet.id == draft.walletId
-                            if (selected) {
-                                Button(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                    Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                                }
-                            } else {
-                                OutlinedButton(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                    Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                                }
-                            }
-                        }
-                    }
+                    WalletSelector(wallets, draft.walletId, { onDraftChange(draft.copy(walletId = it.id)) })
                 }
                 LedgerDateField(
                     value = draft.paymentDate,

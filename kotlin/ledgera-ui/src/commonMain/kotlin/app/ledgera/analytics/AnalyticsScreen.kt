@@ -1,9 +1,10 @@
 package app.ledgera.analytics
 
-import androidx.compose.foundation.layout.heightIn
 import app.ledgera.ui.FieldPair
 import app.ledgera.ui.rememberChartScrollState
 import app.ledgera.theme.LocalPhoneLayout
+import app.ledgera.ui.CapitalCard
+import app.ledgera.ui.CapitalPoint
 import app.ledgera.ui.chartPointer
 import app.ledgera.ui.LocalTouchHints
 import androidx.compose.ui.graphics.luminance
@@ -19,7 +20,6 @@ import app.ledgera.localization.regionDecimal
 
 import app.ledgera.localization.LText
 import app.ledgera.localization.systemDisplayName
-import app.ledgera.localization.LErrorText
 import app.ledgera.validation.DateValidation
 
 import app.ledgera.theme.Ledgera
@@ -49,17 +49,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,9 +71,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,37 +129,11 @@ fun AnalyticsScreen(
         }
         state.snapshot?.let { snapshot ->
             SummaryCard(snapshot)
-            var hoveredCapitalIndex by remember(snapshot.capital) { mutableStateOf<Int?>(null) }
-            ChartCard("Capital dynamics") {
-                Column(Modifier.fillMaxSize()) {
-                    MissingRatesNotice(snapshot.capitalMissingRates)
-                    LineChart(
-                        points = snapshot.capital.map { DateValidation.formatYearMonthForDisplay(it.month) to it.balanceBase.toDouble() },
-                        onHover = { hoveredCapitalIndex = it },
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
-                    Box(Modifier.fillMaxWidth().heightIn(min = 28.dp)) {
-                        if (hoveredCapitalIndex == null && LocalTouchHints.current != null) {
-                            LText(
-                                "Tap the chart to see the amount",
-                                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Ledgera.colors.muted,
-                            )
-                        }
-                        hoveredCapitalIndex?.let { index ->
-                            snapshot.capital.getOrNull(index)?.let { point ->
-                                Surface(color = Color.Transparent) {
-                                    Text(
-                                        "${point.month}: ${point.balanceBase.regionAmount()}",
-                                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            CapitalCard(
+                snapshot.capital.map { CapitalPoint(it.month, it.balanceBase) },
+                caption = null,
+                notice = { MissingRatesNotice(snapshot.capitalMissingRates) },
+            )
             val breakdown = when {
                 state.groupByCategory -> snapshot.groupedCategories
                 state.breakdownMode == "tag" -> snapshot.tags
@@ -180,11 +149,11 @@ fun AnalyticsScreen(
             InfographicsSection(
                 breakdown = snapshot.infographicCategories,
                 daily = snapshot.infographicDaily.map {
-                    CashflowBar(it.day, it.incomeBase, it.expensesBase, it.incomeFilter, it.expensesFilter)
+                    CashflowBar(DateValidation.formatYmdToDmy(it.day), it.incomeBase, it.expensesBase, it.incomeFilter, it.expensesFilter, it.day.takeLast(2))
                 },
                 monthly = snapshot.infographicMonthly.map {
                     val month = DateValidation.formatYearMonthForDisplay(it.month)
-                    CashflowBar(month, it.incomeBase, it.expensesBase, it.incomeFilter, it.expensesFilter)
+                    CashflowBar(month, it.incomeBase, it.expensesBase, it.incomeFilter, it.expensesFilter, it.month.takeLast(2))
                 },
                 piePeriod = state.piePeriod,
                 dailyMonth = state.dailyMonth,
@@ -372,14 +341,6 @@ private fun PhoneMonthlyCard(rows: List<AnalyticsMonthlyRow>, onOpenRecords: (Op
 }
 
 @Composable
-private fun ChartCard(title: String, content: @Composable () -> Unit) {
-    LedgeraCard { Column(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-        LText(title, style = MaterialTheme.typography.titleMedium)
-        Box(Modifier.fillMaxWidth().height(340.dp)) { content() }
-    } }
-}
-
-@Composable
 private fun InfographicsSection(
     breakdown: List<AnalyticsBreakdownRow>,
     daily: List<CashflowBar>,
@@ -557,68 +518,6 @@ internal fun CategoryChart(rows: List<AnalyticsBreakdownRow>, onOpenRecords: (Op
     }
 }
 
-@Composable
-private fun LineChart(
-    points: List<Pair<String, Double>>,
-    onHover: (Int?) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (points.isEmpty()) {
-        LText("No data")
-        return
-    }
-    val lineColor = MaterialTheme.colorScheme.primary
-    val axisColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-    BoxWithConstraints(modifier) {
-        val chartWidth = maxOf(maxWidth, (points.size * 96).dp)
-        Box(Modifier.fillMaxWidth().horizontalScroll(rememberChartScrollState())) {
-            Column(Modifier.width(chartWidth)) {
-                Box(Modifier.width(chartWidth).height(310.dp)) {
-                    Canvas(Modifier.fillMaxSize().chartPointer(points) { at, width, _ ->
-                        onHover(at?.let {
-                            val inset = 28f
-                            val usableWidth = (width - inset * 2f).coerceAtLeast(1f)
-                            (((it.x - inset) / usableWidth) * points.lastIndex.coerceAtLeast(0))
-                                .toInt()
-                                .coerceIn(0, points.lastIndex.coerceAtLeast(0))
-                        })
-                    }) {
-                        val values = points.map { it.second }
-                        val dataMin = values.minOrNull() ?: 0.0
-                        val dataMax = values.maxOrNull() ?: 0.0
-                        val dataSpan = dataMax - dataMin
-                        val padding = max(max(dataSpan * 0.12, kotlin.math.abs(dataMax) * 0.02), 1.0)
-                        val minValue = dataMin - padding
-                        val span = max(dataSpan + padding * 2.0, 1.0)
-                        val horizontalInset = 28f
-                        val usableWidth = (size.width - horizontalInset * 2f).coerceAtLeast(1f)
-                        val coordinates = values.mapIndexed { index, value ->
-                            val x = if (points.size == 1) size.width / 2f
-                            else horizontalInset + index.toFloat() / points.lastIndex * usableWidth
-                            Offset(x, size.height - ((value - minValue) / span * size.height).toFloat())
-                        }
-                        val axisY = size.height - 28f
-                        drawLine(
-                            axisColor,
-                            Offset(horizontalInset, axisY),
-                            Offset(size.width - horizontalInset, axisY),
-                            strokeWidth = 1f,
-                        )
-                        coordinates.zipWithNext().forEach { (a, b) -> drawLine(lineColor, a, b, strokeWidth = 4f) }
-                        coordinates.forEach { drawCircle(lineColor, 4f, it) }
-                    }
-                    ChartLabels(
-                        labels = points.map { it.first },
-                        show = { index -> index == 0 || index == points.lastIndex || points.size <= 8 || index % 2 == 0 },
-                        horizontalInset = 28.dp,
-                        modifier = Modifier.align(Alignment.BottomStart),
-                    )
-                }
-            }
-        }
-    }
-}
-
 /**
  * Share of the diameter, from the center, where the pointer selects no slice: the button in the
  * middle can be reached without another slice taking its place on the way.
@@ -729,7 +628,14 @@ internal class CashflowBar(
     val expenses: Money,
     val incomeFilter: OperationFilter?,
     val expensesFilter: OperationFilter?,
+    /** The number of the day or the month, for the axis: the rest of the date is chosen over the chart. */
+    val number: String = label.takeLast(2),
 )
+
+/** How much of the room of its day or month a bar takes; the rest is the gap to the next one. */
+private const val BarShareOfGroup = .6f
+private val BarMaxWidth = 48.dp
+private val PhoneBarRoom = 24.dp
 
 private fun barIndex(x: Float, width: Int, count: Int): Int = (x / width * count).toInt().coerceIn(0, count - 1)
 
@@ -775,10 +681,11 @@ internal fun CashflowChart(
             LText("Tap a bar to see the amounts", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val chartWidth = if (stretchToWidth) {
-                maxOf(560.dp, maxWidth, (rows.size * 48).dp)
-            } else {
-                maxOf(560.dp, (rows.size * 48).dp)
+            val chartWidth = when {
+                // A phone fits a year whole and half a month: fewer days would hide the ones that set the scale.
+                LocalPhoneLayout.current -> maxOf(maxWidth, PhoneBarRoom * rows.size)
+                stretchToWidth -> maxOf(560.dp, maxWidth, (rows.size * 48).dp)
+                else -> maxOf(560.dp, (rows.size * 48).dp)
             }
             val scroll = rememberChartScrollState()
             val scope = rememberCoroutineScope()
@@ -813,18 +720,18 @@ internal fun CashflowChart(
                         strokeWidth = 1f,
                     )
                     val group = size.width / rows.size
+                    val barWidth = (group * BarShareOfGroup).coerceAtMost(BarMaxWidth.toPx())
                     rows.forEachIndexed { index, row ->
                         val x = group * index + group / 2f
                         val incomeHeight = incomeHeights[index] * (size.height * .42f)
                         val expenseHeight = expenseHeights[index] * (size.height * .42f)
-                        drawRect(incomeColor, Offset(x - 5f, baseline - incomeHeight), Size(10f, incomeHeight))
-                        drawRect(expenseColor, Offset(x - 5f, baseline), Size(10f, expenseHeight))
+                        drawRect(incomeColor, Offset(x - barWidth / 2f, baseline - incomeHeight), Size(barWidth, incomeHeight))
+                        drawRect(expenseColor, Offset(x - barWidth / 2f, baseline), Size(barWidth, expenseHeight))
                     }
                 }
                 ChartLabels(
-                    labels = rows.map { it.label.takeLast(5) },
+                    labels = rows.map { it.number },
                     show = { index -> index % labelStep == 0 || index == rows.lastIndex },
-                    centerInGroups = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -857,68 +764,13 @@ internal fun CashflowChart(
     }
 }
 
+/** Each label in the middle of the room of its bar. */
 @Composable
-private fun ChartLabels(
-    labels: List<String>,
-    show: (Int) -> Boolean,
-    modifier: Modifier = Modifier,
-    horizontalInset: Dp = 0.dp,
-    centerInGroups: Boolean = false,
-) {
-    val visibleLabels = labels.mapIndexedNotNull { index, label ->
-        if (show(index)) index to label else null
-    }
-    if (centerInGroups) {
-        Row(
-            modifier = modifier.height(24.dp),
-            horizontalArrangement = Arrangement.Start,
-        ) {
-            labels.forEachIndexed { index, label ->
-                Box(
-                    Modifier.weight(1f).fillMaxHeight(),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    if (show(index)) {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Ledgera.colors.muted,
-                        )
-                    }
-                }
-            }
-        }
-        return
-    }
-    Layout(
-        content = {
-            visibleLabels.forEach { (_, label) ->
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Ledgera.colors.muted,
-                )
-            }
-        },
-        modifier = modifier.height(20.dp).fillMaxWidth(),
-    ) { measurables, constraints ->
-        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-        val width = constraints.maxWidth
-        val height = placeables.maxOfOrNull { it.height } ?: 0
-        val inset = horizontalInset.roundToPx()
-        val usableWidth = (width - inset * 2).coerceAtLeast(1)
-        layout(width, height) {
-            placeables.forEachIndexed { childIndex, placeable ->
-                val dataIndex = visibleLabels[childIndex].first
-                val targetX = if (labels.size == 1) {
-                    width / 2
-                } else if (centerInGroups) {
-                    ((dataIndex + 0.5f) / labels.size * width).toInt()
-                } else {
-                    inset + (dataIndex.toFloat() / labels.lastIndex * usableWidth).toInt()
-                }
-                val x = (targetX - placeable.width / 2).coerceIn(0, width - placeable.width)
-                placeable.place(x, 0)
+private fun ChartLabels(labels: List<String>, show: (Int) -> Boolean, modifier: Modifier = Modifier) {
+    Row(modifier.height(24.dp)) {
+        labels.forEachIndexed { index, label ->
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                if (show(index)) Text(label, style = MaterialTheme.typography.labelSmall, color = Ledgera.colors.muted)
             }
         }
     }

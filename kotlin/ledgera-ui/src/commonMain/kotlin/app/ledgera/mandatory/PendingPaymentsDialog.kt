@@ -39,6 +39,7 @@ import app.ledgera.ui.DestructiveButton
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.WalletBadge
+import app.ledgera.ui.WalletSelector
 import app.ledgera.ui.dialogWidth
 import app.ledgera.validation.DateValidation
 
@@ -205,12 +206,7 @@ private fun PendingPaymentFields(
             )
         }
     }
-    WalletChips(
-        title = "Wallet",
-        wallets = state.wallets,
-        selectedWalletId = row.walletId,
-        onSelected = { viewModel.setWallet(row.key, it) },
-    )
+    WalletSelector(state.wallets, row.walletId, { viewModel.setWallet(row.key, it.id) })
     Caption("The template stays as it is.")
 }
 

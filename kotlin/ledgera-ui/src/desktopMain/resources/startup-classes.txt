@@ -856,6 +856,8 @@ androidx.compose.foundation.interaction.FocusInteractionKt$collectIsFocusedAsSta
 androidx.compose.foundation.text.CoreTextFieldKt$CoreTextField$5$1$2
 kotlinx.coroutines.flow.internal.FlowExceptions_commonKt
 androidx.compose.runtime.composer.gapbuffer.changelist.Operation$AppendValue
+app.ledgera.shell.PlaceTransitionKt
+app.ledgera.ui.WalletSelectorKt
 app.ledgera.ui.WalletBadgeKt
 app.ledgera.ui.TagColorKt
 kotlin.text.MatcherMatchResult$groupValues$1
@@ -951,10 +953,10 @@ androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScopeImpl
 androidx.compose.foundation.lazy.layout.IntervalList
 androidx.compose.foundation.lazy.layout.MutableIntervalList
 androidx.compose.foundation.lazy.layout.IntervalList$Interval
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$14$2$0$0$0$0$$inlined$items$default$1
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$14$2$0$0$0$0$$inlined$items$default$2
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$14$2$0$0$0$0$$inlined$items$default$3
-app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$14$2$0$0$0$0$$inlined$items$default$4
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$16$2$0$0$0$0$$inlined$items$default$1
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$16$2$0$0$0$0$$inlined$items$default$2
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$16$2$0$0$0$0$$inlined$items$default$3
+app.ledgera.operations.OperationsScreenKt$OperationsScreen$lambda$31$16$2$0$0$0$0$$inlined$items$default$4
 androidx.compose.foundation.lazy.layout.LazyLayoutIntervalContent$Interval
 androidx.compose.foundation.lazy.LazyListInterval
 androidx.compose.foundation.lazy.layout.LazyLayoutKeyIndexMap

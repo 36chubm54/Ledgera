@@ -2,6 +2,8 @@ package app.ledgera.settings
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import app.ledgera.theme.LocalPhoneLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -40,6 +42,13 @@ class SettingsPagesTest {
     }
 
     @Test
+    fun aPhoneOpensThePageFromTheListOfTheWholeScreen() {
+        val opened = render(width = 400, phone = true) { click(Offset(100f, 8f + 64f + 32f)) }
+        assertEquals(SettingsPage.Appearance, opened.page)
+        assertEquals(Offset.Zero, opened.content, "no page is composed under the list")
+    }
+
+    @Test
     fun syncPageIsMarkedOnlyWhenSomethingWaits() {
         assertNull(syncPageBadge(SyncUiState(enabled = true)))
         assertNull(syncPageBadge(SyncUiState(enabled = false, conflictTotal = 3)))
@@ -58,12 +67,14 @@ class SettingsPagesTest {
 
     private class Rendered(val page: SettingsPage, val content: Offset)
 
-    private fun render(width: Int, actions: Pointer.() -> Unit = {}): Rendered {
+    private fun render(width: Int, phone: Boolean = false, actions: Pointer.() -> Unit = {}): Rendered {
         var page by mutableStateOf(SettingsPage.General)
         var content = Offset.Zero
         ImageComposeScene(width, 600) {
-            SettingsPagesLayout(page, { page = it }, rememberSettingsPageScroll(), emptyMap()) {
-                Box(Modifier.fillMaxSize().onGloballyPositioned { content = it.positionInRoot() })
+            CompositionLocalProvider(LocalPhoneLayout provides phone) {
+                SettingsPagesLayout(page, { page = it }, rememberSettingsPageScroll(), emptyMap(), listOpen = phone) {
+                    Box(Modifier.fillMaxSize().onGloballyPositioned { content = it.positionInRoot() })
+                }
             }
         }.use { scene ->
             scene.render(0)

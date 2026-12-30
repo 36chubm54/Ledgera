@@ -36,21 +36,14 @@ import app.ledgera.ui.LedgeraCard
 import app.ledgera.ui.dialogWidth
 import app.ledgera.validation.currentEpochSeconds
 
-/** Settings card: the running version, what is new, and installing it. */
+/** Settings card: what is new and installing it. The running version is in [AboutSection] over it. */
 @Composable
 internal fun UpdateSection(viewModel: UpdateViewModel, onInstall: () -> Unit) {
     val state by viewModel.state.collectAsState()
     val status = state.status
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                LText("Updates", style = MaterialTheme.typography.titleMedium)
-                LText(
-                    if (state.app.build > 0) "Version ${state.app.version}, build ${state.app.build}" else "Version ${state.app.version}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ledgera.colors.muted,
-                )
-            }
+            LText("Updates", style = MaterialTheme.typography.titleMedium)
             if (!state.supported) {
                 LText("This copy does not update itself: install new versions by hand.", style = MaterialTheme.typography.bodyMedium)
                 return@Column

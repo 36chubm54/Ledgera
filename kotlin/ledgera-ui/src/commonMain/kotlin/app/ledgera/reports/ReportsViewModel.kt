@@ -33,6 +33,8 @@ data class ReportsUiState(
     val totalsMode: String = "fixed",
     val groupByCategory: Boolean = false,
     val result: ReportResult? = null,
+    /** What the export button saves without asking: the format chosen last. */
+    val exportFormat: String = "csv",
     /** The ledger changed since, and the same report would come out different now. */
     val resultOutdated: Boolean = false,
     val periodStartError: String? = null,
@@ -157,6 +159,7 @@ class ReportsViewModel(
     ) {
         val current = mutableState.value
         val report = current.result ?: return fail("Generate a report before exporting")
+        mutableState.value = current.copy(exportFormat = format)
         fileActions.saveReportPath(format) { target ->
             export(format, report.filters.copy(language = language, region = region), target, pdfPalette)
         }

@@ -37,6 +37,7 @@ import app.ledgera.shell.LedgerBusyDialog
 import app.ledgera.shell.SectionBar
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.ui.LaunchSplash
+import app.ledgera.shell.DesktopSection
 import app.ledgera.ui.ContrastingSystemBars
 import app.ledgera.ui.LocalTouchHints
 import app.ledgera.ui.TouchHints
@@ -130,6 +131,9 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         else -> SectionBar.Bottom
                     }
                     BackHandler(enabled = navigation.canGoBack && !setupPending) { ledger.navigation.goBack() }
+                    val shell by ledger.shell.state.collectAsState()
+                    val onSettingsPage = phone && navigation.section == DesktopSection.Settings && !shell.settingsListOpen
+                    BackHandler(enabled = onSettingsPage && !setupPending) { ledger.shell.openSettingsList() }
                     var reserveDays by remember { mutableStateOf(settings.distributionReserveDays) }
                     AppShell(
                         ledger = ledger,
@@ -151,6 +155,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         onStartupNoticeShown = { notice = null },
                         suggestedCurrency = currency,
                         sectionBar = sectionBar,
+                        appBuild = app.build,
                         operationsFileActions = app.files.operations,
                         mandatoryFileActions = app.files.mandatory,
                         reportsFileActions = app.files.reports,

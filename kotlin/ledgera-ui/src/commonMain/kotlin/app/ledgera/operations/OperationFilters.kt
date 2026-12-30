@@ -48,7 +48,8 @@ import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.Caption
 import app.ledgera.ui.LedgerDateField
-import app.ledgera.ui.WalletBadge
+import app.ledgera.ui.PeriodAndWallet
+import app.ledgera.ui.WalletSelector
 import app.ledgera.ui.ledgerExpenseColor
 import app.ledgera.ui.ledgerIncomeColor
 
@@ -122,50 +123,38 @@ internal fun OperationFilters(
                     label = { LText("Without transfers") },
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // A budget may end after today, and its operations are listed for its whole term.
-                LedgerDateField(
-                    modifier = Modifier.weight(1f),
-                    value = filter.startDate.orEmpty(),
-                    onValueChange = { onFilterChanged(filter.copy(startDate = it.ifBlank { null })) },
-                    label = "From",
-                    required = false,
-                    allowFuture = true,
-                )
-                LedgerDateField(
-                    modifier = Modifier.weight(1f),
-                    value = filter.endDate.orEmpty(),
-                    onValueChange = { onFilterChanged(filter.copy(endDate = it.ifBlank { null })) },
-                    label = "To",
-                    required = false,
-                    allowFuture = true,
-                )
-            }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = filter.walletId == null,
-                    onClick = { onFilterChanged(filter.copy(walletId = null)) },
-                    label = { LText("All wallets") },
-                )
-                wallets.forEach { wallet ->
-                    FilterChip(
-                        selected = filter.walletId == wallet.id,
-                        onClick = { onFilterChanged(filter.copy(walletId = wallet.id)) },
-                        label = {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                WalletBadge(wallet, 20.dp)
-                                Text(wallet.name.systemDisplayName())
-                            }
-                        },
+            PeriodAndWallet(
+                { field ->
+                    LedgerDateField(
+                        modifier = field,
+                        value = filter.startDate.orEmpty(),
+                        onValueChange = { onFilterChanged(filter.copy(startDate = it.ifBlank { null })) },
+                        label = "From",
+                        required = false,
+                        allowFuture = true,
                     )
-                }
-            }
+                },
+                { field ->
+                    // A budget may end after today, and its operations are listed for its whole term.
+                    LedgerDateField(
+                        modifier = field,
+                        value = filter.endDate.orEmpty(),
+                        onValueChange = { onFilterChanged(filter.copy(endDate = it.ifBlank { null })) },
+                        label = "To",
+                        required = false,
+                        allowFuture = true,
+                    )
+                },
+                { field ->
+                    WalletSelector(
+                        wallets,
+                        filter.walletId,
+                        { onFilterChanged(filter.copy(walletId = it.id)) },
+                        field,
+                        onAll = { onFilterChanged(filter.copy(walletId = null)) },
+                    )
+                },
+            )
         }
         if (filter != OperationFilter()) {
             FilterStrip(filter, inEffect, wallets, totals, templateName, onFilterChanged)

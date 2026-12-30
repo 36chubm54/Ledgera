@@ -96,6 +96,19 @@ internal suspend fun LazyListState.revealCentered(index: Int) {
     animateScrollToItem(index, centerOffset)
 }
 
+/**
+ * Scrolls a page whose journal starts with the item at [index], its heading, until the heading is at
+ * the top. Does nothing when everything from the heading to the last row is on screen already.
+ */
+internal suspend fun LazyListState.revealFrom(index: Int) {
+    val info = layoutInfo
+    val heading = info.visibleItemsInfo.firstOrNull { it.index == index }
+    val last = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 }
+    val whole = heading != null && last != null && heading.offset >= info.viewportStartOffset &&
+        last.offset + last.size <= info.viewportEndOffset
+    if (!whole) animateScrollToItem(index)
+}
+
 /** The same for a [row] of a [page] that scrolls as a whole. */
 internal suspend fun ScrollState.revealCentered(page: LayoutCoordinates, row: LayoutCoordinates) {
     if (!page.isAttached || !row.isAttached) return

@@ -10,6 +10,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -575,16 +576,25 @@ fun FieldPair(first: @Composable (Modifier) -> Unit, second: @Composable (Modifi
     }
 }
 
-/** Choices of a form: one line that scrolls sideways, or as many lines as they need on a phone. */
-@OptIn(ExperimentalLayoutApi::class)
+private val PeriodAndWalletOneLineMinWidth = 640.dp
+
+/** The dates and the wallet of a filter: in one line, or the wallet under the dates where three fields are too tight. */
 @Composable
-fun ChipRow(modifier: Modifier = Modifier, chips: @Composable () -> Unit) {
-    if (LocalPhoneLayout.current) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) { chips() }
+internal fun PeriodAndWallet(
+    from: @Composable (Modifier) -> Unit,
+    to: @Composable (Modifier) -> Unit,
+    wallet: @Composable (Modifier) -> Unit,
+) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    if (!LocalPhoneLayout.current && maxWidth >= PeriodAndWalletOneLineMinWidth) {
+        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+            from(Modifier.weight(1f))
+            to(Modifier.weight(1f))
+            wallet(Modifier.weight(1f))
+        }
     } else {
-        Row(
-            modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-        ) { chips() }
+        Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+            FieldPair(from, to)
+            wallet(Modifier)
+        }
     }
 }

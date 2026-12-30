@@ -116,6 +116,33 @@ class LedgerNavigationTest {
     }
 
     @Test
+    fun tabsOfOneRowAreOneStepOfTheHistory() {
+        act { open(DesktopSection.Reports) }
+        act { turnTo(DesktopSection.Budget) }
+        act { turnTo(DesktopSection.Debts) }
+        assertEquals(DesktopSection.Debts, section)
+        act { goBack() }
+        assertEquals(DesktopSection.Operations, section)
+        assertTrue(navigation.state.value.cameBack)
+        act { open(DesktopSection.Reports) }
+        assertFalse(navigation.state.value.cameBack)
+    }
+
+    @Test
+    fun onlyAFigureAsksForTheJournalToComeIntoView() {
+        act { open(DesktopSection.Analytics) }
+        assertFalse(journal.journalWanted)
+        act { openRecords(food) }
+        assertTrue(journal.journalWanted)
+        ledger.operations.journalBroughtIntoView()
+        assertFalse(journal.journalWanted)
+
+        act { openRecords(salary) }
+        act { goBack() }
+        assertFalse(journal.journalWanted, "Back returns to its own place")
+    }
+
+    @Test
     fun aFigureOpensItsRecordsAndBackGivesThePreviousFilterBack() {
         changeFilter(salary)
         act { open(DesktopSection.Analytics) }

@@ -1,5 +1,6 @@
 package app.ledgera.runtime
 
+import app.ledgera.model.AppBuild
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -28,6 +29,7 @@ private fun deviceName(context: Context): String =
 @OptIn(ExperimentalCoroutinesApi::class)
 class AndroidLedger(context: Context, relayServer: String) {
     val settings = AndroidSettings(context)
+    val build = AppBuild(context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val files = AndroidFiles(context, scope)
     private val profile = LedgerProfile(

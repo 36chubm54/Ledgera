@@ -93,6 +93,8 @@ import app.ledgera.theme.AppearanceSettings
 import app.ledgera.localization.AppLanguage
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.RegionOption
+import app.ledgera.model.AppBuild
+import app.ledgera.theme.localizedLabel
 import app.ledgera.shortcuts.formKeyboardNavigation
 import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.focusOnOpen
@@ -163,6 +165,9 @@ fun SettingsScreen(
     profiles: ProfilesViewModel? = null,
     /** Something typed anywhere in the app that switching the profile would lose. */
     unsavedInput: () -> Boolean = { false },
+    appBuild: AppBuild? = null,
+    /** On a phone: the list of pages is shown instead of [page]. */
+    listOpen: Boolean = false,
 ) {
     val state by viewModel.state.collectAsState()
     val localization = LocalAppLocalization.current
@@ -242,10 +247,26 @@ fun SettingsScreen(
             if (protection != null && (protection.reminder || protection.keyFileLost || protection.error != null)) put(SettingsPage.Data, "!")
         },
         modifier = modifier,
+        listOpen = listOpen,
+        summaries = mapOf(
+            SettingsPage.General to listOf(
+                localization.language.nativeName,
+                regionOptions.firstOrNull { it.code == localization.region }?.displayName ?: localization.region,
+            ).joinToString(" · "),
+            SettingsPage.Appearance to "${appearance.mode.localizedLabel(localization)} · ${localization.text(appearance.theme.label)}",
+            SettingsPage.Wallets to localization.text("Active wallets: ${state.wallets.count { it.active }}"),
+            SettingsPage.Currencies to localization.text("Base currency: ${state.baseCurrency}"),
+            SettingsPage.Sync to localization.text(if (syncViewModel?.state?.collectAsState()?.value?.enabled == true) "On" else "Off"),
+            SettingsPage.Data to localization.text("Encryption, backups and the audit"),
+            SettingsPage.About to appBuild?.let { localization.text("Version ${it.version}") }.orEmpty(),
+        ).filterValues { it.isNotEmpty() },
     ) { shown ->
         when (shown) {
-            SettingsPage.General -> {
+            SettingsPage.About -> {
+                AboutSection(appBuild)
                 updateViewModel?.let { UpdateSection(it, onInstall = onInstallUpdate) }
+            }
+            SettingsPage.General -> {
                 LocalizationSection(
                     language = localization.language,
                     region = localization.region,

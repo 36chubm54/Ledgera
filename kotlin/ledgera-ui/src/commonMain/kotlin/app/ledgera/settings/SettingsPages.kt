@@ -36,17 +36,35 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.text.style.TextOverflow
 import app.ledgera.localization.LText
+import app.ledgera.resources.Res
+import app.ledgera.resources.ic_about
+import app.ledgera.resources.ic_appearance
+import app.ledgera.resources.ic_currencies
+import app.ledgera.resources.ic_data
+import app.ledgera.resources.ic_general
+import app.ledgera.resources.ic_sync
+import app.ledgera.resources.ic_wallet
+import app.ledgera.shell.PlaceTransition
+import app.ledgera.theme.Ledgera
+import app.ledgera.theme.LocalPhoneLayout
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 import app.ledgera.theme.LedgeraSpacing
 
 /** Pages of the Settings tab, in list order. A new card goes on the page of its subject. */
-enum class SettingsPage(val label: String) {
-    General("General"),
-    Appearance("Appearance"),
-    Wallets("Wallets"),
-    Currencies("Currencies"),
-    Sync("Synchronization"),
-    Data("Data"),
+enum class SettingsPage(val label: String, internal val icon: DrawableResource) {
+    General("General", Res.drawable.ic_general),
+    Appearance("Appearance", Res.drawable.ic_appearance),
+    Wallets("Wallets", Res.drawable.ic_wallet),
+    Currencies("Currencies", Res.drawable.ic_currencies),
+    Sync("Synchronization", Res.drawable.ic_sync),
+    Data("Data", Res.drawable.ic_data),
+    About("About", Res.drawable.ic_about),
 }
 
 /** One scroll position per page, so a page opens where it was left. */
@@ -68,6 +86,9 @@ internal val SettingsWideWidth = 840.dp
 /**
  * Page list on the left and the selected page on the right; in a narrow window the list becomes
  * chips above the page. [badges] marks pages that hold something waiting for the user.
+ *
+ * On a phone the list is a screen of its own ([listOpen]) that says under each page what is set there
+ * ([summaries], already translated), and the page takes its place.
  */
 @Composable
 internal fun SettingsPagesLayout(
@@ -76,8 +97,17 @@ internal fun SettingsPagesLayout(
     scroll: SettingsPageScroll,
     badges: Map<SettingsPage, String>,
     modifier: Modifier = Modifier,
+    listOpen: Boolean = false,
+    summaries: Map<SettingsPage, String> = emptyMap(),
     content: @Composable ColumnScope.(SettingsPage) -> Unit,
 ) {
+    if (LocalPhoneLayout.current) {
+        PlaceTransition(page.takeUnless { listOpen }, forward = { _, to -> to != null }, modifier.fillMaxSize()) { shown ->
+            if (shown == null) SettingsPageList(badges, summaries, onPageChange) else PageContent(shown, scroll, Modifier, content)
+        }
+        return
+    }
+    val further = { from: SettingsPage, to: SettingsPage -> to > from }
     BoxWithConstraints(modifier.fillMaxSize()) {
         if (maxWidth >= SettingsWideWidth) {
             Row(Modifier.fillMaxSize()) {
@@ -94,7 +124,7 @@ internal fun SettingsPagesLayout(
                         PageListItem(item, selected = item == page, badge = badges[item], onClick = { onPageChange(item) })
                     }
                 }
-                PageContent(page, scroll, Modifier.weight(1f), content = content)
+                PlaceTransition(page, further, Modifier.weight(1f).fillMaxHeight()) { PageContent(it, scroll, Modifier, content) }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -117,7 +147,7 @@ internal fun SettingsPagesLayout(
                 HorizontalDivider(
                     color = if (scroll[page].canScrollBackward) MaterialTheme.colorScheme.outlineVariant else Color.Transparent,
                 )
-                PageContent(page, scroll, Modifier.weight(1f), content = content)
+                PlaceTransition(page, further, Modifier.weight(1f).fillMaxWidth()) { PageContent(it, scroll, Modifier, content) }
             }
         }
     }
@@ -180,6 +210,34 @@ private fun PageContent(
             verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
         ) {
             content(page)
+        }
+    }
+}
+
+/** The first screen of the settings of a phone. */
+@Composable
+private fun SettingsPageList(badges: Map<SettingsPage, String>, summaries: Map<SettingsPage, String>, onOpen: (SettingsPage) -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LedgeraSpacing.sm)) {
+        SettingsPage.entries.forEach { page ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable(role = Role.Button) { onOpen(page) }
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = LedgeraSpacing.lg, vertical = LedgeraSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg),
+            ) {
+                Icon(painterResource(page.icon), contentDescription = null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f)) {
+                    LText(page.label, style = MaterialTheme.typography.bodyLarge)
+                    summaries[page]?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                badges[page]?.let { Badge { Text(it) } }
+            }
         }
     }
 }

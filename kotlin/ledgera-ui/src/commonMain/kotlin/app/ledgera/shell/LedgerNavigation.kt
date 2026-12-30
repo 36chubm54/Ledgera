@@ -32,6 +32,8 @@ data class LedgerNavigationState(
     /** Places visited before and after this one, nearest last. They live until the ledger closes. */
     val backStack: List<LedgerPlace> = emptyList(),
     val forwardStack: List<LedgerPlace> = emptyList(),
+    /** The way to [place] was back, so its screen comes from the left whatever it is. */
+    val cameBack: Boolean = false,
 ) {
     val section: DesktopSection get() = place.section
     val canGoBack: Boolean get() = backStack.isNotEmpty()
@@ -71,6 +73,14 @@ class LedgerNavigation(
         if (section != state.value.section) step(LedgerPlace(section), replacesFilter = false)
     }
 
+    /** Turns to a tab of the same row: Back leaves the row instead of walking through its tabs. */
+    fun turnTo(section: DesktopSection) {
+        val current = state.value
+        if (section == current.section) return
+        scrolls[section]?.wanted = null
+        mutableState.value = LedgerNavigationState(LedgerPlace(section), current.backStack)
+    }
+
     /** Lists the records a figure adds up; [filter] is the one that came with it from the engine. */
     fun openRecords(filter: OperationFilter) {
         val wanted = filter.fromEngineDates()
@@ -78,7 +88,7 @@ class LedgerNavigation(
         if (current.section != DesktopSection.Operations || journal.state.value.filterInEffect != wanted) {
             step(LedgerPlace(DesktopSection.Operations), replacesFilter = true)
         }
-        journal.show(wanted)
+        journal.show(wanted, bringIntoView = true)
     }
 
     /** Brings one operation into view, without a filter if it is hidden by one. */
@@ -120,6 +130,7 @@ class LedgerNavigation(
             place = previous,
             backStack = current.backStack.dropLast(1),
             forwardStack = current.forwardStack + leaving(replacesFilter = previous.journal != null),
+            cameBack = true,
         )
         restore(previous)
     }
@@ -147,6 +158,7 @@ class LedgerNavigation(
             current.place.reformat(),
             current.backStack.map { it.reformat() },
             current.forwardStack.map { it.reformat() },
+            current.cameBack,
         )
     }
 

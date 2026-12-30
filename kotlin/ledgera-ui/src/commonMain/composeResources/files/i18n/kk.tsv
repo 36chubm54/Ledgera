@@ -1545,3 +1545,12 @@ The other device declined the connection. To ask again, open the Sync page there
 The connection was not confirmed in time: try again	Қосылу уақытында расталмады: қайта көріңіз
 The other device is answering another request: try again in a minute	Екінші құрылғы басқа сұрауға жауап беруде: бір минуттан кейін қайталаңыз
 Already use Ledgera on another device? Open Settings, Sync there and tap it in the list below to get the same ledger here. You can skip this step.	Ledgera-ны басқа құрылғыда қолданасыз ба? Сонда «Баптаулар», «Синхрондау» бетін ашып, төмендегі тізімнен таңдаңыз: осында да сол есеп болады. Бұл қадамды өткізіп жіберуге болады.
+Choose a wallet	Әмиянды таңдаңыз
+Choose the export format	Экспорт пішімін таңдау
+About	Қолданба туралы
+Personal finances on your own devices. Free software under the MIT license.	Жеке қаржы өз құрылғыларыңызда. MIT лицензиясы бойынша еркін бағдарлама.
+Source code	Бастапқы код
+Active wallets: {count}	Белсенді әмияндар: {count}
+Encryption, backups and the audit	Шифрлау, сақтық көшірмелер және деректерді тексеру
+On	Қосулы
+Off	Өшірулі

@@ -1,6 +1,5 @@
 package app.ledgera.operations
 
-import app.ledgera.ui.ChipRow
 import app.ledgera.ui.LocalTouchHints
 import app.ledgera.ui.chosenFileLabel
 import app.ledgera.ui.SaveTarget
@@ -80,6 +79,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -109,6 +112,7 @@ import app.ledgera.ui.AutocompleteTextField
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.TagAutocompleteField
 import app.ledgera.ui.WalletBadge
+import app.ledgera.ui.WalletSelector
 import app.ledgera.ui.WalletSparkline
 import app.ledgera.ui.tagContentColorFor
 import app.ledgera.ui.toComposeTagColor
@@ -137,6 +141,9 @@ private val OperationsNarrowJournalHeight = 640.dp
 
 /** On a phone the wallets and the filters are rows of the same list as the journal. */
 private const val PHONE_ITEMS_BEFORE_JOURNAL = 2
+
+/** The filters, which begin with the name of the journal. */
+private const val PHONE_JOURNAL_HEADING = 1
 
 object NoOperationsFileActions : OperationsFileActions {
     override fun openImportPath(onChosen: (path: String) -> Unit) = Unit
@@ -236,6 +243,21 @@ fun OperationsScreen(
             scroll.awaitRestored()
             if (narrow) interruptibleScroll { journalBringIntoView.bringIntoView() }
             interruptibleScroll { journalListState.revealCentered(if (phone) index + PHONE_ITEMS_BEFORE_JOURNAL else index) }
+        }
+        LaunchedEffect(state.journalWanted, state.loading) {
+            if (!state.journalWanted || state.loading) return@LaunchedEffect
+            // Let the list lay out the new rows before measuring where they are.
+            withFrameNanos { }
+            if (phone) interruptibleScroll { journalListState.revealFrom(PHONE_JOURNAL_HEADING) }
+            if (narrow) interruptibleScroll { journalBringIntoView.bringIntoView() }
+            viewModel.journalBroughtIntoView()
+        }
+        if (state.journalWanted) {
+            LaunchedEffect(journalListState, pageScrollState) {
+                merge(journalListState.interactionSource.interactions, pageScrollState.interactionSource.interactions)
+                    .first { it is DragInteraction.Start }
+                viewModel.journalBroughtIntoView()
+            }
         }
         val viewOnly = LocalViewOnly.current
         val openTransfer = {
@@ -778,20 +800,18 @@ private fun CreateTransferDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else {
-                    LText("From wallet", style = MaterialTheme.typography.labelLarge)
-                    WalletChips(wallets, fromWalletId) { wallet ->
+                    WalletSelector(wallets, fromWalletId, label = "From wallet", onSelected = { wallet ->
                         fromWalletId = wallet.id
                         currency = wallet.currency
                         commissionCurrency = wallet.currency
                         if (toWalletId == wallet.id) {
                             toWalletId = wallets.firstOrNull { it.id != wallet.id }?.id ?: 0L
                         }
-                    }
-                    LText("To wallet", style = MaterialTheme.typography.labelLarge)
-                    WalletChips(wallets, toWalletId) { wallet ->
+                    })
+                    WalletSelector(wallets, toWalletId, label = "To wallet", onSelected = { wallet ->
                         toWalletId = wallet.id
                         if (wallet.currency == sourceWallet?.currency) currency = wallet.currency
-                    }
+                    })
                 }
                 LedgerDateField(
                     modifier = dialogFieldModifier().focusOnOpen(initialFocus),
@@ -878,28 +898,6 @@ private fun CreateTransferDialog(
             TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
-}
-
-@Composable
-private fun WalletChips(
-    wallets: List<WalletOption>,
-    selectedWalletId: Long,
-    onWalletChanged: (WalletOption) -> Unit,
-) {
-    ChipRow(Modifier.width(DialogContentWidth)) {
-        wallets.forEach { wallet ->
-            FilterChip(
-                selected = wallet.id == selectedWalletId,
-                onClick = { onWalletChanged(wallet) },
-                label = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        WalletBadge(wallet, 20.dp)
-                        Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                    }
-                },
-            )
-        }
-    }
 }
 
 @Composable
@@ -1073,21 +1071,7 @@ private fun CreateOperationForm(
                 FilterChip(type == "income", { onTypeChanged("income") }, label = { LText("Income") })
                 FilterChip(type == "expense", { onTypeChanged("expense") }, label = { LText("Expense") })
             }
-            LText("Wallet", style = MaterialTheme.typography.labelLarge)
-            ChipRow(Modifier.width(DialogContentWidth)) {
-                wallets.forEach { wallet ->
-                    FilterChip(
-                        selected = wallet.id == walletId,
-                        onClick = { onWalletChanged(wallet) },
-                        label = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                WalletBadge(wallet, 20.dp)
-                                Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                            }
-                        },
-                    )
-                }
-            }
+            WalletSelector(wallets, walletId, onWalletChanged)
         }
         LedgerDateField(
             modifier = dialogFieldModifier().focusOnOpen(initialFocus),
@@ -1245,22 +1229,7 @@ private fun EditOperationFields(
             FilterChip(draft.type == "income", { onDraftChanged(draft.copy(type = "income")) }, label = { LText("Income") })
             FilterChip(draft.type == "expense", { onDraftChanged(draft.copy(type = "expense")) }, label = { LText("Expense") })
         }
-        ChipRow(Modifier.width(DialogContentWidth)) {
-            wallets.forEach { wallet ->
-                FilterChip(
-                    selected = wallet.id == draft.walletId,
-                    onClick = {
-                        onDraftChanged(draft.copy(walletId = wallet.id))
-                    },
-                    label = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            WalletBadge(wallet, 20.dp)
-                            Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                        }
-                    },
-                )
-            }
-        }
+        WalletSelector(wallets, draft.walletId, { onDraftChanged(draft.copy(walletId = it.id)) })
         LedgerDateField(
             modifier = dialogFieldModifier().focusOnOpen(initialFocus),
             value = draft.date,
@@ -1358,19 +1327,17 @@ private fun EditTransferDialog(
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 if (changedElsewhere) ChangedElsewhereNotice(onTakeChangedVersion)
-                LText("From wallet", style = MaterialTheme.typography.labelLarge)
-                WalletChips(wallets, draft.fromWalletId) { wallet ->
+                WalletSelector(wallets, draft.fromWalletId, label = "From wallet", onSelected = { wallet ->
                     val nextToWallet = if (draft.toWalletId == wallet.id) {
                         wallets.firstOrNull { it.id != wallet.id }?.id ?: 0L
                     } else {
                         draft.toWalletId
                     }
                     onDraftChanged(draft.copy(fromWalletId = wallet.id, toWalletId = nextToWallet))
-                }
-                LText("To wallet", style = MaterialTheme.typography.labelLarge)
-                WalletChips(wallets, draft.toWalletId) { wallet ->
+                })
+                WalletSelector(wallets, draft.toWalletId, label = "To wallet", onSelected = { wallet ->
                     onDraftChanged(draft.copy(toWalletId = wallet.id))
-                }
+                })
                 LedgerDateField(
                     modifier = dialogFieldModifier().focusOnOpen(initialFocus),
                     value = draft.date,

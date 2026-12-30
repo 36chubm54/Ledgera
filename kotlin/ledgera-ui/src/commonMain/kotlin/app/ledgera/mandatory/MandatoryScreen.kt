@@ -1,6 +1,5 @@
 package app.ledgera.mandatory
 
-import app.ledgera.ui.ChipRow
 import app.ledgera.ui.chosenFileLabel
 import app.ledgera.ui.SaveTarget
 import androidx.compose.foundation.text.KeyboardOptions
@@ -11,7 +10,6 @@ import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.LText
-import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 
@@ -95,6 +93,7 @@ import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.shortcuts.focusOnOpen
 import app.ledgera.shortcuts.shortcutTextInput
 import app.ledgera.ui.WalletBadge
+import app.ledgera.ui.WalletSelector
 import app.ledgera.validation.DateValidation
 
 interface MandatoryFileActions {
@@ -393,12 +392,7 @@ internal fun MandatoryTemplateDialog(
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 if (changedElsewhere) ChangedElsewhereNotice(onTakeChangedVersion)
-                WalletChips(
-                    title = "Wallet",
-                    wallets = wallets,
-                    selectedWalletId = draft.walletId,
-                    onSelected = { onDraftChange(draft.copy(walletId = it)) },
-                )
+                WalletSelector(wallets, draft.walletId, { onDraftChange(draft.copy(walletId = it.id)) })
                 val showOriginal = draft.id == null || draft.isForeign(baseCurrency)
                 if (showOriginal) {
                     SingleLineField(
@@ -510,12 +504,7 @@ internal fun AddMandatoryToRecordsDialog(
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) onSubmit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
-                WalletChips(
-                    title = "Wallet",
-                    wallets = wallets,
-                    selectedWalletId = draft.walletId,
-                    onSelected = { onDraftChange(draft.copy(walletId = it)) },
-                )
+                WalletSelector(wallets, draft.walletId, { onDraftChange(draft.copy(walletId = it.id)) })
                 LedgerDateField(
                     modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                     value = draft.date,
@@ -647,38 +636,6 @@ private fun ImportMandatoryPreviewDialog(
 
 private fun formatDateForInputHint(value: String): String =
     DateValidation.formatYmdToDmy(value).ifBlank { value }
-
-@Composable
-internal fun WalletChips(
-    title: String,
-    wallets: List<WalletOption>,
-    selectedWalletId: Long,
-    onSelected: (Long) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
-        LText(title, style = MaterialTheme.typography.labelLarge)
-        ChipRow(Modifier.fillMaxWidth()) {
-            wallets.forEach { wallet ->
-                val selected = wallet.id == selectedWalletId
-                if (selected) {
-                    Button(onClick = { onSelected(wallet.id) }) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                            WalletBadge(wallet, 20.dp)
-                            Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                        }
-                    }
-                } else {
-                    OutlinedButton(onClick = { onSelected(wallet.id) }) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                            WalletBadge(wallet, 20.dp)
-                            Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun PeriodChips(selectedPeriod: String, onSelected: (String) -> Unit) {

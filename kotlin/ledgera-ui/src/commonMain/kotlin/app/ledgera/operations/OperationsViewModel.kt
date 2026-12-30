@@ -88,6 +88,8 @@ data class OperationsUiState(
     val notice: String? = null,
     /** The journal row ([OperationJournalItem.key]) to bring into view and flash once, after a save in a dialog. */
     val journalHighlight: RowHighlight<String>? = null,
+    /** The page has to scroll to the start of the journal, once it is listed. */
+    val journalWanted: Boolean = false,
     /**
      * The entry open in the edit dialog changed on another device since the dialog opened;
      * saving would replace that change.
@@ -483,6 +485,11 @@ class OperationsViewModel(
         }
     }
 
+    /** The journal is in view, or the person scrolls by themselves. */
+    fun journalBroughtIntoView() {
+        if (mutableState.value.journalWanted) mutableState.value = mutableState.value.copy(journalWanted = false)
+    }
+
     fun select(recordId: Long) {
         val record = mutableState.value.records.firstOrNull { it.id == recordId }
         if (record?.transferId != null) {
@@ -576,14 +583,15 @@ class OperationsViewModel(
     /**
      * Shows the journal narrowed to [filter] instead of whatever it showed. The old rows go at
      * once, and so do the marks of selective delete: rows nobody sees any more must not be deleted.
+     * [bringIntoView] is for a person who asked for these very operations; Back has its own place.
      */
-    fun show(filter: OperationFilter) {
+    fun show(filter: OperationFilter, bringIntoView: Boolean = false) {
         pendingHighlightKey = null
         pendingReveal = null
         pendingReturn = null
         keepFullJournal()
         clearSelection()
-        mutableState.value = mutableState.value.copy(journalHighlight = null)
+        mutableState.value = mutableState.value.copy(journalHighlight = null, journalWanted = bringIntoView)
         if (showFullJournal(filter)) return
         mutableState.value = mutableState.value.copy(
             records = emptyList(),

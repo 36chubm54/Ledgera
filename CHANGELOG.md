@@ -42,6 +42,11 @@ This project adheres to Semantic Versioning.
 - Android 0.1.6: the ledger can be encrypted, and a locked one opens with the recovery key. Keys of the ledger and of the rate providers are kept with the Android Keystore. Exchange rates are refreshed on the phone, over HTTPS checked against the certificates of the system. How long a closed month stays open in the distribution is remembered.
 - Android 0.1.7: sync with other devices on the Wi-Fi and through the cloud, in Settings and in the first-launch wizard. The exchange runs while the app is open and starts at once on return to it.
 - Android 0.1.8: a "+" button on a phone adds operations, transfers, goals, assets, templates, debts, loans and budgets; with two choices it opens them and turns into a cross. The other actions of a page and the settings are in the menu of the bar over the screen.
+- Android 0.1.10: the screen of a phone has a panel at the top, and "More" opens its sections as a row of tabs that also turn by a swipe. The settings are a screen of their own without the bottom bar: a list of pages that says what is set on each, and Back returns from a page to the list.
+- Wallets are chosen from a list with search in every form and filter, Reports included, instead of rows of buttons: from the bottom of the screen on a phone, under the field on the desktop.
+- Settings: "About" with the version, the source code and the updates, which stood under "General".
+- Screens and tabs change with a short sideways motion, in the direction they lie; Back moves the other way. It is off when the system asks for less motion.
+- A figure that opens its operations scrolls the page to the journal on a phone and in a narrow window, unless the whole journal is in view.
 - Sync: devices pair with one tap. The Synchronization page and that step of the first-launch wizard look for devices by themselves; a tap on one asks on its screen, and both show the same short number to compare. The ledger goes to the device that has none; with entries on both the person chooses to take, to give or to merge. The code and the address still work. New UniFFI calls `sync_ask_*`, `sync_asked`, `sync_answer_asked`, `sync_take_given` and `sync_look_around`.
 - Android 0.1.9: pairing with one tap, as on the desktop.
 - Kotlin Desktop for more Linux systems: an `.rpm` (Fedora, openSUSE) and an AppImage that runs without installation. They are updated by hand: in-app updates still work with the `.deb` and the Windows `.msi` only.
@@ -121,6 +126,8 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Reports: the three export buttons are one with a choice of the format; it remembers the last one and works once the report is generated.
+- Charts: the bars of the cash flow are wider, Analytics shows capital by month as the dashboard does, and assets of a single category are a bar instead of a ring.
 - Currency rates are requested by the engine itself instead of the `curl` program, with the same limits: HTTPS only, checked redirects, a pinned public address for custom providers, keys only for the original host.
 - Texts about encryption say "device" instead of "computer", and the window for a provider key names the system password store instead of Windows Credential Manager, which is not where the key goes on Linux.
 - Kotlin Desktop: the refusal of an expense, transfer, payment or debt that a wallet cannot cover names the wallet. All of them are checked by one rule, so a loan or debt on a disabled wallet is refused only when the money really is short, and deleting an operation of a disabled wallet warns that it goes below zero.
@@ -176,6 +183,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Analytics: the cash-flow bars name the day and the month under them; with some regions the months read "/2026". On a phone the year fits whole and half a month is seen at once.
 - Cloud sync starts by itself when the app was opened without a network. It used to stay off until the next launch. Local-network sync no longer fails to start without one.
 - Operations: without a rate for one currency every wallet lost its current balance, and a wallet in that currency showed a wrong sum (its opening balance in dollars plus its operations in tenge). Such a wallet now says which rate is missing, in Settings too, and the others show their balances and sparklines as usual.
 - Reports and Analytics no longer refuse when a currency has no rate on this device, which an opening balance in it was enough for. They count the rest and name the currency; a figure without a rate is a dash and a partly counted one is marked "incomplete". The exchange difference counts only amounts that have a rate. Exported CSV, XLSX and PDF reports carry the same note under the title.

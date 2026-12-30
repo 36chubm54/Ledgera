@@ -1,6 +1,6 @@
 package app.ledgera.reports
 
-import app.ledgera.ui.FieldPair
+import app.ledgera.ui.PeriodAndWallet
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.MissingRatesNotice
 import app.ledgera.ui.ratedAmount
@@ -68,9 +68,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import app.ledgera.ui.AutocompleteTextField
+import app.ledgera.ui.SplitButton
+import app.ledgera.ui.WalletSelector
 import app.ledgera.ui.LedgerDateField
 import app.ledgera.ui.tagContentColorFor
 import app.ledgera.ui.toComposeTagColor
+
+/** The formats a report is saved in, by what the button for each says. */
+private val REPORT_EXPORTS = mapOf("csv" to "Export CSV", "xlsx" to "Export XLSX", "pdf" to "Export PDF")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -87,39 +92,28 @@ fun ReportsScreen(
     val export: (String) -> () -> Unit = { format ->
         { viewModel.export(format, fileActions, reportLanguage, reportRegion, pdfPalette.takeIf { format == "pdf" }) }
     }
-    val generate: @Composable RowScope.() -> Unit = {
+    val actions: @Composable RowScope.() -> Unit = {
         Button(onClick = viewModel::generate, enabled = !state.loading) { LText("Generate") }
+        SplitButton(
+            main = REPORT_EXPORTS.getValue(state.exportFormat),
+            onMain = export(state.exportFormat),
+            choices = REPORT_EXPORTS.map { (format, label) -> PageAction(label, onClick = export(format)) },
+            choicesLabel = "Choose the export format",
+            enabled = exportReady,
+        )
     }
     PageScaffold(
         loading = state.loading,
         scrollState = scrollState,
-        menu = listOf(
-            PageAction("Export CSV", enabled = exportReady, onClick = export("csv")),
-            PageAction("Export XLSX", enabled = exportReady, onClick = export("xlsx")),
-            PageAction("Export PDF", enabled = exportReady, onClick = export("pdf")),
-        ),
-        phoneToolbar = generate,
-        toolbar = {
-            generate()
-            OutlinedButton(onClick = export("csv"), enabled = exportReady) { LText("CSV") }
-            OutlinedButton(onClick = export("xlsx"), enabled = exportReady) { LText("XLSX") }
-            OutlinedButton(onClick = export("pdf"), enabled = exportReady) { LText("PDF") }
-        },
+        phoneToolbar = actions,
+        toolbar = actions,
     ) {
         SectionCard(null) {
-                FieldPair(
+                PeriodAndWallet(
                     { half -> LedgerDateField(state.periodStart, viewModel::updatePeriodStart, "From", half, required = false, externalError = state.periodStartError) },
                     { half -> LedgerDateField(state.periodEnd, viewModel::updatePeriodEnd, "To", half, required = false, externalError = state.periodEndError) },
+                    { third -> WalletSelector(state.wallets, state.walletId, { viewModel.updateWallet(it.id) }, third, onAll = { viewModel.updateWallet(null) }) },
                 )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                ) {
-                    FilterChip(state.walletId == null, { viewModel.updateWallet(null) }, label = { LText("All wallets") })
-                    state.wallets.forEach { wallet ->
-                        FilterChip(state.walletId == wallet.id, { viewModel.updateWallet(wallet.id) }, label = { Text(wallet.name.systemDisplayName()) })
-                    }
-                }
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     AutocompleteTextField(
                         value = state.category,

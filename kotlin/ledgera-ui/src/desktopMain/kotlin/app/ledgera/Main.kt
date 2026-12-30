@@ -81,6 +81,8 @@ import app.ledgera.shell.trayError
 import app.ledgera.shell.trayTooltipLines
 import app.ledgera.shortcuts.ShortcutRuntime
 import app.ledgera.theme.AppearanceSettings
+import app.ledgera.runtime.ReducedMotion
+import app.ledgera.shell.LocalReducedMotion
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.theme.DesktopThemePreferences
 import app.ledgera.resources.Res
@@ -272,7 +274,8 @@ private fun runApplication(args: Array<String>, activations: ReceiveChannel<Unit
             }
             // Runs after the SideEffect above has painted the native background.
             LaunchedEffect(Unit) { windowShown = true }
-            CompositionLocalProvider(LocalAppLocalization provides appLocalization) {
+            val reducedMotion by produceState(false) { value = withContext(Dispatchers.IO) { ReducedMotion().isAsked() } }
+            CompositionLocalProvider(LocalAppLocalization provides appLocalization, LocalReducedMotion provides reducedMotion) {
                 Surface {
                 val hostState by host.state.collectAsState()
                 val current = hostState.current

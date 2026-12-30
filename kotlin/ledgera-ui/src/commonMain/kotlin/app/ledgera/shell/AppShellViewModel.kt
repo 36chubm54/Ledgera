@@ -15,6 +15,10 @@ data class AppShellUiState(
     val sections: List<DesktopSection> = DesktopSection.entries,
     /** The page the Settings tab shows; kept until the app exits and not part of the tab history. */
     val settingsPage: SettingsPage = SettingsPage.General,
+    /** On a phone the settings begin with the list of their pages, and a page opens over it. */
+    val settingsListOpen: Boolean = true,
+    /** The tab under "More" that was open last. */
+    val moreSection: DesktopSection = MORE_SECTIONS.first(),
     val engineMessage: String = "Checking engine",
     val error: String? = null,
 )
@@ -27,7 +31,15 @@ class AppShellViewModel(
     val state: StateFlow<AppShellUiState> = mutableState.asStateFlow()
 
     fun selectSettingsPage(page: SettingsPage) {
-        mutableState.update { it.copy(settingsPage = page) }
+        mutableState.update { it.copy(settingsPage = page, settingsListOpen = false) }
+    }
+
+    fun openSettingsList() {
+        mutableState.update { it.copy(settingsListOpen = true) }
+    }
+
+    fun rememberMoreSection(section: DesktopSection) {
+        if (section in MORE_SECTIONS) mutableState.update { it.copy(moreSection = section) }
     }
 
     fun refreshStatus() {

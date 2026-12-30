@@ -1,5 +1,14 @@
 package app.ledgera.shell
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
@@ -14,7 +23,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
@@ -25,26 +33,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Badge
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,8 +57,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.ledgera.localization.LText
 import app.ledgera.resources.Res
+import app.ledgera.resources.ic_arrow_back
 import app.ledgera.resources.ic_more
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 
 /** What Material gives a navigation bar. */
@@ -74,7 +76,7 @@ enum class SectionBar {
     Hidden,
 }
 
-/** The sections a phone keeps one tap away; the rest are under "More". */
+/** The sections a phone keeps one tap away; the rest are tabs of "More". */
 internal val BOTTOM_BAR_SECTIONS = listOf(
     DesktopSection.Operations,
     DesktopSection.Dashboard,
@@ -85,14 +87,17 @@ internal val BOTTOM_BAR_SECTIONS = listOf(
 /** Settings are not among them: a phone keeps them in [SectionTopBar]. */
 internal val MORE_SECTIONS = DesktopSection.entries - BOTTOM_BAR_SECTIONS.toSet() - DesktopSection.Settings
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** From left to right as the bottom bar and the tabs of "More" show them; the settings lie behind them all. */
+internal val PHONE_SECTION_ORDER = BOTTOM_BAR_SECTIONS + MORE_SECTIONS + DesktopSection.Settings
+
 @Composable
 internal fun SectionBottomBar(
     selected: DesktopSection,
     waitingPayments: Int,
+    /** The tab "More" opens. */
+    moreSection: DesktopSection,
     onOpen: (DesktopSection) -> Unit,
 ) {
-    var moreOpen by remember { mutableStateOf(false) }
     Column {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         NavigationBar(
@@ -117,7 +122,7 @@ internal fun SectionBottomBar(
             }
             NavigationBarItem(
                 selected = selected in MORE_SECTIONS,
-                onClick = { moreOpen = true },
+                onClick = { if (selected !in MORE_SECTIONS) onOpen(moreSection) },
                 icon = {
                     NavigationIcon(
                         NavigationIconResources(Res.drawable.ic_sections, Res.drawable.ic_sections_selected),
@@ -127,9 +132,6 @@ internal fun SectionBottomBar(
                 label = { BarLabel("More") },
             )
         }
-    }
-    if (moreOpen) {
-        MoreSectionsSheet(selected, onOpen = onOpen, onClosed = { moreOpen = false })
     }
 }
 
@@ -147,60 +149,88 @@ private fun BarLabel(text: String) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The panel over the screen of a phone: what is open and what can be done about it. */
 @Composable
-private fun MoreSectionsSheet(
-    selected: DesktopSection,
-    onOpen: (DesktopSection) -> Unit,
-    onClosed: () -> Unit,
-) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    // Material's own handle carries an English hint, whatever the language of the app.
-    ModalBottomSheet(onDismissRequest = onClosed, sheetState = sheet, dragHandle = null) {
-        Box(
-            Modifier
-                .padding(vertical = 16.dp)
-                .align(Alignment.CenterHorizontally)
-                .size(width = 32.dp, height = 4.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant, CircleShape),
-        )
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-            MORE_SECTIONS.forEach { section ->
-                val current = section == selected
-                ListItem(
-                    headlineContent = { LText(section.label) },
-                    leadingContent = { NavigationIcon(section.iconResources(), selected = current) },
-                    colors = ListItemDefaults.colors(
-                        containerColor = if (current) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                    ),
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.large)
-                        .selectable(selected = current, role = Role.Tab) {
-                            onOpen(section)
-                            scope.launch { sheet.hide() }.invokeOnCompletion { onClosed() }
-                        },
-                )
+internal fun PhoneTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
+    Surface(
+        Modifier.fillMaxWidth().padding(start = LedgeraSpacing.sm, end = LedgeraSpacing.sm, top = LedgeraSpacing.xs, bottom = LedgeraSpacing.xs),
+        shape = MaterialTheme.shapes.large,
+        // The look of the cards under it.
+        color = CardDefaults.cardColors().containerColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            Modifier.heightIn(min = PhoneTopBarHeight).padding(start = if (onBack == null) LedgeraSpacing.lg else LedgeraSpacing.xs, end = LedgeraSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            onBack?.let {
+                IconButton(onClick = it) {
+                    Icon(
+                        painterResource(Res.drawable.ic_arrow_back),
+                        contentDescription = LocalAppLocalization.current.text("Back"),
+                        Modifier.size(24.dp),
+                    )
+                }
             }
+            LText(
+                title,
+                Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            actions()
         }
     }
 }
 
-/** The name of the open section and what else can be done, with the settings at the end, over the screen of a phone. */
+/** The name of the open section, its actions and the settings at the end of them. */
 @Composable
-internal fun SectionTopBar(selected: DesktopSection, menu: List<PageAction>, onOpen: (DesktopSection) -> Unit) {
+internal fun SectionTopBar(selected: DesktopSection, menu: List<PageAction>, onSettings: () -> Unit) =
+    PhoneTopBar(if (selected in MORE_SECTIONS) "More" else selected.label) { TopBarMenu(menu, onSettings) }
+
+/** The sections under "More", in a row that scrolls sideways. */
+@Composable
+internal fun MoreSectionTabs(selected: DesktopSection, onOpen: (DesktopSection) -> Unit) {
+    val scroll = rememberScrollState()
+    val places = remember { mutableMapOf<DesktopSection, IntRange>() }
+    // The tab a swipe opened may be past the edge.
+    LaunchedEffect(selected) {
+        withFrameNanos { }
+        val place = places[selected] ?: return@LaunchedEffect
+        scroll.animateScrollTo((place.first + place.last - scroll.viewportSize) / 2)
+    }
     Row(
-        Modifier.fillMaxWidth().height(SectionTopBarHeight).background(MaterialTheme.colorScheme.surface).padding(start = LedgeraSpacing.page, end = LedgeraSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(scroll)
+            .padding(horizontal = LedgeraSpacing.sm)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs),
     ) {
-        LText(
-            selected.label,
-            Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.titleLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (selected != DesktopSection.Settings) TopBarMenu(menu, onSettings = { onOpen(DesktopSection.Settings) })
+        MORE_SECTIONS.forEach { section ->
+            val current = section == selected
+            val colors = MaterialTheme.colorScheme
+            Box(
+                Modifier
+                    .onPlaced { places[section] = it.positionInParent().x.toInt().let { x -> x..x + it.size.width } }
+                    .selectable(selected = current, role = Role.Tab, interactionSource = null, indication = null) { onOpen(section) }
+                    .heightIn(min = 48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                LText(
+                    section.label,
+                    Modifier
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(if (current) colors.primary else Color.Transparent)
+                        .padding(horizontal = LedgeraSpacing.lg, vertical = LedgeraSpacing.sm),
+                    color = if (current) colors.onPrimary else colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -223,4 +253,4 @@ private fun TopBarMenu(actions: List<PageAction>, onSettings: () -> Unit) {
     }
 }
 
-private val SectionTopBarHeight = 56.dp
+private val PhoneTopBarHeight = 52.dp

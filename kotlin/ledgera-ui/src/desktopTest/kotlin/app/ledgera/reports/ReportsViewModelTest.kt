@@ -63,6 +63,7 @@ class ReportsViewModelTest {
         }, pdfPalette = palette)
 
         assertEquals(palette, engine.exportedPalette)
+        assertEquals("pdf", viewModel.state.value.exportFormat, "the button offers the format chosen last")
     }
 
     @Test

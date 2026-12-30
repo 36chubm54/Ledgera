@@ -1,8 +1,8 @@
 package app.ledgera.dashboard
 
-import app.ledgera.ui.rememberChartScrollState
-import app.ledgera.ui.chartPointer
-import app.ledgera.ui.LocalTouchHints
+import app.ledgera.ui.CapitalCard
+import app.ledgera.ui.CapitalPoint
+import app.ledgera.ui.ChartCardHeight
 import app.ledgera.ui.formMaxHeight
 import app.ledgera.ui.AmountKeyboard
 import app.ledgera.ui.FormDialog
@@ -56,14 +56,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -88,17 +84,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import app.ledgera.ui.MetricTile
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardAssetBreakdown
@@ -120,9 +111,6 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.roundToInt
-
-private val DashboardChartCardHeight = 360.dp
 
 /** Gap between donut segments, so neighbouring categories read apart without rounded caps. */
 private const val DonutGapDegrees = 1.5f
@@ -221,11 +209,11 @@ fun DashboardScreen(
             state.snapshot?.let { snapshot ->
                 SummaryCard(snapshot)
                 if (!isWideLayout) {
-                    CapitalCard(snapshot.capital)
+                    DashboardCapital(snapshot.capital)
                     AssetStructureCard(snapshot.assetBreakdown, state.selectedCategory, viewModel::selectCategory)
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.section)) {
-                        Box(Modifier.weight(1.25f)) { CapitalCard(snapshot.capital) }
+                        Box(Modifier.weight(1.25f)) { DashboardCapital(snapshot.capital) }
                         Box(Modifier.weight(.75f)) { AssetStructureCard(snapshot.assetBreakdown, state.selectedCategory, viewModel::selectCategory) }
                     }
                 }
@@ -319,131 +307,23 @@ internal fun SummaryCard(snapshot: app.ledgera.model.DashboardSnapshot) {
 }
 
 @Composable
-private fun CapitalCard(points: List<DashboardCapitalPoint>) {
-    var hoveredIndex by remember(points) { mutableStateOf<Int?>(null) }
-    SectionCard("Capital dynamics", Modifier.height(DashboardChartCardHeight), contentSpacing = LedgeraSpacing.xs) {
-            Caption("Current capital based on wallets and tracked assets")
-            if (points.isEmpty()) EmptyState("No capital data")
-            else {
-                CapitalChart(points, hoveredIndex, { hoveredIndex = it }, Modifier.fillMaxWidth().weight(1f))
-                Box(Modifier.fillMaxWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
-                    if (hoveredIndex == null && LocalTouchHints.current != null) Caption("Tap the chart to see the amount")
-                    hoveredIndex?.let { index -> points.getOrNull(index)?.let { point ->
-                        Text(
-                            "${DateValidation.formatYearMonthForDisplay(point.month)}: ${point.balanceBase.regionAmount()}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    } }
-                }
-            }
-    }
-}
-
-@Composable
-private fun CapitalChart(points: List<DashboardCapitalPoint>, hovered: Int?, onHover: (Int?) -> Unit, modifier: Modifier) {
-    val values = points.map { it.balanceBase.toDouble() }
-    val dataMin = values.minOrNull() ?: 0.0
-    val dataMax = values.maxOrNull() ?: 0.0
-    val padding = maxOf((dataMax - dataMin) * .12, kotlin.math.abs(dataMin) * .02, kotlin.math.abs(dataMax) * .02, 1.0)
-    val chartMin = dataMin - padding
-    val chartSpan = (dataMax + padding - chartMin).coerceAtLeast(1.0)
-    val axisColor = MaterialTheme.colorScheme.outlineVariant
-    val lineColor = MaterialTheme.colorScheme.primary
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    BoxWithConstraints(modifier) {
-        val scrollState = rememberChartScrollState()
-        val contentWidth = maxOf(maxWidth, (points.size * 96).dp)
-        Column(Modifier.width(contentWidth).horizontalScroll(scrollState)) {
-            Box(Modifier.width(contentWidth).height(this@BoxWithConstraints.maxHeight)) {
-                Canvas(
-                    Modifier.fillMaxSize().chartPointer(points) { at, width, _ ->
-                        onHover(at?.let {
-                            val inset = 28f
-                            val usableWidth = (width - inset * 2f).coerceAtLeast(1f)
-                            (((it.x - inset) / usableWidth) * points.lastIndex.coerceAtLeast(0)).roundToInt().coerceIn(0, points.lastIndex.coerceAtLeast(0))
-                        })
-                    },
-                ) {
-                    val horizontalInset = 28f
-                    val usableWidth = (size.width - horizontalInset * 2f).coerceAtLeast(1f)
-                    val coords = values.mapIndexed { index, value ->
-                        val x = if (values.size == 1) size.width / 2f
-                        else horizontalInset + index.toFloat() / values.lastIndex * usableWidth
-                        Offset(x, size.height - 24f - (size.height - 42f) * ((value - chartMin) / chartSpan).toFloat())
-                    }
-                    val baseline = size.height - 24f
-                    // Quiet ruled grid, like the lines of a ledger page: the baseline and three rules above it.
-                    for (step in 0..3) {
-                        val y = baseline - (baseline - 18f) * step / 3f
-                        drawLine(axisColor, Offset(horizontalInset, y), Offset(size.width - horizontalInset, y), 1f)
-                    }
-                    val stroke = 2.dp.toPx()
-                    val path = Path().apply {
-                        coords.forEachIndexed { index, point -> if (index == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y) }
-                    }
-                    drawPath(path, lineColor, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    // Only the current month and the hovered month get a point.
-                    val marked = listOfNotNull(coords.lastIndex.takeIf { it >= 0 }, hovered?.takeIf { it in coords.indices }).distinct()
-                    marked.forEach { index ->
-                        drawCircle(surfaceColor, 5.dp.toPx(), coords[index])
-                        drawCircle(lineColor, 3.dp.toPx(), coords[index])
-                    }
-                }
-                DashboardChartLabels(
-                    labels = points.map { DateValidation.formatYearMonthForDisplay(it.month) },
-                    show = { true },
-                    horizontalInset = 28.dp,
-                    modifier = Modifier.align(Alignment.BottomStart),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DashboardChartLabels(
-    labels: List<String>,
-    show: (Int) -> Boolean,
-    modifier: Modifier = Modifier,
-    horizontalInset: Dp = 0.dp,
-) {
-    val visibleLabels = labels.mapIndexedNotNull { index, label ->
-        if (show(index)) index to label else null
-    }
-    Layout(
-        content = {
-            visibleLabels.forEach { (_, label) ->
-                LText(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        modifier = modifier.height(20.dp).fillMaxWidth(),
-    ) { measurables, constraints ->
-        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-        val width = constraints.maxWidth
-        val height = placeables.maxOfOrNull { it.height } ?: 0
-        val inset = horizontalInset.roundToPx()
-        val usableWidth = (width - inset * 2).coerceAtLeast(1)
-        layout(width, height) {
-            placeables.forEachIndexed { childIndex, placeable ->
-                val dataIndex = visibleLabels[childIndex].first
-                val targetX = if (labels.size == 1) {
-                    width / 2
-                } else {
-                    inset + (dataIndex.toFloat() / labels.lastIndex * usableWidth).toInt()
-                }
-                val x = (targetX - placeable.width / 2).coerceIn(0, width - placeable.width)
-                placeable.place(x, 0)
-            }
-        }
-    }
-}
+private fun DashboardCapital(points: List<DashboardCapitalPoint>) = CapitalCard(
+    points.map { CapitalPoint(it.month, it.balanceBase) },
+    caption = "Current capital based on wallets and tracked assets",
+)
 
 @Composable
 private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: String?, onSelected: (String?) -> Unit) {
     if (LocalPhoneLayout.current) return PhoneAssetStructureCard(rows, selected, onSelected)
-    SectionCard("Asset structure", Modifier.height(DashboardChartCardHeight), contentSpacing = LedgeraSpacing.xs) {
+    SectionCard("Asset structure", Modifier.height(ChartCardHeight), contentSpacing = LedgeraSpacing.xs) {
             Caption("Active assets by category")
+            rows.singleOrNull()?.let { only ->
+                Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md, Alignment.CenterVertically)) {
+                    AssetShareBar(only, selected, onSelected)
+                    AssetStructureRow(only, selected, onSelected)
+                }
+                return@SectionCard
+            }
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 AssetDonut(rows, selected, onSelected, Modifier.size(192.dp))
                 Column(Modifier.padding(start = LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
@@ -469,20 +349,48 @@ private fun PhoneAssetStructureCard(rows: List<DashboardAssetBreakdown>, selecte
     SectionCard("Asset structure") {
         Caption("Active assets by category")
         if (rows.isEmpty()) return@SectionCard EmptyState("No active assets")
-        Box(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.md), contentAlignment = Alignment.Center) {
-            AssetDonut(rows, selected, onSelected, Modifier.size(192.dp))
-        }
-        rows.forEach { row ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onSelected(if (selected == row.label) null else row.label) },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-            ) {
-                Box(Modifier.size(8.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), CircleShape))
-                Text(LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() }, Modifier.weight(1f))
-                Text(row.amountBase.regionAmount(), color = Ledgera.colors.muted, maxLines = 1, softWrap = false)
+        val only = rows.singleOrNull()
+        if (only != null) {
+            AssetShareBar(only, selected, onSelected)
+        } else {
+            Box(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.md), contentAlignment = Alignment.Center) {
+                AssetDonut(rows, selected, onSelected, Modifier.size(192.dp))
             }
         }
+        rows.forEach { row -> AssetStructureRow(row, selected, onSelected) }
+    }
+}
+
+/** A category of assets with its amount at the far edge. */
+@Composable
+private fun AssetStructureRow(row: DashboardAssetBreakdown, selected: String?, onSelected: (String?) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onSelected(if (selected == row.label) null else row.label) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+    ) {
+        Box(Modifier.size(8.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), CircleShape))
+        Text(LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() }, Modifier.weight(1f))
+        Text(row.amountBase.regionAmount(), color = Ledgera.colors.muted, maxLines = 1, softWrap = false)
+    }
+}
+
+/** The whole of the assets in one category: a ring of one part compares nothing. */
+@Composable
+private fun AssetShareBar(row: DashboardAssetBreakdown, selected: String?, onSelected: (String?) -> Unit) {
+    val isSelected = selected == row.label
+    val color = parseColor(row.color, MaterialTheme.colorScheme.outline)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable { onSelected(if (isSelected) null else row.label) }
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+    ) {
+        Box(Modifier.weight(1f).height(if (isSelected) 20.dp else 12.dp).clip(CircleShape).background(color))
+        Text("100%", style = MaterialTheme.typography.labelLarge)
     }
 }
 
