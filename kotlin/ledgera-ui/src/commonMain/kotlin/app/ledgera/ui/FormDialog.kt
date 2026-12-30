@@ -67,6 +67,8 @@ internal fun FormDialog(
     confirmButton: @Composable () -> Unit,
     dismissButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    /** What else can be done with the thing in the form; a phone keeps these in a line of their own. */
+    otherButtons: (@Composable () -> Unit)? = null,
     fullScreen: Boolean = LocalFullScreenForms.current,
     side: (@Composable () -> Unit)? = null,
 ) {
@@ -78,7 +80,10 @@ internal fun FormDialog(
             title = title,
             text = text,
             confirmButton = confirmButton,
-            dismissButton = dismissButton,
+            dismissButton = {
+                otherButtons?.invoke()
+                dismissButton()
+            },
         )
         return
     }
@@ -103,7 +108,7 @@ internal fun FormDialog(
                     val insets = WindowInsets.safeDrawing
                     CompositionLocalProvider(LocalFormSideShown provides wide) {
                         FullScreenForm(
-                            title, text, confirmButton, dismissButton,
+                            title, text, confirmButton, dismissButton, otherButtons,
                             Modifier.weight(1f).windowInsetsPadding(
                                 if (wide) insets.only(WindowInsetsSides.End + WindowInsetsSides.Vertical) else insets,
                             ),
@@ -122,6 +127,7 @@ private fun FullScreenForm(
     text: @Composable () -> Unit,
     confirmButton: @Composable () -> Unit,
     dismissButton: @Composable () -> Unit,
+    otherButtons: (@Composable () -> Unit)?,
     modifier: Modifier,
 ) {
     val column = Modifier.widthIn(max = FULL_SCREEN_FORM_WIDTH).fillMaxWidth().padding(horizontal = LedgeraSpacing.page)
@@ -139,6 +145,12 @@ private fun FullScreenForm(
                 ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            otherButtons?.let {
+                FlowRow(
+                    column.padding(top = LedgeraSpacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
+                ) { it() }
+            }
             FlowRow(
                 column.padding(vertical = LedgeraSpacing.sm),
                 horizontalArrangement = Arrangement.SpaceBetween,

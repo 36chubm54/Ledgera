@@ -3,6 +3,9 @@ package app.ledgera.shell
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import app.ledgera.theme.LocalPhoneLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -56,17 +59,47 @@ class PlaceScrollTest {
         }
     }
 
-    /**
-     * Compose announces changed state on the UI thread. A scene driven from another one can then
-     * recompose on both at once and lose a change.
-     */
-    private fun onUiThread(test: () -> Unit) {
-        val run = FutureTask(test)
-        SwingUtilities.invokeLater(run)
-        try {
-            run.get()
-        } catch (failure: ExecutionException) {
-            throw failure.cause ?: failure
+    @Test
+    fun aPhoneOpensATabWhereItWasLeft() = onUiThread {
+        val scroll = PlaceScroll()
+        var shown by mutableStateOf(true)
+        lateinit var list: LazyListState
+        val scene = ImageComposeScene(200, 200) {
+            CompositionLocalProvider(LocalPhoneLayout provides true) {
+                if (shown) {
+                    list = rememberPlaceListState(scroll, ready = true)
+                    LazyColumn(state = list) { items(100) { Box(Modifier.height(20.dp)) } }
+                }
+            }
         }
+        var time = 0L
+        fun frames() = repeat(5) { scene.render(++time * 16_000_000).close() }
+        try {
+            frames()
+            list.requestScrollToItem(40, 7)
+            frames()
+            shown = false
+            frames()
+            shown = true
+            frames()
+            assertEquals(ListPosition(40, 7), scroll.read?.invoke())
+            assertNull(scroll.wanted)
+        } finally {
+            scene.close()
+        }
+    }
+}
+
+/**
+ * Compose announces changed state on the UI thread. A scene driven from another one can then
+ * recompose on both at once and lose a change.
+ */
+internal fun onUiThread(test: () -> Unit) {
+    val run = FutureTask(test)
+    SwingUtilities.invokeLater(run)
+    try {
+        run.get()
+    } catch (failure: ExecutionException) {
+        throw failure.cause ?: failure
     }
 }

@@ -97,15 +97,23 @@ fun PageScaffold(
                 // The bar over the screen of a phone already keeps the distance.
                 .padding(
                     start = LedgeraSpacing.page,
-                    top = if (phone) LedgeraSpacing.xs else LedgeraSpacing.page,
+                    top = if (phone) LedgeraSpacing.phoneBar else LedgeraSpacing.page,
                     end = LedgeraSpacing.page,
                     bottom = LedgeraSpacing.page + if (scrollState != null) createRoom else 0.dp,
                 ),
             verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
         ) {
-            PageToolbar(loading = loading, content = (if (phone) phoneToolbar else toolbar) ?: {})
+            if (!phone) {
+                PageToolbar(loading = loading, content = toolbar ?: {})
+            } else if (phoneToolbar != null) {
+                PageToolbar(content = phoneToolbar)
+            }
             StatusLine(error = error, notice = notice)
             CompositionLocalProvider(LocalCreateButtonRoom provides createRoom) { content() }
+        }
+        // In the gap under the bar, so nothing moves when it comes and goes.
+        if (phone && loading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.page).height(2.dp))
         }
         if (createButton) {
             CreateButton(create, Modifier.align(Alignment.BottomEnd).padding(LedgeraSpacing.page))
@@ -124,17 +132,13 @@ fun PageToolbar(
     content: @Composable RowScope.() -> Unit,
 ) {
     if (LocalPhoneLayout.current) {
-        // The buttons get the whole width; the progress is a line under them.
-        Column(modifier.fillMaxWidth()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
-                itemVerticalAlignment = Alignment.CenterVertically,
-                content = content,
-            )
-            Box(Modifier.fillMaxWidth().height(2.dp)) {
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-            }
-        }
+        // The buttons get the whole width; the page shows the progress over them.
+        FlowRow(
+            modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action),
+            itemVerticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
         return
     }
     Row(

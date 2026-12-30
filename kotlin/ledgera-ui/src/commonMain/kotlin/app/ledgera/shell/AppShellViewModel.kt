@@ -19,7 +19,8 @@ data class AppShellUiState(
     val settingsListOpen: Boolean = true,
     /** The tab under "More" that was open last. */
     val moreSection: DesktopSection = MORE_SECTIONS.first(),
-    val engineMessage: String = "Checking engine",
+    /** Empty until the engine has answered: the screens show by themselves that they are loading. */
+    val engineMessage: String = "",
     val error: String? = null,
 )
 

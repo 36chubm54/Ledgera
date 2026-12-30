@@ -1,13 +1,12 @@
 package app.ledgera.ui
 
 import androidx.compose.ui.unit.Dp
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import app.ledgera.theme.LedgeraMotion
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import app.ledgera.theme.LedgeraSpacing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -36,6 +35,8 @@ import kotlinx.coroutines.delay
 
 private const val TOAST_MILLIS = 3_500L
 
+private val ToastMargin = 24.dp
+
 /** Long enough to read the reason and reach the button. */
 private const val TOAST_WITH_DETAILS_MILLIS = 10_000L
 
@@ -59,19 +60,24 @@ fun ToastHost(
                 visible = true
                 delay(if (details == null) TOAST_MILLIS else TOAST_WITH_DETAILS_MILLIS)
                 visible = false
-                delay(140)
+                delay(LedgeraMotion.FEEDBACK_MILLIS.toLong())
                 onDismiss()
             }
+            // The window of the message has its place and size from the first frame: Android moves a
+            // window that grows by itself, and the message would fly in from a corner.
+            val shown by animateFloatAsState(if (visible) 1f else 0f, LedgeraMotion.feedback())
+            val density = LocalDensity.current
             Popup(
                 alignment = Alignment.BottomCenter,
+                // Not a padding: the window must leave the bar under it to the finger.
+                offset = with(density) { IntOffset(0, -bottomBar.roundToPx()) },
                 properties = PopupProperties(focusable = false),
             ) {
-                AnimatedVisibility(
-                    visible = visible,
-                    enter = fadeIn(animationSpec = tween(LedgeraMotion.FEEDBACK_MILLIS, easing = LedgeraMotion.easing)) +
-                        slideInVertically(animationSpec = tween(LedgeraMotion.FEEDBACK_MILLIS, easing = LedgeraMotion.easing)) { height -> height / 4 },
-                    exit = fadeOut(animationSpec = tween(LedgeraMotion.FEEDBACK_MILLIS, easing = LedgeraMotion.easing)) +
-                        slideOutVertically(animationSpec = tween(LedgeraMotion.FEEDBACK_MILLIS, easing = LedgeraMotion.easing)) { height -> height / 4 },
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = shown
+                        translationY = (1f - shown) * ToastMargin.toPx()
+                    },
                 ) {
                     ToastNotification(
                         message = text,
@@ -81,7 +87,7 @@ fun ToastHost(
                         } else {
                             { openDetails(details); onDismiss() }
                         },
-                        modifier = Modifier.padding(bottom = bottomBar).padding(24.dp),
+                        modifier = Modifier.padding(horizontal = LedgeraSpacing.page, vertical = ToastMargin),
                     )
                 }
             }

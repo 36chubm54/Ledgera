@@ -48,6 +48,7 @@ This project adheres to Semantic Versioning.
 - Android 0.1.13: about once an hour the app wakes up in the background to sync, also when it is closed. Notifications, off until turned on in Settings, General, tell about auto-payments that are waiting and about sync when it needs an answer.
 - Android 0.1.14: profiles, as on the desktop: another ledger with its own base currency, wallets and sync group, empty, with the wallets of the open one, from a backup or from a sync group. With several of them the bar over the screen shows the letter of the open one, which opens the others. A profile is deleted only after its copy was read back from the chosen place. The region is chosen from the bottom of the screen, above the keyboard.
 - Android 0.1.15: a wallet in another currency shows its own balance first and the base currency under it, and keeps showing its own one when there is no rate.
+- Android: the tabs of "More" follow the finger, together with the mark on their names, and go back when the swipe is short. A section opens as it was left: the place in its list, the open filters.
 - Wallets are chosen from a list with search in every form and filter, Reports included, instead of rows of buttons: from the bottom of the screen on a phone, under the field on the desktop.
 - Settings: "About" with the version, the source code and the updates, which stood under "General".
 - Screens and tabs change with a short sideways motion, in the direction they lie; Back moves the other way. It is off when the system asks for less motion.
@@ -190,6 +191,10 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Android: a message rises from the bottom over everything else, no longer out of a corner, and leaves the bar under it to the finger.
+- Android: the bar over the screen, the tabs of "More" and the pages of the settings keep the same edges, corners and distances as the cards under them.
+- Android: the buttons of the mandatory template no longer break their words. In Dashboard long asset names and the buttons of a goal keep their words whole with large text.
+- "Checking engine" no longer appears over a ledger that is still loading.
 - Reports: PDF now names the same number of exported rows as XLSX and CSV. It also counted the lines of its summaries.
 - Phone: the header of the payments section has the same name as its tab.
 - Currency rates: when the chosen provider did not answer, the message no longer asks for the key of the spare one. Every provider shows its own answer instead of that of the last refresh, the default provider stays on after a failure, and the supported currencies include those the providers gave rates for.

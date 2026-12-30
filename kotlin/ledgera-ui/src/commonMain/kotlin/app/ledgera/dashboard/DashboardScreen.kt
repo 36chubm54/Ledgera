@@ -456,7 +456,8 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
                         }
                     },
                     trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        // With large text the buttons go under the date instead of breaking their words.
+                        FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                             LText(
                                 if (goal.isCompleted) "Completed" else goal.targetDate?.let(DateValidation::formatForDisplay) ?: "No date",
                                 color = Ledgera.colors.muted,
@@ -519,11 +520,16 @@ private fun AssetsCard(
             val visibleAssets = assets.filter { it.shownIn(category) }
             visibleAssets.forEach { asset ->
                 val row = DashboardRow.Asset(asset.id)
-                Row(Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                    Text(asset.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    Text("${asset.currentValue.regionAmount()} ${asset.currency}")
-                    LText(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = LedgeraSpacing.md), color = if (asset.isActive) Ledgera.colors.success else Ledgera.colors.muted)
-                }
+                AdaptiveRow(
+                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm),
+                    leading = { Text(asset.name, style = MaterialTheme.typography.titleSmall) },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${asset.currentValue.regionAmount()} ${asset.currency}")
+                            LText(if (asset.isActive) "Active" else "Inactive", Modifier.padding(start = LedgeraSpacing.md), color = if (asset.isActive) Ledgera.colors.success else Ledgera.colors.muted)
+                        }
+                    },
+                )
                 if (selectedId == asset.id) {
                     Column(Modifier.padding(start = LedgeraSpacing.sm, bottom = LedgeraSpacing.xs), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs)) {
                         Text(asset.note.ifBlank { localization.text("No note") }, color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)

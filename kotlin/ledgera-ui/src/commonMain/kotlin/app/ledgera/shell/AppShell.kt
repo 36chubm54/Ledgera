@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.Alignment
@@ -211,6 +212,8 @@ fun AppShell(
     val reportsScrollState = rememberScrollState()
     val distributionScrollState = rememberScrollState()
     val navigationScrollState = rememberScrollState()
+    // What a section keeps on its screen (a scroll, an open list of filters) waits here for its return.
+    val sectionStates = rememberSaveableStateHolder()
     val operationsState by operationsViewModel.state.collectAsState()
     val debtsState by debtsViewModel.state.collectAsState()
     val mandatoryState by mandatoryViewModel.state.collectAsState()
@@ -745,6 +748,7 @@ fun AppShell(
                     inSettings -> under
                     else -> selectedSection
                 }
+                val sectionTransition = rememberPlaceTransitionState(shownSection)
                 Surface(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize()) {
                     if (sectionBar != SectionBar.Side) {
@@ -759,16 +763,18 @@ fun AppShell(
                                 navigation.open(DesktopSection.Settings)
                             }
                         }
-                        if (shownSection in MORE_SECTIONS) MoreSectionTabs(shownSection, navigation::turnTo)
+                        if (shownSection in MORE_SECTIONS) MoreSectionTabs(shownSection, { sectionTransition.position(MORE_SECTIONS) }, navigation::turnTo)
                     }
                     PlaceTransition(
                         shownSection,
                         forward = { from, to -> !navigationState.cameBack && sectionBar.order.run { indexOf(to) > indexOf(from) } },
                         Modifier.fillMaxWidth().weight(1f)
-                            .then(if (sectionBar == SectionBar.Side) Modifier else Modifier.swipeBetween(MORE_SECTIONS, shownSection, navigation::turnTo)),
+                            .then(if (sectionBar == SectionBar.Side) Modifier else Modifier.swipeBetween(MORE_SECTIONS, shownSection, sectionTransition, navigation::turnTo)),
+                        state = sectionTransition,
                     ) { section ->
                     // A screen on its way out no longer speaks for the page.
                     CompositionLocalProvider(LocalPhonePage provides phonePage.takeIf { section == selectedSection }) {
+                    sectionStates.SaveableStateProvider(section) {
                     when (section) {
                         DesktopSection.Operations -> OperationsScreen(
                             operationsViewModel,
@@ -823,6 +829,7 @@ fun AppShell(
                             appBuild = updateState?.app ?: appBuild,
                             listOpen = state.settingsListOpen,
                         )
+                    }
                     }
                     }
                     }

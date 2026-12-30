@@ -25,7 +25,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,16 +44,24 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 import app.ledgera.localization.LText
 import app.ledgera.resources.Res
 import app.ledgera.resources.ic_arrow_back
@@ -156,15 +163,15 @@ private fun BarLabel(text: String) {
 @Composable
 internal fun PhoneTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
     Surface(
-        Modifier.fillMaxWidth().padding(start = LedgeraSpacing.sm, end = LedgeraSpacing.sm, top = LedgeraSpacing.xs, bottom = LedgeraSpacing.xs),
-        shape = MaterialTheme.shapes.large,
-        // The look of the cards under it.
+        Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.page, vertical = LedgeraSpacing.phoneBar),
+        // The look of the cards under it, and their edges.
+        shape = MaterialTheme.shapes.medium,
         color = CardDefaults.cardColors().containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            Modifier.heightIn(min = PhoneTopBarHeight).padding(start = if (onBack == null) LedgeraSpacing.lg else LedgeraSpacing.xs, end = LedgeraSpacing.xs),
+            Modifier.heightIn(min = PhoneTopBarHeight).padding(start = if (onBack == null) LedgeraSpacing.card else 0.dp, end = 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             onBack?.let {
@@ -201,11 +208,16 @@ internal fun SectionTopBar(
     TopBarMenu(menu, onSettings)
 }
 
-/** The sections under "More", in a row that scrolls sideways. */
+/**
+ * The sections under "More", in a row that scrolls sideways. The mark stands at [position], a place
+ * among [MORE_SECTIONS], so it moves together with the screens under the finger.
+ */
 @Composable
-internal fun MoreSectionTabs(selected: DesktopSection, onOpen: (DesktopSection) -> Unit) {
+internal fun MoreSectionTabs(selected: DesktopSection, position: () -> Float, onOpen: (DesktopSection) -> Unit) {
     val scroll = rememberScrollState()
-    val places = remember { mutableMapOf<DesktopSection, IntRange>() }
+    val places = remember { mutableStateMapOf<DesktopSection, IntRange>() }
+    val colors = MaterialTheme.colorScheme
+    val markShape = MaterialTheme.shapes.medium
     // The tab a swipe opened may be past the edge.
     LaunchedEffect(selected) {
         withFrameNanos { }
@@ -216,33 +228,57 @@ internal fun MoreSectionTabs(selected: DesktopSection, onOpen: (DesktopSection) 
         Modifier
             .fillMaxWidth()
             .horizontalScroll(scroll)
-            .padding(horizontal = LedgeraSpacing.sm)
+            .padding(horizontal = LedgeraSpacing.page)
+            .drawBehind {
+                val mark = mark(position(), places) ?: return@drawBehind
+                val height = TabMarkHeight.toPx()
+                translate(mark.start, (size.height - height) / 2) {
+                    drawOutline(markShape.createOutline(Size(mark.endInclusive - mark.start, height), layoutDirection, this), colors.primary)
+                }
+            }
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs),
     ) {
         MORE_SECTIONS.forEach { section ->
-            val current = section == selected
-            val colors = MaterialTheme.colorScheme
             Box(
                 Modifier
                     .onPlaced { places[section] = it.positionInParent().x.toInt().let { x -> x..x + it.size.width } }
-                    .selectable(selected = current, role = Role.Tab, interactionSource = null, indication = null) { onOpen(section) }
+                    .selectable(selected = section == selected, role = Role.Tab, interactionSource = null, indication = null) { onOpen(section) }
                     .heightIn(min = 48.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                LText(
-                    section.label,
-                    Modifier
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(if (current) colors.primary else Color.Transparent)
-                        .padding(horizontal = LedgeraSpacing.lg, vertical = LedgeraSpacing.sm),
-                    color = if (current) colors.onPrimary else colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
+                val label = @Composable { modifier: Modifier, color: Color ->
+                    LText(
+                        section.label,
+                        modifier.padding(horizontal = LedgeraSpacing.md),
+                        color = color,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                    )
+                }
+                label(Modifier, colors.onSurfaceVariant)
+                // The part of the word that lies under the mark, in the color that reads on it.
+                label(
+                    Modifier.clearAndSetSemantics { }.drawWithContent {
+                        val mark = mark(position(), places) ?: return@drawWithContent
+                        val start = (places[section] ?: return@drawWithContent).first
+                        if (mark.endInclusive <= start || mark.start >= start + size.width) return@drawWithContent
+                        clipRect(left = mark.start - start, right = mark.endInclusive - start) { this@drawWithContent.drawContent() }
+                    },
+                    colors.onPrimary,
                 )
             }
         }
     }
+}
+
+/** The edges of the mark at [position], between the [places] of the tabs on both sides of it. */
+private fun mark(position: Float, places: Map<DesktopSection, IntRange>): ClosedFloatingPointRange<Float>? {
+    val at = position.coerceIn(0f, MORE_SECTIONS.lastIndex.toFloat())
+    val left = places[MORE_SECTIONS[at.toInt()]] ?: return null
+    val right = places[MORE_SECTIONS[ceil(at).toInt()]] ?: return null
+    val part = at - at.toInt()
+    return left.first + (right.first - left.first) * part..left.last + (right.last - left.last) * part
 }
 
 @Composable
@@ -265,3 +301,4 @@ private fun TopBarMenu(actions: List<PageAction>, onSettings: () -> Unit) {
 }
 
 private val PhoneTopBarHeight = 52.dp
+private val TabMarkHeight = 36.dp

@@ -102,8 +102,9 @@ internal fun SettingsPagesLayout(
     content: @Composable ColumnScope.(SettingsPage) -> Unit,
 ) {
     if (LocalPhoneLayout.current) {
+        val listScroll = rememberScrollState()
         PlaceTransition(page.takeUnless { listOpen }, forward = { _, to -> to != null }, modifier.fillMaxSize()) { shown ->
-            if (shown == null) SettingsPageList(badges, summaries, onPageChange) else PageContent(shown, scroll, Modifier, content)
+            if (shown == null) SettingsPageList(badges, summaries, listScroll, onPageChange) else PageContent(shown, scroll, Modifier, content)
         }
         return
     }
@@ -206,7 +207,9 @@ private fun PageContent(
             modifier
                 .fillMaxSize()
                 .verticalScroll(scroll[page])
-                .padding(LedgeraSpacing.page),
+                .padding(horizontal = LedgeraSpacing.page)
+                // The bar over the screen of a phone already keeps the distance.
+                .padding(top = if (LocalPhoneLayout.current) LedgeraSpacing.phoneBar else LedgeraSpacing.page, bottom = LedgeraSpacing.page),
             verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.section),
         ) {
             content(page)
@@ -216,16 +219,21 @@ private fun PageContent(
 
 /** The first screen of the settings of a phone. */
 @Composable
-private fun SettingsPageList(badges: Map<SettingsPage, String>, summaries: Map<SettingsPage, String>, onOpen: (SettingsPage) -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LedgeraSpacing.sm)) {
+private fun SettingsPageList(
+    badges: Map<SettingsPage, String>,
+    summaries: Map<SettingsPage, String>,
+    scroll: ScrollState,
+    onOpen: (SettingsPage) -> Unit,
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = LedgeraSpacing.page, vertical = LedgeraSpacing.phoneBar)) {
         SettingsPage.entries.forEach { page ->
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
+                    .clip(MaterialTheme.shapes.medium)
                     .clickable(role = Role.Button) { onOpen(page) }
                     .heightIn(min = 64.dp)
-                    .padding(horizontal = LedgeraSpacing.lg, vertical = LedgeraSpacing.sm),
+                    .padding(horizontal = LedgeraSpacing.card, vertical = LedgeraSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg),
             ) {

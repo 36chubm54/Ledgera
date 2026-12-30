@@ -30,6 +30,14 @@ class AppShellViewModelTest {
     }
 
     @Test
+    fun nothingIsSaidAboutTheEngineBeforeItAnswers() {
+        val state = AppShellViewModel(FakeRuntimeEngine(), CoroutineScope(Dispatchers.Unconfined)).state.value
+
+        assertEquals("", state.engineMessage)
+        assertNull(state.error)
+    }
+
+    @Test
     fun refreshStatusMapsEngineMessage() {
         val viewModel = AppShellViewModel(
             FakeRuntimeEngine(EngineStatus(ok = true, dbPath = "ledger.db", message = "ready")),

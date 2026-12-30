@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -149,7 +150,7 @@ fun MandatoryScreen(
             PageAction("Delete all", enabled = !state.inProgress, onClick = viewModel::requestDeleteAllTemplates)
                 .takeUnless { viewOnly },
         )
-        val waiting: @Composable () -> Unit = {
+        val waiting: @Composable RowScope.() -> Unit = {
             OutlinedButton(onClick = viewModel.pendingPayments::open, enabled = !state.inProgress) {
                 LText("Waiting auto-payments: ${pendingState.waitingCount}")
             }
@@ -159,7 +160,7 @@ fun MandatoryScreen(
             create = if (viewOnly) emptyList() else listOf(PageAction("Add template", onClick = viewModel::openCreateDialog)),
             menu = menu,
             // Without waiting payments it only takes a line of a phone.
-            phoneToolbar = { if (!viewOnly && pendingState.waitingCount > 0) waiting() },
+            phoneToolbar = waiting.takeIf { !viewOnly && pendingState.waitingCount > 0 },
             toolbar = {
                 WhenEditable {
                     Button(onClick = viewModel::openCreateDialog) { LText("Add mandatory template") }
@@ -460,24 +461,12 @@ internal fun MandatoryTemplateDialog(
                 }
             }
         },
+        otherButtons = if (LocalViewOnly.current || (onAddToRecords == null && onDelete == null)) null else ({
+            onAddToRecords?.let { OutlinedButton(onClick = it, enabled = !submitting) { LText("Add to records") } }
+            onDelete?.let { OutlinedButton(onClick = it, enabled = !submitting) { LText("Delete") } }
+        }),
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WhenEditable {
-                    onAddToRecords?.let { addToRecords ->
-                        OutlinedButton(onClick = addToRecords, enabled = !submitting) {
-                            LText("Add to records")
-                        }
-                    }
-                    onDelete?.let { delete ->
-                        OutlinedButton(onClick = delete, enabled = !submitting) {
-                            LText("Delete")
-                        }
-                    }
-                }
-                TextButton(onClick = onCancel, enabled = !submitting) {
-                    LText("Cancel")
-                }
-            }
+            TextButton(onClick = onCancel, enabled = !submitting) { LText("Cancel") }
         },
     )
 }

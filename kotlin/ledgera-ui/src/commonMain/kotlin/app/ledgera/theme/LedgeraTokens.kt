@@ -55,6 +55,9 @@ object LedgeraSpacing {
         @Composable @ReadOnlyComposable
         get() = if (LocalPhoneLayout.current) md else lg
 
+    /** Over and under the bar of a phone and at the top of its page, so the blocks stand [section] apart. */
+    val phoneBar = 6.dp
+
     /** Gap between fields in a form or rows inside a card. */
     val field = sm
 
