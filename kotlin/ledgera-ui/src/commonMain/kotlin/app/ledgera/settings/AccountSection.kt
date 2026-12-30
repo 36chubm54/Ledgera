@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LText
+import app.ledgera.lock.ProtectionViewModel
 import app.ledgera.lock.RecoveryKeyText
 import app.ledgera.localization.regionNumber
 import app.ledgera.model.CloudDevice
@@ -70,7 +71,12 @@ import app.ledgera.validation.currentEpochSeconds
  * then the account's devices, adding a device by code, signing out and deleting the account.
  */
 @Composable
-fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions = NoSettingsFileActions) {
+fun AccountSection(
+    viewModel: AccountViewModel,
+    fileActions: SettingsFileActions = NoSettingsFileActions,
+    /** Asks for the recovery key of the encrypted ledger. */
+    protection: ProtectionViewModel? = null,
+) {
     val state by viewModel.state.collectAsState()
     var confirmSignOut by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -80,7 +86,7 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
     var deviceToRevoke by remember { mutableStateOf<CloudDevice?>(null) }
     val shortcutController = LocalShortcutController.current
     val dialogOpen = confirmSignOut || confirmDelete || confirmDeleteRecovery || deviceToRevoke != null ||
-        confirmErase || confirmSeparate || state.joinOpen || state.askJoinMode || state.newRecoveryKey != null || state.askLedgerKey ||
+        confirmErase || confirmSeparate || state.joinOpen || state.askJoinMode || state.newRecoveryKey != null ||
         state.askAccountKey || state.restoreOffer != null
     DisposableEffect(dialogOpen) {
         if (dialogOpen) shortcutController.openModal()
@@ -103,6 +109,7 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
                 SignedInContent(
                     state = state,
                     viewModel = viewModel,
+                    protection = protection,
                     onSignOut = { confirmSignOut = true },
                     onDelete = { confirmDelete = true },
                     onRevoke = { deviceToRevoke = it },
@@ -153,17 +160,6 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
             onDismiss = { confirmSeparate = false },
         )
     }
-    if (state.askLedgerKey) {
-        RecoveryKeyPrompt(
-            title = "The recovery key of the ledger",
-            message = "Your ledger is encrypted, so the cloud copy opens with the same recovery key: there is only one to keep. Enter it here.",
-            action = "Save",
-            busy = state.busy,
-            error = state.error,
-            onSubmit = viewModel::useLedgerKey,
-            onCancel = viewModel::cancelLedgerKey,
-        )
-    }
     if (confirmDeleteRecovery) {
         ConfirmDeleteDialog(
             title = "Delete the recovery key?",
@@ -203,6 +199,7 @@ fun AccountSection(viewModel: AccountViewModel, fileActions: SettingsFileActions
 private fun SignedInContent(
     state: AccountUiState,
     viewModel: AccountViewModel,
+    protection: ProtectionViewModel?,
     onSignOut: () -> Unit,
     onDelete: () -> Unit,
     onRevoke: (CloudDevice) -> Unit,
@@ -281,7 +278,7 @@ private fun SignedInContent(
     }
     if (!state.needsPairing && status?.running == true) {
         HorizontalDivider()
-        RecoveryKeySection(state, viewModel, onDeleteRecovery)
+        RecoveryKeySection(state, viewModel, onDeleteRecovery, protection)
         if (account?.hasKeyBackup == true) RestoreProfilesForm(state, viewModel)
     }
     HorizontalDivider()
@@ -528,13 +525,30 @@ fun CloudJoinForm(state: AccountUiState, viewModel: AccountViewModel) {
 /**
  * The account's recovery key: a copy of the group key on the server, wrapped with a key the user
  * keeps, so a new device can join when no other device is at hand. [onDelete] is null where
- * deleting is not offered (the first-launch wizard).
+ * deleting is not offered, and [protection] where the key of an encrypted ledger cannot be asked for
+ * (the first-launch wizard).
  */
 @Composable
-fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDelete: (() -> Unit)?) {
+fun RecoveryKeySection(
+    state: AccountUiState,
+    viewModel: AccountViewModel,
+    onDelete: (() -> Unit)?,
+    protection: ProtectionViewModel? = null,
+) {
+    // A person has one recovery key: with an encrypted ledger its own is asked for.
+    val enterOrCreate = if (state.hasLedgerKey) protection?.let { it::oneKey } ?: {} else viewModel::createRecoveryKey
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LText("Recovery key", style = MaterialTheme.typography.labelLarge)
-        if (state.keyWithoutThisProfile && !state.ledgerProtected) {
+        if (state.hasLedgerKey && protection == null) {
+            LText(
+                "Your ledger is encrypted and has a recovery key. Later, in Settings, on the Synchronization page, enter it to open the cloud copy with it too.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ledgera.colors.muted,
+            )
+            return@Column
+        }
+        if (protection != null && KeyMatchWarning(protection, enabled = !state.busy)) return@Column
+        if (state.keyWithoutThisProfile && !state.hasLedgerKey) {
             LText(
                 "The recovery key of your account does not open this profile yet. Enter it, or make a new one for all profiles.",
                 style = MaterialTheme.typography.bodySmall,
@@ -546,29 +560,23 @@ fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDel
             }
             return@Column
         }
-        if (state.cloudKeyBehind) {
-            LText(
-                "The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ledgera.colors.warning,
-            )
-            Button(onClick = viewModel::createRecoveryKey, enabled = !state.busy) { LText("Enter the recovery key") }
-            return@Column
-        }
         when (state.recoveryKeyState) {
             RecoveryKeyState.SAVED -> {
                 LText(
-                    if (state.ledgerProtected) {
-                        "A recovery key is saved: with it a new device joins without another device at hand. A new key is made on the Data page, for the ledger and the cloud at once."
-                    } else {
-                        "A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it."
+                    when {
+                        state.ledgerProtected ->
+                            "A recovery key is saved: with it a new device joins without another device at hand. A new key is made on the Data page, for the ledger and the cloud at once."
+                        state.otherProtected ->
+                            "A recovery key is saved: with it a new device joins without another device at hand. It also opens your encrypted profile: a new key is made there, on the Data page."
+                        else ->
+                            "A recovery key is saved: with it a new device joins without another device at hand. A new key replaces it."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.muted,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = viewModel::createRecoveryKey, enabled = !state.busy) {
-                        LText(if (state.ledgerProtected) "Enter the key again" else "Make a new key")
+                    TextButton(onClick = enterOrCreate, enabled = !state.busy) {
+                        LText(if (state.hasLedgerKey) "Enter the key again" else "Make a new key")
                     }
                     if (onDelete != null) {
                         TextButton(onClick = onDelete, enabled = !state.busy) {
@@ -579,7 +587,7 @@ fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDel
             }
             RecoveryKeyState.STALE -> {
                 LText(
-                    if (state.ledgerProtected) {
+                    if (state.hasLedgerKey) {
                         "The group has a new key, and the copy in the cloud no longer works. Enter your recovery key to save it again."
                     } else {
                         "The recovery key belongs to an older group key and no longer works: make a new one."
@@ -587,18 +595,22 @@ fun RecoveryKeySection(state: AccountUiState, viewModel: AccountViewModel, onDel
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.warning,
                 )
-                Button(onClick = viewModel::createRecoveryKey, enabled = !state.busy) {
-                    LText(if (state.ledgerProtected) "Enter the recovery key" else "Make a new key")
+                Button(onClick = enterOrCreate, enabled = !state.busy) {
+                    LText(if (state.hasLedgerKey) "Enter the recovery key" else "Make a new key")
                 }
             }
             else -> {
                 LText(
-                    "A recovery key lets a new device join when no other device of the account is at hand. Write it down or save it to a file.",
+                    if (state.hasLedgerKey) {
+                        "A recovery key lets a new device join when no other device of the account is at hand. You have one already, for the encrypted ledger: enter it, and it opens the cloud copy too."
+                    } else {
+                        "A recovery key lets a new device join when no other device of the account is at hand. Write it down or save it to a file."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Ledgera.colors.muted,
                 )
-                OutlinedButton(onClick = viewModel::createRecoveryKey, enabled = !state.busy) {
-                    LText(if (state.ledgerProtected) "Enter the recovery key" else "Create a recovery key")
+                OutlinedButton(onClick = enterOrCreate, enabled = !state.busy) {
+                    LText(if (state.hasLedgerKey) "Enter the recovery key" else "Create a recovery key")
                 }
             }
         }

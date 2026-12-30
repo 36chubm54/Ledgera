@@ -86,6 +86,14 @@ pub struct SavedLedgerDto {
     pub name: String,
 }
 
+/// Copies with the same `key_id` open with the same recovery key.
+#[derive(uniffi::Record)]
+pub struct RecoveryKeyIdDto {
+    /// The number of the ledger, empty for one from before profiles.
+    pub ledger: String,
+    pub key_id: String,
+}
+
 impl TryFrom<SavedLedgerDto> for relay::SavedLedger {
     type Error = SyncError;
 
@@ -354,6 +362,19 @@ impl LedgeraEngine {
                 base_currency: saved.base,
                 name: saved.name,
             })
+            .collect())
+    }
+
+    /// Under which recovery key each ledger of the account is saved.
+    pub fn relay_recovery_key_ids(
+        &self,
+        server: String,
+        device_token: String,
+    ) -> Result<Vec<RecoveryKeyIdDto>, SyncFailure> {
+        let ids = relay::recovery_key_ids(&signed_in(&server, &device_token)?)?;
+        Ok(ids
+            .into_iter()
+            .map(|(ledger, key_id)| RecoveryKeyIdDto { ledger, key_id })
             .collect())
     }
 

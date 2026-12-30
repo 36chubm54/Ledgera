@@ -64,10 +64,7 @@ profile, a reinstalled Linux, a keyring that does not answer.
 - **A new key** replaces all three keys. `.key` holds the old and the new wrapping until the renamed
   file is in place, and the gate tries both, so a crash in between locks nobody out. Copies made
   before keep the old key. The cloud gets the new key first, because the server is what fails most
-  often. If the ledger then does not get it, a mark keeps the card saying so until a new key, or the
-  key of the ledger entered in the account, makes them the same again. A key made while nobody is
-  signed in leaves the opposite mark, one for all profiles: once the account answers and has a copy,
-  its card asks for the key of the ledger.
+  often. How the ledger and the cloud stay under one key is in ADR 0014.
 - **Protected copies** (`storage/src/protected_backup.rs`, extension `.ledgera`) are the JSON backup,
   compressed and sealed with a random key. That key is wrapped under a password (Argon2id), under
   the ledger key, or both; with the ledger key goes the `.key` file of that moment, so the recovery

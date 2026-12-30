@@ -1105,7 +1105,6 @@ This backup is protected	This backup is protected
 The system password store did not keep the key. The ledger was not changed	The system password store did not keep the key. The ledger was not changed
 The ledger could not be encrypted. It was not changed	The ledger could not be encrypted. It was not changed
 The key could not be replaced. The old recovery key still works	The key could not be replaced. The old recovery key still works
-The ledger kept its old recovery key, but the cloud already has the new one. Make a new key again, so that one key opens both	The ledger kept its old recovery key, but the cloud already has the new one. Make a new key again, so that one key opens both
 Encryption could not be turned off. The ledger is still encrypted	Encryption could not be turned off. The ledger is still encrypted
 The ledger is encrypted, but some of its older automatic copies could not be protected	The ledger is encrypted, but some of its older automatic copies could not be protected
 The ledger is encrypted	The ledger is encrypted
@@ -1121,9 +1120,6 @@ Save the whole ledger to a file, or restore it from one	Save the whole ledger to
 Save a copy	Save a copy
 Protect the ledger	Protect the ledger
 Encrypt the ledger file and get a recovery key right after this. You can also do it later in Settings.	Encrypt the ledger file and get a recovery key right after this. You can also do it later in Settings.
-The recovery key of the ledger now opens the cloud copy too	The recovery key of the ledger now opens the cloud copy too
-The recovery key of the ledger	The recovery key of the ledger
-Your ledger is encrypted, so the cloud copy opens with the same recovery key: there is only one to keep. Enter it here.	Your ledger is encrypted, so the cloud copy opens with the same recovery key: there is only one to keep. Enter it here.
 A recovery key is saved: with it a new device joins without another device at hand. A new key is made on the Data page, for the ledger and the cloud at once.	A recovery key is saved: with it a new device joins without another device at hand. A new key is made on the Data page, for the ledger and the cloud at once.
 Enter the key again	Enter the key again
 The group has a new key, and the copy in the cloud no longer works. Enter your recovery key to save it again.	The group has a new key, and the copy in the cloud no longer works. Enter your recovery key to save it again.
@@ -1157,7 +1153,6 @@ Encryption needs a system password store to keep the key, and this system has no
 Enter your recovery key	Enter your recovery key
 Your account already has a recovery key. The ledger will open with the same one, so there is only one to keep. Enter it whole.	Your account already has a recovery key. The ledger will open with the same one, so there is only one to keep. Enter it whole.
 Encrypt	Encrypt
-Enter the key you saved. Nothing changes: Ledgera only tells you whether it opens this ledger.	Enter the key you saved. Nothing changes: Ledgera only tells you whether it opens this ledger.
 Check	Check
 Turn off encryption?	Turn off encryption?
 Anyone who copies the ledger file will be able to read it. Protected copies made so far stay protected and open with the recovery key, so keep it.	Anyone who copies the ledger file will be able to read it. Protected copies made so far stay protected and open with the recovery key, so keep it.
@@ -1345,7 +1340,6 @@ incomplete	incomplete
 The ledger file is encrypted. It opens by itself on this computer only.	The ledger file is encrypted. It opens by itself on this computer only.
 The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page
-The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.	The recovery key of the ledger was made while this device was signed out, so the cloud copy may still open with another one. Enter the key of the ledger: then one key opens both.
 The protection was not changed: something was still being saved. Try again in a moment	The protection was not changed: something was still being saved. Try again in a moment
 Enter the start date	Enter the start date
 Enter the end date	Enter the end date
@@ -1493,3 +1487,25 @@ Error details	Error details
 This text helps to find the cause. Check it before sending: it may contain amounts and names from the ledger. Ledgera does not save it anywhere.	This text helps to find the cause. Check it before sending: it may contain amounts and names from the ledger. Ledgera does not save it anywhere.
 invalid initial_balance	Invalid starting balance
 Amount must be positive	The amount must be greater than zero
+The cloud copy may still open with another recovery key than the ledger. Enter the key of the ledger: then one key opens both.	The cloud copy may still open with another recovery key than the ledger. Enter the key of the ledger: then one key opens both.
+The ledger kept its old recovery key, but the cloud already has the new one. Enter the new key: then it opens both.	The ledger kept its old recovery key, but the cloud already has the new one. Enter the new key: then it opens both.
+The recovery key in the cloud was saved anew on another device, so this ledger may open with another one. Enter the key you keep: then it opens both.	The recovery key in the cloud was saved anew on another device, so this ledger may open with another one. Enter the key you keep: then it opens both.
+The ledger and the cloud open with different recovery keys. Enter the one you want to keep: then it opens both.	The ledger and the cloud open with different recovery keys. Enter the one you want to keep: then it opens both.
+The server did not answer while the recovery key was being replaced, so it is not known whether the cloud took the new one. Keep both keys: Ledgera finds out when the connection is back.	The server did not answer while the recovery key was being replaced, so it is not known whether the cloud took the new one. Keep both keys: Ledgera finds out when the connection is back.
+The cloud did not take the new recovery key, so the ledger kept the old one. The new key opens nothing: do not keep it.	The cloud did not take the new recovery key, so the ledger kept the old one. The new key opens nothing: do not keep it.
+The server did not answer, so it is not known whether the cloud took the key. Ledgera finds out when the connection is back	The server did not answer, so it is not known whether the cloud took the key. Ledgera finds out when the connection is back
+This key opens neither the ledger nor the copy in the cloud. Nothing was changed	This key opens neither the ledger nor the copy in the cloud. Nothing was changed
+This key opens the copy in the cloud, but not your encrypted profile. Open that profile and enter the key there	This key opens the copy in the cloud, but not your encrypted profile. Open that profile and enter the key there
+The recovery key is right: it opens this ledger and its copy in the cloud	The recovery key is right: it opens this ledger and its copy in the cloud
+The recovery key is right: it opens this ledger. The cloud did not answer, so its copy was not checked	The recovery key is right: it opens this ledger. The cloud did not answer, so its copy was not checked
+This key opens the copy in the cloud, but not this ledger	This key opens the copy in the cloud, but not this ledger
+This key opens this ledger, but not its copy in the cloud	This key opens this ledger, but not its copy in the cloud
+One recovery key opens the ledger and its copy in the cloud	One recovery key opens the ledger and its copy in the cloud
+Your ledger is encrypted and has a recovery key. Later, in Settings, on the Synchronization page, enter it to open the cloud copy with it too.	Your ledger is encrypted and has a recovery key. Later, in Settings, on the Sync page, enter it to open the cloud copy with it too.
+A recovery key is saved: with it a new device joins without another device at hand. It also opens your encrypted profile: a new key is made there, on the Data page.	A recovery key is saved: with it a new device joins without another device at hand. It also opens your encrypted profile: a new key is made there, on the Data page.
+A recovery key lets a new device join when no other device of the account is at hand. You have one already, for the encrypted ledger: enter it, and it opens the cloud copy too.	A recovery key lets a new device join when no other device of the account is at hand. You have one already, for the encrypted ledger: enter it, and it opens the cloud copy too.
+Enter the key you saved. Nothing changes: Ledgera only tells you whether it opens this ledger and, if you are signed in, its copy in the cloud.	Enter the key you saved. Nothing changes: Ledgera only tells you whether it opens this ledger and, if you are signed in, its copy in the cloud.
+One recovery key for everything	One recovery key for everything
+Enter the key you keep. Ledgera finds out what it opens, the encrypted ledger or the copy in the cloud, and moves the other one to it. If it opens neither, nothing changes.	Enter the key you keep. Ledgera finds out what it opens, the encrypted ledger or the copy in the cloud, and moves the other one to it. If it opens neither, nothing changes.
+Use this key	Use this key
+Sign in to your account first: the key is compared with the copy in the cloud	Sign in to your account first: the key is compared with the copy in the cloud

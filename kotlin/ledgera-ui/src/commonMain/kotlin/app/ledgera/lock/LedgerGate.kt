@@ -100,9 +100,9 @@ interface LedgerMarks {
     fun reminder(ledger: String): Long?
     fun setReminder(ledger: String, at: Long?)
 
-    /** The id of the ledger key at the time when the cloud got a recovery key that the ledger may not have. */
-    fun cloudAhead(ledger: String): String?
-    fun setCloudAhead(ledger: String, id: String?)
+    /** What [RecoveryKeyAgreement] knows of the copies in the cloud. One for all profiles, like the key itself. */
+    fun cloudKey(): String?
+    fun setCloudKey(mark: String?)
 
     /**
      * The recovery key of the encrypted ledgers was made while the account was out of reach. One

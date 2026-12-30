@@ -27,6 +27,7 @@ import app.ledgera.localization.LText
 import app.ledgera.lock.ProtectionDialog
 import app.ledgera.lock.ProtectionUiState
 import app.ledgera.lock.ProtectionViewModel
+import app.ledgera.lock.RecoveryKeyMatch
 import app.ledgera.lock.RecoveryKeyText
 import app.ledgera.shortcuts.LocalShortcutController
 import app.ledgera.shortcuts.formKeyboardNavigation
@@ -43,7 +44,7 @@ import app.ledgera.ui.dialogWidth
 internal fun ProtectionSection(viewModel: ProtectionViewModel, fileActions: SettingsFileActions) {
     val state by viewModel.state.collectAsState()
     val shortcutController = LocalShortcutController.current
-    val dialogOpen = state.dialog != null
+    val dialogOpen = state.dialog != null && state.dialog != ProtectionDialog.OneKey
     DisposableEffect(dialogOpen) {
         if (dialogOpen) shortcutController.openModal()
         onDispose { if (dialogOpen) shortcutController.closeModal() }
@@ -88,10 +89,12 @@ internal fun ProtectionSection(viewModel: ProtectionViewModel, fileActions: Sett
             }
             Button(onClick = viewModel::enable, enabled = state.storeAvailable) { LText("Protect the ledger") }
         }
+        if (state.encrypted) KeyMatchWarning(viewModel, enabled = !state.busy)
         if (state.dialog == null) ProtectionFeedback(state)
     }
     when (val dialog = state.dialog) {
-        null -> Unit
+        // Asked for on another page too.
+        null, ProtectionDialog.OneKey -> Unit
         is ProtectionDialog.About -> AboutDialog(dialog.renew, state, viewModel)
         ProtectionDialog.AboutShared -> SharedKeyDialog(state, viewModel)
         is ProtectionDialog.NewKey -> NewKeyDialog(dialog, state, viewModel, fileActions)
@@ -106,7 +109,7 @@ internal fun ProtectionSection(viewModel: ProtectionViewModel, fileActions: Sett
         )
         ProtectionDialog.Check -> RecoveryKeyPrompt(
             title = "Check the recovery key",
-            message = "Enter the key you saved. Nothing changes: Ledgera only tells you whether it opens this ledger.",
+            message = "Enter the key you saved. Nothing changes: Ledgera only tells you whether it opens this ledger and, if you are signed in, its copy in the cloud.",
             action = "Check",
             busy = state.busy,
             error = state.error,
@@ -121,6 +124,38 @@ internal fun ProtectionSection(viewModel: ProtectionViewModel, fileActions: Sett
             onDismiss = viewModel::close,
         )
     }
+}
+
+/** Says when the ledger and the cloud may have different recovery keys. Returns false when there is nothing to say. */
+@Composable
+internal fun KeyMatchWarning(viewModel: ProtectionViewModel, enabled: Boolean): Boolean {
+    val match by viewModel.keyMatch.collectAsState()
+    val warning = match.warning ?: return false
+    LText(warning, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.warning)
+    if (match.needsKey) Button(onClick = viewModel::oneKey, enabled = enabled) { LText("Enter the recovery key") }
+    if (match == RecoveryKeyMatch.NEW_KEY_UNUSED) TextButton(onClick = viewModel::newKeyUnusedRead) { LText("Got it") }
+    return true
+}
+
+/** Asks for the recovery key that is to open both the ledger and the cloud, over whatever page asked. */
+@Composable
+internal fun OneRecoveryKeyDialog(viewModel: ProtectionViewModel) {
+    val state by viewModel.state.collectAsState()
+    if (state.dialog != ProtectionDialog.OneKey) return
+    val shortcutController = LocalShortcutController.current
+    DisposableEffect(Unit) {
+        shortcutController.openModal()
+        onDispose { shortcutController.closeModal() }
+    }
+    RecoveryKeyPrompt(
+        title = "One recovery key for everything",
+        message = "Enter the key you keep. Ledgera finds out what it opens, the encrypted ledger or the copy in the cloud, and moves the other one to it. If it opens neither, nothing changes.",
+        action = "Use this key",
+        busy = state.busy,
+        error = state.error,
+        onSubmit = viewModel::useOneKey,
+        onCancel = viewModel::close,
+    )
 }
 
 @Composable

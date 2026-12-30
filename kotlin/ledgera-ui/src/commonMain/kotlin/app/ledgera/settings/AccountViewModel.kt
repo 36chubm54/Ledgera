@@ -1,9 +1,12 @@
 package app.ledgera.settings
 
 import app.ledgera.bridge.CloudSyncEngine
+import app.ledgera.lock.CloudCopies
 import app.ledgera.lock.CloudRecovery
 import app.ledgera.lock.LedgerProtection
-import app.ledgera.lock.LedgerRecoveryException
+import app.ledgera.lock.OpenedCopies
+import app.ledgera.lock.RecoveryKeyAgreement
+import app.ledgera.lock.RecoveryKeyMatch
 import app.ledgera.lock.RecoveryKeyText
 import app.ledgera.model.CloudAccess
 import app.ledgera.model.CloudAccount
@@ -145,10 +148,8 @@ data class AccountUiState(
     val newRecoveryKey: String? = null,
     /** The ledger is encrypted: its recovery key serves the cloud too, a second one is not made. */
     val ledgerProtected: Boolean = false,
-    /** The recovery key of the ledger was made while this device was signed out. */
-    val ledgerKeyNewer: Boolean = false,
-    /** The recovery key of the ledger is being asked for. */
-    val askLedgerKey: Boolean = false,
+    /** The ledger of another profile is encrypted: its recovery key serves the cloud. */
+    val otherProtected: Boolean = false,
     /** The recovery key of the account is being asked for, to open this profile too. */
     val askAccountKey: Boolean = false,
     /** The number of the open ledger is empty: it can be told apart from another one in the account. */
@@ -167,8 +168,8 @@ data class AccountUiState(
     /** The account has other devices and this one has no group key yet: it joins by their code. */
     val needsPairing: Boolean get() = stage == AccountStage.SIGNED_IN && status?.needsPairing == true
 
-    /** The recovery key kept in the cloud may not be the one of the ledger. */
-    val cloudKeyBehind: Boolean get() = ledgerKeyNewer && recoveryKeyState == RecoveryKeyState.SAVED
+    /** The person has a recovery key already, that of the encrypted ledgers. */
+    val hasLedgerKey: Boolean get() = ledgerProtected || otherProtected
 
     /** The account has a recovery key, but it does not open this profile. */
     val keyWithoutThisProfile: Boolean get() = recoveryKeyState == RecoveryKeyState.NONE && account?.hasKeyBackup == true
@@ -201,6 +202,11 @@ class AccountViewModel(
     /** A revoke voided the recovery key; the server drops its copy a moment later. */
     private var recoveryKeyVoid = false
     private var othersInCloud = false
+    /** Polls since the copies in the cloud were looked at. */
+    private var pollsSinceCopies = 0
+    /** Whether the cloud has the recovery key of the ledger. */
+    val keyMatch: StateFlow<RecoveryKeyMatch> =
+        protection?.agreement?.match ?: MutableStateFlow(RecoveryKeyMatch.UNKNOWN).asStateFlow()
     private val tasks = SyncTasks(
         scope = scope,
         pollIntervalMillis = pollIntervalMillis,
@@ -323,6 +329,7 @@ class AccountViewModel(
         runCatching { engine.stopCloud() }
         runCatching { engine.cloudUnused() }
         recoveryKeyVoid = false
+        agreement { seen(null) }
         mutableState.update { blank(it, notice).copy(stage = AccountStage.PROFILE_OFF) }
     }
 
@@ -433,6 +440,9 @@ class AccountViewModel(
         val saved = withContext(storeDispatcher) {
             runCatching { store.saveDeviceToken(signIn.deviceToken) }.isSuccess
         }
+        val known = runCatching { store.server() to store.email() }.getOrNull()
+        // The copies of another account say nothing about this one.
+        if (known != null && known != server to signIn.email) agreement { forget() }
         runCatching { store.saveAccount(server, signIn.email) }
         resendJob?.cancel()
         mutableState.update {
@@ -617,16 +627,19 @@ class AccountViewModel(
     }
 
     /**
-     * Makes a new recovery key for every profile, in place of an earlier one; it is shown once. For an
-     * encrypted ledger its own is asked for.
+     * Makes a new recovery key for every profile, in place of an earlier one; it is shown once. Not
+     * when a ledger is encrypted: a person has one recovery key, and [RecoveryKeyAgreement] asks for it.
      */
-    fun createRecoveryKey() = if (state.value.ledgerProtected) {
-        mutableState.update { it.copy(askLedgerKey = true, error = null, notice = null) }
-    } else {
-        makeRecoveryKey()
+    fun createRecoveryKey() = launchSafely(busy = true) {
+        if (withContext(storeDispatcher) { protection?.hasRecoveryKey() == true }) {
+            mutableState.update { it.copy(otherProtected = !it.ledgerProtected) }
+            return@launchSafely
+        }
+        val key = engine.newRecoveryKey()
+        save(key)
+        mutableState.update { it.copy(askAccountKey = false, newRecoveryKey = key) }
+        refreshNow()
     }
-
-    fun cancelLedgerKey() = mutableState.update { it.copy(askLedgerKey = false, error = null) }
 
     /** The account's key is to open this profile too. */
     fun askAccountKey() = mutableState.update { it.copy(askAccountKey = true, error = null, notice = null) }
@@ -637,59 +650,68 @@ class AccountViewModel(
         val access = access() ?: return@launchSafely
         val key = checked(recoveryKey)
         engine.savedLedgers(access, key)
-        saveCloudRecovery(key)
+        save(key)
         mutableState.update { it.copy(askAccountKey = false, notice = "The recovery key opens this profile too") }
         refreshNow()
     }
 
-    /** Keeps the group key on the server under the recovery key of the encrypted ledger. */
-    fun useLedgerKey(recoveryKey: String) = launchSafely(busy = true) {
-        try {
-            withContext(storeDispatcher) { protection?.checkRecoveryKey(recoveryKey) }
-        } catch (wrong: LedgerRecoveryException) {
-            mutableState.update { it.copy(error = wrong.message) }
-            return@launchSafely
-        }
-        saveCloudRecovery(recoveryKey)
-        withContext(storeDispatcher) { protection?.cloudHasLedgerKey() }
-        mutableState.update { it.copy(askLedgerKey = false, notice = "The recovery key of the ledger now opens the cloud copy too") }
-        refreshNow()
-    }
-
-    override suspend fun cloudRecoveryState(): RecoveryKeyState? {
+    override suspend fun copies(): CloudCopies? {
         val access = access()
         if (access == null || state.value.needsPairing) return null
-        return if (engine.cloudAccount(access).hasKeyBackup) RecoveryKeyState.SAVED else RecoveryKeyState.NONE
+        return CloudCopies(engine.recoveryKeyIds(access), cloudLedgers().map { it.ledger }.toSet(), openInCloud()?.ledger)
     }
 
-    override suspend fun checkCloudRecovery(recoveryKey: String) {
-        engine.savedLedgers(access() ?: throw SyncException(SyncErrorCode.CLOUD_STOPPED), recoveryKey)
-    }
-
-    /** One key opens every profile: those that are closed get their copies too. */
-    override suspend fun saveCloudRecovery(recoveryKey: String) {
+    override suspend fun openedBy(recoveryKey: String): OpenedCopies {
         val access = access() ?: throw SyncException(SyncErrorCode.CLOUD_STOPPED)
-        val open = host.openLedger()?.takeIf { state.value.stage == AccountStage.SIGNED_IN && !state.value.needsPairing }
-        val ledgers = (listOfNotNull(open) + host.otherLedgers()).filter { it.inCloud }.mapNotNull { it.saved() }
-        val left = engine.saveRecoveryKey(access, recoveryKey, ledgers)
+        val opened = try {
+            engine.savedLedgers(access, recoveryKey)
+        } catch (refused: SyncException) {
+            if (refused.code !in NOTHING_OPENS) throw refused
+            emptyList()
+        }
+        val groups = cloudLedgers().associate { it.ledger to it.groupKey }
+        val current = opened.filter { groups[it.ledger] == null || groups[it.ledger] == it.groupKey }
+        return OpenedCopies(opened.map { it.ledger }.toSet(), current.map { it.ledger }.toSet())
+    }
+
+    override fun tell(notice: String) = mutableState.update { it.copy(notice = notice, error = null) }
+
+    override suspend fun save(recoveryKey: String) {
+        val access = access() ?: throw SyncException(SyncErrorCode.CLOUD_STOPPED)
+        val left = engine.saveRecoveryKey(access, recoveryKey, cloudLedgers())
         recoveryKeyVoid = false
         mutableState.update {
             it.copy(
-                recoveryKeyState = if (open != null) RecoveryKeyState.SAVED else it.recoveryKeyState,
-                notice = if (left > 0) {
-                    "Profiles that are not on this computer still open with the earlier recovery key"
-                } else {
-                    it.notice
-                },
+                recoveryKeyState = if (openInCloud() != null) RecoveryKeyState.SAVED else it.recoveryKeyState,
+                notice = if (left > 0) RecoveryKeyAgreement.OTHER_COPIES else it.notice,
             )
         }
     }
 
-    private fun makeRecoveryKey() = launchSafely(busy = true) {
-        val key = engine.newRecoveryKey()
-        saveCloudRecovery(key)
-        mutableState.update { it.copy(askAccountKey = false, newRecoveryKey = key) }
-        refreshNow()
+    private fun openInCloud(): ProfileGroup? =
+        host.openLedger()?.takeIf { state.value.stage == AccountStage.SIGNED_IN && !state.value.needsPairing }
+
+    /** One key opens every profile: those that are closed have their copies too. */
+    private suspend fun cloudLedgers(): List<SavedLedger> =
+        (listOfNotNull(openInCloud()) + host.otherLedgers()).filter { it.inCloud }.mapNotNull { it.saved() }
+
+    /** Does the cloud still have the recovery key of the ledger? Another device may have made a new one. */
+    private suspend fun compareKeys(hasCopies: Boolean, due: Boolean) {
+        val agreement = protection?.agreement ?: return
+        val doubt = withContext(storeDispatcher) { agreement.inDoubt }
+        if (!hasCopies) {
+            if (doubt || agreement.match.value != RecoveryKeyMatch.UNKNOWN) {
+                agreement { seen(CloudCopies(emptyMap(), emptySet(), openInCloud()?.ledger)) }
+            }
+            return
+        }
+        if (!due && !doubt) return
+        val copies = runCatching { copies() }.getOrNull() ?: return
+        agreement { seen(copies) }
+    }
+
+    private suspend fun agreement(action: RecoveryKeyAgreement.() -> Unit) {
+        withContext(storeDispatcher) { protection?.agreement?.action() }
     }
 
     /** The user saved the key shown once: it is not shown again. */
@@ -707,6 +729,7 @@ class AccountViewModel(
     fun deleteRecoveryKey() = launchSafely(busy = true) {
         engine.deleteRecoveryKey(access() ?: return@launchSafely)
         recoveryKeyVoid = false
+        agreement { forget() }
         mutableState.update {
             it.copy(recoveryKeyState = RecoveryKeyState.NONE, notice = "The recovery key was deleted")
         }
@@ -756,6 +779,7 @@ class AccountViewModel(
     /** Deletes the account and everything the server keeps for it; every device is signed out. */
     fun deleteAccount() = launchSafely(busy = true) {
         engine.deleteCloudAccount(access() ?: return@launchSafely)
+        agreement { forget() }
         forgetSignIn("The account was deleted. Your data stays on this device")
     }
 
@@ -788,18 +812,22 @@ class AccountViewModel(
         // The copy's state costs a request: asked once the account has any, again only when that changes.
         val known = state.value.recoveryKeyState
         val hadKeyBackup = state.value.account?.hasKeyBackup == true
+        // Another device may have replaced the copy, so now and then it is asked again.
+        val due = known == null || !hadKeyBackup || ++pollsSinceCopies >= COPIES_POLLS
+        if (due) pollsSinceCopies = 0
         val recovery = when {
             account == null -> known
             recoveryKeyVoid -> RecoveryKeyState.STALE
             !account.hasKeyBackup -> RecoveryKeyState.NONE
-            known == null || !hadKeyBackup ->
-                runCatching { engine.recoveryKeyState() }.getOrNull() ?: known
+            due -> runCatching { engine.recoveryKeyState() }.getOrNull() ?: known
             else -> known
         }
-        val ledgerKeyNewer = withContext(storeDispatcher) { protection?.cloudBehind() == true }
+        if (account != null) compareKeys(account.hasKeyBackup, due)
+        val otherProtected = !state.value.ledgerProtected &&
+            withContext(storeDispatcher) { protection?.hasRecoveryKey() == true }
         mutableState.update { current ->
             current.copy(
-                ledgerKeyNewer = ledgerKeyNewer,
+                otherProtected = otherProtected,
                 status = latest,
                 recoveryKeyState = recovery,
                 account = account ?: current.account,
@@ -826,6 +854,7 @@ class AccountViewModel(
         runCatching { engine.stopCloud() }
         token = null
         recoveryKeyVoid = false
+        agreement { seen(null) }
         withContext(storeDispatcher) { runCatching { store.clearDeviceToken() } }
         mutableState.update { blank(it, notice) }
     }
@@ -835,6 +864,7 @@ class AccountViewModel(
         server = from.server,
         email = from.email,
         ledgerProtected = from.ledgerProtected,
+        otherProtected = from.otherProtected,
         notice = notice,
     )
 
@@ -875,6 +905,9 @@ class AccountViewModel(
         const val SIGNED_OUT_NOTICE = "This device was signed out of the cloud. Sign in again to sync through it"
         const val RESEND_SECONDS = 60L
         const val RECEIVE_ATTEMPTS = 15
+        val NOTHING_OPENS = setOf(SyncErrorCode.RECOVERY_WRONG, SyncErrorCode.RECOVERY_MISSING, SyncErrorCode.RECOVERY_INVALID)
+        /** Five minutes between two looks at the copies in the cloud. */
+        const val COPIES_POLLS = 150
         /** The server's rule: one "@", and a domain with a dot that neither starts nor ends it. */
         val EMAIL_PATTERN = Regex("[^@\\s]+@[^@\\s.][^@\\s]*\\.[^@\\s]*[^@\\s.]")
         const val MAX_EMAIL_LENGTH = 254

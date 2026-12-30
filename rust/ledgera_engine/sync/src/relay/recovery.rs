@@ -37,35 +37,8 @@ pub struct SavedLedger {
     pub name: String,
 }
 
-/// The copies of `ledgers`, in their order. The slow stretching of the recovery
-/// key is done once for all of them.
-pub fn seal(recovery_key: &str, ledgers: &[SavedLedger], fast: bool) -> P2pResult<Vec<String>> {
-    let plain = normalize(recovery_key)?;
-    let salt = crypto::random_bytes::<SALT_BYTES>();
-    let wrap_key = crypto::pairing_key(&plain, &salt, fast)?;
-    ledgers
-        .iter()
-        .map(|saved| {
-            let secret = json!({
-                "key": crypto::b64e(&saved.group_key),
-                "base": saved.base,
-                "ledger": saved.ledger,
-                "name": saved.name,
-            });
-            let wrapped = crypto::wrap_group_key(&wrap_key, secret.to_string().as_bytes())?;
-            Ok(json!({
-                "v": VERSION,
-                "fp": crypto::key_fingerprint(&saved.group_key),
-                "salt": crypto::b64e(&salt),
-                "wrapped": wrapped,
-            })
-            .to_string())
-        })
-        .collect()
-}
-
-/// Opens copies with one recovery key. Those made together share a salt, so
-/// the key is stretched once for them.
+/// Opens and makes copies with one recovery key. Those under one key share a
+/// salt, so the key is stretched once for them.
 pub struct Opener {
     plain: String,
     fast: bool,
@@ -88,6 +61,40 @@ impl Opener {
         let key = crypto::pairing_key(&self.plain, &crypto::b64d(salt)?, self.fast)?;
         self.stretched.push((salt.to_owned(), key));
         Ok(key)
+    }
+
+    /// The copies of `ledgers`, in their order. The salt is that of a copy in
+    /// `saved` this key opens already: a salt then stands for one key
+    /// ([`key_id`]), however often the copies are saved anew.
+    pub fn seal(
+        &mut self,
+        ledgers: &[SavedLedger],
+        saved: &[(String, String)],
+    ) -> P2pResult<Vec<String>> {
+        let salt = saved
+            .iter()
+            .find_map(|(ledger, blob)| self.open(ledger, blob).ok().and(key_id(blob)))
+            .unwrap_or_else(|| crypto::b64e(&crypto::random_bytes::<SALT_BYTES>()));
+        let wrap_key = self.wrap_key(&salt)?;
+        ledgers
+            .iter()
+            .map(|saved| {
+                let secret = json!({
+                    "key": crypto::b64e(&saved.group_key),
+                    "base": saved.base,
+                    "ledger": saved.ledger,
+                    "name": saved.name,
+                });
+                let wrapped = crypto::wrap_group_key(&wrap_key, secret.to_string().as_bytes())?;
+                Ok(json!({
+                    "v": VERSION,
+                    "fp": crypto::key_fingerprint(&saved.group_key),
+                    "salt": salt,
+                    "wrapped": wrapped,
+                })
+                .to_string())
+            })
+            .collect()
     }
 
     /// `blob` is what the relay keeps for the ledger numbered `ledger`.
@@ -124,8 +131,18 @@ fn damaged() -> SyncError {
 /// The fingerprint of the group key a saved copy holds, readable without the
 /// recovery key.
 pub fn fingerprint(blob: &str) -> Option<String> {
+    in_the_clear(blob, "fp")
+}
+
+/// Tells under which recovery key a copy was saved, without saying anything of
+/// the key: its salt. Builds before 3.0.0-beta.2 took a new salt each time.
+pub fn key_id(blob: &str) -> Option<String> {
+    in_the_clear(blob, "salt")
+}
+
+fn in_the_clear(blob: &str, name: &str) -> Option<String> {
     let blob: Value = serde_json::from_str(blob).ok()?;
-    blob.get("fp").and_then(Value::as_str).map(str::to_owned)
+    blob.get(name).and_then(Value::as_str).map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -145,7 +162,10 @@ mod tests {
     fn one_key_opens_all_copies_and_another_opens_none() {
         let (first, second) = (ledger("", 7), ledger("n-1", 8));
         let key = generate();
-        let blobs = seal(&key, &[first.clone(), second.clone()], true).unwrap();
+        let blobs = Opener::new(&key, true)
+            .unwrap()
+            .seal(&[first.clone(), second.clone()], &[])
+            .unwrap();
         assert_eq!(
             fingerprint(&blobs[0]),
             Some(crypto::key_fingerprint(&first.group_key))
@@ -165,5 +185,20 @@ mod tests {
         assert_eq!(wrong.code, ErrorCode::RecoveryWrong);
         let short = Opener::new("short", true).err().unwrap();
         assert_eq!(short.code, ErrorCode::RecoveryInvalid);
+    }
+    #[test]
+    fn a_copy_names_its_key_and_keeps_the_name_when_saved_anew() {
+        let first = ledger("", 7);
+        let mut opener = Opener::new(&generate(), true).unwrap();
+        let blob = opener.seal(std::slice::from_ref(&first), &[]).unwrap().remove(0);
+        let saved = [(String::new(), blob.clone())];
+        let mut again = opener.seal(&[ledger("", 9)], &saved).unwrap();
+        assert_eq!(key_id(&again[0]), key_id(&blob));
+        assert_ne!(again[0], blob);
+        again = Opener::new(&generate(), true)
+            .unwrap()
+            .seal(&[first], &saved)
+            .unwrap();
+        assert_ne!(key_id(&again[0]), key_id(&blob));
     }
 }

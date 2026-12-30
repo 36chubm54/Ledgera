@@ -524,6 +524,8 @@ interface CloudSyncEngine {
     /** The ledgers of the account [recoveryKey] opens. Throws when there are none. */
     suspend fun savedLedgers(access: CloudAccess, recoveryKey: String): List<SavedLedger> =
         error("Cloud sync is unavailable")
+    /** Under which recovery key each ledger of the account is saved: its number and an id of the key. */
+    suspend fun recoveryKeyIds(access: CloudAccess): Map<String, String> = emptyMap()
     suspend fun deleteRecoveryKey(access: CloudAccess) = Unit
     /** The copy of the open ledger. */
     suspend fun recoveryKeyState(): RecoveryKeyState = RecoveryKeyState.NONE
