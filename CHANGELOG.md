@@ -198,6 +198,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Analytics: with no expenses the "Expenses by category" card is as wide as the others, on a phone and in a narrow window.
 - Android: a message rises from the bottom over everything else, no longer out of a corner, and leaves the bar under it to the finger.
 - Android: the bar over the screen, the tabs of "More" and the pages of the settings keep the same edges, corners and distances as the cards under them.
 - Android: the buttons of the mandatory template no longer break their words. In Dashboard long asset names and the buttons of a goal keep their words whole with large text.
