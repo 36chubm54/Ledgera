@@ -1,5 +1,6 @@
 package app.ledgera.profiles
 
+import app.ledgera.localization.inputText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,7 +31,7 @@ import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.regionAmount
 import app.ledgera.settings.AccountStage
 import app.ledgera.settings.BaseCurrencyFields
-import app.ledgera.settings.CheckRow
+import app.ledgera.ui.CheckRow
 import app.ledgera.settings.ChoiceRow
 import app.ledgera.settings.InitialSetupInput
 import app.ledgera.settings.InitialSetupValidation
@@ -197,7 +198,7 @@ private class CarriedForm {
         balances[offer.id] = when {
             offer.balance == null -> ""
             offer.balance.isNegative -> "0"
-            else -> offer.balance.toDecimalText()
+            else -> offer.balance.inputText()
         }
     }
 

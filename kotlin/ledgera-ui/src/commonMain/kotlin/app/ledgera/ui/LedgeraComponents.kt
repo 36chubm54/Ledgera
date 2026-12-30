@@ -1,5 +1,15 @@
 package app.ledgera.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Switch
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -161,7 +171,7 @@ fun SectionCard(
                 AdaptiveRow(
                     Modifier.fillMaxWidth(),
                     leading = {
-                        if (title != null) LText(title, style = MaterialTheme.typography.titleMedium)
+                        if (title != null) LText(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     },
                     trailing = {
                         FlowRow(
@@ -172,7 +182,7 @@ fun SectionCard(
                     },
                 )
             } else if (title != null) {
-                LText(title, style = MaterialTheme.typography.titleMedium)
+                LText(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             }
             content()
         }
@@ -246,6 +256,26 @@ fun AdaptiveRow(
     }
 }
 
+/**
+ * One line of figures that never breaks: where it does not fit, as with the large text of a phone, it is
+ * drawn smaller. A number split between two lines reads as two numbers.
+ */
+internal fun Modifier.shrinkToFit(): Modifier = layout { measurable, constraints ->
+    val line = measurable.measure(Constraints())
+    if (!constraints.hasBoundedWidth || line.width <= constraints.maxWidth) {
+        layout(line.width.coerceAtLeast(constraints.minWidth), line.height) { line.placeRelative(0, 0) }
+    } else {
+        val scale = constraints.maxWidth.toFloat() / line.width
+        layout(constraints.maxWidth, (line.height * scale).roundToInt()) {
+            line.placeWithLayer(0, 0) {
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(0f, 0f)
+            }
+        }
+    }
+}
+
 /** Placeholder for an empty list or chart, with an optional call to add something. */
 @Composable
 fun EmptyState(
@@ -287,7 +317,9 @@ fun MetricTile(
         LText(label, color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
         androidx.compose.material3.Text(
             value,
-            modifier = if (total) Modifier.ledgerDoubleRule() else Modifier,
+            modifier = Modifier.shrinkToFit().then(if (total) Modifier.ledgerDoubleRule() else Modifier),
+            maxLines = 1,
+            softWrap = false,
             color = valueColor,
             style = if (total) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
         )
@@ -300,25 +332,29 @@ fun MetricTile(
  */
 @Composable
 fun LedgerRow(label: String, value: String, modifier: Modifier = Modifier, total: Boolean = false) {
-    Row(
+    AdaptiveRow(
         modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg),
-    ) {
-        LText(
-            label,
-            Modifier.weight(1f),
-            color = if (total) MaterialTheme.colorScheme.onSurface else Ledgera.colors.muted,
-        )
-        androidx.compose.material3.Text(
-            value,
-            modifier = if (total) Modifier.ledgerDoubleRule() else Modifier,
-            textAlign = TextAlign.End,
-            style = if (total) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-        )
-    }
+        // Room for the words grows with the text, so that large text puts the figure under them instead of breaking them.
+        minLeadingWidth = LedgerRowLabelWidth * LocalDensity.current.fontScale,
+        spacing = LedgeraSpacing.lg,
+        lineSpacing = 0.dp,
+        leading = {
+            LText(label, color = if (total) MaterialTheme.colorScheme.onSurface else Ledgera.colors.muted)
+        },
+        trailing = {
+            androidx.compose.material3.Text(
+                value,
+                modifier = Modifier.shrinkToFit().then(if (total) Modifier.ledgerDoubleRule() else Modifier),
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.End,
+                style = if (total) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            )
+        },
+    )
 }
 
+private val LedgerRowLabelWidth = 112.dp
 private val LedgerRuleGap = 3.dp
 private val LedgerRuleSpace = 8.dp
 
@@ -360,6 +396,60 @@ fun DestructiveOutlinedButton(
         enabled = enabled,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
     ) { LText(label) }
+}
+
+/** Text button for destructive actions beside quieter ones, in rows and forms. */
+@Composable
+fun DestructiveTextButton(
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+    ) { LText(label) }
+}
+
+private val ToggleLineHeight = 48.dp
+
+/** A setting with its switch at the far edge. The whole line switches it, and a screen reader says its words with it. */
+@Composable
+internal fun SwitchLine(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Row(
+        modifier.fillMaxWidth()
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .heightIn(min = ToggleLineHeight),
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs), content = content)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+/** A box to tick with its words; both tick it. */
+@Composable
+internal fun CheckRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
+            .heightIn(min = ToggleLineHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        LText(label)
+    }
 }
 
 /** Filled button that confirms a destructive action in a dialog. */
@@ -408,6 +498,16 @@ fun FormErrors(vararg errors: String?) {
         LErrorText(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
 }
+
+/** What keeps a form from being saved. A field that waits to be filled in is a hint, not a mistake. */
+@Composable
+fun FormProblem(problem: String?) {
+    if (problem.isNullOrBlank()) return
+    val color = if (isMissingInput(problem)) Ledgera.colors.muted else MaterialTheme.colorScheme.error
+    LErrorText(problem, color = color, style = MaterialTheme.typography.bodySmall)
+}
+
+internal fun isMissingInput(problem: String): Boolean = problem.endsWith(" is required")
 
 /** Width modifier for dialog bodies. */
 fun Modifier.dialogWidth(width: Dp = LedgeraDialogWidth.form): Modifier = this.width(width)

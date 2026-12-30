@@ -1242,7 +1242,7 @@ class OperationsViewModelTest {
         assertEquals(42, viewModel.state.value.transferDraft?.id)
         assertEquals(1, viewModel.state.value.transferDraft?.fromWalletId)
         assertEquals(2, viewModel.state.value.transferDraft?.toWalletId)
-        assertEquals("10.00", viewModel.state.value.transferDraft?.amount)
+        assertEquals("10,00", viewModel.state.value.transferDraft?.amount)
         assertEquals(null, viewModel.state.value.editDraft)
     }
 
@@ -1300,7 +1300,7 @@ class OperationsViewModelTest {
 
         adapter.changeTransfer = { it.copy(amountOriginal = money("12.00")) }
         viewModel.reloadQuietly(reportFailure = true)
-        assertEquals("12.00", viewModel.state.value.transferDraft?.amount)
+        assertEquals("12,00", viewModel.state.value.transferDraft?.amount)
         assertEquals("mine", viewModel.state.value.transferDraft?.note)
         assertEquals(false, viewModel.state.value.changedElsewhere)
 

@@ -1,5 +1,7 @@
 package app.ledgera.debts
 
+import app.ledgera.ui.CheckRow
+import app.ledgera.ui.FormProblem
 import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.LText
@@ -440,14 +442,7 @@ internal fun DeletePaymentConfirmDialog(
     ) {
         Text("${DateValidation.formatForDisplay(payment.paymentDate)} · ${payment.principalPaid.regionAmount()}")
         if (payment.recordId != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = deleteLinkedRecord,
-                    onCheckedChange = onDeleteLinkedRecordChange,
-                    enabled = !submitting,
-                )
-                LText("Delete linked operation row too")
-            }
+            CheckRow("Delete linked operation row too", deleteLinkedRecord, enabled = !submitting, onChange = onDeleteLinkedRecordChange)
             OverdraftWarning(overdrafts)
         } else {
             Caption("This payment has no linked operation row")
@@ -536,7 +531,7 @@ private fun CreateDebtDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                FormErrors(validationError, engineError)
+                if (validationError != null) FormProblem(validationError) else FormErrors(engineError)
             }
         },
         confirmButton = {
@@ -614,7 +609,7 @@ private fun EditDebtDialog(
                         "Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too."
                     }
                 )
-                FormErrors(validationError, engineError)
+                if (validationError != null) FormProblem(validationError) else FormErrors(engineError)
             }
         },
         confirmButton = {
@@ -714,7 +709,7 @@ private fun DebtActionDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                FormErrors(validationError, engineError)
+                if (validationError != null) FormProblem(validationError) else FormErrors(engineError)
             }
         },
         confirmButton = {

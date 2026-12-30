@@ -62,7 +62,7 @@ Auto-pay enabled from {date}	Auto-pay enabled from {date}
 Auto-payments are waiting	Auto-payments are waiting
 Auto-payments are unavailable	Auto-payments are unavailable
 Auto-payments booked: {count}	Auto-payments booked: {count}
-Automatic refresh: {status} · {provider} · {date}	Automatic refresh: {status} · {provider} · {date}
+Automatic refresh: {status} · {date}	Automatic refresh: {status} · {date}
 Available providers: {providers}	Available providers: {providers}
 Average monthly expenses	Average monthly expenses
 Average monthly income	Average monthly income
@@ -337,7 +337,6 @@ First errors	First errors
 Fix row	Fix row
 Fixed	Fixed
 Fixed amounts using operation-time rates	Fixed amounts using operation-time rates
-For a standard JSON API with rates in $.rates. Technical mapping stays hidden.	For a standard JSON API with rates in $.rates. Technical mapping stays hidden.
 Forecast remaining: {amount}	Forecast remaining: {amount}
 Forecast: overspend	Forecast: overspend
 Forecast: overspend in {days} days	Forecast: overspend in {days} days
@@ -362,7 +361,6 @@ Group by category	Group by category
 Grouped category breakdown	Grouped category breakdown
 History	History
 Hour cost	Hour cost
-HTTPS endpoint	HTTPS endpoint
 Icon	Icon
 Import	Import
 Import file changed after preview. Run preview again.	Import file changed after preview. Run preview again.
@@ -410,9 +408,7 @@ Mandatory templates	Mandatory templates
 Mandatory templates exported: {count}	Mandatory templates exported: {count}
 Mandatory templates imported: {count}	Mandatory templates imported: {count}
 Manual	Manual
-Manual source label	Manual source label
 Manual source label contains unsupported characters	Manual source label contains unsupported characters
-Manual source label is required	Manual source label is required
 Manual source label must be 64 characters or fewer	Manual source label must be 64 characters or fewer
 Manual template	Manual template
 Manual-only	Manual-only
@@ -607,8 +603,6 @@ Tag	Tag
 Tag breakdown	Tag breakdown
 Tag color	Tag color
 Tags	Tags
-Tags AND	Tags AND
-Tags OR	Tags OR
 Tags, comma-separated	Tags, comma-separated
 Target amount	Target amount
 Target amount must be greater than zero	Target amount must be greater than zero
@@ -667,7 +661,6 @@ Unsupported operations file format. Use .csv or .xlsx	Unsupported operations fil
 Unsupported report format	Unsupported report format
 Update	Update
 Update currency rate	Update currency rate
-Use a short label such as manual or bank	Use a short label such as manual or bank
 Value	Value
 Value must be zero or greater	Value must be zero or greater
 View report	View report
@@ -1341,8 +1334,6 @@ The ledger file is encrypted. It opens by itself on this computer only.	The ledg
 The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page
 The protection was not changed: something was still being saved. Try again in a moment	The protection was not changed: something was still being saved. Try again in a moment
-Enter the start date	Enter the start date
-Enter the end date	Enter the end date
 Payment amount exceeds remaining debt	Payment amount exceeds remaining debt
 Payment amount must be positive	Payment amount must be positive
 No currency rate for {currency} on {date}	No currency rate for {currency} on {date}
@@ -1509,3 +1500,27 @@ One recovery key for everything	One recovery key for everything
 Enter the key you keep. Ledgera finds out what it opens, the encrypted ledger or the copy in the cloud, and moves the other one to it. If it opens neither, nothing changes.	Enter the key you keep. Ledgera finds out what it opens, the encrypted ledger or the copy in the cloud, and moves the other one to it. If it opens neither, nothing changes.
 Use this key	Use this key
 Sign in to your account first: the key is compared with the copy in the cloud	Sign in to your account first: the key is compared with the copy in the cloud
+Any of the tags	Any of the tags
+All of the tags	All of the tags
+At operation rates	At operation rates
+At current rates	At current rates
+Money in wallets	Money in wallets
+Money in wallets by month, without assets	Money in wallets by month, without assets
+National Bank of Kazakhstan	National Bank of Kazakhstan
+Bank of Russia	Bank of Russia
+ExchangeRate-API	ExchangeRate-API
+Built-in rates	Built-in rates
+Saved rates	Saved rates
+Entered by hand	Entered by hand
+Source (optional)	Source (optional)
+Where the rate is from, in Latin letters. For example: bank	Where the rate is from, in Latin letters. For example: bank
+For a service that returns its rates as an ordinary JSON list. The technical settings stay hidden.	For a service that returns its rates as an ordinary JSON list. The technical settings stay hidden.
+Service address, starting with https://	Service address, starting with https://
+Currency is required	Currency is required
+Rate is required	Rate is required
+Percent is required	Percent is required
+Budget limit is required	Budget limit is required
+Start date is required	Start date is required
+End date is required	End date is required
+Not selected	Not selected
+Not asked yet	Not asked yet

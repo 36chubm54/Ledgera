@@ -1,5 +1,6 @@
 package app.ledgera.mandatory
 
+import app.ledgera.localization.inputText
 import app.ledgera.bridge.LedgerVersion
 import app.ledgera.bridge.PendingPaymentsEngine
 import app.ledgera.model.ConfirmPaymentRequest
@@ -344,7 +345,7 @@ internal fun buildRows(
                 payments = group,
                 checked = first.similarRecord == null,
                 walletId = first.walletId,
-                amount = first.amountOriginal.toDecimalText(),
+                amount = first.amountOriginal.inputText(),
                 date = DateValidation.formatForDisplay(first.plannedDate),
             )
             val old = byKey[key] ?: return@map fresh
@@ -353,7 +354,7 @@ internal fun buildRows(
             fresh.copy(
                 checked = if (old.similar == fresh.similar) old.checked else fresh.checked,
                 walletId = if (old.walletId == before.walletId) fresh.walletId else old.walletId,
-                amount = if (old.amount == before.amountOriginal.toDecimalText()) fresh.amount else old.amount,
+                amount = if (old.amount == before.amountOriginal.inputText()) fresh.amount else old.amount,
                 date = if (old.isGroup != fresh.isGroup || before.plannedDate != first.plannedDate) fresh.date else old.date,
                 previews = if (old.payments.size == group.size) old.previews else emptyList(),
             )

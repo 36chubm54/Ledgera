@@ -2,6 +2,7 @@
 
 package app.ledgera.profiles
 
+import app.ledgera.ui.DestructiveTextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -228,7 +229,7 @@ private fun ArchivedRow(
         }
         TextButton(onClick = { viewModel.restore(profile) }, enabled = !state.busy) { LText("Return") }
         if (host.canDelete(profile)) {
-            TextButton(onClick = { viewModel.showDelete(profile) }, enabled = !state.busy) { LText("Delete") }
+            DestructiveTextButton({ viewModel.showDelete(profile) }, "Delete", enabled = !state.busy)
         }
     }
 }

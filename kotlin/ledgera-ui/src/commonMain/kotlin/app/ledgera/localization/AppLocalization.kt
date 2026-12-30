@@ -213,7 +213,7 @@ data class AppLocalization(
         listOf(source, source.substringBefore('\n')).firstOrNull(catalogs::contains)
 
     private companion object {
-        val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment", "Commission")
+        val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment", "Commission", "Mandatory")
 
         val BUILT_IN_LABELS = mapOf(
             "income" to "Income",

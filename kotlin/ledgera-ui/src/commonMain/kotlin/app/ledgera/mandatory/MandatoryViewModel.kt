@@ -1,5 +1,6 @@
 package app.ledgera.mandatory
 
+import app.ledgera.localization.inputText
 import app.ledgera.bridge.KeyedRow
 import app.ledgera.bridge.MandatoryEngine
 import app.ledgera.bridge.currentVersion
@@ -734,7 +735,7 @@ class MandatoryViewModel(
         MandatoryTemplateDraft(
             id = id,
             walletId = walletId,
-            amountOriginal = amountOriginal.toDecimalText(),
+            amountOriginal = amountOriginal.inputText(),
             currency = currency,
             rateAtOperation = rateAtOperation,
             amountBase = amountBase.toDecimalText(),

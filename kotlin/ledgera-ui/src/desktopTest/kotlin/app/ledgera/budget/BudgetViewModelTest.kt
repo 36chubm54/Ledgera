@@ -1,5 +1,6 @@
 package app.ledgera.budget
 
+import app.ledgera.ui.isMissingInput
 import app.ledgera.bridge.BudgetEngine
 import app.ledgera.ui.ENTRY_GONE_NOTICE
 import app.ledgera.model.money
@@ -58,6 +59,18 @@ class BudgetViewModelTest {
     }
 
     @Test
+    fun aNewBudgetWaitsForWhatIsStillEmpty() {
+        val viewModel = BudgetViewModel(FakeBudgetEngine(), CoroutineScope(Dispatchers.Unconfined))
+        val draft = BudgetDraft(scopeValue = "Travel", startDate = "01.12.2026", endDate = "31.12.2026", limitBase = "1000")
+
+        assertEquals(null, viewModel.validateDraft(draft))
+        listOf(BudgetDraft(), draft.copy(startDate = ""), draft.copy(limitBase = " ")).forEach {
+            assertEquals(true, isMissingInput(viewModel.validateDraft(it)!!), "$it")
+        }
+        assertEquals("Budget limit must be positive", viewModel.validateDraft(draft.copy(limitBase = "0")))
+    }
+
+    @Test
     fun anEmptyDateIsNamedInsteadOfItsFormat() {
         val viewModel = BudgetViewModel(FakeBudgetEngine(), CoroutineScope(Dispatchers.Unconfined))
         val draft = BudgetDraft(scopeValue = "Travel", startDate = "01.12.2026", endDate = "31.12.2026", limitBase = "1000")
@@ -68,8 +81,8 @@ class BudgetViewModelTest {
             return viewModel.state.value.error
         }
 
-        assertEquals("Enter the start date", refusal(draft.copy(startDate = "")))
-        assertEquals("Enter the end date", refusal(draft.copy(endDate = " ")))
+        assertEquals("Start date is required", refusal(draft.copy(startDate = "")))
+        assertEquals("End date is required", refusal(draft.copy(endDate = " ")))
         assertEquals("Dates must use the selected regional date format", refusal(draft.copy(endDate = "31.12")))
     }
 
@@ -131,7 +144,7 @@ class BudgetViewModelTest {
 
         limit("200.00")
         viewModel.reloadQuietly(reportFailure = true)
-        assertEquals("200.00", viewModel.state.value.editLimit)
+        assertEquals("200,00", viewModel.state.value.editLimit)
         assertEquals(false, viewModel.state.value.changedElsewhere)
 
         viewModel.updateEditLimit("250")
@@ -140,7 +153,7 @@ class BudgetViewModelTest {
         assertEquals("250", viewModel.state.value.editLimit)
         assertEquals(true, viewModel.state.value.changedElsewhere)
         viewModel.takeChangedLimit()
-        assertEquals("300.00", viewModel.state.value.editLimit)
+        assertEquals("300,00", viewModel.state.value.editLimit)
 
         engine.budgets = emptyList()
         viewModel.reloadQuietly(reportFailure = true)

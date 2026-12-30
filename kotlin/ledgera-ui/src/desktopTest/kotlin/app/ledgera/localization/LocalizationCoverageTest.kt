@@ -245,6 +245,8 @@ class LocalizationCoverageTest {
     private companion object {
         /** Literals that look like English text but never reach the screen untranslated. */
         val NON_UI_LITERALS = setOf(
+            // How a message about an empty field ends, see isMissingInput
+            " is required",
             // Ids of profiles, refused before anything is shown.
             "Invalid profile id",
             "profiles/{x}",

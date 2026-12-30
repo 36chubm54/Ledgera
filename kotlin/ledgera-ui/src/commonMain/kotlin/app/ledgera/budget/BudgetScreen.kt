@@ -1,5 +1,6 @@
 package app.ledgera.budget
 
+import app.ledgera.ui.FormProblem
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
 
@@ -200,6 +201,7 @@ private fun BudgetRow(
                     localization.text("Spent ${result.spentBase.regionAmount()}"),
                     result.spentFilter,
                     onOpenRecords,
+                    oneLine = false,
                 )
                 Text(" · ${localization.text("Remaining ${result.remainingBase.regionAmount()}")}")
             }
@@ -231,6 +233,7 @@ private fun Double.formatOne(): String = this.regionDecimal(1)
 
 @Composable
 private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewModel: BudgetViewModel) {
+    val problem = viewModel.validateDraft(draft)
     val initialFocus = rememberInitialFocusRequester()
     AlertDialog(
         onDismissRequest = viewModel::closeCreateDialog,
@@ -262,10 +265,11 @@ private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMod
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     FilterChip(draft.includeMandatory, { viewModel.updateDraft(draft.copy(includeMandatory = !draft.includeMandatory)) }, label = { LText("Include mandatory") })
                 }
+                if (state.error == null) FormProblem(problem)
                 FormErrors(state.error)
             }
         },
-        confirmButton = { Button(onClick = viewModel::createBudget) { LText("Create") } },
+        confirmButton = { Button(onClick = viewModel::createBudget, enabled = problem == null && !state.loading) { LText("Create") } },
         dismissButton = { TextButton(onClick = viewModel::closeCreateDialog) { LText("Cancel") } },
     )
 }

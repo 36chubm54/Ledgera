@@ -1,5 +1,8 @@
 package app.ledgera.dashboard
 
+import app.ledgera.localization.inputText
+import app.ledgera.ui.shrinkToFit
+import app.ledgera.ui.FormProblem
 import app.ledgera.ui.MissingRatesNotice
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
@@ -147,7 +150,7 @@ private class AssetRefreshRow(val asset: DashboardAsset, val snapshot: TypedSnap
     val note get() = snapshot.note
 }
 
-private fun DashboardAsset.asShown() = TypedSnapshot(currentValue.toDecimalText(), "")
+private fun DashboardAsset.asShown() = TypedSnapshot(currentValue.inputText(), "")
 
 @Composable
 fun DashboardScreen(
@@ -338,7 +341,7 @@ private fun CapitalChart(points: List<DashboardCapitalPoint>, hovered: Int?, onH
     val lineColor = MaterialTheme.colorScheme.primary
     val surfaceColor = MaterialTheme.colorScheme.surface
     BoxWithConstraints(modifier) {
-        val scrollState = rememberScrollState()
+        val scrollState = rememberScrollState(Int.MAX_VALUE)
         val contentWidth = maxOf(maxWidth, (points.size * 96).dp)
         Column(Modifier.width(contentWidth).horizontalScroll(scrollState)) {
             Box(Modifier.width(contentWidth).height(this@BoxWithConstraints.maxHeight)) {
@@ -438,20 +441,26 @@ private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: St
             Caption("Active assets by category")
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 AssetDonut(rows, selected, onSelected, Modifier.size(192.dp))
-                Column(Modifier.padding(start = LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
-                    rows.forEach { row ->
-                        Row(
-                            Modifier.clickable { onSelected(if (selected == row.label) null else row.label) },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                        ) {
-                            Box(Modifier.size(8.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), CircleShape))
-                            Text(LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() })
-                            Text(row.amountBase.regionAmount(), color = Ledgera.colors.muted)
-                        }
-                    }
+                Column(Modifier.weight(1f).padding(start = LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+                    rows.forEach { row -> AssetStructureRow(row, selected, onSelected) }
                 }
             }
+    }
+}
+
+/** A category of assets with its amount under its name: beside the ring there is seldom room for both. */
+@Composable
+private fun AssetStructureRow(row: DashboardAssetBreakdown, selected: String?, onSelected: (String?) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onSelected(if (selected == row.label) null else row.label) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+    ) {
+        Box(Modifier.size(8.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), CircleShape))
+        Column {
+            Text(LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() })
+            Text(row.amountBase.regionAmount(), Modifier.shrinkToFit(), color = Ledgera.colors.muted, maxLines = 1, softWrap = false)
+        }
     }
 }
 
@@ -478,6 +487,9 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
         }
     }) {
         var start = -90f
+        val width = 16.dp.toPx()
+        // The line is drawn on both sides of its circle: without this half of it lies outside the ring's place.
+        val ring = size.minDimension - width
         rows.forEach { row ->
             val sweep = (row.amountBase.toDouble() / total * 360.0).toFloat()
             val offset = if (selected == row.label) 8f else 0f
@@ -488,9 +500,9 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
                 startAngle = start,
                 sweepAngle = (sweep - DonutGapDegrees).coerceAtLeast(0f),
                 useCenter = false,
-                style = Stroke(16.dp.toPx(), cap = StrokeCap.Butt),
-                size = Size(size.minDimension, size.minDimension),
-                topLeft = Offset((size.width - size.minDimension) / 2f, (size.height - size.minDimension) / 2f) + shift,
+                style = Stroke(width, cap = StrokeCap.Butt),
+                size = Size(ring, ring),
+                topLeft = Offset((size.width - ring) / 2f, (size.height - ring) / 2f) + shift,
             )
             start += sweep
         }
@@ -661,7 +673,7 @@ private val assetFields = arrayOf(
 )
 
 private fun DashboardAsset.toDraft() =
-    AssetDraft(name, category, currency, currentValue.toDecimalText(), currentSnapshotDate.orEmpty(), note)
+    AssetDraft(name, category, currency, currentValue.inputText(), currentSnapshotDate.orEmpty(), note)
 
 @Composable
 internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, close: () -> Unit) {
@@ -679,7 +691,7 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
         if (name.isBlank()) add("Name is required")
         if (!validCurrency) add("Currency must contain 3 letters")
         if (!validValue) add("Value must be zero or greater")
-        if (dateError != null) add(dateError)
+        if (date.isBlank()) add("Date is required") else if (dateError != null) add(dateError)
     }
     fun submitAsset() {
         DateValidation.formatGuiDateToYmd(date)?.let { snapshotDate ->
@@ -725,9 +737,7 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
                     showErrorText = false,
                 )
                 OutlinedTextField(note, { form.draft = form.draft.copy(note = it) }, label = { LText("Note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                validationMessages.forEach { message ->
-                    LErrorText(message, color = MaterialTheme.colorScheme.error)
-                }
+                validationMessages.forEach { FormProblem(it) }
             }
         },
         confirmButton = {

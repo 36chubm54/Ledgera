@@ -1,5 +1,8 @@
 package app.ledgera.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LText
 
 import androidx.compose.foundation.background
@@ -223,11 +226,13 @@ fun TagAutocompleteField(
             singleLine = true,
             trailingIcon = { Box(Modifier.size(40.dp)) },
         )
+        val colorButton = LocalAppLocalization.current.text("Tag color")
         Button(
             modifier = Modifier
                 .align(androidx.compose.ui.Alignment.CenterEnd)
                 .padding(end = 8.dp)
-                .size(32.dp),
+                .size(32.dp)
+                .semantics { contentDescription = colorButton },
             onClick = {
                 expanded = false
                 selectedIndex = -1

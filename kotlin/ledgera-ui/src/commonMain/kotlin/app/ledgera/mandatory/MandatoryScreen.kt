@@ -1,5 +1,8 @@
 package app.ledgera.mandatory
 
+import app.ledgera.localization.systemDisplayName
+import app.ledgera.ui.DestructiveOutlinedButton
+import app.ledgera.ui.FormProblem
 import app.ledgera.ui.LImportRowError
 import app.ledgera.ui.AdaptiveRow
 import app.ledgera.localization.regionAmount
@@ -314,7 +317,7 @@ private fun MandatoryTemplateRow(
                     Text(template.note, style = MaterialTheme.typography.titleSmall)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                         wallet?.let { WalletBadge(it, 24.dp) }
-                        Text("${template.category} · ${localization.text(template.period)} · ${wallet?.name ?: localization.text("Unknown wallet")}")
+                        Text("${template.category.systemDisplayName()} · ${localization.text(template.period)} · ${wallet?.name ?: localization.text("Unknown wallet")}")
                     }
                     Caption(if (template.autoPay) "Auto-pay anchor ${DateValidation.formatForDisplay(template.date)}" else "Manual template")
                     template.paymentsFilter?.let { filter ->
@@ -346,6 +349,7 @@ internal fun MandatoryTemplateDialog(
     onDelete: (() -> Unit)?,
     onCancel: () -> Unit,
 ) {
+    val mandatoryName = MandatoryCategory.systemDisplayName()
     val initialFocus = rememberInitialFocusRequester()
     val validationError = if (draft.id == null) {
         MandatoryValidation.validateCreateDraft(draft, baseCurrency)
@@ -401,10 +405,11 @@ internal fun MandatoryTemplateDialog(
                     modifier = if (showOriginal) Modifier else Modifier.focusOnOpen(initialFocus),
                 )
                 AutocompleteTextField(
-                    value = draft.category,
-                    onValueChange = { onDraftChange(draft.copy(category = it)) },
+                    // The category the engine itself names is shown, and may be typed, in the person's language.
+                    value = draft.category.systemDisplayName(),
+                    onValueChange = { onDraftChange(draft.copy(category = if (it == mandatoryName) MandatoryCategory else it)) },
                     label = "Category",
-                    suggestions = categorySuggestions,
+                    suggestions = categorySuggestions.map { it.systemDisplayName() },
                     enabled = draft.id == null,
                 )
                 SingleLineField(
@@ -432,7 +437,7 @@ internal fun MandatoryTemplateDialog(
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                FormErrors(validationError, engineError)
+                if (validationError != null) FormProblem(validationError) else FormErrors(engineError)
             }
         },
         confirmButton = {
@@ -451,9 +456,7 @@ internal fun MandatoryTemplateDialog(
                         }
                     }
                     onDelete?.let { delete ->
-                        OutlinedButton(onClick = delete, enabled = !submitting) {
-                            LText("Delete")
-                        }
+                        DestructiveOutlinedButton(onClick = delete, label = "Delete", enabled = !submitting)
                     }
                 }
                 TextButton(onClick = onCancel, enabled = !submitting) {
@@ -502,7 +505,7 @@ internal fun AddMandatoryToRecordsDialog(
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                FormErrors(validationError, engineError)
+                if (validationError != null) FormProblem(validationError) else FormErrors(engineError)
             }
         },
         confirmButton = {
@@ -694,3 +697,6 @@ internal fun SingleLineField(
         modifier = modifier.fillMaxWidth().shortcutTextInput(),
     )
 }
+
+/** The category of a new template, stored in English as the engine names it. */
+private const val MandatoryCategory = "Mandatory"

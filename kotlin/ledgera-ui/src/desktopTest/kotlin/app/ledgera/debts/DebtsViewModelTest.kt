@@ -176,7 +176,7 @@ class DebtsViewModelTest {
         val draft = viewModel.state.value.editDraft!!
         assertEquals(1, draft.debtId)
         assertEquals("Alice", draft.contactName)
-        assertEquals("50.00", draft.amount)
+        assertEquals("50,00", draft.amount)
         assertEquals("01.03.2026", draft.createdAt)
         assertEquals(false, draft.closed)
     }
@@ -226,7 +226,7 @@ class DebtsViewModelTest {
         // Another field: it shows its new value, and there is nothing to ask.
         engine.replaceDebt(debtItem(totalAmount = "70.00", remainingAmount = "20.00"))
         viewModel.reloadQuietly(reportFailure = true)
-        assertEquals("70.00", viewModel.state.value.editDraft?.amount)
+        assertEquals("70,00", viewModel.state.value.editDraft?.amount)
         assertEquals(false, viewModel.state.value.changedElsewhere)
 
         engine.replaceDebt(debtItem(contactName = "Alicia", totalAmount = "70.00", remainingAmount = "20.00"))

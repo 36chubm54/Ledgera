@@ -36,7 +36,7 @@ class DistributionDialogTest {
             engine.items = listOf(engine.items[0].copy(pct = 30.0), engine.items[1])
             viewModel.reloadQuietly(reportFailure = true)
             settle()
-            assertEquals(listOf("Meals", "30.0"), fields())
+            assertEquals(listOf("Meals", "30"), fields())
 
             engine.items = listOf(engine.items[0].copy(name = "Groceries"), engine.items[1])
             viewModel.reloadQuietly(reportFailure = true)

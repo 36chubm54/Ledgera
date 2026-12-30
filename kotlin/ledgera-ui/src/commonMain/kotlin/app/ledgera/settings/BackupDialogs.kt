@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.CheckRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -154,18 +155,6 @@ internal fun BackupSecretDialog(busy: Boolean, error: String?, onSubmit: (String
         },
         dismissButton = { TextButton(onClick = onCancel, enabled = !busy) { LText("Cancel") } },
     )
-}
-
-@Composable
-internal fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-    ) {
-        Checkbox(checked = checked, onCheckedChange = null)
-        LText(label)
-    }
 }
 
 /** One of several ways to go on, with a line on what it means. */

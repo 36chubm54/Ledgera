@@ -164,6 +164,14 @@ This project adheres to Semantic Versioning.
 ### Fixed
 
 - Analytics: with no expenses the "Expenses by category" card is as wide as the others in a narrow window.
+- Kotlin Desktop: sums no longer break in the middle of a number. Where one does not fit it is drawn smaller or goes under its words: the wallets, the journal, the asset structure, the monthly report and the summary. The asset ring stays inside its card.
+- Kotlin Desktop: capital and cash-flow charts open at the latest months in a wide window too, and the monthly report there shows all its months instead of nine and a scroll bar.
+- Kotlin Desktop, accessibility: a switch or a box to tick is one line that can be tapped anywhere and is read out with its words; the tag colour button and the boxes in lists have names; card titles are headings.
+- Kotlin Desktop: a form that has not been filled in yet says what is missing in grey, not in red (asset date, wallet name, rate, distribution item), and a new budget cannot be created while something is missing.
+- Kotlin Desktop: edit forms show amounts the way the region writes them ("180 000,00" instead of "180000.00"); a percent keeps all its digits.
+- Kotlin Desktop: the default category "Mandatory" and the sources of rates are named in the person's language, and technical wording is gone from the report filters and the form of an own rate source. The source of a rate typed by hand is optional.
+- Kotlin Desktop: "Net worth" in Analytics never counted assets and is now called "Money in wallets"; the capital chart there says the same.
+- Kotlin Desktop: "Delete" is red everywhere, and the chosen icon of a wallet has an outline like the chosen colour.
 - Restoring a backup on a synced device no longer replaces the main wallet of the group: the other devices, and those that joined later, got a new row for it, and the audit reported "System wallet id=1 is missing". The balances and operations were right. The audit now looks for the main wallet by its flag, not by its number, so ledgers already changed this way pass, and a device can join their groups without its own main wallet getting in the way.
 - Kotlin Desktop: a damaged backup, an unreadable file or a copy that could not be saved is named again in Settings and in the first-run wizard. The app only said "The request failed"; the reason was in the details.
 - Import of operations from CSV and XLSX no longer drops the links of mandatory payments with their templates, also when several templates look alike, the journal has changed since the export or a payment was edited in the file. Links that earlier imports dropped come back at the next start where it is clear which template a payment came from.

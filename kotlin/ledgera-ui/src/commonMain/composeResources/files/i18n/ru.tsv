@@ -62,7 +62,7 @@ Auto-pay enabled from {date}	Автоплатёж включён с {date}
 Auto-payments are waiting	Автоплатежи ждут решения
 Auto-payments are unavailable	Автоплатежи недоступны
 Auto-payments booked: {count}	Проведено автоплатежей: {count}
-Automatic refresh: {status} · {provider} · {date}	Автоматическое обновление: {status} · {provider} · {date}
+Automatic refresh: {status} · {date}	Автоматическое обновление: {status} · {date}
 Available providers: {providers}	Доступные источники: {providers}
 Average monthly expenses	Средние расходы за месяц
 Average monthly income	Средний доход за месяц
@@ -337,7 +337,6 @@ First errors	Сначала ошибки
 Fix row	Зафиксировать строку
 Fixed	Фиксация
 Fixed amounts using operation-time rates	Фиксированные суммы по курсам на момент операции
-For a standard JSON API with rates in $.rates. Technical mapping stays hidden.	Для стандартного JSON API с курсами в $.rates. Технические настройки скрыты.
 Forecast remaining: {amount}	Прогнозируемый остаток: {amount}
 Forecast: overspend	Прогноз: превышение лимита
 Forecast: overspend in {days} days	Прогноз: превышение лимита через {days} дн.
@@ -362,7 +361,6 @@ Group by category	Группировать по категориям
 Grouped category breakdown	Разбивка по группам категорий
 History	История
 Hour cost	Расходы за час
-HTTPS endpoint	Конечная точка HTTPS
 Icon	Значок
 Import	Импорт
 Import file changed after preview. Run preview again.	Файл импорта изменился после предварительного просмотра. Запустите просмотр ещё раз.
@@ -410,9 +408,7 @@ Mandatory templates	Обязательные шаблоны
 Mandatory templates exported: {count}	Экспортировано шаблонов обязательных расходов: {count}
 Mandatory templates imported: {count}	Импортировано шаблонов обязательных расходов: {count}
 Manual	Вручную
-Manual source label	Название источника вручную
 Manual source label contains unsupported characters	Название источника содержит недопустимые символы
-Manual source label is required	Укажите название источника
 Manual source label must be 64 characters or fewer	Название источника должно быть не длиннее 64 символов
 Manual template	Ручной шаблон
 Manual-only	Только вручную
@@ -607,8 +603,6 @@ Tag	Тег
 Tag breakdown	Разбивка по тегам
 Tag color	Цвет тега
 Tags	Теги
-Tags AND	Теги И
-Tags OR	Теги ИЛИ
 Tags, comma-separated	Теги через запятую
 Target amount	Целевая сумма
 Target amount must be greater than zero	Целевая сумма должна быть больше нуля
@@ -667,7 +661,6 @@ Unsupported operations file format. Use .csv or .xlsx	Формат файла н
 Unsupported report format	Формат отчёта не поддерживается
 Update	Обновить
 Update currency rate	Обновить курс валюты
-Use a short label such as manual or bank	Укажите короткую метку, например manual или bank
 Value	Значение
 Value must be zero or greater	Значение должно быть не меньше нуля
 View report	Посмотреть отчет
@@ -1341,8 +1334,6 @@ The ledger file is encrypted. It opens by itself on this computer only.	Файл
 The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	Файл ключа рядом с базой пропал или повреждён, поэтому ваш ключ восстановления её больше не откроет. Создайте новый ключ: без него база пропадёт вместе с этим компьютером.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	Ключ восстановления больше не открывает базу. Создайте новый в Настройках на странице «Данные»
 The protection was not changed: something was still being saved. Try again in a moment	Защита не изменена: ещё шла запись. Повторите чуть позже
-Enter the start date	Укажите дату начала
-Enter the end date	Укажите дату окончания
 Payment amount exceeds remaining debt	Сумма платежа больше остатка долга
 Payment amount must be positive	Сумма платежа должна быть больше нуля
 No currency rate for {currency} on {date}	Нет курса {currency} на {date}: добавьте его в настройках
@@ -1509,3 +1500,27 @@ One recovery key for everything	Один ключ восстановления �
 Enter the key you keep. Ledgera finds out what it opens, the encrypted ledger or the copy in the cloud, and moves the other one to it. If it opens neither, nothing changes.	Введите ключ, который храните. Ledgera выяснит, что он открывает, зашифрованную базу или копию в облаке, и переведёт на него второе. Если он не открывает ничего, ничего не изменится.
 Use this key	Использовать этот ключ
 Sign in to your account first: the key is compared with the copy in the cloud	Сначала войдите в аккаунт: ключ сверяется с копией в облаке
+Any of the tags	Любой из тегов
+All of the tags	Все теги сразу
+At operation rates	По курсу операции
+At current rates	По текущему курсу
+Money in wallets	Деньги в кошельках
+Money in wallets by month, without assets	Деньги в кошельках по месяцам, без активов
+National Bank of Kazakhstan	Национальный банк Казахстана
+Bank of Russia	Банк России
+ExchangeRate-API	ExchangeRate-API
+Built-in rates	Встроенные курсы
+Saved rates	Сохранённые курсы
+Entered by hand	Введён вручную
+Source (optional)	Источник (необязательно)
+Where the rate is from, in Latin letters. For example: bank	Откуда взят курс, латинскими буквами. Например: bank
+For a service that returns its rates as an ordinary JSON list. The technical settings stay hidden.	Для сервиса, который отдаёт курсы обычным списком JSON. Технические настройки скрыты.
+Service address, starting with https://	Адрес сервиса, начинается с https://
+Currency is required	Укажите валюту
+Rate is required	Укажите курс
+Percent is required	Укажите процент
+Budget limit is required	Укажите лимит
+Start date is required	Укажите дату начала
+End date is required	Укажите дату окончания
+Not selected	Не выбран
+Not asked yet	ещё не запрашивался

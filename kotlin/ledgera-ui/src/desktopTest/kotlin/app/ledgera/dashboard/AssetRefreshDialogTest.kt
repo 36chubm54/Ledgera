@@ -37,7 +37,7 @@ class AssetRefreshDialogTest {
         viewModel.reloadQuietly(reportFailure = true)
         settle()
         assertEquals("777", fields()[1])
-        assertEquals("30.00", fields()[3])
+        assertEquals("30,00", fields()[3])
         clickBeside()
         assertEquals(0, closed)
     }
@@ -69,7 +69,7 @@ class AssetRefreshDialogTest {
             viewModel.reloadQuietly(reportFailure = true)
             settle()
             assertFalse(shows(CHANGED))
-            assertEquals("20.00", fields()[2])
+            assertEquals("20,00", fields()[2])
             click("Save")
             assertEquals(listOf("Broker", "bank", "KZT", "20.00", "2026-02-03", "there"), engine.updatedAsset)
         }
