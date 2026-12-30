@@ -107,6 +107,8 @@ abstract class BuildAndroidEngine : DefaultTask() {
                 commandLine(
                     "cargo", "build", "--release", "--lib", "-p", "ledgera_engine_kotlin_ffi",
                     "--features", "typst-pdf", "--target", target,
+                    // Not where CARGO_TARGET_DIR says: the libraries are taken from here below.
+                    "--target-dir", workspace.dir("target").get().asFile.path,
                 )
             }
         }
