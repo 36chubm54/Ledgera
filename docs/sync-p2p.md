@@ -255,7 +255,9 @@ not page by page:
   memory until the commit so that the screens can read the ledger. A line
   that breaks leaves the ledger as it was and the cursor at 0; the next
   exchange starts over. The devices are paired by then, so the result of the
-  pairing says `unfinished` and the screen does too.
+  pairing says `unfinished`. The screen offers "Retry" until the entries are
+  there, and the first-launch wizard asks before it goes on without them; the
+  ledger is then empty and in the group's base currency.
 - **Pushed** (the tapping person gives their ledger): the pages wait in memory
   (`Stage`) and are written together with the last one. A sender silent for
   20 s loses its place: `409` with cursor 0, and it begins again.

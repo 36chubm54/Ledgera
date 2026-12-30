@@ -107,6 +107,7 @@ fun SyncSection(viewModel: SyncViewModel) {
             }
             // Above the details: they push it out of sight once a device is paired.
             state.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
+            state.unfinished?.let { UnfinishedLoadRow(it, state, onRetry = viewModel::retryLoad) }
             val status = state.status
             if (state.enabled || state.searching) {
                 NearbyDevices(state, pairing, onConnect = viewModel::connect)
@@ -267,7 +268,7 @@ fun SyncSection(viewModel: SyncViewModel) {
         JoinSyncGroupDialog(
             device = joinTarget,
             busy = state.busy,
-            loading = state.joinLoading,
+            loading = state.loading,
             error = state.error,
             onJoin = { address, code -> viewModel.join(address, code) },
             onDismiss = { showJoinDialog = false; joinTarget = null; viewModel.clearFeedback() },
@@ -335,6 +336,33 @@ fun SyncSection(viewModel: SyncViewModel) {
 }
 
 /** Devices found on the network that are not paired with this one: a tap connects. */
+/** A button that is blocked while [working], yet the text on it is there to be read. */
+@Composable
+private fun progressButtonColors(working: Boolean) = if (working) {
+    ButtonDefaults.buttonColors(
+        disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+        disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    )
+} else {
+    ButtonDefaults.buttonColors()
+}
+
+@Composable
+private fun UnfinishedLoadRow(load: UnfinishedLoad, state: SyncUiState, onRetry: () -> Unit) {
+    LText(
+        if (load.gives) {
+            "Your ledger has not reached ${load.name}: the connection broke. Keep both devices on."
+        } else {
+            "The ledger of ${load.name} has not arrived: the connection broke. Keep both devices on."
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        color = Ledgera.colors.warning,
+    )
+    Button(onClick = onRetry, enabled = !state.busy, colors = progressButtonColors(state.loading != null)) {
+        LText(state.loading?.let { loadingText(it.percent) } ?: "Retry")
+    }
+}
+
 @Composable
 private fun NearbyDevices(state: SyncUiState, pairing: TapPairingState, onConnect: (SyncNearbyDevice) -> Unit) {
     val peerIds = state.peers.map { it.deviceId }.toSet()
@@ -379,15 +407,7 @@ private fun NearbyDevices(state: SyncUiState, pairing: TapPairingState, onConnec
             Button(
                 onClick = { onConnect(device) },
                 enabled = free,
-                // Blocked, yet the text on it is there to be read.
-                colors = if (ask == null) {
-                    ButtonDefaults.buttonColors()
-                } else {
-                    ButtonDefaults.buttonColors(
-                        disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                },
+                colors = progressButtonColors(ask != null),
             ) { LText(ask?.let(::askingText) ?: "Connect") }
         }
     }

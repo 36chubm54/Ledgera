@@ -1592,4 +1592,11 @@ Loading: {percent}%	Loading: {percent}%
 Sending: {percent}%	Sending: {percent}%
 Connecting…	Connecting…
 Waiting…	Waiting…
-Connected to {name}, but the entries have not arrived in full. Keep both devices on: the next exchange brings them.	Connected to {name}, but the entries have not arrived in full. Keep both devices on: the next exchange brings them.
+The ledger of {name} has not arrived: the connection broke. Keep both devices on.	The ledger of {name} has not arrived: the connection broke. Keep both devices on.
+Your ledger has not reached {name}: the connection broke. Keep both devices on.	Your ledger has not reached {name}: the connection broke. Keep both devices on.
+Retry	Retry
+The ledger has not arrived yet	The ledger has not arrived yet
+Stay here	Stay here
+Go on without it	Go on without it
+If you go on, Ledgera opens without it. The entries of {name} come later, when the two devices connect again.	If you go on, Ledgera opens without it. The entries of {name} come later, when the two devices connect again.
+The ledger of the other device has not arrived yet. It comes when the two connect again.	The ledger of the other device has not arrived yet. It comes when the two connect again.

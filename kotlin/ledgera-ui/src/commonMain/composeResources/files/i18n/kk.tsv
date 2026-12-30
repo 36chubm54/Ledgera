@@ -1592,4 +1592,11 @@ Loading: {percent}%	Жүктелуде: {percent}%
 Sending: {percent}%	Жіберілуде: {percent}%
 Connecting…	Қосылуда…
 Waiting…	Күтілуде…
-Connected to {name}, but the entries have not arrived in full. Keep both devices on: the next exchange brings them.	{name} құрылғысына қосылды, бірақ жазбалар толық жетпеді. Екі құрылғыны да өшірмеңіз: келесі алмасу оларды жеткізеді.
+The ledger of {name} has not arrived: the connection broke. Keep both devices on.	{name} құрылғысындағы есеп келмеді: байланыс үзілді. Екі құрылғыны да өшірмеңіз.
+Your ledger has not reached {name}: the connection broke. Keep both devices on.	Есебіңіз {name} құрылғысына жетпеді: байланыс үзілді. Екі құрылғыны да өшірмеңіз.
+Retry	Қайталау
+The ledger has not arrived yet	Есеп әлі келген жоқ
+Stay here	Осында қалу
+Go on without it	Онсыз жалғастыру
+If you go on, Ledgera opens without it. The entries of {name} come later, when the two devices connect again.	Жалғастырсаңыз, Ledgera онсыз ашылады. {name} құрылғысындағы жазбалар құрылғылар қайта байланысқанда келеді.
+The ledger of the other device has not arrived yet. It comes when the two connect again.	Басқа құрылғыдағы есеп әлі келген жоқ. Ол құрылғылар қайта байланысқанда келеді.

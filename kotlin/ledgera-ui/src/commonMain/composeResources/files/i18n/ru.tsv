@@ -1592,4 +1592,11 @@ Loading: {percent}%	Загрузка: {percent}%
 Sending: {percent}%	Отправка: {percent}%
 Connecting…	Подключение…
 Waiting…	Ожидание…
-Connected to {name}, but the entries have not arrived in full. Keep both devices on: the next exchange brings them.	Подключено: {name}, но записи дошли не полностью. Не выключайте оба устройства: следующий обмен их перенесёт.
+The ledger of {name} has not arrived: the connection broke. Keep both devices on.	Учёт с устройства {name} не пришёл: связь прервалась. Не выключайте оба устройства.
+Your ledger has not reached {name}: the connection broke. Keep both devices on.	Ваш учёт не дошёл до {name}: связь прервалась. Не выключайте оба устройства.
+Retry	Повторить
+The ledger has not arrived yet	Учёт ещё не пришёл
+Stay here	Остаться
+Go on without it	Продолжить без него
+If you go on, Ledgera opens without it. The entries of {name} come later, when the two devices connect again.	Если продолжить, Ledgera откроется без него. Записи с устройства {name} придут позже, когда устройства снова свяжутся.
+The ledger of the other device has not arrived yet. It comes when the two connect again.	Учёт с другого устройства ещё не пришёл. Он придёт, когда устройства снова свяжутся.
