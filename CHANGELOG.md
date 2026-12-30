@@ -163,6 +163,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Import of operations from CSV and XLSX no longer drops the links of mandatory payments with their templates, also when several templates look alike, the journal has changed since the export or a payment was edited in the file. Links that earlier imports dropped come back at the next start where it is clear which template a payment came from.
+- Import of an operations file of the Tkinter build no longer adds a second copy of each debt operation without its debt: such a file does not name the debt, so a row that repeats a debt operation of the ledger takes its place and its links.
 - Reports and Analytics: deleting an emptied wallet that has history no longer takes its opening balance out of the totals. Its operations stayed counted, so a wallet opened with 1000 and spent to zero lowered the final balance and the net worth by 1000.
 - Reports: a report on a category or a tag starts from zero, as in the Tkinter build. It showed the balance of all operations before the period, and the final balance added the category to it.
 - Reports: the capital chart in the PDF of one wallet counts its transfers and ends at the final balance.

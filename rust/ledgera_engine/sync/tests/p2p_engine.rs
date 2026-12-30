@@ -6,7 +6,8 @@ use ledgera_engine_storage::{
     distribution_create_item, distribution_create_subitem, distribution_update_item_pct,
     goal_create, goal_delete, goal_set_completed,
     asset_activate, asset_add_snapshot, asset_create, asset_deactivate, asset_delete, asset_erase,
-    dashboard_payload,
+    dashboard_payload, debt_create, debt_register_payment_validated, export_records_csv,
+    import_records_csv, DebtCreatePayload, DebtPaymentRequestPayload,
     ledger_revision,
     MandatoryConfirmPayload, MandatorySkipPayload, MandatoryTemplateCreatePayload,
     StandaloneRecordCreatePayload, TransferCreatePayload, WalletCreatePayload,
@@ -1427,4 +1428,70 @@ fn an_updated_device_reads_the_decisions_it_used_to_skip() {
     };
     sync(&a, &b);
     assert!(pending(&b).is_empty());
+}
+
+/// What an import must keep, by content: the records get other uuids.
+fn links(device: &Device) -> [Vec<Vec<String>>; 3] {
+    [
+        device.rows(
+            "SELECT d.contact_name, r.type, r.date, r.amount_original_minor FROM records r
+             JOIN debts d ON d.id = r.related_debt_id",
+        ),
+        device.rows(
+            "SELECT d.contact_name, p.principal_paid_minor, r.date, r.amount_original_minor, r.related_debt_id = d.id
+             FROM debt_payments p JOIN debts d ON d.id = p.debt_id LEFT JOIN records r ON r.id = p.record_id",
+        ),
+        device.rows(
+            "SELECT m.note, d.planned_date, d.status, r.date, r.amount_original_minor
+             FROM mandatory_decisions d JOIN mandatory_expenses m ON m.id = d.template_id
+             LEFT JOIN records r ON r.id = d.record_id",
+        ),
+    ]
+}
+
+/// A file import writes every record anew, so the links have to follow on both devices.
+#[test]
+fn links_of_operations_imported_from_a_file_reach_the_other_device() {
+    let (a, b) = pair_with_template("import-links");
+    book(&a, "Card", PLANNED, "900");
+    let wallet = wallet_id(&a, "Card");
+    let debt = debt_create(
+        &a.path,
+        &DebtCreatePayload {
+            kind: "debt".to_owned(),
+            contact_name: "Ivan".to_owned(),
+            wallet_id: wallet,
+            amount: "100".to_owned(),
+            currency: "KZT".to_owned(),
+            created_at: "2026-12-01".to_owned(),
+            note: String::new(),
+        },
+    )
+    .unwrap();
+    for amount in ["30", "20"] {
+        let payment = DebtPaymentRequestPayload {
+            debt_id: debt.id,
+            wallet_id: Some(wallet),
+            amount: amount.to_owned(),
+            payment_date: "2026-12-02".to_owned(),
+            note: String::new(),
+        };
+        debt_register_payment_validated(&a.path, &payment).unwrap();
+    }
+    sync(&a, &b);
+    let before = links(&a);
+    assert_eq!(links(&b), before);
+
+    for device in [&a, &b] {
+        later();
+        let file = format!("{}.csv", device.path);
+        export_records_csv(&device.path, &file).unwrap();
+        import_records_csv(&device.path, &file).unwrap();
+        assert_eq!(links(device), before);
+        sync(&a, &b);
+        assert_eq!(links(&a), before);
+        assert_eq!(links(&b), before);
+        assert_eq!(a.snapshot(), b.snapshot());
+        assert_eq!(a.rows("SELECT id FROM records").len(), 4);
+    }
 }

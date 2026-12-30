@@ -42,6 +42,9 @@ Current status:
   Debt-linked import is strict: rows whose existing debt card, source record,
   or matching payment history cannot be verified are rejected instead of
   detached or recreated.
+  Links of mandatory payments with their templates follow the imported rows.
+  Tkinter files have no debt column: there a row that repeats a debt operation
+  of the ledger stands for it.
   The files keep the Tkinter column names (`description` for the note; `note`
   is still read). Columns `target_amount`, `target_currency`, `target_rate`,
   `target_amount_base` and `conversion_rate` after them carry the receiving

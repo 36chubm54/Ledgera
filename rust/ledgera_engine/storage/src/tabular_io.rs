@@ -95,6 +95,8 @@ pub(crate) fn import_operation_plan(
         let existing_transfer_ids = all_transfer_ids_in_tx(tx)?;
         let existing_record_ids = import_replace_record_ids_in_tx(tx, &existing_transfer_ids)?;
         let skipped_existing = skipped_operation_record_count_in_tx(tx, &existing_transfer_ids)?;
+        let replaced_payments = ReplacedPayments::read(tx)?;
+        let mut imported_payments = Vec::new();
         delete_operations_in_tx(
             tx,
             &existing_record_ids,
@@ -116,6 +118,21 @@ pub(crate) fn import_operation_plan(
                     let record_id = insert_import_record_in_tx(tx, record, &record.note)?;
                     replace_record_tags_in_tx(tx, record_id, &record.tags, &preserved_tag_colors)?;
                     imported_records.push((record_id, record.note.clone()));
+                    if record.record_type == "mandatory_expense" {
+                        imported_payments.push(ImportedPayment {
+                            record_id,
+                            source_record_id: record.source_record_id,
+                            looks: PaymentLooks {
+                                date: record.date.clone(),
+                                wallet_id: record.wallet_id,
+                                amount_original_minor: record.amount_original_minor,
+                                currency: record.currency.clone(),
+                                category: record.category.clone(),
+                                note: record.note.clone(),
+                                period: record.period.clone().unwrap_or_default(),
+                            },
+                        });
+                    }
                     if let Some(debt_id) = record.related_debt_id
                         && let Some(link) = &record.debt_link
                     {
@@ -139,6 +156,9 @@ pub(crate) fn import_operation_plan(
         }
 
         replace_debt_linked_records_in_tx(tx, &debt_record_remaps)?;
+        if let Some(replaced) = replaced_payments {
+            replaced.link_imported(tx, imported_payments)?;
+        }
 
         if !transfer_id_map.is_empty() {
             let normalized_ids = tx.renumber_now(IdSequence::Transfers)?;
@@ -880,6 +900,25 @@ pub(crate) fn parse_operation_csv_row(
         parse_positive_money(values, "amount_base", row_label)?;
     let (rate_text, rate) = parse_positive_rate(values, "rate_at_operation", row_label)?;
     require_base_rate_of_one(row_label, base_currency, &currency, rate)?;
+    let (related_debt_id, source_record_id) = if row_type != "mandatory_expense"
+        && !values.contains_key("related_debt_id")
+        && let Some((debt_id, record_id)) = debt_record_like_row(
+            conn,
+            debt_claims,
+            &DebtRecordLooks {
+                record_type: &row_type,
+                date: &date,
+                wallet_id,
+                amount_original_minor,
+                currency: &currency,
+                category: &category,
+                note: &note,
+            },
+        )? {
+        (Some(debt_id), Some(record_id))
+    } else {
+        (related_debt_id, source_record_id)
+    };
     let debt_link = match (related_debt_id, source_record_id) {
         (Some(debt_id), Some(record_id)) => Some(debt_link_of_import_row(
             conn,
@@ -949,6 +988,52 @@ pub(crate) fn debt_amount_of_record(
 pub(crate) struct DebtLinkClaims {
     record_ids: HashSet<i64>,
     payment_ids: HashSet<i64>,
+}
+
+struct DebtRecordLooks<'a> {
+    record_type: &'a str,
+    date: &'a str,
+    wallet_id: i64,
+    amount_original_minor: i64,
+    currency: &'a str,
+    category: &'a str,
+    note: &'a str,
+}
+
+/// The debt and the record of this ledger that a row repeats in everything it says. Only for
+/// files without the column for debts, those of the Tkinter build: records of debts stay in
+/// the ledger on import, so such a row used to be added beside its record, without the debt.
+fn debt_record_like_row(
+    conn: &Connection,
+    claims: &DebtLinkClaims,
+    row: &DebtRecordLooks<'_>,
+) -> StorageResult<Option<(i64, i64)>> {
+    let same: Vec<(i64, i64)> = conn
+        .prepare_cached(
+            "SELECT related_debt_id, id FROM records
+             WHERE related_debt_id IS NOT NULL AND transfer_id IS NULL
+               AND type = ?1 AND date = ?2 AND wallet_id = ?3 AND amount_original_minor = ?4
+               AND UPPER(TRIM(currency)) = ?5 AND TRIM(category) = TRIM(?6)
+               AND TRIM(COALESCE(note, '')) = TRIM(?7)
+             ORDER BY id",
+        )
+        .map_err(sqlite_err)?
+        .query_map(
+            (
+                row.record_type,
+                row.date,
+                row.wallet_id,
+                row.amount_original_minor,
+                row.currency,
+                row.category,
+                row.note,
+            ),
+            |found| Ok((found.get(0)?, found.get(1)?)),
+        )
+        .map_err(sqlite_err)?
+        .collect::<Result<_, _>>()
+        .map_err(sqlite_err)?;
+    Ok(same.into_iter().find(|(_, id)| !claims.record_ids.contains(id)))
 }
 
 /// Finds what a debt-linked row stands for in this ledger.
