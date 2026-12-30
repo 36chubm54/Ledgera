@@ -251,7 +251,8 @@ A device whose cursor for a peer is 0 takes the peer's whole journal at once,
 not page by page:
 
 - **All or nothing.** The pages are downloaded and checked first, then written
-  in one transaction (`Intake::accept_load`, `SyncEngine::apply_load`). A line
+  in one transaction (`intake::accept_load`, `SyncEngine::apply_load`), kept in
+  memory until the commit so that the screens can read the ledger. A line
   that breaks leaves the ledger as it was and the cursor at 0; the next
   exchange starts over. The devices are paired by then, so the result of the
   pairing says `unfinished` and the screen does too.
