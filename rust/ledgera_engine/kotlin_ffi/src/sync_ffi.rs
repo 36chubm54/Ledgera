@@ -483,6 +483,12 @@ impl LedgeraEngine {
             .map_err(SyncFailure::from)
     }
 
+    /// The key of the group this device is in. A group is entered before its
+    /// ledger is loaded, so the key can be stored meanwhile.
+    pub fn sync_group_key(&self) -> Option<String> {
+        p2p::group_key()
+    }
+
     /// How far the first load of a whole ledger is, either way. `None`: none
     /// is under way.
     pub fn sync_loading(&self) -> Option<SyncLoadingDto> {

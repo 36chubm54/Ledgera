@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -136,6 +137,11 @@ class TapPairingTest {
         val shown = withTimeout(5_000) { vm.pairing.first { (it.outgoing as? OutgoingAsk.Transferring)?.percent == 42 } }
         assertEquals("Loading: 42%", askingText(assertNotNull(shown.outgoing)))
         assertEquals(laptop, shown.asking)
+        // The other device is known and the key is stored before the ledger is here.
+        vm.refreshNow()
+        assertTrue(vm.state.value.peers.isNotEmpty())
+        assertFalse(vm.state.value.keyLost)
+        withTimeout(5_000) { while (store.loadGroupKey() != "group-key") yield() }
         // Neither a second tap nor a late "Cancel" gets in the way.
         vm.connect(laptop)
         vm.cancelAsking()
@@ -392,6 +398,7 @@ private class AskEngine : LocalSyncEngine {
         return SyncJoinResult("group-key", "d2", "Laptop", 0, unfinished = unfinished)
     }
     override suspend fun syncLoading() = loading
+    override suspend fun syncGroupKey() = "group-key"
     override suspend fun syncPeers() = listOf(SyncPeer("d2", "Laptop", "10.0.0.2:53319", lastSyncAt, online = true))
     override suspend fun syncWithPeer(deviceId: String) = SyncPeerResult(deviceId, "Laptop", 0, retried)
     override suspend fun cancelAsking() { cancelled++ }

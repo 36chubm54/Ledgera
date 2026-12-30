@@ -93,6 +93,12 @@ internal interface TapPairingHost {
     /** The two are in one group now, with [groupKey]. */
     suspend fun paired(groupKey: String, notice: String, unfinished: UnfinishedLoad? = null)
 
+    /**
+     * Runs [work], which enters a group and then moves a whole ledger, and tells [show] how far it is.
+     * The key is stored as soon as the group is entered: an app closed meanwhile must not lose it.
+     */
+    suspend fun entering(show: (SyncLoading) -> Unit, work: suspend LocalSyncEngine.() -> SyncJoinResult): SyncJoinResult
+
     /** The ledger handed over stopped coming, or came in full: only the ledger knows which. */
     suspend fun loadEnded(load: UnfinishedLoad)
 }
@@ -175,7 +181,7 @@ internal class TapPairing(
 
     private suspend fun finish(name: String, leaves: List<String>, gives: Boolean) {
         if (leaves.isNotEmpty()) host.beforeLeaving()
-        val result = engine.followingLoad(::showSent) { finishAsking() }
+        val result = host.entering(::showSent) { finishAsking() }
         try {
             val unfinished = UnfinishedLoad(result.peerDeviceId, name, gives).takeIf { result.unfinished }
             host.paired(result.groupKey, pairedNotice(name, result), unfinished)
@@ -337,11 +343,11 @@ private fun pairedNotice(name: String, result: SyncJoinResult? = null): String =
 }
 
 /** Runs [work] and tells [show] meanwhile how far the ledger it moves has come. */
-internal suspend fun <T> LocalSyncEngine.followingLoad(show: (SyncLoading) -> Unit, work: suspend LocalSyncEngine.() -> T): T =
+internal suspend fun <T> LocalSyncEngine.followingLoad(show: suspend (SyncLoading) -> Unit, work: suspend LocalSyncEngine.() -> T): T =
     coroutineScope {
         val following = launch {
             while (true) {
-                runCatching { syncLoading() }.getOrNull()?.let(show)
+                runCatching { syncLoading() }.getOrNull()?.let { show(it) }
                 delay(LOAD_LOOK_MILLIS)
             }
         }

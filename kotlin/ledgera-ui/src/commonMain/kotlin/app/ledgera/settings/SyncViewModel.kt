@@ -6,6 +6,7 @@ import app.ledgera.model.SyncAskWant
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
+import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncLoading
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
@@ -18,6 +19,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -118,11 +120,13 @@ data class SyncUiState(
     val pendingJoin: Pair<String, String>? = null,
     /** Joining by code, or [SyncViewModel.retryLoad]: how far the ledger is. */
     val loading: SyncLoading? = null,
+    /** A group is being entered: its device is in [peers] before the key is stored. */
+    val entering: Boolean = false,
     /** Paired, but the ledger has not come over yet. */
     val unfinished: UnfinishedLoad? = null,
 ) {
     /** Paired devices but no group key: secure storage lost it or did not give it back at launch. */
-    val keyLost: Boolean get() = status != null && !inGroup && peers.isNotEmpty()
+    val keyLost: Boolean get() = status != null && !inGroup && !entering && peers.isNotEmpty()
 }
 
 /**
@@ -179,6 +183,11 @@ class SyncViewModel(
                 mutableState.update { it.copy(notice = notice, error = null, unfinished = unfinished) }
                 refreshNow()
             }
+
+            override suspend fun entering(
+                show: (SyncLoading) -> Unit,
+                work: suspend LocalSyncEngine.() -> SyncJoinResult,
+            ) = enterGroup(show, work)
 
             override suspend fun loadEnded(load: UnfinishedLoad) {
                 mutableState.update { it.copy(unfinished = load) }
@@ -367,13 +376,12 @@ class SyncViewModel(
         val paired = code.isEmpty()
         if (!paired) tellOtherLedgers()
         val result = try {
-            engine.followingLoad(::showLoading) {
+            enterGroup(::showLoading) {
                 if (replace) joinSyncGroupReplacing(target, code) else joinSyncGroup(target, code)
             }
         } finally {
             mutableState.update { it.copy(loading = null) }
         }
-        rememberKey(result.groupKey)
         val notice = when {
             paired -> "Connected to ${result.peerName}"
             else -> joinedNotice(result.peerName, result.backupPath)
@@ -387,6 +395,36 @@ class SyncViewModel(
             )
         }
         refreshNow()
+    }
+
+    /** See [TapPairingHost.entering]. */
+    private suspend fun enterGroup(
+        show: (SyncLoading) -> Unit,
+        work: suspend LocalSyncEngine.() -> SyncJoinResult,
+    ): SyncJoinResult {
+        mutableState.update { it.copy(entering = true) }
+        try {
+            var stored = false
+            val result = engine.followingLoad(
+                show = { loading ->
+                    show(loading)
+                    // To the end, also when the load is over meanwhile.
+                    if (!stored) {
+                        withContext(NonCancellable) {
+                            engine.syncGroupKey()?.let {
+                                rememberKey(it)
+                                stored = true
+                            }
+                        }
+                    }
+                },
+                work = work,
+            )
+            rememberKey(result.groupKey)
+            return result
+        } finally {
+            mutableState.update { it.copy(entering = false) }
+        }
     }
 
     private fun showLoading(loading: SyncLoading) = mutableState.update { it.copy(loading = loading) }

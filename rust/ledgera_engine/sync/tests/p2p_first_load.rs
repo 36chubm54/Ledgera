@@ -163,7 +163,16 @@ fn a_line_cut_in_the_middle_leaves_nothing_behind() {
     allowed(&phone, &laptop, &line.address, Want::Take);
     // Two of the three pages.
     line.left.store(2, Ordering::SeqCst);
-    let joined = phone.ask_finish().unwrap();
+    let (joined, key) = thread::scope(|scope| {
+        let work = scope.spawn(|| phone.ask_finish().unwrap());
+        while phone.loading().is_none() && !work.is_finished() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        // In the group already: an app closed now must not lose the key.
+        let key = phone.group_key();
+        (work.join().unwrap(), key)
+    });
+    assert_eq!(key.as_ref(), Some(&joined.group_key));
     assert_eq!((joined.received, joined.unfinished), (0, true));
     assert!(phone.status().paired);
     assert!(phone.status().last_error.is_some());
