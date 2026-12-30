@@ -61,7 +61,7 @@ internal object RustLedgerLock : LedgerLockEngine {
     }
 
     override fun replaceLocked(ledger: String, backup: String?, secret: String?) =
-        withBackupSecret { ledgerReplaceLocked(ledger, backup, secret) }
+        withBackupErrors { ledgerReplaceLocked(ledger, backup, secret) }
 
     override fun removeUnfinished(ledger: String) {
         NativeLibraryLoader.ensureAvailable()
@@ -101,11 +101,16 @@ internal object RustLedgerLock : LedgerLockEngine {
     private fun LedgerKeyNamesDto.toModel() = LedgerKeyNames(ledger = ledgerId, person = personId)
 }
 
-/** A protected backup asks for its password in the terms of the screens. */
-internal fun <T> withBackupSecret(call: () -> T): T = try {
+/**
+ * Failures of a backup in the terms of the screens. The message UniFFI makes for a variant with
+ * fields is "detail=…", which has no translation, so the engine's own text is taken out of it.
+ */
+internal fun <T> withBackupErrors(call: () -> T): T = try {
     call()
 } catch (_: BackupFailure.Locked) {
     throw BackupSecretException(wrong = false)
 } catch (_: BackupFailure.WrongKey) {
     throw BackupSecretException(wrong = true)
+} catch (failed: BackupFailure.Failed) {
+    throw IllegalStateException(failed.detail, failed)
 }
