@@ -414,6 +414,7 @@ fn push_resends_from_the_hosts_cursor_after_a_gap() {
             next: cursor + 1_000,
             changes: Vec::new(),
             base_currency: None,
+            left: None,
         })
         .unwrap();
     assert_eq!(answer, PushAnswer::Gap { cursor });

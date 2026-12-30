@@ -9,17 +9,22 @@ import app.ledgera.model.SyncAsked
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
+import app.ledgera.model.SyncLoading
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -108,6 +113,65 @@ class TapPairingTest {
         assertEquals("Connected to Laptop", vm.state.value.notice)
         vm.endSearch()
         assertTrue(engine.running)
+    }
+
+    @Test
+    fun theTappedDeviceShowsHowFarTheLedgerIs() = runBlocking {
+        val vm = searching()
+        vm.connect(laptop)
+        assertEquals(laptop, vm.pairing.value.asking)
+        assertEquals("Waiting for permission…", askingText(assertNotNull(vm.pairing.value.outgoing)))
+        assertFalse(vm.pairing.value.transferring)
+
+        val gate = CompletableDeferred<Unit>()
+        engine.finishGate = gate
+        engine.loading = SyncLoading(null)
+        engine.progress = SyncAskProgress.Allowed
+        val following = launch(Dispatchers.Default) { vm.followAsks() }
+        withTimeout(5_000) { vm.pairing.first { it.transferring } }
+        assertEquals("Loading…", askingText(assertNotNull(vm.pairing.value.outgoing)))
+        engine.loading = SyncLoading(42)
+        val shown = withTimeout(5_000) { vm.pairing.first { (it.outgoing as? OutgoingAsk.Transferring)?.percent == 42 } }
+        assertEquals("Loading: 42%", askingText(assertNotNull(shown.outgoing)))
+        assertEquals(laptop, shown.asking)
+        // Neither a second tap nor a late "Cancel" gets in the way.
+        vm.connect(laptop)
+        vm.cancelAsking()
+        assertTrue(vm.pairing.value.transferring)
+
+        gate.complete(Unit)
+        following.join()
+        assertEquals(TapPairingState(), vm.pairing.value)
+    }
+
+    @Test
+    fun aLineThatBrokeIsNotCalledALedgerThatArrived() {
+        engine.unfinished = true
+        val vm = searching()
+        vm.connect(laptop)
+        engine.progress = SyncAskProgress.Allowed
+        vm.follow()
+        assertEquals(unfinishedNotice("Laptop"), vm.state.value.notice)
+        assertNull(vm.pairing.value.outgoing)
+    }
+
+    @Test
+    fun aGivenLedgerIsFollowedToItsLastEntry() = runBlocking {
+        val vm = searching()
+        engine.question = question(SyncAskWant.GIVE)
+        vm.followAsks()
+        vm.answerAsk(true)
+        engine.given = SyncJoinResult("given-key", "d2", "Laptop", 0)
+        engine.loading = SyncLoading(7)
+        val following = launch(Dispatchers.Default) { vm.followAsks() }
+        withTimeout(5_000) { vm.pairing.first { (it.incoming as? IncomingAsk.Receiving)?.loading == SyncLoading(7) } }
+        // Hidden, it still holds the setup back.
+        vm.hideAsk()
+        assertNull(vm.pairing.value.incoming)
+        assertTrue(vm.pairing.value.transferring)
+        engine.loading = null
+        following.join()
+        assertEquals(TapPairingState(), vm.pairing.value)
     }
 
     @Test
@@ -266,6 +330,9 @@ private class AskEngine : LocalSyncEngine {
     var question: SyncAsked? = null
     var answer: Pair<String, Boolean>? = null
     var given: SyncJoinResult? = null
+    @Volatile var loading: SyncLoading? = null
+    var finishGate: CompletableDeferred<Unit>? = null
+    var unfinished = false
 
     private fun status() = SyncStatus(
         running = true, deviceId = "me", deviceName = "Phone", port = 53319, paired = false,
@@ -289,8 +356,10 @@ private class AskEngine : LocalSyncEngine {
     override suspend fun askProgress() = progress
     override suspend fun finishAsking(): SyncJoinResult {
         finished++
-        return SyncJoinResult("group-key", "d2", "Laptop", 0)
+        finishGate?.await()
+        return SyncJoinResult("group-key", "d2", "Laptop", 0, unfinished = unfinished)
     }
+    override suspend fun syncLoading() = loading
     override suspend fun cancelAsking() { cancelled++ }
     override suspend fun askedToPair() = question
     override suspend fun answerAsked(id: String, allow: Boolean): String? {

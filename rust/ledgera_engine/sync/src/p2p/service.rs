@@ -39,8 +39,9 @@ use super::P2pResult;
 use super::ask::Desk;
 use super::crypto::{self, GroupKeys, KEY_BYTES};
 use super::discovery::{Announcement, Describe, Discovery, MULTICAST_PORT, OnPeer};
-use super::engine::{SyncEngine, TableCounts, stamp_device};
+use super::engine::{Load, SyncEngine, TableCounts, stamp_device};
 use super::http;
+use super::loading::{self, Loading};
 use super::tls::{self, Identity};
 use super::transport::{
     self, DEFAULT_PORT, DbLock, MAX_CLOCK_SKEW_S, PAGE_LIMIT, PROTOCOL_VERSION, PeerClient,
@@ -71,6 +72,12 @@ const HEARD_RECENTLY: Duration = Duration::from_secs(60);
 const INBOUND_WINDOW: Duration = Duration::from_secs(120);
 /// Requests of one peer this close together form one exchange in the stats.
 const INBOUND_SESSION: Duration = Duration::from_secs(20);
+/// A peer that stopped in the middle of sending its ledger: it is asked for it.
+const STAGE_SILENCE: Duration = Duration::from_secs(20);
+/// While requests keep coming, the next one is looked for this often. Each
+/// page of a feed is a connection of its own.
+const ACCEPT_PAUSE_BUSY: Duration = Duration::from_millis(5);
+const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
 /// How long a periodic exchange waits for a remembered address to answer.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 pub const AUTO_EXCHANGE_INTERVAL_MS: u64 = 30_000;
@@ -242,6 +249,9 @@ pub struct JoinResult {
     pub peer_fingerprint: String,
     /// Where this ledger's entries were saved before the group's replaced them.
     pub backup: Option<String>,
+    /// The first exchange broke off: the devices are paired, the entries come
+    /// with a later one.
+    pub unfinished: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -293,6 +303,9 @@ enum Exchange {
     Pull,
     /// Background exchange on an announcement: pull, then push our changes.
     Background,
+    /// This device gives its ledger: like [`Self::Manual`], and the screen
+    /// follows what goes out, not the few rows an empty device has.
+    Give,
     /// Exchange the user started: pull, push, and notify a peer without push.
     Manual,
 }
@@ -335,6 +348,27 @@ enum Trigger {
     LocalChange,
     /// The periodic visit of a peer announcements do not bring.
     Visit,
+}
+
+/// The pages of a whole ledger a peer has sent so far.
+struct Stage {
+    load: Load,
+    next: i64,
+    fetched: u64,
+    at: Instant,
+    owner: u64,
+}
+
+impl Stage {
+    fn new(owner: u64) -> Self {
+        Self {
+            load: Load::default(),
+            next: 0,
+            fetched: 0,
+            at: Instant::now(),
+            owner,
+        }
+    }
 }
 
 struct Shared {
@@ -384,6 +418,9 @@ struct Shared {
     reader: Mutex<Option<SyncEngine>>,
     /// One exchange per peer at a time (see `sync_with`).
     peer_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Whole ledgers peers are sending here, page by page.
+    stages: Mutex<HashMap<String, Stage>>,
+    loading: Loading,
     stop: AtomicBool,
     /// Background pulls started by announcements; joined on shutdown.
     workers: Mutex<Vec<JoinHandle<()>>>,
@@ -785,6 +822,7 @@ impl Shared {
                 "has_more": has_more,
                 "next": next,
                 "base_currency": engine.base_currency()?,
+                "left": engine.left_after(next)?,
             }))
         })
     }
@@ -814,16 +852,23 @@ impl Shared {
             Err(error) => return (400, error.body()),
         };
         let since = page.since;
+        let pushed_left = page.left;
         let page = Page {
             changes,
             next: page.next,
             more: false,
             base_currency: page.base_currency,
+            left: pushed_left,
         };
         let pass = Pass { shared: self, keys };
         let result = pass.step(|held| {
             let engine = SyncEngine::attach(&self.db_path)?;
             let cursor = engine.peer_cursor(peer)?;
+            if cursor == 0 && let Some(left) = page.left {
+                return self.stage_push(&engine, held, peer, since, page, left);
+            }
+            // A build that does not say how much is left: nothing to wait for.
+            self.drop_stage(peer);
             if since > cursor {
                 return Ok((
                     409,
@@ -837,6 +882,91 @@ impl Shared {
             Ok((200, json!({"cursor": engine.peer_cursor(peer)?})))
         });
         result.unwrap_or_else(|error| self.refusal(error))
+    }
+
+    /// A page of a feed this device takes from its start. The pages wait in
+    /// memory for the last one and go into the ledger together; the cursor
+    /// answered is that of the pages here, while the saved one stays at 0, so a
+    /// peer that starts again after a break sends all of them again.
+    fn stage_push(
+        &self,
+        engine: &SyncEngine,
+        held: &Held<'_>,
+        peer: &str,
+        since: i64,
+        page: Page,
+        left: u64,
+    ) -> P2pResult<(u16, Value)> {
+        transport::check_base_currency(
+            engine.base_currency()?.as_deref(),
+            page.base_currency.as_deref(),
+        )?;
+        let next = page.next;
+        let mut stage = match lock(&self.stages).remove(peer) {
+            Some(stage) if since > 0 || stage.next == 0 => stage,
+            given_up => {
+                if let Some(stage) = given_up {
+                    self.loading.end(stage.owner);
+                }
+                Stage::new(self.loading.owner())
+            }
+        };
+        if stage.next != since {
+            // Lost with a restart, or a page sent twice: from the start again.
+            return Ok((
+                409,
+                json!({"error": "push starts after the cursor", "cursor": 0}),
+            ));
+        }
+        stage.fetched += page.changes.len() as u64;
+        stage.load.add(page.changes)?;
+        stage.next = next;
+        stage.at = Instant::now();
+        self.loading
+            .show(stage.owner, loading::fetched(stage.fetched, Some(left)));
+        if left > 0 {
+            lock(&self.stages).insert(peer.to_owned(), stage);
+            return Ok((200, json!({"cursor": next})));
+        }
+        let received = intake::accept_load(
+            engine,
+            held,
+            &PeerPlace(peer),
+            &stage.load,
+            stage.next,
+            &|percent| self.loading.show(stage.owner, percent),
+        );
+        self.loading.end(stage.owner);
+        let received = received?;
+        self.changes_received
+            .fetch_add(total(&received), Ordering::SeqCst);
+        self.note_inbound(engine, peer, &received, &TableCounts::new())?;
+        Ok((200, json!({"cursor": engine.peer_cursor(peer)?})))
+    }
+
+    fn expect_load(&self, peer: &str) {
+        let stage = Stage::new(self.loading.owner());
+        self.loading.show(stage.owner, None);
+        lock(&self.stages).insert(peer.to_owned(), stage);
+    }
+
+    fn drop_stage(&self, peer: &str) {
+        if let Some(stage) = lock(&self.stages).remove(peer) {
+            self.loading.end(stage.owner);
+        }
+    }
+
+    fn receives_load(&self, peer: &str) -> bool {
+        let Some(silent) = lock(&self.stages)
+            .get(peer)
+            .map(|stage| stage.at.elapsed() >= STAGE_SILENCE)
+        else {
+            return false;
+        };
+        if silent {
+            self.drop_stage(peer);
+        }
+        !silent
     }
 
     /// A paired peer connected to this device: remember when, and add what
@@ -1231,7 +1361,10 @@ impl Shared {
                 .or_default(),
         );
         let _peer = match exchange {
-            Exchange::Manual | Exchange::Pull => lock(&peer_lock),
+            Exchange::Manual | Exchange::Give | Exchange::Pull => lock(&peer_lock),
+            // The peer is sending its whole ledger here: the same one is not
+            // fetched a second time.
+            Exchange::Background if self.receives_load(device_id) => return Err(peer_busy()),
             Exchange::Background => match peer_lock.try_lock() {
                 Ok(guard) => guard,
                 Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
@@ -1295,14 +1428,17 @@ impl Shared {
             keys: &keys,
         };
         let mut done = Exchanged::default();
+        let track = self.loading.track();
         let pulled = transport::pull_counted(
             &engine,
             &client,
             device_id,
             &keys,
             &pass,
+            (exchange != Exchange::Give).then_some(&track),
             &mut done.received,
         );
+        drop(track);
         self.changes_received
             .fetch_add(total(&done.received), Ordering::SeqCst);
         *renumbered = client.told_renumbered();
@@ -1323,14 +1459,22 @@ impl Shared {
         if exchange == Exchange::Pull {
             return Ok(done);
         }
-        let pushed = transport::push_counted(&engine, &client, &keys, Some(device_id), &pass)?;
+        let track = self.loading.track();
+        let pushed = transport::push_counted(
+            &engine,
+            &client,
+            &keys,
+            Some(device_id),
+            &pass,
+            Some(&track),
+        )?;
         let cursor = match pushed {
             Some(report) => {
                 done.sent = report.sent;
                 Some(report.cursor)
             }
             None => {
-                if exchange == Exchange::Manual {
+                if exchange != Exchange::Background {
                     client.notify(self.port.load(Ordering::SeqCst))?;
                 }
                 None
@@ -1451,6 +1595,8 @@ impl P2pService {
             sync_lock: Mutex::new(()),
             peer_locks: Mutex::new(HashMap::new()),
             reader: Mutex::new(None),
+            stages: Mutex::new(HashMap::new()),
+            loading: Loading::default(),
             stop: AtomicBool::new(false),
             workers: Mutex::new(Vec::new()),
         });
@@ -1786,24 +1932,25 @@ impl P2pService {
                 .unwrap_or_default(),
             peer_device_id: answer.device_id,
             peer_name: answer.name,
-            received,
+            received: received.unwrap_or(0),
             backup: entered.backup,
+            unfinished: received.is_none(),
         })
     }
 
     /// Pairing has succeeded: the peer has spent its code and saved this
     /// device. A failed first exchange must not lose the group key, so it
     /// is reported through the status and retried by the next sync.
-    fn first_exchange(&self, device_id: &str, address: &str, name: &str, how: Exchange) -> u64 {
+    fn first_exchange(&self, device_id: &str, address: &str, name: &str, how: Exchange) -> Option<u64> {
         match self.shared.sync_with(device_id, address, Some(name), how) {
-            Ok(done) => done.received_total(),
+            Ok(done) => Some(done.received_total()),
             Err(error) => {
                 self.shared.set_error(Some(
                     error
                         .code
                         .because(format!("paired, but the first sync failed: {error}")),
                 ));
-                0
+                None
             }
         }
     }
@@ -1849,6 +1996,7 @@ impl P2pService {
             peer_name: peer.name,
             received,
             backup: None,
+            unfinished: false,
         })
     }
 
@@ -2261,9 +2409,11 @@ impl Drop for ConnectionSlot {
 }
 
 fn serve(listener: TcpListener, shared: Arc<Shared>) {
+    let mut served: Option<Instant> = None;
     while !shared.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, peer)) => {
+                served = Some(Instant::now());
                 let Some(slot) = ConnectionSlot::take(&shared, peer.ip()) else {
                     drop(stream);
                     continue;
@@ -2278,7 +2428,8 @@ fn serve(listener: TcpListener, shared: Arc<Shared>) {
                 let _ = spawned;
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(50));
+                let busy = served.is_some_and(|at| at.elapsed() < Duration::from_secs(1));
+                thread::sleep(if busy { ACCEPT_PAUSE_BUSY } else { ACCEPT_PAUSE });
             }
             Err(_) => thread::sleep(Duration::from_millis(200)),
         }

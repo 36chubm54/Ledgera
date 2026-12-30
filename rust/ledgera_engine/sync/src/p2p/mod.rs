@@ -17,6 +17,7 @@ pub mod discovery;
 pub mod engine;
 pub mod hlc;
 pub mod http;
+pub(crate) mod loading;
 pub mod schema;
 pub mod service;
 pub mod tls;
@@ -157,6 +158,15 @@ pub fn ask_progress() -> P2pResult<AskProgress> {
 
 pub fn ask_finish() -> P2pResult<JoinResult> {
     with_service(P2pService::ask_finish)
+}
+
+/// See [`P2pService::loading`]; `None` with sync stopped, too.
+pub fn loading() -> Option<Option<u8>> {
+    slot()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .and_then(|service| service.loading())
 }
 
 pub fn ask_cancel() -> P2pResult<()> {

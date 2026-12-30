@@ -6,6 +6,7 @@ import app.ledgera.model.SyncAskWant
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
+import app.ledgera.model.SyncLoading
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
 import app.ledgera.model.SyncPeer
@@ -115,6 +116,8 @@ data class SyncUiState(
     val startedAtSeconds: Long = 0,
     /** Joining a group with entries of its own: the address and code waiting for "merge or replace". */
     val pendingJoin: Pair<String, String>? = null,
+    /** Joining by code: how far the ledger of the group is. */
+    val joinLoading: SyncLoading? = null,
 ) {
     /** Paired devices but no group key: secure storage lost it or did not give it back at launch. */
     val keyLost: Boolean get() = status != null && !inGroup && peers.isNotEmpty()
@@ -356,10 +359,19 @@ class SyncViewModel(
     private suspend fun completeJoin(target: String, code: String, replace: Boolean) {
         val paired = code.isEmpty()
         if (!paired) tellOtherLedgers()
-        val result = if (replace) engine.joinSyncGroupReplacing(target, code) else engine.joinSyncGroup(target, code)
+        val result = try {
+            engine.followingLoad({ loading -> mutableState.update { it.copy(joinLoading = loading) } }) {
+                if (replace) joinSyncGroupReplacing(target, code) else joinSyncGroup(target, code)
+            }
+        } finally {
+            mutableState.update { it.copy(joinLoading = null) }
+        }
         rememberKey(result.groupKey)
-        val notice =
-            if (paired) "Connected to ${result.peerName}" else joinedNotice(result.peerName, result.backupPath)
+        val notice = when {
+            result.unfinished -> unfinishedNotice(result.peerName)
+            paired -> "Connected to ${result.peerName}"
+            else -> joinedNotice(result.peerName, result.backupPath)
+        }
         val fingerprint = result.peerFingerprint.takeIf { !paired && it.isNotBlank() }
         mutableState.update { it.copy(notice = notice, joinedFingerprint = fingerprint?.let { result.peerName to it }) }
         refreshNow()

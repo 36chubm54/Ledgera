@@ -11,9 +11,10 @@
 //! exceptions.
 
 use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
@@ -76,6 +77,9 @@ const TRANSFER_MARKER: &str = "[transfer:";
 const TRANSFER_UUID_MARKER: &str = "[transfer-uuid:";
 const CONFLICT_RETENTION: &str = "-30 days";
 
+/// How the stamp of a placeholder ends: it only moves a peer's cursor.
+pub(crate) const SKIP: &str = "-skip";
+
 /// One entity version as it travels between devices (before encryption).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Change {
@@ -96,6 +100,87 @@ pub struct Change {
     /// its child rows, such as a record's tags). `None` when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<Vec<String>>,
+}
+
+fn check_version(change: &Change) -> P2pResult<()> {
+    let version = change
+        .payload
+        .as_ref()
+        .and_then(|payload| payload.get("v"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if version > PAYLOAD_VERSION {
+        return Err(ErrorCode::UpdateApp
+            .because("a peer runs a newer Ledgera: update the app before syncing"));
+    }
+    Ok(())
+}
+
+/// Parents before children, then deletions the other way round. `None`: there
+/// is nothing to apply (a table this build does not know, a placeholder).
+fn apply_order(change: &Change) -> Option<usize> {
+    schema::spec(&change.table)?;
+    let order = schema::order(&change.table);
+    if !change.deleted {
+        Some(order)
+    } else if change.hlc.ends_with(SKIP) {
+        None
+    } else {
+        Some(2 * TABLES.len() - order)
+    }
+}
+
+/// A change with its payload as text: parsed, a ledger of many years would
+/// take several times the memory, and a phone has little.
+#[derive(Debug)]
+struct Packed {
+    head: Change,
+    payload: Option<String>,
+}
+
+impl Packed {
+    fn open(&self) -> P2pResult<Change> {
+        let payload = self
+            .payload
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        Ok(Change {
+            payload,
+            ..self.head.clone()
+        })
+    }
+}
+
+/// The changes of a feed read from its start, kept until all are here.
+#[derive(Debug, Default)]
+pub(crate) struct Load {
+    changes: Vec<(usize, Packed)>,
+}
+
+impl Load {
+    pub fn add(&mut self, changes: Vec<Change>) -> P2pResult<()> {
+        for mut change in changes {
+            check_version(&change)?;
+            let Some(order) = apply_order(&change) else {
+                continue;
+            };
+            let payload = change.payload.take().map(|payload| payload.to_string());
+            self.changes.push((
+                order,
+                Packed {
+                    head: change,
+                    payload,
+                },
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn len(&self) -> usize {
+        self.changes.len()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -383,6 +468,37 @@ fn to_sql(value: &Value) -> SqlValue {
 
 type Row = Map<String, Value>;
 
+/// Statements run for every change are compiled once per connection: the sync
+/// triggers make compiling one cost several times more than running it.
+pub(super) trait Cached {
+    fn run(&self, sql: &str, params: impl Params) -> rusqlite::Result<usize>;
+
+    fn one<T>(
+        &self,
+        sql: &str,
+        params: impl Params,
+        read: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T>;
+}
+
+impl Cached for Connection {
+    fn run(&self, sql: &str, params: impl Params) -> rusqlite::Result<usize> {
+        self.prepare_cached(sql)?.execute(params)
+    }
+
+    fn one<T>(
+        &self,
+        sql: &str,
+        params: impl Params,
+        read: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        self.prepare_cached(sql)?.query_row(params, read)
+    }
+}
+
+/// More than the engine has: a table has a handful of statements of its own.
+const STATEMENTS: usize = 256;
+
 pub struct SyncEngine {
     db_path: String,
     conn: Connection,
@@ -420,6 +536,7 @@ impl SyncEngine {
         let mut conn = ledgera_engine_storage::open_ledger(db_path).map_err(sql_err)?;
         conn.busy_timeout(std::time::Duration::from_secs(10))
             .map_err(sql_err)?;
+        conn.set_prepared_statement_cache_capacity(STATEMENTS);
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(sql_err)?;
         let mut decisions_are_new = false;
@@ -567,7 +684,7 @@ impl SyncEngine {
     fn state_int(&self, key: &str) -> P2pResult<i64> {
         Ok(self
             .conn
-            .query_row(
+            .one(
                 "SELECT value FROM sync_state WHERE key = ?1",
                 [key],
                 |row| row.get::<_, String>(0),
@@ -578,6 +695,18 @@ impl SyncEngine {
             .unwrap_or(0))
     }
 
+    /// Entries of the journal after `lseq`: what a peer there still has to take.
+    pub fn left_after(&self, lseq: i64) -> P2pResult<u64> {
+        self.conn
+            .one(
+                "SELECT COUNT(*) FROM sync_entities WHERE lseq > ?1",
+                [lseq],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(i64::unsigned_abs)
+            .map_err(sql_err)
+    }
+
     pub fn last_lseq(&self) -> P2pResult<i64> {
         self.state_int("lseq")
     }
@@ -586,7 +715,7 @@ impl SyncEngine {
     fn touch(&self, table: &str, uuid: &str, stamp: &str, deleted: bool) -> P2pResult<()> {
         let previous: Option<(String, String)> = self
             .conn
-            .query_row(
+            .one(
                 "SELECT hlc, fields FROM sync_entities WHERE uuid = ?1",
                 [uuid],
                 |row| Ok((row.get(0)?, row.get(1)?)),
@@ -670,13 +799,13 @@ impl SyncEngine {
         } = lineage;
         let lseq = self.state_int("lseq")? + 1;
         self.conn
-            .execute(
+            .run(
                 "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('lseq', ?1)",
                 [lseq.to_string()],
             )
             .map_err(sql_err)?;
         self.conn
-            .execute(
+            .run(
                 "INSERT INTO sync_entities
                     (uuid, table_name, hlc, deleted, lseq, base, fields, changed)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -707,7 +836,7 @@ impl SyncEngine {
             let pending: Vec<(String, String, String, String)> = {
                 let mut stmt = this
                     .conn
-                    .prepare(
+                    .prepare_cached(
                         "SELECT table_name, uuid, op, hlc FROM sync_outbox
                          WHERE synced_at IS NULL ORDER BY seq",
                     )
@@ -728,7 +857,7 @@ impl SyncEngine {
                 } else {
                     let current: Option<String> = this
                         .conn
-                        .query_row(
+                        .one(
                             &format!("SELECT updated_at FROM {} WHERE uuid = ?1", spec.name),
                             [&uuid],
                             |row| row.get(0),
@@ -742,7 +871,7 @@ impl SyncEngine {
                 count += 1;
             }
             this.conn
-                .execute(
+                .run(
                     &format!(
                         "UPDATE sync_outbox SET synced_at = {NOW_SQL} WHERE synced_at IS NULL"
                     ),
@@ -771,13 +900,13 @@ impl SyncEngine {
                         continue;
                     }
                     this.conn
-                        .execute(
+                        .run(
                             &format!("UPDATE {} SET updated_at = ?1 WHERE uuid = ?2", spec.name),
                             (&floor, &uuid),
                         )
                         .map_err(sql_err)?;
                     this.conn
-                        .execute(
+                        .run(
                             "UPDATE sync_outbox SET synced_at = 'join'
                              WHERE uuid = ?1 AND synced_at IS NULL",
                             [&uuid],
@@ -1049,7 +1178,7 @@ impl SyncEngine {
         );
         let (rows, live, new): (i64, i64, i64) = self
             .conn
-            .query_row(
+            .one(
                 &format!(
                     "SELECT (SELECT COUNT(*) FROM {name}), \
                      (SELECT COUNT(*) FROM sync_entities WHERE table_name = '{name}' AND deleted = 0), \
@@ -1086,7 +1215,7 @@ impl SyncEngine {
                 }
                 let taken = self
                     .conn
-                    .query_row(
+                    .one(
                         &format!(
                             "SELECT 1 FROM {name} WHERE uuid = ?1
                              UNION SELECT 1 FROM sync_entities WHERE uuid = ?1",
@@ -1103,13 +1232,13 @@ impl SyncEngine {
                     continue;
                 }
                 self.conn
-                    .execute(
+                    .run(
                         &format!("UPDATE {} SET uuid = ?1 WHERE uuid = ?2", spec.name),
                         (&canonical, &old),
                     )
                     .map_err(sql_err)?;
                 self.conn
-                    .execute(
+                    .run(
                         "UPDATE sync_outbox SET uuid = ?1 WHERE uuid = ?2",
                         (&canonical, &old),
                     )
@@ -1130,7 +1259,7 @@ impl SyncEngine {
             let rows: Vec<(String, String)> = {
                 let mut stmt = self
                     .conn
-                    .prepare(&format!(
+                    .prepare_cached(&format!(
                         "SELECT uuid, updated_at FROM {}{filter}",
                         spec.name
                     ))
@@ -1159,7 +1288,7 @@ impl SyncEngine {
         }
         let mut stmt = self
             .conn
-            .prepare(&format!(
+            .prepare_cached(&format!(
                 "SELECT {} FROM {}{filter}",
                 columns.join(", "),
                 spec.name
@@ -1190,7 +1319,7 @@ impl SyncEngine {
         }
         let uuid: Option<String> = self
             .conn
-            .query_row(
+            .one(
                 &format!("SELECT uuid FROM {table} WHERE id = ?1"),
                 [to_sql(local_id)],
                 |row| row.get(0),
@@ -1249,7 +1378,7 @@ impl SyncEngine {
             let columns = &self.child_columns[child.table];
             let mut stmt = self
                 .conn
-                .prepare(&format!(
+                .prepare_cached(&format!(
                     "SELECT {} FROM {} WHERE {} = ?1",
                     columns.join(", "),
                     child.table,
@@ -1305,7 +1434,7 @@ impl SyncEngine {
         let rows: Vec<Entry> = {
             let mut stmt = self
                 .conn
-                .prepare(
+                .prepare_cached(
                     "SELECT uuid, table_name, hlc, deleted, lseq, base, changed FROM sync_entities
                      WHERE lseq > ?1 ORDER BY lseq LIMIT ?2",
                 )
@@ -1401,7 +1530,7 @@ impl SyncEngine {
             .map(|change| {
                 if change.hlc.is_empty() {
                     Change {
-                        hlc: format!("{}-skip", hlc::ZERO_PREFIX),
+                        hlc: format!("{}{SKIP}", hlc::ZERO_PREFIX),
                         ..change
                     }
                 } else {
@@ -1420,35 +1549,58 @@ impl SyncEngine {
     /// retried with every later page and counted again once they land.
     pub fn apply(&self, changes: &[Change]) -> P2pResult<ApplyReport> {
         for change in changes {
-            let version = change
-                .payload
-                .as_ref()
-                .and_then(|payload| payload.get("v"))
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            if version > PAYLOAD_VERSION {
-                return Err(ErrorCode::UpdateApp
-                    .because("a peer runs a newer Ledgera: update the app before syncing"));
-            }
+            check_version(change)?;
         }
-        let mut upserts: Vec<&Change> = changes
+        let mut ordered: Vec<(usize, &Change)> = changes
             .iter()
-            .filter(|change| !change.deleted && schema::spec(&change.table).is_some())
+            .filter_map(|change| Some((apply_order(change)?, change)))
             .collect();
-        upserts.sort_by_key(|change| schema::order(&change.table));
-        let mut deletes: Vec<&Change> = changes
+        ordered.sort_by_key(|(order, _)| *order);
+        let tables = changes.iter().map(|change| change.table.as_str()).collect();
+        self.apply_ordered(
+            &tables,
+            ordered
+                .into_iter()
+                .map(|(_, change)| Ok(Cow::Borrowed(change))),
+        )
+    }
+
+    /// Apply a whole feed at once: all of it or, if anything breaks off,
+    /// nothing. Rows come after those they refer to whatever the order they
+    /// were sent in, so none has to wait for another. `written` hears how many
+    /// are in after each.
+    pub(crate) fn apply_load(
+        &self,
+        load: &Load,
+        written: &dyn Fn(usize),
+    ) -> P2pResult<ApplyReport> {
+        let mut ordered: Vec<&(usize, Packed)> = load.changes.iter().collect();
+        ordered.sort_by_key(|(order, _)| *order);
+        let tables = ordered
             .iter()
-            .filter(|change| {
-                change.deleted
-                    && schema::spec(&change.table).is_some()
-                    && !change.hlc.ends_with("-skip")
-            })
+            .map(|(_, packed)| packed.head.table.as_str())
             .collect();
-        deletes.sort_by_key(|change| std::cmp::Reverse(schema::order(&change.table)));
+        self.apply_ordered(
+            &tables,
+            ordered.iter().enumerate().map(|(index, (_, packed))| {
+                written(index);
+                packed.open().map(Cow::Owned)
+            }),
+        )
+    }
+
+    /// `changes` come in [`apply_order`]; `tables` are those the page named.
+    fn apply_ordered<'a>(
+        &self,
+        tables: &HashSet<&str>,
+        changes: impl Iterator<Item = P2pResult<Cow<'a, Change>>>,
+    ) -> P2pResult<ApplyReport> {
         let now = hlc::wall_ms();
         let report = self.in_tx(|this| {
             let mut report = ApplyReport::default();
-            for change in upserts.into_iter().chain(deletes) {
+            for change in changes {
+                let change = change?;
+                let change = change.as_ref();
                 if let Err(reason) = hlc::observe(&this.conn, &change.hlc, now) {
                     // A stamp far in the future (a peer with a wrong clock) waits
                     // in sync_pending until it is no longer ahead; the rest of
@@ -1462,12 +1614,8 @@ impl SyncEngine {
             // Parked changes of any table may land in the retry below.
             let had_pending = this.pending_count()? > 0;
             this.retry_pending(&mut report)?;
-            let touched = |tables: &[&str]| {
-                had_pending
-                    || changes
-                        .iter()
-                        .any(|change| tables.contains(&change.table.as_str()))
-            };
+            let touched =
+                |names: &[&str]| had_pending || names.iter().any(|name| tables.contains(*name));
             this.recompute_derived(
                 touched(&["debts", "debt_payments"]),
                 touched(&["tags", "records"]),
@@ -1495,7 +1643,7 @@ impl SyncEngine {
             let mut parked: Vec<Change> = {
                 let mut stmt = self
                     .conn
-                    .prepare("SELECT change FROM sync_pending")
+                    .prepare_cached("SELECT change FROM sync_pending")
                     .map_err(sql_err)?;
                 stmt.query_map([], |row| row.get::<_, String>(0))
                     .map_err(sql_err)?
@@ -1512,7 +1660,7 @@ impl SyncEngine {
                     continue;
                 }
                 self.conn
-                    .execute("DELETE FROM sync_pending WHERE uuid = ?1", [&change.uuid])
+                    .run("DELETE FROM sync_pending WHERE uuid = ?1", [&change.uuid])
                     .map_err(sql_err)?;
                 let status = self.apply_one(change)?;
                 if status != Status::Parked {
@@ -1529,7 +1677,7 @@ impl SyncEngine {
     fn park(&self, change: &Change, reason: &str) -> P2pResult<Status> {
         let text = serde_json::to_string(change).map_err(|error| error.to_string())?;
         self.conn
-            .execute(
+            .run(
                 "INSERT OR REPLACE INTO sync_pending (uuid, change, reason) VALUES (?1, ?2, ?3)",
                 (&change.uuid, text, reason),
             )
@@ -1540,7 +1688,7 @@ impl SyncEngine {
     fn resolve_alias(&self, uuid: &str) -> P2pResult<String> {
         Ok(self
             .conn
-            .query_row(
+            .one(
                 "SELECT uuid FROM sync_aliases WHERE alias = ?1",
                 [uuid],
                 |row| row.get::<_, String>(0),
@@ -1559,7 +1707,7 @@ impl SyncEngine {
         let resolved = self.resolve_alias(uuid)?;
         let id: Option<i64> = self
             .conn
-            .query_row(
+            .one(
                 &format!("SELECT id FROM {table} WHERE uuid = ?1"),
                 [&resolved],
                 |row| row.get(0),
@@ -1586,7 +1734,7 @@ impl SyncEngine {
         }
         let known: Option<String> = self
             .conn
-            .query_row(
+            .one(
                 "SELECT hlc FROM sync_entities WHERE uuid = ?1",
                 [&uuid],
                 |row| row.get(0),
@@ -1638,7 +1786,7 @@ impl SyncEngine {
     fn take_group_system_wallet(&self, change: &Change) -> P2pResult<bool> {
         let own: Option<String> = self
             .conn
-            .query_row(
+            .one(
                 "SELECT uuid FROM wallets WHERE system = 1 AND updated_at LIKE ?1 || '%'",
                 [hlc::ZERO_PREFIX],
                 |row| row.get(0),
@@ -1656,14 +1804,14 @@ impl SyncEngine {
             == Some(1);
         if is_system && change.uuid != own {
             self.conn
-                .execute(
+                .run(
                     "UPDATE wallets SET uuid = ?1 WHERE uuid = ?2",
                     (&change.uuid, &own),
                 )
                 .map_err(sql_err)?;
             for journal in ["sync_entities", "sync_outbox"] {
                 self.conn
-                    .execute(&format!("DELETE FROM {journal} WHERE uuid = ?1"), [&own])
+                    .run(&format!("DELETE FROM {journal} WHERE uuid = ?1"), [&own])
                     .map_err(sql_err)?;
             }
         }
@@ -1783,7 +1931,7 @@ impl SyncEngine {
         };
         Ok(self
             .conn
-            .query_row(
+            .one(
                 "SELECT deleted FROM sync_entities WHERE uuid = ?1",
                 [self.resolve_alias(uuid)?],
                 |row| row.get::<_, i64>(0),
@@ -1798,7 +1946,7 @@ impl SyncEngine {
     fn restamp(&self, spec: &TableSpec, uuid: &str) -> P2pResult<()> {
         let stamp = hlc::tick(&self.conn, hlc::wall_ms())?;
         self.conn
-            .execute(
+            .run(
                 &format!(
                     "UPDATE {} SET updated_at = ?1, updated_by = ?2 WHERE uuid = ?3",
                     spec.name
@@ -1812,7 +1960,7 @@ impl SyncEngine {
     /// Deletes a row as this device's own change, with a tombstone for peers.
     fn delete_local(&self, table: &str, uuid: &str) -> P2pResult<()> {
         self.conn
-            .execute(&format!("DELETE FROM {table} WHERE uuid = ?1"), [uuid])
+            .run(&format!("DELETE FROM {table} WHERE uuid = ?1"), [uuid])
             .map_err(sql_err)?;
         let stamp = hlc::tick(&self.conn, hlc::wall_ms())?;
         self.touch(table, uuid, &stamp, true)
@@ -1830,7 +1978,7 @@ impl SyncEngine {
             // delete them here so that the journal knows.
             let decisions: Vec<String> = self
                 .conn
-                .prepare(&format!(
+                .prepare_cached(&format!(
                     "SELECT d.uuid FROM {} d JOIN mandatory_expenses m ON m.id = d.template_id
                      WHERE m.uuid = ?1",
                     schema::DECISIONS
@@ -1849,7 +1997,7 @@ impl SyncEngine {
             self.conn
                 .execute_batch("PRAGMA defer_foreign_keys = OFF; SAVEPOINT sync_delete;")
                 .map_err(sql_err)?;
-            let deleted = self.conn.execute(
+            let deleted = self.conn.run(
                 &format!("DELETE FROM {} WHERE uuid = ?1", spec.name),
                 [uuid],
             );
@@ -2006,7 +2154,7 @@ impl SyncEngine {
             params.len()
         );
         self.conn
-            .query_row(&sql, params_from_iter(params.iter()), |row| {
+            .one(&sql, params_from_iter(params.iter()), |row| {
                 let mut object = Map::new();
                 for (index, column) in columns.iter().enumerate() {
                     object.insert(column.clone(), to_json(row.get_ref(index)?));
@@ -2049,7 +2197,7 @@ impl SyncEngine {
         }
         let journaled: Option<(String, String, String)> = self
             .conn
-            .query_row(
+            .one(
                 "SELECT hlc, base, changed FROM sync_entities WHERE uuid = ?1 AND deleted = 0",
                 [uuid],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -2146,7 +2294,7 @@ impl SyncEngine {
             .and_then(Value::as_str)
             .unwrap_or_default();
         self.conn
-            .execute(
+            .run(
                 "INSERT INTO sync_conflicts
                     (table_name, uuid, lost_hlc, won_hlc, lost_payload)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -2194,7 +2342,7 @@ impl SyncEngine {
             self.keep_replaced(spec, uuid, local, change)?;
         }
         self.conn
-            .execute_batch("SAVEPOINT sync_upsert")
+            .run("SAVEPOINT sync_upsert", [])
             .map_err(sql_err)?;
         let written = self
             .write_row(spec, uuid, change, &fields, local.is_some())
@@ -2202,7 +2350,7 @@ impl SyncEngine {
         match written {
             Ok(()) => {
                 self.conn
-                    .execute_batch("RELEASE sync_upsert")
+                    .run("RELEASE sync_upsert", [])
                     .map_err(sql_err)?;
             }
             Err(error) => {
@@ -2265,7 +2413,7 @@ impl SyncEngine {
                 base + 3
             ));
             self.conn
-                .execute(&sql, params_from_iter(values.iter()))
+                .run(&sql, params_from_iter(values.iter()))
                 .map_err(sql_err)?;
             return Ok(());
         }
@@ -2294,7 +2442,7 @@ impl SyncEngine {
             .map(|index| format!("?{index}"))
             .collect();
         self.conn
-            .execute(
+            .run(
                 &format!(
                     "INSERT INTO {} ({}) VALUES ({})",
                     spec.name,
@@ -2322,7 +2470,7 @@ impl SyncEngine {
         for child in spec.children {
             let key = to_sql(parent.get(child.parent_key).unwrap_or(&Value::Null));
             self.conn
-                .execute(
+                .run(
                     &format!(
                         "DELETE FROM {} WHERE {} = ?1",
                         child.table, child.parent_column
@@ -2352,7 +2500,7 @@ impl SyncEngine {
                     .map(|index| format!("?{index}"))
                     .collect();
                 self.conn
-                    .execute(
+                    .run(
                         &format!(
                             "INSERT INTO {} ({}) VALUES ({})",
                             child.table,
@@ -2388,7 +2536,7 @@ impl SyncEngine {
                 .map_err(sql_err)?;
             let written = self
                 .conn
-                .execute(
+                .run(
                     &format!("UPDATE {} SET uuid = ?1 WHERE uuid = ?2", spec.name),
                     (&winner, &local_uuid),
                 )
@@ -2412,7 +2560,7 @@ impl SyncEngine {
             (local_uuid, change.uuid.clone())
         };
         self.conn
-            .execute(
+            .run(
                 "INSERT OR REPLACE INTO sync_aliases (alias, uuid) VALUES (?1, ?2)",
                 (&loser, &winner),
             )
@@ -3058,7 +3206,7 @@ impl SyncEngine {
 
     pub fn pending_count(&self) -> P2pResult<i64> {
         self.conn
-            .query_row("SELECT COUNT(*) FROM sync_pending", [], |row| row.get(0))
+            .one("SELECT COUNT(*) FROM sync_pending", [], |row| row.get(0))
             .map_err(sql_err)
     }
 }

@@ -63,6 +63,7 @@ import app.ledgera.model.SyncAskStarted
 import app.ledgera.model.SyncAskWant
 import app.ledgera.model.SyncAsked
 import app.ledgera.model.SyncJoinResult
+import app.ledgera.model.SyncLoading
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
 import app.ledgera.model.SyncPeer
@@ -593,6 +594,10 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     }
     override suspend fun answerAsked(id: String, allow: Boolean): String? = onEngine { engine.syncAnswerAsked(id, allow) }
     override suspend fun takeGivenGroup(): SyncJoinResult? = onEngine { engine.syncTakeGiven()?.toModel() }
+    // Not onEngine: that reads the ledger afterwards, and the load may hold it.
+    override suspend fun syncLoading(): SyncLoading? = withContext(Dispatchers.IO) {
+        engine.syncLoading()?.let { SyncLoading(it.percent?.toInt()) }
+    }
     override suspend fun syncPeers(): List<SyncPeer> = onEngine {
         engine.syncPeers().map {
             SyncPeer(
@@ -1822,7 +1827,7 @@ private fun NativeSyncAskWant.toModel(): SyncAskWant = when (this) {
 }
 
 private fun SyncJoinResultDto.toModel() =
-    SyncJoinResult(groupKey, peerDeviceId, peerName, received, peerFingerprint, backupPath)
+    SyncJoinResult(groupKey, peerDeviceId, peerName, received, peerFingerprint, backupPath, unfinished)
 
 internal fun SavedLedger.toNative() = SavedLedgerDto(ledger, groupKey, baseCurrency, name)
 

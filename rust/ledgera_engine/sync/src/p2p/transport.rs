@@ -34,8 +34,9 @@ use std::time::Duration;
 
 use super::P2pResult;
 use super::crypto::{self, GroupKeys};
-use super::engine::{Change, SyncEngine, TableCounts, stamp_device};
+use super::engine::{Change, SKIP, SyncEngine, TableCounts, stamp_device};
 use super::http;
+use super::loading::{self, Track};
 use super::tls;
 use crate::group::Held;
 use crate::intake::{self, Delivery, Page, Permit, Place};
@@ -50,6 +51,8 @@ pub const PUSH_PAGE_LIMIT: usize = 200;
 /// Pushed pages stay well below the server's request limit (1 MiB).
 pub const PUSH_BODY_BUDGET: usize = 768 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// A peer writes a whole ledger before it answers the last pushed page.
+const LOAD_TIME: Duration = Duration::from_secs(150);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WireChange {
@@ -69,6 +72,9 @@ pub struct ChangesPage {
     /// ledgers with different ones must not exchange. Absent from older builds.
     #[serde(default)]
     pub base_currency: Option<String>,
+    /// How many changes come after this page. Absent from builds before it.
+    #[serde(default)]
+    pub left: Option<u64>,
 }
 
 /// A page of the caller's own changes, sent with `POST /v1/push`.
@@ -82,6 +88,11 @@ pub struct PushPage {
     /// The sender's base currency (see [`ChangesPage::base_currency`]).
     #[serde(default)]
     pub base_currency: Option<String>,
+    /// How many changes come after this page. A receiver that takes the feed
+    /// from its start waits for the last page and applies all of them at
+    /// once. Without it (older builds) every page is applied as it comes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<u64>,
 }
 
 /// What a receiver answers to a push: how far it now has the caller's feed.
@@ -193,7 +204,7 @@ pub struct PeerClient {
     vouched: AtomicBool,
     /// The peer refused because the group's ledger has a number now.
     renumbered: AtomicBool,
-    patience: Duration,
+    patience: Mutex<Duration>,
 }
 
 /// What `GET /v1/pair` says while a device shows a pairing code.
@@ -240,15 +251,19 @@ impl PeerClient {
             cert: Mutex::new(None),
             vouched: AtomicBool::new(false),
             renumbered: AtomicBool::new(false),
-            patience: TIMEOUT,
+            patience: Mutex::new(TIMEOUT),
         }
     }
 
     /// How long an answer may take.
     #[must_use]
-    pub(crate) fn with_patience(mut self, patience: Duration) -> Self {
-        self.patience = patience;
+    pub(crate) fn with_patience(self, patience: Duration) -> Self {
+        self.set_patience(patience);
         self
+    }
+
+    fn set_patience(&self, patience: Duration) {
+        *lock(&self.patience) = patience;
     }
 
     /// A step of pairing by one tap (`super::ask`). A build from before it
@@ -377,8 +392,9 @@ impl PeerClient {
             // before sending anything else over it.
             self.vouch()?;
         }
+        let patience = *lock(&self.patience);
         let dial = tls::Dial::new(lock(&self.cert).clone());
-        match http::send_tls(&self.address, method, target, headers, raw, self.patience, &dial) {
+        match http::send_tls(&self.address, method, target, headers, raw, patience, &dial) {
             Ok(response) => {
                 if dial.expected.is_none() {
                     // Pairing: keep the first certificate for the rest of it;
@@ -392,7 +408,7 @@ impl PeerClient {
                 // the group vouches for it, then send the request again.
                 self.vouch()?;
                 let dial = tls::Dial::new(lock(&self.cert).clone());
-                http::send_tls(&self.address, method, target, headers, raw, self.patience, &dial)
+                http::send_tls(&self.address, method, target, headers, raw, patience, &dial)
             }
             Err(error) => Err(error),
         }
@@ -636,6 +652,7 @@ struct PeerFeed<'a, P: Permit> {
     keys: &'a GroupKeys,
     permit: &'a P,
     start: Option<i64>,
+    track: Option<&'a Track<'a>>,
 }
 
 /// The cursor of a peer's feed. Pushing and pulling share it, so they never
@@ -699,7 +716,18 @@ impl<P: Permit> Delivery for PeerFeed<'_, P> {
             next: page.next,
             more: page.has_more,
             base_currency: page.base_currency,
+            left: page.left,
         })
+    }
+
+    fn whole(&self) -> bool {
+        true
+    }
+
+    fn loaded(&self, percent: Option<u8>) {
+        if let Some(track) = self.track {
+            track.show(percent);
+        }
     }
 
     fn taken(&mut self, _since: i64, page: &Page) -> P2pResult<()> {
@@ -734,6 +762,7 @@ pub(crate) fn pull_counted(
     peer_id: &str,
     keys: &GroupKeys,
     permit: &impl Permit,
+    track: Option<&Track<'_>>,
     received: &mut TableCounts,
 ) -> P2pResult<()> {
     let mut feed = PeerFeed {
@@ -742,6 +771,7 @@ pub(crate) fn pull_counted(
         keys,
         permit,
         start: None,
+        track,
     };
     intake::take_all(engine, &mut feed, received)
 }
@@ -754,7 +784,7 @@ pub fn pull(
 ) -> P2pResult<usize> {
     let mut counts = TableCounts::new();
     let alone = Alone(DbLock::default());
-    pull_counted(engine, client, peer_id, keys, &alone, &mut counts)?;
+    pull_counted(engine, client, peer_id, keys, &alone, None, &mut counts)?;
     Ok(counts.values().map(|count| *count as usize).sum())
 }
 
@@ -774,7 +804,7 @@ pub fn push(
     keys: &GroupKeys,
 ) -> P2pResult<Option<usize>> {
     Ok(
-        push_counted(engine, client, keys, None, &Alone(DbLock::default()))?
+        push_counted(engine, client, keys, None, &Alone(DbLock::default()), None)?
             .map(|report| report.sent.values().map(|count| *count as usize).sum()),
     )
 }
@@ -788,6 +818,7 @@ pub(crate) fn push_counted(
     keys: &GroupKeys,
     peer_id: Option<&str>,
     permit: &impl Permit,
+    track: Option<&Track<'_>>,
 ) -> P2pResult<Option<PushReport>> {
     let base = permit.step(|_| {
         engine.ingest()?;
@@ -798,44 +829,64 @@ pub(crate) fn push_counted(
     };
     let mut total = TableCounts::new();
     let mut gaps = 0;
+    // The peer has nothing yet: it writes all of it down at the last page.
+    let whole = cursor == 0;
+    let mut delivered = 0;
     loop {
-        let (changes, _) =
-            permit.step(|_| engine.changes_since(cursor, PUSH_PAGE_LIMIT, peer_id))?;
-        if changes.is_empty() {
+        // Versions the peer wrote itself and other placeholders only move its
+        // cursor, and `next` does that alone: a device that has just taken a
+        // whole ledger does not send it back entry by entry.
+        let mut wire = Vec::new();
+        let mut size = 0;
+        let mut sent = TableCounts::new();
+        let mut next = cursor;
+        let mut more = true;
+        while more {
+            let (changes, rest) =
+                permit.step(|_| engine.changes_since(next, PUSH_PAGE_LIMIT, peer_id))?;
+            more = rest;
+            for change in &changes {
+                if change.hlc.ends_with(SKIP) {
+                    next = change.lseq;
+                    continue;
+                }
+                let item = encrypt_change(keys, change)?;
+                let item_size = serde_json::to_string(&item)
+                    .map_err(|error| error.to_string())?
+                    .len();
+                if item_size > PUSH_BODY_BUDGET {
+                    return Err("a change is too large to send to a peer".into());
+                }
+                if size + item_size > PUSH_BODY_BUDGET || wire.len() == PUSH_PAGE_LIMIT {
+                    more = false;
+                    break;
+                }
+                next = change.lseq;
+                size += item_size;
+                wire.push(item);
+                if peer_id.is_none_or(|peer| stamp_device(&change.hlc) != peer) {
+                    *sent.entry(change.table.clone()).or_default() += 1;
+                }
+            }
+        }
+        if next == cursor {
             return Ok(Some(PushReport {
                 sent: total,
                 cursor,
             }));
         }
-        let mut wire = Vec::with_capacity(changes.len());
-        let mut size = 0;
-        for change in &changes {
-            let item = encrypt_change(keys, change)?;
-            let item_size = serde_json::to_string(&item)
-                .map_err(|error| error.to_string())?
-                .len();
-            if item_size > PUSH_BODY_BUDGET {
-                return Err("a change is too large to send to a peer".into());
-            }
-            if size + item_size > PUSH_BODY_BUDGET {
-                break;
-            }
-            size += item_size;
-            wire.push(item);
+        let left = permit.step(|_| engine.left_after(next))?;
+        if whole && left == 0 {
+            // The answer comes after the peer has written the whole ledger.
+            client.set_patience(LOAD_TIME);
         }
-        let next = wire.last().map_or(cursor, |item| item.seq);
-        let mut sent = TableCounts::new();
-        for change in changes.iter().take(wire.len()) {
-            let echo = peer_id.is_some_and(|peer| stamp_device(&change.hlc) == peer);
-            if !change.hlc.ends_with("-skip") && !echo {
-                *sent.entry(change.table.clone()).or_default() += 1;
-            }
-        }
+        delivered += wire.len() as u64;
         let page = PushPage {
             since: cursor,
             next,
             changes: wire,
             base_currency: base.clone(),
+            left: Some(left),
         };
         match client.push(&page)? {
             PushAnswer::Accepted { cursor: accepted } => {
@@ -848,6 +899,9 @@ pub(crate) fn push_counted(
                     *total.entry(table).or_default() += count;
                 }
                 cursor = accepted;
+                if let Some(track) = track.filter(|_| whole) {
+                    track.show(loading::sent(delivered, left));
+                }
             }
             PushAnswer::Gap { cursor: from } => {
                 gaps += 1;
@@ -855,6 +909,7 @@ pub(crate) fn push_counted(
                     return Err("a peer keeps losing this device's changes; try again later".into());
                 }
                 cursor = from;
+                delivered = 0;
             }
         }
     }

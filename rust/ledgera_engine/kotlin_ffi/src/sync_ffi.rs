@@ -71,6 +71,8 @@ pub struct SyncJoinResultDto {
     pub peer_fingerprint: String,
     /// Backup of the entries the group's data replaced (`sync_join_replacing`).
     pub backup_path: Option<String>,
+    /// Paired, but the first exchange broke off; a later one brings the entries.
+    pub unfinished: bool,
 }
 
 #[derive(uniffi::Record)]
@@ -138,6 +140,13 @@ pub enum SyncAskProgressDto {
     Allowed,
     Declined,
     Expired,
+}
+
+/// A whole ledger is on its way to this device or from it.
+#[derive(uniffi::Record)]
+pub struct SyncLoadingDto {
+    /// Counted by changes; `None` while their number is unknown.
+    pub percent: Option<i64>,
 }
 
 /// The question another device put on this screen.
@@ -262,6 +271,7 @@ fn join_result_dto(result: p2p::JoinResult) -> SyncJoinResultDto {
         received: count(result.received),
         peer_fingerprint: result.peer_fingerprint,
         backup_path: result.backup,
+        unfinished: result.unfinished,
     }
 }
 
@@ -471,6 +481,14 @@ impl LedgeraEngine {
         p2p::ask_finish()
             .map(join_result_dto)
             .map_err(SyncFailure::from)
+    }
+
+    /// How far the first load of a whole ledger is, either way. `None`: none
+    /// is under way.
+    pub fn sync_loading(&self) -> Option<SyncLoadingDto> {
+        p2p::loading().map(|percent| SyncLoadingDto {
+            percent: percent.map(i64::from),
+        })
     }
 
     pub fn sync_ask_cancel(&self) -> Result<(), SyncFailure> {

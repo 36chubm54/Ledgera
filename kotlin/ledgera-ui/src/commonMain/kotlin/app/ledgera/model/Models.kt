@@ -1174,7 +1174,13 @@ data class SyncJoinResult(
     val peerFingerprint: String = "",
     /** Where this ledger's entries were saved before the group's data replaced them. */
     val backupPath: String? = null,
+    /** Paired, but the first exchange broke off: a later one brings the entries. */
+    val unfinished: Boolean = false,
 )
+
+/** A whole ledger is on its way to this device or from it. [percent] counts changes; null while their number is unknown. */
+data class SyncLoading(val percent: Int?)
+
 data class SyncNearbyDevice(
     val deviceId: String,
     val name: String,

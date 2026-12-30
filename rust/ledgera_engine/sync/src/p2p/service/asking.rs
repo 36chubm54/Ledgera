@@ -291,6 +291,11 @@ impl Shared {
             self.save_pin(&engine, &asked.from.device_id, &asked.cert)?;
             entered
         };
+        // The other device sends its ledger next, in requests of its own.
+        let new = self.read(|engine| engine.peer_cursor(&asked.from.device_id))? == 0;
+        if new && asked.from.entries {
+            self.expect_load(&asked.from.device_id);
+        }
         Ok(JoinResult {
             group_key: crypto::b64e(&key),
             peer_device_id: asked.from.device_id.clone(),
@@ -298,6 +303,7 @@ impl Shared {
             received: 0,
             peer_fingerprint: tls::short_fingerprint(&asked.cert),
             backup: entered.backup,
+            unfinished: false,
         })
     }
 
@@ -309,6 +315,7 @@ impl Shared {
         lock(&self.backoff).clear();
         lock(&self.outbound).clear();
         lock(&self.inbound).clear();
+        lock(&self.stages).clear();
     }
 }
 
@@ -511,19 +518,27 @@ impl P2pService {
             )?;
             shared.save_pin(&engine, &asking.other.device_id, &cert)?;
         }
+        let received = self.first_exchange(
+            &asking.other.device_id,
+            &asking.address,
+            &asking.other.name,
+            Exchange::Give,
+        );
         Ok(JoinResult {
             group_key: crypto::b64e(&key),
             peer_device_id: asking.other.device_id.clone(),
             peer_name: asking.other.name.clone(),
-            received: self.first_exchange(
-                &asking.other.device_id,
-                &asking.address,
-                &asking.other.name,
-                Exchange::Manual,
-            ),
+            received: received.unwrap_or(0),
             peer_fingerprint: tls::short_fingerprint(&cert),
             backup: None,
+            unfinished: received.is_none(),
         })
+    }
+
+    /// How far the first load of a ledger is, either way: `None` when there is
+    /// none, `Some(None)` while its size is unknown, else percent.
+    pub fn loading(&self) -> Option<Option<u8>> {
+        self.shared.loading.percent()
     }
 
     /// The person changed their mind: the question leaves the other screen.

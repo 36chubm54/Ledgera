@@ -95,6 +95,7 @@ import app.ledgera.model.SyncAskStarted
 import app.ledgera.model.SyncAskWant
 import app.ledgera.model.SyncAsked
 import app.ledgera.model.SyncJoinResult
+import app.ledgera.model.SyncLoading
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
 import app.ledgera.model.SyncPeer
@@ -470,6 +471,8 @@ interface LocalSyncEngine {
     suspend fun answerAsked(id: String, allow: Boolean): String? = error("Sync is unavailable")
     /** Once: what came of the group another device handed over. */
     suspend fun takeGivenGroup(): SyncJoinResult? = null
+    /** How far the first load of a whole ledger is, also while [finishAsking] or [joinSyncGroup] runs; null = none. */
+    suspend fun syncLoading(): SyncLoading? = null
     suspend fun syncPeers(): List<SyncPeer> = emptyList()
     /**
      * Starts a group of this device's own though the cloud account has other devices; returns its key

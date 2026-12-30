@@ -39,6 +39,8 @@ internal fun OutgoingAskDialog(viewModel: SyncViewModel, onByCode: (SyncNearbyDe
     val state by viewModel.pairing.collectAsState()
     // The question of the other device comes first: it cannot wait.
     val ask = state.outgoing?.takeIf { state.incoming == null } ?: return
+    // The button that was tapped shows how far it is.
+    if (ask is OutgoingAsk.Transferring) return
     ShortcutsAside()
     when (ask) {
         is OutgoingAsk.Connecting -> AskDialog(
@@ -66,10 +68,7 @@ internal fun OutgoingAskDialog(viewModel: SyncViewModel, onByCode: (SyncNearbyDe
             LText("${ask.name} allowed the connection. Your entries go there after you compare the numbers.")
             PairingNumber(ask.number)
         }
-        is OutgoingAsk.Transferring -> AskDialog(title = "Connect to ${ask.name}", buttons = {}) {
-            LText("Transferring the ledger…")
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
+        is OutgoingAsk.Transferring -> Unit
         is OutgoingAsk.Failed -> AskDialog(
             title = "Connect to ${ask.name}",
             buttons = {
@@ -110,9 +109,16 @@ fun IncomingAskDialog(viewModel: SyncViewModel) {
             title = "Connecting ${ask.name}",
             buttons = { TextButton(onClick = viewModel::hideAsk) { LText("Hide") } },
         ) {
-            LText("Now confirm the number on the other device. Its ledger arrives after that.")
-            PairingNumber(ask.number)
-            LinearProgressIndicator(Modifier.fillMaxWidth())
+            val loading = ask.loading
+            if (loading == null) {
+                LText("Now confirm the number on the other device. Its ledger arrives after that.")
+                PairingNumber(ask.number)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else {
+                LText(loadingText(loading.percent))
+                loading.percent?.let { LinearProgressIndicator({ it / 100f }, Modifier.fillMaxWidth()) }
+                    ?: LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
         }
         is IncomingAsk.Failed -> AskDialog(
             title = "The devices are not connected",
@@ -121,6 +127,20 @@ fun IncomingAskDialog(viewModel: SyncViewModel) {
             LErrorText(ask.reason)
         }
     }
+}
+
+internal fun loadingText(percent: Int?): String = if (percent == null) "Loading…" else "Loading: $percent%"
+
+/** The label of the button that was tapped, on every step that follows. */
+internal fun askingText(ask: OutgoingAsk): String = when (ask) {
+    is OutgoingAsk.Connecting -> "Connecting…"
+    is OutgoingAsk.Waiting -> "Waiting for permission…"
+    is OutgoingAsk.Transferring -> when {
+        !ask.gives -> loadingText(ask.percent)
+        ask.percent == null -> "Sending…"
+        else -> "Sending: ${ask.percent}%"
+    }
+    is OutgoingAsk.Choosing, is OutgoingAsk.Comparing, is OutgoingAsk.Failed -> "Connect"
 }
 
 /** What allowing means for the ledger of this device. */

@@ -6,13 +6,18 @@ import app.ledgera.model.SyncAskProgress
 import app.ledgera.model.SyncAskWant
 import app.ledgera.model.SyncAsked
 import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncJoinResult
+import app.ledgera.model.SyncLoading
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.validation.currentEpochSeconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** This device asks another one: the tap on a device found nearby. */
 sealed interface OutgoingAsk {
@@ -42,7 +47,8 @@ sealed interface OutgoingAsk {
         val leaves: List<String>,
     ) : OutgoingAsk
 
-    data class Transferring(override val name: String) : OutgoingAsk
+    /** The ledger is on its way, to the other device when [gives]. [percent]: null while its size is unknown. */
+    data class Transferring(override val name: String, val gives: Boolean, val percent: Int? = null) : OutgoingAsk
 
     /** [byCode]: an older Ledgera over there still pairs by code. */
     data class Failed(override val name: String, val reason: String, val byCode: SyncNearbyDevice? = null) : OutgoingAsk
@@ -52,8 +58,8 @@ sealed interface OutgoingAsk {
 sealed interface IncomingAsk {
     data class Question(val asked: SyncAsked, val answering: Boolean = false) : IncomingAsk
 
-    /** Allowed here; the other device confirms the number and hands its ledger over. */
-    data class Receiving(val name: String, val number: String) : IncomingAsk
+    /** Allowed here; the other device confirms the number and hands its ledger over. [loading]: it is on its way. */
+    data class Receiving(val name: String, val number: String, val loading: SyncLoading? = null) : IncomingAsk
 
     data class Failed(val name: String, val reason: String) : IncomingAsk
 }
@@ -61,7 +67,14 @@ sealed interface IncomingAsk {
 data class TapPairingState(
     val outgoing: OutgoingAsk? = null,
     val incoming: IncomingAsk? = null,
-)
+    /** The device in the list that was tapped, as long as [outgoing] lasts. */
+    val asking: SyncNearbyDevice? = null,
+    /** The ledger another device handed over is being written here, also with its message hidden. */
+    val arriving: Boolean = false,
+) {
+    /** A whole ledger is on its way: this one is not to be set up or left meanwhile. */
+    val transferring: Boolean get() = arriving || outgoing is OutgoingAsk.Transferring
+}
 
 /** What pairing by one tap needs from the sync of this device. */
 internal interface TapPairingHost {
@@ -97,10 +110,12 @@ internal class TapPairing(
     /** Sync has to keep running for what is under way. */
     val busy: Boolean
         get() = state.value.outgoing?.let { it !is OutgoingAsk.Failed } == true ||
-            state.value.incoming?.let { it !is IncomingAsk.Failed } == true || receivingUntil > 0
+            state.value.incoming?.let { it !is IncomingAsk.Failed } == true ||
+            receivingUntil > 0 || state.value.arriving
 
     fun connect(device: SyncNearbyDevice) {
         if (state.value.outgoing != null) return
+        mutableState.update { it.copy(asking = device) }
         if (!device.asks) return outgoing(outdated(device))
         val own = ++round
         outgoing(OutgoingAsk.Connecting(device.name))
@@ -136,7 +151,7 @@ internal class TapPairing(
     fun confirmNumber() {
         val asked = state.value.outgoing as? OutgoingAsk.Comparing ?: return
         val own = round
-        outgoing(OutgoingAsk.Transferring(asked.name))
+        outgoing(OutgoingAsk.Transferring(asked.name, gives = asked.want == SyncAskWant.GIVE))
         attempt(own) { finish(asked.name, asked.leaves) }
     }
 
@@ -151,12 +166,17 @@ internal class TapPairing(
 
     private suspend fun finish(name: String, leaves: List<String>) {
         if (leaves.isNotEmpty()) host.beforeLeaving()
-        val result = engine.finishAsking()
+        val result = engine.followingLoad(::showSent) { finishAsking() }
         try {
-            host.paired(result.groupKey, pairedNotice(name, result.backupPath))
+            host.paired(result.groupKey, pairedNotice(name, result))
         } finally {
             outgoing(null)
         }
+    }
+
+    private fun showSent(loading: SyncLoading) = mutableState.update { current ->
+        val shown = current.outgoing as? OutgoingAsk.Transferring ?: return@update current
+        current.copy(outgoing = shown.copy(percent = loading.percent))
     }
 
     /** The answer to the question on this screen. */
@@ -175,7 +195,7 @@ internal class TapPairing(
                     receivingUntil = now() + RECEIVING_SECONDS
                 }
                 val key = engine.answerAsked(asked.id, allow)
-                if (key != null) host.paired(key, pairedNotice(asked.name, null))
+                if (key != null) host.paired(key, pairedNotice(asked.name))
                 incoming(if (given) IncomingAsk.Receiving(asked.name, asked.number) else null)
             } catch (error: CancellationException) {
                 throw error
@@ -214,8 +234,14 @@ internal class TapPairing(
         try {
             val result = engine.takeGivenGroup()
             if (result != null) {
-                host.paired(result.groupKey, pairedNotice(result.peerName, result.backupPath))
-                receivingUntil = 0
+                try {
+                    mutableState.update { it.copy(arriving = true) }
+                    host.paired(result.groupKey, pairedNotice(result.peerName, result))
+                    receivingUntil = 0
+                    followArriving()
+                } finally {
+                    mutableState.update { it.copy(arriving = false) }
+                }
                 hideIncoming()
             } else if (now() >= receivingUntil) {
                 receivingUntil = 0
@@ -229,6 +255,18 @@ internal class TapPairing(
         }
     }
 
+    /** The other device sends its ledger in requests of its own: until the last one. */
+    private suspend fun followArriving() {
+        while (true) {
+            val loading = engine.syncLoading() ?: return
+            mutableState.update { current ->
+                val shown = current.incoming as? IncomingAsk.Receiving ?: return@update current
+                current.copy(incoming = shown.copy(loading = loading))
+            }
+            delay(LOAD_LOOK_MILLIS)
+        }
+    }
+
     private suspend fun followOutgoing() {
         val waiting = state.value.outgoing as? OutgoingAsk.Waiting ?: return
         val own = round
@@ -239,7 +277,7 @@ internal class TapPairing(
                 is SyncAskProgress.Waiting -> outgoing(waiting.copy(secondsLeft = progress.secondsLeft))
                 SyncAskProgress.Allowed ->
                     if (waiting.want == SyncAskWant.TAKE) {
-                        outgoing(OutgoingAsk.Transferring(waiting.name))
+                        outgoing(OutgoingAsk.Transferring(waiting.name, gives = false))
                         finish(waiting.name, waiting.leaves)
                     } else {
                         outgoing(OutgoingAsk.Comparing(waiting.name, waiting.number, waiting.want, waiting.leaves))
@@ -274,13 +312,37 @@ internal class TapPairing(
 
     private fun reason(error: Throwable) = syncErrorText(syncErrorCode(error))
 
-    private fun outgoing(value: OutgoingAsk?) = mutableState.update { it.copy(outgoing = value) }
+    private fun outgoing(value: OutgoingAsk?) = mutableState.update {
+        it.copy(outgoing = value, asking = it.asking.takeIf { value != null })
+    }
 
     private fun incoming(value: IncomingAsk?) = mutableState.update { it.copy(incoming = value) }
 }
 
-private fun pairedNotice(name: String, backup: String?): String =
-    if (backup != null) joinedNotice(name, backup) else "Connected to $name"
+private fun pairedNotice(name: String, result: SyncJoinResult? = null): String = when {
+    result?.unfinished == true -> unfinishedNotice(name)
+    result?.backupPath != null -> joinedNotice(name, result.backupPath)
+    else -> "Connected to $name"
+}
+
+/** Runs [work] and tells [show] meanwhile how far the ledger it moves has come. */
+internal suspend fun <T> LocalSyncEngine.followingLoad(show: (SyncLoading) -> Unit, work: suspend LocalSyncEngine.() -> T): T =
+    coroutineScope {
+        val following = launch {
+            while (true) {
+                runCatching { syncLoading() }.getOrNull()?.let(show)
+                delay(LOAD_LOOK_MILLIS)
+            }
+        }
+        try {
+            work()
+        } finally {
+            following.cancel()
+        }
+    }
+
+/** Often enough for a number that moves, on a load of a few seconds. */
+private const val LOAD_LOOK_MILLIS = 200L
 
 /** As long as the engine keeps an allowed request, and a little for the transfer itself. */
 private const val RECEIVING_SECONDS = 180L

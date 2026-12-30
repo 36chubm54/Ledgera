@@ -307,7 +307,7 @@ pub fn send_tls(
 
 fn connect(address: &str, timeout: Duration) -> P2pResult<TcpStream> {
     let socket = resolve(address)?;
-    let stream = TcpStream::connect_timeout(&socket, timeout).map_err(|error| {
+    let stream = TcpStream::connect_timeout(&socket, timeout.min(SILENCE)).map_err(|error| {
         ErrorCode::Unreachable.because(format!("{address} is unreachable: {}", io_error(&error)))
     })?;
     stream

@@ -114,6 +114,9 @@ in `p2p/service/asking.rs`, the screens in `settings/TapPairing.kt`.
   hands its key over in `/v1/ask/give`, and the asked one saves a backup and
   enters the group. A declined device (by id and address) cannot ask again
   until the page is opened there.
+- **The first load on screen.** While the ledger is on its way, the button that
+  was tapped stays blocked and says how far it is ("Loading: 45%"). Before
+  that it waits for "Allow", and there is no percent. See "The first load".
 - **Leaving a group.** A device that enters another group forgets the devices
   of the old one; both dialogs name them before. The fingerprints of the keys
   it held stay in `sync_state`, so the devices left behind can be told from
@@ -141,7 +144,8 @@ by its stamp; a one-way action would only leave a device behind.
   pushed changes except the peer's own versions coming back. A peer's own
   versions are not sent back to it at all, pulled or pushed: they go as
   `-skip` placeholders that only move its cursor (except a pull from 0,
-  when the peer starts over). Both sides keep
+  when the peer starts over). A push leaves the placeholders out: the page's
+  `next` moves the cursor by itself. Both sides keep
   the last exchange in `sync_peers` (`last_exchange_at`, `last_received`,
   `last_sent`, `last_breakdown`); requests of one peer within 20 s form one
   exchange on the serving side.
@@ -240,6 +244,32 @@ run without it, so two devices exchanging with each other at the same time
 never wait on each other's lock. One exchange runs per peer at a time: the
 user's "Exchange" and a notify wait for a running one, a background
 exchange is skipped.
+
+## The first load
+
+A device whose cursor for a peer is 0 takes the peer's whole journal at once,
+not page by page:
+
+- **All or nothing.** The pages are downloaded and checked first, then written
+  in one transaction (`Intake::accept_load`, `SyncEngine::apply_load`). A line
+  that breaks leaves the ledger as it was and the cursor at 0; the next
+  exchange starts over. The devices are paired by then, so the result of the
+  pairing says `unfinished` and the screen does too.
+- **Pushed** (the tapping person gives their ledger): the pages wait in memory
+  (`Stage`) and are written together with the last one. A sender silent for
+  20 s loses its place: `409` with cursor 0, and it begins again.
+- **`left`.** `GET /v1/changes` and `POST /v1/push` pages carry how many
+  journal rows follow the page. An older build does not send it: its pushed
+  pages are applied one by one, as before, and the size is unknown. An older
+  build ignores the field.
+- **Percent.** Half for the download, half for the writing, both counted in
+  changes, never by a timer; it does not go back (`p2p/loading.rs`). The
+  sending side counts the pages the peer has taken. `sync_loading` gives it to
+  the screens: nothing under way, size unknown, or percent.
+
+`cargo run --release -p ledgera_engine_sync --example first_sync -- 5000`
+measures it on made-up data. Pages of the cloud feed are still applied one by
+one.
 
 ## Taking pages and ending an exchange
 

@@ -1507,7 +1507,6 @@ Time left: {seconds} s	Қалды: {seconds} с
 Is the number the same?	Сан бірдей ме?
 The number matches	Сан бірдей
 {name} allowed the connection. Your entries go there after you compare the numbers.	{name}: қосылуға рұқсат берілді. Сандарды салыстырғаннан кейін жазбаларыңыз сонда жіберіледі.
-Transferring the ledger…	Есеп жіберілуде…
 Enter the code	Кодты енгізу
 Decline	Қабылдамау
 Allow	Рұқсат беру
@@ -1588,3 +1587,9 @@ Allow notifications?	Хабарландыруларға рұқсат берес�
 Ledgera will tell you about auto-payments that are waiting and about sync when it needs your answer.	Ledgera автотөлемдер шешімді күтіп тұрғанда және синхрондауға жауабыңыз керек болғанда хабарлайды.
 You can change this later in Settings, General.	Мұны кейін баптаулардың «Жалпы» бөлімінде өзгертуге болады.
 Not now	Қазір емес
+Loading…	Жүктелуде…
+Loading: {percent}%	Жүктелуде: {percent}%
+Sending: {percent}%	Жіберілуде: {percent}%
+Connecting…	Қосылуда…
+Waiting for permission…	Рұқсат күтілуде…
+Connected to {name}, but the entries have not arrived in full. Keep both devices on: the next exchange brings them.	{name} құрылғысына қосылды, бірақ жазбалар толық жетпеді. Екі құрылғыны да өшірмеңіз: келесі алмасу оларды жеткізеді.

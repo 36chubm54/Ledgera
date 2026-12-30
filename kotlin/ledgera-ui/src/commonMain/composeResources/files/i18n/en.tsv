@@ -1507,7 +1507,6 @@ Time left: {seconds} s	Time left: {seconds} s
 Is the number the same?	Is the number the same?
 The number matches	The number matches
 {name} allowed the connection. Your entries go there after you compare the numbers.	{name} allowed the connection. Your entries go there after you compare the numbers.
-Transferring the ledger…	Transferring the ledger…
 Enter the code	Enter the code
 Decline	Decline
 Allow	Allow
@@ -1588,3 +1587,9 @@ Allow notifications?	Allow notifications?
 Ledgera will tell you about auto-payments that are waiting and about sync when it needs your answer.	Ledgera will tell you about auto-payments that are waiting and about sync when it needs your answer.
 You can change this later in Settings, General.	You can change this later in Settings, General.
 Not now	Not now
+Loading…	Loading…
+Loading: {percent}%	Loading: {percent}%
+Sending: {percent}%	Sending: {percent}%
+Connecting…	Connecting…
+Waiting for permission…	Waiting for permission…
+Connected to {name}, but the entries have not arrived in full. Keep both devices on: the next exchange brings them.	Connected to {name}, but the entries have not arrived in full. Keep both devices on: the next exchange brings them.

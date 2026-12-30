@@ -192,6 +192,8 @@ private fun WizardDialog(
 
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // The ledger of another device is on its way: this one waits for it.
+    val transferring = syncViewModel?.pairing?.collectAsState()?.value?.transferring == true
     // The account page: stay without an account (default) or sign in to sync through the cloud.
     var useCloud by remember { mutableStateOf(false) }
     var protect by remember { mutableStateOf(false) }
@@ -204,7 +206,7 @@ private fun WizardDialog(
     LaunchedEffect(Unit) { visibility.animateTo(1f, LedgeraMotion.enter()) }
 
     fun goBack() {
-        if (busy) return
+        if (busy || transferring) return
         error = null
         InitialSetupFlow.previous(step, ledgerReady)?.let { step = it }
     }
@@ -232,7 +234,7 @@ private fun WizardDialog(
     }
 
     fun goNext() {
-        if (busy) return
+        if (busy || transferring) return
         error = null
         when (step) {
             InitialSetupStep.LEDGER -> {
@@ -441,7 +443,7 @@ private fun WizardDialog(
             }
         },
         confirmButton = {
-            Button(onClick = ::goNext, enabled = !busy) {
+            Button(onClick = ::goNext, enabled = !busy && !transferring) {
                 AnimatedContent(
                     targetState = step == InitialSetupStep.DONE,
                     transitionSpec = { crossfade() },
@@ -457,7 +459,7 @@ private fun WizardDialog(
                 enter = fadeIn(LedgeraMotion.feedback()),
                 exit = fadeOut(LedgeraMotion.feedback()),
             ) {
-                TextButton(onClick = ::goBack, enabled = !busy) { LText("Back") }
+                TextButton(onClick = ::goBack, enabled = !busy && !transferring) { LText("Back") }
             }
         },
     )

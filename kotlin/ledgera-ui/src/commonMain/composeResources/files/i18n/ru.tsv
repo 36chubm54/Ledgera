@@ -1507,7 +1507,6 @@ Time left: {seconds} s	Осталось: {seconds} с
 Is the number the same?	Число совпадает?
 The number matches	Число совпадает
 {name} allowed the connection. Your entries go there after you compare the numbers.	{name}: подключение разрешено. Ваши записи уйдут туда после того, как вы сравните числа.
-Transferring the ledger…	Передача учёта…
 Enter the code	Ввести код
 Decline	Отклонить
 Allow	Разрешить
@@ -1588,3 +1587,9 @@ Allow notifications?	Разрешить уведомления?
 Ledgera will tell you about auto-payments that are waiting and about sync when it needs your answer.	Ledgera сообщит, когда автоплатежи ждут решения и когда синхронизации нужен ваш ответ.
 You can change this later in Settings, General.	Позже это можно изменить в настройках, в разделе «Общие».
 Not now	Не сейчас
+Loading…	Загрузка…
+Loading: {percent}%	Загрузка: {percent}%
+Sending: {percent}%	Отправка: {percent}%
+Connecting…	Подключение…
+Waiting for permission…	Ждём разрешения…
+Connected to {name}, but the entries have not arrived in full. Keep both devices on: the next exchange brings them.	Подключено: {name}, но записи дошли не полностью. Не выключайте оба устройства: следующий обмен их перенесёт.

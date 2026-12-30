@@ -510,6 +510,7 @@ impl Delivery for RelayFeed<'_> {
             more: page.more,
             // Compared when a device enters the group.
             base_currency: None,
+            left: None,
         })
     }
 

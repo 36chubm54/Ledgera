@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,7 @@ import app.ledgera.localization.LErrorText
 import app.ledgera.localization.LText
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.model.SyncErrorCode
+import app.ledgera.model.SyncLoading
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncPeer
@@ -66,7 +68,10 @@ import app.ledgera.ui.LedgeraCard
 /** Settings card for local-network sync between this user's devices. */
 @Composable
 fun SyncSection(viewModel: SyncViewModel) {
-    val state by viewModel.state.collectAsState()
+    val current by viewModel.state.collectAsState()
+    val pairing by viewModel.pairing.collectAsState()
+    // Nothing here may switch sync off or leave the group while a ledger is on its way.
+    val state = if (pairing.transferring) current.copy(busy = true) else current
     var joinTarget by remember { mutableStateOf<SyncNearbyDevice?>(null) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -104,7 +109,7 @@ fun SyncSection(viewModel: SyncViewModel) {
             state.notice?.let { LText(it, style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.success) }
             val status = state.status
             if (state.enabled || state.searching) {
-                NearbyDevices(state, onConnect = viewModel::connect)
+                NearbyDevices(state, pairing, onConnect = viewModel::connect)
             }
             if (state.searching) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -262,6 +267,7 @@ fun SyncSection(viewModel: SyncViewModel) {
         JoinSyncGroupDialog(
             device = joinTarget,
             busy = state.busy,
+            loading = state.joinLoading,
             error = state.error,
             onJoin = { address, code -> viewModel.join(address, code) },
             onDismiss = { showJoinDialog = false; joinTarget = null; viewModel.clearFeedback() },
@@ -330,9 +336,14 @@ fun SyncSection(viewModel: SyncViewModel) {
 
 /** Devices found on the network that are not paired with this one: a tap connects. */
 @Composable
-private fun NearbyDevices(state: SyncUiState, onConnect: (SyncNearbyDevice) -> Unit) {
+private fun NearbyDevices(state: SyncUiState, pairing: TapPairingState, onConnect: (SyncNearbyDevice) -> Unit) {
     val peerIds = state.peers.map { it.deviceId }.toSet()
-    val nearby = state.nearby.filter { it.deviceId !in peerIds }
+    val asking = pairing.asking
+    // The device being connected keeps its row to the end: the button says how far it is.
+    val nearby = state.nearby.filter { it.deviceId !in peerIds || it.deviceId == asking?.deviceId }.let { found ->
+        if (asking == null || found.any { it.deviceId == asking.deviceId }) found else found + asking
+    }
+    val free = !state.busy && pairing.outgoing == null
     if (nearby.isEmpty() && state.peers.isNotEmpty()) return
     HorizontalDivider()
     LText("Nearby devices", style = MaterialTheme.typography.labelLarge)
@@ -348,7 +359,7 @@ private fun NearbyDevices(state: SyncUiState, onConnect: (SyncNearbyDevice) -> U
     nearby.forEach { device ->
         Row(
             Modifier.fillMaxWidth()
-                .clickable(enabled = !state.busy, role = Role.Button) { onConnect(device) }
+                .clickable(enabled = free, role = Role.Button) { onConnect(device) }
                 .padding(vertical = LedgeraSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -364,7 +375,20 @@ private fun NearbyDevices(state: SyncUiState, onConnect: (SyncNearbyDevice) -> U
                     color = Ledgera.colors.muted,
                 )
             }
-            Button(onClick = { onConnect(device) }, enabled = !state.busy) { LText("Connect") }
+            val ask = pairing.outgoing?.takeIf { device.deviceId == asking?.deviceId }
+            Button(
+                onClick = { onConnect(device) },
+                enabled = free,
+                // Blocked, yet the text on it is there to be read.
+                colors = if (ask == null) {
+                    ButtonDefaults.buttonColors()
+                } else {
+                    ButtonDefaults.buttonColors(
+                        disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                },
+            ) { LText(ask?.let(::askingText) ?: "Connect") }
         }
     }
 }
@@ -539,6 +563,7 @@ internal fun breakdown(counts: List<SyncTableCount>, label: (String) -> String):
 private fun JoinSyncGroupDialog(
     device: SyncNearbyDevice?,
     busy: Boolean,
+    loading: SyncLoading?,
     error: String?,
     onJoin: (address: String, code: String) -> Unit,
     onDismiss: () -> Unit,
@@ -583,7 +608,13 @@ private fun JoinSyncGroupDialog(
                 FormErrors(error)
             }
         },
-        confirmButton = { Button(onClick = submit, enabled = valid && !busy) { LText(if (busy) "Joining…" else "Join") } },
+        confirmButton = { Button(onClick = submit, enabled = valid && !busy) { LText(
+                    when {
+                        loading != null -> loadingText(loading.percent)
+                        busy -> "Joining…"
+                        else -> "Join"
+                    },
+                ) } },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { LText("Cancel") } },
     )
 }

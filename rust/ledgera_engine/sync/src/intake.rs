@@ -12,6 +12,8 @@
 //! reads or writes the ledger for an exchange, sending included.
 
 use crate::group::Held;
+use crate::p2p::engine::Load;
+use crate::p2p::loading;
 use crate::p2p::transport::{DbLock, check_base_currency};
 use crate::p2p::{Change, P2pResult, SyncEngine, TableCounts};
 use crate::{ErrorCode, SyncError};
@@ -78,6 +80,9 @@ pub(crate) struct Page {
     pub more: bool,
     /// The sender's base currency, when the way tells it.
     pub base_currency: Option<String>,
+    /// How many changes come after this page; `None` from a build that does
+    /// not tell.
+    pub left: Option<u64>,
 }
 
 /// A feed this device reads page by page.
@@ -87,6 +92,15 @@ pub(crate) trait Delivery: Place + Permit {
 
     /// The page is in the ledger.
     fn taken(&mut self, since: i64, page: &Page) -> P2pResult<()>;
+
+    /// Whether a feed read from its start goes into the ledger only when all
+    /// of it is here.
+    fn whole(&self) -> bool {
+        false
+    }
+
+    /// How far such a load is, see [`crate::p2p::loading`].
+    fn loaded(&self, _percent: Option<u8>) {}
 }
 
 /// Puts one page into the ledger and moves the place with it. Returns the
@@ -113,6 +127,66 @@ pub(crate) fn accept(
     Ok(received)
 }
 
+/// Puts a whole feed into the ledger at once, see [`SyncEngine::apply_load`].
+pub(crate) fn accept_load(
+    engine: &SyncEngine,
+    held: &Held<'_>,
+    place: &impl Place,
+    load: &Load,
+    next: i64,
+    shown: &dyn Fn(Option<u8>),
+) -> P2pResult<TableCounts> {
+    engine.ingest()?;
+    let quiet = place.quiet(engine)?;
+    let total = load.len() as u64;
+    let received = engine
+        .apply_load(load, &|done| shown(loading::written(done as u64, total)))?
+        .received_by_table;
+    shown(loading::written(total, total));
+    let through = next.max(place.through(engine)?);
+    place.moved(engine, held, through, quiet)?;
+    Ok(received)
+}
+
+/// The first load of a feed. The ledger changes once, after the last page: a
+/// connection lost before that leaves it as it was, and the next exchange
+/// starts over.
+fn take_whole(engine: &SyncEngine, feed: &mut impl Delivery) -> P2pResult<TableCounts> {
+    let mut load = Load::default();
+    let mut through = 0;
+    let mut fetched = 0;
+    feed.loaded(None);
+    loop {
+        let page = feed.fetch(engine, through)?;
+        if page.more && page.next <= through {
+            return Err("a change feed does not advance; try again later".into());
+        }
+        feed.step(|_| {
+            check_base_currency(
+                engine.base_currency()?.as_deref(),
+                page.base_currency.as_deref(),
+            )
+        })?;
+        through = page.next;
+        fetched += page.changes.len() as u64;
+        load.add(page.changes)?;
+        feed.loaded(loading::fetched(fetched, page.left));
+        if !page.more {
+            break;
+        }
+    }
+    let received =
+        feed.step(|held| accept_load(engine, held, feed, &load, through, &|part| feed.loaded(part)))?;
+    feed.taken(
+        0,
+        &Page {
+            next: through,
+            ..Page::default()
+        },
+    )?;
+    Ok(received)
+}
+
 /// Takes everything new from a feed, adding what took effect to `received`,
 /// also when it ends early: the pages before stay, and the next exchange goes
 /// on from there.
@@ -121,6 +195,12 @@ pub(crate) fn take_all(
     feed: &mut impl Delivery,
     received: &mut TableCounts,
 ) -> P2pResult<()> {
+    if feed.whole() && feed.step(|_| feed.through(engine))? == 0 {
+        for (table, count) in take_whole(engine, feed)? {
+            *received.entry(table).or_default() += count;
+        }
+        return Ok(());
+    }
     loop {
         let since = feed.step(|_| feed.through(engine))?;
         let page = feed.fetch(engine, since)?;
@@ -247,6 +327,7 @@ mod tests {
                 more: index < last,
                 changes: vec![change],
                 base_currency: None,
+                left: None,
             })
             .collect()
     }

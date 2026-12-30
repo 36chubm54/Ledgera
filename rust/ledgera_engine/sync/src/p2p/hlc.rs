@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::P2pResult;
+use super::engine::Cached;
 
 pub const ZERO_PREFIX: &str = "0000000000000-0000";
 /// Remote stamps further ahead than this are refused: one device with a broken
@@ -64,7 +65,7 @@ pub fn wall_ms() -> i64 {
 
 fn state_int(conn: &Connection, key: &str) -> P2pResult<i64> {
     let value = conn
-        .query_row(
+        .one(
             "SELECT value FROM sync_state WHERE key = ?1",
             [key],
             |row| row.get::<_, String>(0),
@@ -75,7 +76,7 @@ fn state_int(conn: &Connection, key: &str) -> P2pResult<i64> {
 }
 
 fn set_state(conn: &Connection, key: &str, value: i64) -> P2pResult<()> {
-    conn.execute(
+    conn.run(
         "INSERT OR REPLACE INTO sync_state (key, value) VALUES (?1, ?2)",
         (key, value.to_string()),
     )
@@ -84,7 +85,7 @@ fn set_state(conn: &Connection, key: &str, value: i64) -> P2pResult<()> {
 }
 
 pub fn device_id(conn: &Connection) -> P2pResult<String> {
-    conn.query_row(
+    conn.one(
         "SELECT value FROM sync_state WHERE key = 'device_id'",
         [],
         |row| row.get::<_, String>(0),

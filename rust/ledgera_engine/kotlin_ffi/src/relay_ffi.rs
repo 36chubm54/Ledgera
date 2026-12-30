@@ -326,6 +326,7 @@ impl LedgeraEngine {
                 received: 0,
                 peer_fingerprint: String::new(),
                 backup_path: joined.backup,
+                unfinished: false,
             })
             .map_err(SyncFailure::from)
     }
@@ -413,6 +414,7 @@ impl LedgeraEngine {
                 received: 0,
                 peer_fingerprint: String::new(),
                 backup_path: joined.backup,
+                unfinished: false,
             })
             .map_err(SyncFailure::from)
     }
