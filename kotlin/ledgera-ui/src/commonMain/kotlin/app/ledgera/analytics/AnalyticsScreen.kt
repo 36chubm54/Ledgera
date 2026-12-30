@@ -386,7 +386,7 @@ private fun InfographicsSection(
                 }
             }
         }
-        InfographicCard("Monthly cashflow", Modifier.fillMaxWidth()) {
+        InfographicCard("Monthly cashflow") {
             SelectorRow("Year", monthlyYear.ifEmpty { years.lastOrNull().orEmpty() }, years, onMonthlyYearChange, onRefresh)
             CashflowChart(monthly, onOpenRecords, labelStep = 1, stretchToWidth = true)
         }
@@ -425,12 +425,13 @@ private fun SelectorRow(
 }
 
 @Composable
-private fun InfographicCard(
+internal fun InfographicCard(
     title: String,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    LedgeraCard(modifier) {
+    // Without the width a card with nothing to draw shrinks to its texts.
+    LedgeraCard(modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(LedgeraSpacing.card),
             verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
