@@ -109,6 +109,7 @@ class DashboardViewModel(
     /** One row is selected at a time, an asset or a goal: Delete acts on the one that is highlighted. */
     fun selectAsset(asset: DashboardAsset) = mutableState.update { it.copy(selectedAssetId = asset.id, selectedGoalId = null) }
     fun selectCategory(category: String?) = mutableState.update { it.copy(selectedCategory = category, selectedAssetId = null) }
+    fun clearSelection() = mutableState.update { it.copy(selectedAssetId = null, selectedGoalId = null) }
     fun selectGoal(goalId: Long) = mutableState.update { it.copy(selectedGoalId = goalId, selectedAssetId = null) }
 
     /** The entry of an open window is no longer in the ledger: the window has closed. */

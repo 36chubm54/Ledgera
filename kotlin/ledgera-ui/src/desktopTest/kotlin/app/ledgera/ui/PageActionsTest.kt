@@ -1,17 +1,26 @@
 package app.ledgera.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import app.ledgera.localization.LText
+import app.ledgera.shell.onUiThread
 import app.ledgera.theme.LocalPhoneLayout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,6 +33,7 @@ class PageActionsTest {
     private val shell = PhonePage()
     private var create by mutableStateOf(listOf(action("Add debt"), action("Add loan")))
     private var shown by mutableStateOf(true)
+    private var rows by mutableStateOf(0)
 
     private fun action(label: String) = PageAction(label) { done += label }
 
@@ -71,6 +81,35 @@ class PageActionsTest {
     }
 
     @Test
+    fun theCreateButtonLeavesTheRowsOnTheWayDownAndReturnsOnTheWayUp() {
+        rows = 40
+        page {
+            assertTrue(has("Add"))
+            drag(200f)
+            assertFalse(has("Add"))
+            drag(-60f)
+            assertTrue(has("Add"))
+        }
+    }
+
+    @Test
+    fun theCreateButtonIsBackAtTheEndAndWhenTheListGoes() {
+        rows = 40
+        page {
+            drag(200f)
+            assertFalse(has("Add"))
+            repeat(4) { drag(500f) }
+            assertTrue(has("Row 39") && has("Add"))
+            drag(-300f)
+            drag(100f)
+            assertFalse(has("Add"))
+            rows = 0
+            settle()
+            assertTrue(has("Add"))
+        }
+    }
+
+    @Test
     fun theDesktopKeepsItsToolbar() = page(phone = false) {
         assertTrue(has("Toolbar"))
         assertFalse(has("Add"))
@@ -93,6 +132,22 @@ class PageActionsTest {
 
         fun has(label: String) = nodes().any { it.says(label) }
 
+        /** Moves the page under the finger: up by a positive distance, to the rows below. */
+        fun drag(up: Float) {
+            fun touch(type: PointerEventType, y: Float) {
+                nanos += 16_000_000
+                scene.sendPointerEvent(type, Offset(200f, y), timeMillis = nanos / 1_000_000, type = PointerType.Touch)
+                scene.render(nanos)
+            }
+            val from = 350f + up / 2
+            touch(PointerEventType.Press, from)
+            repeat(10) { touch(PointerEventType.Move, from - up * (it + 1) / 10) }
+            // The finger stops before it leaves, so that nothing goes on by itself.
+            repeat(10) { touch(PointerEventType.Move, from - up) }
+            touch(PointerEventType.Release, from - up)
+            settle()
+        }
+
         fun click(label: String) {
             nodes().first { it.says(label) && SemanticsActions.OnClick in it.config }
                 .config[SemanticsActions.OnClick].action!!.invoke()
@@ -100,13 +155,17 @@ class PageActionsTest {
         }
     }
 
-    private fun page(phone: Boolean = true, check: Page.() -> Unit) = ImageComposeScene(400, 700) {
-        CompositionLocalProvider(LocalPhoneLayout provides phone, LocalPhonePage provides shell) {
-            if (shown) {
-                PageScaffold(create = create, menu = listOf(action("Import")), toolbar = { LText("Toolbar") }) {
-                    LText("Content")
+    private fun page(phone: Boolean = true, check: Page.() -> Unit) = onUiThread {
+        ImageComposeScene(400, 700) {
+            CompositionLocalProvider(LocalPhoneLayout provides phone, LocalPhonePage provides shell) {
+                if (shown) {
+                    PageScaffold(create = create, menu = listOf(action("Import")), toolbar = { LText("Toolbar") }) {
+                        if (rows == 0) LText("Content") else LazyColumn(contentPadding = createButtonPadding()) {
+                            items(rows) { LText("Row $it", Modifier.fillMaxWidth().height(40.dp)) }
+                        }
+                    }
                 }
             }
-        }
-    }.use { scene -> Page(scene).apply { settle() }.check() }
+        }.use { scene -> Page(scene).apply { settle() }.check() }
+    }
 }

@@ -27,6 +27,7 @@ import app.ledgera.ui.Caption
 import app.ledgera.ui.ConfirmDeleteDialog
 import app.ledgera.ui.EmptyState
 import app.ledgera.ui.PageAction
+import app.ledgera.ui.shownAboveCreateButton
 import app.ledgera.ui.PageScaffold
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.LocalViewOnly
@@ -441,12 +442,13 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
 private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: DashboardViewModel, flash: RowFlash<DashboardRow>, rows: DashboardRowPlaces, onDelete: (DashboardGoal) -> Unit, modifier: Modifier) {
     SectionCard("Goals", modifier, contentSpacing = LedgeraSpacing.xs) {
             if (goals.isEmpty()) EmptyState("Goals have not been added")
+            val phone = LocalPhoneLayout.current
             goals.forEach { goal ->
                 val row = DashboardRow.Goal(goal.id)
                 val target = goal.targetAmount.minor.toDouble().coerceAtLeast(1.0)
                 val progress = (goal.currentAmount.minor / target).toFloat().coerceIn(0f, 1f)
                 AdaptiveRow(
-                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == goal.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm),
+                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == goal.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == goal.id) viewModel.clearSelection() else viewModel.selectGoal(goal.id) }.padding(LedgeraSpacing.sm),
                     spacing = LedgeraSpacing.md,
                     leading = {
                         Column(Modifier.fillMaxWidth()) {
@@ -464,8 +466,9 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
                                 maxLines = 1,
                             )
                             // Row actions show on the selected goal only; their space stays reserved so the row does not shift.
+                            // A phone has them on a line of their own, which would stand empty.
                             val actionsShown = selectedId == goal.id
-                            WhenEditable {
+                            if (actionsShown || !phone) WhenEditable {
                                 Row(Modifier.alpha(if (actionsShown) 1f else 0f)) {
                                     if (!goal.isCompleted) {
                                         TextButton(onClick = { viewModel.setGoalCompleted(goal.id, true) }, enabled = actionsShown) { LText("Complete") }
@@ -484,6 +487,7 @@ private fun GoalsCard(goals: List<DashboardGoal>, selectedId: Long?, viewModel: 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AssetsCard(
     assets: List<DashboardAsset>,
@@ -500,7 +504,8 @@ private fun AssetsCard(
 ) {
     val localization = LocalAppLocalization.current
     val selected = assets.firstOrNull { it.id == selectedId }
-    SectionCard("Assets", contentSpacing = LedgeraSpacing.xs, actions = {
+    val phone = LocalPhoneLayout.current
+    val actions: @Composable () -> Unit = {
         WhenEditable {
             OutlinedButton(onClick = { selected?.let(onEdit) }, enabled = selected != null) { LText("Edit") }
             OutlinedButton(
@@ -515,13 +520,15 @@ private fun AssetsCard(
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { LText("Delete") }
         }
-    }) {
+    }
+    // A phone keeps them under the selected asset: over the list they took room while nothing was selected.
+    SectionCard("Assets", contentSpacing = LedgeraSpacing.xs, actions = if (phone) null else ({ actions() })) {
             Caption("Review current values, status, and snapshot details for tracked assets")
             val visibleAssets = assets.filter { it.shownIn(category) }
             visibleAssets.forEach { asset ->
                 val row = DashboardRow.Asset(asset.id)
                 AdaptiveRow(
-                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm),
+                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == asset.id) viewModel.clearSelection() else viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm),
                     leading = { Text(asset.name, style = MaterialTheme.typography.titleSmall) },
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -531,9 +538,10 @@ private fun AssetsCard(
                     },
                 )
                 if (selectedId == asset.id) {
-                    Column(Modifier.padding(start = LedgeraSpacing.sm, bottom = LedgeraSpacing.xs), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs)) {
+                    Column((if (phone) Modifier.shownAboveCreateButton() else Modifier).padding(start = LedgeraSpacing.sm, bottom = LedgeraSpacing.xs), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xxs)) {
                         Text(asset.note.ifBlank { localization.text("No note") }, color = Ledgera.colors.muted, style = MaterialTheme.typography.bodySmall)
                         Caption("Latest snapshot: ${asset.currentSnapshotDate?.let(DateValidation::formatForDisplay) ?: localization.text("No snapshot")}")
+                        if (phone) FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.action)) { actions() }
                     }
                 }
             }

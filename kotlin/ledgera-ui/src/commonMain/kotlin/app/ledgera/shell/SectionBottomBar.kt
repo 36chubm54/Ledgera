@@ -32,12 +32,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -60,7 +64,11 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.AnnotatedString
 import kotlin.math.ceil
 import app.ledgera.localization.LText
 import app.ledgera.resources.Res
@@ -150,14 +158,30 @@ private fun BarLabel(text: String) {
     // A fifth of a phone does not hold the words at the largest font sizes of the system.
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.1f))) {
-        LText(
-            text,
-            style = MaterialTheme.typography.labelSmall,
-            textAlign = TextAlign.Center,
+        val style = MaterialTheme.typography.labelSmall
+        BasicText(
+            LocalAppLocalization.current.text(text),
+            style = style.copy(color = LocalContentColor.current, textAlign = TextAlign.Center),
             maxLines = 1,
+            autoSize = remember(style) { WholeWords(style.fontSize) },
         )
     }
 }
+
+/** Shrinks a label until no word of it is cut, for the long names of the sections in Kazakh. */
+private data class WholeWords(private val largest: TextUnit) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        var size = largest
+        while (size.value > SMALLEST_LABEL) {
+            val end = performLayout(constraints, text, size).getLineEnd(0, visibleEnd = true)
+            if (end >= text.length || text[end].isWhitespace() || (end > 0 && text[end - 1].isWhitespace())) break
+            size = (size.value - 0.5f).sp
+        }
+        return size
+    }
+}
+
+private const val SMALLEST_LABEL = 8f
 
 /** The panel over the screen of a phone: what is open and what can be done about it. */
 @Composable
