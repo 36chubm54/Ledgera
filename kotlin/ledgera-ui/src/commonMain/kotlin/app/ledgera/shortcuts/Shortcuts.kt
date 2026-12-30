@@ -21,7 +21,7 @@ import app.ledgera.shell.DesktopSection
 
 enum class ShortcutKey {
     F1, F2, F5, QUESTION, DIGIT1, DIGIT2, DIGIT3, DIGIT4, DIGIT5, DIGIT6, DIGIT7, DIGIT8, DIGIT9,
-    ENTER, ESCAPE, DELETE, HOME, END, UP, DOWN, LEFT, RIGHT, I, E, G, R, T, P, W, C, X, D, L,
+    ENTER, ESCAPE, DELETE, HOME, END, UP, DOWN, LEFT, RIGHT, LEFT_BRACKET, RIGHT_BRACKET, I, E, G, R, T, P, W, C, X, D, L,
 }
 
 data class ShortcutStroke(
@@ -78,6 +78,8 @@ data class ShortcutBinding(
     val section: DesktopSection? = null,
     val allowedInputKinds: Set<ShortcutInputKind> = setOf(ShortcutInputKind.NONE),
     val allowInModal: Boolean = false,
+    /** A second stroke for the same command: help shows it beside the first one. */
+    val second: Boolean = false,
 )
 
 data class ShortcutContext(
@@ -417,6 +419,12 @@ fun Modifier.shortcutKeyHandler(onKey: (ShortcutStroke) -> Boolean): Modifier = 
 
 internal expect fun KeyEvent.toShortcutKey(): ShortcutKey?
 
+/**
+ * Android apps in a window of Windows never get Alt+Right, and Windows beeps at every other stroke
+ * with Alt. There the tabs have strokes with Ctrl as well.
+ */
+internal expect val TabsHaveCtrlStrokes: Boolean
+
 fun KeyEvent.toShortcutStroke(): ShortcutStroke? {
     val shortcutKey = toShortcutKey() ?: return null
     return ShortcutStroke(
@@ -435,7 +443,14 @@ private val AllInputKinds = setOf(
     ShortcutInputKind.LINK,
 )
 
-private fun defaultShortcutBindings(): List<ShortcutBinding> = buildList {
+/** Alt+[key], and Ctrl+[ctrlKey] where the tabs have both. Ctrl with an arrow moves the caret by words. */
+private fun MutableList<ShortcutBinding>.tabs(id: ShortcutId, label: String, key: ShortcutKey, ctrlKey: ShortcutKey, withCtrl: Boolean) {
+    val alt = ShortcutBinding(id, label, ShortcutStroke(key, alt = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds)
+    add(alt)
+    if (withCtrl) add(alt.copy(stroke = ShortcutStroke(ctrlKey, ctrl = true), second = true))
+}
+
+internal fun defaultShortcutBindings(tabsWithCtrl: Boolean = TabsHaveCtrlStrokes): List<ShortcutBinding> = buildList {
     add(ShortcutBinding(ShortcutId.HELP, "Show keyboard shortcuts", ShortcutStroke(ShortcutKey.F1), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
     // `?` is a printable character: in a text field it must be typed, not open the help dialog.
     add(ShortcutBinding(ShortcutId.HELP, "Show keyboard shortcuts", ShortcutStroke(ShortcutKey.QUESTION, shift = true), ShortcutScope.GLOBAL))
@@ -453,10 +468,10 @@ private fun defaultShortcutBindings(): List<ShortcutBinding> = buildList {
         ShortcutKey.DIGIT8 to DesktopSection.Mandatory,
         ShortcutKey.DIGIT9 to DesktopSection.Settings,
     ).forEach { (key, section) ->
-        add(ShortcutBinding(ShortcutId.SWITCH_TAB, "Switch to ${section.label}", ShortcutStroke(key, alt = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
+        tabs(ShortcutId.SWITCH_TAB, "Switch to ${section.label}", key, key, tabsWithCtrl)
     }
-    add(ShortcutBinding(ShortcutId.GO_BACK, "Back to the previous tab", ShortcutStroke(ShortcutKey.LEFT, alt = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
-    add(ShortcutBinding(ShortcutId.GO_FORWARD, "Forward to the next tab", ShortcutStroke(ShortcutKey.RIGHT, alt = true), ShortcutScope.GLOBAL, allowedInputKinds = AllInputKinds))
+    tabs(ShortcutId.GO_BACK, "Back to the previous tab", ShortcutKey.LEFT, ShortcutKey.LEFT_BRACKET, tabsWithCtrl)
+    tabs(ShortcutId.GO_FORWARD, "Forward to the next tab", ShortcutKey.RIGHT, ShortcutKey.RIGHT_BRACKET, tabsWithCtrl)
     tab(
         DesktopSection.Operations,
         ShortcutId.OPERATION_INCOME,

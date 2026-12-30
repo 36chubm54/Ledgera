@@ -44,6 +44,8 @@ internal fun KeyEvent.toComposeShortcutKey(): ShortcutKey? = when (key) {
     Key.DirectionDown -> ShortcutKey.DOWN
     Key.DirectionLeft -> ShortcutKey.LEFT
     Key.DirectionRight -> ShortcutKey.RIGHT
+    Key.LeftBracket -> ShortcutKey.LEFT_BRACKET
+    Key.RightBracket -> ShortcutKey.RIGHT_BRACKET
     Key.I -> ShortcutKey.I
     Key.E -> ShortcutKey.E
     Key.G -> ShortcutKey.G
