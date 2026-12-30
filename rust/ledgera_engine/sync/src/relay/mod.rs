@@ -1457,8 +1457,9 @@ pub fn save_recovery_key(
     ledgers: &[SavedLedger],
     fast: bool,
 ) -> P2pResult<usize> {
-    let copies = recovery::seal(recovery_key, ledgers, fast)?;
+    let mut opener = recovery::Opener::new(recovery_key, fast)?;
     let before = client.key_backups()?;
+    let copies = opener.seal(ledgers, &before)?;
     for (done, (saved, copy)) in ledgers.iter().zip(&copies).enumerate() {
         if let Err(error) = client.set_key_backup(&saved.ledger, copy) {
             for saved in &ledgers[..done] {
@@ -1499,6 +1500,16 @@ pub fn saved_ledgers(
         return Err(failure);
     }
     Ok(opened)
+}
+
+/// Under which recovery key each ledger of the account is saved: its number and
+/// [`recovery::key_id`]. Says what changed on other devices without the key.
+pub fn recovery_key_ids(client: &RelayClient) -> P2pResult<Vec<(String, String)>> {
+    Ok(client
+        .key_backups()?
+        .into_iter()
+        .map(|(ledger, blob)| (ledger, recovery::key_id(&blob).unwrap_or_default()))
+        .collect())
 }
 
 /// The key opens nothing any more, of any ledger.

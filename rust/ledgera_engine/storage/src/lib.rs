@@ -1164,9 +1164,10 @@ mod tests {
         assert_eq!(rows[transfer_section + 1].len(), 13);
         assert_eq!(rows[1].get(4), Some("Tags"));
         // Amounts are written in major units with two decimals, not as minor units.
-        assert_eq!(rows[3].get(3), Some("1500.00"));
+        // The opening balance of the deactivated wallet (999) counts, as in the Python report.
+        assert_eq!(rows[3].get(3), Some("2499.00"));
         assert_eq!(rows[4].get(3), Some("-25.00"));
-        assert_eq!(rows[8].get(3), Some("1625.00"));
+        assert_eq!(rows[8].get(3), Some("2624.00"));
         let transfer_row = &rows[transfer_section + 2];
         assert_eq!(transfer_row.get(3), Some("300.00 KZT"));
         assert_eq!(transfer_row.get(8), Some("300.00"));

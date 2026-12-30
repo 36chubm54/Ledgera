@@ -1683,6 +1683,12 @@ fn one_recovery_key_brings_back_every_ledger() {
     let ledgers = relay::saved_ledgers(&aside, &key, true).unwrap();
     assert_eq!(ledgers.len(), 2);
 
+    // Another device sees whether the key is the same without knowing it.
+    let ids = relay::recovery_key_ids(&aside).unwrap();
+    assert_eq!(ids[0].1, ids[1].1);
+    relay::save_recovery_key(&aside, &key, &[saved(&laptop[0].0)], true).unwrap();
+    assert_eq!(relay::recovery_key_ids(&aside).unwrap(), ids);
+
     // A new key made where one of them is not known leaves that copy alone.
     let other = relay::recovery::generate();
     let only_first = [saved(&laptop[0].0)];
@@ -1690,6 +1696,8 @@ fn one_recovery_key_brings_back_every_ledger() {
         relay::save_recovery_key(&aside, &other, &only_first, true).unwrap(),
         1
     );
+    let changed = relay::recovery_key_ids(&aside).unwrap();
+    assert_eq!(changed.iter().filter(|id| ids.contains(id)).count(), 1);
     assert_eq!(relay::saved_ledgers(&aside, &key, true).unwrap().len(), 1);
     assert_eq!(relay::saved_ledgers(&aside, &other, true).unwrap().len(), 1);
 

@@ -234,17 +234,20 @@ fun SettingsScreen(
     }
 
     val syncBadge = syncViewModel?.let { syncPageBadge(it.state.collectAsState().value) }
-    val cloudKeyBehind = accountViewModel?.state?.collectAsState()?.value?.cloudKeyBehind == true
+    val keyWarning = protectionViewModel?.keyMatch?.collectAsState()?.value?.warning != null
     val protection = protectionViewModel?.state?.collectAsState()?.value
     // Also for the mark on the page list: the reminder is there before the page is open.
-    protectionViewModel?.let { LaunchedEffect(it) { it.look() } }
+    protectionViewModel?.let {
+        LaunchedEffect(it) { it.look() }
+        OneRecoveryKeyDialog(it)
+    }
     SettingsPagesLayout(
         page = page,
         onPageChange = onPageChange,
         scroll = pageScroll,
         badges = buildMap {
-            if (cloudKeyBehind) put(SettingsPage.Sync, "!") else syncBadge?.let { put(SettingsPage.Sync, it) }
-            if (protection != null && (protection.reminder || protection.keyFileLost || protection.error != null)) put(SettingsPage.Data, "!")
+            if (keyWarning) put(SettingsPage.Sync, "!") else syncBadge?.let { put(SettingsPage.Sync, it) }
+            if (protection != null && (protection.reminder || protection.keyFileLost || protection.error != null || keyWarning)) put(SettingsPage.Data, "!")
         },
         modifier = modifier,
         listOpen = listOpen,
@@ -384,7 +387,7 @@ fun SettingsScreen(
                         color = Ledgera.colors.muted,
                     )
                 } else {
-                    accountViewModel?.let { AccountSection(it, fileActions) }
+                    accountViewModel?.let { AccountSection(it, fileActions, protectionViewModel) }
                     syncViewModel?.let { SyncSection(it) }
                 }
             }

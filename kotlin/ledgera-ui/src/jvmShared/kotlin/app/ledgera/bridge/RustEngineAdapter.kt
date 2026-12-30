@@ -521,6 +521,8 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
         engine.relaySavedLedgers(access.server, access.token, recoveryKey)
             .map { SavedLedger(it.ledger, it.groupKey, it.baseCurrency, it.name) }
     }
+    override suspend fun recoveryKeyIds(access: CloudAccess): Map<String, String> =
+        onEngine { engine.relayRecoveryKeyIds(access.server, access.token).associate { it.ledger to it.keyId } }
     override suspend fun deleteRecoveryKey(access: CloudAccess) =
         onEngine { engine.relayDeleteRecoveryKey(access.server, access.token) }
     override suspend fun recoveryKeyState(): RecoveryKeyState = onEngine {

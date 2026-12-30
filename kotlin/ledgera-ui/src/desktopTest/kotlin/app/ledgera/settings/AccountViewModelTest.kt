@@ -14,6 +14,9 @@ import app.ledgera.lock.LedgerFileKind
 import app.ledgera.lock.LedgerLock
 import app.ledgera.lock.LedgerProtection
 import app.ledgera.lock.NAMES
+import app.ledgera.lock.LedgerLockEngine
+import app.ledgera.lock.LedgerRecoveryException
+import app.ledgera.lock.RecoveryKeyMatch
 import app.ledgera.model.ProfileGroup
 import app.ledgera.model.RecoveryKeyState
 import app.ledgera.model.SavedLedger
@@ -27,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -371,34 +375,54 @@ class AccountViewModelTest {
         vm.hold()
     }
 
+    private val lock = FakeLock(LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES)))
+    private val marks = FakeStore()
+
     @Test
     fun anEncryptedLedgerSharesItsRecoveryKeyWithTheCloud() {
         val engine = FakeCloudEngine(devices = listOf(device("me", current = true)))
-        val lock = FakeLock(LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES)))
-        val store = FakeStore()
-        val protection = LedgerProtection("ledgera.db", lock, store, store, forgetUpdateCopies = {}, nowSeconds = { 0 })
-        val vm = viewModel(engine, InMemoryCloudSettingsStore(default = "https://relay.example", token = "token"), protection = protection)
+        val protection = LedgerProtection("ledgera.db", lock, marks, marks, forgetUpdateCopies = {}, nowSeconds = { 0 })
+        val vm = viewModel(engine, signedInStore(), FakeHost(key = true), protection)
+        vm.start()
+        vm.createRecoveryKey()
+        assertNull(vm.state.value.newRecoveryKey, "there is one already")
+        assertNull(engine.savedKey)
+        runBlocking { protection.agreement.align(vm, "recovery") }
+        assertEquals("recovery", engine.savedKey)
+        assertEquals(RecoveryKeyState.SAVED, vm.state.value.recoveryKeyState)
+        assertEquals(RecoveryKeyMatch.SAME, vm.keyMatch.value)
+
+        // Another device made a new key: seen at the next look, without knowing the key.
+        runBlocking { vm.refreshNow() }
+        engine.keyIds = mapOf("" to "id-of-another")
+        runBlocking { vm.refreshNow() }
+        assertEquals(RecoveryKeyMatch.SAME, vm.keyMatch.value)
+        runBlocking { repeat(150) { vm.refreshNow() } }
+        assertEquals(RecoveryKeyMatch.CLOUD_CHANGED, vm.keyMatch.value)
+        vm.signOut()
+        assertEquals(RecoveryKeyMatch.UNKNOWN, vm.keyMatch.value)
+        vm.hold()
+    }
+
+    @Test
+    fun aProfileBesideAnEncryptedOneMakesNoSecondKey() {
+        val engine = FakeCloudEngine()
+        val locks = object : LedgerLockEngine by lock {
+            override fun lock(ledger: String) = if (ledger == "other.db") lock.lock else LedgerLock(LedgerFileKind.Plain)
+        }
+        val protection = LedgerProtection("ledgera.db", locks, marks, marks, {}, { 0 }, others = { listOf("other.db") })
+        val vm = viewModel(engine, signedInStore(), FakeHost(key = true), protection)
         vm.start()
         vm.createRecoveryKey()
         assertNull(vm.state.value.newRecoveryKey)
-        assertTrue(vm.state.value.askLedgerKey)
-        vm.useLedgerKey("other")
-        assertEquals("Wrong recovery key", vm.state.value.error)
         assertNull(engine.savedKey)
-        vm.useLedgerKey("recovery")
+        assertTrue(vm.state.value.hasLedgerKey)
+        runBlocking {
+            assertFailsWith<LedgerRecoveryException> { protection.agreement.align(vm, "other") }
+            assertNull(engine.savedKey)
+            assertNull(protection.agreement.align(vm, "recovery"))
+        }
         assertEquals("recovery", engine.savedKey)
-        assertFalse(vm.state.value.askLedgerKey)
-        assertEquals(RecoveryKeyState.SAVED, vm.state.value.recoveryKeyState)
-        assertFalse(vm.state.value.cloudKeyBehind)
-
-        // The ledger got another key while the device was signed out.
-        store.setCloudBehind(true)
-        kotlinx.coroutines.runBlocking { vm.refreshNow() }
-        assertTrue(vm.state.value.cloudKeyBehind)
-        vm.createRecoveryKey()
-        vm.useLedgerKey("recovery")
-        assertFalse(vm.state.value.cloudKeyBehind)
-        assertFalse(store.behind)
         vm.hold()
     }
 
@@ -778,6 +802,9 @@ class AccountViewModelTest {
             savedLedgers = ledgers.map { it.ledger }
             return 0
         }
+        var keyIds: Map<String, String>? = null
+        override suspend fun recoveryKeyIds(access: CloudAccess): Map<String, String> =
+            keyIds ?: if (backup == null) emptyMap() else mapOf("" to "id-of-$savedKey")
         /** What the recovery key opens. */
         var copies = listOf(SavedLedger("", "saved-key", "KZT", ""))
         var openedWith: String? = null

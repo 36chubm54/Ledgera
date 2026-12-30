@@ -41,6 +41,12 @@ class LedgerProtection(
         keyFileLost = encrypted && lock.names.isEmpty()
     }
 
+    /** Whether the cloud has the same recovery key, and how to make it so. */
+    val agreement = RecoveryKeyAgreement(marks, encrypted = { encrypted }, person = ::person, openLedger = ::openWithRecoveryKey)
+
+    /** This ledger is encrypted, or that of another profile: the person has a recovery key already. */
+    fun hasRecoveryKey(): Boolean = encrypted || keyLedger() != null
+
     fun storeAvailable(): Boolean = store.isAvailable()
 
     fun newRecoveryKey(): String = engine.newRecoveryKey()
@@ -63,35 +69,32 @@ class LedgerProtection(
 
     fun dropReminder() = marks.setReminder(ledger, null)
 
-    /** Call when the cloud has a new recovery key and the ledger does not yet. Outlives a crash before it does. */
-    fun cloudTookNewKey() = marks.setCloudAhead(ledger, marks.rememberedLedger(ledger))
+    /** The ledger the recovery key of this person opens: this one, or that of another profile. */
+    private fun keyLedger(): String? = (listOf(ledger) + runCatching(others).getOrDefault(emptyList()))
+        .find { runCatching { engine.lock(it).kind }.getOrNull() == LedgerFileKind.Encrypted }
 
-    /** The recovery key of the ledger opens the cloud copies again. */
-    fun cloudHasLedgerKey() {
-        marks.setCloudAhead(ledger, null)
-        marks.setCloudBehind(false)
+    private fun person(): String? {
+        val known = keyLedger() ?: return null
+        val names = runCatching { engine.lock(known).names }.getOrDefault(emptyList())
+        // After a change of the keys that did not end, the one that opened the ledger.
+        return (names.find { it.ledger == marks.rememberedLedger(known) } ?: names.firstOrNull())?.person.orEmpty()
     }
 
-    /** The ledger got its recovery key while the account was out of reach: the cloud may still have another one. */
-    fun cloudBehind(): Boolean = encrypted && marks.cloudBehind()
-
-    /** What to tell while the cloud has a newer recovery key than the ledger; null: they are the same. */
-    fun cloudAhead(): String? = CLOUD_AHEAD.takeIf {
-        // With another key in the ledger the change went through after all.
-        marks.cloudAhead(ledger)?.let { it == marks.rememberedLedger(ledger) } == true
+    private fun openWithRecoveryKey(recoveryKey: String) {
+        if (encrypted) checkRecoveryKey(recoveryKey) else engine.recover(checkNotNull(keyLedger()), recoveryKey)
     }
 
     /** Nothing may use the ledger meanwhile. After a failure it is as it was. */
     fun apply(change: ProtectionChange): ProtectionOutcome = try {
         when (change) {
-            is ProtectionChange.Encrypt -> knownToCloud(change.cloudHasKey) {
+            is ProtectionChange.Encrypt -> agreement.changing(change.cloudHasKey) {
                 encrypt { withNewKeys(change.recoveryKey) { it.encrypt(ledger) } }
             }
             ProtectionChange.EncryptAsOthers -> encrypt {
                 val new = checkNotNull(keysAsOthers())
                 withKeys(new) { it.encrypt(ledger) }
             }
-            is ProtectionChange.Renew -> knownToCloud(change.cloudHasKey) { renew(change.recoveryKey) }
+            is ProtectionChange.Renew -> agreement.changing(change.cloudHasKey) { renew(change.recoveryKey) }
             ProtectionChange.Decrypt -> decrypt()
         }
     } catch (_: StoreRefusal) {
@@ -111,7 +114,8 @@ class LedgerProtection(
         )
     }
 
-    private fun cloudAheadAfter(change: ProtectionChange) = if (change is ProtectionChange.Renew) cloudAhead() else null
+    private fun cloudAheadAfter(change: ProtectionChange) = agreement.match.value
+        .takeIf { change is ProtectionChange.Renew && it == RecoveryKeyMatch.CLOUD_NEWER }?.warning
 
     /** Another profile is encrypted and its key is at hand, so this one needs no recovery key of its own. */
     fun hasSharedKey(): Boolean = encryptedOther() != null
@@ -168,20 +172,6 @@ class LedgerProtection(
         forgetOld()
     }
 
-    /** Marked first: a crash in between then asks for the key once too often, not once too seldom. */
-    private fun knownToCloud(hasKey: Boolean, change: () -> ProtectionOutcome): ProtectionOutcome {
-        val before = marks.cloudBehind()
-        if (!hasKey) marks.setCloudBehind(true)
-        val outcome = try {
-            change()
-        } catch (failure: Exception) {
-            marks.setCloudBehind(before)
-            throw failure
-        }
-        if (hasKey) marks.setCloudBehind(false)
-        return outcome
-    }
-
     private fun followNewKey() {
         val rest = runCatching(others).getOrDefault(emptyList())
         if (rest.isEmpty()) return
@@ -207,7 +197,6 @@ class LedgerProtection(
             names.map { it.person }.distinct().forEach(::forgetPerson)
             marks.rememberLedger(ledger, null)
             marks.setReminder(ledger, null)
-            marks.setCloudAhead(ledger, null)
             marks.setPlainCopies(ledger, false)
             results.all { it.isSuccess }
         }
@@ -256,7 +245,6 @@ class LedgerProtection(
         unlock()
         val forgetOld = oldKeys()
         withNewKeys(recoveryKey) { it.change(ledger) }
-        marks.setCloudAhead(ledger, null)
         // Needs the old key too, which goes once no profile is behind it any more.
         followNewKey()
         forgetOld()
@@ -270,8 +258,8 @@ class LedgerProtection(
         marks.rememberLedger(ledger, null)
         forgetOld()
         marks.setReminder(ledger, null)
-        marks.setCloudAhead(ledger, null)
         marks.setPlainCopies(ledger, false)
+        if (keyLedger() == null) agreement.forget()
         return ProtectionOutcome("Encryption is off")
     }
 
@@ -340,7 +328,5 @@ class LedgerProtection(
         const val REMIND_AFTER_SECONDS = 30L * 24 * 60 * 60
         /** In place of the date: the reminder was shown, the check is still to do. */
         private const val REMINDED = 0L
-        private const val CLOUD_AHEAD =
-            "The ledger kept its old recovery key, but the cloud already has the new one. Make a new key again, so that one key opens both"
     }
 }

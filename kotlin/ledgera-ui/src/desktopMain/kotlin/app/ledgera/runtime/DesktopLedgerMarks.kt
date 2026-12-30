@@ -21,10 +21,9 @@ object DesktopLedgerMarks : LedgerMarks {
 
     override fun setReminder(ledger: String, at: Long?) = put(preferenceName(ledger, "reminder_at_"), at?.toString())
 
-    override fun cloudAhead(ledger: String): String? =
-        runCatching { preferences.get(preferenceName(ledger, "cloud_ahead_"), null) }.getOrNull()
+    override fun cloudKey(): String? = runCatching { preferences.get("cloud_key", null) }.getOrNull()
 
-    override fun setCloudAhead(ledger: String, id: String?) = put(preferenceName(ledger, "cloud_ahead_"), id)
+    override fun setCloudKey(mark: String?) = put("cloud_key", mark)
 
     override fun cloudBehind(): Boolean =
         runCatching { preferences.get("cloud_key_behind", null) }.getOrNull() != null

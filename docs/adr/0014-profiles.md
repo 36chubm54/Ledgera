@@ -94,6 +94,16 @@ currency, a shared group key would have mixed them.
 - **One recovery key opens all profiles of the account.** Each has a copy of its own on the server,
   with its name and currency inside the sealed part. On a new computer the key shows them all and
   the person chooses; the open ledger, when it waits for its group, takes its own one.
+- **The ledger and the cloud keep one recovery key** (`RecoveryKeyAgreement`). A copy names its key by
+  its salt: saving again with the same key keeps the salt, so another device sees a change without
+  knowing the key and without a change of the server. The app remembers the id its ledgers agree
+  with, bound to the person key, so a new key ends what was known. A change is marked before it
+  is sent, then goes to the cloud, then to the ledger. When the answer is lost, the person is told
+  to keep both keys, and the ids tell later which one the cloud has. Whenever the two differ, one
+  window takes the key the person keeps and moves the other side to it; a key that opens neither
+  changes nothing. Until the keys were compared once on a computer, nothing is said. A profile
+  beside an encrypted one makes no key of its own. Builds before this one take a new salt at each
+  save, so after them the question may come though the key is the same.
 - **A revoke reaches every profile.** The devices revoked are kept in one list of the installation,
   with a number each, and a profile remembers how far it has followed it. A closed one gets a new
   group key at its next opening, before its sync starts. Its other devices then pair again.

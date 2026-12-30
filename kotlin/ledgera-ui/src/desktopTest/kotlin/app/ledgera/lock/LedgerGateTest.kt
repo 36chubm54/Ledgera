@@ -17,6 +17,8 @@ internal class FakeLock(var lock: LedgerLock) : LedgerLockEngine {
     var replacedWith: String? = "nothing"
     var refusal: Exception? = null
     var ledgerKey = "ledger-key"
+    /** The recovery key that opens the ledger. */
+    var recoveryKey = "recovery"
     var backupsLeft = 0
     var conversionFails = false
 
@@ -25,7 +27,7 @@ internal class FakeLock(var lock: LedgerLock) : LedgerLockEngine {
     override fun unlockAsPerson(ledger: String, personKey: String) =
         LedgerKeys(NAMES, "ledger-key", "person-key").takeIf { personKey == "person-key" }
     override fun recover(ledger: String, recoveryKey: String): LedgerKeys {
-        if (recoveryKey != "recovery") throw LedgerRecoveryException("Wrong recovery key")
+        if (recoveryKey != this.recoveryKey) throw LedgerRecoveryException("Wrong recovery key")
         return LedgerKeys(NAMES, "ledger-key", "person-key")
     }
     override fun replaceLocked(ledger: String, backup: String?, secret: String?) {
@@ -36,6 +38,7 @@ internal class FakeLock(var lock: LedgerLock) : LedgerLockEngine {
 
     override fun newRecoveryKey() = "AAAA-BBBB-CCCC-DDDD-0000-1111"
     override fun newKeys(recoveryKey: String) = object : LedgerNewKeys {
+        private val typed = recoveryKey
         override val keys = LedgerKeys(LedgerKeyNames("ledger-2", "person-2"), "key of $recoveryKey", "person of $recoveryKey")
         override fun encrypt(ledger: String) = put(LedgerFileKind.Plain)
         override fun change(ledger: String) = put(LedgerFileKind.Encrypted)
@@ -43,6 +46,7 @@ internal class FakeLock(var lock: LedgerLock) : LedgerLockEngine {
             check(lock.kind == expected && !conversionFails)
             lock = LedgerLock(LedgerFileKind.Encrypted, listOf(keys.names))
             ledgerKey = keys.ledgerKey
+            this@FakeLock.recoveryKey = typed
         }
     }
     override fun newKeysOfPerson(known: String, personKey: String) = error("one ledger only")
@@ -76,9 +80,9 @@ internal class FakeStore(var available: Boolean = true) : LedgerKeyStore, Ledger
     var remindAt: Long? = null
     override fun reminder(ledger: String) = remindAt
     override fun setReminder(ledger: String, at: Long?) { remindAt = at }
-    var ahead: String? = null
-    override fun cloudAhead(ledger: String) = ahead
-    override fun setCloudAhead(ledger: String, id: String?) { ahead = id }
+    var cloudMark: String? = null
+    override fun cloudKey() = cloudMark
+    override fun setCloudKey(mark: String?) { cloudMark = mark }
     var behind = false
     override fun cloudBehind() = behind
     override fun setCloudBehind(behind: Boolean) { this.behind = behind }

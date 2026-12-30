@@ -1047,9 +1047,16 @@ pub fn report_generate(db_path: &str, filters: &ReportFilters) -> StorageResult<
     let mut opening_balance = 0_i64;
     let rates = CurrentRates::load(db_path)?;
     let mut missing = MissingRates::default();
-    let wallet_initial = with_cached_read_connection(db_path, |conn| {
-        crate::wallets::initial_balance_base(conn, &rates, normalized.wallet_id)
-    })?;
+    // A category or tag report is a slice of the records, not a balance: like the Python
+    // contract, it starts from zero.
+    let sliced = !normalized.category.trim().is_empty() || !normalized.tag.trim().is_empty();
+    let wallet_initial = if sliced {
+        CurrentTotal::default()
+    } else {
+        with_cached_read_connection(db_path, |conn| {
+            crate::wallets::initial_balance_base(conn, &rates, normalized.wallet_id)
+        })?
+    };
     missing.note(&wallet_initial);
     for record in all_records.iter().filter(|r| r.transfer_id.is_none()) {
         if normalized
@@ -1162,7 +1169,11 @@ pub fn report_generate(db_path: &str, filters: &ReportFilters) -> StorageResult<
     }
     let (transfers, transfer_net_fixed, transfer_net_current, transfer_opening_fixed) =
         build_report_transfers(db_path, &normalized, &all_records, &rates, &mut missing, &mut fx_sum)?;
-    let initial = wallet_initial.minor() + opening_balance + transfer_opening_fixed;
+    let initial = if sliced {
+        0
+    } else {
+        wallet_initial.minor() + opening_balance + transfer_opening_fixed
+    };
     let final_fixed = initial + fixed_total + transfer_net_fixed;
     // Current totals are rounded once, from the unrounded sum, as the Python contract does.
     let mut final_current_sum = current_total.clone();
@@ -2504,12 +2515,28 @@ fn build_pdf_presentation_data(
         label: pdf_money(money_value(opening_balance), &report.base_currency, false),
     });
     let mut capital = opening_balance;
+    let mut capital_changes = BTreeMap::<String, i64>::new();
     for month in &report.monthly {
-        let income = amount(month.income, month.income_current);
-        let expenses = amount(month.expenses, month.expenses_current);
-        capital += income - expenses;
+        *capital_changes.entry(month.month.clone()).or_default() +=
+            amount(month.income, month.income_current) - amount(month.expenses, month.expenses_current);
+    }
+    // For one wallet a transfer is money in or out, though the monthly totals leave it out.
+    for transfer in report.transfers.iter().filter(|row| row.integrity_status == "ok") {
+        let change = if report.filters.wallet_id == Some(transfer.from_wallet_id) {
+            -amount(transfer.source_amount_base, transfer.source_amount_current)
+        } else if report.filters.wallet_id == Some(transfer.to_wallet_id) {
+            amount(transfer.target_amount_base, transfer.target_amount_current)
+        } else {
+            continue;
+        };
+        if let Some(month) = month_key(&transfer.date) {
+            *capital_changes.entry(month).or_default() += change;
+        }
+    }
+    for (month, change) in &capital_changes {
+        capital += change;
         capital_dynamics.push(PdfPresentationCapitalPoint {
-            month: pdf_month(&month.month, &report.filters.region),
+            month: pdf_month(month, &report.filters.region),
             value: money_value(capital),
             x: 0.0,
             position: 0.0,
@@ -4717,5 +4744,140 @@ mod tests {
         assert!(text.contains("/Author"));
         assert!(text.contains("/Title"));
         assert!(text.contains("/MediaBox"));
+    }
+
+    #[test]
+    fn a_category_or_tag_report_starts_from_zero() {
+        let db_path = crate::test_support::wallet_series_test_db("report_slice_opening");
+        crate::test_support::insert_series_wallet(&db_path, 2, "KZT", 1000.0, true);
+        let add = crate::test_support::insert_series_record;
+        add(&db_path, 2, "income", "2026-01-02", 500.0, "KZT");
+        add(&db_path, 2, "expense", "2026-02-03", 30.0, "KZT");
+        rusqlite::Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(
+                "UPDATE records SET category = 'Trip' WHERE type = 'expense';
+                 INSERT INTO tags (id, name, color) VALUES (901, 'sea', '#112233');
+                 INSERT INTO record_tags (record_id, tag_id)
+                 SELECT id, 901 FROM records WHERE type = 'expense';",
+            )
+            .unwrap();
+        let period = ReportFilters {
+            period_start: Some("2026-02-01".to_owned()),
+            period_end: Some("2026-02-28".to_owned()),
+            ..ReportFilters::default()
+        };
+        let whole = report_generate(&db_path, &period).expect("report").summary;
+        assert_eq!((whole.initial_balance, whole.final_balance_fixed), (150_000, 147_000));
+        for sliced in [
+            ReportFilters { category: "Trip".to_owned(), ..period.clone() },
+            ReportFilters { tag: "sea".to_owned(), ..period.clone() },
+            ReportFilters { tag: "sea".to_owned(), ..ReportFilters::default() },
+        ] {
+            let summary = report_generate(&db_path, &sliced).expect("report").summary;
+            assert_eq!(summary.records_total_fixed, -3_000);
+            assert_eq!((summary.initial_balance, summary.final_balance_fixed), (0, -3_000));
+        }
+        crate::test_support::remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn the_capital_chart_of_a_wallet_ends_at_its_final_balance() {
+        let db_path = crate::test_support::wallet_series_test_db("report_wallet_chart");
+        crate::test_support::insert_series_wallet(&db_path, 2, "KZT", 1000.0, true);
+        crate::test_support::insert_series_wallet(&db_path, 3, "KZT", 0.0, true);
+        crate::test_support::insert_series_record(&db_path, 2, "income", "2026-01-02", 500.0, "KZT");
+        create_transfer(
+            &db_path,
+            &TransferCreatePayload {
+                from_wallet_id: 2,
+                to_wallet_id: 3,
+                date: "2026-02-03".to_owned(),
+                amount: "400".to_owned(),
+                currency: "KZT".to_owned(),
+                note: String::new(),
+                commission_amount: "0".to_owned(),
+                commission_currency: "KZT".to_owned(),
+            },
+        )
+        .expect("create transfer");
+        for totals_mode in ["fixed", "current"] {
+            for (wallet_id, values) in [
+                (Some(2), vec![1000.0, 1500.0, 1100.0]),
+                (Some(3), vec![0.0, 400.0]),
+                (None, vec![1000.0, 1500.0]),
+            ] {
+                let filters = ReportFilters {
+                    wallet_id,
+                    totals_mode: totals_mode.to_owned(),
+                    ..ReportFilters::default()
+                };
+                let report = report_generate(&db_path, &filters).expect("report");
+                let chart = build_pdf_presentation_data(&report, totals_mode == "current", &HashMap::new())
+                    .capital_dynamics;
+                assert_eq!(chart.iter().map(|point| point.value).collect::<Vec<_>>(), values);
+                assert_eq!(
+                    money_value(report.summary.final_balance_fixed),
+                    *values.last().unwrap()
+                );
+            }
+        }
+        crate::test_support::remove_test_db(&db_path);
+    }
+
+    /// A wallet emptied and then deleted keeps its records, so its opening balance has to stay
+    /// as well: 1000 at the start, 400 spent, 600 moved to the other wallet.
+    #[test]
+    fn a_deactivated_wallet_keeps_its_opening_balance_in_the_totals() {
+        let db_path = crate::test_support::wallet_series_test_db("report_deactivated_wallet");
+        crate::test_support::insert_series_wallet(&db_path, 2, "KZT", 1000.0, true);
+        crate::test_support::insert_series_wallet(&db_path, 3, "KZT", 0.0, true);
+        crate::test_support::insert_series_record(&db_path, 2, "expense", "2026-01-02", 400.0, "KZT");
+        create_transfer(
+            &db_path,
+            &TransferCreatePayload {
+                from_wallet_id: 2,
+                to_wallet_id: 3,
+                date: "2026-02-03".to_owned(),
+                amount: "600".to_owned(),
+                currency: "KZT".to_owned(),
+                note: String::new(),
+                commission_amount: "0".to_owned(),
+                commission_currency: "KZT".to_owned(),
+            },
+        )
+        .expect("create transfer");
+        let figures = || {
+            let report = report_generate(&db_path, &ReportFilters::default()).expect("report");
+            let analytics = crate::analytics::analytics_generate(
+                &db_path,
+                &crate::AnalyticsFilters {
+                    period_start: "2026-01-01".to_owned(),
+                    period_end: "2026-02-28".to_owned(),
+                    wallet_id: None,
+                    category: String::new(),
+                    tag: String::new(),
+                    tag_mode: "or".to_owned(),
+                    totals_mode: "fixed".to_owned(),
+                    group_by_category: false,
+                    breakdown_mode: "category".to_owned(),
+                    pie_period: "all_time".to_owned(),
+                    daily_month: "2026-01".to_owned(),
+                    monthly_year: "2026".to_owned(),
+                },
+            )
+            .expect("analytics");
+            let dashboard = crate::dashboard::dashboard_payload(&db_path).expect("dashboard");
+            (
+                report.summary.final_balance_fixed,
+                analytics.summary.net_worth_base,
+                dashboard.net_worth_base,
+            )
+        };
+        let before = figures();
+        assert_eq!((before.0, before.1, before.2), (60_000, 60_000, 60_000));
+        crate::delete_wallet(&db_path, 2).expect("deactivate the empty wallet");
+        assert_eq!(figures(), before);
+        crate::test_support::remove_test_db(&db_path);
     }
 }

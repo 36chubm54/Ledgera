@@ -1,8 +1,5 @@
 package app.ledgera.lock
 
-import app.ledgera.model.RecoveryKeyState
-import app.ledgera.model.SyncErrorCode
-import app.ledgera.model.SyncException
 import app.ledgera.settings.BackupPassword
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -86,17 +83,13 @@ class LedgerProtectionTest {
         assertFalse(store.behind)
         engine.conversionFails = false
         assertFalse(protection().apply(ProtectionChange.Encrypt(KEY, cloudHasKey = false)).failed)
-        assertTrue(protection().cloudBehind())
+        assertTrue(store.behind)
         engine.conversionFails = true
         assertTrue(protection().apply(ProtectionChange.Renew(KEY)).failed)
-        assertTrue(protection().cloudBehind())
+        assertTrue(store.behind)
         engine.conversionFails = false
         assertFalse(protection().apply(ProtectionChange.Renew(KEY)).failed)
-        assertFalse(protection().cloudBehind())
-        assertFalse(protection().apply(ProtectionChange.Renew(KEY, cloudHasKey = false)).failed)
-        assertTrue(protection().cloudBehind())
-        protection().cloudHasLedgerKey()
-        assertFalse(protection().cloudBehind())
+        assertFalse(store.behind)
     }
 
     @Test
@@ -151,38 +144,6 @@ class LedgerProtectionTest {
     }
 
     @Test
-    fun aFailedNewKeySaysWhenTheCloudHasItAlready() {
-        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
-        store.ledgers["ledger-1"] = "ledger-key"
-        assertTrue(opens())
-        engine.conversionFails = true
-        val renew = ProtectionChange.Renew(KEY)
-        assertTrue("still works" in protection().apply(renew).message)
-
-        protection().cloudTookNewKey()
-        assertTrue("the cloud already has the new one" in protection().apply(renew).message)
-        store.forgetful = true
-        assertTrue("the cloud already has the new one" in protection().apply(renew).message)
-        // After a restart too, until both have the same key.
-        assertTrue(protection().cloudAhead() != null)
-        store.forgetful = false
-        engine.conversionFails = false
-        assertFalse(protection().apply(renew).failed)
-        assertNull(protection().cloudAhead())
-    }
-
-    @Test
-    fun aCrashAfterTheLedgerTookTheKeyLeavesNothingToTell() {
-        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
-        store.ledgers["ledger-1"] = "ledger-key"
-        assertTrue(opens())
-        protection().cloudTookNewKey()
-        assertTrue(protection().cloudAhead() != null)
-        store.rememberLedger(LEDGER, "ledger-2")
-        assertNull(protection().cloudAhead())
-    }
-
-    @Test
     fun decryptingForgetsTheKeys() {
         protection().apply(ProtectionChange.Encrypt(KEY))
         assertFalse(protection().apply(ProtectionChange.Decrypt).failed)
@@ -207,7 +168,7 @@ class LedgerProtectionTest {
         assertTrue(protection().takeReminder())
         assertFalse(protection().takeReminder())
         assertTrue(protection().reminderDue())
-        protection().checkRecoveryKey("recovery")
+        protection().checkRecoveryKey(KEY)
         assertFalse(protection().reminderDue())
     }
 }
@@ -215,20 +176,6 @@ class LedgerProtectionTest {
 class ProtectionViewModelTest {
     private val engine = FakeLock(LedgerLock(LedgerFileKind.Plain))
     private val cloud = FakeCloud()
-
-    private class FakeCloud(var state: RecoveryKeyState? = null, var offline: Boolean = false) : CloudRecovery {
-        var saved: String? = null
-        private fun reach() { if (offline) throw SyncException(SyncErrorCode.SERVER_UNREACHABLE) }
-        override suspend fun cloudRecoveryState() = reach().let { state }
-        override suspend fun checkCloudRecovery(recoveryKey: String) {
-            reach()
-            if (recoveryKey != "cloud key") throw SyncException(SyncErrorCode.RECOVERY_WRONG)
-        }
-        override suspend fun saveCloudRecovery(recoveryKey: String) {
-            reach()
-            saved = recoveryKey
-        }
-    }
 
     private val store = FakeStore()
 
@@ -245,6 +192,7 @@ class ProtectionViewModelTest {
 
     @Test
     fun nothingIsEncryptedUntilTheKeyIsTypedBack() {
+        cloud.signedIn = false
         val viewModel = viewModel()
         viewModel.enable()
         viewModel.next()
@@ -261,7 +209,7 @@ class ProtectionViewModelTest {
 
     @Test
     fun theRecoveryKeyOfTheCloudServesTheLedgerToo() {
-        cloud.state = RecoveryKeyState.SAVED
+        cloud.put("" to "cloud key")
         val viewModel = viewModel()
         viewModel.enable()
         viewModel.next()
@@ -278,13 +226,14 @@ class ProtectionViewModelTest {
     @Test
     fun theLedgerRemembersThatTheCloudCouldNotBeAsked() {
         engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
-        for ((state, known) in listOf(null to false, RecoveryKeyState.NONE to true, RecoveryKeyState.SAVED to true)) {
-            cloud.state = state
+        for ((signedIn, key) in listOf(false to null, true to null, true to "recovery")) {
+            cloud.signedIn = signedIn
+            key?.let { cloud.put("" to it) }
             val viewModel = viewModel()
             viewModel.renew()
             viewModel.next()
             viewModel.confirmNewKey(viewModel.newKey().answer())
-            assertEquals(known, assertIs<ProtectionChange.Renew>(viewModel.change.value).cloudHasKey)
+            assertEquals(signedIn, assertIs<ProtectionChange.Renew>(viewModel.change.value).cloudHasKey)
         }
     }
 
@@ -312,9 +261,8 @@ class ProtectionViewModelTest {
 
     @Test
     fun aNewKeyGoesToTheCloudFirst() {
-        store.rememberLedger(LEDGER, "ledger-1")
         engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
-        cloud.state = RecoveryKeyState.SAVED
+        cloud.put("" to "recovery")
         val viewModel = viewModel()
         viewModel.renew()
         viewModel.next()
@@ -323,14 +271,28 @@ class ProtectionViewModelTest {
         viewModel.confirmNewKey(answer)
         assertTrue(viewModel.state.value.error != null)
         assertNull(viewModel.change.value)
-        assertNull(store.ahead)
         cloud.offline = false
         viewModel.confirmNewKey(answer)
-        assertEquals(KEY, cloud.saved)
-        assertEquals("ledger-1", store.ahead)
+        assertEquals(KEY, cloud.keys[""])
         assertIs<ProtectionChange.Renew>(viewModel.change.value)
         // The program ended before the ledger got it: the card says so.
-        assertTrue("the cloud already has the new one" in viewModel().state.value.error.orEmpty())
+        assertEquals(RecoveryKeyMatch.CLOUD_NEWER, viewModel().keyMatch.value)
+    }
+
+    @Test
+    fun oneWindowMakesTheTypedKeyTheOnlyOne() {
+        engine.lock = LedgerLock(LedgerFileKind.Encrypted, listOf(NAMES))
+        cloud.put("" to "cloud key")
+        val viewModel = viewModel()
+        viewModel.oneKey()
+        viewModel.useOneKey("other")
+        assertTrue("opens neither" in viewModel.state.value.error.orEmpty())
+        assertEquals(ProtectionDialog.OneKey, viewModel.state.value.dialog)
+        viewModel.useOneKey("recovery")
+        assertNull(viewModel.state.value.dialog)
+        assertEquals("recovery", cloud.keys[""])
+        assertNull(viewModel.change.value, "the ledger needs nothing")
+        assertEquals(viewModel.state.value.notice, cloud.told)
     }
 
     @Test
@@ -342,8 +304,21 @@ class ProtectionViewModelTest {
         assertTrue("Wrong recovery key" in viewModel.state.value.error.orEmpty())
         viewModel.checkKey("recovery")
         assertNull(viewModel.state.value.dialog)
-        assertTrue(viewModel.state.value.notice != null)
+        assertEquals("The recovery key is right: it opens this ledger", viewModel.state.value.notice)
         assertNull(runBlocking { viewModel.takeNotice() })
+        cloud.put("" to "cloud key")
+        viewModel.checkKey("recovery")
+        assertTrue("not its copy in the cloud" in viewModel.state.value.error.orEmpty())
+        viewModel.checkKey("cloud key")
+        assertTrue("not this ledger" in viewModel.state.value.error.orEmpty())
+        assertEquals(RecoveryKeyMatch.DIFFERENT, viewModel.keyMatch.value)
+        assertEquals("cloud key", cloud.keys[""], "a check changes nothing")
+        cloud.put("" to "recovery")
+        viewModel.checkKey("recovery")
+        assertTrue("and its copy in the cloud" in viewModel.state.value.notice.orEmpty())
+        cloud.offline = true
+        viewModel.checkKey("recovery")
+        assertTrue("did not answer" in viewModel.state.value.notice.orEmpty())
     }
 
     @Test

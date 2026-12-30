@@ -58,6 +58,9 @@ _Avoid_: "password" for any of them, "group key" (that is sync).
 **Protected copy** (защищённая копия): a `.ledgera` backup, sealed under a password, the ledger key or both (`storage/src/protected_backup.rs`).
 _Avoid_: "encrypted backup" for a plain JSON one lying beside an encrypted ledger.
 
+**Key agreement** (согласие ключей, `lock/RecoveryKeyAgreement.kt`): whether one recovery key opens both the encrypted ledger and its copy in the cloud, and what to do when it does not. It alone decides which side is behind; the cards show its answer. It compares **key ids** (the salt a copy is saved with), never keys.
+_Avoid_: "key sync" (no key is ever sent).
+
 **Ledger marks** (`LedgerMarks`): what the app remembers about a ledger file outside it, by its path: which key opened it last, when to remind of the recovery key, what a change left undone. No secrets.
 
 ## Sync
