@@ -640,7 +640,8 @@ pub(crate) fn wallet_current_balances(
     Ok(result)
 }
 
-/// Opening balances in the base currency: of one wallet, or of all active ones. As in the
+/// Opening balances in the base currency: of one wallet, or of all, the deactivated ones too:
+/// their records stay in the totals and would count without the money they spent. As in the
 /// Python contract (`wallet_initial_balance_base`), each wallet's balance is converted at its
 /// current rate and rounded before the wallets are added up.
 pub(crate) fn initial_balance_base(
@@ -654,7 +655,7 @@ pub(crate) fn initial_balance_base(
                 "SELECT COALESCE(initial_balance_minor, CAST(ROUND(initial_balance * 100.0) AS INTEGER), 0),
                         currency
                  FROM wallets
-                 WHERE (?1 IS NULL AND is_active = 1) OR id = ?1",
+                 WHERE ?1 IS NULL OR id = ?1",
             )
             .map_err(sqlite_err)?;
         stmt.query_map([wallet_id], |row| {

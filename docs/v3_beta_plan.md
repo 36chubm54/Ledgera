@@ -138,6 +138,8 @@ Scope:
   refuses the whole report. Writing still needs the rate (`current_rates.rs`).
 - Budget, Debts, Distribution, and Mandatory screens use their Rust-backed
   planning service surfaces.
+- Analytics counts the opening balance of a deactivated wallet in the capital, as Reports
+  do: its records are counted too. The frozen Python Analytics leaves it out.
 - A rate refresh asks only the chosen providers. Built-in and cached rates are used only when
   chosen in Settings; the frozen Python falls back to them by itself.
 - Distribution auto-fixes a closed month only after a reserve, 3 days by

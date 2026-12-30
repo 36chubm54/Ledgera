@@ -163,6 +163,9 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Reports and Analytics: deleting an emptied wallet that has history no longer takes its opening balance out of the totals. Its operations stayed counted, so a wallet opened with 1000 and spent to zero lowered the final balance and the net worth by 1000.
+- Reports: a report on a category or a tag starts from zero, as in the Tkinter build. It showed the balance of all operations before the period, and the final balance added the category to it.
+- Reports: the capital chart in the PDF of one wallet counts its transfers and ends at the final balance.
 - Operations: without a rate for one currency every wallet lost its current balance, and a wallet in that currency showed a wrong sum (its opening balance in dollars plus its operations in tenge). Such a wallet now says which rate is missing, in Settings too, and the others show their balances and sparklines as usual.
 - Reports and Analytics no longer refuse when a currency has no rate on this device, which an opening balance in it was enough for. They count the rest and name the currency; a figure without a rate is a dash and a partly counted one is marked "incomplete". The exchange difference counts only amounts that have a rate. Exported CSV, XLSX and PDF reports carry the same note under the title.
 - Dashboard: a goal in a currency other than the base one counts a wallet in that currency right. It added the wallet's opening balance in dollars to its operations in tenge.
