@@ -163,6 +163,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         if (pressed) ledger.navigation.goForward()
                         pressed
                     }
+                    val backgroundWork = app.background.work()
                     AppShell(
                         ledger = ledger,
                         modifier = forwardButton,
@@ -187,7 +188,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         appBuild = app.build,
                         outOfSight = { !app.isVisible },
                         profiles = app.profiles,
-                        backgroundWork = app.background.work(),
+                        backgroundWork = backgroundWork,
                         operationsFileActions = app.files.operations,
                         mandatoryFileActions = app.files.mandatory,
                         reportsFileActions = app.files.reports,
@@ -220,6 +221,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                             notice = "Initial setup saved"
                         }
                     }
+                    app.background.FirstQuestion(backgroundWork)
                     LedgerBusyDialog(activity)
                 }
             }

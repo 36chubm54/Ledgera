@@ -57,6 +57,11 @@ class AndroidSettings(context: Context) {
         get() = flag("notifications")
         set(value) = setFlag("notifications", value)
 
+    /** The question of the first start was answered. */
+    internal var notificationsOffered: Boolean
+        get() = flag("notifications_offered")
+        set(value) = setFlag("notifications_offered", value)
+
     init {
         // Taken from the system once: another system language must not change how amounts and dates look here.
         if (!preferences.contains("ui_language")) language = language

@@ -52,6 +52,7 @@ This project adheres to Semantic Versioning.
 - Android: on a phone the "+" button leaves the rows while the list moves down and returns on the way up and at the end.
 - Android: Debts on a phone is one list of the whole height; a tapped debt opens its actions and payments under itself. The actions of an asset, a goal and a distribution item show only when one is selected.
 - Android: the Forward button of a mouse or a keyboard goes forward to the next tab, as Back goes back. The name of a section in the bottom bar is no longer cut in Kazakh.
+- Android 0.1.17: on the first start the app asks whether it may show notifications and says what about, then the system asks for its permission. They used to stay off without a word. After an update it asks once as well.
 - Wallets are chosen from a list with search in every form and filter, Reports included, instead of rows of buttons: from the bottom of the screen on a phone, under the field on the desktop.
 - Settings: "About" with the version, the source code and the updates, which stood under "General".
 - Screens and tabs change with a short sideways motion, in the direction they lie; Back moves the other way. It is off when the system asks for less motion.

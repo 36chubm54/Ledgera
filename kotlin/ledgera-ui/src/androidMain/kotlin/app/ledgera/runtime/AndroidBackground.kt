@@ -19,8 +19,12 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import app.ledgera.localization.AppLocalization
 import app.ledgera.settings.BackgroundWork
+import app.ledgera.settings.NotificationsQuestion
 import app.ledgera.shell.KnownNotices
 import app.ledgera.shell.OpenLedger
 import app.ledgera.shell.TrayNotice
@@ -131,6 +135,18 @@ internal class AndroidBackground(
             .build()
         // One of a kind: a newer one takes the place of an older one.
         manager.notify(notice.title, 0, notification)
+    }
+
+    /** Asks once whether to show notifications; also after an update, when they were never turned on. */
+    @Composable
+    fun FirstQuestion(work: BackgroundWork) {
+        var open by remember { mutableStateOf(!settings.notificationsOffered && !settings.notifications) }
+        if (!open) return
+        NotificationsQuestion { allow ->
+            settings.notificationsOffered = true
+            open = false
+            if (allow) work.onNotificationsChange(true)
+        }
     }
 
     /** The switches of the settings. Turning notifications on asks the system for its permission. */
