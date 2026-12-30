@@ -2,7 +2,6 @@ package app.ledgera.ui
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
-import app.ledgera.theme.LocalPhoneLayout
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,6 +50,6 @@ internal fun Modifier.chartPointer(key: Any?, onPoint: (at: Offset?, width: Int,
     }
 }
 
-/** A phone shows a part of a chart: the latest one, which is what a person looks for. */
+/** Where a chart does not fit whole it shows its latest part, which is what a person looks for. */
 @Composable
-internal fun rememberChartScrollState(): ScrollState = rememberScrollState(if (LocalPhoneLayout.current) Int.MAX_VALUE else 0)
+internal fun rememberChartScrollState(): ScrollState = rememberScrollState(Int.MAX_VALUE)

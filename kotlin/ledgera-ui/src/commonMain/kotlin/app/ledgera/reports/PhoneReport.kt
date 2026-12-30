@@ -1,5 +1,6 @@
 package app.ledgera.reports
 
+import app.ledgera.localization.systemDisplayName
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,13 +39,13 @@ internal fun PhoneReport(result: ReportResult, tagColors: Map<String, String>) {
     if (result.filters.groupByCategory) {
         PhoneReportList("Categories", result.categories) { row ->
             val amount = if (current) row.totalCurrent else row.totalBase
-            PhoneReportRow(row.category, reportSignedAmount(amount), reportAmountColor(amount), count(row.operationsCount))
+            PhoneReportRow(row.category.systemDisplayName(), reportSignedAmount(amount), reportAmountColor(amount), count(row.operationsCount))
         }
     } else {
         PhoneReportList("Operations", result.operations) { row ->
             val amount = if (current) row.amountCurrent else row.amountBase
             PhoneReportRow(
-                row.category,
+                row.category.systemDisplayName(),
                 reportSignedAmount(amount),
                 reportAmountColor(amount),
                 "${DateValidation.formatForDisplay(row.date)} · ${text.text(row.typeLabel)}",

@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import app.ledgera.localization.LText
 import app.ledgera.model.DashboardAsset
 import app.ledgera.model.DashboardGoal
-import app.ledgera.settings.CheckRow
+import app.ledgera.ui.CheckRow
 import app.ledgera.shortcuts.confirmationKeyboardNavigation
 import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.ui.Caption

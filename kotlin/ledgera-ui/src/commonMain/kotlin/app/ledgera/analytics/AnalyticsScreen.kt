@@ -1,5 +1,7 @@
 package app.ledgera.analytics
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.platform.LocalDensity
 import app.ledgera.ui.FieldPair
 import app.ledgera.ui.rememberChartScrollState
 import app.ledgera.theme.LocalPhoneLayout
@@ -131,7 +133,7 @@ fun AnalyticsScreen(
             SummaryCard(snapshot)
             CapitalCard(
                 snapshot.capital.map { CapitalPoint(it.month, it.balanceBase) },
-                caption = null,
+                caption = "Money in wallets by month, without assets",
                 notice = { MissingRatesNotice(snapshot.capitalMissingRates) },
             )
             val breakdown = when {
@@ -223,7 +225,7 @@ internal fun SummaryCard(snapshot: AnalyticsSnapshot) {
     val summary = snapshot.summary
     val netWorth = ratedAmount(summary.netWorthBase, snapshot.capitalMissingRates.isNotEmpty()) { it.regionAmount() }
     val totals: @Composable () -> Unit = {
-        LedgerRow("Net worth", netWorth)
+        LedgerRow("Money in wallets", netWorth)
         LedgerRow("Savings rate", "${summary.savingsRate.regionDecimal()}%")
         LedgerRow("Burn rate", summary.burnRate.regionAmount())
         LedgerRow("Average monthly income", summary.averageMonthlyIncome.regionAmount())
@@ -264,48 +266,39 @@ private val MonthlyTableMinWidth = 520.dp
 @Composable
 private fun MonthlyCard(rows: List<AnalyticsMonthlyRow>, onOpenRecords: (OperationFilter) -> Unit) {
     if (LocalPhoneLayout.current) return PhoneMonthlyCard(rows, onOpenRecords)
-    LedgeraCard(Modifier.fillMaxWidth().height(400.dp)) { Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        LText("Monthly report", style = MaterialTheme.typography.titleMedium)
-        // Below MonthlyTableMinWidth the table keeps that width and scrolls sideways, so headers and
-        // figures never break mid-word.
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-        val tableWidth = maxOf(maxWidth, MonthlyTableMinWidth)
-        Column(
-            Modifier.fillMaxHeight().horizontalScroll(rememberScrollState()).width(tableWidth),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-        Row(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-            val header = MaterialTheme.typography.labelLarge
-            LText("Month", Modifier.weight(1f), color = Ledgera.colors.muted, style = header)
-            LText("Income", Modifier.weight(1f), color = Ledgera.colors.muted, style = header, textAlign = TextAlign.End)
-            LText("Expenses", Modifier.weight(1f), color = Ledgera.colors.muted, style = header, textAlign = TextAlign.End)
-            LText("Cashflow", Modifier.weight(1f), color = Ledgera.colors.muted, style = header, textAlign = TextAlign.End)
-            LText("Savings %", Modifier.weight(1f), color = Ledgera.colors.muted, style = header, textAlign = TextAlign.End)
-        }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            rows.forEach { row ->
-                val cashflowColor = when {
-                    row.cashflowBase.isPositive -> ledgerIncomeColor()
-                    row.cashflowBase.isNegative -> ledgerExpenseColor()
-                    else -> Color.Unspecified
+    SectionCard("Monthly report", contentSpacing = LedgeraSpacing.xs) {
+        // Below MonthlyTableMinWidth the table keeps that width and scrolls sideways, so headers never break mid-word.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.horizontalScroll(rememberScrollState()).width(maxOf(maxWidth, MonthlyTableMinWidth)),
+                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                    val header = MaterialTheme.typography.labelLarge
+                    LText("Month", Modifier.weight(1f), color = Ledgera.colors.muted, style = header)
+                    listOf("Income", "Expenses", "Cashflow", "Savings %").forEach {
+                        LText(it, Modifier.weight(1f), color = Ledgera.colors.muted, style = header, textAlign = TextAlign.End)
+                    }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                    Text(DateValidation.formatYearMonthForDisplay(row.month), Modifier.weight(1f))
-                    val figure = Modifier.weight(1f)
-                    val end = Alignment.CenterEnd
-                    FigureText(row.incomeBase.regionAmount(), row.incomeFilter, onOpenRecords, figure, alignment = end)
-                    FigureText(row.expensesBase.regionAmount(), row.expensesFilter, onOpenRecords, figure, alignment = end)
-                    FigureText(row.cashflowBase.regionAmount(), row.cashflowFilter, onOpenRecords, figure, cashflowColor, alignment = end)
-                    Text("${row.savingsRate.regionDecimal(1)}%", Modifier.weight(1f), textAlign = TextAlign.End)
+                rows.forEach { row ->
+                    val cashflowColor = when {
+                        row.cashflowBase.isPositive -> ledgerIncomeColor()
+                        row.cashflowBase.isNegative -> ledgerExpenseColor()
+                        else -> Color.Unspecified
+                    }
+                    Row(Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.xs), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                        Text(DateValidation.formatYearMonthForDisplay(row.month), Modifier.weight(1f))
+                        val figure = Modifier.weight(1f)
+                        val end = Alignment.CenterEnd
+                        FigureText(row.incomeBase.regionAmount(), row.incomeFilter, onOpenRecords, figure, alignment = end)
+                        FigureText(row.expensesBase.regionAmount(), row.expensesFilter, onOpenRecords, figure, alignment = end)
+                        FigureText(row.cashflowBase.regionAmount(), row.cashflowFilter, onOpenRecords, figure, cashflowColor, alignment = end)
+                        Text("${row.savingsRate.regionDecimal(1)}%", Modifier.weight(1f), textAlign = TextAlign.End)
+                    }
                 }
             }
         }
-        }
-        }
-    } }
+    }
 }
 
 /** Five columns do not fit a phone: the month and its savings rate stand above its three amounts. */
@@ -505,6 +498,7 @@ internal fun CategoryChart(rows: List<AnalyticsBreakdownRow>, onOpenRecords: (Op
                         FigureText(
                             "${detail.label.systemDisplayName()}: ${detail.amountBase.regionAmount()} (${detail.recordCount})",
                             detail.filter,
+                            oneLine = false,
                             onOpen = { filter ->
                                 // The dialog goes first: nothing opens under it.
                                 showOtherDialog = false
@@ -768,10 +762,10 @@ internal fun CashflowChart(
 /** Each label in the middle of the room of its bar. */
 @Composable
 private fun ChartLabels(labels: List<String>, show: (Int) -> Boolean, modifier: Modifier = Modifier) {
-    Row(modifier.height(24.dp)) {
+    Row(modifier.height(24.dp * maxOf(1f, LocalDensity.current.fontScale))) {
         labels.forEachIndexed { index, label ->
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                if (show(index)) Text(label, style = MaterialTheme.typography.labelSmall, color = Ledgera.colors.muted)
+                if (show(index)) Text(label, Modifier.wrapContentWidth(unbounded = true), softWrap = false, style = MaterialTheme.typography.labelSmall, color = Ledgera.colors.muted)
             }
         }
     }

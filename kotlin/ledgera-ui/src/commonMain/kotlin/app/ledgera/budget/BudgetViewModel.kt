@@ -1,5 +1,6 @@
 package app.ledgera.budget
 
+import app.ledgera.localization.inputText
 import app.ledgera.bridge.BudgetEngine
 import app.ledgera.bridge.KeyedRow
 import app.ledgera.bridge.currentVersion
@@ -121,7 +122,7 @@ class BudgetViewModel(
             pendingBudget = null
             val returned = back?.invoke(budgets)?.id
             val edited = current.editLimitBudgetId?.let { id -> budgets.firstOrNull { it.id == id } }
-            val editLimit = edited?.let { limitForm.follow(current.editLimit, it.limitBase.toDecimalText()) }
+            val editLimit = edited?.let { limitForm.follow(current.editLimit, it.limitBase.inputText()) }
             val deleteBudgetId = current.deleteBudgetId?.takeIf { id -> budgets.any { it.id == id } }
             val gone = (current.editLimitBudgetId != null && edited == null) ||
                 (current.deleteBudgetId != null && deleteBudgetId == null)
@@ -166,6 +167,7 @@ class BudgetViewModel(
 
     fun clearFeedback() { mutableState.value = mutableState.value.copy(error = null, notice = null) }
     fun selectBudget(id: Long) { pendingBudget = null; mutableState.value = mutableState.value.copy(selectedBudgetId = id, error = null) }
+    fun clearSelection() { pendingBudget = null; mutableState.value = mutableState.value.copy(selectedBudgetId = null) }
     fun selectPrevious() = selectRelative(-1)
     fun selectNext() = selectRelative(1)
 
@@ -258,7 +260,7 @@ class BudgetViewModel(
 
     fun openEditLimit() {
         val selected = mutableState.value.budgets.firstOrNull { it.id == mutableState.value.selectedBudgetId } ?: return fail("Select a budget first")
-        val limit = selected.limitBase.toDecimalText()
+        val limit = selected.limitBase.inputText()
         limitForm.open(limit)
         mutableState.value = mutableState.value.withLimit(limit).copy(editLimitBudgetId = selected.id, error = null)
     }
@@ -307,14 +309,16 @@ class BudgetViewModel(
         }
     }
 
-    private fun validateDraft(draft: BudgetDraft): String? {
+    /** What keeps [draft] from being created. */
+    fun validateDraft(draft: BudgetDraft): String? {
         if (draft.scopeValue.trim().isEmpty()) return "Category or tag is required"
-        if (draft.startDate.isBlank()) return "Enter the start date"
-        if (draft.endDate.isBlank()) return "Enter the end date"
+        if (draft.startDate.isBlank()) return "Start date is required"
+        if (draft.endDate.isBlank()) return "End date is required"
         val start = DateValidation.parseDmyStrict(draft.startDate.trim())
         val end = DateValidation.parseDmyStrict(draft.endDate.trim())
         if (start == null || end == null) return "Dates must use the selected regional date format"
         if (start > end) return "Start date must be before end date"
+        if (draft.limitBase.isBlank()) return "Budget limit is required"
         if (MoneyValidation.validatePositiveAmount(draft.limitBase) != null) return "Budget limit must be positive"
         return null
     }

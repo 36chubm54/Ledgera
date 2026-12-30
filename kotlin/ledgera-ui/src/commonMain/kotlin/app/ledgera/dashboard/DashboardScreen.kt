@@ -1,9 +1,12 @@
 package app.ledgera.dashboard
 
+import app.ledgera.localization.inputText
+import app.ledgera.ui.touchRowHeight
+import app.ledgera.ui.shrinkToFit
 import app.ledgera.ui.FormProblem
 import app.ledgera.ui.CapitalCard
 import app.ledgera.ui.CapitalPoint
-import app.ledgera.ui.ChartCardHeight
+import app.ledgera.ui.chartCardHeight
 import app.ledgera.ui.formMaxHeight
 import app.ledgera.ui.AmountKeyboard
 import app.ledgera.ui.FormDialog
@@ -146,7 +149,7 @@ private class AssetRefreshRow(val asset: DashboardAsset, val snapshot: TypedSnap
     val note get() = snapshot.note
 }
 
-private fun DashboardAsset.asShown() = TypedSnapshot(currentValue.toDecimalText(), "")
+private fun DashboardAsset.asShown() = TypedSnapshot(currentValue.inputText(), "")
 
 @Composable
 fun DashboardScreen(
@@ -317,7 +320,7 @@ private fun DashboardCapital(points: List<DashboardCapitalPoint>) = CapitalCard(
 @Composable
 private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: String?, onSelected: (String?) -> Unit) {
     if (LocalPhoneLayout.current) return PhoneAssetStructureCard(rows, selected, onSelected)
-    SectionCard("Asset structure", Modifier.height(ChartCardHeight), contentSpacing = LedgeraSpacing.xs) {
+    SectionCard("Asset structure", Modifier.height(chartCardHeight()), contentSpacing = LedgeraSpacing.xs) {
             Caption("Active assets by category")
             rows.singleOrNull()?.let { only ->
                 Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md, Alignment.CenterVertically)) {
@@ -328,18 +331,8 @@ private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: St
             }
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 AssetDonut(rows, selected, onSelected, Modifier.size(192.dp))
-                Column(Modifier.padding(start = LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
-                    rows.forEach { row ->
-                        Row(
-                            Modifier.clickable { onSelected(if (selected == row.label) null else row.label) },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                        ) {
-                            Box(Modifier.size(8.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), CircleShape))
-                            Text(LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() })
-                            Text(row.amountBase.regionAmount(), color = Ledgera.colors.muted)
-                        }
-                    }
+                Column(Modifier.weight(1f).padding(start = LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
+                    rows.forEach { row -> AssetStructureRow(row, selected, onSelected, underName = true) }
                 }
             }
     }
@@ -365,16 +358,32 @@ private fun PhoneAssetStructureCard(rows: List<DashboardAssetBreakdown>, selecte
 
 /** A category of assets with its amount at the far edge. */
 @Composable
-private fun AssetStructureRow(row: DashboardAssetBreakdown, selected: String?, onSelected: (String?) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onSelected(if (selected == row.label) null else row.label) },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-    ) {
-        Box(Modifier.size(8.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), CircleShape))
-        Text(LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() }, Modifier.weight(1f))
-        Text(row.amountBase.regionAmount(), color = Ledgera.colors.muted, maxLines = 1, softWrap = false)
+private fun AssetStructureRow(
+    row: DashboardAssetBreakdown,
+    selected: String?,
+    onSelected: (String?) -> Unit,
+    /** Beside the ring there is seldom room for both, so there every amount goes under its name. */
+    underName: Boolean = false,
+) {
+    val amount = @Composable {
+        Text(row.amountBase.regionAmount(), Modifier.shrinkToFit(), color = Ledgera.colors.muted, maxLines = 1, softWrap = false)
     }
+    // The name keeps whole: where the amount does not fit beside it, the amount goes under it.
+    AdaptiveRow(
+        Modifier.fillMaxWidth().clickable { onSelected(if (selected == row.label) null else row.label) }.touchRowHeight(),
+        spacing = LedgeraSpacing.sm,
+        lineSpacing = 0.dp,
+        leading = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                Box(Modifier.size(8.dp).background(parseColor(row.color, MaterialTheme.colorScheme.outline), CircleShape))
+                Column {
+                    Text(LocalAppLocalization.current.text(row.label).replaceFirstChar { it.uppercase() })
+                    if (underName) amount()
+                }
+            }
+        },
+        trailing = { if (!underName) amount() },
+    )
 }
 
 /** The whole of the assets in one category: a ring of one part compares nothing. */
@@ -419,6 +428,9 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
         }
     }) {
         var start = -90f
+        val width = 16.dp.toPx()
+        // The line is drawn on both sides of its circle: without this half of it lies outside the ring's place.
+        val ring = size.minDimension - width
         rows.forEach { row ->
             val sweep = (row.amountBase.toDouble() / total * 360.0).toFloat()
             val offset = if (selected == row.label) 8f else 0f
@@ -429,9 +441,9 @@ private fun AssetDonut(rows: List<DashboardAssetBreakdown>, selected: String?, o
                 startAngle = start,
                 sweepAngle = (sweep - DonutGapDegrees).coerceAtLeast(0f),
                 useCenter = false,
-                style = Stroke(16.dp.toPx(), cap = StrokeCap.Butt),
-                size = Size(size.minDimension, size.minDimension),
-                topLeft = Offset((size.width - size.minDimension) / 2f, (size.height - size.minDimension) / 2f) + shift,
+                style = Stroke(width, cap = StrokeCap.Butt),
+                size = Size(ring, ring),
+                topLeft = Offset((size.width - ring) / 2f, (size.height - ring) / 2f) + shift,
             )
             start += sweep
         }
@@ -528,7 +540,7 @@ private fun AssetsCard(
             visibleAssets.forEach { asset ->
                 val row = DashboardRow.Asset(asset.id)
                 AdaptiveRow(
-                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == asset.id) viewModel.clearSelection() else viewModel.selectAsset(asset) }.padding(LedgeraSpacing.sm),
+                    Modifier.placeOf(row, rows).fillMaxWidth().clip(MaterialTheme.shapes.small).background(flashedColor(if (selectedId == asset.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, flash.of(row))).clickable { if (phone && selectedId == asset.id) viewModel.clearSelection() else viewModel.selectAsset(asset) }.touchRowHeight().padding(LedgeraSpacing.sm),
                     leading = { Text(asset.name, style = MaterialTheme.typography.titleSmall) },
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -615,7 +627,7 @@ private val assetFields = arrayOf(
 )
 
 private fun DashboardAsset.toDraft() =
-    AssetDraft(name, category, currency, currentValue.toDecimalText(), currentSnapshotDate.orEmpty(), note)
+    AssetDraft(name, category, currency, currentValue.inputText(), currentSnapshotDate.orEmpty(), note)
 
 @Composable
 internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, close: () -> Unit) {
@@ -634,7 +646,7 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
         if (name.isBlank()) add("Name is required")
         if (!validCurrency) add("Currency must contain 3 letters")
         if (!validValue) add("Value must be zero or greater")
-        if (dateError != null) add(dateError)
+        if (date.isBlank()) add("Date is required") else if (dateError != null) add(dateError)
     }
     fun submitAsset() {
         DateValidation.formatGuiDateToYmd(date)?.let { snapshotDate ->

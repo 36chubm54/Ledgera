@@ -50,12 +50,14 @@ fun FigureText(
     color: Color = Color.Unspecified,
     style: TextStyle = LocalTextStyle.current,
     alignment: Alignment = Alignment.CenterStart,
+    /** Off for words with a figure in them, which may take several lines. */
+    oneLine: Boolean = true,
 ) {
     Box(modifier, contentAlignment = alignment) {
         if (filter == null) {
-            Text(text, color = color, style = style)
+            Text(text, if (oneLine) Modifier.shrinkToFit() else Modifier, color = color, style = style, softWrap = !oneLine)
         } else {
-            LinkText(text, SHOW_OPERATIONS, onClick = { onOpen(filter) }, color = color, style = style)
+            LinkText(text, SHOW_OPERATIONS, onClick = { onOpen(filter) }, color = color, style = style, oneLine = oneLine)
         }
     }
 }
@@ -69,6 +71,7 @@ fun LinkText(
     onClick: () -> Unit,
     color: Color = MaterialTheme.colorScheme.primary,
     style: TextStyle = MaterialTheme.typography.bodySmall,
+    oneLine: Boolean = false,
 ) {
     val label = hint?.let { LocalAppLocalization.current.text(it) }
     val interaction = remember { MutableInteractionSource() }
@@ -84,7 +87,7 @@ fun LinkText(
     ) {
         Text(
             text,
-            modifier = Modifier
+            modifier = (if (oneLine) Modifier.shrinkToFit() else Modifier)
                 .pointerHoverIcon(PointerIcon.Hand)
                 // While it has the focus, Enter opens it instead of running a tab's shortcut.
                 .shortcutInput(ShortcutInputKind.LINK)
@@ -92,6 +95,7 @@ fun LinkText(
                 .then(mark),
             color = color,
             style = style,
+            softWrap = !oneLine,
             textDecoration = if (hovered || focused) TextDecoration.Underline else null,
         )
     }

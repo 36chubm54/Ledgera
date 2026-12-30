@@ -1,5 +1,6 @@
 package app.ledgera.debts
 
+import app.ledgera.localization.inputText
 import app.ledgera.bridge.DebtsEngine
 import app.ledgera.bridge.KeyedRow
 import app.ledgera.bridge.currentVersion
@@ -70,7 +71,7 @@ private fun DebtItem.toEditDraft(): DebtEditDraft = DebtEditDraft(
     debtId = id,
     kind = kind,
     contactName = contactName,
-    amount = totalAmount.toDecimalText(),
+    amount = totalAmount.inputText(),
     createdAt = DateValidation.formatForDisplay(createdAt),
     closed = status == "closed",
 )
@@ -447,7 +448,7 @@ class DebtsViewModel(
                 action = action,
                 debtId = debt.id,
                 walletId = state.wallets.firstOrNull()?.id ?: 0,
-                amount = if (action == "close") debt.remainingAmount.toDecimalText() else "",
+                amount = if (action == "close") debt.remainingAmount.inputText() else "",
                 paymentDate = todayDisplayText(),
             ),
             error = null,

@@ -89,5 +89,12 @@ fun Double.regionDecimal(fractionDigits: Int = 2): String =
 /** Engine decimal string rendered with the selected region's decimal separator. */
 fun String.regionNumber(): String = RegionFormatRuntime.localizeNumber(this)
 
+/**
+ * An amount to edit in a field: as it is shown, except where the region groups thousands with a comma,
+ * which a field reads as the decimal separator (ADR 0008). There it goes without grouping.
+ */
+fun app.ledgera.model.Money.inputText(): String =
+    if (RegionFormatRuntime.groupingSeparator() == ',') toDecimalText() else regionAmount()
+
 /** An amount for display: its decimal text with the selected region's separators, without the currency. */
 fun app.ledgera.model.Money.regionAmount(): String = RegionFormatRuntime.localizeNumber(toDecimalText())

@@ -1,7 +1,9 @@
 package app.ledgera.model
 
 import app.ledgera.localization.RegionFormatRuntime
+import app.ledgera.localization.inputText
 import app.ledgera.localization.regionAmount
+import app.ledgera.validation.MoneyValidation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -13,6 +15,22 @@ class MoneyTest {
         assertEquals("1234.50", Money(123_450, "KZT").toDecimalText())
         assertEquals("-0.05", Money(-5, "KZT").toDecimalText())
         assertEquals("0.00", Money.zero("KZT").toDecimalText())
+    }
+
+    @Test
+    fun aFieldIsFilledTheWayTheRegionWritesAmountsAndReadsBackTheSame() {
+        val region = RegionFormatRuntime.regionCode
+        try {
+            for (code in listOf("RU", "KZ", "US", "DE", "CH", "GB")) {
+                RegionFormatRuntime.regionCode = code
+                val amount = Money(18_000_050, "KZT")
+                assertEquals("180000.50", MoneyValidation.normalizeDecimalText(amount.inputText()), code)
+            }
+            RegionFormatRuntime.regionCode = "RU"
+            assertEquals("180 000,50", Money(18_000_050, "KZT").inputText().replace('\u00a0', ' '))
+        } finally {
+            RegionFormatRuntime.regionCode = region
+        }
     }
 
     @Test

@@ -1,5 +1,6 @@
 package app.ledgera.runtime
 
+import app.ledgera.theme.isPhoneWindow
 import app.ledgera.theme.LocalFullScreenForms
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -58,12 +59,6 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** From here on, a tablet or a phone on its side, the screens are laid out as on the desktop. */
-private const val PHONE_MAX_WIDTH_DP = 600
-
-/** Below this, a phone on its side, a dialog leaves no room for the keyboard. */
-private const val FORM_DIALOG_MIN_HEIGHT_DP = 480
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LedgeraAndroidApp(app: AndroidLedger) {
@@ -77,7 +72,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
     app.files.Connect()
 
     val hints = remember { TouchHints(settings.sparklineOpened) { settings.sparklineOpened = true } }
-    val phone = LocalConfiguration.current.screenWidthDp < PHONE_MAX_WIDTH_DP
+    val phone = LocalConfiguration.current.let { isPhoneWindow(it.screenWidthDp, it.screenHeightDp) }
     LedgeraTheme(appearance = appearance, phone = phone) {
         // The theme of the app may differ from that of the system.
         ContrastingSystemBars()
@@ -88,7 +83,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
             CompositionLocalProvider(
                 LocalAppLocalization provides AppLocalization(language, region, loaded),
                 LocalTouchHints provides hints,
-                LocalFullScreenForms provides (phone || LocalConfiguration.current.screenHeightDp < FORM_DIALOG_MIN_HEIGHT_DP),
+                LocalFullScreenForms provides phone,
             ) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     val view = hostState.view

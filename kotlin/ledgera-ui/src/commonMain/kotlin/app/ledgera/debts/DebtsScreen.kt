@@ -1,5 +1,6 @@
 package app.ledgera.debts
 
+import app.ledgera.ui.CheckRow
 import app.ledgera.ui.FormProblem
 import app.ledgera.ui.WalletSelector
 import app.ledgera.ui.formMaxHeight
@@ -547,14 +548,7 @@ internal fun DeletePaymentConfirmDialog(
     ) {
         Text("${DateValidation.formatForDisplay(payment.paymentDate)} · ${payment.principalPaid.regionAmount()}")
         if (payment.recordId != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = deleteLinkedRecord,
-                    onCheckedChange = onDeleteLinkedRecordChange,
-                    enabled = !submitting,
-                )
-                LText("Delete linked operation row too")
-            }
+            CheckRow("Delete linked operation row too", deleteLinkedRecord, enabled = !submitting, onChange = onDeleteLinkedRecordChange)
             OverdraftWarning(overdrafts)
         } else {
             Caption("This payment has no linked operation row")

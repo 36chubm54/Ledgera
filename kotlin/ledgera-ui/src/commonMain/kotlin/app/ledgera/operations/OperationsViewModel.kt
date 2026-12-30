@@ -1,5 +1,6 @@
 package app.ledgera.operations
 
+import app.ledgera.localization.inputText
 import app.ledgera.ui.SaveTarget
 import app.ledgera.bridge.KeyedRow
 import app.ledgera.bridge.LedgerVersion
@@ -1377,7 +1378,7 @@ class OperationsViewModel(
             type = type,
             date = date.toDisplayDate(),
             walletId = walletId,
-            amountOriginal = amountOriginal.toDecimalText(),
+            amountOriginal = amountOriginal.inputText(),
             currency = currency,
             rateAtOperation = rateAtOperation,
             amountBase = amountBase.toDecimalText(),
@@ -1393,7 +1394,7 @@ class OperationsViewModel(
             fromWalletId = fromWalletId,
             toWalletId = toWalletId,
             date = date.toDisplayDate(),
-            amount = amountOriginal.toDecimalText(),
+            amount = amountOriginal.inputText(),
             currency = currency,
             note = note,
         )

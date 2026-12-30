@@ -198,6 +198,17 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Kotlin clients: sums no longer break in the middle of a number. Where one does not fit it is drawn smaller or goes under its words: the wallets, the journal, the asset structure, the monthly report and the summary. The asset ring stays inside its card.
+- Kotlin clients: capital and cash-flow charts open at the latest months in a wide window too, and the monthly report there shows all its months instead of nine and a scroll bar.
+- Kotlin clients, accessibility: a switch or a box to tick is one line that can be tapped anywhere and is read out with its words; the tag colour button and the boxes in lists have names; card titles are headings.
+- Kotlin clients: a form that has not been filled in yet says what is missing in grey, not in red (asset date, wallet name, rate, distribution item), and a new budget cannot be created while something is missing.
+- Kotlin clients: edit forms show amounts the way the region writes them ("180 000,00" instead of "180000.00"); a percent keeps all its digits.
+- Kotlin clients: the default category "Mandatory" and the sources of rates are named in the person's language, and technical wording is gone from the report filters and the form of an own rate source. The source of a rate typed by hand is optional.
+- Kotlin clients: "Net worth" in Analytics never counted assets and is now called "Money in wallets"; the capital chart there says the same.
+- Kotlin clients: "Delete" is red everywhere, and the chosen icon of a wallet has an outline like the chosen colour.
+- Android: with the largest text of the system the report filters, the capital chart, the journal and the form for joining a group stay readable.
+- Android: a phone on its side keeps the layout of a phone instead of that of a tablet.
+- Android: rows of assets and distribution items are tall enough for a finger, and the buttons of a budget are under the budget itself; a second tap lets go of it.
 - Analytics: with no expenses the "Expenses by category" card is as wide as the others, on a phone and in a narrow window.
 - Android: a message rises from the bottom over everything else, no longer out of a corner, and leaves the bar under it to the finger.
 - Android: the bar over the screen, the tabs of "More" and the pages of the settings keep the same edges, corners and distances as the cards under them.

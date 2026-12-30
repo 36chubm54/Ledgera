@@ -1,5 +1,10 @@
 package app.ledgera.operations
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.ledgera.ui.AdaptiveRow
+import app.ledgera.ui.shrinkToFit
+import app.ledgera.ui.DestructiveTextButton
 import app.ledgera.ui.FormProblem
 import app.ledgera.ui.chosenFileLabel
 import app.ledgera.ui.SaveTarget
@@ -1154,7 +1159,7 @@ private fun EditOperationDialog(
         confirmButton = {
             WhenEditable {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onDelete) { LText("Delete") }
+                    DestructiveTextButton(onDelete, "Delete")
                     Button(onClick = onSave, enabled = validationError == null) { LText("Save") }
                 }
             }
@@ -1337,7 +1342,7 @@ private fun EditTransferDialog(
         confirmButton = {
             WhenEditable {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onDelete, enabled = !submitting) { LText("Delete") }
+                    DestructiveTextButton(onDelete, "Delete", enabled = !submitting)
                     Button(onClick = onSave, enabled = validationError == null && !submitting) {
                         LText(if (submitting) "Saving..." else "Save")
                     }
@@ -1522,6 +1527,8 @@ private fun ImportPreviewDialog(
     )
 }
 
+private val JournalTitleMinWidth = 112.dp
+
 @Composable
 private fun OperationRow(
     item: OperationJournalItem,
@@ -1535,6 +1542,7 @@ private fun OperationRow(
 ) {
     val localization = LocalAppLocalization.current
     val containerColor = CardDefaults.cardColors().containerColor
+    val tickedName = "${item.title.systemDisplayName()}, ${RegionFormatRuntime.localizeNumbersIn(journalAmountText(item))}"
     Card(
         Modifier
             .fillMaxWidth()
@@ -1547,50 +1555,58 @@ private fun OperationRow(
                     checked = selected,
                     onCheckedChange = { onClick() },
                     enabled = item.bulkSelectable,
+                    modifier = Modifier.semantics { contentDescription = tickedName },
                 )
             }
             Column(Modifier.weight(1f)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    // The title takes what is left and ellipsizes; the amount always stays on one line.
-                    Row(
-                        Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        item.wallet?.let { WalletBadge(it, 24.dp) }
-                        if (item.transferId != null) {
-                            LText(
-                                item.title,
-                                modifier = Modifier.weight(1f, fill = false),
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        } else {
-                            Text(
-                                item.title.systemDisplayName(),
-                                modifier = Modifier.weight(1f, fill = false),
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                // The title ellipsizes beside the amount; where large text leaves it a few letters, the amount goes under it.
+                AdaptiveRow(
+                    Modifier.fillMaxWidth(),
+                    minLeadingWidth = JournalTitleMinWidth,
+                    spacing = LedgeraSpacing.sm,
+                    lineSpacing = LedgeraSpacing.xs,
+                    leading = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            item.wallet?.let { WalletBadge(it, 24.dp) }
+                            if (item.transferId != null) {
+                                LText(
+                                    item.title,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else {
+                                Text(
+                                    item.title.systemDisplayName(),
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            item.targetWallet?.let { WalletBadge(it, 24.dp) }
                         }
-                        item.targetWallet?.let { WalletBadge(it, 24.dp) }
-                    }
-                    Text(
-                        RegionFormatRuntime.localizeNumbersIn(journalAmountText(item)),
-                        modifier = Modifier.padding(start = LedgeraSpacing.sm),
-                        maxLines = 1,
-                        softWrap = false,
-                        color = when (item.amountKind) {
-                            "income" -> ledgerIncomeColor()
-                            "expense", "mandatory_expense" -> ledgerExpenseColor()
-                            "transfer" -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.onSurface
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                }
+                    },
+                    trailing = {
+                        Text(
+                            RegionFormatRuntime.localizeNumbersIn(journalAmountText(item)),
+                            modifier = Modifier.shrinkToFit(),
+                            maxLines = 1,
+                            softWrap = false,
+                            color = when (item.amountKind) {
+                                "income" -> ledgerIncomeColor()
+                                "expense", "mandatory_expense" -> ledgerExpenseColor()
+                                "transfer" -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    },
+                )
                 Spacer(Modifier.height(LedgeraSpacing.xs))
                 LText(
                     "${DateValidation.formatForDisplay(item.metaDate)} · ${localization.text(item.metaType)} · ${item.metaWallet.systemDisplayName()}",

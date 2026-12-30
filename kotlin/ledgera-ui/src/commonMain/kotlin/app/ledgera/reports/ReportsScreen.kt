@@ -133,14 +133,14 @@ fun ReportsScreen(
                     )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xl)) {
-                    // Each pair stays together when the line breaks.
-                    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                        FilterChip(state.tagMode == "or", { viewModel.updateTagMode("or") }, label = { LText("Tags OR") })
-                        FilterChip(state.tagMode == "and", { viewModel.updateTagMode("and") }, label = { LText("Tags AND") })
+                    // Each pair stays together when the line breaks, until large text leaves no room even for the pair.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                        FilterChip(state.tagMode == "or", { viewModel.updateTagMode("or") }, label = { LText("Any of the tags") })
+                        FilterChip(state.tagMode == "and", { viewModel.updateTagMode("and") }, label = { LText("All of the tags") })
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                        FilterChip(state.totalsMode == "fixed", { viewModel.updateTotalsMode("fixed") }, label = { LText("Fixed") })
-                        FilterChip(state.totalsMode == "current", { viewModel.updateTotalsMode("current") }, label = { LText("Current") })
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                        FilterChip(state.totalsMode == "fixed", { viewModel.updateTotalsMode("fixed") }, label = { LText("At operation rates") })
+                        FilterChip(state.totalsMode == "current", { viewModel.updateTotalsMode("current") }, label = { LText("At current rates") })
                     }
                     FilterChip(state.groupByCategory, { viewModel.updateGrouping(!state.groupByCategory) }, label = { LText("Group by category") })
                 }

@@ -2,6 +2,10 @@
 
 package app.ledgera.settings
 
+import androidx.compose.ui.text.style.TextOverflow
+import app.ledgera.ui.dialogWidth
+import app.ledgera.ui.FormDialog
+import app.ledgera.ui.SwitchLine
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +25,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,19 +93,12 @@ fun SyncSection(viewModel: SyncViewModel) {
 
     LedgeraCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    LText("Sync between devices", style = MaterialTheme.typography.titleMedium)
-                    LText(
-                        "Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ledgera.colors.muted,
-                    )
-                }
-                Switch(
-                    checked = state.enabled,
-                    onCheckedChange = { if (it) viewModel.enable() else viewModel.disable() },
-                    enabled = !state.busy,
+            SwitchLine(state.enabled, { if (it) viewModel.enable() else viewModel.disable() }, enabled = !state.busy) {
+                LText("Sync between devices", style = MaterialTheme.typography.titleMedium)
+                LText(
+                    "Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
                 )
             }
             // Above the details: they push it out of sight once a device is paired.
@@ -150,19 +146,12 @@ fun SyncSection(viewModel: SyncViewModel) {
                     TextButton(onClick = { joinTarget = null; showJoinDialog = true }, enabled = !state.busy) { LText("Join a group") }
                 }
                 if (state.peers.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            LText("Sync automatically", style = MaterialTheme.typography.bodyMedium)
-                            LText(
-                                syncProgressText(status.syncing, status.lastSyncSeconds, currentEpochSeconds()),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Ledgera.colors.muted,
-                            )
-                        }
-                        Switch(
-                            checked = state.autoSync,
-                            onCheckedChange = viewModel::setAutoSync,
-                            enabled = !state.busy,
+                    SwitchLine(state.autoSync, viewModel::setAutoSync, enabled = !state.busy) {
+                        LText("Sync automatically", style = MaterialTheme.typography.bodyMedium)
+                        LText(
+                            syncProgressText(status.syncing, status.lastSyncSeconds, currentEpochSeconds()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Ledgera.colors.muted,
                         )
                     }
                     LText(
@@ -595,13 +584,13 @@ private fun JoinSyncGroupDialog(
     val codeLength = code.count { it.isLetterOrDigit() }
     val valid = address.isNotBlank() && (codeLength == PAIRING_CODE_LENGTH || (device == null && codeLength == 0))
     val submit: () -> Unit = { if (valid && !busy) onJoin(address, code) }
-    AlertDialog(
+    FormDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         properties = formProperties(address, code),
         title = { LText(if (device == null) "Join a group" else "Join ${device.name}") },
         text = {
             Column(
-                Modifier.width(420.dp).formKeyboardNavigation(onDismiss, submit),
+                Modifier.dialogWidth().formKeyboardNavigation(onDismiss, submit),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 LText(
@@ -612,7 +601,7 @@ private fun JoinSyncGroupDialog(
                     OutlinedTextField(
                         address,
                         { address = it.trim() },
-                        label = { LText("Device address") },
+                        label = { LText("Device address", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingText = { LText("Example: 192.168.1.20 or 127.0.0.1:53320. For a device that is already paired, leave the code empty.") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().shortcutTextInput(),
@@ -621,7 +610,7 @@ private fun JoinSyncGroupDialog(
                 OutlinedTextField(
                     code,
                     { code = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == ' ' }.take(12) },
-                    label = { LText("Pairing code") },
+                    label = { LText("Pairing code", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus).shortcutTextInput(),
                 )

@@ -1,5 +1,8 @@
 package app.ledgera.budget
 
+import app.ledgera.theme.LocalPhoneLayout
+import app.ledgera.ui.shownAboveCreateButton
+import app.ledgera.ui.FormProblem
 import app.ledgera.ui.FieldPair
 import app.ledgera.ui.AmountKeyboard
 import app.ledgera.ui.FormDialog
@@ -102,13 +105,15 @@ fun BudgetScreen(
     }
     val viewOnly = LocalViewOnly.current
     val chosen = state.selectedBudgetId != null
+    val phone = LocalPhoneLayout.current
     PageScaffold(
         modifier = modifier,
         loading = state.loading,
         create = if (viewOnly) emptyList() else listOf(PageAction("New budget", onClick = viewModel::openCreateDialog)),
         menu = listOfNotNull(
-            PageAction("Edit limit", enabled = chosen, onClick = viewModel::openEditLimit).takeUnless { viewOnly },
-            PageAction("Delete", enabled = chosen, onClick = viewModel::requestDelete).takeUnless { viewOnly },
+            // A phone has them under the budget itself.
+            PageAction("Edit limit", enabled = chosen, onClick = viewModel::openEditLimit).takeUnless { viewOnly || phone },
+            PageAction("Delete", enabled = chosen, onClick = viewModel::requestDelete).takeUnless { viewOnly || phone },
             PageAction("Refresh", onClick = viewModel::refresh),
         ),
         toolbar = {
@@ -172,6 +177,7 @@ private fun BudgetList(
 ) {
     val listState = rememberPlaceListState(scroll, ready = state.results.isNotEmpty())
     ScrollToRow(state.scrollToBudgetId, listState, scroll, { id -> state.results.indexOfFirst { it.budget.id == id } }, viewModel::budgetShown)
+    val phone = LocalPhoneLayout.current
     SectionCard("Budgets", modifier) {
         if (state.loading && state.results.isEmpty()) CircularProgressIndicator()
         else if (state.results.isEmpty()) EmptyState("No budgets found")
@@ -181,7 +187,21 @@ private fun BudgetList(
             contentPadding = createButtonPadding(),
         ) {
             items(state.results, key = { it.budget.id }) { result ->
-                BudgetRow(result, state.selectedBudgetId == result.budget.id, onOpenRecords) { viewModel.selectBudget(result.budget.id) }
+                val selected = state.selectedBudgetId == result.budget.id
+                BudgetRow(
+                    result,
+                    selected,
+                    onOpenRecords,
+                    onClick = { if (selected && phone) viewModel.clearSelection() else viewModel.selectBudget(result.budget.id) },
+                    actions = if (!selected || !phone) null else ({
+                        WhenEditable {
+                            FlowRow(Modifier.shownAboveCreateButton(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                                OutlinedButton(onClick = viewModel::openEditLimit) { LText("Edit limit") }
+                                DestructiveOutlinedButton(onClick = viewModel::requestDelete, label = "Delete")
+                            }
+                        }
+                    }),
+                )
             }
         }
     }
@@ -193,6 +213,7 @@ private fun BudgetRow(
     selected: Boolean,
     onOpenRecords: (OperationFilter) -> Unit,
     onClick: () -> Unit,
+    actions: (@Composable () -> Unit)? = null,
 ) {
     val localization = LocalAppLocalization.current
     val visualState = budgetVisualState(result.status, result.paceStatus)
@@ -223,6 +244,7 @@ private fun BudgetRow(
                     localization.text("Spent ${result.spentBase.regionAmount()}"),
                     result.spentFilter,
                     onOpenRecords,
+                    oneLine = false,
                 )
                 Text(" · ${localization.text("Remaining ${result.remainingBase.regionAmount()}")}")
             }
@@ -234,6 +256,7 @@ private fun BudgetRow(
             )
             LText("${result.usagePct.formatOne()}% used · ${localization.text(visualState)}", color = tone, style = MaterialTheme.typography.labelLarge)
             result.forecastStatusKey?.let { key -> Caption(forecastText(key, result)) }
+            actions?.invoke()
         }
     }
 }
@@ -254,6 +277,7 @@ private fun Double.formatOne(): String = this.regionDecimal(1)
 
 @Composable
 private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewModel: BudgetViewModel) {
+    val problem = viewModel.validateDraft(draft)
     val initialFocus = rememberInitialFocusRequester()
     FormDialog(
         onDismissRequest = viewModel::closeCreateDialog,
@@ -285,10 +309,11 @@ private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMod
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     FilterChip(draft.includeMandatory, { viewModel.updateDraft(draft.copy(includeMandatory = !draft.includeMandatory)) }, label = { LText("Include mandatory") })
                 }
+                if (state.error == null) FormProblem(problem)
                 FormErrors(state.error)
             }
         },
-        confirmButton = { Button(onClick = viewModel::createBudget) { LText("Create") } },
+        confirmButton = { Button(onClick = viewModel::createBudget, enabled = problem == null && !state.loading) { LText("Create") } },
         dismissButton = { TextButton(onClick = viewModel::closeCreateDialog) { LText("Cancel") } },
     )
 }

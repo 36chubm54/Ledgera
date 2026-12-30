@@ -1,5 +1,8 @@
 package app.ledgera.mandatory
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.ledgera.localization.inputText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -99,6 +102,7 @@ private fun PendingPaymentLine(
     onShowRecord: (Long) -> Unit,
 ) {
     val editing = state.editedKey == row.key
+    val name = row.first.note.ifBlank { row.first.category.systemDisplayName() }
     val wallet = state.wallets.firstOrNull { it.id == row.walletId }
     Row(
         Modifier.fillMaxWidth().padding(vertical = LedgeraSpacing.sm),
@@ -108,12 +112,13 @@ private fun PendingPaymentLine(
             checked = row.checked,
             onCheckedChange = { viewModel.setChecked(row.key, it) },
             enabled = !state.inProgress,
+            modifier = Modifier.semantics { contentDescription = name },
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.md)) {
                 Column(Modifier.weight(1f)) {
-                    Text(row.first.note.ifBlank { row.first.category }, style = MaterialTheme.typography.titleSmall)
-                    Caption(row.first.category)
+                    Text(name, style = MaterialTheme.typography.titleSmall)
+                    Caption(row.first.category.systemDisplayName())
                 }
                 Text(row.amountText(), style = MaterialTheme.typography.titleSmall, maxLines = 1)
             }
@@ -165,7 +170,7 @@ private fun ColumnScope.PendingPaymentStatus(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LText(
-                "Looks already entered: ${DateValidation.formatForDisplay(similar.date)} · ${similar.category}",
+                "Looks already entered: ${DateValidation.formatForDisplay(similar.date)} · ${similar.category.systemDisplayName()}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.tertiary,
                 modifier = Modifier.weight(1f, fill = false),
@@ -232,7 +237,7 @@ private fun SkipQuestion(row: PendingPaymentRow, inProgress: Boolean, viewModel:
 /** The amount to book, as typed when it is not a number yet. */
 private fun PendingPaymentRow.amountText(): String {
     val currency = first.amountOriginal.currency
-    val number = if (amount == first.amountOriginal.toDecimalText()) first.amountOriginal.regionAmount() else amount
+    val number = if (amount == first.amountOriginal.inputText()) first.amountOriginal.regionAmount() else amount
     return if (isGroup) "${payments.size} × $number $currency" else "$number $currency"
 }
 

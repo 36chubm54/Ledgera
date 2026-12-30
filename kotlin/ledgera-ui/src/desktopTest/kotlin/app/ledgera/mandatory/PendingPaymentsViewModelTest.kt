@@ -154,7 +154,7 @@ class PendingPaymentsViewModelTest {
 
         val row = viewModel.state.value.rows.single()
         assertEquals(2, row.walletId)
-        assertEquals("11.00", row.amount)
+        assertEquals("11,00", row.amount)
     }
 
     @Test

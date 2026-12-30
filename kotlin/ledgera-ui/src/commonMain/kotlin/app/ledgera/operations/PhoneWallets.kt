@@ -1,5 +1,6 @@
 package app.ledgera.operations
 
+import app.ledgera.ui.shrinkToFit
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
@@ -144,7 +145,7 @@ private fun WalletRow(wallet: WalletOption, series: WalletBalanceSeries?) {
 
 @Composable
 private fun AmountText(amount: Money, style: TextStyle, color: Color = Color.Unspecified) {
-    Text("${amount.regionAmount()} ${amount.currency}", color = color, style = style, maxLines = 1, softWrap = false)
+    Text("${amount.regionAmount()} ${amount.currency}", Modifier.shrinkToFit(), color = color, style = style, maxLines = 1, softWrap = false)
 }
 
 @Composable

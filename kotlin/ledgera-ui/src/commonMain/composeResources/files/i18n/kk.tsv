@@ -336,7 +336,6 @@ First errors	Алдымен қателер
 Fix row	Жолды бекіту
 Fixed	Бекітілген
 Fixed amounts using operation-time rates	Операция кезіндегі бағамдар бойынша бекітілген сомалар
-For a standard JSON API with rates in $.rates. Technical mapping stays hidden.	Курстары $.rates ішінде берілетін стандартты JSON API үшін. Техникалық баптаулар жасырылған.
 Forecast remaining: {amount}	Болжамды қалдық: {amount}
 Forecast: overspend	Болжам: шығын шектен асады
 Forecast: overspend in {days} days	Болжам: шектен {days} күннен кейін асады
@@ -361,7 +360,6 @@ Group by category	Санат бойынша топтау
 Grouped category breakdown	Санат топтары бойынша бөлу
 History	Тарих
 Hour cost	Сағаттық шығын
-HTTPS endpoint	HTTPS мекенжайы
 Icon	Белгіше
 Import	Импорттау
 Import file changed after preview. Run preview again.	Алдын ала қараудан кейін импорт файлы өзгерді. Қарауды қайта іске қосыңыз.
@@ -409,9 +407,7 @@ Mandatory templates	Міндетті үлгілер
 Mandatory templates exported: {count}	Міндетті шығыс үлгілері экспортталды: {count}
 Mandatory templates imported: {count}	Міндетті шығыс үлгілері импортталды: {count}
 Manual	Қолмен
-Manual source label	Дереккөз атауын қолмен енгізу
 Manual source label contains unsupported characters	Дереккөз атауында жарамсыз таңбалар бар
-Manual source label is required	Дереккөз атауын енгізіңіз
 Manual source label must be 64 characters or fewer	Дереккөз атауы 64 таңбадан аспауы керек
 Manual template	Қолмен басқарылатын үлгі
 Manual-only	Тек қолмен
@@ -606,8 +602,6 @@ Tag	Тег
 Tag breakdown	Тегтер бойынша бөлу
 Tag color	Тег түсі
 Tags	Тегтер
-Tags AND	Тегтер ЖӘНЕ
-Tags OR	Тегтер НЕМЕСЕ
 Tags, comma-separated	Тегтерді үтірмен бөліңіз
 Target amount	Мақсатты сома
 Target amount must be greater than zero	Мақсатты сома нөлден үлкен болуы керек
@@ -666,7 +660,6 @@ Unsupported operations file format. Use .csv or .xlsx	Файл пішіміне 
 Unsupported report format	Есеп пішіміне қолдау көрсетілмейді
 Update	Жаңарту
 Update currency rate	Валюта бағамын жаңарту
-Use a short label such as manual or bank	manual немесе bank сияқты қысқа белгіні қолданыңыз
 Value	Мән
 Value must be zero or greater	Мән нөлден кем болмауы керек
 View report	Есепті көру
@@ -1339,8 +1332,6 @@ No rate: {currencies}	{currencies} бағамы жоқ
 incomplete	толық емес
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	Қалпына келтіру кілті базаны енді ашпайды. Баптаулардағы «Деректер» бетінде жаңасын жасаңыз
 The protection was not changed: something was still being saved. Try again in a moment	Қорғау өзгертілмеді: жазу әлі жүріп жатқан. Сәл кейінірек қайталаңыз
-Enter the start date	Басталу күнін енгізіңіз
-Enter the end date	Аяқталу күнін енгізіңіз
 Payment amount exceeds remaining debt	Төлем сомасы берешек қалдығынан көп
 Payment amount must be positive	Төлем сомасы нөлден үлкен болуы керек
 No currency rate for {currency} on {date}	{date} күніне {currency} бағамы жоқ: оны баптауларда қосыңыз
@@ -1600,3 +1591,25 @@ Stay here	Осында қалу
 Go on without it	Онсыз жалғастыру
 If you go on, Ledgera opens without it. The entries of {name} come later, when the two devices connect again.	Жалғастырсаңыз, Ledgera онсыз ашылады. {name} құрылғысындағы жазбалар құрылғылар қайта байланысқанда келеді.
 The ledger of the other device has not arrived yet. It comes when the two connect again.	Басқа құрылғыдағы есеп әлі келген жоқ. Ол құрылғылар қайта байланысқанда келеді.
+Any of the tags	Кез келген тег
+All of the tags	Барлық тег бірге
+At operation rates	Операция бағамы
+At current rates	Ағымдағы бағам
+Money in wallets	Әмияндардағы ақша
+Money in wallets by month, without assets	Әмияндардағы ақша айлар бойынша, активтерсіз
+National Bank of Kazakhstan	Қазақстан Ұлттық Банкі
+Bank of Russia	Ресей Банкі
+ExchangeRate-API	ExchangeRate-API
+Built-in rates	Кірістірілген бағамдар
+Saved rates	Сақталған бағамдар
+Entered by hand	Қолмен енгізілген
+Source (optional)	Дереккөз (міндетті емес)
+Where the rate is from, in Latin letters. For example: bank	Бағам қайдан алынды, латын әріптерімен. Мысалы: bank
+For a service that returns its rates as an ordinary JSON list. The technical settings stay hidden.	Бағамдарды қарапайым JSON тізімімен беретін сервис үшін. Техникалық баптаулар жасырылған.
+Service address, starting with https://	Сервис мекенжайы, https:// деп басталады
+Currency is required	Валютаны көрсетіңіз
+Rate is required	Бағамды көрсетіңіз
+Percent is required	Пайызды көрсетіңіз
+Budget limit is required	Шекті көрсетіңіз
+Start date is required	Басталу күнін енгізіңіз
+End date is required	Аяқталу күнін енгізіңіз

@@ -1,5 +1,7 @@
 package app.ledgera.ui
 
+import app.ledgera.theme.LocalPhoneLayout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -35,8 +37,12 @@ import app.ledgera.validation.DateValidation
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Height of a chart card, the same on the dashboard and in analytics. */
-internal val ChartCardHeight = 360.dp
+/** Height of a chart card, the same on the dashboard and in analytics. Large text needs a taller one. */
+@Composable
+internal fun chartCardHeight(): Dp = 360.dp * maxOf(1f, LocalDensity.current.fontScale)
+
+/** On a phone the words over a chart take as much as they need, and the chart keeps this. */
+private val PhoneChartHeight = 220.dp
 
 /** The capital at the end of a month, "2026-05". */
 internal class CapitalPoint(val month: String, val balance: Money)
@@ -49,11 +55,12 @@ internal fun CapitalCard(
     notice: @Composable ColumnScope.() -> Unit = {},
 ) {
     var pointed by remember(points.map { it.month to it.balance }) { mutableStateOf<Int?>(null) }
-    SectionCard("Capital dynamics", Modifier.height(ChartCardHeight), contentSpacing = LedgeraSpacing.xs) {
+    val phone = LocalPhoneLayout.current
+    SectionCard("Capital dynamics", if (phone) Modifier else Modifier.height(chartCardHeight()), contentSpacing = LedgeraSpacing.xs) {
         caption?.let { Caption(it) }
         notice()
         if (points.isEmpty()) return@SectionCard EmptyState("No capital data")
-        CapitalChart(points, pointed, { pointed = it }, Modifier.fillMaxWidth().weight(1f))
+        CapitalChart(points, pointed, { pointed = it }, Modifier.fillMaxWidth().then(if (phone) Modifier.height(PhoneChartHeight) else Modifier.weight(1f)))
         Box(Modifier.fillMaxWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
             val point = pointed?.let(points::getOrNull)
             if (point != null) {
@@ -82,9 +89,10 @@ private fun CapitalChart(points: List<CapitalPoint>, pointed: Int?, onPoint: (In
     val axisColor = MaterialTheme.colorScheme.outlineVariant
     val lineColor = MaterialTheme.colorScheme.primary
     val surfaceColor = MaterialTheme.colorScheme.surface
+    val textScale = maxOf(1f, LocalDensity.current.fontScale)
     val pointerInset = with(LocalDensity.current) { ChartInset.toPx() }
     BoxWithConstraints(modifier) {
-        val contentWidth = maxOf(maxWidth, (points.size * 96).dp)
+        val contentWidth = maxOf(maxWidth, (points.size * 96).dp * textScale)
         val chartHeight = maxHeight
         Column(Modifier.fillMaxWidth().horizontalScroll(rememberChartScrollState())) {
             Box(Modifier.width(contentWidth).height(chartHeight)) {
@@ -95,7 +103,7 @@ private fun CapitalChart(points: List<CapitalPoint>, pointed: Int?, onPoint: (In
                 ) {
                     val inset = ChartInset.toPx()
                     val usableWidth = (size.width - inset * 2f).coerceAtLeast(1f)
-                    val baseline = size.height - 24.dp.toPx()
+                    val baseline = size.height - 24.dp.toPx() * textScale
                     val top = 10.dp.toPx()
                     val coords = values.mapIndexed { index, value ->
                         val x = if (values.size == 1) size.width / 2f else inset + index.toFloat() / values.lastIndex * usableWidth
@@ -135,7 +143,7 @@ private fun MonthLabels(labels: List<String>, modifier: Modifier) {
         content = {
             labels.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         },
-        modifier = modifier.height(20.dp).fillMaxWidth(),
+        modifier = modifier.height(20.dp * maxOf(1f, LocalDensity.current.fontScale)).fillMaxWidth(),
     ) { measurables, constraints ->
         val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
         val width = constraints.maxWidth

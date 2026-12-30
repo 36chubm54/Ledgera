@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.SwitchLine
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,7 +12,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,16 +90,13 @@ internal fun UpdateSection(viewModel: UpdateViewModel, onInstall: () -> Unit) {
                     color = Ledgera.colors.muted,
                 )
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    LText("Check daily and download in the background", style = MaterialTheme.typography.bodyMedium)
-                    LText(
-                        "Nothing is installed until you choose it.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ledgera.colors.muted,
-                    )
-                }
-                Switch(checked = status.automatic, onCheckedChange = viewModel::setAutomatic, enabled = !state.installing)
+            SwitchLine(status.automatic, viewModel::setAutomatic, enabled = !state.installing) {
+                LText("Check daily and download in the background", style = MaterialTheme.typography.bodyMedium)
+                LText(
+                    "Nothing is installed until you choose it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ledgera.colors.muted,
+                )
             }
         }
     }

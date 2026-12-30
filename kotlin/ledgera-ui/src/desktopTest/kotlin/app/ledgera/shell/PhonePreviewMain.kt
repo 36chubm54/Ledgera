@@ -1,5 +1,6 @@
 package app.ledgera.shell
 
+import app.ledgera.theme.isPhoneWindow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
@@ -80,11 +81,11 @@ fun main(args: Array<String>) {
             ),
         ).also { it.start(flowOf(false)) }
         scene = ImageComposeScene((width * PREVIEW_DENSITY).toInt(), (height * PREVIEW_DENSITY).toInt(), density) {
-            LedgeraTheme(appearance = appearance, phone = width < 600) {
+            LedgeraTheme(appearance = appearance, phone = isPhoneWindow(width, height)) {
                 CompositionLocalProvider(
                     LocalAppLocalization provides AppLocalization(language, region, catalogs),
                     LocalTouchHints provides TouchHints(true) {},
-                    LocalFullScreenForms provides (width < 600),
+                    LocalFullScreenForms provides isPhoneWindow(width, height),
                     LocalReducedMotion provides reduced,
                 ) {
                     Surface(Modifier.fillMaxSize()) {
@@ -92,7 +93,7 @@ fun main(args: Array<String>) {
                             ledger = ledger,
                             appearance = appearance,
                             onAppearanceChange = { appearance = it },
-                            sectionBar = if (width < 600) SectionBar.Bottom else SectionBar.Side,
+                            sectionBar = if (isPhoneWindow(width, height)) SectionBar.Bottom else SectionBar.Side,
                             outOfSight = { true },
                             regionOptions = regions,
                         )

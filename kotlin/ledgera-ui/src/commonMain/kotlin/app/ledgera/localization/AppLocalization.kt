@@ -222,7 +222,7 @@ data class AppLocalization(
     private companion object {
         const val OWN_MAIN_WALLET = "${LocalizationCatalogs.DEFAULT_WALLET_NAME} ("
 
-        val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment", "Commission")
+        val SYSTEM_DATA_NAMES = setOf(LocalizationCatalogs.DEFAULT_WALLET_NAME, "Debt", "Loan", "Debt payment", "Loan payment", "Commission", "Mandatory")
 
         val BUILT_IN_LABELS = mapOf(
             "income" to "Income",

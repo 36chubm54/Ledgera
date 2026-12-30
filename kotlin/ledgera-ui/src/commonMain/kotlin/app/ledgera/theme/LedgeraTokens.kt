@@ -24,6 +24,15 @@ import androidx.compose.ui.unit.sp
  */
 val LocalPhoneLayout = staticCompositionLocalOf { false }
 
+/**
+ * Whether a window of [width] by [height] dp is that of a phone. One on its side is wide enough for the
+ * layout of a tablet, but too low for its bars and side-by-side cards.
+ */
+fun isPhoneWindow(width: Int, height: Int): Boolean = width < PHONE_MAX_WIDTH_DP || height < PHONE_MAX_HEIGHT_DP
+
+private const val PHONE_MAX_WIDTH_DP = 600
+private const val PHONE_MAX_HEIGHT_DP = 480
+
 /** True where a form takes the whole screen: a phone, also on its side, where a dialog has no room over the keyboard. */
 val LocalFullScreenForms = staticCompositionLocalOf { false }
 

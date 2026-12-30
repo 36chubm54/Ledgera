@@ -1,5 +1,7 @@
 package app.ledgera.distribution
 
+import app.ledgera.ui.FormProblem
+import app.ledgera.ui.touchRowHeight
 import app.ledgera.ui.SplitRow
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.AmountKeyboard
@@ -121,8 +123,8 @@ fun DistributionScreen(
                 shortcutController.consume(ShortcutCommand.DistributionEdit)
                 val item = state.items.firstOrNull { it.id == state.selectedItemId }
                 val subitem = item?.subitems?.firstOrNull { it.id == state.selectedSubitemId }
-                val editDialog = subitem?.let { DistributionDialog.EditNode(it.id, true, it.name, it.pct.toString()) }
-                    ?: item?.let { DistributionDialog.EditNode(it.id, false, it.name, it.pct.toString()) }
+                val editDialog = subitem?.let { DistributionDialog.EditNode(it.id, true, it.name, it.pct.inputText()) }
+                    ?: item?.let { DistributionDialog.EditNode(it.id, false, it.name, it.pct.inputText()) }
                 if (editDialog != null) dialog = editDialog else viewModel.reportSelectionRequired()
             }
             ShortcutCommand.DistributionDelete -> {
@@ -271,8 +273,8 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
                     ) { LText("+ Subitem", maxLines = 1) }
                     OutlinedButton(
                         onClick = {
-                            selectedSubitem?.let { openDialog(DistributionDialog.EditNode(it.id, true, it.name, it.pct.toString())) }
-                                ?: selectedItem?.let { openDialog(DistributionDialog.EditNode(it.id, false, it.name, it.pct.toString())) }
+                            selectedSubitem?.let { openDialog(DistributionDialog.EditNode(it.id, true, it.name, it.pct.inputText())) }
+                                ?: selectedItem?.let { openDialog(DistributionDialog.EditNode(it.id, false, it.name, it.pct.inputText())) }
                         },
                         enabled = selectedItem != null,
                     ) { LText("Edit", maxLines = 1) }
@@ -307,12 +309,13 @@ private fun DistributionItemRow(
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
             .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier)
             .clickable { viewModel.selectItem(item.id) }
+            .touchRowHeight()
             .padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (item.subitems.isNotEmpty()) {
             Box(
-                Modifier.width(32.dp).clickable { viewModel.toggleExpanded(id) },
+                Modifier.width(32.dp).clickable { viewModel.toggleExpanded(id) }.touchRowHeight(),
                 contentAlignment = Alignment.Center,
             ) { Text(if (expanded) "▾" else "▸") }
         } else {
@@ -335,6 +338,7 @@ private fun DistributionSubitemRow(
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
             .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier)
             .clickable { viewModel.selectSubitem(itemId, subitem.id) }
+            .touchRowHeight()
             .padding(horizontal = LedgeraSpacing.sm, vertical = LedgeraSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -518,9 +522,9 @@ private val distributionFields = arrayOf(
 private fun DistributionDialog.EditNode.now(state: DistributionUiState): DistributionDraft? =
     if (subitem) {
         state.items.firstNotNullOfOrNull { item -> item.subitems.firstOrNull { it.id == id } }
-            ?.let { DistributionDraft(it.name, "", it.pct.toString()) }
+            ?.let { DistributionDraft(it.name, "", it.pct.inputText()) }
     } else {
-        state.items.firstOrNull { it.id == id }?.let { DistributionDraft(it.name, "", it.pct.toString()) }
+        state.items.firstOrNull { it.id == id }?.let { DistributionDraft(it.name, "", it.pct.inputText()) }
     }
 
 @Composable
@@ -611,10 +615,11 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
                 )
             }
             if (name.isBlank()) {
-                LText("Name is required", color = MaterialTheme.colorScheme.error)
+                FormProblem("Name is required")
             }
             when {
                 percentageOverLimit -> LText("Percent cannot be greater than 100", color = MaterialTheme.colorScheme.error)
+                pct.isBlank() -> FormProblem("Percent is required")
                 percentageInvalid -> LText("Enter a number from 0 to 100", color = MaterialTheme.colorScheme.error)
             }
         }
@@ -625,3 +630,6 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
         ) { LText("Save") }
     }, dismissButton = { TextButton(onClick = close) { LText("Cancel") } })
 }
+
+/** A percent to edit in a field: every digit it has, without the ".0" of a whole one. */
+private fun Double.inputText(): String = toString().removeSuffix(".0").regionNumber()
