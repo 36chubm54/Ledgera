@@ -8,6 +8,6 @@ enum class DesktopSection(val label: String) {
     Budget("Budget"),
     Debts("Debts"),
     Distribution("Distribution"),
-    Mandatory("Mandatory"),
+    Mandatory("Payments"),
     Settings("Settings"),
 }

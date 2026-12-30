@@ -403,7 +403,7 @@ Mandatory template deleted	Шаблон обязательного расход�
 Mandatory template is required	Выберите обязательный шаблон
 Mandatory template not found	Шаблон обязательного расхода не найден
 Mandatory template updated	Обязательный шаблон обновлён
-Mandatory templates	Обязательные шаблоны
+Mandatory payments	Обязательные платежи
 Mandatory templates exported: {count}	Экспортировано шаблонов обязательных расходов: {count}
 Mandatory templates imported: {count}	Импортировано шаблонов обязательных расходов: {count}
 Manual	Вручную
@@ -592,7 +592,7 @@ Switch to Budget	Перейти к бюджету
 Switch to Dashboard	Перейти к дашборду
 Switch to Debts	Перейти к долгам
 Switch to Distribution	Перейти к распределению
-Switch to Mandatory	Перейти к обязательным платежам
+Switch to Payments	Перейти к платежам
 Switch to Operations	Перейти к операциям
 Switch to Reports	Перейти к отчётам
 Switch to Settings	Перейти к настройкам
@@ -712,7 +712,7 @@ Secure storage refused the credential (exit {code})	Защищённое хра�
 Credential cannot contain line breaks	Ключ не может содержать переносы строк
 Credential cannot contain quotes or backslashes on macOS	На macOS ключ не может содержать кавычки и обратную косую черту
 Keychain request failed	Ошибка запроса к связке ключей
-Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.	Строки обязательных платежей здесь только для чтения. Измените шаблон на вкладке «Обязательные» или используйте выборочное удаление.
+Mandatory payment rows are read-only here. Edit the template on the Payments tab or use Selective delete.	Строки обязательных платежей здесь только для чтения. Измените шаблон на вкладке «Платежи» или используйте выборочное удаление.
 Sync between devices	Синхронизация между устройствами
 Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.	Устройства в одной сети обмениваются изменениями напрямую, без облака. Данные шифруются ключом группы.
 This device: {name}	Это устройство: {name}

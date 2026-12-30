@@ -139,7 +139,8 @@ This project adheres to Semantic Versioning.
 ### Changed
 
 - Dashboard: "Asset structure" looks the same with any number of categories: a ring beside the capital chart in a wide window, a bar of shares under the chart on a phone and in a narrow window. It was a bar for one category and a ring from the second on. The share of each category stands beside its name.
-- First-launch wizard and the new-profile form: KZT is chosen from the start whatever the region. The region's currency is still offered, next to it.
+- The "Mandatory" tab is called "Payments" on every platform, as it already was on Android; the list on it is headed "Mandatory payments". The data and the word in the reports stay.
+- First-launch wizard and the new-profile form choose the currency of the country the device is in, and the wizard its regional format: by the SIM card or the network on Android, by the country set in Windows or the format of money in Linux, then by the time zone. No permission and no location are asked for. It used to follow the language of the system, so "Russian (Russia)" gave roubles in Kazakhstan. KZT stays where the country is not known. Installations in use keep their regional format.
 - Sync: the first load of a ledger into an empty device is about four times faster (5,000 made-up operations between two devices on one computer: 1.3 s instead of 5.9 s). It is written whole or not at all: a connection that breaks in the middle no longer leaves half a ledger, the next exchange starts it over. Older builds still connect both ways.
 - Forms: a field that is still empty is asked for in a quiet color; red is left for mistakes. An empty distribution structure is no longer reported as a mistake.
 - Reports: the tag choice (OR, AND) and the rates (fixed, current) stand in groups of their own.

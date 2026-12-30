@@ -403,7 +403,7 @@ Mandatory template deleted	Міндетті шығыс үлгісі жойылд
 Mandatory template is required	Міндетті үлгіні таңдаңыз
 Mandatory template not found	Міндетті шығыс үлгісі табылмады
 Mandatory template updated	Міндетті үлгі жаңартылды
-Mandatory templates	Міндетті үлгілер
+Mandatory payments	Міндетті төлемдер
 Mandatory templates exported: {count}	Міндетті шығыс үлгілері экспортталды: {count}
 Mandatory templates imported: {count}	Міндетті шығыс үлгілері импортталды: {count}
 Manual	Қолмен
@@ -592,7 +592,7 @@ Switch to Budget	Бюджетке өту
 Switch to Dashboard	Дашбордқа өту
 Switch to Debts	Қарыздарға өту
 Switch to Distribution	Үлестіруге өту
-Switch to Mandatory	Міндетті төлемдерге өту
+Switch to Payments	Төлемдерге өту
 Switch to Operations	Операцияларға өту
 Switch to Reports	Есептерге өту
 Switch to Settings	Баптауларға өту
@@ -712,7 +712,7 @@ Secure storage refused the credential (exit {code})	Қорғалған қойм�
 Credential cannot contain line breaks	Кілтте жол ауысуы болмауы керек
 Credential cannot contain quotes or backslashes on macOS	macOS жүйесінде кілтте тырнақша мен кері қиғаш сызық болмауы керек
 Keychain request failed	Кілттер байламына сұрау сәтсіз аяқталды
-Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete.	Міндетті төлем жолдарын мұнда өзгертуге болмайды. Үлгіні «Міндетті» қойындысында өзгертіңіз немесе таңдап жоюды пайдаланыңыз.
+Mandatory payment rows are read-only here. Edit the template on the Payments tab or use Selective delete.	Міндетті төлем жолдарын мұнда өзгертуге болмайды. Үлгіні «Төлемдер» қойындысында өзгертіңіз немесе таңдап жоюды пайдаланыңыз.
 Sync between devices	Құрылғылар арасындағы синхрондау
 Devices on the same network exchange changes directly, without a cloud. Data is encrypted with the group key.	Бір желідегі құрылғылар өзгерістермен бұлтсыз, тікелей алмасады. Деректер топ кілтімен шифрланады.
 This device: {name}	Осы құрылғы: {name}

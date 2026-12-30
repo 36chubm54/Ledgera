@@ -56,7 +56,7 @@ fun main(args: Array<String>) {
     val width = args.getOrElse(3) { "412" }.toInt()
     val height = args.getOrElse(4) { "844" }.toInt()
     val density = Density(PREVIEW_DENSITY, args.getOrElse(5) { "1" }.toFloat())
-    val region = "KZ"
+    val region = System.getProperty("preview.region") ?: "KZ"
     RegionFormatRuntime.regionCode = region
     val catalogs = runBlocking {
         suspend fun catalog(code: String) = parseLocalizationCatalog(Res.readBytes("files/i18n/$code.tsv"))
@@ -99,7 +99,7 @@ fun main(args: Array<String>) {
                         )
                         if (System.getProperty("preview.setup") != null) {
                             app.ledgera.settings.InitialSetupWizard(
-                                ledger.engine, "KZT", language, region, regions, {}, {}, appearance,
+                                ledger.engine, app.ledgera.localization.regionCurrency(region), language, region, regions, {}, {}, appearance,
                                 { appearance = it }, ledger.sync, app.ledgera.settings.NoSettingsFileActions,
                                 ledger.account, canProtect = true, onCompleted = {},
                             )

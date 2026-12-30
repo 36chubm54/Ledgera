@@ -161,7 +161,7 @@ class LocalizationCoverageTest {
     private fun sourceFiles(): List<File> =
         listOf("src/commonMain/kotlin", "src/jvmShared/kotlin", "src/desktopMain/kotlin", "src/androidMain/kotlin")
             .map { File(moduleDir, it) }
-            .flatMap { root -> root.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList() }
+            .flatMap { root -> root.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name != TIME_ZONE_TABLE }.toList() }
 
     private data class Literal(val line: Int, val text: String)
 
@@ -243,8 +243,13 @@ class LocalizationCoverageTest {
     }
 
     private companion object {
+        /** Nothing but names of time zones. */
+        const val TIME_ZONE_TABLE = "TimeZoneCountries.kt"
+
         /** Literals that look like English text but never reach the screen untranslated. */
         val NON_UI_LITERALS = setOf(
+            // A call of Windows.
+            "GetUserDefaultGeoName",
             // The file windows of Android: failures that are logged by their type only, and a private name.
             "the document has no content", "the document cannot be written", "the document is not what was written", "file window failed: {x}", "export.{x}",
             // Names of secrets and of system stores on Android, and calls it never makes.

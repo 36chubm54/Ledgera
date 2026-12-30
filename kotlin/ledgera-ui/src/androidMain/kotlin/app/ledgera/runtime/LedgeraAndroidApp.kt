@@ -1,5 +1,6 @@
 package app.ledgera.runtime
 
+import app.ledgera.localization.regionCurrency
 import app.ledgera.theme.isPhoneWindow
 import app.ledgera.theme.LocalFullScreenForms
 import android.util.Log
@@ -54,8 +55,6 @@ import app.ledgera.ui.ContrastingSystemBars
 import app.ledgera.ui.LocalTouchHints
 import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.TouchHints
-import java.util.Currency
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -128,6 +127,8 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                     }
                     val regions = remember(language) { regionOptions(language) }
                     val currency = remember(region) { regionCurrency(region) }
+                    // An installation of an earlier version keeps a region taken from the language of the system.
+                    val homeCurrency = remember(currency) { settings.homeRegion?.let(::regionCurrency) ?: currency }
                     val changeLanguage: (AppLanguage) -> Unit = {
                         settings.language = it
                         language = it
@@ -178,7 +179,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         onRegionChange = changeRegion,
                         startupNotice = notice,
                         onStartupNoticeShown = { notice = null },
-                        suggestedCurrency = currency,
+                        suggestedCurrency = homeCurrency,
                         sectionBar = sectionBar,
                         appBuild = app.build,
                         outOfSight = { !app.isVisible },
@@ -234,7 +235,3 @@ internal suspend fun loadCatalogs(): LocalizationCatalogs = runCatching {
     Log.e("Ledgera", "localization catalogs failed to load: ${failure::class.java.simpleName}")
     LocalizationCatalogs.Empty
 }
-
-private fun regionCurrency(region: String): String? = runCatching {
-    Currency.getInstance(Locale.Builder().setRegion(region).build()).currencyCode
-}.getOrNull()

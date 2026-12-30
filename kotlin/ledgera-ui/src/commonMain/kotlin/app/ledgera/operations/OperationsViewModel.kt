@@ -184,7 +184,7 @@ internal fun journalKeyShown(records: List<OperationRecord>, key: String): Boole
 }
 
 internal const val MANDATORY_ROW_READ_ONLY_NOTICE =
-    "Mandatory payment rows are read-only here. Edit the template on the Mandatory tab or use Selective delete."
+    "Mandatory payment rows are read-only here. Edit the template on the Payments tab or use Selective delete."
 
 /** Days covered by the wallet sparklines on the Operations tab. */
 const val WALLET_SPARKLINE_DAYS = 30

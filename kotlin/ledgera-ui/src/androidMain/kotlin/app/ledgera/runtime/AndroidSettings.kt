@@ -2,8 +2,10 @@ package app.ledgera.runtime
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.telephony.TelephonyManager
 import app.ledgera.distribution.DEFAULT_DISTRIBUTION_AUTO_FREEZE_GRACE_DAYS
 import app.ledgera.localization.AppLanguage
+import app.ledgera.localization.HomeRegion
 import app.ledgera.localization.RegionOption
 import app.ledgera.lock.LedgerMarks
 import app.ledgera.settings.CloudSettingsStore
@@ -14,11 +16,19 @@ import app.ledgera.theme.LedgeraThemes
 import app.ledgera.theme.ThemeMode
 import java.io.File
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 
 /** The choices of this device: the look, the language and the region. Nothing secret goes here. */
 class AndroidSettings(context: Context) {
     private val preferences: SharedPreferences = context.getSharedPreferences("ledgera", Context.MODE_PRIVATE)
+
+    /** The country of the SIM card, the network or the time zone. None of them needs a permission. */
+    internal val homeRegion: String? by lazy {
+        val phone = context.getSystemService(TelephonyManager::class.java)
+        val told = listOf(runCatching { phone?.simCountryIso }, runCatching { phone?.networkCountryIso })
+        HomeRegion.of(told.map { it.getOrNull() }, TimeZone.getDefault().id)
+    }
 
     var appearance: AppearanceSettings
         get() = AppearanceSettings(
@@ -38,6 +48,7 @@ class AndroidSettings(context: Context) {
 
     var region: String
         get() = preferences.getString("format_region", null)
+            ?: homeRegion
             ?: Locale.getDefault().country.uppercase(Locale.ROOT).takeIf { it.length == 2 && it.all(Char::isLetter) }
             ?: "KZ"
         set(value) = preferences.edit().putString("format_region", value).apply()

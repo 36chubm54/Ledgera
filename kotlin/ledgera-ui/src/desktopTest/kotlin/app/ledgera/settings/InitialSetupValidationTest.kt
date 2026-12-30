@@ -6,11 +6,13 @@ import kotlin.test.assertNull
 
 class InitialSetupValidationTest {
     @Test
-    fun tengeIsTheDefaultAndRegionCurrencyStandsNextToIt() {
-        assertEquals(listOf("KZT", "GBP", "USD", "EUR", "RUB"), InitialSetupValidation.quickCurrencies("gbp"))
-        assertEquals(InitialSetupValidation.QUICK_CURRENCIES, InitialSetupValidation.quickCurrencies("RUB"))
+    fun currencyOfTheCountryLeadsTheQuickPicksAndIsChosen() {
+        assertEquals(listOf("GBP", "KZT", "USD", "EUR", "RUB"), InitialSetupValidation.quickCurrencies("gbp"))
+        assertEquals(listOf("RUB", "KZT", "USD", "EUR"), InitialSetupValidation.quickCurrencies("RUB"))
         assertEquals(InitialSetupValidation.QUICK_CURRENCIES, InitialSetupValidation.quickCurrencies(null))
-        assertEquals("KZT", InitialSetupValidation.DEFAULT_CURRENCY)
+        assertEquals("GBP", InitialSetupValidation.defaultCurrency("gbp"))
+        assertEquals("KZT", InitialSetupValidation.defaultCurrency(null))
+        assertEquals("KZT", InitialSetupValidation.defaultCurrency("XX"))
     }
 
     @Test
