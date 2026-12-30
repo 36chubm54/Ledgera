@@ -28,22 +28,19 @@ internal object InitialSetupValidation {
     /** Quick picks, as in the legacy first-run wizard; any other three-letter code can be typed. */
     val QUICK_CURRENCIES: List<String> = listOf("KZT", "USD", "EUR", "RUB")
 
-    /** Quick picks with the region's currency first when it is not one of them. */
+    /** The currency chosen until the user picks another, whatever the region. */
+    const val DEFAULT_CURRENCY: String = "KZT"
+
+    /** Quick picks with the region's currency next to the default one when it is not among them. */
     fun quickCurrencies(suggested: String?): List<String> {
         val normalized = suggested?.let(CurrencyValidation::normalizeCurrencyCode)
             ?.takeIf(CurrencyValidation::isValidCurrencyCode)
         return if (normalized == null || normalized in QUICK_CURRENCIES) {
             QUICK_CURRENCIES
         } else {
-            listOf(normalized) + QUICK_CURRENCIES
+            QUICK_CURRENCIES.take(1) + normalized + QUICK_CURRENCIES.drop(1)
         }
     }
-
-    /** The default base currency: the region's when it is known, KZT otherwise (legacy default). */
-    fun defaultCurrency(suggested: String?): String =
-        suggested?.let(CurrencyValidation::normalizeCurrencyCode)
-            ?.takeIf(CurrencyValidation::isValidCurrencyCode)
-            ?: "KZT"
 
     fun validate(input: InitialSetupInput): String? = when {
         !CurrencyValidation.isValidCurrencyCode(input.baseCurrency) -> "Currency code must contain 3 letters"
