@@ -1,5 +1,6 @@
 package app.ledgera.debts
 
+import app.ledgera.ui.FormProblem
 import app.ledgera.ui.WalletSelector
 import app.ledgera.ui.formMaxHeight
 import app.ledgera.ui.AmountKeyboard
@@ -573,7 +574,7 @@ private fun CreateDebtDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                FormErrors(validationError, engineError)
+                if (engineError != null) FormErrors(engineError) else FormProblem(validationError)
             }
         },
         confirmButton = {
@@ -652,7 +653,7 @@ private fun EditDebtDialog(
                         "Payments stay as they are: the remaining amount changes by the same difference. The opening operation row is updated too."
                     }
                 )
-                FormErrors(validationError, engineError)
+                if (engineError != null) FormErrors(engineError) else FormProblem(validationError)
             }
         },
         confirmButton = {
@@ -736,7 +737,7 @@ private fun DebtActionDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                FormErrors(validationError, engineError)
+                if (engineError != null) FormErrors(engineError) else FormProblem(validationError)
             }
         },
         confirmButton = {

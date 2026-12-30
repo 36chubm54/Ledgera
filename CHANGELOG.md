@@ -47,6 +47,7 @@ This project adheres to Semantic Versioning.
 - Android 0.1.12: released builds can be signed with a permanent key, which is made and kept outside the repository (`kotlin/ledgera-android/signing`). Trial builds are called "Ledgera debug" and install next to them.
 - Android 0.1.13: about once an hour the app wakes up in the background to sync, also when it is closed. Notifications, off until turned on in Settings, General, tell about auto-payments that are waiting and about sync when it needs an answer.
 - Android 0.1.14: profiles, as on the desktop: another ledger with its own base currency, wallets and sync group, empty, with the wallets of the open one, from a backup or from a sync group. With several of them the bar over the screen shows the letter of the open one, which opens the others. A profile is deleted only after its copy was read back from the chosen place. The region is chosen from the bottom of the screen, above the keyboard.
+- Android 0.1.15: a wallet in another currency shows its own balance first and the base currency under it, and keeps showing its own one when there is no rate.
 - Wallets are chosen from a list with search in every form and filter, Reports included, instead of rows of buttons: from the bottom of the screen on a phone, under the field on the desktop.
 - Settings: "About" with the version, the source code and the updates, which stood under "General".
 - Screens and tabs change with a short sideways motion, in the direction they lie; Back moves the other way. It is off when the system asks for less motion.
@@ -130,6 +131,8 @@ This project adheres to Semantic Versioning.
 
 ### Changed
 
+- Forms: a field that is still empty is asked for in a quiet color; red is left for mistakes. An empty distribution structure is no longer reported as a mistake.
+- Reports: the tag choice (OR, AND) and the rates (fixed, current) stand in groups of their own.
 - Reports: the three export buttons are one with a choice of the format; it remembers the last one and works once the report is generated.
 - Charts: the bars of the cash flow are wider, Analytics shows capital by month as the dashboard does, and assets of a single category are a bar instead of a ring.
 - Currency rates are requested by the engine itself instead of the `curl` program, with the same limits: HTTPS only, checked redirects, a pinned public address for custom providers, keys only for the original host.
@@ -187,6 +190,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Reports: PDF now names the same number of exported rows as XLSX and CSV. It also counted the lines of its summaries.
+- Phone: the header of the payments section has the same name as its tab.
 - Currency rates: when the chosen provider did not answer, the message no longer asks for the key of the spare one. Every provider shows its own answer instead of that of the last refresh, the default provider stays on after a failure, and the supported currencies include those the providers gave rates for.
 - Screen readers name the colors and icons of a wallet and the colors of a tag. An empty journal without a filter no longer blames the filter.
 - Analytics: the cash-flow bars name the day and the month under them; with some regions the months read "/2026". On a phone the year fits whole and half a month is seen at once.

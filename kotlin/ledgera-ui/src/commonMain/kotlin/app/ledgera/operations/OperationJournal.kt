@@ -131,7 +131,7 @@ private fun transferJournalItem(
     val income = records.firstOrNull { it.type == "income" }
     val primary = expense ?: income ?: records.first()
     val direction = if (expense != null && income != null) {
-        "${walletLabel(expense.walletId, walletsById)} -> ${walletLabel(income.walletId, walletsById)}"
+        "${walletLabel(expense.walletId, walletsById)} → ${walletLabel(income.walletId, walletsById)}"
     } else {
         walletLabel(primary.walletId, walletsById)
     }

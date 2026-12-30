@@ -541,7 +541,7 @@ Review current values, status, and snapshot details for tracked assets	Review cu
 Rows skipped: {count}	Rows skipped: {count}
 Rows to import: {count}	Rows to import: {count}
 Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}
-Run a read-only Rust AuditEngine v2 report for the selected database	Run a read-only Rust AuditEngine v2 report for the selected database
+Check the open ledger for mistakes. Nothing in it is changed.	Check the open ledger for mistakes. Nothing in it is changed.
 Run audit	Run audit
 Running...	Running...
 Save	Save
@@ -1584,3 +1584,4 @@ No color	No color
 Card	Card
 Savings	Savings
 Investments	Investments
+Target amount is required	Target amount is required

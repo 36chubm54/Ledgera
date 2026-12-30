@@ -1,5 +1,6 @@
 package app.ledgera.mandatory
 
+import app.ledgera.ui.FormProblem
 import app.ledgera.ui.chosenFileLabel
 import app.ledgera.ui.SaveTarget
 import androidx.compose.foundation.text.KeyboardOptions
@@ -449,7 +450,7 @@ internal fun MandatoryTemplateDialog(
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                FormErrors(validationError, engineError)
+                if (engineError != null) FormErrors(engineError) else FormProblem(validationError)
             }
         },
         confirmButton = {
@@ -514,7 +515,7 @@ internal fun AddMandatoryToRecordsDialog(
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                FormErrors(validationError, engineError)
+                if (engineError != null) FormErrors(engineError) else FormProblem(validationError)
             }
         },
         confirmButton = {

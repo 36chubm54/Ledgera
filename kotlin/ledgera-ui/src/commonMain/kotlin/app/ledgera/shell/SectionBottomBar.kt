@@ -87,6 +87,10 @@ internal val BOTTOM_BAR_SECTIONS = listOf(
 /** Settings are not among them: a phone keeps them in [SectionTopBar]. */
 internal val MORE_SECTIONS = DesktopSection.entries - BOTTOM_BAR_SECTIONS.toSet() - DesktopSection.Settings
 
+/** What a phone calls the section, in its bars: the full word does not fit a fifth of it in Russian. */
+private val DesktopSection.barLabel: String
+    get() = if (this == DesktopSection.Mandatory) "Payments" else label
+
 /** From left to right as the bottom bar and the tabs of "More" show them; the settings lie behind them all. */
 internal val PHONE_SECTION_ORDER = BOTTOM_BAR_SECTIONS + MORE_SECTIONS + DesktopSection.Settings
 
@@ -116,8 +120,7 @@ internal fun SectionBottomBar(
                             NavigationIcon(section.iconResources(), selected = section == selected)
                         }
                     },
-                    // The full word does not fit a fifth of a phone in Russian.
-                    label = { BarLabel(if (section == DesktopSection.Mandatory) "Payments" else section.label) },
+                    label = { BarLabel(section.barLabel) },
                 )
             }
             NavigationBarItem(
@@ -193,7 +196,7 @@ internal fun SectionTopBar(
     /** Which profile is open, when there are several. */
     profile: @Composable () -> Unit = {},
     onSettings: () -> Unit,
-) = PhoneTopBar(if (selected in MORE_SECTIONS) "More" else selected.label) {
+) = PhoneTopBar(if (selected in MORE_SECTIONS) "More" else selected.barLabel) {
     profile()
     TopBarMenu(menu, onSettings)
 }

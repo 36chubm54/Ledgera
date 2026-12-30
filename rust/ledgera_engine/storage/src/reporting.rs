@@ -3602,12 +3602,10 @@ pub fn report_export_pdf_themed(
     let pdf = render_pdf_document(&report.title, &sections).map_err(unbuilt_report)?;
     atomic_replace(Path::new(path), &pdf)?;
     return Ok(ReportExportResult {
-        exported_rows: (report.operations.len()
-            + report.transfers.len()
-            + report.monthly.len()
-            + report.categories.len()
-            + report.tags.len()
-            + report.debts.len()) as i64,
+        // As in the other formats: the rows of the main table, not those of the summaries.
+        exported_rows: (report.transfers.len()
+            + if report.filters.group_by_category { report.categories.len() } else { report.operations.len() })
+            as i64,
         path: path.to_owned(),
     });
     if report.filters.group_by_category {
@@ -4411,7 +4409,11 @@ mod tests {
             let csv = crate::test_support::temp_test_path("ledgera_report_names", "csv");
             report_export_csv(&db_path, &filters, csv.to_str().unwrap()).expect("export csv");
             let xlsx = crate::test_support::temp_test_path("ledgera_report_names", "xlsx");
-            report_export_xlsx(&db_path, &filters, xlsx.to_str().unwrap()).expect("export xlsx");
+            let exported = report_export_xlsx(&db_path, &filters, xlsx.to_str().unwrap()).expect("export xlsx");
+            let pdf = crate::test_support::temp_test_path("ledgera_report_names", "pdf");
+            let printed = report_export_pdf(&db_path, &filters, pdf.to_str().unwrap()).expect("export pdf");
+            std::fs::remove_file(&pdf).ok();
+            assert_eq!(printed.exported_rows, exported.exported_rows);
             let report = report_generate(&db_path, &filters).expect("report");
             let presentation = build_pdf_presentation_data(&report, true, &HashMap::new());
             let texts = [

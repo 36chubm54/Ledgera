@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 class MoneyValidationTest {
     @Test
     fun validatePositiveAmountRejectsInvalidAndRoundedZeroValues() {
+        assertEquals("Amount is required", MoneyValidation.validatePositiveAmount(" "))
         assertEquals("Amount must be a positive number", MoneyValidation.validatePositiveAmount("ten"))
         assertEquals("Amount must be a positive number", MoneyValidation.validatePositiveAmount("-1"))
         assertEquals("Amount must be a positive number", MoneyValidation.validatePositiveAmount("0.004"))

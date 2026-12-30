@@ -28,7 +28,7 @@ class OperationJournalTest {
         assertEquals("Transfer · transfer #7", items.single().title)
         assertEquals("2026-01-01", items.single().metaDate)
         assertEquals("transfer", items.single().metaType)
-        assertEquals("Main wallet -> USD wallet", items.single().metaWallet)
+        assertEquals("Main wallet → USD wallet", items.single().metaWallet)
         assertEquals(7, items.single().transferId)
         assertEquals(null, items.single().selectableRecordId)
     }
@@ -51,8 +51,8 @@ class OperationJournalTest {
         )
 
         assertEquals(listOf("transfer:7", "record:19", "transfer:8", "record:15"), items.map { it.key })
-        assertEquals("Main wallet -> USD wallet", items[0].metaWallet)
-        assertEquals("Main wallet -> USD wallet", items[2].metaWallet)
+        assertEquals("Main wallet → USD wallet", items[0].metaWallet)
+        assertEquals("Main wallet → USD wallet", items[2].metaWallet)
         assertEquals(2L, items[0].targetWallet?.id)
         assertEquals(true, items[1].bulkSelectable)
         assertEquals(false, items[3].bulkSelectable)

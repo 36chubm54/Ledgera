@@ -132,11 +132,16 @@ fun ReportsScreen(
                         showSuggestionsOnBlank = false,
                     )
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                    FilterChip(state.tagMode == "or", { viewModel.updateTagMode("or") }, label = { LText("Tags OR") })
-                    FilterChip(state.tagMode == "and", { viewModel.updateTagMode("and") }, label = { LText("Tags AND") })
-                    FilterChip(state.totalsMode == "fixed", { viewModel.updateTotalsMode("fixed") }, label = { LText("Fixed") })
-                    FilterChip(state.totalsMode == "current", { viewModel.updateTotalsMode("current") }, label = { LText("Current") })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.xl)) {
+                    // Each pair stays together when the line breaks.
+                    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                        FilterChip(state.tagMode == "or", { viewModel.updateTagMode("or") }, label = { LText("Tags OR") })
+                        FilterChip(state.tagMode == "and", { viewModel.updateTagMode("and") }, label = { LText("Tags AND") })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
+                        FilterChip(state.totalsMode == "fixed", { viewModel.updateTotalsMode("fixed") }, label = { LText("Fixed") })
+                        FilterChip(state.totalsMode == "current", { viewModel.updateTotalsMode("current") }, label = { LText("Current") })
+                    }
                     FilterChip(state.groupByCategory, { viewModel.updateGrouping(!state.groupByCategory) }, label = { LText("Group by category") })
                 }
                 Caption(
@@ -463,7 +468,7 @@ private fun ReportTransfersTable(result: app.ledgera.model.ReportResult) {
                                     ReportTableCell("#${row.transferId}", widths[1])
                                     ReportTableCell(row.fromWalletName.systemDisplayName(), widths[2])
                                     ReportTableCell(
-                                        "${row.sourceAmount.regionAmount()} ${row.sourceCurrency} -> ${row.targetAmount.regionAmount()} ${row.targetCurrency}",
+                                        "${row.sourceAmount.regionAmount()} ${row.sourceCurrency} → ${row.targetAmount.regionAmount()} ${row.targetCurrency}",
                                         widths[3],
                                         textColor = MaterialTheme.colorScheme.primary,
                                     )

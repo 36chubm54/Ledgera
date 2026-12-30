@@ -238,6 +238,8 @@ data class WalletOption(
     val iconKey: String = "wallet",
     /** Currencies the balance needs and this device has no rate for; [balance] must not be shown then. */
     val missingRates: List<String> = emptyList(),
+    /** The balance in the wallet's own currency, when [balance] is in another one and this one is known. */
+    val ownBalance: Money? = null,
 )
 
 /**

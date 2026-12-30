@@ -535,6 +535,8 @@ pub struct WalletBalanceDto {
     /// Currencies this wallet needs and this device has no rate for; `balance` must not be
     /// shown then. Always empty for a balance that needs no current rate.
     pub missing_rates: Vec<String>,
+    /// The same balance in the wallet's own currency, when that is not `currency` and is known.
+    pub own_balance: Option<MoneyDto>,
     pub color: String,
     pub icon: String,
 }
@@ -3185,6 +3187,9 @@ impl LedgeraEngine {
                 rows.into_iter()
                     .map(|row| WalletBalanceDto {
                         missing_rates: row.missing_rates,
+                        own_balance: row
+                            .own_balance
+                            .map(|(currency, minor)| minor_money(minor, &currency)),
                         ..wallet_balance_to_dto(
                             (row.wallet_id, row.name, row.currency, row.balance, 0),
                             &styles,
@@ -3947,6 +3952,7 @@ fn wallet_balance_to_dto(
         balance: minor_money(row.3 + row.4, &row.2),
         currency: row.2,
         missing_rates: Vec::new(),
+        own_balance: None,
         color,
         icon,
     }

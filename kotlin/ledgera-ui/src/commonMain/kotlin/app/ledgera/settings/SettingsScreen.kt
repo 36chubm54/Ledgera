@@ -1519,7 +1519,7 @@ private fun AuditSection(
                     color = Ledgera.colors.muted,
                 )
             } ?: LText(
-                "Run a read-only Rust AuditEngine v2 report for the selected database",
+                "Check the open ledger for mistakes. Nothing in it is changed.",
                 color = Ledgera.colors.muted,
             )
             if (hasFindings) {

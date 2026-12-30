@@ -464,6 +464,16 @@ fun FormErrors(vararg errors: String?) {
     }
 }
 
+/** What keeps a form from being saved. A field that waits to be filled in is a hint, not a mistake. */
+@Composable
+fun FormProblem(problem: String?) {
+    if (problem.isNullOrBlank()) return
+    val color = if (isMissingInput(problem)) Ledgera.colors.muted else MaterialTheme.colorScheme.error
+    LErrorText(problem, color = color, style = MaterialTheme.typography.bodySmall)
+}
+
+internal fun isMissingInput(problem: String): Boolean = problem.endsWith(" is required")
+
 /** Width modifier for dialog bodies. */
 fun Modifier.dialogWidth(width: Dp = LedgeraDialogWidth.form): Modifier = this.width(width)
 

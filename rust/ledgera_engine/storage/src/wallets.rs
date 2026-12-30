@@ -680,9 +680,15 @@ pub(crate) fn initial_balance_base(
 /// Active wallets in the base currency at the current rates.
 pub fn wallet_current_balance_rows(db_path: &str) -> StorageResult<Vec<WalletCurrentBalanceRow>> {
     let base = base_currency_code(db_path)?;
-    Ok(wallet_current_balances(db_path, &CurrentRates::load(db_path)?)?
+    let balances = wallet_current_balances(db_path, &CurrentRates::load(db_path)?)?;
+    let conn = open_sqlite_connection(db_path)?;
+    Ok(balances
         .into_iter()
         .map(|wallet| WalletCurrentBalanceRow {
+            own_balance: (!wallet.currency.trim().eq_ignore_ascii_case(base.trim()))
+                .then(|| wallet_native_balance_minor_in_tx(&conn, wallet.id).ok())
+                .flatten()
+                .map(|minor| (wallet.currency.trim().to_uppercase(), minor)),
             wallet_id: wallet.id,
             name: wallet.name,
             currency: base.clone(),
@@ -1888,11 +1894,30 @@ mod tests {
             .find(|row| row.wallet_id == 10)
             .unwrap();
         assert_eq!(row.balance, 1);
+        assert_eq!(row.own_balance, Some(("USD".to_owned(), 3)));
         let rows = wallet_current_balance_series(&db_path, (2026, 1, 4), 3).unwrap();
         assert_eq!(
             series_for(&rows, 10).points.last(),
             Some(&("2026-01-04".to_owned(), 1))
         );
+        remove_test_db(&db_path);
+    }
+
+    #[test]
+    fn a_foreign_wallet_knows_its_own_balance_without_a_rate_and_a_base_one_has_none() {
+        let db_path = wallet_series_test_db("own_balance");
+        insert_series_wallet(&db_path, 10, "USD", 5.0, true);
+        insert_series_record(&db_path, 10, "expense", "2026-01-02", 2.0, "USD");
+        let base = base_currency_code(&db_path).unwrap();
+        for row in wallet_current_balance_rows(&db_path).unwrap() {
+            assert_eq!(row.currency, base);
+            if row.wallet_id == 10 {
+                assert_eq!(row.missing_rates, ["USD"]);
+                assert_eq!(row.own_balance, Some(("USD".to_owned(), 300)));
+            } else {
+                assert_eq!(row.own_balance, None);
+            }
+        }
         remove_test_db(&db_path);
     }
 }

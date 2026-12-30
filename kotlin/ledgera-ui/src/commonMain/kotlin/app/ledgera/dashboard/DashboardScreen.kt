@@ -1,5 +1,6 @@
 package app.ledgera.dashboard
 
+import app.ledgera.ui.FormProblem
 import app.ledgera.ui.CapitalCard
 import app.ledgera.ui.CapitalPoint
 import app.ledgera.ui.ChartCardHeight
@@ -665,9 +666,7 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
                     showErrorText = false,
                 )
                 OutlinedTextField(note, { form.draft = form.draft.copy(note = it) }, label = { LText("Note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                validationMessages.forEach { message ->
-                    LErrorText(message, color = MaterialTheme.colorScheme.error)
-                }
+                validationMessages.forEach { FormProblem(it) }
             }
         },
         confirmButton = {
@@ -806,10 +805,10 @@ internal fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
             showErrorOutline = false,
             showErrorText = false,
         )
-        if (title.isBlank()) LText("Title is required", color = MaterialTheme.colorScheme.error)
-        if (!validTarget) LText("Target amount must be greater than zero", color = MaterialTheme.colorScheme.error)
-        if (currency.length != 3) LText("Currency must contain 3 letters", color = MaterialTheme.colorScheme.error)
-        if (!validDate) LText("Date must use the selected regional date format", color = MaterialTheme.colorScheme.error)
+        if (title.isBlank()) FormProblem("Title is required")
+        if (!validTarget) FormProblem(if (target.isBlank()) "Target amount is required" else "Target amount must be greater than zero")
+        if (currency.length != 3) FormProblem("Currency must contain 3 letters")
+        if (!validDate) FormProblem("Date must use the selected regional date format")
     } }, confirmButton = { Button(onClick = ::submitGoal, enabled = !invalid) { LText("Save") } }, dismissButton = { TextButton(onClick = close) { LText("Cancel") } })
 }
 

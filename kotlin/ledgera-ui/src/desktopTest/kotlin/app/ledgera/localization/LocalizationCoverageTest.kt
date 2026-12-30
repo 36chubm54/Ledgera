@@ -250,6 +250,8 @@ class LocalizationCoverageTest {
             // Names of secrets and of system stores on Android, and calls it never makes.
             "ledger.{x}", "person.{x}", "provider.{x}", "AndroidKeyStore", "AndroidCAStore", "AES/GCM/NoPadding",
             "There is one profile",
+            // How the messages about an empty field end.
+            " is required",
             // Where the source code is, and how the systems answer whether they animate.
             "https://github.com/36chubm54/Ledgera", "Windows", "Mac", "SystemParametersInfoW",
             // Ids of profiles, refused before anything is shown.

@@ -1591,6 +1591,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                 color = it.color,
                 iconKey = it.icon,
                 missingRates = it.missingRates,
+                ownBalance = it.ownBalance?.toMoney(),
             )
         }
     }

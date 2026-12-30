@@ -18,7 +18,7 @@ Add operation	Добавить операцию
 Add rate	Добавить курс
 Add to records	Добавить в записи
 Add transfer	Добавить перевод
-Add wallet	Добавить кошелек
+Add wallet	Добавить кошелёк
 Adding...	Добавление...
 Advanced	Дополнительно
 Advanced network settings	Дополнительные сетевые настройки
@@ -52,7 +52,7 @@ Assets: {active} active / {total} total	Активы: {active} активны / 
 At least two active wallets are required to create a transfer.	Для перевода нужны как минимум два активных кошелька.
 Audit	Аудит
 Audit completed: {errors} errors, {warnings} warnings	Проверка завершена: ошибок — {errors}, предупреждений — {warnings}
-Audit report	Отчет аудита
+Audit report	Отчёт аудита
 Authentication mode	Способ авторизации
 Auto-fixed	Зафиксировано автоматически
 Auto-pay anchor	Дата автоплатежа
@@ -157,7 +157,7 @@ Create transfer	Создать перевод
 Created	Создан
 Creating...	Создание...
 Credential cannot be blank	Учётные данные не могут быть пустыми
-Credential reference	Ссылка на учетные данные
+Credential reference	Ссылка на учётные данные
 Credential saved	Учётные данные сохранены
 Credential storage is unavailable	Хранилище учётных данных недоступно
 Credential: {status}	Учётные данные: {status}
@@ -242,7 +242,7 @@ Delete loan	Удалить заём
 Delete mandatory template	Удалить обязательный шаблон
 Delete mandatory template?	Удалить обязательный шаблон?
 Delete operation	Удалить операцию
-Delete payment	Удалить платеж
+Delete payment	Удалить платёж
 Delete selected	Удалить выбранное
 Delete selected debt or loan? Linked operation rows will be kept as standalone records. Payment history will be removed.	Удалить выбранный долг или заём? Связанные операции останутся самостоятельными записями. История платежей будет удалена.
 Delete selected distribution node	Удалить выбранный элемент распределения
@@ -250,12 +250,12 @@ Delete selected asset or goal	Удалить выбранный актив ил�
 Delete selected mandatory template? Existing operation rows are kept.	Удалить выбранный обязательный шаблон? Существующие операции останутся.
 Delete selected operation	Удалить выбранную операцию
 Delete selected operations	Удалить выбранные операции
-Delete selected payment? The debt or loan remaining amount will be recalculated.	Удалить выбранный платеж? Остаток долга или займа будет пересчитан.
+Delete selected payment? The debt or loan remaining amount will be recalculated.	Удалить выбранный платёж? Остаток долга или займа будет пересчитан.
 Delete selected standalone operation?	Удалить выбранную отдельную операцию?
 Wallet "{wallet}" will go below zero: {amount}	Кошелёк «{wallet}» уйдёт в минус: {amount}
 Delete selected transfer and linked operation rows?	Удалить выбранный перевод и связанные операции?
 Delete transfer	Удалить перевод
-Delete wallet	Удалить кошелек
+Delete wallet	Удалить кошелёк
 Delete wallet? Empty wallets without history are removed permanently. Wallets with zero balance and history are deactivated.	Удалить кошелёк? Пустые кошельки без истории удаляются безвозвратно. Кошельки с нулевым балансом и историей деактивируются.
 Delete {count} selected operations and transfers?	Удалить выбранные операции и переводы ({count})?
 Deleted {records} records, {transfers} transfers, and {linked} debt-linked records	Удалено записей: {records}, переводов: {transfers}, записей по долгам: {linked}
@@ -288,7 +288,7 @@ Edit selected asset	Изменить выбранный актив
 Edit selected distribution node	Изменить выбранный элемент распределения
 Edit selected operation	Изменить выбранную операцию
 Edit transfer #{id}	Изменить перевод №{id}
-Edit wallet	Изменить кошелек
+Edit wallet	Изменить кошелёк
 Effective date	Дата действия
 Effective date path	Путь к дате действия
 Engine unavailable	Движок недоступен
@@ -355,7 +355,7 @@ Generate a report before exporting	Сначала сформируйте отч�
 Generate report	Сформировать отчёт
 Global	Глобально
 Goals	Цели
-Goals have not been added	Цели еще не добавлены
+Goals have not been added	Цели ещё не добавлены
 Graphite	Графит
 Group	Группа
 Group by category	Группировать по категориям
@@ -427,7 +427,7 @@ debt_repay	Платёж по долгу
 loan_collect	Платёж по займу
 monthly	Ежемесячно
 Monthly cashflow	Денежный поток по месяцам
-Monthly report	Помесячный отчет
+Monthly report	Помесячный отчёт
 More...	Ещё...
 my-provider	my-provider
 Name	Название
@@ -528,7 +528,7 @@ Remaining	Остаток
 Remaining amount	Остаток
 Report exported: {count}	Экспортировано строк отчёта: {count}
 Report generated	Отчёт сформирован
-Reports	Отчеты
+Reports	Отчёты
 Reports export is unavailable	Экспорт отчётов недоступен
 Reports generation is unavailable	Формирование отчётов недоступно
 Response base currency	Базовая валюта ответа
@@ -541,7 +541,7 @@ Review current values, status, and snapshot details for tracked assets	Прос�
 Rows skipped: {count}	Пропущено строк: {count}
 Rows to import: {count}	Строк для импорта: {count}
 Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Записи: {rows} · Активы: {assets} · Снимки: {snapshots} · Цели: {goals} · Распределение: {distribution} · Курсы: {rates}
-Run a read-only Rust AuditEngine v2 report for the selected database	Запустить отчёт Rust AuditEngine v2 в режиме чтения для выбранной базы данных
+Check the open ledger for mistakes. Nothing in it is changed.	Проверить открытую базу на ошибки. Данные при этом не меняются.
 Run audit	Запустить аудит
 Running...	Выполняется...
 Save	Сохранить
@@ -626,9 +626,9 @@ This record cannot be selected for bulk delete	Эту запись нельзя 
 This wallet is unavailable. Choose another one.	Этот кошелёк недоступен. Выберите другой.
 Timeout seconds (1-120)	Тайм-аут в секундах (1–120)
 Title	Название
-Title is required	Укажите заголовок
+Title is required	Укажите название
 To	По
-To wallet	В кошелек
+To wallet	В кошелёк
 To: {error}	По: {error}
 Toggle tag mode	Переключить режим тегов
 Total	Итого
@@ -670,9 +670,9 @@ Update currency rate	Обновить курс валюты
 Use a short label such as manual or bank	Укажите короткую метку, например manual или bank
 Value	Значение
 Value must be zero or greater	Значение должно быть не меньше нуля
-View report	Посмотреть отчет
+View report	Посмотреть отчёт
 Waiting auto-payments: {count}	Ожидают автоплатежи: {count}
-Wallet	Кошелек
+Wallet	Кошелёк
 wallet #{id}	кошелёк №{id}
 Wallet created	Кошелёк создан
 Wallet deactivated	Кошелёк отключён
@@ -1584,3 +1584,4 @@ No color	Без цвета
 Card	Карта
 Savings	Накопления
 Investments	Инвестиции
+Target amount is required	Укажите целевую сумму

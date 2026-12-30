@@ -2,7 +2,11 @@ package app.ledgera.validation
 
 object MoneyValidation {
     fun validatePositiveAmount(value: String): String? =
-        if (isPositiveMoneyAmount(value)) null else "Amount must be a positive number"
+        when {
+            value.isBlank() -> "Amount is required"
+            isPositiveMoneyAmount(value) -> null
+            else -> "Amount must be a positive number"
+        }
 
     fun validateNonNegativeAmount(value: String): String? =
         if (isNonNegativeMoneyAmount(value)) null else "Amount must be zero or a positive number"

@@ -184,8 +184,9 @@ private fun StructurePane(state: DistributionUiState, viewModel: DistributionVie
     LedgeraCard(modifier) {
         Column(Modifier.fillMaxSize().padding(LedgeraSpacing.card), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
             LText("Distribution structure", style = MaterialTheme.typography.titleMedium)
-            val validation = state.validation
-            if (validation.isEmpty()) LText("Structure is valid", color = Ledgera.colors.success, style = MaterialTheme.typography.bodySmall)
+            // Nothing to divide is not a mistake.
+            val validation = if (state.items.isEmpty()) emptyList() else state.validation
+            if (validation.isEmpty() && state.items.isNotEmpty()) LText("Structure is valid", color = Ledgera.colors.success, style = MaterialTheme.typography.bodySmall)
             validation.forEach { LText(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             val groupedItems = state.items
                 .groupBy { it.groupName.ifBlank { "Ungrouped" } }

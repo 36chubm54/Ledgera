@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,7 +130,12 @@ private fun WalletRow(wallet: WalletOption, series: WalletBalanceSeries?) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (wallet.missingRates.isEmpty()) AmountText(wallet.balance, MaterialTheme.typography.titleMedium)
+            val own = wallet.ownBalance
+            if (own != null) AmountText(own, MaterialTheme.typography.titleMedium)
+            if (wallet.missingRates.isEmpty()) {
+                if (own == null) AmountText(wallet.balance, MaterialTheme.typography.titleMedium)
+                else AmountText(wallet.balance, MaterialTheme.typography.bodySmall, Ledgera.colors.muted)
+            }
             NoRate(wallet.missingRates)
         }
         WalletSparkline(series = series)
@@ -137,8 +143,8 @@ private fun WalletRow(wallet: WalletOption, series: WalletBalanceSeries?) {
 }
 
 @Composable
-private fun AmountText(amount: Money, style: TextStyle) {
-    Text("${amount.regionAmount()} ${amount.currency}", style = style, maxLines = 1, softWrap = false)
+private fun AmountText(amount: Money, style: TextStyle, color: Color = Color.Unspecified) {
+    Text("${amount.regionAmount()} ${amount.currency}", color = color, style = style, maxLines = 1, softWrap = false)
 }
 
 @Composable

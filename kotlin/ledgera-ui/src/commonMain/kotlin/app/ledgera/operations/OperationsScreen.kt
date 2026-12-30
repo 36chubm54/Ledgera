@@ -1,5 +1,6 @@
 package app.ledgera.operations
 
+import app.ledgera.ui.FormProblem
 import app.ledgera.ui.chosenFileLabel
 import app.ledgera.ui.SaveTarget
 import app.ledgera.ui.formMaxHeight
@@ -693,6 +694,7 @@ private fun CreateTransferDialog(
     val validationError = when {
         fromWalletId == toWalletId -> "Select different source and target wallets"
         DateValidation.validateDmyNotFuture(date) != null -> DateValidation.validateDmyNotFuture(date)
+        amount.isBlank() -> "Amount is required"
         MoneyValidation.validatePositiveAmount(amount) != null -> "Transfer amount must be positive"
         normalizedCurrency !in amountCurrencies -> "Amount currency must match the source or target wallet"
         commissionError != null -> "Commission must be zero or a positive number"
@@ -838,9 +840,7 @@ private fun CreateTransferDialog(
                     menuWidth = DialogContentWidth,
                     showSuggestionsOnBlank = false,
                 )
-                (engineError ?: validationError)?.let {
-                    LErrorText(it, color = MaterialTheme.colorScheme.error)
-                }
+                if (engineError != null) FormErrors(engineError) else FormProblem(validationError)
             }
         },
         confirmButton = {
@@ -1081,9 +1081,7 @@ private fun CreateOperationForm(
             palette = tagPalette,
             onTagColorChanged = onTagColorChanged,
         )
-        (validationError ?: engineError)?.let {
-            LErrorText(it, color = MaterialTheme.colorScheme.error)
-        }
+        if (engineError != null) FormErrors(engineError) else FormProblem(validationError)
     }
 }
 
@@ -1150,9 +1148,7 @@ private fun EditOperationDialog(
                     initialFocus = initialFocus,
                     onDraftChanged = onDraftChanged,
                 )
-                validationError?.let {
-                    LErrorText(it, color = MaterialTheme.colorScheme.error)
-                }
+                FormProblem(validationError)
             }
         },
         confirmButton = {
@@ -1335,9 +1331,7 @@ private fun EditTransferDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                (validationError ?: engineError)?.let {
-                    LErrorText(it, color = MaterialTheme.colorScheme.error)
-                }
+                if (engineError != null) FormErrors(engineError) else FormProblem(validationError)
             }
         },
         confirmButton = {

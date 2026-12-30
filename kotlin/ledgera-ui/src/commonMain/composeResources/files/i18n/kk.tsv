@@ -541,7 +541,7 @@ Review current values, status, and snapshot details for tracked assets	Бақы�
 Rows skipped: {count}	Өткізілген жолдар: {count}
 Rows to import: {count}	Импортталатын жолдар: {count}
 Rows: {rows} · Assets: {assets} · Snapshots: {snapshots} · Goals: {goals} · Distribution: {distribution} · Rates: {rates}	Жазбалар: {rows} · Активтер: {assets} · Күйлер: {snapshots} · Мақсаттар: {goals} · Бөлу: {distribution} · Бағамдар: {rates}
-Run a read-only Rust AuditEngine v2 report for the selected database	Таңдалған дерекқор үшін тек оқуға арналған Rust AuditEngine v2 есебін іске қосу
+Check the open ledger for mistakes. Nothing in it is changed.	Ашық базаны қателерге тексеру. Деректер өзгермейді.
 Run audit	Аудитті іске қосу
 Running...	Орындалуда...
 Save	Сақтау
@@ -1584,3 +1584,4 @@ No color	Түссіз
 Card	Карта
 Savings	Жинақ
 Investments	Инвестициялар
+Target amount is required	Мақсатты соманы көрсетіңіз
