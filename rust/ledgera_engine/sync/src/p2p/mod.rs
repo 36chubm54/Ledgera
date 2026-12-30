@@ -161,6 +161,11 @@ pub fn ask_finish() -> P2pResult<JoinResult> {
     with_service(P2pService::ask_finish)
 }
 
+/// See [`P2pService::group_key`].
+pub fn group_key() -> Option<String> {
+    current().and_then(|service| service.group_key())
+}
+
 /// See [`P2pService::loading`]; `None` with sync stopped, too.
 pub fn loading() -> Option<Option<u8>> {
     current().and_then(|service| service.loading())

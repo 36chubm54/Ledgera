@@ -535,6 +535,12 @@ impl P2pService {
         })
     }
 
+    /// The key of the group this device is in, for secure storage: also while
+    /// the first load after entering it still runs.
+    pub fn group_key(&self) -> Option<String> {
+        self.shared.group.key().map(|key| crypto::b64e(&key))
+    }
+
     /// How far the first load of a ledger is, either way: `None` when there is
     /// none, `Some(None)` while its size is unknown, else percent.
     pub fn loading(&self) -> Option<Option<u8>> {

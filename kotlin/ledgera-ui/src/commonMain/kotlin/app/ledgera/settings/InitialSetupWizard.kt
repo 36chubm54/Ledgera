@@ -32,6 +32,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -193,7 +194,10 @@ private fun WizardDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     // The ledger of another device is on its way: this one waits for it.
-    val transferring = syncViewModel?.pairing?.collectAsState()?.value?.transferring == true
+    val syncState = syncViewModel?.state?.collectAsState()?.value
+    val transferring = syncViewModel?.pairing?.collectAsState()?.value?.transferring == true || syncState?.loading != null
+    // Next was pressed though the ledger of the paired device has not arrived.
+    var confirmWithout by remember { mutableStateOf<UnfinishedLoad?>(null) }
     // The account page: stay without an account (default) or sign in to sync through the cloud.
     var useCloud by remember { mutableStateOf(false) }
     var protect by remember { mutableStateOf(false) }
@@ -273,6 +277,11 @@ private fun WizardDialog(
                     val pending = runCatching { engine.initialSetupPending() }.getOrDefault(true)
                     if (!pending && ledgerSource == LedgerSource.SETUP) ledgerSource = LedgerSource.SYNC
                     busy = false
+                    val missing = syncViewModel?.state?.value?.unfinished
+                    if (missing?.gives == false) {
+                        confirmWithout = missing
+                        return@launch
+                    }
                     InitialSetupFlow.next(step, ledgerSource != LedgerSource.SETUP)?.let { step = it }
                 }
                 return
@@ -463,6 +472,25 @@ private fun WizardDialog(
             }
         },
     )
+    confirmWithout?.let { missing ->
+        ShortcutsAside()
+        AlertDialog(
+            onDismissRequest = { confirmWithout = null },
+            title = { LText("The ledger has not arrived yet") },
+            text = {
+                LText("If you go on, Ledgera opens without it. The entries of ${missing.name} come later, when the two devices connect again.")
+            },
+            confirmButton = { Button(onClick = { confirmWithout = null }) { LText("Stay here") } },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        confirmWithout = null
+                        InitialSetupFlow.next(step, ledgerReady)?.let { step = it }
+                    },
+                ) { LText("Go on without it") }
+            },
+        )
+    }
     syncViewModel?.let { IncomingAskDialog(it) }
 }
 
@@ -671,6 +699,7 @@ private fun DonePage(
     protect: Boolean?,
     onProtectChange: (Boolean) -> Unit,
 ) {
+    val syncState = syncViewModel?.state?.collectAsState()?.value
     LText("Everything is ready. Here is what will be saved:")
     when (ledgerSource) {
         LedgerSource.SETUP -> {
@@ -680,9 +709,14 @@ private fun DonePage(
             LText("Starting balance: ${canonical.initialBalance.regionNumber()}\u00A0${canonical.baseCurrency}")
         }
         LedgerSource.BACKUP -> LText("The ledger was restored from a backup.")
-        LedgerSource.SYNC -> LText("The ledger was received from another device.")
+        LedgerSource.SYNC -> LText(
+            if (syncState?.unfinished?.gives == false) {
+                "The ledger of the other device has not arrived yet. It comes when the two connect again."
+            } else {
+                "The ledger was received from another device."
+            },
+        )
     }
-    val syncState = syncViewModel?.state?.collectAsState()?.value
     LText(
         when {
             syncState == null || !syncState.enabled -> "Sync is off. You can turn it on in Settings."

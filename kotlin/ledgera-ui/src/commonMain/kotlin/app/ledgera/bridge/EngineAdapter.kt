@@ -473,6 +473,8 @@ interface LocalSyncEngine {
     suspend fun takeGivenGroup(): SyncJoinResult? = null
     /** How far the first load of a whole ledger is, also while [finishAsking] or [joinSyncGroup] runs; null = none. */
     suspend fun syncLoading(): SyncLoading? = null
+    /** The key of the group this device is in: known before the first load ends. */
+    suspend fun syncGroupKey(): String? = null
     suspend fun syncPeers(): List<SyncPeer> = emptyList()
     /**
      * Starts a group of this device's own though the cloud account has other devices; returns its key

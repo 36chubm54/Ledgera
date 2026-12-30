@@ -73,10 +73,6 @@ internal class SyncTasks(
     }
 }
 
-/** The devices are paired, and the line broke while the ledger was on its way. Nothing of it was written. */
-internal fun unfinishedNotice(peerName: String): String =
-    "Connected to $peerName, but the entries have not arrived in full. Keep both devices on: the next exchange brings them."
-
 /** After joining a group by code; [backup] is where the replaced entries went. */
 internal fun joinedNotice(peerName: String, backup: String?): String =
     if (backup != null) {

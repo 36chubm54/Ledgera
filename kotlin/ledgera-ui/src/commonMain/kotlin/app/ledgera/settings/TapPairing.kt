@@ -76,6 +76,12 @@ data class TapPairingState(
     val transferring: Boolean get() = arriving || outgoing is OutgoingAsk.Transferring
 }
 
+/**
+ * The two are paired, but the line broke while the ledger was on its way: nothing of it was written.
+ * [gives]: it was on its way to the other device.
+ */
+data class UnfinishedLoad(val deviceId: String, val name: String, val gives: Boolean = false)
+
 /** What pairing by one tap needs from the sync of this device. */
 internal interface TapPairingHost {
     /** The other profiles: none of them may be in the group joined. */
@@ -85,7 +91,16 @@ internal interface TapPairingHost {
     suspend fun beforeLeaving()
 
     /** The two are in one group now, with [groupKey]. */
-    suspend fun paired(groupKey: String, notice: String)
+    suspend fun paired(groupKey: String, notice: String, unfinished: UnfinishedLoad? = null)
+
+    /**
+     * Runs [work], which enters a group and then moves a whole ledger, and tells [show] how far it is.
+     * The key is stored as soon as the group is entered: an app closed meanwhile must not lose it.
+     */
+    suspend fun entering(show: (SyncLoading) -> Unit, work: suspend LocalSyncEngine.() -> SyncJoinResult): SyncJoinResult
+
+    /** The ledger handed over stopped coming, or came in full: only the ledger knows which. */
+    suspend fun loadEnded(load: UnfinishedLoad)
 }
 
 /**
@@ -152,7 +167,7 @@ internal class TapPairing(
         val asked = state.value.outgoing as? OutgoingAsk.Comparing ?: return
         val own = round
         outgoing(OutgoingAsk.Transferring(asked.name, gives = asked.want == SyncAskWant.GIVE))
-        attempt(own) { finish(asked.name, asked.leaves) }
+        attempt(own) { finish(asked.name, asked.leaves, gives = asked.want == SyncAskWant.GIVE) }
     }
 
     fun cancel() {
@@ -164,11 +179,12 @@ internal class TapPairing(
         if (asked !is OutgoingAsk.Failed) launch { runCatching { engine.cancelAsking() } }
     }
 
-    private suspend fun finish(name: String, leaves: List<String>) {
+    private suspend fun finish(name: String, leaves: List<String>, gives: Boolean) {
         if (leaves.isNotEmpty()) host.beforeLeaving()
-        val result = engine.followingLoad(::showSent) { finishAsking() }
+        val result = host.entering(::showSent) { finishAsking() }
         try {
-            host.paired(result.groupKey, pairedNotice(name, result))
+            val unfinished = UnfinishedLoad(result.peerDeviceId, name, gives).takeIf { result.unfinished }
+            host.paired(result.groupKey, pairedNotice(name, result), unfinished)
         } finally {
             outgoing(null)
         }
@@ -238,7 +254,7 @@ internal class TapPairing(
                     mutableState.update { it.copy(arriving = true) }
                     host.paired(result.groupKey, pairedNotice(result.peerName, result))
                     receivingUntil = 0
-                    followArriving()
+                    if (followArriving()) host.loadEnded(UnfinishedLoad(result.peerDeviceId, result.peerName))
                 } finally {
                     mutableState.update { it.copy(arriving = false) }
                 }
@@ -255,10 +271,12 @@ internal class TapPairing(
         }
     }
 
-    /** The other device sends its ledger in requests of its own: until the last one. */
-    private suspend fun followArriving() {
+    /** The other device sends its ledger in requests of its own: until the last one. False: none was due. */
+    private suspend fun followArriving(): Boolean {
+        var seen = false
         while (true) {
-            val loading = engine.syncLoading() ?: return
+            val loading = engine.syncLoading() ?: return seen
+            seen = true
             mutableState.update { current ->
                 val shown = current.incoming as? IncomingAsk.Receiving ?: return@update current
                 current.copy(incoming = shown.copy(loading = loading))
@@ -278,7 +296,7 @@ internal class TapPairing(
                 SyncAskProgress.Allowed ->
                     if (waiting.want == SyncAskWant.TAKE) {
                         outgoing(OutgoingAsk.Transferring(waiting.name, gives = false))
-                        finish(waiting.name, waiting.leaves)
+                        finish(waiting.name, waiting.leaves, gives = false)
                     } else {
                         outgoing(OutgoingAsk.Comparing(waiting.name, waiting.number, waiting.want, waiting.leaves))
                     }
@@ -320,17 +338,16 @@ internal class TapPairing(
 }
 
 private fun pairedNotice(name: String, result: SyncJoinResult? = null): String = when {
-    result?.unfinished == true -> unfinishedNotice(name)
     result?.backupPath != null -> joinedNotice(name, result.backupPath)
     else -> "Connected to $name"
 }
 
 /** Runs [work] and tells [show] meanwhile how far the ledger it moves has come. */
-internal suspend fun <T> LocalSyncEngine.followingLoad(show: (SyncLoading) -> Unit, work: suspend LocalSyncEngine.() -> T): T =
+internal suspend fun <T> LocalSyncEngine.followingLoad(show: suspend (SyncLoading) -> Unit, work: suspend LocalSyncEngine.() -> T): T =
     coroutineScope {
         val following = launch {
             while (true) {
-                runCatching { syncLoading() }.getOrNull()?.let(show)
+                runCatching { syncLoading() }.getOrNull()?.let { show(it) }
                 delay(LOAD_LOOK_MILLIS)
             }
         }

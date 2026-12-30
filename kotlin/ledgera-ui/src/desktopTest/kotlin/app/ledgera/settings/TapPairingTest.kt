@@ -11,6 +11,8 @@ import app.ledgera.model.SyncException
 import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncLoading
 import app.ledgera.model.SyncNearbyDevice
+import app.ledgera.model.SyncPeer
+import app.ledgera.model.SyncPeerResult
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
 import kotlinx.coroutines.CompletableDeferred
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -134,6 +137,11 @@ class TapPairingTest {
         val shown = withTimeout(5_000) { vm.pairing.first { (it.outgoing as? OutgoingAsk.Transferring)?.percent == 42 } }
         assertEquals("Loading: 42%", askingText(assertNotNull(shown.outgoing)))
         assertEquals(laptop, shown.asking)
+        // The other device is known and the key is stored before the ledger is here.
+        vm.refreshNow()
+        assertTrue(vm.state.value.peers.isNotEmpty())
+        assertFalse(vm.state.value.keyLost)
+        withTimeout(5_000) { while (store.loadGroupKey() != "group-key") yield() }
         // Neither a second tap nor a late "Cancel" gets in the way.
         vm.connect(laptop)
         vm.cancelAsking()
@@ -151,8 +159,31 @@ class TapPairingTest {
         vm.connect(laptop)
         engine.progress = SyncAskProgress.Allowed
         vm.follow()
-        assertEquals(unfinishedNotice("Laptop"), vm.state.value.notice)
+        assertEquals(UnfinishedLoad("d2", "Laptop"), vm.state.value.unfinished)
         assertNull(vm.pairing.value.outgoing)
+
+        engine.retried = SyncErrorCode.UNREACHABLE
+        vm.retryLoad()
+        assertEquals(syncErrorText(SyncErrorCode.UNREACHABLE), vm.state.value.error)
+        assertEquals(UnfinishedLoad("d2", "Laptop"), vm.state.value.unfinished)
+
+        engine.retried = null
+        vm.retryLoad()
+        assertNull(vm.state.value.unfinished)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun aLedgerThatComesOnItsOwnEndsTheWarning() {
+        engine.unfinished = true
+        val vm = searching()
+        vm.connect(laptop)
+        engine.progress = SyncAskProgress.Allowed
+        vm.follow()
+        assertNotNull(vm.state.value.unfinished)
+        engine.lastSyncAt = "2026-12-30T17:00:00Z"
+        runBlocking { vm.refreshNow() }
+        assertNull(vm.state.value.unfinished)
     }
 
     @Test
@@ -172,6 +203,11 @@ class TapPairingTest {
         engine.loading = null
         following.join()
         assertEquals(TapPairingState(), vm.pairing.value)
+        // It stopped before the ledger was written; later it is there.
+        assertEquals(UnfinishedLoad("d2", "Laptop"), vm.state.value.unfinished)
+        engine.lastSyncAt = "2026-12-30T17:00:00Z"
+        vm.refreshNow()
+        assertNull(vm.state.value.unfinished)
     }
 
     @Test
@@ -333,6 +369,8 @@ private class AskEngine : LocalSyncEngine {
     @Volatile var loading: SyncLoading? = null
     var finishGate: CompletableDeferred<Unit>? = null
     var unfinished = false
+    var retried: SyncErrorCode? = null
+    var lastSyncAt: String? = null
 
     private fun status() = SyncStatus(
         running = true, deviceId = "me", deviceName = "Phone", port = 53319, paired = false,
@@ -360,6 +398,9 @@ private class AskEngine : LocalSyncEngine {
         return SyncJoinResult("group-key", "d2", "Laptop", 0, unfinished = unfinished)
     }
     override suspend fun syncLoading() = loading
+    override suspend fun syncGroupKey() = "group-key"
+    override suspend fun syncPeers() = listOf(SyncPeer("d2", "Laptop", "10.0.0.2:53319", lastSyncAt, online = true))
+    override suspend fun syncWithPeer(deviceId: String) = SyncPeerResult(deviceId, "Laptop", 0, retried)
     override suspend fun cancelAsking() { cancelled++ }
     override suspend fun askedToPair() = question
     override suspend fun answerAsked(id: String, allow: Boolean): String? {

@@ -598,6 +598,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     override suspend fun syncLoading(): SyncLoading? = withContext(Dispatchers.IO) {
         engine.syncLoading()?.let { SyncLoading(it.percent?.toInt()) }
     }
+    override suspend fun syncGroupKey(): String? = withContext(Dispatchers.IO) { engine.syncGroupKey() }
     override suspend fun syncPeers(): List<SyncPeer> = onEngine {
         engine.syncPeers().map {
             SyncPeer(

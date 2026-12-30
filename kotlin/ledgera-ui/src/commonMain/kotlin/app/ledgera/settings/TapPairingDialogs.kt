@@ -237,7 +237,7 @@ private fun AskDialog(title: String, buttons: @Composable () -> Unit, content: @
 }
 
 @Composable
-private fun ShortcutsAside() {
+internal fun ShortcutsAside() {
     val shortcuts = LocalShortcutController.current
     DisposableEffect(shortcuts) {
         shortcuts.openModal()

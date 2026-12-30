@@ -6,6 +6,7 @@ import app.ledgera.model.SyncAskWant
 import app.ledgera.model.SyncConflict
 import app.ledgera.model.SyncErrorCode
 import app.ledgera.model.SyncException
+import app.ledgera.model.SyncJoinResult
 import app.ledgera.model.SyncLoading
 import app.ledgera.model.SyncNearbyDevice
 import app.ledgera.model.SyncPairing
@@ -18,6 +19,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -116,11 +118,15 @@ data class SyncUiState(
     val startedAtSeconds: Long = 0,
     /** Joining a group with entries of its own: the address and code waiting for "merge or replace". */
     val pendingJoin: Pair<String, String>? = null,
-    /** Joining by code: how far the ledger of the group is. */
-    val joinLoading: SyncLoading? = null,
+    /** Joining by code, or [SyncViewModel.retryLoad]: how far the ledger is. */
+    val loading: SyncLoading? = null,
+    /** A group is being entered: its device is in [peers] before the key is stored. */
+    val entering: Boolean = false,
+    /** Paired, but the ledger has not come over yet. */
+    val unfinished: UnfinishedLoad? = null,
 ) {
     /** Paired devices but no group key: secure storage lost it or did not give it back at launch. */
-    val keyLost: Boolean get() = status != null && !inGroup && peers.isNotEmpty()
+    val keyLost: Boolean get() = status != null && !inGroup && !entering && peers.isNotEmpty()
 }
 
 /**
@@ -172,9 +178,19 @@ class SyncViewModel(
                 cloud?.onLeaveGroup()
             }
 
-            override suspend fun paired(groupKey: String, notice: String) {
+            override suspend fun paired(groupKey: String, notice: String, unfinished: UnfinishedLoad?) {
                 rememberKey(groupKey)
-                mutableState.update { it.copy(notice = notice, error = null) }
+                mutableState.update { it.copy(notice = notice, error = null, unfinished = unfinished) }
+                refreshNow()
+            }
+
+            override suspend fun entering(
+                show: (SyncLoading) -> Unit,
+                work: suspend LocalSyncEngine.() -> SyncJoinResult,
+            ) = enterGroup(show, work)
+
+            override suspend fun loadEnded(load: UnfinishedLoad) {
+                mutableState.update { it.copy(unfinished = load) }
                 refreshNow()
             }
         },
@@ -360,21 +376,82 @@ class SyncViewModel(
         val paired = code.isEmpty()
         if (!paired) tellOtherLedgers()
         val result = try {
-            engine.followingLoad({ loading -> mutableState.update { it.copy(joinLoading = loading) } }) {
+            enterGroup(::showLoading) {
                 if (replace) joinSyncGroupReplacing(target, code) else joinSyncGroup(target, code)
             }
         } finally {
-            mutableState.update { it.copy(joinLoading = null) }
+            mutableState.update { it.copy(loading = null) }
         }
-        rememberKey(result.groupKey)
         val notice = when {
-            result.unfinished -> unfinishedNotice(result.peerName)
             paired -> "Connected to ${result.peerName}"
             else -> joinedNotice(result.peerName, result.backupPath)
         }
         val fingerprint = result.peerFingerprint.takeIf { !paired && it.isNotBlank() }
-        mutableState.update { it.copy(notice = notice, joinedFingerprint = fingerprint?.let { result.peerName to it }) }
+        mutableState.update {
+            it.copy(
+                notice = notice,
+                joinedFingerprint = fingerprint?.let { result.peerName to it },
+                unfinished = if (result.unfinished) UnfinishedLoad(result.peerDeviceId, result.peerName) else it.unfinished,
+            )
+        }
         refreshNow()
+    }
+
+    /** See [TapPairingHost.entering]. */
+    private suspend fun enterGroup(
+        show: (SyncLoading) -> Unit,
+        work: suspend LocalSyncEngine.() -> SyncJoinResult,
+    ): SyncJoinResult {
+        mutableState.update { it.copy(entering = true) }
+        try {
+            var stored = false
+            val result = engine.followingLoad(
+                show = { loading ->
+                    show(loading)
+                    // To the end, also when the load is over meanwhile.
+                    if (!stored) {
+                        withContext(NonCancellable) {
+                            engine.syncGroupKey()?.let {
+                                rememberKey(it)
+                                stored = true
+                            }
+                        }
+                    }
+                },
+                work = work,
+            )
+            rememberKey(result.groupKey)
+            return result
+        } finally {
+            mutableState.update { it.copy(entering = false) }
+        }
+    }
+
+    private fun showLoading(loading: SyncLoading) = mutableState.update { it.copy(loading = loading) }
+
+    /** The line broke during the first load: begins it again. */
+    fun retryLoad() {
+        val load = state.value.unfinished ?: return
+        launchSafely(busy = true) {
+            val result = try {
+                engine.followingLoad(::showLoading) { syncWithPeer(load.deviceId) }
+            } finally {
+                mutableState.update { it.copy(loading = null) }
+            }
+            val done = result.error == null && !result.waitsForPeer
+            mutableState.update {
+                it.copy(
+                    unfinished = if (done) null else it.unfinished,
+                    notice = when {
+                        done -> "Everything is up to date"
+                        result.waitsForPeer -> waitingNotice(load.name)
+                        else -> null
+                    },
+                    error = result.error?.let(::syncErrorText),
+                )
+            }
+            refreshNow()
+        }
     }
 
     /** "Exchange with all devices": receive their changes, then send this device's. */
@@ -609,6 +686,7 @@ class SyncViewModel(
                 peers = peers,
                 conflicts = conflicts,
                 conflictTotal = conflictTotal,
+                unfinished = current.unfinished?.takeIf { load -> peers.any { it.deviceId == load.deviceId && !load.arrived(it) } },
                 notice = if (newPeer) "Device paired" else current.notice,
             )
         }
@@ -700,6 +778,9 @@ class SyncViewModel(
         tasks.launch(busy, block)
     }
 }
+
+/** An exchange on its own may have brought it meanwhile. */
+private fun UnfinishedLoad.arrived(peer: SyncPeer): Boolean = if (gives) peer.pending == 0L else peer.lastSyncAt != null
 
 internal const val DEFAULT_SYNC_PORT = 53319
 private const val SERVICE_START_WAIT_MILLIS = 15_000L
