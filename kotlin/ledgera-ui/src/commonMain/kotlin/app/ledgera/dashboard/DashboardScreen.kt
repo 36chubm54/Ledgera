@@ -1,5 +1,6 @@
 package app.ledgera.dashboard
 
+import app.ledgera.ui.LedgerTextField
 import app.ledgera.localization.inputText
 import app.ledgera.ui.shrinkToFit
 import app.ledgera.ui.FormProblem
@@ -62,7 +63,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -439,6 +439,7 @@ private fun DashboardChartLabels(
 private fun AssetStructureCard(rows: List<DashboardAssetBreakdown>, selected: String?, onSelected: (String?) -> Unit) {
     SectionCard("Asset structure", Modifier.height(DashboardChartCardHeight), contentSpacing = LedgeraSpacing.xs) {
             Caption("Active assets by category")
+            if (rows.isEmpty()) return@SectionCard EmptyState("No active assets")
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 AssetDonut(rows, selected, onSelected, Modifier.size(192.dp))
                 Column(Modifier.weight(1f).padding(start = LedgeraSpacing.md), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
@@ -588,6 +589,7 @@ private fun AssetsCard(
         }
     }) {
             Caption("Review current values, status, and snapshot details for tracked assets")
+            if (assets.isEmpty()) EmptyState("No assets yet. Add a deposit, a home or a car to count it in your net worth.")
             val visibleAssets = assets.filter { it.shownIn(category) }
             visibleAssets.forEach { asset ->
                 val row = DashboardRow.Asset(asset.id)
@@ -714,7 +716,7 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
                 if (form.changedElsewhere) ChangedElsewhereNotice(form::takeChangedVersion)
-                OutlinedTextField(name, { form.draft = form.draft.copy(name = it) }, label = { LText("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
+                LedgerTextField(name, { form.draft = form.draft.copy(name = it) }, label = { LText("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
@@ -723,8 +725,8 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
                         FilterChip(category == option, { form.draft = form.draft.copy(category = option) }, label = { LText(option) })
                     }
                 }
-                OutlinedTextField(currency, { form.draft = form.draft.copy(currency = it.uppercase()) }, label = { LText("Currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value, { form.draft = form.draft.copy(value = it) }, label = { LText("Value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerTextField(currency, { form.draft = form.draft.copy(currency = it.uppercase()) }, label = { LText("Currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerTextField(value, { form.draft = form.draft.copy(value = it) }, label = { LText("Value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 LedgerDateField(
                     value = date,
                     onValueChange = { form.draft = form.draft.copy(date = it) },
@@ -736,7 +738,7 @@ internal fun AssetDialog(asset: DashboardAsset?, viewModel: DashboardViewModel, 
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                OutlinedTextField(note, { form.draft = form.draft.copy(note = it) }, label = { LText("Note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerTextField(note, { form.draft = form.draft.copy(note = it) }, label = { LText("Note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 validationMessages.forEach { FormProblem(it) }
             }
         },
@@ -816,13 +818,13 @@ internal fun AssetRefreshDialog(viewModel: DashboardViewModel, close: () -> Unit
                         Text(row.asset.name, Modifier.weight(1.1f))
                         Text(row.asset.currentValue.regionAmount(), Modifier.weight(.9f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(row.asset.currency, Modifier.weight(.75f))
-                        OutlinedTextField(
+                        LedgerTextField(
                             value = row.value,
                             onValueChange = { value -> type(row.asset, row.snapshot.copy(value = value)) },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                         )
-                        OutlinedTextField(
+                        LedgerTextField(
                             value = row.note,
                             onValueChange = { note -> type(row.asset, row.snapshot.copy(note = note)) },
                             modifier = Modifier.weight(1f),
@@ -861,9 +863,9 @@ internal fun GoalDialog(viewModel: DashboardViewModel, close: () -> Unit) {
         close()
     }
     AlertDialog(onDismissRequest = close, properties = formProperties(title, target, currency, date), title = { LText("Create goal") }, text = { Column(Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(close, { if (!invalid) submitGoal() }), verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
-        OutlinedTextField(title, { title = it }, label = { LText("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
-        OutlinedTextField(target, { target = it }, label = { LText("Target amount") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        LedgerTextField(title, { title = it }, label = { LText("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
+        LedgerTextField(target, { target = it }, label = { LText("Target amount") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        LedgerTextField(currency, { currency = it.uppercase() }, label = { LText("Currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         LedgerDateField(
             value = date,
             onValueChange = { date = it },

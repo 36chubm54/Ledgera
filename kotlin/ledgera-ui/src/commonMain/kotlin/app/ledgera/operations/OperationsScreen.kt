@@ -1,5 +1,7 @@
 package app.ledgera.operations
 
+import app.ledgera.ui.WalletChips
+import app.ledgera.ui.LedgerTextField
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.ledgera.ui.AdaptiveRow
@@ -72,7 +74,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -706,7 +707,7 @@ private fun CreateTransferDialog(
                     }
                 }
                 LedgerDateField(
-                    modifier = dialogFieldModifier().focusOnOpen(initialFocus),
+                    modifier = dialogFieldModifier(),
                     value = date,
                     onValueChange = { date = it },
                     label = "Date",
@@ -714,8 +715,8 @@ private fun CreateTransferDialog(
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                OutlinedTextField(
-                    modifier = dialogFieldModifier(),
+                LedgerTextField(
+                    modifier = dialogFieldModifier().focusOnOpen(initialFocus),
                     value = amount,
                     onValueChange = { amount = it },
                     label = { LText("Amount") },
@@ -736,7 +737,7 @@ private fun CreateTransferDialog(
                         LText("Will debit ${it.sourceAmount.regionAmount()} ${it.sourceCurrency} and credit ${it.targetAmount.regionAmount()} ${it.targetCurrency} (rate ${it.conversionRate.regionNumber()})")
                     }
                 } else {
-                    OutlinedTextField(
+                    LedgerTextField(
                         modifier = dialogFieldModifier(),
                         value = currency,
                         onValueChange = {},
@@ -746,14 +747,14 @@ private fun CreateTransferDialog(
                         singleLine = true,
                     )
                 }
-                OutlinedTextField(
+                LedgerTextField(
                     modifier = dialogFieldModifier(),
                     value = commissionAmount,
                     onValueChange = { commissionAmount = it },
                     label = { LText("Commission") },
                     singleLine = true,
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     modifier = dialogFieldModifier(),
                     value = commissionCurrency,
                     onValueChange = {},
@@ -788,31 +789,6 @@ private fun CreateTransferDialog(
             TextButton(onClick = onCancel) { LText("Cancel") }
         },
     )
-}
-
-@Composable
-private fun WalletChips(
-    wallets: List<WalletOption>,
-    selectedWalletId: Long,
-    onWalletChanged: (WalletOption) -> Unit,
-) {
-    Row(
-        modifier = Modifier.width(DialogContentWidth).horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        wallets.forEach { wallet ->
-            FilterChip(
-                selected = wallet.id == selectedWalletId,
-                onClick = { onWalletChanged(wallet) },
-                label = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        WalletBadge(wallet, 20.dp)
-                        Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                    }
-                },
-            )
-        }
-    }
 }
 
 @Composable
@@ -1006,7 +982,7 @@ private fun CreateOperationForm(
             }
         }
         LedgerDateField(
-            modifier = dialogFieldModifier().focusOnOpen(initialFocus),
+            modifier = dialogFieldModifier(),
             value = date,
             onValueChange = onDateChanged,
             label = "Date",
@@ -1014,14 +990,14 @@ private fun CreateOperationForm(
             showErrorOutline = false,
             showErrorText = false,
         )
-        OutlinedTextField(
-            modifier = dialogFieldModifier(),
+        LedgerTextField(
+            modifier = dialogFieldModifier().focusOnOpen(initialFocus),
             value = amount,
             onValueChange = onAmountChanged,
             label = { LText("Amount") },
             singleLine = true,
         )
-        OutlinedTextField(
+        LedgerTextField(
             modifier = dialogFieldModifier(),
             value = currency,
             onValueChange = onCurrencyChanged,
@@ -1184,14 +1160,14 @@ private fun EditOperationFields(
             showErrorOutline = false,
             showErrorText = false,
         )
-        OutlinedTextField(
+        LedgerTextField(
             modifier = dialogFieldModifier(),
             value = draft.amountOriginal,
             onValueChange = { onDraftChanged(draft.copy(amountOriginal = it)) },
             label = { LText("Amount") },
             singleLine = true,
         )
-        OutlinedTextField(
+        LedgerTextField(
             modifier = dialogFieldModifier(),
             value = draft.currency,
             onValueChange = { onDraftChanged(draft.copy(currency = OperationValidation.normalizeCurrency(it))) },
@@ -1293,14 +1269,14 @@ private fun EditTransferDialog(
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     modifier = dialogFieldModifier(),
                     value = draft.amount,
                     onValueChange = { onDraftChanged(draft.copy(amount = it)) },
                     label = { LText("Amount") },
                     singleLine = true,
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     modifier = dialogFieldModifier(),
                     value = draft.currency,
                     onValueChange = {

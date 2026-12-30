@@ -1,11 +1,14 @@
 package app.ledgera.debts
 
+import app.ledgera.ui.WalletChips
+import androidx.compose.material3.FilterChip
+import app.ledgera.ui.shortWhen
+import app.ledgera.ui.LedgerTextField
 import app.ledgera.ui.CheckRow
 import app.ledgera.ui.FormProblem
 import app.ledgera.localization.regionAmount
 
 import app.ledgera.localization.LText
-import app.ledgera.localization.systemDisplayName
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.localization.LocalAppLocalization
 
@@ -39,7 +42,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,7 +66,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -151,7 +152,7 @@ fun DebtsScreen(viewModel: DebtsViewModel, scroll: PlaceScroll, onOpenRecord: (S
                 onDeleteDebt = viewModel::requestDeleteSelectedDebt,
                 onDeletePayment = viewModel::requestDeletePayment,
                 onOpenRecord = onOpenRecord,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f).fillMaxHeight().shortWhen(state.debts.isEmpty()),
             )
           }
         }
@@ -248,7 +249,7 @@ private fun DebtsListCard(
         scroll.awaitRestored()
         interruptibleScroll { listState.revealCentered(index) }
     }
-    SectionCard("Open and closed debts", modifier) {
+    SectionCard("Open and closed debts", modifier.shortWhen(debts.isEmpty())) {
             if (loading && debts.isEmpty()) {
                 CircularProgressIndicator()
             } else if (debts.isEmpty()) {
@@ -476,25 +477,9 @@ private fun CreateDebtDialog(
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 LText("Wallet", fontWeight = FontWeight.Medium)
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                ) {
-                    wallets.forEach { wallet ->
-                        val selected = wallet.id == draft.walletId
-                        if (selected) {
-                            Button(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                            }
-                        } else {
-                            OutlinedButton(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                            }
-                        }
-                    }
-                }
+                WalletChips(wallets, draft.walletId) { onDraftChange(draft.copy(walletId = it.id)) }
                 KindSelector(draft, onDraftChange)
-                OutlinedTextField(
+                LedgerTextField(
                     value = draft.contactName,
                     onValueChange = { onDraftChange(draft.copy(contactName = it.lineSafe())) },
                     label = { LText("Contact") },
@@ -510,21 +495,21 @@ private fun CreateDebtDialog(
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     value = draft.amount,
                     onValueChange = { onDraftChange(draft.copy(amount = it.lineSafe())) },
                     label = { LText("Amount") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     value = draft.currency,
                     onValueChange = { onDraftChange(draft.copy(currency = it.lineSafe().uppercase())) },
                     label = { LText("Currency") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     value = draft.note,
                     onValueChange = { onDraftChange(draft.copy(note = it.lineSafe())) },
                     label = { LText("Note") },
@@ -574,7 +559,7 @@ private fun EditDebtDialog(
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 if (changedElsewhere) ChangedElsewhereNotice(onTakeChangedVersion)
-                OutlinedTextField(
+                LedgerTextField(
                     value = draft.contactName,
                     onValueChange = { onDraftChange(draft.copy(contactName = it.lineSafe())) },
                     label = { LText("Contact") },
@@ -590,7 +575,7 @@ private fun EditDebtDialog(
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     value = draft.amount,
                     onValueChange = {
                         if (!draft.closed) {
@@ -661,23 +646,7 @@ private fun DebtActionDialog(
                 }
                 if (requiresWallet) {
                     LText("Wallet", fontWeight = FontWeight.Medium)
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
-                    ) {
-                        wallets.forEach { wallet ->
-                            val selected = wallet.id == draft.walletId
-                            if (selected) {
-                                Button(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                    Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                                }
-                            } else {
-                                OutlinedButton(onClick = { onDraftChange(draft.copy(walletId = wallet.id)) }) {
-                                    Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                                }
-                            }
-                        }
-                    }
+                    WalletChips(wallets, draft.walletId) { onDraftChange(draft.copy(walletId = it.id)) }
                 }
                 LedgerDateField(
                     value = draft.paymentDate,
@@ -688,7 +657,7 @@ private fun DebtActionDialog(
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     value = draft.amount,
                     onValueChange = {
                         if (draft.action != "close") {
@@ -701,7 +670,7 @@ private fun DebtActionDialog(
                     modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                 )
                 if (draft.action != "write_off") {
-                    OutlinedTextField(
+                    LedgerTextField(
                         value = draft.note,
                         onValueChange = { onDraftChange(draft.copy(note = it.lineSafe())) },
                         label = { LText("Note") },
@@ -728,16 +697,8 @@ private fun DebtActionDialog(
 @Composable
 private fun KindSelector(draft: DebtDraft, onDraftChange: (DebtDraft) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-        if (draft.kind == "debt") {
-            Button(onClick = { onDraftChange(draft.copy(kind = "debt")) }) { LText("Debt") }
-        } else {
-            OutlinedButton(onClick = { onDraftChange(draft.copy(kind = "debt")) }) { LText("Debt") }
-        }
-        if (draft.kind == "loan") {
-            Button(onClick = { onDraftChange(draft.copy(kind = "loan")) }) { LText("Loan") }
-        } else {
-            OutlinedButton(onClick = { onDraftChange(draft.copy(kind = "loan")) }) { LText("Loan") }
-        }
+        FilterChip(draft.kind == "debt", { onDraftChange(draft.copy(kind = "debt")) }, label = { LText("Debt") })
+        FilterChip(draft.kind == "loan", { onDraftChange(draft.copy(kind = "loan")) }, label = { LText("Loan") })
     }
 }
 

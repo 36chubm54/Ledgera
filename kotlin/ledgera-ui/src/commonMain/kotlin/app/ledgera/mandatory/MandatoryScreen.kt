@@ -1,5 +1,9 @@
 package app.ledgera.mandatory
 
+import app.ledgera.ui.WalletChips
+import androidx.compose.material3.FilterChip
+import app.ledgera.ui.shortWhen
+import app.ledgera.ui.LedgerTextField
 import app.ledgera.localization.systemDisplayName
 import app.ledgera.ui.DestructiveOutlinedButton
 import app.ledgera.ui.FormProblem
@@ -29,7 +33,6 @@ import app.ledgera.ui.formProperties
 import app.ledgera.ui.openFormProperties
 import app.ledgera.ui.wideDialogWidth
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,7 +54,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -264,7 +266,7 @@ private fun MandatoryListCard(
         scroll.awaitRestored()
         interruptibleScroll { listState.revealCentered(index) }
     }
-    SectionCard("Mandatory templates", modifier) {
+    SectionCard("Mandatory templates", modifier.shortWhen(templates.isEmpty())) {
             if (loading && templates.isEmpty()) {
                 CircularProgressIndicator()
             } else if (templates.isEmpty()) {
@@ -637,29 +639,7 @@ internal fun WalletChips(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field)) {
         LText(title, style = MaterialTheme.typography.labelLarge)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            wallets.forEach { wallet ->
-                val selected = wallet.id == selectedWalletId
-                if (selected) {
-                    Button(onClick = { onSelected(wallet.id) }) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                            WalletBadge(wallet, 20.dp)
-                            Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                        }
-                    }
-                } else {
-                    OutlinedButton(onClick = { onSelected(wallet.id) }) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                            WalletBadge(wallet, 20.dp)
-                            Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
-                        }
-                    }
-                }
-            }
-        }
+        WalletChips(wallets, selectedWalletId) { onSelected(it.id) }
     }
 }
 
@@ -670,11 +650,7 @@ private fun PeriodChips(selectedPeriod: String, onSelected: (String) -> Unit) {
         LText("Period", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             periods.forEach { period ->
-                if (period == selectedPeriod) {
-                    Button(onClick = { onSelected(period) }) { LText(period) }
-                } else {
-                    OutlinedButton(onClick = { onSelected(period) }) { LText(period) }
-                }
+                FilterChip(period == selectedPeriod, { onSelected(period) }, label = { LText(period) })
             }
         }
     }
@@ -688,7 +664,7 @@ internal fun SingleLineField(
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedTextField(
+    LedgerTextField(
         value = value,
         onValueChange = { onValueChange(it.lineSequence().firstOrNull().orEmpty()) },
         label = { LText(label) },

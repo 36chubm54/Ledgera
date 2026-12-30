@@ -130,6 +130,9 @@ pub struct WalletCurrentBalanceRow {
     /// Currencies this wallet needs and this device has no rate for. The balance is then not
     /// the wallet's balance and must not be shown as one.
     pub missing_rates: Vec<String>,
+    /// The wallet's own currency and its balance there, in minor units. None for a wallet in
+    /// the base currency, and when a record in another currency has no rate.
+    pub own_balance: Option<(String, i64)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

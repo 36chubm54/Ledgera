@@ -2,6 +2,7 @@
 
 package app.ledgera.settings
 
+import app.ledgera.ui.LedgerTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Column
@@ -18,7 +19,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -403,7 +403,7 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
     val localization = LocalAppLocalization.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.defaultServer.isEmpty() || showServer) {
-            OutlinedTextField(
+            LedgerTextField(
                 state.server,
                 viewModel::setServer,
                 label = { LText("Server address") },
@@ -436,7 +436,7 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
             ) { LText("Continue with Google") }
         }
         LText("Or get a sign-in code by email:", style = MaterialTheme.typography.bodySmall, color = Ledgera.colors.muted)
-        OutlinedTextField(
+        LedgerTextField(
             state.email,
             viewModel::setEmail,
             label = { LText("Email") },
@@ -445,7 +445,7 @@ fun AccountSignInForm(viewModel: AccountViewModel) {
             modifier = Modifier.fillMaxWidth().shortcutTextInput(),
         )
         if (state.stage == AccountStage.CODE_SENT) {
-            OutlinedTextField(
+            LedgerTextField(
                 code,
                 { code = it.filter { ch -> ch.isDigit() }.take(6) },
                 label = { LText("Code from the email") },
@@ -738,7 +738,7 @@ private fun AccountFeedback(state: AccountUiState) {
 
 @Composable
 private fun PairingCodeField(code: String, busy: Boolean, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
-    OutlinedTextField(
+    LedgerTextField(
         code,
         { onChange(it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == ' ' }.take(12)) },
         label = { LText("Pairing code") },

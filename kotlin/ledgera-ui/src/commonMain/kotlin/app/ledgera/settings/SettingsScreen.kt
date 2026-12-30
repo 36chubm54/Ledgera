@@ -1,5 +1,8 @@
 package app.ledgera.settings
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.LocalTextStyle
+import app.ledgera.ui.LedgerTextField
 import app.ledgera.ui.isMissingInput
 import app.ledgera.ui.FormProblem
 import app.ledgera.ui.DestructiveTextButton
@@ -63,7 +66,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
@@ -622,7 +624,7 @@ internal fun LocalizationSection(
                             onDismissRequest = { regionMenuExpanded = false },
                             modifier = Modifier.heightIn(max = 360.dp),
                         ) {
-                            OutlinedTextField(
+                            LedgerTextField(
                                 value = regionSearchQuery,
                                 onValueChange = { regionSearchQuery = it },
                                 label = { LText("Search by code or country") },
@@ -752,7 +754,7 @@ private fun CurrencySection(
             LText("Currencies", style = MaterialTheme.typography.titleMedium)
             WhenEditable {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(requestedBase, { requestedBase = it.uppercase().take(3) }, label = { LText("Base currency") }, modifier = Modifier.weight(1f).shortcutTextInput(), singleLine = true)
+                    LedgerTextField(requestedBase, { requestedBase = it.uppercase().take(3) }, label = { LText("Base currency") }, modifier = Modifier.weight(1f).shortcutTextInput(), singleLine = true)
                     Button(onClick = { onSetBase(requestedBase) }, enabled = !loading && requestedBase.length == 3) { LText("Set") }
                     Button(onClick = onAddRate, enabled = !loading) { LText("Add rate") }
                 }
@@ -968,7 +970,7 @@ internal fun ExchangeRateCredentialDialog(
         text = {
             Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onCancel, { if (secret.isNotBlank() && !loading) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LText("Status: ${localization.text(status)}", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
+                LedgerTextField(
                     value = secret,
                     onValueChange = { secret = it },
                     label = { LText("API key") },
@@ -1083,20 +1085,20 @@ private fun CustomProviderDialog(
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedTextField(displayName, { displayName = it }, label = { LText("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
-                OutlinedTextField(endpoint, { endpoint = it }, label = { LText("Service address, starting with https://") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerTextField(displayName, { displayName = it }, label = { LText("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus))
+                LedgerTextField(endpoint, { endpoint = it }, label = { LText("Service address, starting with https://") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (advancedMode) {
-                    OutlinedTextField(slug, { slug = it.lowercase() }, label = { LText("Provider slug") }, placeholder = { LText("my-provider") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = existingProvider == null)
-                    OutlinedTextField(responseFormat, { responseFormat = it.lowercase() }, label = { LText("Response format: json or xml") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(currencyPath, { currencyPath = it }, label = { LText("Currency code path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(ratePath, { ratePath = it }, label = { LText("Rate value path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Response base currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(semantics, { semantics = it.lowercase() }, label = { LText("Rate semantics") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(authMode, { authMode = it.lowercase() }, label = { LText("Authentication mode") }, supportingText = { LText("none, api_key_header, api_key_query, or bearer") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    if (authMode != "none") OutlinedTextField(credentialRef, { credentialRef = it }, label = { LText("Credential reference") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LedgerTextField(slug, { slug = it.lowercase() }, label = { LText("Provider slug") }, placeholder = { LText("my-provider") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = existingProvider == null)
+                    LedgerTextField(responseFormat, { responseFormat = it.lowercase() }, label = { LText("Response format: json or xml") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LedgerTextField(currencyPath, { currencyPath = it }, label = { LText("Currency code path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LedgerTextField(ratePath, { ratePath = it }, label = { LText("Rate value path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LedgerTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Response base currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LedgerTextField(semantics, { semantics = it.lowercase() }, label = { LText("Rate semantics") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LedgerTextField(authMode, { authMode = it.lowercase() }, label = { LText("Authentication mode") }, supportingText = { LText("none, api_key_header, api_key_query, or bearer") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (authMode != "none") LedgerTextField(credentialRef, { credentialRef = it }, label = { LText("Credential reference") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = { showAdvancedDialog = true }, enabled = !loading) { LText("Advanced network settings") }
                 } else {
-                    OutlinedTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Provider base currency") }, supportingText = { LText("Example: USD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LedgerTextField(responseBase, { responseBase = it.uppercase().take(3) }, label = { LText("Provider base currency") }, supportingText = { LText("Example: USD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 LText("Base currency: $baseCurrency. Provider stays inactive until Test succeeds.", style = MaterialTheme.typography.bodySmall)
                 shownProblems.forEach { problem ->
@@ -1171,12 +1173,12 @@ private fun AdvancedProviderParametersDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 LText("These settings are kept in the provider draft until you save it.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(effectiveDatePath, onEffectiveDatePathChange, label = { LText("Effective date path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(aliasesJson, onAliasesJsonChange, label = { LText("Currency aliases JSON") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(requestBody, onRequestBodyChange, label = { LText("POST request body") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(timeoutSeconds, onTimeoutSecondsChange, label = { LText("Timeout seconds (1-120)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(retryCount, onRetryCountChange, label = { LText("Retries (0-3)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(redirectLimit, onRedirectLimitChange, label = { LText("Redirects (0-5)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerTextField(effectiveDatePath, onEffectiveDatePathChange, label = { LText("Effective date path") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerTextField(aliasesJson, onAliasesJsonChange, label = { LText("Currency aliases JSON") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerTextField(requestBody, onRequestBodyChange, label = { LText("POST request body") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerTextField(timeoutSeconds, onTimeoutSecondsChange, label = { LText("Timeout seconds (1-120)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerTextField(retryCount, onRetryCountChange, label = { LText("Retries (0-3)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerTextField(redirectLimit, onRedirectLimitChange, label = { LText("Redirects (0-5)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = { TextButton(onClick = onClose, enabled = !loading) { LText("Done") } },
@@ -1289,8 +1291,8 @@ internal fun CurrencyRateDialog(
                     .formKeyboardNavigation(onCancel, { if (valid && !submitting) submit() }),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { LText("Currency") }, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus), singleLine = true)
-                OutlinedTextField(rate, { rate = it }, label = { LText("Rate to $baseCurrency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                LedgerTextField(currency, { currency = it.uppercase().take(3) }, label = { LText("Currency") }, modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus), singleLine = true)
+                LedgerTextField(rate, { rate = it }, label = { LText("Rate to $baseCurrency") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 LedgerDateField(
                     value = date,
                     onValueChange = { date = it },
@@ -1300,7 +1302,7 @@ internal fun CurrencyRateDialog(
                     showErrorOutline = false,
                     showErrorText = false,
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     source,
                     { source = it },
                     label = { LText("Source (optional)") },
@@ -1355,7 +1357,7 @@ private fun WalletsSection(
 }
 
 @Composable
-private fun WalletRow(
+internal fun WalletRow(
     wallet: WalletSettingsItem,
     onDeleteWallet: (WalletSettingsItem) -> Unit,
     onEditWallet: (WalletSettingsItem) -> Unit,
@@ -1365,7 +1367,12 @@ private fun WalletRow(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        Column(Modifier.padding(LedgeraSpacing.lg), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // The buttons bring room of their own under their words.
+        val bottom = if (LocalViewOnly.current) LedgeraSpacing.lg else LedgeraSpacing.xs
+        Column(
+            Modifier.padding(start = LedgeraSpacing.lg, top = LedgeraSpacing.lg, end = LedgeraSpacing.lg, bottom = bottom),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             AdaptiveRow(
                 Modifier.fillMaxWidth(),
                 minLeadingWidth = 200.dp,
@@ -1376,15 +1383,23 @@ private fun WalletRow(
                     }
                 },
                 trailing = {
-                    if (wallet.missingRates.isNotEmpty()) {
-                        LText(
-                            "No rate: ${wallet.missingRates.joinToString(", ")}",
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    } else if (wallet.balanceAvailable) {
-                        Text("${wallet.balance.regionAmount()} ${wallet.balance.currency}")
-                    } else {
-                        LText("Balance unavailable", color = MaterialTheme.colorScheme.error)
+                    Column(horizontalAlignment = Alignment.End) {
+                        val own = wallet.ownBalance
+                        if (own != null) Text("${own.regionAmount()} ${own.currency}")
+                        if (wallet.missingRates.isNotEmpty()) {
+                            LText(
+                                "No rate: ${wallet.missingRates.joinToString(", ")}",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        } else if (!wallet.balanceAvailable) {
+                            LText("Balance unavailable", color = MaterialTheme.colorScheme.error)
+                        } else {
+                            Text(
+                                "${wallet.balance.regionAmount()} ${wallet.balance.currency}",
+                                color = if (own == null) Color.Unspecified else Ledgera.colors.muted,
+                                style = if (own == null) LocalTextStyle.current else MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                 },
             )
@@ -1585,14 +1600,14 @@ private fun CreateWalletDialog(
                     .formKeyboardNavigation(onCancel, { if (validationError == null && !submitting) submit() }),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
-                OutlinedTextField(
+                LedgerTextField(
                     modifier = Modifier.fillMaxWidth().focusOnOpen(initialFocus),
                     value = name,
                     onValueChange = { name = it },
                     label = { LText("Name") },
                     singleLine = true,
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     modifier = Modifier.fillMaxWidth(),
                     value = currency,
                     onValueChange = { currency = it.uppercase().filter(Char::isLetter).take(3) },
@@ -1600,7 +1615,7 @@ private fun CreateWalletDialog(
                     singleLine = true,
                     supportingText = { LText("Supported: ${supportedCurrencies.joinToString()}") },
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     modifier = Modifier.fillMaxWidth(),
                     value = initialBalance,
                     onValueChange = { initialBalance = it },
@@ -1684,7 +1699,7 @@ internal fun WalletProfileDialog(
             ) {
                 if (form.changedElsewhere) ChangedElsewhereNotice(form::takeChangedVersion)
                 WalletBadge(name.ifBlank { wallet.name }, selectedColor, selectedIcon, 48.dp)
-                OutlinedTextField(
+                LedgerTextField(
                     value = name,
                     onValueChange = { form.draft = form.draft.copy(name = it) },
                     label = { LText("Name") },

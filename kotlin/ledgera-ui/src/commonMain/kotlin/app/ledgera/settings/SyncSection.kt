@@ -2,6 +2,7 @@
 
 package app.ledgera.settings
 
+import app.ledgera.ui.LedgerTextField
 import androidx.compose.ui.text.style.TextOverflow
 import app.ledgera.ui.dialogWidth
 import app.ledgera.ui.SwitchLine
@@ -21,7 +22,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -520,7 +520,7 @@ private fun JoinSyncGroupDialog(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (device == null) {
-                    OutlinedTextField(
+                    LedgerTextField(
                         address,
                         { address = it.trim() },
                         label = { LText("Device address", maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -529,7 +529,7 @@ private fun JoinSyncGroupDialog(
                         modifier = Modifier.fillMaxWidth().shortcutTextInput(),
                     )
                 }
-                OutlinedTextField(
+                LedgerTextField(
                     code,
                     { code = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == ' ' }.take(12) },
                     label = { LText("Pairing code", maxLines = 1, overflow = TextOverflow.Ellipsis) },

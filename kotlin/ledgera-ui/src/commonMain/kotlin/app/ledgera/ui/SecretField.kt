@@ -9,7 +9,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,7 +79,7 @@ private fun SecretField(
     // A click takes the focus to the button; typing should go on in the field. With the keyboard
     // the focus stays, or the next Space would land in the secret.
     var clicked by remember { mutableStateOf(false) }
-    OutlinedTextField(
+    LedgerTextField(
         value,
         onChange,
         label = { LText(label) },

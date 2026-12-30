@@ -1,5 +1,14 @@
 package app.ledgera.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.localization.systemDisplayName
+import androidx.compose.material3.Text
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -74,4 +83,30 @@ internal fun WalletBadge(wallet: WalletOption, size: Dp = 32.dp) {
 @Composable
 internal fun WalletBadge(wallet: WalletSettingsItem, size: Dp = 32.dp) {
     WalletBadge(wallet.name, wallet.color, wallet.iconKey, size)
+}
+
+/** The wallets of a form, one of them chosen, in a line that scrolls sideways. */
+@Composable
+internal fun WalletChips(
+    wallets: List<WalletOption>,
+    selectedWalletId: Long,
+    onWalletChanged: (WalletOption) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        wallets.forEach { wallet ->
+            FilterChip(
+                selected = wallet.id == selectedWalletId,
+                onClick = { onWalletChanged(wallet) },
+                label = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                        WalletBadge(wallet, 20.dp)
+                        Text("${wallet.name.systemDisplayName()} · ${wallet.currency}")
+                    }
+                },
+            )
+        }
+    }
 }

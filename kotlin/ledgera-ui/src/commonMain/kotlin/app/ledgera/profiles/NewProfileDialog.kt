@@ -1,5 +1,6 @@
 package app.ledgera.profiles
 
+import app.ledgera.ui.LedgerTextField
 import app.ledgera.localization.inputText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,7 +12,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -159,12 +159,12 @@ internal fun NewProfileDialog(
                     },
                 )
                 if (!throughCloud) {
-                    OutlinedTextField(
+                    LedgerTextField(
                         address, { address = it }, Modifier.fillMaxWidth(),
                         label = { LText("Device address") }, singleLine = true, enabled = !state.busy,
                     )
                 }
-                OutlinedTextField(
+                LedgerTextField(
                     code, { code = it.uppercase() }, Modifier.fillMaxWidth(),
                     label = { LText("Pairing code") }, singleLine = true, enabled = !state.busy,
                 )
@@ -258,7 +258,7 @@ private fun OfferRow(offer: WalletOffer, form: CarriedForm, showErrors: Boolean)
                 Modifier.semantics { contentDescription = offer.name },
             )
             Text(offer.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            OutlinedTextField(
+            LedgerTextField(
                 value = balance,
                 onValueChange = { form.balances[offer.id] = it },
                 enabled = chosen,
@@ -284,7 +284,7 @@ private fun OfferRow(offer: WalletOffer, form: CarriedForm, showErrors: Boolean)
 
 @Composable
 private fun RateField(value: String, currency: String, showErrors: Boolean, modifier: Modifier, onChange: (String) -> Unit) =
-    OutlinedTextField(
+    LedgerTextField(
         value = value,
         onValueChange = onChange,
         suffix = { Text(currency) },

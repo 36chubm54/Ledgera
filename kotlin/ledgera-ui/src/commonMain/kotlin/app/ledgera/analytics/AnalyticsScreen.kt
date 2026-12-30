@@ -130,7 +130,13 @@ fun AnalyticsScreen(
         state.snapshot?.let { snapshot ->
             SummaryCard(snapshot)
             var hoveredCapitalIndex by remember(snapshot.capital) { mutableStateOf<Int?>(null) }
-            ChartCard("Capital dynamics") {
+            if (snapshot.capital.isEmpty()) {
+                SectionCard("Capital dynamics") {
+                    Caption("Money in wallets by month, without assets")
+                    MissingRatesNotice(snapshot.capitalMissingRates)
+                    EmptyState("No capital data")
+                }
+            } else ChartCard("Capital dynamics") {
                 Column(Modifier.fillMaxSize()) {
                     Caption("Money in wallets by month, without assets")
                     MissingRatesNotice(snapshot.capitalMissingRates)

@@ -1,5 +1,6 @@
 package app.ledgera.shell
 
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.CompositionLocalProvider
 import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
@@ -699,7 +700,7 @@ fun AppShell(
                                     )
                                 }
                             },
-                            label = { LText(section.label) },
+                            label = { LText(section.label, textAlign = TextAlign.Center) },
                             alwaysShowLabel = true,
                         )
                     }
