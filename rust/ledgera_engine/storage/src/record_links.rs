@@ -460,4 +460,205 @@ mod tests {
             assert_eq!(now("#1", since), None, "the tables were replaced");
         });
     }
+
+    /// What each record is linked with, told by contents: the ids and uuids change on import.
+    fn linked_with(db: &str) -> Vec<String> {
+        let debts: HashMap<_, _> = debt_keys(db).unwrap().into_iter().map(|(id, key)| (key, id)).collect();
+        let templates: HashMap<_, _> =
+            template_keys(db).unwrap().into_iter().map(|(id, key)| (key, id)).collect();
+        let payments: HashMap<_, _> =
+            debt_payment_record_keys(db).unwrap().into_iter().map(|(id, key)| (key, id)).collect();
+        let found = links(db);
+        let mut rows: Vec<_> = record_list_rows(db)
+            .unwrap()
+            .into_iter()
+            .map(|row| {
+                let link = &found[&row.id];
+                format!(
+                    "{} {} {} debt {:?} payment {:?} template {:?}",
+                    row.date,
+                    row.note,
+                    row.amount_original,
+                    link.debt_key.as_ref().map(|key| debts[key]),
+                    payments.get(&link.key),
+                    link.template_key.as_ref().map(|key| templates[key]),
+                )
+            })
+            .collect();
+        rows.sort();
+        rows
+    }
+
+    fn decisions(db: &str) -> Vec<(i64, String, String, bool)> {
+        let conn = Connection::open(db).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT template_id, planned_date, status, record_id IS NOT NULL
+                 FROM mandatory_decisions ORDER BY id",
+            )
+            .unwrap();
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)));
+        rows.unwrap().collect::<Result<_, _>>().unwrap()
+    }
+
+    /// A debt and a loan with payments, and two templates only their payments tell apart.
+    fn ledger_with_links(db: &str) -> [i64; 2] {
+        for kind in ["debt", "loan"] {
+            let debt = debt_create(
+                db,
+                &DebtCreatePayload {
+                    kind: kind.to_owned(),
+                    contact_name: "Friend".to_owned(),
+                    wallet_id: 101,
+                    amount: "100".to_owned(),
+                    currency: "KZT".to_owned(),
+                    created_at: "2026-01-10".to_owned(),
+                    note: String::new(),
+                },
+            )
+            .unwrap();
+            for amount in ["30", "30", "20"] {
+                let payment = DebtPaymentRequestPayload {
+                    debt_id: debt.id,
+                    wallet_id: Some(101),
+                    amount: amount.to_owned(),
+                    payment_date: "2026-01-12".to_owned(),
+                    note: String::new(),
+                };
+                debt_register_payment_validated(db, &payment).unwrap();
+            }
+        }
+        let twins = [template(db, "Net"), template(db, "Net")];
+        for id in [twins[1], twins[0]] {
+            pay(db, id, "2026-01-05");
+            let payload =
+                MandatoryAddToRecordsPayload { template_id: id, date: "2026-01-20".to_owned(), wallet_id: 101 };
+            mandatory_add_to_records(db, &payload).unwrap();
+        }
+        twins
+    }
+
+    #[test]
+    fn operations_imported_from_a_file_keep_their_links() {
+        on_both("links_operations_import", |db, _| {
+            ledger_with_links(db);
+            let (linked, decided) = (linked_with(db), decisions(db));
+            assert_eq!(linked.iter().filter(|row| row.ends_with("template None")).count(), 8);
+            let table = format!("{db}.csv");
+            export_records_csv(db, &table).unwrap();
+            for _ in 0..2 {
+                let result = import_records_csv(db, &table).unwrap();
+                assert_eq!((result.imported, result.skipped), (12, 0), "{:?}", result.errors);
+                assert_eq!(linked_with(db), linked);
+                assert_eq!(decisions(db), decided);
+            }
+            std::fs::remove_file(&table).unwrap();
+        });
+    }
+
+    /// Rewrites every row of an exported file: its values by column name.
+    fn edit_table(path: &str, drop_columns: &[&str], edit: impl Fn(&mut HashMap<String, String>) -> bool) {
+        let mut reader = ::csv::Reader::from_path(path).unwrap();
+        let headers: Vec<String> = reader.headers().unwrap().iter().map(str::to_owned).collect();
+        let kept: Vec<_> = headers.iter().filter(|name| !drop_columns.contains(&name.as_str())).collect();
+        let rows: Vec<HashMap<String, String>> =
+            reader.deserialize().collect::<Result<_, _>>().unwrap();
+        let mut writer = ::csv::Writer::from_path(path).unwrap();
+        writer.write_record(&kept).unwrap();
+        for mut row in rows {
+            if edit(&mut row) {
+                writer.write_record(kept.iter().map(|name| &row[name.as_str()])).unwrap();
+            }
+        }
+        writer.flush().unwrap();
+    }
+
+    #[test]
+    fn a_tkinter_file_keeps_debts_and_adds_no_second_record() {
+        on_both("links_tkinter_import", |db, _| {
+            ledger_with_links(db);
+            let linked = linked_with(db);
+            let table = format!("{db}.csv");
+            export_records_csv(db, &table).unwrap();
+            edit_table(&table, &["record_id", "related_debt_id"], |_| true);
+            for _ in 0..2 {
+                let result = import_records_csv(db, &table).unwrap();
+                assert_eq!((result.imported, result.skipped), (12, 0), "{:?}", result.errors);
+                assert_eq!(linked_with(db), linked);
+            }
+            std::fs::remove_file(&table).unwrap();
+        });
+    }
+
+    #[test]
+    fn payments_keep_their_template_when_the_journal_or_the_file_changed() {
+        on_both("links_changed_import", |db, _| {
+            let twins = ledger_with_links(db);
+            let linked = linked_with(db);
+            let table = format!("{db}.csv");
+            export_records_csv(db, &table).unwrap();
+            // An operation before the others moves every number after the export.
+            let early = crate::test_support::standalone_create_payload("2026-01-01", 101, "Early");
+            create_standalone_record(db, &early).unwrap();
+            import_records_csv(db, &table).unwrap();
+            assert_eq!(linked_with(db), linked);
+
+            // One of two alike gets another amount in the file, the other leaves it.
+            export_records_csv(db, &table).unwrap();
+            let filters = template_payment_filters(db).unwrap();
+            let of = |id: i64| filtered_record_list_rows(db, &filters[&id]).unwrap();
+            let edited = of(twins[1])[0].id.to_string();
+            let removed = of(twins[0])[0].id.to_string();
+            edit_table(&table, &[], |row| {
+                if row["record_id"] == edited {
+                    row.insert("amount_original".to_owned(), "15".to_owned());
+                    row.insert("amount_base".to_owned(), "15".to_owned());
+                }
+                row["record_id"] != removed
+            });
+            let result = import_records_csv(db, &table).unwrap();
+            assert_eq!(result.errors, Vec::<String>::new());
+            let amounts = |id: i64| {
+                let filters = template_payment_filters(db).unwrap();
+                let rows = filtered_record_list_rows(db, &filters[&id]).unwrap();
+                rows.iter().map(|row| row.amount_original).collect::<Vec<_>>()
+            };
+            assert_eq!(amounts(twins[1]), [1500, 1000]);
+            assert_eq!(amounts(twins[0]), [1000]);
+            std::fs::remove_file(&table).unwrap();
+        });
+    }
+
+    #[test]
+    fn links_an_earlier_import_dropped_come_back_once() {
+        on_both("links_dropped_by_import", |db, _| {
+            let rent = template(db, "Rent");
+            let gym = template(db, "Gym");
+            pay(db, rent, "2026-01-05");
+            pay(db, rent, "2026-02-05");
+            let payload =
+                MandatoryAddToRecordsPayload { template_id: gym, date: "2026-01-20".to_owned(), wallet_id: 101 };
+            mandatory_add_to_records(db, &payload).unwrap();
+            let linked = linked_with(db);
+            // What the import of an earlier version left.
+            let conn = Connection::open(db).unwrap();
+            conn.execute("UPDATE mandatory_decisions SET record_id = NULL", []).unwrap();
+            conn.execute(
+                "INSERT OR REPLACE INTO schema_meta (key, value)
+                 VALUES ('mandatory_earlier_payments_linked', '1')",
+                [],
+            )
+            .unwrap();
+            storage_clear_read_connection_cache();
+            assert_ne!(linked_with(db), linked);
+
+            initialize_database(db).unwrap();
+            storage_clear_read_connection_cache();
+            assert_eq!(linked_with(db), linked);
+            let paid = decisions(db);
+            assert_eq!(paid.iter().filter(|row| !row.1.starts_with("manual:") && row.3).count(), 2);
+            initialize_database(db).unwrap();
+            assert_eq!(decisions(db), paid);
+        });
+    }
 }

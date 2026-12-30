@@ -15,8 +15,11 @@
 use super::*;
 use crate::wallet_funds::{PlannedPayment, WalletFunds};
 
-/// Set when the payments from before links existed were given theirs (local).
+/// Set when the payments without links were given theirs (local).
 const EARLIER_LINKED_META_KEY: &str = "mandatory_earlier_payments_linked";
+/// "1" was the run for payments from before links existed. Imports of operations went on
+/// dropping links after it, so those ledgers are looked at once more.
+const EARLIER_LINKED: &str = "2";
 /// How `planned_date` starts in the row of a record added by hand.
 macro_rules! manual_prefix {
     () => {
@@ -655,15 +658,15 @@ pub(crate) fn link_manual_record(
     Ok(())
 }
 
-/// Links the payments an earlier version wrote. Runs once for a ledger: later
-/// payments are linked as they are written.
+/// Links the payments an earlier version wrote, or left without a link on import. Runs once
+/// for a ledger: later payments are linked as they are written.
 pub(crate) fn link_earlier_payments_once(conn: &Connection) -> StorageResult<()> {
-    if meta(conn, EARLIER_LINKED_META_KEY)?.is_some() {
+    if meta(conn, EARLIER_LINKED_META_KEY)?.as_deref() == Some(EARLIER_LINKED) {
         return Ok(());
     }
     conn.execute_batch("SAVEPOINT link_earlier_payments").map_err(sqlite_err)?;
     let linked = link_earlier_payments(conn)
-        .and_then(|()| set_meta(conn, EARLIER_LINKED_META_KEY, "1"));
+        .and_then(|()| set_meta(conn, EARLIER_LINKED_META_KEY, EARLIER_LINKED));
     let end = if linked.is_ok() {
         "RELEASE link_earlier_payments"
     } else {
@@ -676,7 +679,8 @@ pub(crate) fn link_earlier_payments_once(conn: &Connection) -> StorageResult<()>
 /// Links every mandatory payment that has no link with the one template it can come
 /// from. A payment copies the category, the note and the currency of its template, and
 /// these cannot be edited in either. When several templates share them, the period and
-/// the amount have to tell which one it is; when they do not, there is no link.
+/// the amount have to tell which one it is, or a paid date that lost its record; when they do
+/// not, there is no link.
 pub(crate) fn link_earlier_payments(conn: &Connection) -> StorageResult<()> {
     type Name = (String, String, String);
     let name = |category: &str, note: &str, currency: &str| -> Name {
@@ -699,13 +703,25 @@ pub(crate) fn link_earlier_payments(conn: &Connection) -> StorageResult<()> {
 
     // Two devices that link the same record have to make one row of it.
     let uuid = if table_has_column(conn, "records", "uuid")? { "uuid" } else { "NULL" };
-    let mut found: Vec<(i64, i64, Option<String>)> = Vec::new();
+    let mut found: Vec<(i64, i64, Option<String>, String)> = Vec::new();
+    // Paid dates whose record is gone: deleted by the user, or replaced by an import.
+    let mut without_record: HashSet<(i64, String)> = conn
+        .prepare(
+            "SELECT template_id, planned_date FROM mandatory_decisions
+             WHERE status = 'paid' AND record_id IS NULL",
+        )
+        .map_err(sqlite_err)?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(sqlite_err)?
+        .collect::<Result<_, _>>()
+        .map_err(sqlite_err)?;
     {
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT id, {uuid}, category, COALESCE(note, ''), currency, COALESCE(period, ''),
                         COALESCE(amount_original_minor,
-                                 CAST(ROUND(amount_original * 100.0) AS INTEGER))
+                                 CAST(ROUND(amount_original * 100.0) AS INTEGER)),
+                        date
                  FROM records
                  WHERE type = 'mandatory_expense'
                    AND id NOT IN (SELECT record_id FROM mandatory_decisions
@@ -719,23 +735,43 @@ pub(crate) fn link_earlier_payments(conn: &Connection) -> StorageResult<()> {
                 continue;
             };
             let (period, amount) = (text(5)?, row.get::<_, i64>(6).map_err(sqlite_err)?);
-            let template = match candidates.as_slice() {
-                [only] => Some(only),
-                several => {
-                    let mut same = several.iter().filter(|template| {
-                        template.amount_original == amount
-                            && template.period.trim().eq_ignore_ascii_case(period.trim())
-                    });
-                    same.next().filter(|_| same.next().is_none())
-                }
+            let date = text(7)?;
+            let only = |templates: &[&MandatoryExpenseRow]| match templates {
+                [template] => Some(template.id),
+                _ => None,
             };
-            if let Some(template) = template {
+            let named: Vec<_> = candidates.iter().collect();
+            let alike: Vec<_> = named
+                .iter()
+                .copied()
+                .filter(|template| {
+                    template.amount_original == amount
+                        && template.period.trim().eq_ignore_ascii_case(period.trim())
+                })
+                .collect();
+            let paid_then: Vec<_> = if alike.is_empty() { &named } else { &alike }
+                .iter()
+                .copied()
+                .filter(|template| without_record.contains(&(template.id, date.clone())))
+                .collect();
+            let template = only(&named).or_else(|| only(&alike)).or_else(|| only(&paid_then));
+            if let Some(template_id) = template {
                 let record_id = row.get(0).map_err(sqlite_err)?;
-                found.push((template.id, record_id, row.get(1).map_err(sqlite_err)?));
+                found.push((template_id, record_id, row.get(1).map_err(sqlite_err)?, date));
             }
         }
     }
-    for (template_id, record_id, uuid) in found {
+    for (template_id, record_id, uuid, date) in found {
+        let paid = (template_id, date);
+        if without_record.remove(&paid) {
+            conn.execute(
+                "UPDATE mandatory_decisions SET record_id = ?1
+                 WHERE template_id = ?2 AND planned_date = ?3",
+                (record_id, paid.0, &paid.1),
+            )
+            .map_err(sqlite_err)?;
+            continue;
+        }
         conn.execute(
             "INSERT OR IGNORE INTO mandatory_decisions
                  (template_id, planned_date, status, record_id)
@@ -745,6 +781,160 @@ pub(crate) fn link_earlier_payments(conn: &Connection) -> StorageResult<()> {
         .map_err(sqlite_err)?;
     }
     Ok(())
+}
+
+/// What tells one mandatory payment from another in a file: date, wallet, amount, currency,
+/// category, note and period.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct PaymentLooks {
+    pub(crate) date: String,
+    pub(crate) wallet_id: i64,
+    pub(crate) amount_original_minor: i64,
+    pub(crate) currency: String,
+    pub(crate) category: String,
+    pub(crate) note: String,
+    pub(crate) period: String,
+}
+
+impl PaymentLooks {
+    /// What a payment copies from its template and nobody can edit in the program.
+    fn has_name_of(&self, other: &Self) -> bool {
+        (&self.category, &self.note, &self.currency) == (&other.category, &other.note, &other.currency)
+    }
+
+    fn trimmed(mut self) -> Self {
+        self.currency = self.currency.trim().to_uppercase();
+        for text in [&mut self.category, &mut self.note, &mut self.period] {
+            *text = text.trim().to_owned();
+        }
+        self
+    }
+}
+
+/// A mandatory payment written by an import.
+pub(crate) struct ImportedPayment {
+    pub(crate) record_id: i64,
+    /// The number the record had when the file was exported.
+    pub(crate) source_record_id: Option<i64>,
+    pub(crate) looks: PaymentLooks,
+}
+
+/// The links of the mandatory payments an import is about to replace: a deleted record takes
+/// itself out of its decision.
+pub(crate) struct ReplacedPayments {
+    /// By record id.
+    records: Vec<(i64, PaymentLooks)>,
+    decisions: HashMap<i64, Vec<i64>>,
+}
+
+impl ReplacedPayments {
+    /// `None` for a ledger of an old layout, which has no links.
+    pub(crate) fn read(conn: &Connection) -> StorageResult<Option<Self>> {
+        if !has_confirm_schema(conn)? {
+            return Ok(None);
+        }
+        let records = conn
+            .prepare(
+                "SELECT id, date, wallet_id,
+                        COALESCE(amount_original_minor, CAST(ROUND(amount_original * 100.0) AS INTEGER)),
+                        currency, category, COALESCE(note, ''), COALESCE(period, '')
+                 FROM records WHERE type = 'mandatory_expense' ORDER BY id",
+            )
+            .map_err(sqlite_err)?
+            .query_map([], |row| {
+                let looks = PaymentLooks {
+                    date: row.get(1)?,
+                    wallet_id: row.get(2)?,
+                    amount_original_minor: row.get(3)?,
+                    currency: row.get(4)?,
+                    category: row.get(5)?,
+                    note: row.get(6)?,
+                    period: row.get(7)?,
+                };
+                Ok((row.get(0)?, looks.trimmed()))
+            })
+            .map_err(sqlite_err)?
+            .collect::<Result<_, _>>()
+            .map_err(sqlite_err)?;
+        let mut decisions: HashMap<i64, Vec<i64>> = HashMap::new();
+        let mut stmt = conn
+            .prepare("SELECT record_id, id FROM mandatory_decisions WHERE record_id IS NOT NULL")
+            .map_err(sqlite_err)?;
+        let mut rows = stmt.query([]).map_err(sqlite_err)?;
+        while let Some(row) = rows.next().map_err(sqlite_err)? {
+            let record_id = row.get(0).map_err(sqlite_err)?;
+            decisions.entry(record_id).or_default().push(row.get(1).map_err(sqlite_err)?);
+        }
+        Ok(Some(Self { records, decisions }))
+    }
+
+    /// Gives the links to the records that took the place of the replaced ones; what the
+    /// ledger did not have is linked as an earlier payment.
+    pub(crate) fn link_imported(
+        &self,
+        conn: &Connection,
+        imported: Vec<ImportedPayment>,
+    ) -> StorageResult<()> {
+        for (old_id, new_id) in self.successors(imported) {
+            for decision_id in self.decisions.get(&old_id).into_iter().flatten() {
+                conn.execute(
+                    "UPDATE mandatory_decisions SET record_id = ?1 WHERE id = ?2",
+                    (new_id, decision_id),
+                )
+                .map_err(sqlite_err)?;
+            }
+        }
+        link_earlier_payments(conn)
+    }
+
+    /// Replaced record and the one that took its place.
+    ///
+    /// Payments that look the same are paired in their order: numbers move when the journal
+    /// changes after the export, the order does not. Only when their count differs does the
+    /// number choose. A payment edited in the file is found by its number and its name.
+    fn successors(&self, imported: Vec<ImportedPayment>) -> Vec<(i64, i64)> {
+        let mut old_by_looks: HashMap<&PaymentLooks, Vec<i64>> = HashMap::new();
+        for (id, looks) in &self.records {
+            old_by_looks.entry(looks).or_default().push(*id);
+        }
+        let mut new_by_looks: HashMap<PaymentLooks, Vec<(Option<i64>, i64)>> = HashMap::new();
+        for payment in imported {
+            new_by_looks
+                .entry(payment.looks.trimmed())
+                .or_default()
+                .push((payment.source_record_id, payment.record_id));
+        }
+        let mut pairs = Vec::new();
+        let mut edited = Vec::new();
+        for (looks, mut new) in new_by_looks {
+            new.sort_unstable();
+            let mut none = Vec::new();
+            let old = old_by_looks.get_mut(&looks).unwrap_or(&mut none);
+            if old.len() != new.len() {
+                new.retain(|(source, record_id)| {
+                    let Some(at) = old.iter().position(|id| Some(*id) == *source) else { return true };
+                    pairs.push((old.remove(at), *record_id));
+                    false
+                });
+            }
+            let paired = old.len().min(new.len());
+            pairs.extend(old.drain(..paired).zip(new.drain(..paired).map(|(_, record_id)| record_id)));
+            edited.extend(new.into_iter().map(|(source, record_id)| (looks.clone(), source, record_id)));
+        }
+        let mut left: HashMap<i64, &PaymentLooks> = HashMap::new();
+        for (looks, ids) in &old_by_looks {
+            left.extend(ids.iter().map(|id| (*id, *looks)));
+        }
+        for (looks, source, record_id) in edited {
+            if let Some(source) = source
+                && left.get(&source).is_some_and(|old| old.has_name_of(&looks))
+            {
+                left.remove(&source);
+                pairs.push((source, record_id));
+            }
+        }
+        pairs
+    }
 }
 
 /// The dates each template waits for today, looked up once per template.
