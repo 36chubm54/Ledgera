@@ -33,5 +33,5 @@ class SectionCardTest {
         Box(Modifier.width(width)) {
             SectionCard("History", actions = { labels.forEach { Button(onClick = {}) { Text(it) } } }) {}
         }
-    }, check)
+    }, check = check)
 }

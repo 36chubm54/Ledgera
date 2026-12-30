@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -138,7 +139,7 @@ fun BudgetScreen(
             title = { LText("Edit budget limit") },
             text = {
                 Column(
-                    modifier = Modifier.dialogWidth(LedgeraDialogWidth.confirm).formKeyboardNavigation(viewModel::closeEditLimit, viewModel::saveEditLimit),
+                    modifier = Modifier.dialogWidth(LedgeraDialogWidth.confirm).verticalScroll(rememberScrollState()).formKeyboardNavigation(viewModel::closeEditLimit, viewModel::saveEditLimit),
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
                 ) {
                     if (state.changedElsewhere) ChangedElsewhereNotice(viewModel::takeChangedLimit)
@@ -285,7 +286,7 @@ private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMod
         title = { LText("New budget") },
         text = {
             Column(
-                modifier = Modifier.dialogWidth().formKeyboardNavigation(viewModel::closeCreateDialog, viewModel::createBudget),
+                modifier = Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(viewModel::closeCreateDialog, viewModel::createBudget),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {

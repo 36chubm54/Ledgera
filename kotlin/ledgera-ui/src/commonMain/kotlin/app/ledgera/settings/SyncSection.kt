@@ -569,7 +569,7 @@ internal fun breakdown(counts: List<SyncTableCount>, label: (String) -> String):
         .joinToString(", ")
 
 @Composable
-private fun JoinSyncGroupDialog(
+internal fun JoinSyncGroupDialog(
     device: SyncNearbyDevice?,
     busy: Boolean,
     loading: SyncLoading?,
@@ -590,7 +590,7 @@ private fun JoinSyncGroupDialog(
         title = { LText(if (device == null) "Join a group" else "Join ${device.name}") },
         text = {
             Column(
-                Modifier.dialogWidth().formKeyboardNavigation(onDismiss, submit),
+                Modifier.dialogWidth().verticalScroll(rememberScrollState()).formKeyboardNavigation(onDismiss, submit),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 LText(

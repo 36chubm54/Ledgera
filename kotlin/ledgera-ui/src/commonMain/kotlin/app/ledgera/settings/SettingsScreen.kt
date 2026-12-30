@@ -1050,7 +1050,7 @@ internal fun ExchangeRateCredentialDialog(
         properties = formProperties(secret),
         title = { LText(title) },
         text = {
-            Column(Modifier.width(DialogContentWidth).formKeyboardNavigation(onCancel, { if (secret.isNotBlank() && !loading) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.width(DialogContentWidth).verticalScroll(rememberScrollState()).formKeyboardNavigation(onCancel, { if (secret.isNotBlank() && !loading) submit() }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LText("Status: ${localization.text(status)}", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = secret,

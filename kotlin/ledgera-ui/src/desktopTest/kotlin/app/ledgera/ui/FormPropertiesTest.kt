@@ -115,6 +115,8 @@ internal class FormScene(private val scene: ImageComposeScene) {
     /** How wide the text fields are, in order; at density 1 these are dp. */
     fun fieldWidths(): List<Int> = textFields().map { it.size.width }
 
+    fun fieldHeights(): List<Int> = textFields().map { it.size.height }
+
     fun shows(text: String): Boolean =
         nodes().any { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { text in it.text } == true }
 
@@ -159,8 +161,8 @@ internal class FormScene(private val scene: ImageComposeScene) {
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-internal fun inFormScene(content: @Composable () -> Unit, check: FormScene.() -> Unit): Unit =
-    ImageComposeScene(1200, 1200, Density(1f)).use { scene ->
+internal fun inFormScene(content: @Composable () -> Unit, height: Int = 1200, check: FormScene.() -> Unit): Unit =
+    ImageComposeScene(1200, height, Density(1f)).use { scene ->
         scene.setContent {
             CompositionLocalProvider(LocalAppLocalization provides AppLocalization(AppLanguage.ENGLISH, "KZ")) {
                 LedgeraTheme { ProvideShortcutController(ShortcutController()) { ErrorDetailsHost(content) } }

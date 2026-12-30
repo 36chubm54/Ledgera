@@ -206,7 +206,7 @@ This project adheres to Semantic Versioning.
 - Kotlin clients: the default category "Mandatory" and the sources of rates are named in the person's language, and technical wording is gone from the report filters and the form of an own rate source. The source of a rate typed by hand is optional.
 - Kotlin clients: "Net worth" in Analytics never counted assets and is now called "Money in wallets"; the capital chart there says the same.
 - Kotlin clients: "Delete" is red everywhere, and the chosen icon of a wallet has an outline like the chosen colour.
-- Android: with the largest text of the system the report filters, the capital chart, the journal and the form for joining a group stay readable.
+- Android: with the largest text of the system the report filters, the capital chart, the journal and the form for joining a group stay readable. The forms for joining a group, a rate key and a budget scroll above the keyboard instead of squeezing the field being typed in.
 - Android: a phone on its side keeps the layout of a phone instead of that of a tablet.
 - Android: rows of assets and distribution items are tall enough for a finger, and the buttons of a budget are under the budget itself; a second tap lets go of it.
 - Analytics: with no expenses the "Expenses by category" card is as wide as the others, on a phone and in a narrow window.
