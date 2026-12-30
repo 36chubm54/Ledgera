@@ -41,14 +41,19 @@ fn slot() -> &'static Mutex<Option<Arc<P2pService>>> {
     SERVICE.get_or_init(|| Mutex::new(None))
 }
 
-/// Run `f` on the current service without holding the process-wide lock, so
-/// a slow pull or pairing never blocks `status`, `stop` or another call.
-fn with_service<T>(f: impl FnOnce(&P2pService) -> P2pResult<T>) -> P2pResult<T> {
-    let service = slot()
+/// The service, with the process-wide lock released again.
+fn current() -> Option<Arc<P2pService>> {
+    slot()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
-        .ok_or_else(|| ErrorCode::Stopped.because("sync is not running"))?;
+}
+
+/// Run `f` on the current service without holding the process-wide lock, so
+/// a slow pull or pairing never blocks `status`, `stop` or another call.
+fn with_service<T>(f: impl FnOnce(&P2pService) -> P2pResult<T>) -> P2pResult<T> {
+    let service =
+        current().ok_or_else(|| ErrorCode::Stopped.because("sync is not running"))?;
     f(&service)
 }
 
@@ -88,11 +93,7 @@ pub fn stop() {
 
 /// Status of the running service, or `None` when sync is off.
 pub fn status() -> Option<P2pStatus> {
-    slot()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
-        .map(|service| service.status())
+    current().map(|service| service.status())
 }
 
 /// The running service's link for the cloud relay (`crate::relay`).
@@ -162,11 +163,7 @@ pub fn ask_finish() -> P2pResult<JoinResult> {
 
 /// See [`P2pService::loading`]; `None` with sync stopped, too.
 pub fn loading() -> Option<Option<u8>> {
-    slot()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
-        .and_then(|service| service.loading())
+    current().and_then(|service| service.loading())
 }
 
 pub fn ask_cancel() -> P2pResult<()> {

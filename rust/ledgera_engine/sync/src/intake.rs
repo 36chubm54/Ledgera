@@ -409,4 +409,38 @@ mod tests {
             .unwrap();
         assert_eq!(feed.through.get(), 50);
     }
+
+    /// The screens read the ledger while a load is written: no lock before the commit,
+    /// though it is larger than the page cache.
+    #[test]
+    fn a_large_load_does_not_lock_readers_out() {
+        let other = ledger("large-from");
+        other
+            .connection()
+            .execute_batch(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400)
+                 INSERT INTO tags (name, color)
+                 SELECT 'tag ' || i || hex(zeroblob(8000)), '#112233' FROM n;",
+            )
+            .unwrap();
+        other.ingest().unwrap();
+        let mut load = Load::default();
+        load.add(other.changes_since(0, 500, None).unwrap().0).unwrap();
+
+        let engine = ledger("large-to");
+        let path = engine.connection().path().unwrap();
+        let reader = rusqlite::Connection::open(path).unwrap();
+        reader.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let read = Cell::new(0);
+        engine
+            .apply_load(&load, &|_| {
+                let tags: i64 = reader
+                    .query_row("SELECT COUNT(*) FROM tags", [], |row| row.get(0))
+                    .unwrap();
+                assert_eq!(tags, 0);
+                read.set(read.get() + 1);
+            })
+            .unwrap();
+        assert!(read.get() >= 400);
+    }
 }

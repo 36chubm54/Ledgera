@@ -134,7 +134,7 @@ internal fun loadingText(percent: Int?): String = if (percent == null) "Loading�
 /** The label of the button that was tapped, on every step that follows. */
 internal fun askingText(ask: OutgoingAsk): String = when (ask) {
     is OutgoingAsk.Connecting -> "Connecting…"
-    is OutgoingAsk.Waiting -> "Waiting for permission…"
+    is OutgoingAsk.Waiting -> "Waiting…"
     is OutgoingAsk.Transferring -> when {
         !ask.gives -> loadingText(ask.percent)
         ask.percent == null -> "Sending…"

@@ -1580,13 +1580,24 @@ impl SyncEngine {
             .iter()
             .map(|(_, packed)| packed.head.table.as_str())
             .collect();
-        self.apply_ordered(
+        // Pages written before the commit would lock out the screens, which read
+        // the ledger meanwhile: a whole load stays in memory until then.
+        self.spill(false)?;
+        let done = self.apply_ordered(
             &tables,
             ordered.iter().enumerate().map(|(index, (_, packed))| {
                 written(index);
                 packed.open().map(Cow::Owned)
             }),
-        )
+        );
+        self.spill(true)?;
+        done
+    }
+
+    fn spill(&self, on: bool) -> P2pResult<()> {
+        self.conn
+            .pragma_update(None, "cache_spill", on)
+            .map_err(sql_err)
     }
 
     /// `changes` come in [`apply_order`]; `tables` are those the page named.

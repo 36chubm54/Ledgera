@@ -120,7 +120,7 @@ class TapPairingTest {
         val vm = searching()
         vm.connect(laptop)
         assertEquals(laptop, vm.pairing.value.asking)
-        assertEquals("Waiting for permission…", askingText(assertNotNull(vm.pairing.value.outgoing)))
+        assertEquals("Waiting…", askingText(assertNotNull(vm.pairing.value.outgoing)))
         assertFalse(vm.pairing.value.transferring)
 
         val gate = CompletableDeferred<Unit>()
