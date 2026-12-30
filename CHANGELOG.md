@@ -198,6 +198,7 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- On a phone on its side the "+" button no longer covers "Filters" over the journal: they stand next to the heading there. The names of the sections in the side menu are centred when they take two lines, and a long one is drawn smaller instead of breaking inside a word.
 - Kotlin clients: sums no longer break in the middle of a number. Where one does not fit it is drawn smaller or goes under its words: the wallets, the journal, the asset structure, the monthly report and the summary. The asset ring stays inside its card.
 - Kotlin clients: capital and cash-flow charts open at the latest months in a wide window too, and the monthly report there shows all its months instead of nine and a scroll bar.
 - Kotlin clients, accessibility: a switch or a box to tick is one line that can be tapped anywhere and is read out with its words; the tag colour button and the boxes in lists have names; card titles are headings.

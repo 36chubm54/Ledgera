@@ -63,6 +63,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
@@ -158,14 +159,19 @@ private fun BarLabel(text: String) {
     // A fifth of a phone does not hold the words at the largest font sizes of the system.
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.1f))) {
-        val style = MaterialTheme.typography.labelSmall
-        BasicText(
-            LocalAppLocalization.current.text(text),
-            style = style.copy(color = LocalContentColor.current, textAlign = TextAlign.Center),
-            maxLines = 1,
-            autoSize = remember(style) { WholeWords(style.fontSize) },
-        )
+        SectionName(text, MaterialTheme.typography.labelSmall, maxLines = 1)
     }
+}
+
+/** The name of a section under its icon: centred, and drawn smaller rather than cut inside a word. */
+@Composable
+internal fun SectionName(text: String, style: TextStyle, maxLines: Int) {
+    BasicText(
+        LocalAppLocalization.current.text(text),
+        style = style.copy(color = LocalContentColor.current, textAlign = TextAlign.Center),
+        maxLines = maxLines,
+        autoSize = remember(style) { WholeWords(style.fontSize) },
+    )
 }
 
 /** Shrinks a label until no word of it is cut, for the long names of the sections in Kazakh. */

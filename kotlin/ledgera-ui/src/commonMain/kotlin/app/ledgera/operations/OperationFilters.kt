@@ -2,6 +2,7 @@ package app.ledgera.operations
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -75,14 +76,7 @@ internal fun OperationFilters(
     var open by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (collapsible) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LText("Journal", style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { open = !open }) { LText(if (open) "Hide filters" else "Filters") }
-            }
+            JournalHeading(open) { open = !open }
         }
         if (!collapsible || open) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -162,6 +156,22 @@ internal fun OperationFilters(
         }
     }
 }
+
+/** On a phone on its side the "+" button stands over the end of this line, so the filters move to the heading. */
+@Composable
+internal fun JournalHeading(filtersOpen: Boolean, onToggleFilters: () -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val sideways = maxWidth >= SidewaysWidth
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (sideways) Arrangement.spacedBy(LedgeraSpacing.sm) else Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LText("Journal", style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = onToggleFilters) { LText(if (filtersOpen) "Hide filters" else "Filters") }
+    }
+}
+
+private val SidewaysWidth = 480.dp
 
 /** A chip that opens the list of values for one condition. */
 @Composable

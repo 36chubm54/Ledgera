@@ -8,6 +8,7 @@ import app.ledgera.profiles.ArchiveStrip
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraMotion
 
+import app.ledgera.ui.shrinkToFit
 import app.ledgera.ui.PhonePage
 import app.ledgera.ui.LocalPhonePage
 import app.ledgera.ui.CreateButtonSize
@@ -35,6 +36,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
@@ -677,7 +679,7 @@ fun AppShell(
                         Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        LText("Ledgera", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                        LText("Ledgera", Modifier.shrinkToFit(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, softWrap = false)
                         profileMenu(false)
                         if (updateState?.labelVisible == true) {
                             UpdateAvailableLabel(settingsPageScroll) {
@@ -721,7 +723,7 @@ fun AppShell(
                                     )
                                 }
                             },
-                            label = { LText(section.label) },
+                            label = { SectionName(section.label, LocalTextStyle.current, maxLines = 2) },
                             alwaysShowLabel = true,
                         )
                     }
