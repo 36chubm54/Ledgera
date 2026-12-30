@@ -1388,15 +1388,15 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
     }
 
     override suspend fun previewFullBackup(path: String, secret: String?): FullBackupResult = onEngine {
-        withBackupSecret { engine.previewBackup(path, secret) }.toModel()
+        withBackupErrors { engine.previewBackup(path, secret) }.toModel()
     }
 
     override suspend fun importFullBackup(path: String, secret: String?): FullBackupResult = onEngine {
-        withBackupSecret { engine.importBackup(path, secret) }.toModel()
+        withBackupErrors { engine.importBackup(path, secret) }.toModel()
     }
 
     override suspend fun exportFullBackup(path: String, password: String?): FullBackupResult = onEngine {
-        engine.exportBackup(path, protect = password != null, password = password).toModel()
+        withBackupErrors { engine.exportBackup(path, protect = password != null, password = password) }.toModel()
     }
 
     private fun CreateOperationRequest.toNative() = NativeCreateRecordRequest(

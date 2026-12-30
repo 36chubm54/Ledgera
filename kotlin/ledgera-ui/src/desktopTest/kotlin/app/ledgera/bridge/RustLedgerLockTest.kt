@@ -10,6 +10,7 @@ import app.ledgera.lock.LedgerRecoveryException
 import app.ledgera.lock.ProtectionChange
 import java.nio.file.Files
 import kotlin.io.path.writeBytes
+import kotlin.io.path.writeText
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -81,6 +82,32 @@ class RustLedgerLockTest {
             assertTrue(store.ledgers.isEmpty())
             opened { }
         } finally {
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aBackupThatFailsSaysWhyInTheWordsOfTheEngine() = runBlocking {
+        val folder = Files.createTempDirectory("ledgera-damaged")
+        val engine = RustEngineAdapter(folder.resolve("ledgera.db").toString())
+        try {
+            val damaged = folder.resolve("copy.json").also { it.writeText("{\"version\": 1, \"wall") }.toString()
+            val nowhere = folder.resolve("missing/copy.json").toString()
+            fun reason(failure: Throwable) = failure.message.orEmpty().lineSequence().first()
+
+            val refusal = "The file is damaged or is not a Ledgera backup"
+            assertEquals(refusal, reason(assertFailsWith<IllegalStateException> { engine.previewFullBackup(damaged) }))
+            assertEquals(refusal, reason(assertFailsWith<IllegalStateException> { engine.importFullBackup(damaged) }))
+            assertEquals(
+                "The file could not be read",
+                reason(assertFailsWith<IllegalStateException> { engine.previewFullBackup(nowhere) }),
+            )
+            assertEquals(
+                "The file could not be saved",
+                reason(assertFailsWith<IllegalStateException> { engine.exportFullBackup(folder.toString(), null) }),
+            )
+        } finally {
+            engine.close()
             folder.toFile().deleteRecursively()
         }
     }

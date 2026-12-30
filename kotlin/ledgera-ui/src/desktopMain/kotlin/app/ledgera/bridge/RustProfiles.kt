@@ -79,7 +79,7 @@ internal class RustProfiles(
         profileMissingRates(ledger, baseCurrency).associate { it.currency to it.ask }
 
     override fun checkBackup(beside: String, path: String, secret: String?): Long =
-        withBackupSecret { profileCheckBackup(beside, path, secret) }
+        withBackupErrors { profileCheckBackup(beside, path, secret) }
 
     override fun draft(profile: NewProfile, beside: String): ProfileDraft {
         val draft = profileDraft(
