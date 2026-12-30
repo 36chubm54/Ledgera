@@ -46,6 +46,11 @@ artifacts/
 !.specify/**/*.json
 !docs/releases/*.json
 
+# Signing keys
+*.keystore
+*.jks
+*.p12
+
 # Database files
 *.db
 *.db-shm

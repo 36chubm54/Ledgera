@@ -44,6 +44,7 @@ This project adheres to Semantic Versioning.
 - Android 0.1.8: a "+" button on a phone adds operations, transfers, goals, assets, templates, debts, loans and budgets; with two choices it opens them and turns into a cross. The other actions of a page and the settings are in the menu of the bar over the screen.
 - Android 0.1.10: the screen of a phone has a panel at the top, and "More" opens its sections as a row of tabs that also turn by a swipe. The settings are a screen of their own without the bottom bar: a list of pages that says what is set on each, and Back returns from a page to the list.
 - Android 0.1.11: more than three wallets stand over the journal as one total balance, which opens into the list. A wallet without a rate says so and is left out of the total.
+- Android 0.1.12: released builds can be signed with a permanent key, which is made and kept outside the repository (`kotlin/ledgera-android/signing`). Trial builds are called "Ledgera debug" and install next to them.
 - Wallets are chosen from a list with search in every form and filter, Reports included, instead of rows of buttons: from the bottom of the screen on a phone, under the field on the desktop.
 - Settings: "About" with the version, the source code and the updates, which stood under "General".
 - Screens and tabs change with a short sideways motion, in the direction they lie; Back moves the other way. It is off when the system asks for less motion.

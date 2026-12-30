@@ -13,6 +13,15 @@ val rustTargets = mapOf("arm64-v8a" to "aarch64-linux-android", "x86_64" to "x86
 val abis = providers.gradleProperty("ledgera.abis").orElse("arm64-v8a").get().split(',').map(String::trim)
 val androidMinSdk = libs.versions.android.minSdk.get().toInt()
 
+/**
+ * The key of released builds, from the environment or `~/.gradle/gradle.properties` and never from the
+ * repository. Without it a release is built unsigned.
+ */
+fun releaseKey(name: String) = providers.gradleProperty("ledgera.android.$name")
+    .orElse(providers.environmentVariable("LEDGERA_ANDROID_${name.uppercase()}")).orNull?.takeIf(String::isNotBlank)
+
+val releaseKeystore = releaseKey("keystore")
+
 android {
     namespace = "app.ledgera.android"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -22,17 +31,27 @@ android {
         minSdk = androidMinSdk
         targetSdk = libs.versions.android.compileSdk.get().toInt()
         // The Android client has versions of its own, apart from the desktop 3.x. The code only ever grows.
-        versionCode = 12
-        versionName = "0.1.11"
+        versionCode = 13
+        versionName = "0.1.12"
         ndk { abiFilters += abis }
         // As on the desktop: the cloud sync server this build offers; empty (the beta) asks for one.
         val relayServer = providers.gradleProperty("ledgera.relayServer").orElse("").get()
         buildConfigField("String", "RELAY_SERVER", "\"$relayServer\"")
     }
     buildFeatures { buildConfig = true }
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = releaseKey("password")
+            keyAlias = releaseKey("alias") ?: "ledgera"
+            // PKCS12, what keytool makes, has one password for the file and the key.
+            keyPassword = storePassword
+        }
+    }
     buildTypes {
         // Installs next to a released build and keeps its own ledger.
         debug { applicationIdSuffix = ".debug" }
+        release { signingConfig = signingConfigs.findByName("release") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21

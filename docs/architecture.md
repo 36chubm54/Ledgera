@@ -196,6 +196,10 @@ neither the Android SDK nor its plugins. It has no copy of the UI:
   the APK
 
 The version of the Android client counts from 0.1.0, apart from the desktop one.
+Released builds are `app.ledgera`, trial ones `app.ledgera.debug`, side by side with
+a ledger each. The key of releases stays with the person who releases the app:
+`assembleRelease` without it leaves an unsigned APK, which
+`kotlin/ledgera-android/signing/sign-apk.ps1` signs on their computer.
 Secrets are encrypted with a key of the Android Keystore (`AndroidSecretStore`).
 The engine cannot read the certificates of the system there, so the app hands
 them over before the first request (`trust_root_certificates`). Not there yet: profiles, so the
