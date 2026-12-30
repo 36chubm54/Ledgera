@@ -1,5 +1,6 @@
 package app.ledgera.ui
 
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.Role
@@ -323,6 +324,9 @@ internal fun Modifier.shrinkToFit(): Modifier = layout { measurable, constraints
         }
     }
 }
+
+/** For a card that fills the height of its page: with nothing in it, it takes only what it needs. */
+internal fun Modifier.shortWhen(empty: Boolean): Modifier = if (empty) wrapContentHeight(Alignment.Top) else this
 
 /** Placeholder for an empty list or chart, with an optional call to add something. */
 @Composable

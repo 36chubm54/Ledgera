@@ -1,5 +1,7 @@
 package app.ledgera.budget
 
+import app.ledgera.ui.shortWhen
+import app.ledgera.ui.LedgerTextField
 import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.shownAboveCreateButton
 import app.ledgera.ui.FormProblem
@@ -44,7 +46,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -143,7 +144,7 @@ fun BudgetScreen(
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.field),
                 ) {
                     if (state.changedElsewhere) ChangedElsewhereNotice(viewModel::takeChangedLimit)
-                    OutlinedTextField(
+                    LedgerTextField(
                         state.editLimit,
                         viewModel::updateEditLimit,
                         label = { LText("Limit") },
@@ -179,7 +180,7 @@ private fun BudgetList(
     val listState = rememberPlaceListState(scroll, ready = state.results.isNotEmpty())
     ScrollToRow(state.scrollToBudgetId, listState, scroll, { id -> state.results.indexOfFirst { it.budget.id == id } }, viewModel::budgetShown)
     val phone = LocalPhoneLayout.current
-    SectionCard("Budgets", modifier) {
+    SectionCard("Budgets", modifier.shortWhen(state.results.isEmpty())) {
         if (state.loading && state.results.isEmpty()) CircularProgressIndicator()
         else if (state.results.isEmpty()) EmptyState("No budgets found")
         else LazyColumn(
@@ -306,7 +307,7 @@ private fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMod
                     { half -> LedgerDateField(draft.startDate, { viewModel.updateDraft(draft.copy(startDate = it)) }, "From", half, required = true, allowFuture = true, showErrorOutline = false, showErrorText = false) },
                     { half -> LedgerDateField(draft.endDate, { viewModel.updateDraft(draft.copy(endDate = it)) }, "To", half, required = true, allowFuture = true, showErrorOutline = false, showErrorText = false) },
                 )
-                OutlinedTextField(draft.limitBase, { viewModel.updateDraft(draft.copy(limitBase = it)) }, label = { LText("Limit") }, keyboardOptions = AmountKeyboard, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerTextField(draft.limitBase, { viewModel.updateDraft(draft.copy(limitBase = it)) }, label = { LText("Limit") }, keyboardOptions = AmountKeyboard, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
                     FilterChip(draft.includeMandatory, { viewModel.updateDraft(draft.copy(includeMandatory = !draft.includeMandatory)) }, label = { LText("Include mandatory") })
                 }

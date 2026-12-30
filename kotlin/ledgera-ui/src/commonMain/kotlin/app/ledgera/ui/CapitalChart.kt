@@ -56,7 +56,7 @@ internal fun CapitalCard(
 ) {
     var pointed by remember(points.map { it.month to it.balance }) { mutableStateOf<Int?>(null) }
     val phone = LocalPhoneLayout.current
-    SectionCard("Capital dynamics", if (phone) Modifier else Modifier.height(chartCardHeight()), contentSpacing = LedgeraSpacing.xs) {
+    SectionCard("Capital dynamics", if (phone || points.isEmpty()) Modifier else Modifier.height(chartCardHeight()), contentSpacing = LedgeraSpacing.xs) {
         caption?.let { Caption(it) }
         notice()
         if (points.isEmpty()) return@SectionCard EmptyState("No capital data")

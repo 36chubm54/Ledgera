@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.LedgerTextField
 import app.ledgera.ui.AmountKeyboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -85,7 +85,7 @@ internal fun LedgerSetupFields(
             "Enter the starting balance for the system wallet",
             style = MaterialTheme.typography.bodySmall,
         )
-        OutlinedTextField(
+        LedgerTextField(
             value = walletName,
             onValueChange = onWalletNameChange,
             label = { LText("Wallet name") },
@@ -93,7 +93,7 @@ internal fun LedgerSetupFields(
             modifier = Modifier.fillMaxWidth(),
             isError = showErrors && walletName.isBlank(),
         )
-        OutlinedTextField(
+        LedgerTextField(
             value = balance,
             onValueChange = onBalanceChange,
             label = { LText("Balance") },
@@ -127,7 +127,7 @@ internal fun BaseCurrencyFields(
                 )
             }
         }
-        OutlinedTextField(
+        LedgerTextField(
             value = currency,
             onValueChange = { onCurrencyChange(it.filter(Char::isLetter).uppercase().take(3)) },
             label = { LText("Base currency") },

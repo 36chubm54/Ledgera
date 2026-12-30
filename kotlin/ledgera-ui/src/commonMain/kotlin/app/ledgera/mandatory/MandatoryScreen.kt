@@ -1,5 +1,8 @@
 package app.ledgera.mandatory
 
+import androidx.compose.material3.FilterChip
+import app.ledgera.ui.shortWhen
+import app.ledgera.ui.LedgerTextField
 import app.ledgera.localization.systemDisplayName
 import app.ledgera.ui.DestructiveOutlinedButton
 import app.ledgera.ui.FormProblem
@@ -58,7 +61,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -284,7 +286,7 @@ private fun MandatoryListCard(
         scroll.awaitRestored()
         interruptibleScroll { listState.revealCentered(index) }
     }
-    SectionCard("Mandatory templates", modifier) {
+    SectionCard("Mandatory templates", modifier.shortWhen(templates.isEmpty())) {
             if (loading && templates.isEmpty()) {
                 CircularProgressIndicator()
             } else if (templates.isEmpty()) {
@@ -638,11 +640,7 @@ private fun PeriodChips(selectedPeriod: String, onSelected: (String) -> Unit) {
         LText("Period", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             periods.forEach { period ->
-                if (period == selectedPeriod) {
-                    Button(onClick = { onSelected(period) }) { LText(period) }
-                } else {
-                    OutlinedButton(onClick = { onSelected(period) }) { LText(period) }
-                }
+                FilterChip(period == selectedPeriod, { onSelected(period) }, label = { LText(period) })
             }
         }
     }
@@ -657,7 +655,7 @@ internal fun SingleLineField(
     modifier: Modifier = Modifier,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
-    OutlinedTextField(
+    LedgerTextField(
         value = value,
         onValueChange = { onValueChange(it.lineSequence().firstOrNull().orEmpty()) },
         label = { LText(label) },

@@ -1,5 +1,6 @@
 package app.ledgera.operations
 
+import app.ledgera.ui.LedgerTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,7 +18,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -214,7 +214,7 @@ private fun FilterMenu(
         ) {
             if (options.size >= SEARCHABLE_MENU_SIZE) {
                 val searchFocus = remember { FocusRequester() }
-                OutlinedTextField(
+                LedgerTextField(
                     value = query,
                     onValueChange = { query = it },
                     label = { LText("Search") },

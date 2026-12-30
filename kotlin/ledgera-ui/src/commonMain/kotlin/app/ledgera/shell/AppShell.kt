@@ -1,5 +1,6 @@
 package app.ledgera.shell
 
+import app.ledgera.ui.LocalTouchHints
 import androidx.compose.runtime.CompositionLocalProvider
 import app.ledgera.localization.LText
 import app.ledgera.localization.LErrorText
@@ -723,7 +724,7 @@ fun AppShell(
                                     )
                                 }
                             },
-                            label = { SectionName(section.label, LocalTextStyle.current, maxLines = 2) },
+                            label = { SectionName(if (LocalTouchHints.current != null) section.barLabel else section.label, LocalTextStyle.current, maxLines = 2) },
                             alwaysShowLabel = true,
                         )
                     }

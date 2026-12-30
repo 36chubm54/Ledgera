@@ -1,5 +1,6 @@
 package app.ledgera.distribution
 
+import app.ledgera.ui.LedgerTextField
 import app.ledgera.ui.FormProblem
 import app.ledgera.ui.touchRowHeight
 import app.ledgera.ui.SplitRow
@@ -62,7 +63,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -147,8 +147,8 @@ fun DistributionScreen(
         }) {
             LedgeraCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(LedgeraSpacing.card), horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(state.startMonth, viewModel::updateStartMonth, label = { LText("From") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
-                    OutlinedTextField(state.endMonth, viewModel::updateEndMonth, label = { LText("To") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
+                    LedgerTextField(state.startMonth, viewModel::updateStartMonth, label = { LText("From") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
+                    LedgerTextField(state.endMonth, viewModel::updateEndMonth, label = { LText("To") }, singleLine = true, modifier = Modifier.weight(1f).shortcutTextInput())
                 }
             }
             if (state.loading && state.items.isEmpty() && state.history.isEmpty()) CircularProgressIndicator()
@@ -588,7 +588,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (form.changedElsewhere) ChangedElsewhereNotice(form::takeChangedVersion)
-            OutlinedTextField(
+            LedgerTextField(
                 name,
                 { form.draft = form.draft.copy(name = it) },
                 label = { LText("Name") },
@@ -596,7 +596,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
                 modifier = Modifier.fillMaxWidth().focusRequester(initialFocus).shortcutTextInput(),
             )
             if (dialog is DistributionDialog.NewItem) {
-                OutlinedTextField(
+                LedgerTextField(
                     group,
                     { form.draft = form.draft.copy(group = it) },
                     label = { LText("Group") },
@@ -605,7 +605,7 @@ internal fun DistributionDialogHost(dialog: DistributionDialog, viewModel: Distr
                 )
             }
             if (dialog is DistributionDialog.NewItem || dialog is DistributionDialog.NewSubitem || dialog is DistributionDialog.EditNode) {
-                OutlinedTextField(
+                LedgerTextField(
                     value = pct,
                     onValueChange = { form.draft = form.draft.copy(pct = it) },
                     label = { LText("Percent") },

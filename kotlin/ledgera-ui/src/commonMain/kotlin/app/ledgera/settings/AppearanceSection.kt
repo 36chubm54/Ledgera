@@ -1,5 +1,7 @@
 package app.ledgera.settings
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +50,11 @@ import app.ledgera.ui.vividExpense
 import app.ledgera.ui.vividIncome
 
 private val ThemeCardWidth = 208.dp
+private val ThemeCardGap = LedgeraSpacing.lg
+
+/** Two to a line where the usual size leaves half of a phone empty. */
+internal fun themeCardWidth(room: Dp): Dp =
+    if (room >= ThemeCardWidth * 2 + ThemeCardGap) ThemeCardWidth else (room - ThemeCardGap) / 2
 private val ThemePreviewHeight = 92.dp
 
 /**
@@ -89,17 +96,21 @@ internal fun AppearanceSection(
             TrueBlackOption(appearance = appearance, onAppearanceChange = onAppearanceChange)
 
             LText("Color theme", style = MaterialTheme.typography.titleSmall)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg),
-                verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.lg),
-            ) {
-                LedgeraThemes.all.forEach { theme ->
-                    ThemeCard(
-                        theme = theme,
-                        selected = appearance.theme.id == theme.id,
-                        trueBlack = appearance.trueBlack,
-                        onClick = { onAppearanceChange(appearance.copy(themeId = theme.id)) },
-                    )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val width = themeCardWidth(maxWidth)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(ThemeCardGap),
+                    verticalArrangement = Arrangement.spacedBy(ThemeCardGap),
+                ) {
+                    LedgeraThemes.all.forEach { theme ->
+                        ThemeCard(
+                            theme = theme,
+                            selected = appearance.theme.id == theme.id,
+                            trueBlack = appearance.trueBlack,
+                            width = width,
+                            onClick = { onAppearanceChange(appearance.copy(themeId = theme.id)) },
+                        )
+                    }
                 }
             }
         }
@@ -141,6 +152,7 @@ private fun ThemeCard(
     theme: LedgeraColorTheme,
     selected: Boolean,
     trueBlack: Boolean,
+    width: Dp,
     onClick: () -> Unit,
 ) {
     val localization = LocalAppLocalization.current
@@ -148,7 +160,7 @@ private fun ThemeCard(
     val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
     Column(
         modifier = Modifier
-            .width(ThemeCardWidth)
+            .width(width)
             .clip(shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(LedgeraSpacing.xs),

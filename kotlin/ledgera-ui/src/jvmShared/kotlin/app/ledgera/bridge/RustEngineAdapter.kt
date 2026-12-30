@@ -1626,6 +1626,7 @@ class RustEngineAdapter(dbPath: String, viewOnly: Boolean = false) : EngineAdapt
                 iconKey = wallet.icon,
                 balanceAvailable = balancesById != null,
                 missingRates = currentBalance?.missingRates.orEmpty(),
+                ownBalance = currentBalance?.ownBalance?.toMoney(),
             )
         }
     }

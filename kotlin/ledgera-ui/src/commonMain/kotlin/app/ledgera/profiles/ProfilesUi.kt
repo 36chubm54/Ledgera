@@ -2,6 +2,7 @@
 
 package app.ledgera.profiles
 
+import app.ledgera.ui.LedgerTextField
 import app.ledgera.ui.DestructiveTextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,7 +31,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -481,7 +481,7 @@ internal fun ProfileForm(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
                 ) {
-                    OutlinedTextField(
+                    LedgerTextField(
                         name,
                         { onNameChange(it.take(LedgerProfile.NAME_LIMIT)) },
                         label = { LText("Profile name") },

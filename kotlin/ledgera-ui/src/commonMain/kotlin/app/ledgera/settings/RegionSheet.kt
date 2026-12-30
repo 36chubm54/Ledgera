@@ -1,5 +1,6 @@
 package app.ledgera.settings
 
+import app.ledgera.ui.LedgerTextField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +13,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -59,7 +59,7 @@ internal fun RegionSheet(options: List<RegionOption>, selected: String, onChosen
             LText("Regional format", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { close() }) { LText("Cancel") }
         }
-        OutlinedTextField(
+        LedgerTextField(
             value = query,
             onValueChange = { query = it },
             label = { LText("Search by code or country") },

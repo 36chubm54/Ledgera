@@ -18,7 +18,6 @@ import app.ledgera.ui.PageAction
 import app.ledgera.ui.PageActionItems
 import app.ledgera.localization.LocalAppLocalization
 import app.ledgera.theme.LedgeraSpacing
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.DropdownMenu
@@ -104,7 +103,7 @@ internal val BOTTOM_BAR_SECTIONS = listOf(
 internal val MORE_SECTIONS = DesktopSection.entries - BOTTOM_BAR_SECTIONS.toSet() - DesktopSection.Settings
 
 /** What a phone calls the section, in its bars: the full word does not fit a fifth of it in Russian. */
-private val DesktopSection.barLabel: String
+internal val DesktopSection.barLabel: String
     get() = if (this == DesktopSection.Mandatory) "Payments" else label
 
 /** From left to right as the bottom bar and the tabs of "More" show them; the settings lie behind them all. */
@@ -163,12 +162,19 @@ private fun BarLabel(text: String) {
     }
 }
 
-/** The name of a section under its icon: centred, and drawn smaller rather than cut inside a word. */
+/** The name of a section, drawn smaller rather than cut inside a word. */
 @Composable
-internal fun SectionName(text: String, style: TextStyle, maxLines: Int) {
+internal fun SectionName(
+    text: String,
+    style: TextStyle,
+    maxLines: Int,
+    modifier: Modifier = Modifier,
+    align: TextAlign = TextAlign.Center,
+) {
     BasicText(
         LocalAppLocalization.current.text(text),
-        style = style.copy(color = LocalContentColor.current, textAlign = TextAlign.Center),
+        modifier,
+        style = style.copy(color = LocalContentColor.current, textAlign = align),
         maxLines = maxLines,
         autoSize = remember(style) { WholeWords(style.fontSize) },
     )
@@ -213,12 +219,12 @@ internal fun PhoneTopBar(title: String, onBack: (() -> Unit)? = null, actions: @
                     )
                 }
             }
-            LText(
+            SectionName(
                 title,
+                MaterialTheme.typography.titleLarge,
+                maxLines = 2,
                 Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                TextAlign.Start,
             )
             actions()
         }
