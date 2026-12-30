@@ -48,7 +48,7 @@ This project adheres to Semantic Versioning.
 - Android 0.1.13: about once an hour the app wakes up in the background to sync, also when it is closed. Notifications, off until turned on in Settings, General, tell about auto-payments that are waiting and about sync when it needs an answer.
 - Android 0.1.14: profiles, as on the desktop: another ledger with its own base currency, wallets and sync group, empty, with the wallets of the open one, from a backup or from a sync group. With several of them the bar over the screen shows the letter of the open one, which opens the others. A profile is deleted only after its copy was read back from the chosen place. The region is chosen from the bottom of the screen, above the keyboard.
 - Android 0.1.15: a wallet in another currency shows its own balance first and the base currency under it, and keeps showing its own one when there is no rate.
-- Android: the tabs of "More" follow the finger, together with the mark on their names, and go back when the swipe is short. A section opens as it was left: the place in its list, the open filters.
+- Android 0.1.16: the tabs of "More" follow the finger, together with the mark on their names, and go back when the swipe is short. A section opens as it was left: the place in its list, the open filters.
 - Wallets are chosen from a list with search in every form and filter, Reports included, instead of rows of buttons: from the bottom of the screen on a phone, under the field on the desktop.
 - Settings: "About" with the version, the source code and the updates, which stood under "General".
 - Screens and tabs change with a short sideways motion, in the direction they lie; Back moves the other way. It is off when the system asks for less motion.
