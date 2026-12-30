@@ -11,7 +11,8 @@ use ledgera_engine_storage::{
     ledger_revision,
     MandatoryConfirmPayload, MandatorySkipPayload, MandatoryTemplateCreatePayload,
     StandaloneRecordCreatePayload, TransferCreatePayload, WalletCreatePayload,
-    create_standalone_record, create_transfer, create_wallet, delete_operations_selection,
+    audit_run, create_standalone_record, create_transfer, create_wallet, delete_operations_selection,
+    export_full_backup_json, import_full_backup_json,
     delete_standalone_record, initialize_database, mandatory_confirm_payments,
     mandatory_pending_payments, mandatory_skip_payments, mandatory_template_create,
     mandatory_template_delete,
@@ -1493,5 +1494,109 @@ fn links_of_operations_imported_from_a_file_reach_the_other_device() {
         assert_eq!(links(&b), before);
         assert_eq!(a.snapshot(), b.snapshot());
         assert_eq!(a.rows("SELECT id FROM records").len(), 4);
+    }
+}
+
+/// Restores this device's own backup, as a person moving a ledger does.
+fn restore_backup(device: &Device) {
+    let file = format!("{}.json", device.path);
+    export_full_backup_json(&device.path, &file).unwrap();
+    import_full_backup_json(&device.path, &file).unwrap();
+}
+
+fn system_wallets(device: &Device) -> Vec<Vec<String>> {
+    device.rows("SELECT id, uuid, name, initial_balance FROM wallets WHERE system = 1")
+}
+
+fn assert_sound_system_wallet(device: &Device) {
+    let wallets = system_wallets(device);
+    assert_eq!(wallets.len(), 1, "{wallets:?}");
+    let findings: Vec<_> = audit_run(&device.path)
+        .unwrap()
+        .into_iter()
+        .filter(|row| row.check == "system_wallet_sanity")
+        .map(|row| (row.severity, row.message))
+        .collect();
+    assert!(
+        findings.iter().all(|(severity, _)| severity == "ok"),
+        "{findings:?} {wallets:?}"
+    );
+}
+
+#[test]
+fn a_restored_backup_keeps_the_system_wallet_of_the_group() {
+    let dir = temp_dir("restore-system-wallet");
+    let (a, b) = (Device::new(&dir, "a", false), Device::new(&dir, "b", true));
+    a.sql(
+        "UPDATE wallets SET initial_balance = 5000, initial_balance_minor = 500000 WHERE system = 1",
+        &[],
+    );
+    add_wallet(&a, "Card");
+    add_record(&a, 1, "10", "Food", &["trip"]);
+    sync(&a, &b);
+    let before = system_wallets(&b);
+
+    restore_backup(&a);
+    sync(&a, &b);
+    for device in [&a, &b] {
+        assert_sound_system_wallet(device);
+    }
+    assert_eq!(system_wallets(&a), before);
+    assert_eq!(system_wallets(&b), before);
+    assert_eq!(a.snapshot(), b.snapshot());
+
+    // A device that joins later has a system wallet of its own already.
+    let c = Device::new(&dir, "c", true);
+    sync(&a, &c);
+    assert_sound_system_wallet(&c);
+    assert_eq!(system_wallets(&c), before);
+    assert_eq!(a.snapshot(), c.snapshot());
+}
+
+/// What an earlier build left behind: the restored system wallet was a new row,
+/// and the old one, known to the whole group, was deleted.
+fn as_restored_by_an_old_build(device: &Device) {
+    device.engine.ingest().unwrap();
+    device.sql(
+        "INSERT INTO wallets (name, currency, initial_balance, initial_balance_minor, system,
+            allow_negative, is_active) VALUES ('Moved', 'KZT', 7000, 700000, 1, 0, 1)",
+        &[],
+    );
+    device.sql(
+        "UPDATE records SET wallet_id = (SELECT MAX(id) FROM wallets) WHERE wallet_id = 1",
+        &[],
+    );
+    device.sql("DELETE FROM wallets WHERE id = 1", &[]);
+}
+
+#[test]
+fn a_device_joins_a_group_whose_system_wallet_has_another_uuid() {
+    let dir = temp_dir("join-restored-group");
+    let a = Device::new(&dir, "a", false);
+    a.sql("UPDATE wallets SET allow_negative = 1", &[]);
+    add_wallet(&a, "Card");
+    add_record(&a, 1, "10", "Food", &[]);
+    as_restored_by_an_old_build(&a);
+    assert_sound_system_wallet(&a);
+
+    // One is empty, the other brings operations in its own system wallet.
+    let empty = Device::new(&dir, "empty", true);
+    sync(&a, &empty);
+    let used = Device::new(&dir, "used", false);
+    used.sql("UPDATE wallets SET allow_negative = 1", &[]);
+    add_record(&used, 1, "25", "Taxi", &[]);
+    used.engine.ingest().unwrap();
+    used.engine.join_existing_group().unwrap();
+    sync(&a, &used);
+    sync(&a, &empty);
+
+    for device in [&a, &empty, &used] {
+        assert_sound_system_wallet(device);
+        assert_eq!(system_wallets(device)[0][2..], ["Moved", "7000"]);
+        assert_eq!(device.snapshot(), a.snapshot());
+        assert_eq!(
+            device.one("SELECT COUNT(*) FROM records r JOIN wallets w ON w.id = r.wallet_id WHERE w.system = 1"),
+            ["2"]
+        );
     }
 }

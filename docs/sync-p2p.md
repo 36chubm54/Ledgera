@@ -317,6 +317,12 @@ in the cloud feed such a change is skipped (see `sync-relay.md`).
   of shared rows (system wallet, …) win over the new device's defaults. A
   device joining again a peer it already synced with (after a key change)
   only takes the new key.
+- **The system wallet is never replaced by another row.** Restoring a backup
+  edits it in place, so it keeps its uuid. Earlier builds deleted it and
+  inserted a new one: their groups have a tombstone for the uuid every device
+  starts with and a system wallet with another one. A joining device gives its
+  own row that uuid (`take_group_system_wallet`) and skips the tombstone. The
+  local id of the system wallet means nothing; look for `system = 1`.
 
 ## Errors
 
