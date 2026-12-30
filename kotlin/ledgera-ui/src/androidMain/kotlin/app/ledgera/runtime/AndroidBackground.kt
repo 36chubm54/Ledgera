@@ -49,7 +49,9 @@ internal class AndroidBackground(
     private val entry: AndroidEntryPoints,
 ) {
     private val manager = context.getSystemService(NotificationManager::class.java)
-    private val notices = TrayNotices(settings.knownNotices)
+    /** Of the profile that is open. */
+    private var notices: Pair<LedgerProfileId, TrayNotices>? = null
+    private var profile: AndroidProfileSettings? = null
 
     private data class Choice(val on: Boolean, val notifications: Boolean)
 
@@ -58,10 +60,15 @@ internal class AndroidBackground(
     private fun read() = Choice(settings.backgroundWork, settings.notifications && manager.areNotificationsEnabled())
 
     /** Tells the system whether to wake the app; also after sync was turned on or off. */
-    fun schedule() {
+    fun schedule(open: AndroidProfileSettings) {
+        profile = open
+        schedule()
+    }
+
+    private fun schedule() {
         choice.value = read()
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
-        val needed = choice.value.on && (choice.value.notifications || settings.flag("sync_enabled"))
+        val needed = choice.value.on && (choice.value.notifications || profile?.sync?.isEnabled() == true)
         when {
             !needed -> scheduler.cancel(ROUND_JOB)
             // Scheduling it anew would start the hour over each time the app is left.
@@ -80,13 +87,15 @@ internal class AndroidBackground(
     fun seen() = manager.cancelAll()
 
     /** [localization] is read only when there is something to say. */
-    suspend fun look(ledger: OpenLedger, visible: Boolean, localization: suspend () -> AppLocalization) {
+    suspend fun look(ledger: OpenLedger, profile: AndroidProfileSettings, visible: Boolean, localization: suspend () -> AppLocalization) {
         if (ledger.viewOnly || ledger.setupPending.value || !ledger.settled.value) return
         val payments = ledger.mandatory.pendingPayments.state.value
         val sync = ledger.sync.state.value
         val now = LocalDateTime.now()
         // Between the start of the process and that of sync it only looks as if sync were off.
-        val starting = !sync.enabled && settings.flag("sync_enabled")
+        val starting = !sync.enabled && profile.sync.isEnabled()
+        val notices = notices?.takeIf { it.first == profile.id }?.second
+            ?: TrayNotices(profile.knownNotices).also { notices = profile.id to it }
         val news = notices.next(
             TraySnapshot(
                 hidden = !visible,
@@ -98,7 +107,7 @@ internal class AndroidBackground(
                 groupKeyChanged = if (starting) null else sync.groupKeyChanged(),
             ),
         )
-        if (notices.known != settings.knownNotices) settings.knownNotices = notices.known
+        if (notices.known != profile.knownNotices) profile.knownNotices = notices.known
         if (news.isNotEmpty() && choice.value.on && read().notifications) {
             val texts = localization()
             news.forEach { show(it, texts) }

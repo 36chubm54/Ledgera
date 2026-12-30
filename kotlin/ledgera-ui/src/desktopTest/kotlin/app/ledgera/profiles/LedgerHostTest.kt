@@ -17,6 +17,7 @@ import app.ledgera.settings.syncErrorText
 import app.ledgera.shell.LedgerSurroundings
 import app.ledgera.shell.ManualTime
 import app.ledgera.shell.OpenLedger
+import app.ledgera.ui.SaveTarget
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -523,7 +524,7 @@ class LedgerHostTest {
         assertEquals(emptyList(), log, "no place for the copy was chosen")
 
         opener.copyProblem = "locked"
-        profiles.delete("password") { _, onChosen -> onChosen("/copy") }
+        profiles.delete("password") { _, onChosen -> onChosen(SaveTarget("/copy")) }
         settle()
         assertEquals("locked", profiles.state.value.error)
         assertEquals(2, shown.profiles.size)
@@ -531,7 +532,7 @@ class LedgerHostTest {
         opener.copyProblem = null
         profiles.delete("password") { protected, onChosen ->
             assertTrue(protected)
-            onChosen("/copy")
+            onChosen(SaveTarget("/copy"))
         }
         settle()
         assertEquals(listOf("copy spain /copy password", "delete spain", "forget spain"), log)
@@ -542,12 +543,34 @@ class LedgerHostTest {
     }
 
     @Test
+    fun withoutItsCopyInTheChosenPlaceTheProfileStays() {
+        started()
+        profiles.showDelete(shown.others.single())
+        settle()
+        profiles.delete(null) { _, onChosen ->
+            onChosen(SaveTarget("/private", deliver = { throw IllegalStateException() }, discard = { log += "discard" }))
+        }
+        settle()
+        assertEquals(listOf("copy spain /private null", "discard"), log)
+        assertEquals(listOf("main", "spain"), shown.profiles.map { it.id })
+        assertEquals("The profile could not be deleted", profiles.state.value.error)
+        assertEquals(false, host.busy.value)
+    }
+
+    @Test
+    fun theLetterOfAProfileIsWhole() {
+        assertEquals("И", profileLetter(" испания"))
+        assertEquals("\uD83C\uDFE0", profileLetter("\uD83C\uDFE0 Home"))
+        assertEquals("", profileLetter(""))
+    }
+
+    @Test
     fun keysThatStayedAreMentioned() {
         started()
         opener.secretsStay = true
         profiles.showDelete(shown.others.single())
         settle()
-        profiles.delete(null) { _, onChosen -> onChosen("/copy") }
+        profiles.delete(null) { _, onChosen -> onChosen(SaveTarget("/copy")) }
         settle()
         assertTrue("stayed" in profiles.state.value.notice!!)
     }

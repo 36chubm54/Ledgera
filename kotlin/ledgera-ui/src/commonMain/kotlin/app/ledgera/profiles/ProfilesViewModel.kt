@@ -10,6 +10,7 @@ import app.ledgera.settings.InitialSetupValidation
 import app.ledgera.settings.ProfileRestorer
 import app.ledgera.settings.normalizeSyncAddress
 import app.ledgera.settings.syncErrorText
+import app.ledgera.ui.SaveTarget
 import app.ledgera.validation.CurrencyValidation
 import app.ledgera.validation.MoneyValidation
 import app.ledgera.validation.currentEpochSeconds
@@ -129,17 +130,17 @@ class ProfilesViewModel(
         if (profile.id == host.state.value.current.id && host.open != null) host.reopen() else host.reload()
     }
 
-    /** [pickPath] is asked for the file of the copy; without one nothing is deleted. */
-    fun delete(password: String?, pickPath: (protectedCopy: Boolean, onChosen: (path: String) -> Unit) -> Unit) {
+    /** [pickPlace] is asked for the file of the copy; without one nothing is deleted. */
+    fun delete(password: String?, pickPlace: (protectedCopy: Boolean, onChosen: (SaveTarget) -> Unit) -> Unit) {
         val profile = (state.value.dialog as? ProfileDialog.Delete)?.profile ?: return
         if (state.value.busy) return
-        pickPath(password != null) { path -> delete(profile, path, password) }
+        pickPlace(password != null) { copy -> delete(profile, copy, password) }
     }
 
-    private fun delete(profile: LedgerProfile, path: String, password: String?) {
+    private fun delete(profile: LedgerProfile, copy: SaveTarget, password: String?) {
         run("The profile could not be deleted") {
             val clean = try {
-                host.delete(profile, path, password)
+                host.delete(profile, copy, password)
             } catch (refused: ProfileCopyException) {
                 mutableState.update { it.copy(error = refused.message) }
                 return@run
@@ -263,7 +264,7 @@ class ProfilesViewModel(
                 mutableState.update { state ->
                     state.copy(
                         elsewhere = host.state.value.profiles.find { it.id == here.profileId },
-                        error = "The ledger of this group is already on this computer",
+                        error = "The ledger of this group is already on this device",
                     )
                 }
                 return@run

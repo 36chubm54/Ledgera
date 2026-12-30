@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -59,13 +60,17 @@ import app.ledgera.shortcuts.rememberInitialFocusRequester
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraDialogWidth
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.DestructiveButton
+import app.ledgera.ui.FormDialog
 import app.ledgera.ui.FormErrors
 import app.ledgera.ui.MoreActionsButton
 import app.ledgera.ui.PageAction
+import app.ledgera.ui.SaveTarget
 import app.ledgera.ui.SectionCard
 import app.ledgera.ui.StatusLine
 import app.ledgera.ui.dialogWidth
+import app.ledgera.ui.formMaxHeight
 import app.ledgera.ui.formProperties
 import app.ledgera.validation.DateValidation
 import app.ledgera.validation.localMoment
@@ -99,14 +104,44 @@ const val DEFAULT_PROFILE_NAME = "Main profile"
 private fun ColourDot(colour: String, size: Dp = 10.dp) =
     Box(Modifier.size(size).background(ProfileColour.of(colour).color, CircleShape))
 
-/** Under the app name once there are several profiles: which one is open, and the way to the others. */
+/** The first letter of the name on the colour of the profile. */
 @Composable
-fun ProfileMenu(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean, onManage: () -> Unit) {
+private fun LetterMark(profile: LedgerProfile) = Box(
+    Modifier.size(32.dp).background(ProfileColour.of(profile.colour).color, CircleShape),
+    contentAlignment = Alignment.Center,
+) {
+    Text(
+        profileLetter(profile.shownName()),
+        color = Color.White,
+        style = MaterialTheme.typography.titleSmall,
+        maxLines = 1,
+    )
+}
+
+/** A letter outside the basic plane, or an emoji, is two characters. */
+internal fun profileLetter(name: String): String {
+    val start = name.trim()
+    val pair = start.length > 1 && start[0].isHighSurrogate() && start[1].isLowSurrogate()
+    return start.take(if (pair) 2 else 1).uppercase()
+}
+
+/**
+ * Once there are several profiles: which one is open, and the way to the others. Its name under that of the
+ * app, or its [letter] in the bar over the screens of a phone.
+ */
+@Composable
+fun ProfileMenu(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean, letter: Boolean = false, onManage: () -> Unit) {
     val host by viewModel.host.state.collectAsState()
     var expanded by remember { mutableStateOf(false) }
-    val hint = LocalAppLocalization.current.text("Open another profile")
+    val localization = LocalAppLocalization.current
+    val hint = localization.text("Open another profile")
     Box {
-        Row(
+        if (letter) {
+            val name = host.current.shownName()
+            IconButton(onClick = { expanded = true }, Modifier.semantics { contentDescription = "$name. $hint" }) {
+                LetterMark(host.current)
+            }
+        } else Row(
             Modifier
                 .clickable(role = Role.DropdownList) { expanded = true }
                 .semantics { contentDescription = hint },
@@ -163,6 +198,7 @@ fun ProfileMenu(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean, onMan
 fun ProfilesSection(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean) {
     val host by viewModel.host.state.collectAsState()
     val state by viewModel.state.collectAsState()
+    val phone = LocalPhoneLayout.current
     SectionCard("Profiles", actions = { OutlinedButton(onClick = viewModel::showNew) { LText("New profile") } }) {
         LText(
             "A profile is a separate ledger with its own base currency, wallets and sync group. Use one for a new country or a shared budget. The theme and the language are the same in all of them.",
@@ -185,11 +221,13 @@ fun ProfilesSection(viewModel: ProfilesViewModel, unsavedInput: () -> Boolean) {
                 } else {
                     TextButton(onClick = { viewModel.open(profile, unsavedInput()) }) { LText("Switch") }
                 }
-                TextButton(onClick = { viewModel.showEdit(profile) }) { LText("Edit") }
-                if (host.canLeave(profile)) {
+                // A phone has room for one button next to the name.
+                if (!phone) TextButton(onClick = { viewModel.showEdit(profile) }) { LText("Edit") }
+                if (phone || host.canLeave(profile)) {
                     MoreActionsButton(
                         listOfNotNull(
-                            PageAction("Move to the archive") { viewModel.showArchive(profile) },
+                            PageAction("Edit") { viewModel.showEdit(profile) }.takeIf { phone },
+                            PageAction("Move to the archive") { viewModel.showArchive(profile) }.takeIf { host.canLeave(profile) },
                             PageAction("Delete") { viewModel.showDelete(profile) }.takeIf { host.canDelete(profile) },
                         ),
                         enabled = !state.busy,
@@ -227,6 +265,16 @@ private fun ArchivedRow(
         } else {
             TextButton(onClick = { viewModel.open(profile, unsavedInput()) }) { LText("View") }
         }
+        if (LocalPhoneLayout.current) {
+            MoreActionsButton(
+                listOfNotNull(
+                    PageAction("Return") { viewModel.restore(profile) },
+                    PageAction("Delete") { viewModel.showDelete(profile) }.takeIf { host.canDelete(profile) },
+                ),
+                enabled = !state.busy,
+            )
+            return@Row
+        }
         TextButton(onClick = { viewModel.restore(profile) }, enabled = !state.busy) { LText("Return") }
         if (host.canDelete(profile)) {
             TextButton(onClick = { viewModel.showDelete(profile) }, enabled = !state.busy) { LText("Delete") }
@@ -243,6 +291,19 @@ fun ArchiveStrip(viewModel: ProfilesViewModel) {
     val host by viewModel.host.state.collectAsState()
     val state by viewModel.state.collectAsState()
     if (!host.current.isArchived) return
+    if (LocalPhoneLayout.current) {
+        Column(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = LedgeraSpacing.lg, vertical = LedgeraSpacing.xs),
+        ) {
+            LText(host.current.archivedSince(), style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LText("View only", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                TextButton(onClick = { viewModel.restore(host.current) }, enabled = !state.busy) { LText("Return from the archive") }
+            }
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = LedgeraSpacing.xl, vertical = LedgeraSpacing.xs),
@@ -281,7 +342,7 @@ fun ProfileDialogs(
     viewModel: ProfilesViewModel,
     suggestedCurrency: String?,
     pickBackup: (onChosen: (path: String) -> Unit) -> Unit,
-    pickCopy: (protectedCopy: Boolean, onChosen: (path: String) -> Unit) -> Unit,
+    pickCopy: (protectedCopy: Boolean, onChosen: (SaveTarget) -> Unit) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val shortcutController = LocalShortcutController.current
@@ -341,10 +402,10 @@ private fun DeleteProfileDialog(
     encrypted: Boolean,
     state: ProfilesUiState,
     viewModel: ProfilesViewModel,
-    pickCopy: (Boolean, (String) -> Unit) -> Unit,
+    pickCopy: (Boolean, (SaveTarget) -> Unit) -> Unit,
 ) {
     val copy = remember(profile.id) { BackupExportForm(encrypted) }
-    AlertDialog(
+    FormDialog(
         onDismissRequest = viewModel::closeDialog,
         properties = formProperties(copy.protect, copy.password, copy.repeated),
         title = { LText("Delete the profile?") },
@@ -406,13 +467,13 @@ internal fun ProfileForm(
     more: @Composable () -> Unit = {},
 ) {
     val initialFocus = rememberInitialFocusRequester()
-    AlertDialog(
+    FormDialog(
         onDismissRequest = onCancel,
         properties = formProperties(name, colour, input),
         title = { LText(title) },
         text = {
             Column(
-                Modifier.dialogWidth().heightIn(max = 560.dp).formKeyboardNavigation(onCancel, onSubmit),
+                Modifier.dialogWidth().formMaxHeight(560.dp).formKeyboardNavigation(onCancel, onSubmit),
                 verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.md),
             ) {
                 Column(

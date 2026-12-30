@@ -8,6 +8,7 @@ import app.ledgera.lock.ProtectionOutcome
 import app.ledgera.model.ProfileGroup
 import app.ledgera.shell.LedgerActivity
 import app.ledgera.shell.OpenLedger
+import app.ledgera.ui.SaveTarget
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -200,15 +201,15 @@ class LedgerHost(
     }
 
     /**
-     * Deletes a profile that is not open, once its copy is at [copyPath]. Returns false when some of
+     * Deletes a profile that is not open, once its copy is where [copy] says. Returns false when some of
      * its keys or settings stayed on this device. Throws when the profile is still there.
      */
-    suspend fun delete(profile: LedgerProfile, copyPath: String, password: String?): Boolean {
+    suspend fun delete(profile: LedgerProfile, copy: SaveTarget, password: String?): Boolean {
         check(!mutableBusy.value && profile.id != state.value.current.id)
         mutableBusy.value = true
         try {
             return withContext(dispatcher) {
-                opener.saveCopy(profile, copyPath, password)
+                copy.write { path -> opener.saveCopy(profile, path, password) }
                 val forget = opener.forgetDeleted(profile)
                 checkNotNull(list).delete(profile.id)
                 forget()

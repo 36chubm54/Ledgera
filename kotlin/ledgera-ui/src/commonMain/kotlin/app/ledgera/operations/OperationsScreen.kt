@@ -354,7 +354,7 @@ fun OperationsScreen(
                         if (state.loading) {
                             CircularProgressIndicator()
                         } else {
-                            EmptyState("No operations for the selected filter")
+                            EmptyState(if (state.filterActive) "No operations for the selected filter" else "No operations yet")
                         }
                     } else {
                         Box(Modifier.fillMaxSize()) {
@@ -387,7 +387,7 @@ fun OperationsScreen(
                     item(key = "filters") { filters(true) }
                     if (state.records.isEmpty()) {
                         item(key = "empty") {
-                            if (state.loading) CircularProgressIndicator() else EmptyState("No operations for the selected filter")
+                            if (state.loading) CircularProgressIndicator() else EmptyState(if (state.filterActive) "No operations for the selected filter" else "No operations yet")
                         }
                     }
                     items(journalItems, key = { it.key }) { item -> journalRow(item) }

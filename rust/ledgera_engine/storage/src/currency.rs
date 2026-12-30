@@ -47,8 +47,18 @@ pub fn currency_rate_rows(db_path: &str) -> StorageResult<Vec<CurrencyRateRow>> 
 
 pub fn supported_currencies(db_path: &str) -> StorageResult<Vec<String>> {
     let conn = open_sqlite_connection(db_path)?;
+    // The table of the rates of providers comes with the first refresh.
+    let refreshed = conn
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'currency_rate_snapshots'")
+        .and_then(|mut stmt| stmt.exists([]))
+        .map_err(sqlite_err)?;
+    let snapshots = if refreshed {
+        "UNION SELECT currency FROM currency_rate_snapshots"
+    } else {
+        ""
+    };
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT currency FROM (
             SELECT value AS currency FROM schema_meta WHERE key = 'base_currency'
             UNION SELECT currency FROM currency_rates
@@ -58,8 +68,9 @@ pub fn supported_currencies(db_path: &str) -> StorageResult<Vec<String>> {
             UNION SELECT currency FROM goals
             UNION SELECT currency FROM debts
             UNION SELECT currency FROM mandatory_expenses
+            {snapshots}
         ) WHERE length(trim(currency)) = 3 ORDER BY currency COLLATE NOCASE",
-        )
+        ))
         .map_err(sqlite_err)?;
     let rows = stmt
         .query_map([], |row| row.get::<_, String>(0))

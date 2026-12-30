@@ -18,6 +18,8 @@ import app.ledgera.settings.SettingsFileActions
 import app.ledgera.ui.SaveTarget
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -75,7 +77,7 @@ class AndroidFiles(context: Context, private val scope: CoroutineScope) {
         override fun openBackupPath(onChosen: (path: String) -> Unit) = open(onChosen)
         override fun saveBackupPath(protectedCopy: Boolean, onChosen: (SaveTarget) -> Unit) {
             val extension = if (protectedCopy) "ledgera" else "json"
-            save("ledgera-backup.$extension", listOf(extension), onChosen)
+            save("ledgera-backup.$extension", listOf(extension), onChosen, proved = true)
         }
     }
 
@@ -95,8 +97,16 @@ class AndroidFiles(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    /** [extensions]: the ones the engine can write; under any other name the file gets the first. */
-    private fun save(name: String, extensions: List<String>, onChosen: (SaveTarget) -> Unit) = ask(
+    /**
+     * [extensions]: the ones the engine can write; under any other name the file gets the first. [proved]: the
+     * saved file is read back, for one that may soon be all that is left of a ledger.
+     */
+    private fun save(
+        name: String,
+        extensions: List<String>,
+        onChosen: (SaveTarget) -> Unit,
+        proved: Boolean = false,
+    ) = ask(
         // Of an unknown type, or the system would add its own extension to the name.
         Intent(Intent.ACTION_CREATE_DOCUMENT).setType(UNKNOWN).putExtra(Intent.EXTRA_TITLE, name),
     ) { uri ->
@@ -112,6 +122,7 @@ class AndroidFiles(context: Context, private val scope: CoroutineScope) {
                         withContext(Dispatchers.IO) {
                             val output = resolver.openOutputStream(uri, "wt") ?: throw IOException("the document cannot be written")
                             output.use { to -> file.inputStream().use { it.copyTo(to) } }
+                            if (proved && !isSaved(file, uri)) throw IOException("the document is not what was written")
                             file.parentFile?.deleteRecursively()
                         }
                     },
@@ -125,6 +136,22 @@ class AndroidFiles(context: Context, private val scope: CoroutineScope) {
                 ),
             )
         }
+    }
+
+    private fun isSaved(file: File, uri: Uri): Boolean {
+        val saved = resolver.openInputStream(uri)?.use(::digest) ?: return false
+        return saved.contentEquals(file.inputStream().use(::digest))
+    }
+
+    private fun digest(input: InputStream): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+        return digest.digest()
     }
 
     private fun ask(intent: Intent, onAnswer: (Uri) -> Unit) {

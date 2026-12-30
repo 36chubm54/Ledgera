@@ -62,7 +62,7 @@ Auto-pay enabled from {date}	Auto-pay enabled from {date}
 Auto-payments are waiting	Auto-payments are waiting
 Auto-payments are unavailable	Auto-payments are unavailable
 Auto-payments booked: {count}	Auto-payments booked: {count}
-Automatic refresh: {status} · {provider} · {date}	Automatic refresh: {status} · {provider} · {date}
+Automatic refresh: {status} · {date}	Automatic refresh: {status} · {date}
 Available providers: {providers}	Available providers: {providers}
 Average monthly expenses	Average monthly expenses
 Average monthly income	Average monthly income
@@ -1257,7 +1257,7 @@ Since {date}	Since {date}
 Until {date}	Until {date}
 Reset the filter to delete all operations	Reset the filter to delete all operations
 Join a sync group	Join a sync group
-The ledger of this group is already on this computer	The ledger of this group is already on this computer
+The ledger of this group is already on this device	The ledger of this group is already on this device
 A ledger from another device, with everything it has.	A ledger from another device, with everything it has.
 The copy gets its own profile, apart from the ledger it was made of. The open profile does not change.	The copy gets its own profile, apart from the ledger it was made of. The open profile does not change.
 Through the cloud	Through the cloud
@@ -1282,7 +1282,7 @@ The recovery key opens this profile too	The recovery key opens this profile too
 Profiles that are not on this device still open with the earlier recovery key	Profiles that are not on this device still open with the earlier recovery key
 This ledger now syncs on its own, apart from the other one in your account	This ledger now syncs on its own, apart from the other one in your account
 This profile was erased from the cloud on another device. Its data stays here	This profile was erased from the cloud on another device. Its data stays here
-The ledger of this group is already on this computer, in another profile: open that one	The ledger of this group is already on this computer, in another profile: open that one
+The ledger of this group is already on this device, in another profile: open that one	The ledger of this group is already on this device, in another profile: open that one
 The cloud server does not support this yet: it needs an update	The cloud server does not support this yet: it needs an update
 The recovery key of the account	The recovery key of the account
 One recovery key opens every profile of the account. Enter the one you keep, and it will open this profile too.	One recovery key opens every profile of the account. Enter the one you keep, and it will open this profile too.
@@ -1299,12 +1299,12 @@ This profile	This profile
 Turn off the cloud for it	Turn off the cloud for it
 The cloud is off for this profile: it syncs only with devices on the same network.	The cloud is off for this profile: it syncs only with devices on the same network.
 Turn on the cloud for this profile	Turn on the cloud for this profile
-Bring other profiles to this computer	Bring other profiles to this computer
+Bring other profiles to this device	Bring other profiles to this device
 Enter the recovery key to see the profiles of the account and choose which ones to bring here.	Enter the recovery key to see the profiles of the account and choose which ones to bring here.
 Show the profiles	Show the profiles
 Profiles of the account	Profiles of the account
 The entries arrive when another device that has the profile open goes online.	The entries arrive when another device that has the profile open goes online.
-Already on this computer	Already on this computer
+Already on this device	Already on this device
 Creating the profiles…	Creating the profiles…
 Bring here	Bring here
 The recovery key of your account does not open this profile yet. Enter it, or make a new one for all profiles.	The recovery key of your account does not open this profile yet. Enter it, or make a new one for all profiles.
@@ -1338,8 +1338,6 @@ The ledger file is encrypted. It opens by itself on this device only.	The ledger
 The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this device.	The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this device.
 No rate: {currencies}	No rate: {currencies}
 incomplete	incomplete
-The ledger file is encrypted. It opens by itself on this computer only.	The ledger file is encrypted. It opens by itself on this computer only.
-The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.	The key file next to the ledger is missing or damaged, so your recovery key does not open it any more. Make a new key: without it the ledger is lost together with this computer.
 The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page	The recovery key does not open the ledger any more. Make a new one in Settings, on the Data page
 The protection was not changed: something was still being saved. Try again in a moment	The protection was not changed: something was still being saved. Try again in a moment
 Enter the start date	Enter the start date
@@ -1578,3 +1576,11 @@ Work in the background	Work in the background
 About once an hour Ledgera wakes up for a moment to sync and to look for waiting auto-payments. To save the battery, the system may do it less often.	About once an hour Ledgera wakes up for a moment to sync and to look for waiting auto-payments. To save the battery, the system may do it less often.
 Notifications	Notifications
 About auto-payments that are waiting, from 9 in the morning, and about sync when it needs your answer.	About auto-payments that are waiting, from 9 in the morning, and about sync when it needs your answer.
+No operations yet	No operations yet
+Not asked yet	Not asked yet
+Not selected	Not selected
+Color {index} of {total}	Color {index} of {total}
+No color	No color
+Card	Card
+Savings	Savings
+Investments	Investments

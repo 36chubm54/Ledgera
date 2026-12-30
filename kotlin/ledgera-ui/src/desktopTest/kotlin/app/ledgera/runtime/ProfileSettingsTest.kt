@@ -73,15 +73,15 @@ class ProfileSettingsTest {
         val before = shared.get("revokes", null)
         try {
             val device = "device-${one.value}"
-            listOf(one, two).forEach { ProfileMemory(it).revokesDone() }
-            ProfileMemory(one).revoked(device)
-            ProfileMemory(one).revokesDone()
-            assertEquals(emptyList(), ProfileMemory(one).revokesDue())
-            assertEquals(listOf(device), ProfileMemory(two).revokesDue())
-            ProfileMemory(two).revokesDone()
+            listOf(one, two).forEach { profileMemory(it).revokesDone() }
+            profileMemory(one).revoked(device)
+            profileMemory(one).revokesDone()
+            assertEquals(emptyList(), profileMemory(one).revokesDue())
+            assertEquals(listOf(device), profileMemory(two).revokesDue())
+            profileMemory(two).revokesDone()
             // Let in again and revoked once more.
-            ProfileMemory(two).revoked(device)
-            assertEquals(listOf(device), ProfileMemory(one).revokesDue())
+            profileMemory(two).revoked(device)
+            assertEquals(listOf(device), profileMemory(one).revokesDue())
         } finally {
             if (before == null) shared.remove("revokes") else shared.put("revokes", before)
         }
@@ -93,7 +93,7 @@ class ProfileSettingsTest {
         val other = LedgerProfile(two.value, "Other", "", "other.db")
         var list = listOf(here, other)
         val account = InMemoryCloudSettingsStore(token = "token")
-        fun store(profile: LedgerProfile) = ProfileCloudStore(account, profile) { list }
+        fun store(profile: LedgerProfile) = ProfileCloudStore(account, profile, { list }, ::profileMemory)
         assertFalse(store(here).participates(), "a new profile stays out until asked")
         store(other).setParticipates(true)
         assertFalse(store(here).participates())

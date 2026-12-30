@@ -86,6 +86,21 @@ class RustProfilesTest {
     }
 
     @Test
+    fun theFirstLedgerMayHaveAnotherName() {
+        // As on a phone, where it was there before profiles.
+        val own = folder.resolve("ledger.db").toString()
+        val here = RustProfiles(folder, installId = { "installation" }, firstLedger = own)
+        opened(own) { it.completeInitialSetup(InitialSetupInput("KZT", "Cash", "10")) }
+        val made = opened(own) {
+            here.draft(NewProfile("Second", "teal", ProfileContent.Empty(InitialSetupInput("EUR", "Cash", "5"))), own).finish()
+        }
+        here.rename(LedgerProfile.FIRST_ID, "Home")
+        assertEquals(listOf(own, made.ledger), here.list().profiles.map { it.ledger })
+        assertEquals("Home", here.list().profiles.first().name)
+        assertFalse(Path.of(first).exists())
+    }
+
+    @Test
     fun aNewProfileIsAnotherLedgerInAnotherCurrency() {
         opened(first) { it.completeInitialSetup(InitialSetupInput("KZT", "Cash", "0")) }
         assertEquals(listOf(LedgerProfile.FIRST_ID), profiles.list().profiles.map { it.id })

@@ -246,7 +246,7 @@ class LocalizationCoverageTest {
         /** Literals that look like English text but never reach the screen untranslated. */
         val NON_UI_LITERALS = setOf(
             // The file windows of Android: failures that are logged by their type only, and a private name.
-            "the document has no content", "the document cannot be written", "file window failed: {x}", "export.{x}",
+            "the document has no content", "the document cannot be written", "the document is not what was written", "file window failed: {x}", "export.{x}",
             // Names of secrets and of system stores on Android, and calls it never makes.
             "ledger.{x}", "person.{x}", "provider.{x}", "AndroidKeyStore", "AndroidCAStore", "AES/GCM/NoPadding",
             "There is one profile",
@@ -301,7 +301,7 @@ class LocalizationCoverageTest {
             "Invalid localization row {x}: expected a tab separator", "Invalid localization row {x}: empty source text",
             "Duplicate localization source in row {x}",
             "Ledgera: localization catalogs failed to load, falling back to English: {x}",
-            "Ledgera: engine failed to open: {x}", "Invalid ledgera.profile: {x}",
+            "Ledgera: {x}", "Invalid ledgera.profile: {x}",
             "{x} while handling {x} in a dialog", "{x} is not available in the current state", "{x} while handling {x}",
             "ShortcutFocusTracker is not provided", "ShortcutController is not provided",
             "Conflicting shortcut bindings: {x}", "Shortcut bindings must allow at least one input kind",

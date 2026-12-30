@@ -657,6 +657,14 @@ fun AppShell(
                     },
                 ),
         ) {
+            val profileMenu: @Composable (letter: Boolean) -> Unit = { letter ->
+                if (profiles != null && profiles.host.state.collectAsState().value.several) {
+                    ProfileMenu(profiles, unsavedInput, letter) {
+                        navigation.open(DesktopSection.Settings)
+                        viewModel.selectSettingsPage(SettingsPage.General)
+                    }
+                }
+            }
             // The screen stays the same child of this row wherever the sections are, so it keeps what it remembers.
             Row(Modifier.fillMaxWidth().weight(1f)) {
             if (sectionBar == SectionBar.Side) NavigationRail(
@@ -667,16 +675,7 @@ fun AppShell(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         LText("Ledgera", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                        if (profiles != null && profiles.host.state.collectAsState().value.several) {
-                            ProfileMenu(
-                                profiles,
-                                unsavedInput = unsavedInput,
-                                onManage = {
-                                    navigation.open(DesktopSection.Settings)
-                                    viewModel.selectSettingsPage(SettingsPage.General)
-                                },
-                            )
-                        }
+                        profileMenu(false)
                         if (updateState?.labelVisible == true) {
                             UpdateAvailableLabel(settingsPageScroll) {
                                 navigation.open(DesktopSection.Settings)
@@ -755,7 +754,7 @@ fun AppShell(
                                 onBack = { if (state.settingsListOpen) navigation.goBack() else viewModel.openSettingsList() },
                             )
                         } else {
-                            SectionTopBar(shownSection, phonePage.menu) {
+                            SectionTopBar(shownSection, phonePage.menu, profile = { profileMenu(true) }) {
                                 viewModel.openSettingsList()
                                 navigation.open(DesktopSection.Settings)
                             }
@@ -853,10 +852,7 @@ fun AppShell(
             )
         }
         profiles?.let {
-            ProfileDialogs(it, suggestedCurrency, settingsFileActions::openBackupPath) { protectedCopy, onChosen ->
-                // Only the desktop has profiles, and there the path is the chosen file itself.
-                settingsFileActions.saveBackupPath(protectedCopy) { target -> onChosen(target.path) }
-            }
+            ProfileDialogs(it, suggestedCurrency, settingsFileActions::openBackupPath, settingsFileActions::saveBackupPath)
         }
         if (showShortcutHelp) {
             ShortcutHelpDialog(

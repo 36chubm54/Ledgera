@@ -46,6 +46,7 @@ This project adheres to Semantic Versioning.
 - Android 0.1.11: more than three wallets stand over the journal as one total balance, which opens into the list. A wallet without a rate says so and is left out of the total.
 - Android 0.1.12: released builds can be signed with a permanent key, which is made and kept outside the repository (`kotlin/ledgera-android/signing`). Trial builds are called "Ledgera debug" and install next to them.
 - Android 0.1.13: about once an hour the app wakes up in the background to sync, also when it is closed. Notifications, off until turned on in Settings, General, tell about auto-payments that are waiting and about sync when it needs an answer.
+- Android 0.1.14: profiles, as on the desktop: another ledger with its own base currency, wallets and sync group, empty, with the wallets of the open one, from a backup or from a sync group. With several of them the bar over the screen shows the letter of the open one, which opens the others. A profile is deleted only after its copy was read back from the chosen place. The region is chosen from the bottom of the screen, above the keyboard.
 - Wallets are chosen from a list with search in every form and filter, Reports included, instead of rows of buttons: from the bottom of the screen on a phone, under the field on the desktop.
 - Settings: "About" with the version, the source code and the updates, which stood under "General".
 - Screens and tabs change with a short sideways motion, in the direction they lie; Back moves the other way. It is off when the system asks for less motion.
@@ -186,6 +187,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- Currency rates: when the chosen provider did not answer, the message no longer asks for the key of the spare one. Every provider shows its own answer instead of that of the last refresh, the default provider stays on after a failure, and the supported currencies include those the providers gave rates for.
+- Screen readers name the colors and icons of a wallet and the colors of a tag. An empty journal without a filter no longer blames the filter.
 - Analytics: the cash-flow bars name the day and the month under them; with some regions the months read "/2026". On a phone the year fits whole and half a month is seen at once.
 - Cloud sync starts by itself when the app was opened without a network. It used to stay off until the next launch. Local-network sync no longer fails to start without one.
 - Import of operations from CSV and XLSX no longer drops the links of mandatory payments with their templates, also when several templates look alike, the journal has changed since the export or a payment was edited in the file. Links that earlier imports dropped come back at the next start where it is clear which template a payment came from.

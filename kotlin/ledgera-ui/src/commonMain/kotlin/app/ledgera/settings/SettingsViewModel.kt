@@ -528,7 +528,8 @@ private fun List<AuditFinding>.toAuditSummary(): AuditSummary {
 /** Why the providers gave no rates: the reason, then their own answers for "Details". Null when they did. */
 internal fun ratesFailure(diagnostic: String): String? {
     if (diagnostic.isBlank()) return null
-    val needsKey = MISSING_KEY_ANSWERS.any { it in diagnostic }
+    // The first answer is that of the chosen provider: a spare one without a key is not why it failed.
+    val needsKey = MISSING_KEY_ANSWERS.any { it in diagnostic.substringBefore("; ") }
     val reason =
         if (needsKey) "The rates could not be loaded: the provider needs an API key" else "The rates could not be loaded"
     return "$reason\n$diagnostic"

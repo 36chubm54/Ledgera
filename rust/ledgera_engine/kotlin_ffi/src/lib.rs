@@ -1836,21 +1836,21 @@ impl LedgeraEngine {
     pub fn currency_provider_statuses(
         &self,
     ) -> Result<Vec<CurrencyProviderStatusDto>, LedgeraEngineError> {
-        let status = latest_currency_refresh_status(&self.db_path).ok();
-        let selected = status
-            .as_ref()
-            .map(|value| value.selected_provider.as_str())
-            .unwrap_or_default();
-        let last_status = status
-            .as_ref()
-            .map(|value| value.status.clone())
-            .unwrap_or_else(|| "never".to_owned());
-        let diagnostic = status
-            .as_ref()
-            .map(|value| value.diagnostic.clone())
-            .unwrap_or_default();
+        let run = latest_currency_refresh_status(&self.db_path).ok();
         let provider_settings =
             currency_provider_setting_rows(&self.db_path).map_err(storage_error)?;
+        // What a refresh asks first while nobody has chosen a provider.
+        let chosen = provider_settings.iter().any(|setting| {
+            setting.primary_enabled
+                || setting.mode == "primary"
+                || SUPPORTED_CURRENCY_PROVIDER_NAMES.contains(&setting.provider_id.as_str())
+        });
+        let asked_first = run
+            .as_ref()
+            .map(|run| run.requested_provider.as_str())
+            .filter(|name| !["", "static", "cache"].contains(name))
+            .unwrap_or("nbk");
+        let selected = if chosen { "" } else { asked_first };
         let mut result: Vec<CurrencyProviderStatusDto> = SUPPORTED_CURRENCY_PROVIDER_NAMES
             .iter()
             .copied()
@@ -1858,6 +1858,7 @@ impl LedgeraEngine {
                 let configured_setting = provider_settings
                     .iter()
                     .find(|setting| setting.provider_id == name);
+                let (last_status, diagnostic) = answer_of_provider(run.as_ref(), name);
                 CurrencyProviderStatusDto {
                     name: name.to_owned(),
                     configured: true,
@@ -1870,9 +1871,9 @@ impl LedgeraEngine {
                     {
                         "manual-only".to_owned()
                     } else {
-                        last_status.clone()
+                        last_status
                     },
-                    diagnostic: diagnostic.clone(),
+                    diagnostic,
                 }
             })
             .collect();
@@ -1881,6 +1882,7 @@ impl LedgeraEngine {
             let configured_setting = provider_settings
                 .iter()
                 .find(|setting| setting.provider_id == provider_id);
+            let (last_status, diagnostic) = answer_of_provider(run.as_ref(), &provider_id);
             result.push(CurrencyProviderStatusDto {
                 name: provider_id.clone(),
                 configured: definition.active,
@@ -1888,11 +1890,11 @@ impl LedgeraEngine {
                     .map(|setting| setting.primary_enabled || setting.mode == "primary")
                     .unwrap_or(selected == provider_id),
                 last_status: if definition.active {
-                    last_status.clone()
+                    last_status
                 } else {
                     "manual-only".to_owned()
                 },
-                diagnostic: diagnostic.clone(),
+                diagnostic,
             });
         }
         Ok(result)
@@ -3220,6 +3222,31 @@ impl LedgeraEngine {
             .map(|rows| rows.into_iter().map(wallet_balance_series_to_dto).collect())
             .map_err(storage_error)
     }
+}
+
+/// What the last refresh heard from one provider: its status and its own part of the diagnostic.
+fn answer_of_provider(run: Option<&CurrencyRefreshStatusRow>, name: &str) -> (String, String) {
+    let never = || ("never".to_owned(), String::new());
+    let Some(run) = run else { return never() };
+    if run.selected_provider == name {
+        return (run.status.clone(), String::new());
+    }
+    // Those behind the one that answered were not asked.
+    let asked = run
+        .fallback_chain
+        .split(',')
+        .take_while(|provider| *provider != run.selected_provider)
+        .any(|provider| provider == name);
+    if !asked {
+        return never();
+    }
+    let own = format!("{name}: ");
+    let diagnostic = run
+        .diagnostic
+        .split("; ")
+        .find_map(|part| part.strip_prefix(&own))
+        .unwrap_or_default();
+    ("error".to_owned(), diagnostic.to_owned())
 }
 
 fn provider_definition_payload(
@@ -6574,5 +6601,34 @@ expense,,1,Wrong,10,KZT,1,10,Wrong,monthly\n",
         assert!(engine.delete_record(1).is_err());
         assert!(engine.get_record(1).is_err());
         fs::remove_file(db_path).ok();
+    }
+
+    #[test]
+    fn every_provider_has_its_own_answer() {
+        let run = |selected: &str, status: &str, diagnostic: &str| CurrencyRefreshStatusRow {
+            refresh_id: "1".to_owned(),
+            backend: "rust".to_owned(),
+            requested_provider: "nbk".to_owned(),
+            selected_provider: selected.to_owned(),
+            status: status.to_owned(),
+            effective_date: "2026-12-30".to_owned(),
+            fetched_at: String::new(),
+            fallback_chain: "nbk,exchange_rate".to_owned(),
+            diagnostic: diagnostic.to_owned(),
+        };
+        let answer = |run: &CurrencyRefreshStatusRow, name| answer_of_provider(Some(run), name).0;
+        let failed = run("", "error", "nbk: timed out; exchange_rate: a key is required");
+        assert_eq!(
+            answer_of_provider(Some(&failed), "exchange_rate"),
+            ("error".to_owned(), "a key is required".to_owned())
+        );
+        assert_eq!(answer(&failed, "nbk"), "error");
+        assert_eq!(answer(&failed, "cbr"), "never");
+        let first = run("nbk", "success", "");
+        assert_eq!(answer(&first, "nbk"), "success");
+        assert_eq!(answer(&first, "exchange_rate"), "never");
+        let spare = run("exchange_rate", "success", "");
+        assert_eq!(answer(&spare, "nbk"), "error");
+        assert_eq!(answer_of_provider(None, "nbk").0, "never");
     }
 }

@@ -187,8 +187,16 @@ internal fun PhoneTopBar(title: String, onBack: (() -> Unit)? = null, actions: @
 
 /** The name of the open section, its actions and the settings at the end of them. */
 @Composable
-internal fun SectionTopBar(selected: DesktopSection, menu: List<PageAction>, onSettings: () -> Unit) =
-    PhoneTopBar(if (selected in MORE_SECTIONS) "More" else selected.label) { TopBarMenu(menu, onSettings) }
+internal fun SectionTopBar(
+    selected: DesktopSection,
+    menu: List<PageAction>,
+    /** Which profile is open, when there are several. */
+    profile: @Composable () -> Unit = {},
+    onSettings: () -> Unit,
+) = PhoneTopBar(if (selected in MORE_SECTIONS) "More" else selected.label) {
+    profile()
+    TopBarMenu(menu, onSettings)
+}
 
 /** The sections under "More", in a row that scrolls sideways. */
 @Composable
@@ -241,7 +249,7 @@ private fun TopBarMenu(actions: List<PageAction>, onSettings: () -> Unit) {
         IconButton(onClick = { open = true }) {
             Icon(
                 painterResource(Res.drawable.ic_more),
-                contentDescription = LocalAppLocalization.current.text("More"),
+                contentDescription = LocalAppLocalization.current.text("Actions"),
                 Modifier.size(24.dp),
             )
         }

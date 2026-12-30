@@ -2230,6 +2230,7 @@ mod tests {
                 .get("USD"),
             Some(&500.0)
         );
+        assert!(crate::supported_currencies(&path_text).unwrap().contains(&"USD".to_owned()));
         crate::upsert_currency_rate(
             &path_text,
             &crate::CurrencyRatePayload {

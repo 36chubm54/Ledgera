@@ -329,7 +329,7 @@ private fun ProfileOffContent(state: AccountUiState, viewModel: AccountViewModel
 private fun RestoreProfilesForm(state: AccountUiState, viewModel: AccountViewModel) {
     var open by remember { mutableStateOf(false) }
     if (!open) {
-        TextButton(onClick = { open = true }, enabled = !state.busy) { LText("Bring other profiles to this computer") }
+        TextButton(onClick = { open = true }, enabled = !state.busy) { LText("Bring other profiles to this device") }
         return
     }
     var recoveryKey by remember { mutableStateOf("") }
@@ -394,7 +394,7 @@ fun RestoreOfferDialog(state: AccountUiState, viewModel: AccountViewModel) {
                             Text(label)
                             if (here) {
                                 LText(
-                                    "Already on this computer",
+                                    "Already on this device",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Ledgera.colors.muted,
                                 )

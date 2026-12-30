@@ -4,26 +4,25 @@ import app.ledgera.distribution.DesktopDistributionPreferences
 import app.ledgera.settings.SyncSettingsStore
 import java.util.prefs.Preferences
 
-/**
- * The id of a profile, as the engine's list of profiles gives it. The [First] one is the ledger
- * from before profiles: its settings and secrets keep the names they had, so an updated
- * installation stays in its sync group. Those of any other carry the id.
- */
-data class LedgerProfileId(val value: String) {
-    init {
-        // It becomes a part of names in the preferences and in the password store.
-        require(value == FIRST || value.matches(Regex("[0-9a-f]{32}"))) { "Invalid profile id" }
+internal fun LedgerProfileId.preferences(node: Preferences): Preferences =
+    if (this == LedgerProfileId.First) node else node.node("profiles/$value")
+
+/** [node] is looked up at the first use. */
+private class KeptPreferences(node: () -> Preferences) : KeptTexts {
+    private val preferences by lazy(node)
+
+    override fun get(name: String): String? = preferences.get(name, null)
+
+    override fun set(name: String, value: String?) {
+        if (value == null) preferences.remove(name) else preferences.put(name, value)
+        preferences.flush()
     }
+}
 
-    internal fun preferences(node: Preferences): Preferences =
-        if (value == FIRST) node else node.node("profiles/$value")
-
-    internal fun target(base: String): String = if (value == FIRST) base else "$base.$value"
-
-    companion object {
-        private const val FIRST = "main"
-        val First = LedgerProfileId(FIRST)
-    }
+/** What this device keeps of [profile] for when it is closed. */
+internal fun profileMemory(profile: LedgerProfileId): ProfileMemory {
+    val node = { DesktopProfile.preferences(DesktopSyncSettingsStore::class.java) }
+    return ProfileMemory(own = KeptPreferences { profile.preferences(node()) }, shared = KeptPreferences(node))
 }
 
 /**
@@ -32,16 +31,16 @@ data class LedgerProfileId(val value: String) {
  */
 class ProfileSettings(
     private val profile: LedgerProfileId,
-    val sync: SyncSettingsStore = DesktopSyncSettingsStore(profile),
-) {
-    /** What the other profiles need to know while this one is closed. */
-    val memory = ProfileMemory(profile)
+    override val sync: SyncSettingsStore = DesktopSyncSettingsStore(profile),
+) : KeptForProfile {
+    override val memory = profileMemory(profile)
     val distribution = DesktopDistributionPreferences {
         profile.preferences(DesktopProfile.preferences(DesktopDistributionPreferences::class.java))
     }
 
-    /** The profile was deleted. Those of the first one belong to the installation and stay. */
-    fun forget() {
+    override fun distributionReserveDays(): Int = distribution.loadAutoFreezeGraceDays()
+
+    override fun forget() {
         check(profile != LedgerProfileId.First)
         for (owner in listOf(DesktopSyncSettingsStore::class.java, DesktopDistributionPreferences::class.java)) {
             profile.preferences(DesktopProfile.preferences(owner)).removeNode()

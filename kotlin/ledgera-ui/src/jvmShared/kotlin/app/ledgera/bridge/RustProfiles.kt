@@ -44,6 +44,8 @@ internal class RustProfiles(
     private val installId: () -> String?,
     /** The name other devices see. */
     private val deviceName: () -> String = { "Ledgera" },
+    /** Where the first ledger is when it does not have the name the engine expects in [folder]. */
+    private val firstLedger: String? = null,
 ) : ProfileEngine {
     private val path: String by lazy {
         NativeLibraryLoader.ensureAvailable()
@@ -148,5 +150,7 @@ internal class RustProfiles(
         is ProfileContent.Backup -> NewProfileContent.Backup(path, secret)
     }
 
-    private fun ProfileDto.toModel() = LedgerProfile(id, name, colour, ledger, archivedAtS)
+    private fun ProfileDto.toModel() = LedgerProfile(
+        id, name, colour, firstLedger.takeIf { id == LedgerProfile.FIRST_ID } ?: ledger, archivedAtS,
+    )
 }

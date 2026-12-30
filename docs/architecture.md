@@ -82,7 +82,7 @@ Current Kotlin/Rust contract:
   `runtime/ProfileSettings.kt` the settings of each; `profiles/LedgerHost.kt`
   keeps one of them open and switches; an archived one is opened through
   `storage/src/view_only.rs`, where nothing can change it.
-  `runtime/DesktopProfileGroups.kt` tells the sync and the account of the open
+  `runtime/ProfileMemory.kt` (`OpenProfileGroups`) tells the sync and the account of the open
   one about the groups of the others: see
   `docs/adr/0014-profiles.md`
 - Kotlin calls Rust through `RustEngineAdapter`; ViewModels depend on grouped
@@ -202,8 +202,16 @@ a ledger each. The key of releases stays with the person who releases the app:
 `kotlin/ledgera-android/signing/sign-apk.ps1` signs on their computer.
 Secrets are encrypted with a key of the Android Keystore (`AndroidSecretStore`).
 The engine cannot read the certificates of the system there, so the app hands
-them over before the first request (`trust_root_certificates`). Not there yet: profiles, so the
-app has no other ledger to restore from the account.
+them over before the first request (`trust_root_certificates`).
+
+Profiles work as on the desktop: both platforms share `ProfileLedgerOpener` and
+`ProfileMemory` in `jvmShared` and add only where keys and settings are kept
+(`AndroidProfileSettings`: the first profile has the names from before profiles, the
+others have their id at the end). The first ledger is `ledger.db` there, not the
+`ledgera.db` the engine expects, so `RustProfiles` is told its place. The copy made
+before a deletion is written privately, copied to the chosen document and read back;
+only then the profile goes (`SaveTarget`). A round in the background is for the
+profile that was open last.
 
 Sync and the cloud run while the app is in front. In the background Android may
 pause the process at any moment, so on return `OpenLedger.wake()` exchanges at

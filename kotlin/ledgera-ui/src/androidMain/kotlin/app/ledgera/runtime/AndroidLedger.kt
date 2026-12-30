@@ -5,12 +5,14 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
+import app.ledgera.bridge.RustProfiles
 import app.ledgera.lock.LockedLedgerViewModel
 import app.ledgera.profiles.LedgerHost
 import app.ledgera.profiles.LedgerProfile
 import app.ledgera.localization.AppLocalization
 import app.ledgera.localization.RegionFormatRuntime
 import app.ledgera.profiles.LedgerView
+import app.ledgera.profiles.ProfilesViewModel
 import app.ledgera.shell.OpenLedger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,25 +37,33 @@ private fun deviceName(context: Context): String =
 /** How long a round waits for the ledger to open. */
 private const val ROUND_START_MILLIS = 60_000L
 
-/** The one ledger of the app, in the private folder of the app. */
+/** What lives as long as the process does, whichever ledger is open. The ledgers are in the private folder of the app. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AndroidLedger(context: Context, relayServer: String, entry: AndroidEntryPoints) {
     val settings = AndroidSettings(context)
     val build = AppBuild(context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val files = AndroidFiles(context, scope)
-    private val profile = LedgerProfile(
+    private val first = LedgerProfile(
         id = LedgerProfile.FIRST_ID,
         name = "",
         colour = "",
         ledger = context.filesDir.resolve("ledger.db").path,
     )
-    private val opener = AndroidLedgerOpener(settings, deviceName(context), relayServer)
+    private val list = RustProfiles(context.filesDir.toPath(), settings::installId, { deviceName(context) }, first.ledger)
+    private val opener = AndroidLedgerOpener(
+        settings, deviceName(context), relayServer, first,
+        profiles = { list.list().profiles },
+        restorer = { profiles },
+    )
     private val visible = MutableStateFlow(false)
     private val inRound = MutableStateFlow(false)
     internal val background = AndroidBackground(context, settings, entry)
     val isVisible: Boolean get() = visible.value
-    val host = LedgerHost(opener, list = null, profile, scope, Dispatchers.IO, windowHidden = visible.map { !it }, quit = {})
+    val host: LedgerHost = LedgerHost(opener, list, first, scope, Dispatchers.IO, windowHidden = visible.map { !it }, quit = {})
+    val profiles: ProfilesViewModel = ProfilesViewModel(host, list, scope, Dispatchers.IO)
+
+    internal fun settings(profile: LedgerProfile): AndroidProfileSettings = opener.settings(profile)
 
     init {
         AndroidSecretStore.connect(context)
@@ -68,16 +78,21 @@ class AndroidLedger(context: Context, relayServer: String, entry: AndroidEntryPo
     fun visible(now: Boolean) {
         visible.value = now
         // Sync and the permission may have been turned on or off meanwhile, here or in the settings of the phone.
-        background.schedule()
+        scheduleRounds()
         if (!now) return
         background.seen()
         host.open?.ledger?.wake()
     }
 
+    /** The rounds are for the open profile. While none is, nobody knows whether they are needed. */
+    private fun scheduleRounds() {
+        if (host.open != null) background.schedule(settings(host.state.value.current))
+    }
+
     /** One waking in the background: exchanges with the other devices and tells about what waits. */
     suspend fun backgroundRound() {
         val view = withTimeoutOrNull(ROUND_START_MILLIS) { host.state.first { it.view !is LedgerView.Opening }.view }
-        // A locked ledger waits for its person.
+        // It opens the profile that was open last. A locked ledger waits for its person.
         val ledger = (view as? LedgerView.Open)?.ledger ?: return
         inRound.value = true
         try {
@@ -92,12 +107,13 @@ class AndroidLedger(context: Context, relayServer: String, entry: AndroidEntryPo
     private suspend fun followNews() {
         host.state.map { (it.view as? LedgerView.Open)?.ledger }.distinctUntilChanged().collectLatest { ledger ->
             ledger ?: return@collectLatest
+            scheduleRounds()
             combine(visible, ledger.settled, ledger.mandatory.pendingPayments.state, ledger.sync.state) { _, _, _, _ -> }
                 .collect { lookForNews(ledger) }
         }
     }
 
-    private suspend fun lookForNews(ledger: OpenLedger) = background.look(ledger, visible.value) {
+    private suspend fun lookForNews(ledger: OpenLedger) = background.look(ledger, settings(host.state.value.current), visible.value) {
         AppLocalization(settings.language, settings.region, withContext(Dispatchers.Default) { loadCatalogs() })
     }
 
@@ -117,7 +133,7 @@ class AndroidLedger(context: Context, relayServer: String, entry: AndroidEntryPo
         }
     }
 
-    internal fun locked(view: LedgerView.Locked, scope: CoroutineScope) = LockedLedgerViewModel(
+    internal fun locked(view: LedgerView.Locked, profile: LedgerProfile, scope: CoroutineScope) = LockedLedgerViewModel(
         gate = opener.gate(profile),
         locked = view.door,
         scope = scope,

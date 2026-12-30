@@ -1,5 +1,11 @@
 package app.ledgera.settings
 
+import app.ledgera.theme.LocalFullScreenForms
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import app.ledgera.ui.SplitRow
 import app.ledgera.ui.SaveTarget
 import app.ledgera.ui.formMaxHeight
@@ -642,8 +648,12 @@ internal fun LocalizationSection(
                         }) {
                             Text("$region · $regionName")
                         }
+                        val sheet = LocalFullScreenForms.current
+                        if (sheet && regionMenuExpanded) {
+                            RegionSheet(regionOptions, region, onRegionChange, onClosed = { regionMenuExpanded = false })
+                        }
                         DropdownMenu(
-                            expanded = regionMenuExpanded,
+                            expanded = regionMenuExpanded && !sheet,
                             onDismissRequest = { regionMenuExpanded = false },
                             modifier = Modifier.heightIn(max = 360.dp),
                         ) {
@@ -661,11 +671,7 @@ internal fun LocalizationSection(
                             // The menu composes in its own popup after the caller; request focus from
                             // inside it, once the field above is attached, so the requester is ready.
                             LaunchedEffect(Unit) { regionSearchFocusRequester.requestFocus() }
-                            val filteredRegions = regionOptions.filter { option ->
-                                regionSearchQuery.isBlank() ||
-                                    option.code.contains(regionSearchQuery.trim(), ignoreCase = true) ||
-                                    option.displayName.contains(regionSearchQuery.trim(), ignoreCase = true)
-                            }
+                            val filteredRegions = regionsMatching(regionOptions, regionSearchQuery)
                             if (filteredRegions.isEmpty()) {
                                 DropdownMenuItem(
                                     text = { LText("No matching regions") },
@@ -853,7 +859,7 @@ private fun CurrencySection(
             )
             refreshStatus?.let { status ->
                 LText(
-                    "Automatic refresh: ${localization.text(status.status)} · ${status.selectedProvider.ifBlank { localization.text("none") }} · ${DateValidation.formatForDisplay(status.effectiveDate)}",
+                    "Automatic refresh: ${listOfNotNull(localization.text(refreshStatusText(status.status)), status.selectedProvider.ifBlank { null }).joinToString(" · ")} · ${DateValidation.formatForDisplay(status.effectiveDate)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (status.status == "success") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 )
@@ -865,7 +871,7 @@ private fun CurrencySection(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     LText(
-                        "Selected provider: ${providerStatuses.filter { it.selected }.joinToString { it.name }.ifBlank { localization.text("not selected") }}",
+                        "Selected provider: ${providerStatuses.filter { it.selected }.joinToString { it.name }.ifBlank { localization.text("Not selected") }}",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -891,6 +897,15 @@ private fun CurrencySection(
             }
         }
     }
+}
+
+/** What the engine calls the outcome of a refresh, for the screen. */
+internal fun refreshStatusText(status: String): String = when (status) {
+    "success" -> "Success"
+    "error" -> "Failed"
+    "never" -> "Not asked yet"
+    "manual-only" -> "Manual-only"
+    else -> status
 }
 
 private fun String?.toProviderCredentialStatus(): String = when {
@@ -944,7 +959,7 @@ private fun OnlineProvidersSection(
                             style = MaterialTheme.typography.bodySmall,
                         )
                         if (provider.lastStatus != "never") {
-                            LText("Status: ${localization.text(provider.lastStatus)}", style = MaterialTheme.typography.bodySmall)
+                            LText("Status: ${localization.text(refreshStatusText(provider.lastStatus))}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     Switch(
@@ -981,7 +996,7 @@ private fun OnlineProvidersSection(
                                         LText("Credential: ${localization.text(credentialStatuses[provider.providerId] ?: "Missing")}", style = MaterialTheme.typography.bodySmall)
                                     }
                                     status?.let { providerStatus ->
-                                        LText("Status: ${localization.text(providerStatus.lastStatus)}", style = MaterialTheme.typography.bodySmall)
+                                        LText("Status: ${localization.text(refreshStatusText(providerStatus.lastStatus))}", style = MaterialTheme.typography.bodySmall)
                                         ratesFailure(providerStatus.diagnostic)?.let {
                                             LErrorText(it, style = MaterialTheme.typography.bodySmall)
                                         }
@@ -1798,6 +1813,7 @@ private fun WalletAppearanceControls(
     onIconSelected: (String) -> Unit,
     showPreview: Boolean = true,
 ) {
+    val localization = LocalAppLocalization.current
     Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
         if (showPreview) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1811,17 +1827,20 @@ private fun WalletAppearanceControls(
             horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
             verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
         ) {
-            colorPalette.forEach { paletteColor ->
+            colorPalette.forEachIndexed { index, paletteColor ->
+                val chosen = paletteColor.equals(color, ignoreCase = true)
+                val description = localization.text("Color ${index + 1} of ${colorPalette.size}")
                 Box(
                     Modifier
                         .size(32.dp)
                         .background(paletteColor.toComposeTagColor() ?: MaterialTheme.colorScheme.primary, CircleShape)
                         .border(
-                            width = if (paletteColor.equals(color, ignoreCase = true)) 3.dp else 1.dp,
-                            color = if (paletteColor.equals(color, ignoreCase = true)) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                            width = if (chosen) 3.dp else 1.dp,
+                            color = if (chosen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
                             shape = CircleShape,
                         )
-                        .clickable { onColorSelected(paletteColor) },
+                        .selectable(chosen, role = Role.RadioButton) { onColorSelected(paletteColor) }
+                        .semantics { contentDescription = description },
                 )
             }
         }
@@ -1832,6 +1851,7 @@ private fun WalletAppearanceControls(
             verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm),
         ) {
             iconCatalog.ifEmpty { WalletIconKeys }.forEach { key ->
+                val description = localization.text(walletIconLabel(key))
                 Box(
                     Modifier
                         .size(40.dp)
@@ -1839,14 +1859,26 @@ private fun WalletAppearanceControls(
                             if (key == iconKey) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             CircleShape,
                         )
-                        .clickable { onIconSelected(key) },
+                        .selectable(key == iconKey, role = Role.RadioButton) { onIconSelected(key) }
+                        .semantics { contentDescription = description },
                     contentAlignment = Alignment.Center,
                 ) {
-                    WalletBadge(previewName, color, key, 32.dp)
+                    // Said by the button around it.
+                    Box(Modifier.clearAndSetSemantics {}) { WalletBadge(previewName, color, key, 32.dp) }
                 }
             }
         }
     }
+}
+
+private fun walletIconLabel(key: String): String = when (key) {
+    "wallet" -> "Wallet"
+    "cash" -> "Cash"
+    "card" -> "Card"
+    "bank" -> "Bank"
+    "savings" -> "Savings"
+    "investment" -> "Investments"
+    else -> key
 }
 
 private val DialogContentWidth = LedgeraDialogWidth.form

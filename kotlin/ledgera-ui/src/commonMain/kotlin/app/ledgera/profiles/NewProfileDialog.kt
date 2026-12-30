@@ -38,6 +38,7 @@ import app.ledgera.settings.InitialSetupValidation
 import app.ledgera.settings.LedgerSetupFields
 import app.ledgera.theme.Ledgera
 import app.ledgera.theme.LedgeraSpacing
+import app.ledgera.theme.LocalPhoneLayout
 import app.ledgera.ui.PasswordField
 import app.ledgera.validation.MoneyValidation
 
@@ -245,7 +246,7 @@ private fun CarriedFields(form: CarriedForm, state: ProfilesUiState, canArchive:
 @Composable
 private fun OfferRow(offer: WalletOffer, form: CarriedForm, showErrors: Boolean) {
     val chosen = form.chosen[offer.id] == true
-    val balance = form.balances[offer.id].orEmpty()
+    val phone = LocalPhoneLayout.current
     Column(verticalArrangement = Arrangement.spacedBy(LedgeraSpacing.xs)) {
         Row(
             Modifier.fillMaxWidth(),
@@ -258,18 +259,10 @@ private fun OfferRow(offer: WalletOffer, form: CarriedForm, showErrors: Boolean)
                 Modifier.semantics { contentDescription = offer.name },
             )
             Text(offer.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            OutlinedTextField(
-                value = balance,
-                onValueChange = { form.balances[offer.id] = it },
-                enabled = chosen,
-                label = { LText("Balance") },
-                keyboardOptions = AmountKeyboard,
-                suffix = { Text(offer.currency) },
-                singleLine = true,
-                modifier = Modifier.width(190.dp),
-                isError = showErrors && chosen && !MoneyValidation.isNonNegativeMoneyAmount(balance),
-            )
+            if (!phone) BalanceField(offer, form, showErrors, Modifier.width(190.dp))
         }
+        // Next to it the name would be cut off.
+        if (phone && chosen) BalanceField(offer, form, showErrors, Modifier.fillMaxWidth())
         if (chosen) {
             when {
                 offer.balance == null -> Hint("A rate is missing, so the balance is not known. Enter it", warning = true)
@@ -284,11 +277,29 @@ private fun OfferRow(offer: WalletOffer, form: CarriedForm, showErrors: Boolean)
 }
 
 @Composable
+private fun BalanceField(offer: WalletOffer, form: CarriedForm, showErrors: Boolean, modifier: Modifier) {
+    val chosen = form.chosen[offer.id] == true
+    val balance = form.balances[offer.id].orEmpty()
+    OutlinedTextField(
+        value = balance,
+        onValueChange = { form.balances[offer.id] = it },
+        enabled = chosen,
+        label = { LText("Balance") },
+        keyboardOptions = AmountKeyboard,
+        suffix = { Text(offer.currency) },
+        singleLine = true,
+        modifier = modifier,
+        isError = showErrors && chosen && !MoneyValidation.isNonNegativeMoneyAmount(balance),
+    )
+}
+
+@Composable
 private fun RateField(value: String, currency: String, showErrors: Boolean, modifier: Modifier, onChange: (String) -> Unit) =
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         suffix = { Text(currency) },
+        keyboardOptions = AmountKeyboard,
         singleLine = true,
         modifier = modifier,
         isError = showErrors && (MoneyValidation.parseFiniteDecimal(value) ?: 0.0) <= 0.0,

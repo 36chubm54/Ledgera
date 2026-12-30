@@ -29,7 +29,7 @@ internal fun syncErrorText(code: SyncErrorCode, cloud: Boolean = false): String 
     SyncErrorCode.INSECURE -> "No secure connection to the device: update Ledgera on both devices"
     SyncErrorCode.UNREACHABLE -> "The device is not reachable"
     SyncErrorCode.OTHER_LEDGER -> "The other device has another profile open: open this one there to sync"
-    SyncErrorCode.LEDGER_ELSEWHERE -> "The ledger of this group is already on this computer, in another profile: open that one"
+    SyncErrorCode.LEDGER_ELSEWHERE -> "The ledger of this group is already on this device, in another profile: open that one"
     SyncErrorCode.PEER_STOPPING -> "Sync is being turned off on the other device: try again later"
     SyncErrorCode.NO_DISCOVERY -> "Devices cannot be found automatically on this network. Connect by address"
     SyncErrorCode.PORT_BUSY -> "The sync port is busy: another copy of Ledgera may be running"

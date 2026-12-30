@@ -1,5 +1,11 @@
 package app.ledgera.ui
 
+import app.ledgera.localization.LocalAppLocalization
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import app.ledgera.localization.LText
 
 import androidx.compose.foundation.background
@@ -13,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.DropdownMenu
@@ -283,6 +289,7 @@ private fun TagColorPickerDialog(
     onColorSelected: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val localization = LocalAppLocalization.current
     DialogShortcutMarker()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -297,7 +304,8 @@ private fun TagColorPickerDialog(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(palette + "") { color ->
+                itemsIndexed(palette + "") { index, color ->
+                    val description = localization.text(if (color.isEmpty()) "No color" else "Color ${index + 1} of ${palette.size}")
                     val occupied = color.isNotEmpty() && color in usedColors
                     Box(
                         modifier = Modifier
@@ -312,11 +320,12 @@ private fun TagColorPickerDialog(
                                 color = if (color == currentColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                 shape = CircleShape,
                             )
-                            .clickable(enabled = !occupied, onClick = { onColorSelected(color) }),
+                            .selectable(color == currentColor, enabled = !occupied, role = Role.RadioButton) { onColorSelected(color) }
+                            .semantics { contentDescription = description },
                         contentAlignment = androidx.compose.ui.Alignment.Center,
                     ) {
                         if (color.isEmpty()) {
-                            LText("×", style = MaterialTheme.typography.headlineMedium)
+                            LText("×", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.headlineMedium)
                         }
                     }
                 }

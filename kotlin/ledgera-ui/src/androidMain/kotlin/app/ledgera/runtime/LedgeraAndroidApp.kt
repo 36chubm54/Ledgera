@@ -6,7 +6,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
@@ -30,16 +33,20 @@ import app.ledgera.localization.buildLocalizationCatalogs
 import app.ledgera.localization.parseLocalizationCatalog
 import app.ledgera.lock.LockedLedgerScreen
 import app.ledgera.profiles.LedgerView
+import app.ledgera.profiles.OtherProfiles
 import app.ledgera.resources.Res
 import app.ledgera.settings.InitialSetupWizard
 import app.ledgera.shell.AppShell
 import app.ledgera.shell.LedgerBusyDialog
 import app.ledgera.shell.SectionBar
+import app.ledgera.theme.LedgeraDialogWidth
+import app.ledgera.theme.LedgeraSpacing
 import app.ledgera.theme.LedgeraTheme
 import app.ledgera.ui.LaunchSplash
 import app.ledgera.shell.DesktopSection
 import app.ledgera.ui.ContrastingSystemBars
 import app.ledgera.ui.LocalTouchHints
+import app.ledgera.ui.LocalViewOnly
 import app.ledgera.ui.TouchHints
 import java.util.Currency
 import java.util.Locale
@@ -82,8 +89,12 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                     val view = hostState.view
                     if (view is LedgerView.Locked) {
                         val scope = rememberCoroutineScope()
-                        val locked = remember(view) { app.locked(view, scope) }
-                        LockedLedgerScreen(locked) { onChosen -> app.files.settings.openBackupPath(onChosen) }
+                        val locked = remember(view) { app.locked(view, hostState.current, scope) }
+                        CompositionLocalProvider(LocalViewOnly provides hostState.current.isArchived) {
+                            LockedLedgerScreen(locked, others = { OtherProfiles(app.profiles) }) { onChosen ->
+                                app.files.settings.openBackupPath(onChosen)
+                            }
+                        }
                         return@Box
                     }
                     if (view !is LedgerView.Open) {
@@ -93,6 +104,10 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                                 "This ledger was written by a newer version of Ledgera. Install the latest version to open it."
                             } else {
                                 "The ledger database could not be opened"
+                            },
+                            actions = {
+                                Spacer(Modifier.height(LedgeraSpacing.xl))
+                                OtherProfiles(app.profiles, Modifier.widthIn(max = LedgeraDialogWidth.form))
                             },
                         )
                         return@Box
@@ -134,12 +149,13 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                     val shell by ledger.shell.state.collectAsState()
                     val onSettingsPage = phone && navigation.section == DesktopSection.Settings && !shell.settingsListOpen
                     BackHandler(enabled = onSettingsPage && !setupPending) { ledger.shell.openSettingsList() }
-                    var reserveDays by remember { mutableStateOf(settings.distributionReserveDays) }
+                    val kept = remember(ledger) { app.settings(hostState.current) }
+                    var reserveDays by remember(ledger) { mutableStateOf(kept.distributionReserveDays()) }
                     AppShell(
                         ledger = ledger,
                         distributionReserveDays = reserveDays,
                         onDistributionReserveDaysChange = {
-                            settings.distributionReserveDays = it
+                            kept.saveDistributionReserveDays(it)
                             reserveDays = it
                             ledger.distribution.updateAutoFreezeGraceDays(it)
                         },
@@ -157,6 +173,7 @@ fun LedgeraAndroidApp(app: AndroidLedger) {
                         sectionBar = sectionBar,
                         appBuild = app.build,
                         outOfSight = { !app.isVisible },
+                        profiles = app.profiles,
                         backgroundWork = app.background.work(),
                         operationsFileActions = app.files.operations,
                         mandatoryFileActions = app.files.mandatory,
