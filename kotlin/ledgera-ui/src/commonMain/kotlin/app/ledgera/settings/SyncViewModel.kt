@@ -15,12 +15,14 @@ import app.ledgera.model.SyncPeerResult
 import app.ledgera.model.SyncStartRequest
 import app.ledgera.model.SyncStatus
 import app.ledgera.validation.currentEpochSeconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -145,6 +147,7 @@ class SyncViewModel(
     /** Secure storage may start a process or wait for a keychain: keep it off the UI thread. */
     private val storeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val profiles: ProfileGroups = NoOtherProfiles,
+    private val searchRetryMillis: Long = 2_000,
 ) : CloudSyncHost {
     private val mutableState = MutableStateFlow(SyncUiState())
     val state: StateFlow<SyncUiState> = mutableState.asStateFlow()
@@ -168,6 +171,9 @@ class SyncViewModel(
     /** Whether sync starts, stops or stays: one at a time. */
     private val switching = Mutex()
     private var pageOpen = false
+
+    /** Why the last search did not start, as it stands on the page. */
+    private var searchError: String? = null
 
     private val tap = TapPairing(
         engine = engine,
@@ -254,13 +260,36 @@ class SyncViewModel(
                 // Secure storage that cannot be read gives no key either: pairing then lasts until the app closes.
                 val key = withContext(storeDispatcher) { runCatching { groupKey ?: loadStoredKey() }.getOrNull() }
                 if (key != null) return@launchSafely
-                switching.withLock { if (pageOpen && !isRunning()) startService(searching = true) }
+                startSearch()
             }
             if (isRunning()) {
                 tellOtherLedgers()
                 engine.lookAroundForSync()
             }
         }
+    }
+
+    /** The ledger may be busy, with an import for one: tried again while the page is open. */
+    private suspend fun startSearch() {
+        while (true) {
+            try {
+                switching.withLock { if (pageOpen && !stopped && !isRunning()) startService(searching = true) }
+                break
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                val message = syncErrorText(syncErrorCode(error))
+                searchError = message
+                mutableState.update { it.copy(error = message, notice = null) }
+            }
+            delay(searchRetryMillis)
+            if (!pageOpen || stopped) return
+        }
+        // It works now: what kept it from starting is no news any more.
+        val old = searchError ?: return
+        if (!isRunning()) return
+        searchError = null
+        mutableState.update { if (it.error == old) it.copy(error = null) else it }
     }
 
     fun endSearch() {

@@ -205,6 +205,7 @@ This project adheres to Semantic Versioning.
 
 - A backup of a ledger with two budgets for the same category and overlapping dates restores again. Such budgets come from two synced devices that each made one before they met, and the copy was refused as damaged.
 - Kotlin clients: a budget takes a category of the program by the name the journal shows ("Обязательные"): typed so, it used to count nothing. Budgets show such categories translated too.
+- Sync: the Synchronization page looks for devices again by itself when the search could not start, during an import for one, and the error goes once it works. "Retry" after a broken first load no longer says that the connection broke while the ledger is on its way.
 - Analytics: the amounts of the chosen day or month stand under the cashflow chart. They stood over it, where the tallest bars ran into them. On a phone and a tablet the hint gives its place to them.
 - Journal, payments, budgets, settings lines and the circles of colors and icons darken in their own shape under a finger or a mouse, not as a rectangle over the rounded corners.
 - Android: under an open debt on a phone the whole payment opens its operation, not only the words "Show operation".
