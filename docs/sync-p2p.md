@@ -142,8 +142,10 @@ the id (`PeerClient::expect_device`). The answer is not signed itself, but comes
 over the connection whose certificate the group vouches for, and the client
 keeps to that certificate until the exchange ends. Every build sends the id.
 
-Another device of the group, or this one, at the address means `unreachable`,
-and nothing is written down. When another ledger is open over there, or the
+Another device of the group at the address means `unreachable`, and nothing is
+written down. This device itself there (a guest behind NAT on the same computer
+is heard from the computer's address) means `self_address`: the address is
+forgotten, no error is shown, and the guest begins the exchanges. When another ledger is open over there, or the
 device has left the group, a signed request brings that reason instead.
 
 Builds before this check could write down the place in one feed as the place in

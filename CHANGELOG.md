@@ -214,6 +214,8 @@ This project adheres to Semantic Versioning.
 
 ### Fixed
 
+- "Join a group" in the sync settings did not open again after a cancelled load, or after another join, until the app was restarted.
+- Sync: a device behind NAT on the same computer (an emulator, a virtual machine) could be remembered at the computer's own address. Such an address is now forgotten, without an error on the screen, and the device exchanges from its side.
 - Sync: entries of a device could stay unseen by another one after a cancelled replacement of the ledger, when the device joined the same group again with a merge, and after the ledger file was put back by hand from an older copy. The others remembered a place in the journal that the ledger had gone back behind; its numbers now only grow.
 - Sync: an entry could stay missing on a device for good, with both saying "Synchronized", when another device of the group answered at a remembered address. An exchange now checks which device answers before it asks for changes, and a device no longer exchanges with itself. After this update every device reads the entries of the others once more from the start, so what was lost comes back; update all devices.
 - Editing an operation: "Save" did nothing after a color was chosen for a new tag. In an operation that already had a tag the color window offered the taken colors as free ones, and the engine refused them; on Android the reason was hidden under the form. The window now knows the colors of all tags, and the form shows why it was not saved.

@@ -51,11 +51,12 @@ use super::transport::{
 
 pub const PAIRING_TTL: Duration = Duration::from_secs(120);
 pub const PAIRING_MAX_ATTEMPTS: u32 = 5;
-/// A forwarded port or a wrong address brought the request back here.
 fn pairing_closed() -> SyncError {
     ErrorCode::PairingClosed.because("pairing is not open")
 }
 
+/// A forwarded port, NAT on this computer or a wrong address brought the
+/// request back here.
 fn own_address() -> SyncError {
     ErrorCode::SelfAddress.because("this address leads to this device itself")
 }
@@ -1272,7 +1273,10 @@ impl Shared {
                 } else {
                     shared.back_off(&device_id);
                 }
-                if !(probe && result.is_err()) {
+                let leads_here = result
+                    .as_ref()
+                    .is_err_and(|error| error.code == ErrorCode::SelfAddress);
+                if !(leads_here || probe && result.is_err()) {
                     shared.set_error(result.err());
                 }
             });
@@ -1487,6 +1491,12 @@ impl Shared {
         let mut done = Exchanged::default();
         let expected = client.expect_device(device_id);
         *renumbered = client.told_renumbered();
+        if expected.is_err() && client.cert().as_deref() == Some(self.identity.fingerprint()) {
+            // A guest behind NAT on this computer is heard from its address.
+            // Only the guest can begin an exchange then.
+            pass.step(|_| engine.forget_address(device_id, address))?;
+            return Err(own_address());
+        }
         expected?;
         let track = self.loading.track(exchange == Exchange::Manual);
         let pulled = transport::pull_counted(
@@ -2179,9 +2189,11 @@ impl P2pService {
             .sync_with(device_id, &address, None, Exchange::Manual);
         // A guest behind NAT that keeps connecting here is not an error:
         // the exchange happens from its side.
-        let waits_for_peer = outcome.is_err()
-            && reach_before == Reach::Inbound
-            && self.shared.reach(device_id) == Reach::Inbound;
+        let waits_for_peer = outcome.as_ref().is_err_and(|error| {
+            error.code == ErrorCode::SelfAddress
+                || (reach_before == Reach::Inbound
+                    && self.shared.reach(device_id) == Reach::Inbound)
+        });
         let done = outcome.as_ref().ok().cloned().unwrap_or_default();
         Some(PeerSyncResult {
             device_id: device_id.to_owned(),

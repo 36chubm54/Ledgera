@@ -2881,6 +2881,17 @@ impl SyncEngine {
             .unwrap_or(0))
     }
 
+    /// `address` does not lead to this peer; a newer one it has got stays.
+    pub(crate) fn forget_address(&self, device_id: &str, address: &str) -> P2pResult<()> {
+        self.conn
+            .execute(
+                "UPDATE sync_peers SET address = '' WHERE device_id = ?1 AND address = ?2",
+                (device_id, address),
+            )
+            .map(|_| ())
+            .map_err(sql_err)
+    }
+
     pub fn save_peer(
         &self,
         device_id: &str,

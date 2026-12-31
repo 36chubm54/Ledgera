@@ -1643,10 +1643,59 @@ fn a_device_does_not_exchange_with_itself() {
         add_record(&path_f, entry);
     }
     let error = f.sync_with(g.device_id(), &shared.address).unwrap_err();
-    assert_eq!(error.code, ErrorCode::Unreachable, "{error}");
+    assert_eq!(error.code, ErrorCode::SelfAddress, "{error}");
     add_record(&path_g, "g1");
     f.sync_with(g.device_id(), &address(&g)).unwrap();
     assert_eq!(categories(&path_f), ["f1", "f2", "f3", "g1"]);
+}
+
+/// A guest behind NAT on the same computer (an emulator, a virtual machine)
+/// is heard from the computer's own address, so that address leads back here.
+#[test]
+fn a_guest_heard_from_the_hosts_own_address_loses_nothing() {
+    let (path_host, path_guest, host, guest) = paired("own-address");
+    // As an earlier build left it: the host has read its own feed as the guest's.
+    for entry in ["host 1", "host 2", "host 3"] {
+        add_record(&path_host, entry);
+    }
+    let here = address(&host);
+    Connection::open(&path_host)
+        .unwrap()
+        .execute_batch(&format!(
+            "UPDATE sync_peers SET address = '{here}', cursor = 1000000;
+             DELETE FROM sync_state WHERE key = 'peer_feeds_read';"
+        ))
+        .unwrap();
+    // The first start of this build.
+    drop(ledgera_engine_sync::p2p::SyncEngine::open(&path_host).unwrap());
+    let saved = || host.peers().unwrap()[0].clone();
+    add_record(&path_guest, "guest 1");
+
+    let result = host.sync_peer(guest.device_id()).unwrap();
+    assert!(result.waits_for_peer, "{result:?}");
+    assert_eq!(result.error, None);
+    assert_eq!(saved().address, "");
+    guest.sync_peer(host.device_id()).unwrap();
+    let all = ["guest 1", "host 1", "host 2", "host 3"];
+    assert_eq!(categories(&path_host), all);
+    assert_eq!(categories(&path_guest), all);
+
+    // Heard from there once more: no error on the screen, nothing remembered.
+    let mut heard = guest.announcement();
+    heard.port = host.port();
+    host.hear(guest.sign(heard), "127.0.0.1");
+    assert_eq!(host.background_exchanges(), 1);
+    std::thread::sleep(Duration::from_millis(200));
+    wait_for("the background exchange", || !host.status().syncing);
+    assert_eq!(host.status().last_error, None);
+    let kept: String = Connection::open(&path_host)
+        .unwrap()
+        .query_row("SELECT address FROM sync_peers", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(kept, "");
+    add_record(&path_guest, "guest 2");
+    guest.sync_peer(host.device_id()).unwrap();
+    assert!(categories(&path_host).contains(&"guest 2".to_owned()));
 }
 
 /// The places an earlier build got wrong: what was lost comes back once, and
