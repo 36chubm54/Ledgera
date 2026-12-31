@@ -1069,14 +1069,7 @@ private fun CreateOperationForm(
             label = { LText("Currency") },
             singleLine = true,
         )
-        AutocompleteTextField(
-            modifier = dialogFieldModifier(),
-            value = category,
-            onValueChange = onCategoryChanged,
-            label = "Category",
-            suggestions = categorySuggestions,
-            menuWidth = DialogContentWidth,
-        )
+        OperationCategoryField(category, categorySuggestions, onCategoryChanged)
         AutocompleteTextField(
             modifier = dialogFieldModifier(),
             value = note,
@@ -1184,6 +1177,21 @@ private fun EditOperationDialog(
     )
 }
 
+/** A category the engine itself names is shown, and may be typed, as the journal shows it. */
+@Composable
+internal fun OperationCategoryField(category: String, suggestions: List<String>, onCategoryChanged: (String) -> Unit) {
+    val localization = LocalAppLocalization.current
+    val shown = localization.systemName(category)
+    AutocompleteTextField(
+        modifier = dialogFieldModifier(),
+        value = shown,
+        onValueChange = { if (it != shown) onCategoryChanged(localization.storedCategory(it, suggestions)) },
+        label = "Category",
+        suggestions = suggestions.map(localization::systemName).distinct(),
+        menuWidth = DialogContentWidth,
+    )
+}
+
 @Composable
 private fun EditOperationFields(
     draft: OperationDraft,
@@ -1226,14 +1234,7 @@ private fun EditOperationFields(
             label = { LText("Currency") },
             singleLine = true,
         )
-        AutocompleteTextField(
-            modifier = dialogFieldModifier(),
-            value = draft.category,
-            onValueChange = { onDraftChanged(draft.copy(category = it)) },
-            label = "Category",
-            suggestions = categorySuggestions,
-            menuWidth = DialogContentWidth,
-        )
+        OperationCategoryField(draft.category, categorySuggestions) { onDraftChanged(draft.copy(category = it)) }
         // A person who changed the mark of a commission would cut it off from its transfer.
         if (!isTransferCommissionMarker(draft.note)) {
             AutocompleteTextField(
