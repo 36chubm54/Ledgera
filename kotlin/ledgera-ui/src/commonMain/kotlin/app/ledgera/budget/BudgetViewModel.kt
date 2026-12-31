@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import app.ledgera.ui.ENTRY_GONE_NOTICE
+import app.ledgera.model.MANDATORY_CATEGORY
 import app.ledgera.ui.FormField
 import app.ledgera.ui.LEDGER_CHANGED_ERROR
 import app.ledgera.ui.OpenForm
@@ -39,7 +40,11 @@ data class BudgetDraft(
     val endDate: String = "",
     val limitBase: String = "",
     val includeMandatory: Boolean = false,
-)
+) {
+    /** All the spending of this category is mandatory payments: without them the budget stays at zero. */
+    val onlyMandatory: Boolean get() = scopeType == "category" && scopeValue.trim() == MANDATORY_CATEGORY
+    val countsMandatory: Boolean get() = includeMandatory || onlyMandatory
+}
 
 data class BudgetUiState(
     val loading: Boolean = false,
@@ -249,7 +254,7 @@ class BudgetViewModel(
                         startDate = DateValidation.formatDmyToYmd(draft.startDate)!!,
                         endDate = DateValidation.formatDmyToYmd(draft.endDate)!!,
                         limitBase = MoneyValidation.normalizeDecimalText(draft.limitBase),
-                        includeMandatory = draft.includeMandatory,
+                        includeMandatory = draft.countsMandatory,
                     )
                 )
             }.onSuccess {

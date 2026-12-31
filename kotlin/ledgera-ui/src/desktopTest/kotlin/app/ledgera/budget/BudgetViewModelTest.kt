@@ -95,6 +95,23 @@ class BudgetViewModelTest {
     }
 
     @Test
+    fun aBudgetForTheMandatoryCategoryCountsMandatoryPayments() {
+        fun created(draft: BudgetDraft): Boolean? {
+            val engine = FakeBudgetEngine()
+            val viewModel = BudgetViewModel(engine, CoroutineScope(Dispatchers.Unconfined))
+            viewModel.openCreateDialog()
+            viewModel.updateDraft(draft.copy(startDate = "01.12.2026", endDate = "31.12.2026", limitBase = "1000"))
+            viewModel.createBudget()
+            return engine.created?.includeMandatory
+        }
+
+        assertEquals(true, created(BudgetDraft(scopeValue = "Mandatory")))
+        assertEquals(false, created(BudgetDraft(scopeValue = "Travel")))
+        assertEquals(false, created(BudgetDraft(scopeType = "tag", scopeValue = "Mandatory")))
+        assertEquals(true, created(BudgetDraft(scopeValue = "Travel", includeMandatory = true)))
+    }
+
+    @Test
     fun localizedLimitIsCanonicalizedBeforeCreate() {
         val engine = FakeBudgetEngine()
         val viewModel = BudgetViewModel(engine, CoroutineScope(Dispatchers.Unconfined))

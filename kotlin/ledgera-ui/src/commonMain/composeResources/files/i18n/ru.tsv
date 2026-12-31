@@ -1630,3 +1630,5 @@ Joined the group of {name}. Your previous entries are kept: Settings, Data. The 
 Restored with the recovery key. Your previous entries are kept: Settings, Data. The ledger arrives when another device of the account goes online	Восстановлено ключом восстановления. Прежние записи сохранены: «Настройки», «Данные». Учёт придёт, когда другое устройство аккаунта будет в сети
 Every goal counts all the money in its currency: the wallets and the active assets	Каждая цель учитывает все деньги в своей валюте: кошельки и действующие активы
 Reached	Достигнута
+Mandatory payments count in this budget	Обязательные платежи учитываются в этом бюджете
+Mandatory payments do not count in this budget	Обязательные платежи не учитываются в этом бюджете

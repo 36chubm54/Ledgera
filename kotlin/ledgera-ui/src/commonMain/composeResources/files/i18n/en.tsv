@@ -1630,3 +1630,5 @@ Joined the group of {name}. Your previous entries are kept: Settings, Data. The 
 Restored with the recovery key. Your previous entries are kept: Settings, Data. The ledger arrives when another device of the account goes online	Restored with the recovery key. Your previous entries are kept: Settings, Data. The ledger arrives when another device of the account goes online
 Every goal counts all the money in its currency: the wallets and the active assets	Every goal counts all the money in its currency: the wallets and the active assets
 Reached	Reached
+Mandatory payments count in this budget	Mandatory payments count in this budget
+Mandatory payments do not count in this budget	Mandatory payments do not count in this budget

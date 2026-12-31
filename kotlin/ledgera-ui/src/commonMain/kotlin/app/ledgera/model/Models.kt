@@ -639,6 +639,9 @@ data class MandatoryTemplateItem(
     val paymentsFilter: OperationFilter? = null,
 )
 
+/** The category of a mandatory payment that nobody gave another one. */
+const val MANDATORY_CATEGORY = "Mandatory"
+
 data class MandatoryTemplateDraft(
     val id: Long? = null,
     val walletId: Long = 0,
@@ -646,7 +649,7 @@ data class MandatoryTemplateDraft(
     val currency: String = "KZT",
     val rateAtOperation: String = "1",
     val amountBase: String = "",
-    val category: String = "Mandatory",
+    val category: String = MANDATORY_CATEGORY,
     val note: String = "",
     val period: String = "monthly",
     val date: String = "",

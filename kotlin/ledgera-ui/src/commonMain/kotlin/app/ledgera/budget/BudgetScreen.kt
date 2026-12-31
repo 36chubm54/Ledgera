@@ -327,8 +327,14 @@ internal fun BudgetCreateDialog(state: BudgetUiState, draft: BudgetDraft, viewMo
                 )
                 LedgerTextField(draft.limitBase, { viewModel.updateDraft(draft.copy(limitBase = it)) }, label = { LText("Limit") }, keyboardOptions = AmountKeyboard, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(LedgeraSpacing.sm)) {
-                    FilterChip(draft.includeMandatory, { viewModel.updateDraft(draft.copy(includeMandatory = !draft.includeMandatory)) }, label = { LText("Include mandatory") })
+                    FilterChip(
+                        draft.countsMandatory,
+                        { viewModel.updateDraft(draft.copy(includeMandatory = !draft.includeMandatory)) },
+                        label = { LText("Include mandatory") },
+                        enabled = !draft.onlyMandatory,
+                    )
                 }
+                Caption(if (draft.countsMandatory) "Mandatory payments count in this budget" else "Mandatory payments do not count in this budget")
                 if (state.error == null) FormProblem(problem)
                 FormErrors(state.error)
             }
