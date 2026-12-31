@@ -18,8 +18,8 @@ saving an operation and on import.
 - A tag nobody chose a color for takes the first color of the palette that no tag has, or none
   when all 32 are taken. So a repeat is always somebody's choice.
 - `normalize_tag_colors` only replaces colors that are not in the palette. It leaves repeats alone.
-- The color window lists the free colors, "no color", and then the taken ones with the names of
-  the tags that have them. A taken color is chosen with one press, without a question.
+- The color window shows the palette in its own order, then "no color", and says nothing about other
+  tags. It first named the tags that have a color; that confused more than it helped.
 
 ## Consequences
 

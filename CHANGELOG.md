@@ -206,7 +206,7 @@ This project adheres to Semantic Versioning.
 - Extracted reusable Rust storage CSV helpers alongside the Excel utility so later tabs can share bounded tabular import/export infrastructure instead of duplicating Operations-specific CSV I/O.
 - Kotlin Desktop: "Expense" in the Operations filter lists mandatory payments too, as Analytics counts them (Tkinter lists them apart). "Delete all" is not offered while a filter is on, and its shortcut says to reset the filter first: it used to delete the whole ledger, not the rows shown.
 
-- Tags may share a color. The colors other tags have stand at the end of the color window with the names of those tags, and can be chosen like any other. A new tag still takes the first free color by itself, and the app no longer changes repeated colors on its own. Update every device: an earlier version replaces a repeated color of one of the tags, and the replacement syncs back. Only colors are affected.
+- Tags may share a color. The color window shows the whole palette, and any color of it can be chosen. A new tag still takes the first free color by itself, and the app no longer changes repeated colors on its own. Update every device: an earlier version replaces a repeated color of one of the tags, and the replacement syncs back. Only colors are affected.
 
 ### Removed
 
