@@ -564,6 +564,28 @@ impl PeerClient {
         self.request("GET", "/v1/info", None, false)
     }
 
+    /// Makes sure that `device_id` answers here, and not another device of the
+    /// group that has taken its address, or this one: the group's signature is
+    /// the same for all of them, while the places in the feeds are not.
+    ///
+    /// `/v1/info` is not signed, but it comes over the connection whose
+    /// certificate the group vouches for. From here on only that certificate
+    /// will do, so nobody else can take over in the middle of an exchange.
+    pub(crate) fn expect_device(&self, device_id: &str) -> P2pResult<()> {
+        let info = self.info()?;
+        if info.get("device_id").and_then(Value::as_str) == Some(device_id) {
+            self.vouched.store(true, Ordering::SeqCst);
+            return Ok(());
+        }
+        // Another ledger open over there has an id of its own, and a device out
+        // of the group has a reason to give: a signed request tells.
+        self.request("GET", "/v1/cert", None, true)?;
+        Err(ErrorCode::Unreachable.because(format!(
+            "{}: another device of the group answers at this address",
+            self.address
+        )))
+    }
+
     pub fn changes(&self, since: i64, limit: usize) -> P2pResult<ChangesPage> {
         self.changes_as(since, limit, "")
     }

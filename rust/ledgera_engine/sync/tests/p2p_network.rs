@@ -1553,3 +1553,186 @@ fn a_device_that_left_the_group_is_named_as_such() {
     let error = a.sync_with(b.device_id(), &address(&b)).unwrap_err();
     assert_eq!(error.code, ErrorCode::PeerLeft, "{error}");
 }
+
+/// An address that leads to one device now and to another later: a network
+/// that gives a freed address away, or a port that was forwarded elsewhere.
+struct SharedAddress {
+    address: String,
+    target: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+impl SharedAddress {
+    fn new(target: &P2pService) -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let own = listener.local_addr().unwrap().to_string();
+        let target = std::sync::Arc::new(std::sync::Mutex::new(address(target)));
+        let current = std::sync::Arc::clone(&target);
+        std::thread::spawn(move || {
+            for near in listener.incoming().flatten() {
+                let far = std::net::TcpStream::connect(current.lock().unwrap().as_str()).unwrap();
+                for (mut from, mut to) in [
+                    (near.try_clone().unwrap(), far.try_clone().unwrap()),
+                    (far, near),
+                ] {
+                    std::thread::spawn(move || {
+                        let _ = std::io::copy(&mut from, &mut to);
+                        let _ = to.shutdown(std::net::Shutdown::Write);
+                    });
+                }
+            }
+        });
+        Self {
+            address: own,
+            target,
+        }
+    }
+
+    fn leads_to(&self, service: &P2pService) {
+        *self.target.lock().unwrap() = address(service);
+    }
+}
+
+/// Three devices of one group; the first one knows both others.
+fn group_of_three(name: &str) -> ([String; 3], [P2pService; 3]) {
+    let paths = ["f", "g", "h"].map(|device| ledger(&format!("{name}-{device}")));
+    let [f, g, h] = [0, 1, 2].map(|at| service(&paths[at], ["F", "G", "H"][at]));
+    for other in [&g, &h] {
+        let code = f.open_pairing().unwrap().code;
+        other.join(&address(&f), &code).unwrap();
+    }
+    for other in [&g, &h] {
+        f.sync_with(other.device_id(), &address(other)).unwrap();
+    }
+    (paths, [f, g, h])
+}
+
+#[test]
+fn another_device_at_a_remembered_address_does_not_make_entries_vanish() {
+    let ([path_f, path_g, path_h], [f, g, h]) = group_of_three("shared");
+    let shared = SharedAddress::new(&g);
+    f.sync_with(g.device_id(), &shared.address).unwrap();
+
+    shared.leads_to(&h);
+    for entry in ["h1", "h2", "h3"] {
+        add_record(&path_h, entry);
+    }
+    let places = || {
+        ledgera_engine_sync::p2p::SyncEngine::open(&path_f).unwrap().peers().unwrap()
+    };
+    let before = places();
+    let error = f.sync_with(g.device_id(), &shared.address).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Unreachable, "{error}");
+    // Nothing of what H answered was written down for G, its certificate included.
+    assert_eq!(places(), before);
+    // The one that does live there is reached as itself.
+    f.sync_with(h.device_id(), &shared.address).unwrap();
+    assert_eq!(categories(&path_f), ["h1", "h2", "h3"]);
+
+    shared.leads_to(&g);
+    add_record(&path_g, "g1");
+    f.sync_with(g.device_id(), &shared.address).unwrap();
+    assert_eq!(categories(&path_f), ["g1", "h1", "h2", "h3"]);
+    assert_eq!(categories(&path_g), ["g1", "h1", "h2", "h3"]);
+}
+
+#[test]
+fn a_device_does_not_exchange_with_itself() {
+    let ([path_f, path_g, _], [f, g, _h]) = group_of_three("self");
+    let shared = SharedAddress::new(&f);
+    for entry in ["f1", "f2", "f3"] {
+        add_record(&path_f, entry);
+    }
+    let error = f.sync_with(g.device_id(), &shared.address).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Unreachable, "{error}");
+    add_record(&path_g, "g1");
+    f.sync_with(g.device_id(), &address(&g)).unwrap();
+    assert_eq!(categories(&path_f), ["f1", "f2", "f3", "g1"]);
+}
+
+/// The places an earlier build got wrong: what was lost comes back once, and
+/// reading everything again changes nothing else.
+#[test]
+fn entries_lost_before_come_back_and_nothing_else_changes() {
+    let ([path_f, path_g, path_h], [f, g, h]) = group_of_three("healed");
+    let run = |path: &str, sql: &str| Connection::open(path).unwrap().execute_batch(sql).unwrap();
+    let all = |path: &str| -> Vec<String> {
+        let conn = Connection::open(path).unwrap();
+        [
+            ("records", "uuid || category || amount_base || updated_at"),
+            ("tags", "uuid || name || updated_at"),
+            ("wallets", "uuid || name || updated_at"),
+            ("sync_entities", "uuid || hlc || deleted"),
+            ("sync_conflicts", "id || lost_hlc || won_hlc"),
+        ]
+        .iter()
+        .flat_map(|(table, what)| {
+            let mut stmt = conn
+                .prepare(&format!("SELECT '{table} ' || {what} FROM {table} ORDER BY 1"))
+                .unwrap();
+            stmt.query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<Vec<String>, _>>()
+                .unwrap()
+        })
+        .collect()
+    };
+    let meet = |other: &P2pService| f.sync_with(other.device_id(), &address(other)).unwrap();
+    for entry in ["edited here", "deleted here", "deleted there", "changed on both"] {
+        add_record(&path_g, entry);
+    }
+    meet(&g);
+    meet(&h);
+    run(&path_f, "UPDATE records SET category = 'edited' WHERE category = 'edited here'");
+    run(&path_f, "DELETE FROM records WHERE category = 'deleted here'");
+    run(&path_h, "DELETE FROM records WHERE category = 'deleted there'");
+    run(&path_g, "UPDATE records SET category = 'from g' WHERE category = 'changed on both'");
+    std::thread::sleep(Duration::from_millis(5));
+    run(&path_f, "UPDATE records SET category = 'from f' WHERE category = 'changed on both'");
+    for _ in 0..2 {
+        meet(&g);
+        meet(&h);
+    }
+    assert_eq!(categories(&path_f), ["edited", "from f"]);
+
+    // What an earlier build did: the places of other devices, too far ahead.
+    let ids = [&f, &g, &h].map(|device| device.device_id().to_owned());
+    let settled = [&path_f, &path_g, &path_h].map(|path| all(path));
+    add_record(&path_g, "lost");
+    let key = f.group_key().unwrap();
+    drop((f, g, h));
+    for path in [&path_f, &path_g, &path_h] {
+        run(
+            path,
+            "UPDATE sync_peers SET cursor = 1000000, sent_lseq = 1000000;
+             DELETE FROM sync_state WHERE key = 'peer_feeds_read';",
+        );
+    }
+
+    let [f, g, h] = [(&path_f, "F"), (&path_g, "G"), (&path_h, "H")].map(|(path, name)| {
+        P2pService::start(P2pConfig {
+            port: 0,
+            discovery: false,
+            fast_pairing_kdf: true,
+            auto_exchange_interval_ms: 0,
+            push_delay_ms: 0,
+            group_key: Some(key.clone()),
+            ..P2pConfig::new(path, name)
+        })
+        .unwrap()
+    });
+    assert_eq!(ids, [&f, &g, &h].map(|device| device.device_id().to_owned()));
+    let received = f.sync_with(g.device_id(), &address(&g)).unwrap();
+    assert_eq!(received, 1);
+    f.sync_with(h.device_id(), &address(&h)).unwrap();
+    for (path, before) in [&path_f, &path_g, &path_h].into_iter().zip(settled) {
+        assert_eq!(categories(path), ["edited", "from f", "lost"]);
+        let mut now = all(path);
+        now.retain(|row| before.contains(row));
+        assert_eq!(now, before);
+        assert_eq!(all(path).len(), before.len() + 2, "only the lost entry is new");
+    }
+    // Once: the next start goes on from where it was.
+    drop(f);
+    let f = ledgera_engine_sync::p2p::SyncEngine::open(&path_f).unwrap();
+    assert!(f.peer_cursor(g.device_id()).unwrap() > 0);
+}
